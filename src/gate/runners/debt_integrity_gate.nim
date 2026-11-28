@@ -11,7 +11,7 @@
 
 import core/trusted/layer_declaration
 axiomLayer "gate"
-import std/[algorithm, json, os, re, sets, strutils]
+import std/[algorithm, json, os, osproc, re, sets, strutils]
 import core/axiom_pragmas
 import core/trusted/env_access
 import core/utils/repo_root
@@ -225,12 +225,35 @@ func consistentActiveTotal(root: JsonNode): int =
   if value < 0 or value != errors.getInt(-1) + warnings.getInt(-1): return -1
   value
 
-proc countNimtryActiveViolations*(repoRoot: string): int =
+proc headShaAt(root: string): string =
+  ## HEAD of the checkout this gate is judging (#474 Gap 2). The producer records
+  ## the commit it measured in; this is the commit the gate asserts against it.
+  ## Derived here, from the gate's own root, instead of sharing the writer's
+  ## helper: the two modules sit in different layers (gate must not import cli),
+  ## and the binding is only meaningful if each side acquires it independently.
+  ## Empty when git is unavailable -- callers fail closed on an unassertable
+  ## subject rather than read "cannot tell" as "matches".
+  let (output, exitCode) = try:
+    execCmdEx("git -C " & quoteShell(root) & " rev-parse HEAD")
+  except CatchableError:
+    return ""
+  if exitCode != 0:
+    return ""
+  result = output.strip()
+
+proc countNimtryActiveViolations*(repoRoot: string; expectHeadSha = ""): int =
   ## Live measured violations from the nimtry run sidecar.
   ## -1 when the sidecar is absent (nimtry not run yet in this workspace), which
   ## callers treat as UNMEASURED rather than as zero. -1 too when the payload is
   ## unreadable or its counts do not sum, but those two are logged here so they
   ## stay distinguishable from an absent sidecar.
+  ##
+  ## Subject binding (#474 Gap 2): the counts alone are producible by any commit
+  ## on any machine, so the payload must also name the commit it measured
+  ## (measured_head_sha) and the extent it achieved (source_file_count). Both are
+  ## checked here and both fail closed. expectHeadSha overrides the derived HEAD
+  ## for deterministic tests; production passes nothing and the commit comes from
+  ## this gate's own root.
   const RelPath = "data/nimtry_live_count.json"
   let path = repoRoot / RelPath
   if not fileExists(path):
@@ -248,6 +271,28 @@ proc countNimtryActiveViolations*(repoRoot: string): int =
     logError(GateTag, "nimtry — " & RelPath &
       " is self-inconsistent: total_violations must equal " &
       "error_violations + warning_violations")
+    return -1
+  let extent = parsed{"source_file_count"}
+  if isNil(extent) or extent.kind != JInt or extent.getInt(-1) <= 0:
+    logError(GateTag, "nimtry — " & RelPath &
+      " states no positive source_file_count: a measurement that scanned nothing " &
+      "is not a clean tree (#474)")
+    return -1
+  let measured = parsed{"measured_head_sha"}
+  if isNil(measured) or measured.kind != JString or measured.getStr.len == 0:
+    logError(GateTag, "nimtry — " & RelPath &
+      " states no measured_head_sha: the sidecar names no subject (#474)")
+    return -1
+  let expected = if expectHeadSha.len > 0: expectHeadSha else: headShaAt(repoRoot)
+  if expected.len == 0:
+    logError(GateTag, "nimtry — " & RelPath & " subject is unassertable here: " &
+      "no HEAD could be derived from " & repoRoot & " (#474)")
+    return -1
+  if measured.getStr != expected:
+    logError(GateTag, "nimtry — " & RelPath & " measures commit " & measured.getStr &
+      " but this gate judges " & expected &
+      " -- stale or foreign evidence (#474)")
+    return -1
 
 proc scanDebtMetrics(repoRoot: string): DebtMetrics =
   DebtMetrics(
