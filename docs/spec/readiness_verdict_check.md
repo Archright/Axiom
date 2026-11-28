@@ -48,6 +48,7 @@
 | 증거 신원 불일치(`READINESS_IDENTITY_MISMATCH`) | 1 | failure | 거부 |
 
 - 게이트의 exit 코드가 잡의 판정이다 — 잡은 후처리 없이 그 exit를 check-run 결론으로 노출한다(exit 1 = red).
+- Since the job split of 2026-11-28 the gate itself runs in `readiness-payload`, so the gate's exit code is the payload job's result. The required context `readiness-verdict` exposes that verdict without post-processing: its first `run:` step asserts `needs.readiness-payload.result == 'success'` AND `needs.static-gates.result == 'success'` (positive equality, never a denylist of known-bad values), and it then republishes `build/readiness_start_decision.json` from the `readiness-verdict-evidence` artifact. A payload exit of 1, a skipped payload, or a skipped gate set is therefore a red required check.
 - 조건이 있을 때 annotation은 스킵되지 않는다: 비침묵(non-silent)이 계약이다(productization §3 — conditions는 상태에서 자동 생성되며 사람 입력이 아니다).
 
 **CONDITIONAL GO 정의**: CONDITIONAL GO는 명시된 비중요 조건을 공개한 상태에서 병합을 허용하는 판정이다. 그 조건이 병합 권한의 추가 제한을 의미하는 경우에는 별도의 기계적 집행 조건을 적용한다. 현재 조건(R7 범위 정직성, VKD<0.5)은 추가 병합 제한을 수반하지 않는다.
@@ -59,6 +60,8 @@
 ## §4. Identity Chain
 
 판정은 "이 트리의 제품 상태"에 대해서만 유효하다. 잡은 다음 사슬을 기계 단언한다:
+
+> Since 2026-11-28 every link of this chain is asserted in `readiness-payload` (the job that checks out the tree). `readiness-verdict` performs no checkout and computes nothing: it consumes `needs.<job>.result` by positive equality and the evidence artifact only.
 
 1. **GITHUB_SHA = merge group SHA** — identity authority(§1). 잡은 GitHub가 부여한 신원을 소비할 뿐이다.
 2. **`HEAD == $GITHUB_SHA` 단언** — checkout이 identity authority의 트리 그 자체임을 확인한다. 불일치 → exit 1.
@@ -73,7 +76,7 @@
    - **불변**: 어느 레인에서도 `--check-provenance` 실패는 red다. 진단 라인은 원인 설명일 뿐 판정을 완화하지 않으며, 바이트 불일치는 더 이상 그 자체로 red가 아니다(다른 toolchain 세대의 정당한 빌드는 증거 불일치가 아니다).
 7. **판정 전 트리 불변 dirty check** — `git status --porcelain`에서 선언된 derived 경로(`data/readiness/evidence`, `logs`, `build`, `bin`, `.axiom`, `proofs`, `src/generated`)만 제외한 출력이 비어야 한다. 판정 입력 트리가 HEAD와 불변임을 단언한다.
 
-**스킵=Success 함정 방어**(required check의 구조적 전제): 잡 헤더 `needs: [axiom-operational-slice]` + `if: !cancelled()` — producer 실패 후에도 판정을 계산한다(증거는 producer의 `if: always()` 업로드가 보존; artifact 부재는 다운로드 실패로 잡을 red로 만든다). path 필터 없음(워크플로 `on:`은 pull_request + merge_group + push main + workflow_dispatch 그대로). 잡 수준 `name:` 키 금지 — **job id가 check-run context다**(`readiness-verdict`). 스텝 `if:`는 업로드의 `always()`뿐이다. 스킵된 required check는 success로 보고되므로, 어떤 조건으로도 스킵되는 잡은 이 계약 전체를 무효화한다.
+**Skip-reported-as-Success defense** (the structural premise of the required check): the verdict job `readiness-payload` carries the job header `needs: [axiom-operational-slice]` + `if: !cancelled()` - the verdict is still computed after a producer failure (the evidence is preserved by the producer's `if: always()` upload; an absent artifact makes the download fail and turns the job red). The required context `readiness-verdict` carries `needs: [readiness-payload, static-gates]` + `if: !cancelled()` and asserts both dependencies by positive equality (`result == 'success'`) in a `run:` step (job split of 2026-11-28: the previous single job also declared `static-gates` in its header and therefore held 150-175 s of unrelated work until that lane ended). No path filter (the workflow `on:` stays pull_request + merge_group + push main + workflow_dispatch). No job-level `name:` key on either job - **the job id is the check-run context** (`readiness-verdict`). The only step-level `if:` is the upload's `always()`. A skipped required check is reported as success, so a job that any condition can skip voids this entire contract.
 
 ---
 
