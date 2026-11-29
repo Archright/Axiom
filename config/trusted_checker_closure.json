@@ -4,7 +4,7 @@
     "ci/checker.mk": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7107c35434a09ab853edae4bd20feb02f52aae73"
+      "sha": "2a27047d6602bcd6db36ad6cce824c120056a035"
     },
     "config.nims": {
       "mode": "100644",
@@ -4419,7 +4419,7 @@
     "tests/gateway/all_gateway_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "09c7a8192e73f460361b7523e1c8e1d8d0d18996"
+      "sha": "2aa2f75f7108a96259b0464af04260be27afe9aa"
     },
     "tools/ci/derive_checker_closure.nim": {
       "mode": "100644",
