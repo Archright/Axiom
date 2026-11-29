@@ -176,6 +176,10 @@ makes elan download again and verify nothing.
 There is deliberately no `elan default`. Resolution through the repository pin
 is the intended mechanism.
 
+`~/.elan/bin` is not on `PATH` by default here, so the pre-push `check-determinism` stage
+needs `PATH="$HOME/.elan/bin:$PATH"` (or `/opt/lean-4.33.0/bin` first) to resolve `lean`.
+Use that prefix rather than a profile edit: `resolveLeanBinaryPath()` avoids bare-`PATH` shims (DEBT#427).
+
 ## 7. Nimble dependencies
 
 ```bash
