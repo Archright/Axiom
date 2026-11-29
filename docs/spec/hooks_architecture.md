@@ -92,9 +92,16 @@ git push → .githooks/pre-push
 **Pre-Commit:**
 ```
 git commit → .githooks/pre-commit
-  → bypass audit (.axiom/bypass_audit.jsonl)
-  → exec bin/gate_hook pre-commit
+  → worktree placement + topology assertions
+  → nim_check_gate (incremental, freshness-stamped)
+  → anti_theater_gate · layer_enforcement_gate · stale_cert_gate
+  → nim check src/cli/main.nim
+  → vsi_provenance
 ```
+
+The gate orchestrator (`bin/gate_hook`, `bin/axiom-gate`) is **not** invoked by this
+hook. It runs on the `axiom-gate commit` lane, which spawns `hook pre-commit` as a
+child process. Corrected 2026-11-29 against `.githooks/pre-commit` (issue #572).
 
 ### 1.3 Binary Freshness Guard
 
@@ -209,8 +216,8 @@ During the Bash→Nim migration (Phases 1-3), hooks operate in a **hybrid mode**
 
 | File | Role | Validation Logic? |
 |------|------|-------------------|
-| `.githooks/pre-commit` | Bash dispatcher | **No** — pure `exec bin/gate_hook pre-commit` |
-| `.githooks/pre-push` | Bash dispatcher | **No** — pure `exec bin/gate_hook pre-push $FILES` |
+| `.githooks/pre-commit` | Self-contained checker | **Yes** — runs `nim_check_gate`, `anti_theater_gate`, `layer_enforcement_gate`, `stale_cert_gate`, `nim check` and `vsi_provenance` directly; no hand-off to the orchestrator |
+| `.githooks/pre-push` | Self-contained checker | **Yes** — runs `gate_tier_integrity`, `layer_enforcement_gate` and the push-admissibility lane directly; no hand-off to the orchestrator |
 | `bin/gate_hook` | Compiled Nim orchestrator | **Yes** — delegates to registered gates |
 | `src/gate/runners/gate_hook.nim` | Source for `bin/gate_hook` | **Yes** — gate scheduling, resource limits |
 | `src/gate/manifest.d/_index.json` | Gate registry (SSOT) | **No** — declarative config only |

@@ -95911,6 +95911,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "ContextTokenDecision",
+      "module": "src/gate/runners/gate_hook.nim",
+      "name": "decideContextToken",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ContextTokenDecision",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/gate/runners/gate_hook.nim",
       "name": "isDuplicateAuditEntry",

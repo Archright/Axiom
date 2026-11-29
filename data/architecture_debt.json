@@ -2486,12 +2486,12 @@
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
-      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:91faf317d489d423f0871469d4d8523c2bd521fc9f7ee04cfe0e4f7ad8edce94",
+      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:b4b5c8549183fce76df778d7246cd777b4c2fe32936f801f75ae6c9669e81f24",
       "count": 1,
       "file": "src/gate/gateway.nim",
       "firstSeen": "",
       "lastSeen": "",
-      "rawContentHash": "sha256:0acf623be7af859406da95f44605e565eb173de2dbd8fd656df34839a1ffd367"
+      "rawContentHash": "sha256:15b0da5d27f8318cb7ef2b810a7b1031a28856fa956f48004af72d619b5251ff"
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
@@ -2837,12 +2837,12 @@
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
-      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:742a317dec168fa54aa1c4233ae8a1dda03c0898d9bf6077bc82a07e7118a78d",
+      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:9e9fec3fe2ecb443435237e30572da18efd4ee1aabe2e78c4850f0d83a645fea",
       "count": 5,
       "file": "src/gate/runners/gate_hook.nim",
       "firstSeen": "",
       "lastSeen": "",
-      "rawContentHash": "sha256:df560eb530dc6938067825e30464367a979219f5e49073e71ef03c53c30540db"
+      "rawContentHash": "sha256:cadfef03bfdb472efdedf357cac6c97267f46295980435433823eeaec0dc72ef"
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",

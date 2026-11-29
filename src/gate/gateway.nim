@@ -557,23 +557,6 @@ proc runHookPreCommit(args: seq[string])
       logError("gateway", "[AXIOM GUARD] BLOCKED: Emergency bypass signature invalid")
       quit(1)
 
-  # Context Token Sanitizer — prevent double execution
-  let ctxId = getAxiomEnv(evGateContextId)
-  if ctxId.len > 0:
-    let parts = ctxId.split("_", maxSplit = 1)
-    if parts.len == 2:
-      try:
-        let currentTree = execProcess("git write-tree").strip()
-        if parts[0] == currentTree and currentTree.len > 0:
-          let receiptPath = repoRoot / ".axiom" / "gate_receipt.json"
-          if fileExists(receiptPath):
-            logInfo("gateway", "[GATE] Context token verified — short-circuit (0ms)")
-            quit(0)
-      except CatchableError:
-        discard  # axiom:best-effort(ioboundary catch)
-    logInfo("gateway", "[GATE] Invalid context token — ignoring")
-    delEnv("AXIOM_GATE_CONTEXT_ID")
-
   let gateStage = orch.resolveGateStage("pre-commit")
 
   let forCommit = getEnv("AXIOM_GATE_FOR_COMMIT") == "1"

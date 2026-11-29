@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "total_count": 769,
+  "total_count": 770,
   "generated_count": 423,
-  "hand_written_count": 346,
-  "source_hash": "2f8cd8480ca7c61015fa0ca7cbf97eadea45129e552d084fff2feeab38840a2c",
+  "hand_written_count": 347,
+  "source_hash": "5fda82146428d7cbf0c7f9925171d010c2e5c9cf9985df2ac136c7619092c915",
   "features": [
     {
       "name": "action_cache",
@@ -939,6 +939,16 @@
       "source_module": "",
       "priority": "",
       "runner": "",
+      "origin": "hand-written"
+    },
+    {
+      "name": "context_token",
+      "path": "context_token.feature",
+      "tags": [],
+      "domain": "",
+      "source_module": "",
+      "priority": "",
+      "runner": "context_token_feature_test.nim",
       "origin": "hand-written"
     },
     {

@@ -49,6 +49,57 @@ const AxiomCompileTime* {.intdefine.}: int = 0
   ## Epoch seconds when this binary was compiled. Injected by Bash Shim.
   ## gate_self_check.nim uses this to detect source files modified after compilation.
 
+type ContextTokenDecision* = enum
+  ## Outcome of the pre-commit context-token predicate. Only `ctdShortCircuit`
+  ## permits skipping gate execution; every other value means "run the gates".
+  ## The string values are the operator-facing reason, so the caller does not
+  ## need a branch per outcome to explain itself.
+  ctdNoToken = "absent"
+  ctdFreshnessUnverifiable = "present but freshness unverifiable"
+  ctdStale = "STALE (current write-tree != token)"
+  ctdNoReceipt = "present but no receipt"
+  ctdReceiptInvalid = "present but receipt invalid (corrupt/mismatch/failed)"
+  ctdShortCircuit = "verified"
+
+proc decideContextToken*(token, currentTree, receiptText: string;
+                         receiptExists: bool): ContextTokenDecision {.raises: [].} =
+  ## Fail-closed short-circuit (Theater §0.9): a pre-commit invocation may skip
+  ## gate execution ONLY when ALL of the following hold:
+  ##   (1) context token present,
+  ##   (2) token equals the current staged index (git write-tree) — freshness,
+  ##   (3) receipt exists and parses as JSON,
+  ##   (4) receipt.treeHash == token,            (receipt is for THIS tree)
+  ##   (5) receipt.failedCount == 0.             (previous run really passed)
+  ## Stale / missing / corrupt / mismatch receipts return a non-short-circuit
+  ## decision, so the caller falls through to the normal gate path.
+  ##
+  ## Pure in behaviour: no I/O, no globals, no mutation — the caller supplies the
+  ## environment token, the tree id and the receipt bytes, so the decision is a
+  ## total function of its inputs. Declared `proc` rather than `func` because
+  ## stdlib `parseJson` is annotated `.sideEffect`; `{.raises: [].}` is the
+  ## stronger guarantee that actually matters here.
+  if token.len == 0:
+    return ctdNoToken
+  if currentTree.len == 0:
+    return ctdFreshnessUnverifiable
+  if currentTree != token:
+    return ctdStale
+  if not receiptExists:
+    return ctdNoReceipt
+  var treeHash = ""
+  var failedCount = -1
+  try:
+    let receipt = parseJson(receiptText)
+    if receipt.kind != JObject:
+      return ctdReceiptInvalid
+    treeHash = receipt{"treeHash"}.getStr("")
+    failedCount = receipt{"failedCount"}.getInt(-1)
+  except CatchableError:
+    return ctdReceiptInvalid
+  if treeHash != token or failedCount != 0:
+    return ctdReceiptInvalid
+  ctdShortCircuit
+
 
 proc isDuplicateAuditEntry(auditPath: string, currentTs: int): bool {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Check if the last 5 entries in the audit log share the same timestamp.
@@ -192,16 +243,8 @@ when isMainModule:
       quit(1)
 
   # Context Token — prevent double execution in gateway commit pipeline.
-
-  # Fail-closed short-circuit (Theater §0.9): a pre-commit invocation may skip
-  # gate execution ONLY when ALL of the following hold:
-  #   (1) context token present,
-  #   (2) token equals the current staged index (git write-tree) — freshness,
-  #   (3) receipt exists and parses as JSON,
-  #   (4) receipt.treeHash == token,            (receipt is for THIS tree)
-  #   (5) receipt.failedCount == 0.             (previous run really passed)
-  # Stale / missing / corrupt / mismatch receipts fall through to the normal
-  # gate path (fail-closed); an identical fresh-pass state keeps the 0-token skip.
+  # The decision is the pure `decideContextToken` predicate; this block only
+  # gathers its inputs and performs the delEnv/quit side effects.
   if stage == "pre-commit":
     let ctxId = getAxiomEnv(evGateContextId)
     if ctxId.len > 0:
@@ -211,30 +254,24 @@ when isMainModule:
         currentTree = execProcess("git write-tree").strip()
       except CatchableError:  # axiom:best-effort(freshness probe failed -> no short-circuit)
         currentTree = ""
-      if currentTree.len == 0:
-        logWarn("gate_hook", "[GATE] Context token present but freshness unverifiable — running gates")
-        delEnv("AXIOM_GATE_CONTEXT_ID")
-      elif currentTree != ctxId:
-        logWarn("gate_hook", "[GATE] Context token STALE (current write-tree != token) — running gates")
-        delEnv("AXIOM_GATE_CONTEXT_ID")
-      elif fileExists(receiptPath):
-        var receiptValid = false
-        try:
-          let receipt = parseFile(receiptPath)
-          let receiptTree = receipt{"treeHash"}.getStr("")
-          let failedCount = receipt{"failedCount"}.getInt(-1)
-          receiptValid = receiptTree == ctxId and failedCount == 0
-        except CatchableError:  # axiom:best-effort(corrupt/non-JSON receipt -> invalid)
-          receiptValid = false
-        if receiptValid:
-          logInfo("gate_hook", "[GATE] Context token verified — short-circuit (0ms)")
-          quit(0)
-        logWarn("gate_hook", "[GATE] Context token present but receipt invalid (corrupt/mismatch/failed) — running gates")
-        delEnv("AXIOM_GATE_CONTEXT_ID")
+      var receiptExists = false
+      var receiptText = ""
+      try:
+        receiptExists = fileExists(receiptPath)
+        if receiptExists:
+          receiptText = readFile(receiptPath)
+      except CatchableError:  # axiom:best-effort(unreadable receipt -> treated as invalid)
+        receiptExists = false
+        receiptText = ""
+      let decision = decideContextToken(ctxId, currentTree, receiptText, receiptExists)
+      if decision == ctdShortCircuit:
+        logInfo("gate_hook", "[GATE] Context token verified — short-circuit (0ms)")
+        quit(0)
+      if decision == ctdNoReceipt:
+        logInfo("gate_hook", "[GATE] Context token " & $decision & " — running gates")
       else:
-        # No receipt found → run gates normally
-        logInfo("gate_hook", "[GATE] Context token present but no receipt — running gates")
-        delEnv("AXIOM_GATE_CONTEXT_ID")
+        logWarn("gate_hook", "[GATE] Context token " & $decision & " — running gates")
+      delEnv("AXIOM_GATE_CONTEXT_ID")
 
   # Fail-Secure reconciliation: verify audit log integrity before gate execution
   if stage == "commit-msg":
