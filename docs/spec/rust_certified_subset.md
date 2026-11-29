@@ -108,6 +108,26 @@ unimplementable: the `boRem(boAdd(a,b),256)` path is feasible today — `boAdd`
 `Certified` variant (`proofs/IR/Denotation.lean:124-141`). v1 excludes wrapping arithmetic to
 land a minimal coherent slice; inclusion is a follow-up extension, not an open impossibility.
 
+### 1.5 Scope-out dispositions (reverse-linked capability gaps)
+
+The Rust capability gaps filed as GitHub issues are **dispositions against this declared
+scope**, not unexplained defects. Each row names the clause of this document that already
+bounds the behaviour; closing the issue records that the limit is the DECLARED v1 scope, and
+that widening it is a product-contract amendment (AGENTS.md §0.12), not an agent-owned bug
+fix. The in-tree reference exists so a future auditor can trace the issue number back to the
+scope SSOT (bidirectional link: issue → this section, and this section → the clause).
+
+| Issue | Disposition | Bounding clause in this document |
+|---|---|---|
+| #224 | Rust trust-boundary rows (`rustc→LLBC`, `LLBC→shared canonical`, `dual IR derivation`) are `exists:false` — RECORDED, not trusted; a declared trust assumption, not a defect to assert away | §2 (status update: `AxiomTrustBoundary` rows at `src/core/trusted/trust_boundary.nim:73-90`, register flip is a human-approval axis) and §3 `semanticCaveats` |
+| #226 | No whole-crate/batch verification mode; `--target` accepts exactly one match; multi-candidate runs cannot carry a §6c claim identity. The one-target claim scope is the declared v1 addressing model | §2 "Scope lock — `vks_rust`" (declared targets) and `docs/spec/productization_contract.md:317` (`--target` exactly-one usage) |
+| #228 | Declared-subset coverage of a real crate is intentionally narrow (1 of 2,134 decls for serde_json); the closed subset is the scope choice, not a coverage promise | §1 (`u8`/`u32`/`bool`, straight-line, measured `Switch` only) and §3 `semanticCaveats` |
+| #492 | Inter-declaration propositions (a predicate relating two symbols' values) are unrepresentable in the closed spec grammar; the grammar is per-symbol by design | §1 v1 subset + §2 fail-closed codec boundary (one target ↔ one spec entry) |
+| #494 | Non-default-feature symbols are absent from the pinned extraction set, so a `--target` for them reports `NotFound or Ambiguous`; the extraction feature set is a declared, fixed input, not a name typo | §2 "Status update" (`--features` not passed; extraction set fixed) and §2 target addressing |
+
+This table is the reverse link for those five GitHub issues; the decision to hold them as
+v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
+
 ## 2. Declaration mechanism — three layers, mirroring the Nim case
 
 1. **Fail-closed codec boundary.** Nim precedent: `src/verification/ast_wire.nim` serializes
