@@ -240,8 +240,12 @@ check-imports: bin/check_imports_ast ## Import boundary scan (AST-based, parseSt
 # emitted the identical sidecar (4370 total = 368 error + 4002 warning) on the
 # same tree. Do not remove this as a "speed tweak" — it is the difference
 # between a 14s and a 2s measurement inside a required merge check.
-bin/nimtry: src/gate/nimtry.nim $(wildcard src/gate/nimtry/*.nim)
-	$(NIM) c $(NIM_TOOL_FLAGS) -d:release -o:$@ $<
+#
+# The rule itself lives in ci/checker.mk (included above at line 11): that file
+# must stay self-contained for `make -f ci/checker.mk <target>`, and its
+# dependency set is the whole src tree (an over-approximation — nimtry imports
+# core/* modules, so a nimtry-only dep could leave a stale binary that emits a
+# wrong verdict). Defining it in both files would be a duplicate-recipe error.
 
 # Reference data for the nimtry verdict (issue #462).
 #
@@ -1539,15 +1543,32 @@ bench-cost-probe:
 #   * L2 전체(Lean vacuity/decision-graph/cert-integrity 등 무거운 gate)는
 #     local-verify-static-full 로 분리 — test-fast는 L1 속도에 집중
 # INVARIANT: same source + same environment → same verdict (결정론성 유지).
+#
+# Cache retention (2026-11-29, measured): this target used to `rm -rf` the
+# per-unit nimcache before every run, which destroyed the compiler's own
+# unchanged-module reuse. A/B on a fixed tree, 80 units, 16 cores:
+# wipe=283.6s, warm reuse=103.3s and 100.3s (−63.6%, −180s). Determinism is
+# unaffected — Nim keys recompilation on parsed AST + generated `.nim.c`
+# (config.nims:461), so no stale artifact can survive a source change. Do NOT
+# reintroduce a wipe here; use `make clean-test-cache` when a cold run is
+# genuinely required.
+#
+# Output placement (2026-11-29, measured): the test binary used to be written to
+# /tmp/opencode/ax-ut<N>. `resolveRepoRoot` derives its expectation from
+# `currentSourcePath()`, and a binary living outside the repo tree resolves the
+# walk differently — tests/unit/test_nimtry_repo_root.nim "moving the CWD does
+# not move the root" FAILED for that reason alone, not because of the code under
+# test. Same source, binary in build/test-fast-out → PASS. Outputs stay under
+# build/ (gitignored) so the tree placement can never change a verdict.
 test-fast: ## L1: 빠른 증분 developer verify (캐시 보존, no LTO, 병렬 유닛, fast gates)
 	@echo "=== [L1] test-fast: incremental developer verification (no release/LTO) ==="
 	@$(MAKE) $(GATES_FAST) || exit 1
 	@export AXIOM_CI_PRESERVE_CACHE=1; \
-	rm -rf /tmp/opencode/ax-unittest-cache && mkdir -p /tmp/opencode/ax-unittest-cache; \
+	mkdir -p /tmp/opencode/ax-unittest-cache build/test-fast-out; \
 	i=0; \
 	for t in $(TESTS_FAST_UNIT); do \
 	  i=$$((i+1)); \
-	  ( AXIOM_CI_PRESERVE_CACHE=1 AXIOM_HERMETIC_BUILDING=1 $(NIM) c -r --hints:off --nimcache:/tmp/opencode/ax-unittest-cache/$$i -o:/tmp/opencode/ax-ut$$i "$$t" \
+	  ( AXIOM_CI_PRESERVE_CACHE=1 AXIOM_HERMETIC_BUILDING=1 $(NIM) c -r --hints:off --nimcache:/tmp/opencode/ax-unittest-cache/$$i -o:build/test-fast-out/ax-ut$$i "$$t" \
 	      > /tmp/opencode/ax-ut$$i.log 2>&1 ) & \
 	done; \
 	wait; \

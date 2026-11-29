@@ -265,6 +265,36 @@ GATEWAY_RECORDED_EMPTY_SCOPE = \
 bin/impact_closure_selector: tools/ci/impact_closure_selector.nim
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
 
+# R1-fast lane products. Declared as file targets so GNU make owns the
+# up-to-date decision: the recipe previously ran three unconditional `nim c`
+# invocations, recompiling ~3 binaries on every call even when nothing had
+# changed (measured 31.9s per warm invocation, of which the compile queue was
+# already 0). Make's timestamp graph is the same mechanism DEBT#457 resolved
+# for bin/ax — reuse it instead of re-deriving freshness by hand.
+#
+# Dependency scope is deliberately an over-approximation, never an
+# under-approximation: a stale binary that skips a real import change would
+# produce a wrong verdict, so `run_gate` (which imports src/gate/lib,
+# src/infrastructure and src/core) depends on the whole src tree. Statting
+# ~1.3k files per invocation is microseconds; a missed rebuild is a bad verdict.
+bin/run_gate: src/cli/run_gate.nim $(shell find src -name '*.nim')
+	$(NIM) c $(NIM_TOOL_FLAGS) -d:release -o:$@ $<
+
+# The batch runner imports only std + the checksums package (see its imports),
+# so the file itself is its complete dependency set.
+bin/all_gateway_runner: tests/gateway/all_gateway_runner.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -d:release -o:$@ $<
+
+# checker.mk must stay self-contained (`make -f ci/checker.mk <target>` is the
+# documented standalone form, and the closure deriver resolves these products),
+# so the nimtry dependency is declared here rather than borrowed from the
+# Makefile's own bin/nimtry rule. Same over-approximation rule as run_gate: a
+# missing rebuild is a wrong verdict, a needless stat is free.
+bin/nimtry: src/gate/nimtry.nim $(shell find src -name '*.nim')
+	$(NIM) c $(NIM_TOOL_FLAGS) -d:release -o:$@ $<
+
+GATEWAY_FAST_LANE_PRODUCTS := bin/run_gate bin/nimtry bin/all_gateway_runner
+
 test-gateway: gateway-provision ## landing lane — committed policy set (LG-001..014, §0.7 비즈니스 BDD)
 	@bin/impact_closure_selector --policy-files "$(LANDING_POLICY)" >/dev/null || { echo "[AXIOM GATE] FAIL — landing policy unreadable/invalid: $(LANDING_POLICY)"; exit 1; }
 	@echo "[AXIOM GATE] Running Gateway Business Test Suite (landing policy set)..."
@@ -598,11 +628,8 @@ ci-bootstrap: ## Build tools -> init hooks -> baseline (prerequisites for all st
 # --skip-known-failing policy; only the test list is filtered. R1-fast PASS
 # implies nothing about R1-full; R1-full always runs afterwards in the same job.
 T ?= tests/gateway/run_gate_feature_test.nim
-test-gateway-fast: ## R1-fast — 단일 gateway correctness test (기본 run_gate_feature_test) / usage: make test-gateway-fast [T=tests/gateway/<test>.nim]
+test-gateway-fast: $(GATEWAY_FAST_LANE_PRODUCTS) ## R1-fast — 단일 gateway correctness test (기본 run_gate_feature_test) / usage: make test-gateway-fast [T=tests/gateway/<test>.nim]
 	@echo "[AXIOM GATE] R1-fast: building gateway fast-lane binaries..."
-	@nim c --hints:off -d:release -o:bin/run_gate src/cli/run_gate.nim
-	@nim c --hints:off -d:release -o:bin/nimtry src/gate/nimtry.nim
-	@nim c --hints:off -d:release -o:bin/all_gateway_runner tests/gateway/all_gateway_runner.nim
 	@echo "[AXIOM GATE] R1-fast: running $(T)..."
 	@AXIOM_JOBS=$(if $(filter $(AXIOM_CI),1),2,$(shell nproc)) ./bin/all_gateway_runner --skip-known-failing=config/known_failing_gateway.txt --probe-known-failing --junit-output=build/gateway-junit.xml "$(T)"
 

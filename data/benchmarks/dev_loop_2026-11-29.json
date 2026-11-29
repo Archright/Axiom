@@ -1,0 +1,104 @@
+{
+  "schema": "axiom.dev-loop-baseline.v1",
+  "capturedAt": "2026-11-29",
+  "host": {
+    "os": "Ubuntu-24.04 (WSL2)",
+    "cpuCount": 16,
+    "nim": "Nim Compiler Version 2.2.10 [Linux: amd64]",
+    "make": "GNU Make 4.3",
+    "lean": "4.33.0 (elan)",
+    "z3": "4.13.3",
+    "rust": "installed (~/.cargo/bin/rustc)"
+  },
+  "base": {
+    "originMain": "63e19a33",
+    "worktree": "/home/wintr/wt-accel",
+    "branch": "workstream/dev-speed-accel"
+  },
+  "method": {
+    "timer": "bash EPOCHREALTIME (millisecond resolution)",
+    "rules": [
+      "A single fixed tree is measured; no source edits between reps.",
+      "Cold = first run after a cache-clearing precondition stated per scenario.",
+      "Warm = consecutive run with caches retained.",
+      "Every number below was executed on this host; none is quoted from older documents."
+    ]
+  },
+  "scenarios": {
+    "build": {
+      "command": "make build",
+      "reps": [
+        { "run": 1, "wallS": 162.483, "note": "cold (empty build/nimcache in a fresh worktree)" },
+        { "run": 2, "wallS": 24.242, "note": "warm" },
+        { "run": 3, "wallS": 25.270, "note": "warm" }
+      ],
+      "finding": "The existing module cache already works: warm is 6.7x faster than cold. The claim that every build is forced cold is FALSE on this tree (config.nims:461 states build/nimcache is never cleared)."
+    },
+    "testFast": {
+      "command": "make test-fast (gate phase excluded; unit compile+run loop only, 80 units)",
+      "ab": [
+        { "variant": "with rm -rf (pre-change)", "wallS": 283.604, "reps": 1 },
+        { "variant": "without rm -rf (post-change)", "wallS": 103.319, "reps": 1 },
+        { "variant": "without rm -rf (post-change)", "wallS": 100.257, "reps": 1 }
+      ],
+      "deltaS": -180.285,
+      "deltaPct": -63.6,
+      "cause": "Makefile:1522 deleted /tmp/opencode/ax-unittest-cache before every run, discarding the compiler's unchanged-module reuse. Nim already skips unchanged modules (manual: SHA1/generated-.nim.c comparison); the script defeated it.",
+      "determinism": "Unaffected: recompilation is keyed on parsed AST + generated .nim.c, so no stale artifact survives a source change."
+    },
+    "testFastOutDir": {
+      "command": "same unit, two output placements",
+      "cases": [
+        { "binaryOut": "/tmp (pre-change)", "test": "tests/unit/test_nimtry_repo_root.nim", "result": "FAILED 'moving the CWD does not move the root' (resolveRepoRoot() was /)" },
+        { "binaryOut": "build/test-fast-out (post-change)", "test": "tests/unit/test_nimtry_repo_root.nim", "result": "PASS" }
+      ],
+      "cause": "resolveRepoRoot derives its expectation from currentSourcePath(); a binary outside the repo tree resolves the walk differently. The failure was an artifact of output placement, not of the code under test."
+    },
+    "gatewaySingle": {
+      "command": "make test-gateway-fast T=tests/gateway/anti_theater_gate_feature_test.nim",
+      "phases": [
+        { "variant": "baseline (time-stamped nimcache, inline nim c)", "wallS": [57.900, 37.781, 32.412] },
+        { "variant": "stable nimcache, still inline nim c", "wallS": [46.976, 31.919, 31.808] },
+        { "variant": "stable nimcache + make file targets", "wallS": [17.617, 0.154, 0.181], "note": "rep 1 rebuilds the 3 lane products once; reps 2-3 are up-to-date" }
+      ],
+      "finding": "Two independent causes stacked: (a) runId=epochTime() forced a fresh per-run nimcache so every compile started empty even though the binary cache said queue=0; (b) test-gateway-fast unconditionally recompiled bin/run_gate, bin/nimtry, bin/all_gateway_runner on every invocation."
+    },
+    "landingLane": {
+      "command": "bin/all_gateway_runner over config/policy/landing_required_gateway_tests.json (13 tests)",
+      "reps": [
+        { "run": 1, "wallS": 30.070, "compileQueue": 0, "cached": 13 },
+        { "run": 2, "wallS": 21.215, "compileQueue": 0, "cached": 13 },
+        { "run": 3, "wallS": 21.964, "compileQueue": 0, "cached": 13 }
+      ],
+      "note": "Warm floor is test execution, not compilation: all 13 binaries are cached. 1 of 13 tests fails for a pre-existing reason (see preExistingFailures)."
+    }
+  },
+  "preExistingFailures": {
+    "method": "git stash of all changes, then re-run on the identical origin/main tree",
+    "confirmed": [
+      { "test": "tests/gateway/run_gate_feature_test.nim", "cause": "bin/run_gate nimtry step reports 1 new SAFETY-proc-purity violation at src/cli/main.nim:53 not in baseline", "reproducesWithoutChanges": true },
+      { "test": "tests/unit/test_rust_replay_adapter.nim", "cause": "Rust channel/replay probe expectations unmet on this host", "reproducesWithoutChanges": true },
+      { "test": "tests/unit/test_bug_verdict_projection.nim", "cause": "Lean parse-bound leg (eaAgreed) not satisfied on this host", "reproducesWithoutChanges": true }
+    ],
+    "notCausedByThisSlice": true
+  },
+  "refutedClaims": [
+    {
+      "claim": "Every build is forced cold because hermetic rmDir deletes build/nimcache (local_dev_benchmark_2026_08_13.md).",
+      "verdict": "FALSE for the current tree",
+      "evidence": "config.nims:461 documents that build/nimcache is never cleared; measured cold 162.5s vs warm 24.2s proves reuse. The 2026-08-13 document is stale."
+    },
+    {
+      "claim": "Adopting --incremental:on or --ic:on is the next lever.",
+      "verdict": "UNAVAILABLE on the pinned toolchain",
+      "evidence": "nim 2.2.10 --fullhelp exposes no --incremental/--ic. doc/ic.md (Nim devel) is 2.4+; advopt lists --incremental as 'experimental'. Removing the harness-imposed wipes already recovers more than these flags promise, with no DEBT#457-class risk."
+    }
+  ],
+  "authorityAudit": {
+    "frozenPathsUntouched": [".githooks/**"],
+    "controlledPathsTouched": ["Makefile", "ci/checker.mk"],
+    "productPathsTouched": ["tests/gateway/all_gateway_runner.nim"],
+    "debt457": "Not violated: no --usenimcache reintroduction, no content-hash output suffix; make file targets use stable --out names.",
+    "note": "config/trusted_checker_closure.json lists tests/gateway/all_gateway_runner.nim at line 4419; a re-anchor (bin/reanchor_pin --write) is part of the landing procedure, not a new authority."
+  }
+}

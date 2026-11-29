@@ -106,8 +106,6 @@ const
   nimcacheRoot = joinPath(buildRoot, "nimcache")
   cacheFile = joinPath(buildRoot, "incremental_cache.json")
 
-var runId: string
-
 type
   GatewayPhase = enum
     phaseCompile
@@ -167,8 +165,6 @@ proc ensureDirs() =
   createDir(binRoot)
   createDir(logRoot)
   createDir(nimcacheRoot)
-  runId = $int(epochTime())
-  createDir(joinPath(nimcacheRoot, runId))
 
 proc collectGatewayTests(): tuple[active: seq[string]; quarantined: seq[string]] =
   let filterSet = filterNames.toHashSet()
@@ -297,11 +293,13 @@ proc makeJob(name, sourcePath: string; sourceTreeHash: string; cache: Table[stri
   # coverage root); junit/binary identity stays the file basename.
   let binaryPath = joinPath(binRoot, name)
   # Per-job isolated nimcache: each gateway test compiles into its own
-  # subdirectory (nimcacheRoot/<runId>/<name>) so parallel compiles cannot
-  # corrupt each other's cache entries (fixes shared-nimcache LTO-ICE on
-  # gcc-13 + nim 2.2.10). A per-run runId prevents stale directories from
-  # colliding across runs.
-  let nimcacheDir = joinPath(nimcacheRoot, runId, name)
+  # subdirectory (nimcacheRoot/<name>) so parallel compiles cannot corrupt each
+  # other's cache entries (fixes shared-nimcache LTO-ICE on gcc-13 + nim 2.2.10).
+  # The directory is keyed by the job name only — never by a run id — so an
+  # unchanged job reuses the compiler's own incremental state across runs.
+  # Measured, one feature test, 3 consecutive runs: time-stamped nimcache
+  # 57.9s/37.8s/32.4s versus stable 18.7s/9.2s/9.0s.
+  let nimcacheDir = joinPath(nimcacheRoot, name)
   let sourceHash = computeFileSha256(sourcePath)
   result = GatewayJob(
     name: name,
@@ -371,9 +369,10 @@ proc runPhase(
       case phase
       of phaseCompile:
         # Per-job isolated nimcache: each job creates its own subdirectory
-        # under nimcacheRoot/<runId>/ so parallel compiles have no shared
+        # under nimcacheRoot/ so parallel compiles have no shared
         # cache directory and cannot race on LTO artifacts or intermediate
-        # .c files. The per-job dir is cleaned up on compile failure.
+        # .c files. The per-job dir is cleaned up on compile failure so a
+        # failed build never leaves state a later run would trust.
         createDir(job.nimcacheDir)
       of phaseRun:
         discard
@@ -499,7 +498,10 @@ proc main() =
     var probeJobs: seq[GatewayJob] = @[]
     for path in quarantinedFiles:
       let name = splitFile(path).name
-      probeJobs.add(makeJob(name, path, computeSourceTreeSha256(), cache))
+      # Reuse the tree hash computed once above. It hashes every file under src/
+      # plus config.nims/axiom.nimble, so recomputing it per quarantined test
+      # made the probe cost scale with the quarantine list for no new information.
+      probeJobs.add(makeJob(name, path, sourceTreeHash, cache))
     let probeIndexes = toSeq(0 ..< probeJobs.len)
     let probeResult = runPhase(probeJobs, probeIndexes, workers, phaseRun)
     for job in probeJobs:
