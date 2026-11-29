@@ -259,6 +259,17 @@ plus `13 s` of scheduling gaps, for `336 s`. That chain, not the job count, is w
 verification must not lengthen: a stage added inside a sharded or slack-bearing stage costs
 nothing on the wall, and a stage added in series costs its full duration.
 
+**The pole is content-dependent: the chain above is one instance, not the shape of the
+pipeline.** On the same merge queue on the same day, a docs-only batch (PR #568, merge
+`3ce5a79f`) had a batch wall of `346 s` with `admission-gate` as the last finisher, while a
+code batch (PR #569, merge `7090fc1f`) had `568 s` with `axiom-operational-slice` as the last
+finisher, on the serial chain `axiom-operational-slice 259 s -> readiness-payload 274 s ->
+readiness-verdict 11 s` plus `24 s` of scheduling gaps; the `admission-gate` chain in that
+batch was `371 s` and not the binding path. A verification added to that serial chain costs its
+full duration, while `static-gates` carried `322 s` of slack on the parallel branch. That is a
+measurement under §5.3, so it produces an observation and never a merge verdict, and it adds no
+gate, check, or required context.
+
 ## §6. Overrun semantics
 
 | observation | meaning | what it does | what it does not do |
