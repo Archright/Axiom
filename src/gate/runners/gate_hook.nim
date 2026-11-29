@@ -196,10 +196,12 @@ when isMainModule:
   # Fail-closed short-circuit (Theater §0.9): a pre-commit invocation may skip
   # gate execution ONLY when ALL of the following hold:
   #   (1) context token present,
-  #   (2) token equals the current staged index (git write-tree) — freshness,
+  #   (2) the token's tree half equals the current staged index (git write-tree),
   #   (3) receipt exists and parses as JSON,
-  #   (4) receipt.treeHash == token,            (receipt is for THIS tree)
-  #   (5) receipt.failedCount == 0.             (previous run really passed)
+  #   (4) receipt.treeHash == that tree,          (receipt is for THIS tree)
+  #   (5) receipt.failedCount == 0.               (previous run really passed)
+  # The token is `<treeHash>_<nonce>`; the predicate lives in gate/attestation so
+  # this lane and the axiom-gate hook lane decide identically.
   # Stale / missing / corrupt / mismatch receipts fall through to the normal
   # gate path (fail-closed); an identical fresh-pass state keeps the 0-token skip.
   if stage == "pre-commit":
@@ -214,16 +216,15 @@ when isMainModule:
       if currentTree.len == 0:
         logWarn("gate_hook", "[GATE] Context token present but freshness unverifiable — running gates")
         delEnv("AXIOM_GATE_CONTEXT_ID")
-      elif currentTree != ctxId:
+      elif contextTokenTree(ctxId) != currentTree:
         logWarn("gate_hook", "[GATE] Context token STALE (current write-tree != token) — running gates")
         delEnv("AXIOM_GATE_CONTEXT_ID")
       elif fileExists(receiptPath):
         var receiptValid = false
         try:
           let receipt = parseFile(receiptPath)
-          let receiptTree = receipt{"treeHash"}.getStr("")
-          let failedCount = receipt{"failedCount"}.getInt(-1)
-          receiptValid = receiptTree == ctxId and failedCount == 0
+          receiptValid = receiptConfirmsPass(ctxId, currentTree,
+            receipt{"treeHash"}.getStr(""), receipt{"failedCount"}.getInt(-1))
         except CatchableError:  # axiom:best-effort(corrupt/non-JSON receipt -> invalid)
           receiptValid = false
         if receiptValid:
