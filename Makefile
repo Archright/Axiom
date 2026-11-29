@@ -315,7 +315,21 @@ bin/purity_check: tools/local_purity_check.nim
 DEBT_AUDIT_SRCS := tools/debt_engine.nim $(wildcard src/core/debt/*.nim) \
                    $(wildcard src/infrastructure/debt_audit/*.nim)
 
-bin/debt_engine: $(DEBT_AUDIT_SRCS)
+# `bin/nimtry` is a prerequisite, and deliberately NOT order-only.
+#
+# `bin/debt_engine --validate` reports its `nimtry_violations` dimension by
+# running the instrument itself (tools/debt_engine.nim evalNimtryViolations), and
+# the required check `.github/workflows/debt-registry-gate.yml` invokes
+# `make bin/debt_engine` and `bin/debt_engine --validate` as two separate steps.
+# Without this prerequisite the binary did not exist at the moment of judgement,
+# so the declared dimension was skipped on every run — measured on origin/main:
+#   [skip] nimtry_violations: evaluator binary unavailable (bin/nimtry)
+# Presence alone would stop the skip, but freshness is part of the contract: a
+# stale instrument measures with outdated rules, which is the same failure the
+# evaluator already guards by deleting the sidecar before measuring.
+# CI checks out `bin/` empty (.gitignore:29 `bin/*`), so a fresh job builds both;
+# locally this costs one recompile of debt_engine when the instrument changes.
+bin/debt_engine: $(DEBT_AUDIT_SRCS) bin/nimtry
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
 
 bin/check_imports_ast: tools/check_imports_ast.nim
