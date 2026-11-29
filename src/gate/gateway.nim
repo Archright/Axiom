@@ -386,7 +386,7 @@ proc runCommitCommand(args: seq[string]): int
   if fileExists(gateHook) or axiomGateBin.len > 0:
     let treeHash = execProcess("git write-tree").strip()
     if treeHash.len > 0:
-      contextToken = treeHash
+      contextToken = treeHash & "_" & $getMonoTime().ticks
       putEnv("AXIOM_GATE_CONTEXT_ID", contextToken)
     let (gateOutput, gateExit) = runGateHookWithTimeout(projectRoot, forCommit = true)
     if gateExit != 0:
@@ -560,17 +560,16 @@ proc runHookPreCommit(args: seq[string])
   # Context Token Sanitizer — prevent double execution
   let ctxId = getAxiomEnv(evGateContextId)
   if ctxId.len > 0:
-    let parts = ctxId.split("_", maxSplit = 1)
-    if parts.len == 2:
-      try:
-        let currentTree = execProcess("git write-tree").strip()
-        if parts[0] == currentTree and currentTree.len > 0:
-          let receiptPath = repoRoot / ".axiom" / "gate_receipt.json"
-          if fileExists(receiptPath):
-            logInfo("gateway", "[GATE] Context token verified — short-circuit (0ms)")
-            quit(0)
-      except CatchableError:
-        discard  # axiom:best-effort(ioboundary catch)
+    try:
+      let currentTree = execProcess("git write-tree").strip()
+      let receiptPath = repoRoot / ".axiom" / "gate_receipt.json"
+      let receipt = if fileExists(receiptPath): parseFile(receiptPath) else: newJNull()
+      if receiptConfirmsPass(ctxId, currentTree, receipt{"treeHash"}.getStr(""),
+          receipt{"failedCount"}.getInt(-1)):
+        logInfo("gateway", "[GATE] Context token verified — short-circuit (0ms)")
+        quit(0)
+    except CatchableError:
+      discard  # axiom:best-effort(ioboundary catch)
     logInfo("gateway", "[GATE] Invalid context token — ignoring")
     delEnv("AXIOM_GATE_CONTEXT_ID")
 
