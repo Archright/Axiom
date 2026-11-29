@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-11-28T21:52:51+09:00",
+  "created": "2026-11-29T19:24:09+09:00",
   "total_violations": 4376,
   "by_severity": {
     "warning": 4008,
@@ -911,10 +911,10 @@
       "severity": "warning"
     },
     {
-      "id": "938a592aa9dbbc2788a07386f43c6fba07265cc0f9a20153d13a7a16f7cecad0",
+      "id": "21aef85e9047537e002a88bed6a9b2d603eccf9e3bbf625d7807b9c8c84617ce",
       "rule": "SOLID",
       "file": "src/core/gate/gate_memo.nim",
-      "detail": "[soc-surface-area] src/core/gate/gate_memo.nim has 36 exported functions (layer core max 15)",
+      "detail": "[soc-surface-area] src/core/gate/gate_memo.nim has 37 exported functions (layer core max 15)",
       "severity": "warning"
     },
     {
@@ -2461,7 +2461,7 @@
       "id": "913cf7016febd51b1db9048781715233400db2a8256dfe07187e6abe46726e93",
       "rule": "SOLID",
       "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[soc-surface-area] src/gate/runners/debt_integrity_gate.nim:431 function run spans 119 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/gate/runners/debt_integrity_gate.nim:476 function run spans 119 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -8201,7 +8201,7 @@
       "id": "ef5a0c6af1cdae5b19aa22c2dfdd4754bc91c372626fa23c647fc6a121788211",
       "rule": "SAFETY-proc-purity",
       "file": "src/core/gate/gate_memo.nim",
-      "detail": "[safety-proc-purity] memoPath (src/core/gate/gate_memo.nim:348) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] memoPath (src/core/gate/gate_memo.nim:372) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
