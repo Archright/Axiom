@@ -1,6 +1,6 @@
 # Git Hooks Architecture
 
-> **Status**: Active specification (Phase 1 of Bash→Nim migration)
+> **Status**: Historical design record — the Phase 1 (Bash→Nim) target architecture. It is **not** a description of current behaviour: `gate_list.nim` is retired, the gate registry is `src/gate/manifest.d/_index.json`, and the hooks perform their own Part 0 placement/topology assertions. Current authority: `.githooks/pre-commit`, `.githooks/pre-push`, `src/gate/manifest.d/_index.json`.
 > **SSOT**: This file + `AGENTS.md` §0.3 (Gate Layer Boundary)
 > **Created**: 2026-06-17
 

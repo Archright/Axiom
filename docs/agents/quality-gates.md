@@ -4,11 +4,14 @@
 
 ## 3.1 Pre-commit Pipeline
 
-1. `intent_gate`, `spec_presence_gate`, `test_coverage_gate` — BDD Contract Gates (Tier 0)
-2. `nim check` on all staged `.nim` files (warningAsError:UnusedImport)
-3. `procedure_gate` — 4-step integrity per `src/` change (checks for BDD feature evidence)
-4. `nimtry --full-tree` — unified architecture analysis (Tier 2d)
-5. `memory_policy_gate` — AGENTS.md SSOT boundary enforcement
+The commit path has two live implementations:
+
+| Path | Entry point | What runs |
+|---|---|---|
+| `git commit` | `.githooks/pre-commit` | Part 0 worktree-placement and nested-topology assertions (fail-closed), `nim check` on staged `.nim` files, then `anti_theater_gate`, `layer_enforcement_gate`, `stale_cert_gate`, `canonical_build_gate` (only when `src/` or `config/` is staged), `publication_provenance_validator` |
+| `bin/axiom-gate commit` | `src/gate/gateway.nim` | the orchestrator's own phase set; it invokes git with `--no-verify` and runs the gates itself |
+
+The authoritative gate registry is `src/gate/manifest.d/_index.json` (54 entries). Gates are declared there, not in a hand-maintained list. `docs/spec/hooks_architecture.md` is a pre-migration design record and does not describe current behaviour.
 
 ## 3.1b Gate Memoization Cache
 
