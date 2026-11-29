@@ -38,6 +38,30 @@ type CasAddress* = distinct string
   ## A 64-char hex SHA-256 hash that uniquely identifies content.
   ## The first 2 chars form the subdirectory, the remaining 62 form the filename.
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+# ── Context-token wire format `<treeHash>_<nonce>` ────────────────────────────
+# The pre-commit gates may be skipped when the same staged index was already
+# verified in this session. Only the tree half of the token carries meaning; the
+# nonce keeps every run's token distinct so a token can never be mistaken for one
+# from an earlier run. The writer (`axiom-gate commit`) and both readers
+# (`axiom-gate hook`, `bin/gate_hook`) share this predicate — before it existed the
+# writer emitted a bare tree id while the readers parsed a two-field composite, so
+# the skip was unreachable on one lane and would have disagreed with the other had
+# it ever fired.
+
+func receiptConfirmsPass*(contextId, currentTree, receiptTree: string;
+                          receiptFailedCount: int): bool {.raises: [].} =
+  ## Fail-closed short-circuit predicate (Theater §0.9). The gates may be skipped
+  ## ONLY when the token names the staged index that is on disk now AND the
+  ## receipt was written for that same tree by a run that reported zero failures.
+  ## Anything stale, missing, corrupt or unmatched evaluates false, which leaves
+  ## the caller on the gate path.
+  ##
+  ## The token's tree half is its leading `_`-separated field; a legacy bare tree
+  ## id has no separator and so resolves to itself.
+  let tree = contextId.split("_", maxSplit = 1)[0]
+  currentTree.len > 0 and tree == currentTree and
+    tree == receiptTree and receiptFailedCount == 0
+
 proc casSubdir*(ca: CasAddress): string {.inline, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## The 2-char directory prefix (hash[:2]).
   string(ca)[0..1]

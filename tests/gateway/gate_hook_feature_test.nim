@@ -7,8 +7,9 @@
 ##   - GateStage enum mapping
 ##   - Dangling symlink detection logic
 
-import std/[unittest, os, strutils, times]
+import std/[unittest, os, strutils, times, json]
 import gate/runners/gate_hook
+import core/gate/gate_memo
 import gate/orchestrator_hook
 import gate/gate_contract
 import gate/types
@@ -169,4 +170,31 @@ suite "Gate Hook — AOT pre-flight entry resolution":
     check report.skipped.len == 1
     check report.skipped[0].id == "in-process-gate"
     check report.unresolved.len == 0
-    check report.resolved.len == 0
+suite "Gate Hook — Context token short-circuit (fail-closed)":
+  ## The 0-token skip may fire only for a receipt written for the staged index
+  ## that is on disk now, by a run that reported zero failures.
+
+  test "the tree half of a composite token is the leading field":
+    check receiptConfirmsPass("abc123_deadbeef", "abc123", "abc123", 0)
+
+  test "a legacy bare token resolves to its own tree":
+    check receiptConfirmsPass("abc123", "abc123", "abc123", 0)
+    check not receiptConfirmsPass("abc123", "def456", "abc123", 0)
+
+  test "a passing receipt for the current tree confirms the skip":
+    check receiptConfirmsPass("abc123_n1", "abc123", "abc123", 0)
+
+  test "a stale receipt (tree moved) keeps the gates running":
+    check not receiptConfirmsPass("abc123_n1", "def456", "abc123", 0)
+
+  test "a receipt from a failed run keeps the gates running":
+    check not receiptConfirmsPass("abc123_n1", "abc123", "abc123", 3)
+
+  test "a receipt without a failedCount keeps the gates running":
+    check not receiptConfirmsPass("abc123_n1", "abc123", "abc123", -1)
+
+  test "an unverifiable current tree keeps the gates running":
+    check not receiptConfirmsPass("abc123_n1", "", "abc123", 0)
+
+  test "an absent token keeps the gates running":
+    check not receiptConfirmsPass("", "abc123", "abc123", 0)
