@@ -219,12 +219,12 @@
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
-      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:939e04a88ef47340cdc4fe7c8da94b2ee689fa88242d39d200e5a4aecee8c418",
+      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:13290282ce6284e16e6e344d584c5dfb18609dfe083456649518f42ae34d8845",
       "count": 1,
       "file": "src/cli/precompile_gates.nim",
       "firstSeen": "",
       "lastSeen": "",
-      "rawContentHash": "sha256:aa11dc08b9312a0846fe0ac91bfafec1e466b096ae92db192b5bb3e54fe82313"
+      "rawContentHash": "sha256:3a301e04344451676d30cd5a238f193e136a60e8f16fa21850d509090503a851"
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
