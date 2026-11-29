@@ -615,10 +615,9 @@ proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]
              (if res.output.len > 0: " (" & res.output.strip() & ")" else: ""))
 
   let elapsed = epochTime() - startTime
-
-  logError("precompile_gates", "[precompile] Done in " & formatFloat(elapsed, ffDecimal, 1) &
-                   "s: " & $compiled & " compiled, " & $cached & " cached, " &
-                   $failed & " failed")
+  let summary = "[precompile] Done in " & formatFloat(elapsed, ffDecimal, 1) &
+    "s: " & $compiled & " compiled, " & $cached & " cached, " & $failed & " failed"
+  if failed > 0: logError("precompile_gates", summary) else: logInfo("precompile_gates", summary)
 
   currentFingerprint.createdAt = $now().utc
   writeLockFileAtomic(lockPath, currentFingerprint)
