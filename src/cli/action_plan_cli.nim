@@ -152,7 +152,7 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
     ),
     CommandHelpEntry(
       name: "ax status",
-      usage: "[--json] [--history] [--gate <id>]",
+      usage: "[--json] [--history] [--gate <id>] [--allow-missing]",
       description: "Show Product State (canonical claim/artifact summary) and gate dashboard status."
     ),
     CommandHelpEntry(
