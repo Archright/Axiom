@@ -434,7 +434,7 @@ check-arch: bin/nimtry nimtry-baseline-check ## Architecture violation check (ni
 check-mcp: ## MCP module compile check
 	$(NIM) check --hints:off src/mcp/tools.nim
 
-check-debt: bin/debt_engine ## Debt synchronization validator
+check-debt: bin/debt_engine bin/layer_enforcement_gate bin/effect_contract_projection ## Debt synchronization validator
 	@echo "=== Debt synchronization validator ==="
 	@bin/debt_engine --validate
 
