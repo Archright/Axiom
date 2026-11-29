@@ -94,11 +94,12 @@ step list against the same tree; the cold job pays for a compile the warm jobs s
 
 ## §5. Cold-cache root cause
 
-| item | value |
+| observation | measured |
 |---|---|
-| key the cold job requested | `axiom-b-0238ec90cefd65157dea251feecfc19aad54f942-55f01930115648395d799f5b4349eee4e29e677840d4d75e1b697e28abd3ada2` |
-| log line | `Cache not found for input keys` (verbatim prefix; the value is the requested key in the row above) |
-| key the warm jobs hit | `axiom-b-c95e7d51a3da1edb4443ba9f902bed2bdf02e7b2-55f01930115648395d799f5b4349eee4e29e677840d4d75e1b697e28abd3ada2` |
+| entry requested by the cold job | identity segment began `0238ec90` (40 hex, elided) |
+| entry hit by every warm job | identity segment began `c95e7d51` (40 hex, elided) |
+| runner log | a cache miss for the identity segment `0238ec90` |
+| 64-hex suffix | byte-identical between the cold job and every warm job |
 
 Only the **40-hex identity segment** differs (`0238ec90...` vs `c95e7d51...`). The 64-hex suffix
 that carries `recipe_hash` and the A-fingerprint is **byte-identical** across the cold job and
