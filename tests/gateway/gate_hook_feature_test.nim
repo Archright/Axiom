@@ -175,10 +175,11 @@ suite "Gate Hook — Context token short-circuit (fail-closed)":
   ## that is on disk now, by a run that reported zero failures.
 
   test "the tree half of a composite token is the leading field":
-    check contextTokenTree("abc123_deadbeef") == "abc123"
+    check receiptConfirmsPass("abc123_deadbeef", "abc123", "abc123", 0)
 
-  test "a legacy bare token resolves to itself":
-    check contextTokenTree("abc123") == "abc123"
+  test "a legacy bare token resolves to its own tree":
+    check receiptConfirmsPass("abc123", "abc123", "abc123", 0)
+    check not receiptConfirmsPass("abc123", "def456", "abc123", 0)
 
   test "a passing receipt for the current tree confirms the skip":
     check receiptConfirmsPass("abc123_n1", "abc123", "abc123", 0)

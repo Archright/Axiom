@@ -216,7 +216,10 @@ when isMainModule:
       if currentTree.len == 0:
         logWarn("gate_hook", "[GATE] Context token present but freshness unverifiable — running gates")
         delEnv("AXIOM_GATE_CONTEXT_ID")
-      elif contextTokenTree(ctxId) != currentTree:
+      # The receipt half is satisfied by construction here (tree == receiptTree,
+      # failedCount == 0), so this asks exactly one question: does the token name
+      # the staged tree that is on disk now? A mismatch is the stale case.
+      elif not receiptConfirmsPass(ctxId, currentTree, currentTree, 0):
         logWarn("gate_hook", "[GATE] Context token STALE (current write-tree != token) — running gates")
         delEnv("AXIOM_GATE_CONTEXT_ID")
       elif fileExists(receiptPath):
