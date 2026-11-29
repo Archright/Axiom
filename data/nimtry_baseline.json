@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-11-29T19:24:09+09:00",
+  "created": "2026-11-29T19:50:53+09:00",
   "total_violations": 4376,
   "by_severity": {
     "warning": 4008,
@@ -2136,24 +2136,24 @@
       "severity": "warning"
     },
     {
-      "id": "28f89473167bf9927c3fa833f4227bfc2e82ccc937ba04cf36f3b1e8a5dc975d",
+      "id": "ea98cba09d091d206c0c6b0599feeb895ad7b6b5805eec773a51b9a70e3e607a",
       "rule": "SOLID",
       "file": "src/gate/gateway.nim",
-      "detail": "[soc-surface-area] src/gate/gateway.nim:505 function runHookPreCommit spans 127 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/gate/gateway.nim:505 function runHookPreCommit spans 126 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "709f724bfdd7582b7b27f8d46a9802a92510edbf9d6a8824608b29c026298211",
       "rule": "SOLID",
       "file": "src/gate/gateway.nim",
-      "detail": "[soc-surface-area] src/gate/gateway.nim:674 function runHookPrepareCommitMsg spans 85 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/gate/gateway.nim:673 function runHookPrepareCommitMsg spans 85 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "290c3bb33df8d8ad1b797da73168d880e25bbc31e7f15f9cb1471ec265d73a79",
       "rule": "SOLID",
       "file": "src/gate/gateway.nim",
-      "detail": "[soc-surface-area] src/gate/gateway.nim:840 function runHookPrePush spans 70 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/gate/gateway.nim:839 function runHookPrePush spans 70 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -7361,7 +7361,7 @@
       "id": "cc3b0e2832c2b2e2814d62b19e3503f64720bedb06f6d32afb6793204c45a3d2",
       "rule": "SAFETY-no-main-module-in-src",
       "file": "src/gate/gateway.nim",
-      "detail": "[safety-forbidden-patterns] src/gate/gateway.nim:1001 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule.",
+      "detail": "[safety-forbidden-patterns] src/gate/gateway.nim:1000 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule.",
       "severity": "error"
     },
     {
@@ -8943,7 +8943,7 @@
       "id": "8feff8d2fb3cc09a3ec1e8e89bceda095c0547de00919071cff2c4aa3a8e38e4",
       "rule": "SAFETY-proc-purity",
       "file": "src/gate/gateway.nim",
-      "detail": "[safety-proc-purity] isRecentEpoch (src/gate/gateway.nim:705) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] isRecentEpoch (src/gate/gateway.nim:704) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -15663,56 +15663,56 @@
       "id": "290693361cb273f4a8959ac89636168b51b212e8dfe98c9a552fa3b4e239fbf8",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/gateway.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:674 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:673 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "290693361cb273f4a8959ac89636168b51b212e8dfe98c9a552fa3b4e239fbf8",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/gateway.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:692 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:691 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "290693361cb273f4a8959ac89636168b51b212e8dfe98c9a552fa3b4e239fbf8",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/gateway.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:698 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:697 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "290693361cb273f4a8959ac89636168b51b212e8dfe98c9a552fa3b4e239fbf8",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/gateway.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:705 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:704 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "290693361cb273f4a8959ac89636168b51b212e8dfe98c9a552fa3b4e239fbf8",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/gateway.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:796 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:795 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "290693361cb273f4a8959ac89636168b51b212e8dfe98c9a552fa3b4e239fbf8",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/gateway.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:840 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:839 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "290693361cb273f4a8959ac89636168b51b212e8dfe98c9a552fa3b4e239fbf8",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/gateway.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:939 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:938 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "290693361cb273f4a8959ac89636168b51b212e8dfe98c9a552fa3b4e239fbf8",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/gateway.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:959 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/gateway.nim:958 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {

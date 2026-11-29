@@ -2486,12 +2486,12 @@
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
-      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:91faf317d489d423f0871469d4d8523c2bd521fc9f7ee04cfe0e4f7ad8edce94",
+      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:ca44d679aa7afb1bdd6bae608d99449e467b538ac609cf484700986eb975fb84",
       "count": 1,
       "file": "src/gate/gateway.nim",
       "firstSeen": "",
       "lastSeen": "",
-      "rawContentHash": "sha256:0acf623be7af859406da95f44605e565eb173de2dbd8fd656df34839a1ffd367"
+      "rawContentHash": "sha256:1dfbd94af08ec47e7b8561ac8ea083fa6a0011d75133ef42d6171578caeade24"
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
