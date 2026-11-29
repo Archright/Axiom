@@ -894,14 +894,15 @@ CONTRACT_FANOUT_TARGETS := g2 g1 g6g4 g7
 endif
 
 # verify-contract fan-out nimcache isolation (DEBT#481).
-# MUST NOT live under build/nimcache/: config.nims hermeticPreBuild (config.nims
-# "Clearing build/nimcache for deterministic clean builds") rmDir's that WHOLE
-# tree on an envHash MISS, so a per-subtarget subtree *inside* it is only
-# partitioning, not isolation — one subtarget still deletes another's objects
-# mid-compile. Observed on merged main 8d3c9795: gcc "can't create
-# .../@pverification@...nim.c.o", ld "cannot find .../@pcore@...nim.c.o", and at
-# run time "cannot open: .../build/nimcache/verify-contract-release-e2e/ax.json
-# [IOError]". Outside the tree, no subtarget can delete another's objects.
+# MUST NOT live under build/nimcache/: reason it was isolated in the first place
+# was a hermetic block that wiped that tree on an envHash MISS (gcc "can't
+# create .../@pverification@...nim.c.o", ld "cannot find
+# .../@pcore@...nim.c.o", and at run time "cannot open:
+# .../build/nimcache/verify-contract-release-e2e/ax.json [IOError]"). That wipe
+# is gone now (config.nims no longer clears build/nimcache, DEBT#417 fixed
+# 2026-10-05), but the external root is retained as defense-in-depth: keeping
+# the fan-out cache outside build/nimcache makes per-subtarget isolation
+# structural rather than dependent on that invariant holding forever.
 # (ci/checker.mk ci-compile keeps its per-product nimcache INSIDE build/nimcache
 # because every ci-compile product sets AXIOM_HERMETIC_BUILDING=1, which skips
 # hermeticPreBuild entirely — different hazard, different mitigation.)
@@ -1536,7 +1537,10 @@ bench-cost-probe:
 
 # ── L1 Developer Fast Verify (DX: persistent cache, no release/LTO) ───────────
 # P1 DX profile — "내가 방금 수정한 것이 깨졌는가?"
-#   * 캡슐화: AXIOM_CI_PRESERVE_CACHE=1 (hermetic rmDir 회피 + .git/index MISS 제거)
+#   * AXIOM_HERMETIC_BUILDING=1: skips the per-compile hermetic pre-build tax
+#     (config.nims hermeticPreBuild: env hash + bin/sync_topology + decision
+#     checker on every non-hermetic compile). The tree is already provisioned
+#     for a local loop, so that tax buys nothing here.
 #   * no nimble build/install, no release, no LTO
 #   * 모든 cheap deterministic unit tests (병렬) + fast static gates
 #   * 자동 affected-test selection은 금지(불확정); test-fast <explicit> 으로만 수동 선택
@@ -1549,7 +1553,7 @@ bench-cost-probe:
 # unchanged-module reuse. A/B on a fixed tree, 80 units, 16 cores:
 # wipe=283.6s, warm reuse=103.3s and 100.3s (−63.6%, −180s). Determinism is
 # unaffected — Nim keys recompilation on parsed AST + generated `.nim.c`
-# (config.nims:461), so no stale artifact can survive a source change. Do NOT
+# (config.nims:460), so no stale artifact can survive a source change. Do NOT
 # reintroduce a wipe here; use `make clean-test-cache` when a cold run is
 # genuinely required.
 #
@@ -1563,8 +1567,7 @@ bench-cost-probe:
 test-fast: ## L1: 빠른 증분 developer verify (캐시 보존, no LTO, 병렬 유닛, fast gates)
 	@echo "=== [L1] test-fast: incremental developer verification (no release/LTO) ==="
 	@$(MAKE) $(GATES_FAST) || exit 1
-	@export AXIOM_CI_PRESERVE_CACHE=1; \
-	mkdir -p /tmp/opencode/ax-unittest-cache build/test-fast-out; \
+	@mkdir -p /tmp/opencode/ax-unittest-cache build/test-fast-out; \
 	i=0; \
 	for t in $(TESTS_FAST_UNIT); do \
 	  i=$$((i+1)); \
@@ -1633,9 +1636,9 @@ clean-cache: ## 모든 로컬 reusable cache 명시 제거 (hermetic + compiler 
 # 이름은 프로필이 아니라 fan-out 멤버(g2/g6g4/g7)를 가리킨다. 여기서 멤버→프로필 대응을
 # 새로 주장하지 않고 루트 단위로 통째 제거한다(재생성 가능한 캐시). 멤버 이름을 하드코딩하면
 # 새 멤버 추가 시 clean 공백이 그대로 재발하므로 파생된 루트 변수만 참조한다.
-clean-test-cache: ## test/debug nimcache 만 제거 (debug/test profile)
-	rm -rf build/nimcache/test build/nimcache/debug $(VERIFY_CONTRACT_NIMCACHE_ROOT)
-	@echo "✅ test/debug nimcache cleared"
+clean-test-cache: ## remove test/debug nimcache and the L1 unit cache (debug/test profile)
+	rm -rf build/nimcache/test build/nimcache/debug $(VERIFY_CONTRACT_NIMCACHE_ROOT) /tmp/opencode/ax-unittest-cache
+	@echo "✅ test/debug nimcache cleared (incl. test-fast unit cache /tmp/opencode/ax-unittest-cache)"
 
 clean-release-cache: ## release/danger nimcache 만 제거 (release/LTO profile)
 	rm -rf build/nimcache/release $(VERIFY_CONTRACT_NIMCACHE_ROOT)

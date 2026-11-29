@@ -51,7 +51,7 @@
 | L0 Orchestrator | `src/gate/runners/gate_hook.nim` | Gate scheduling, cgroups, resource limits | Controls all layers |
 | L1 Meta | `src/gate/runners/gate_self_check`, `src/gate/runners/sentinel`, `quality_gate_marker` | Infrastructure verification, marker validation | MUST NOT reference L0 entry points (compile-time `static` assert) |
 | L2 Functional | `bin/run-gate`, `src/gate/runners/*` | Code/logic verification (nim check, tests, etc.) excluding architecture principles | May spawn processes under cgroups |
-| L2d nimtry | `src/gate/nimtry/nimtry_cli.nim`, `src/gate/nimtry/` | Unified architecture principle enforcement (SOLID, SSOT, DRY, SoC) | SHA256 incremental cache in `.nimcache/nimtry/`; `nimtryCheck()` macro for compile-time enforcement |
+| L2d nimtry | `src/gate/nimtry/nimtry_cli.nim`, `src/gate/nimtry/` | Unified architecture principle enforcement (SOLID, SSOT, DRY, SoC) | SHA256 incremental cache in `build/nimcache/nimtry/`; `nimtryCheck()` macro for compile-time enforcement |
 
 **Gate Safety & Administration Layer** (added 2026-06-17):
 
@@ -222,7 +222,7 @@ Forwarding Stub은 최대 2단계까지만 허용된다. 3단계 이상의 깊�
 
 - **Binary**: `src/gate/nimtry/nimtry_cli.nim`
 - **Policy SSOT**: `src/gate/architecture_policy.lock`
-- **Cache**: SHA256 incremental cache in `.nimcache/nimtry/` (warm-scan performance regardless of module count)
+- **Cache**: SHA256 incremental cache in `build/nimcache/nimtry/` (warm-scan performance regardless of module count)
 - **Compile-time plugin**: `src/core/axiom_pragmas.nim` provides compile-time enforcement via `nimtryCheck()` macro
 - **Temporal OCP**: `--base-ref <git-ref>` filters case-branch counts to only lines added since the ref (uses `git diff --unified=0` hunk parsing)
 - **Canonical DRY**: PNode structural normalization (commutative-operator sorting + `not`-branch swap) before AST fingerprinting eliminates syntactic-only false negatives
