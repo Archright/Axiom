@@ -628,7 +628,7 @@ ci-bootstrap: ## Build tools -> init hooks -> baseline (prerequisites for all st
 # --skip-known-failing policy; only the test list is filtered. R1-fast PASS
 # implies nothing about R1-full; R1-full always runs afterwards in the same job.
 T ?= tests/gateway/run_gate_feature_test.nim
-test-gateway-fast: $(GATEWAY_FAST_LANE_PRODUCTS) ## R1-fast — 단일 gateway correctness test (기본 run_gate_feature_test) / usage: make test-gateway-fast [T=tests/gateway/<test>.nim]
+test-gateway-fast: $(GATEWAY_FAST_LANE_PRODUCTS) ## R1-fast -- single gateway correctness test (default run_gate_feature_test) / usage: make test-gateway-fast [T=tests/gateway/<test>.nim]
 	@echo "[AXIOM GATE] R1-fast: building gateway fast-lane binaries..."
 	@echo "[AXIOM GATE] R1-fast: running $(T)..."
 	@AXIOM_JOBS=$(if $(filter $(AXIOM_CI),1),2,$(shell nproc)) ./bin/all_gateway_runner --skip-known-failing=config/known_failing_gateway.txt --probe-known-failing --junit-output=build/gateway-junit.xml "$(T)"
