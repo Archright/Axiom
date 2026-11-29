@@ -223,6 +223,42 @@ measurement noise floor, on the cohort defined by metric §1.2 (`n≥20` for a c
 against an absolute number is forbidden, because the three quantities in circulation
 (`wallSeconds`, `wall`, `T_admission`) are different objects with different cohorts.
 
+**§5.5 Build concurrency times per-batch peak concurrency must fit the concurrent job slots.**
+The invariant is arithmetic, not statistical:
+
+    build concurrency x per-batch peak concurrency <= concurrent job slots
+
+`build concurrency` is the merge queue's "Build concurrency" parameter, the number of
+concurrently dispatched `merge_group` webhooks, 1..100
+(https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue).
+`per-batch peak concurrency` is the maximum number of simultaneously running jobs inside one
+batch, read from the job spans of a single `merge_group` dispatch. `concurrent job slots` is
+the plan's concurrent-job limit; on Free it is 20, and a job beyond the limit does not fail, it
+queues (https://docs.github.com/en/actions/reference/limits). This is an **admission condition
+on the slot budget**, not a verdict: §5.3 applies to it unchanged, so the product can produce an
+observation and a growth block, never a merge verdict. It adds no gate, check, or required
+context (R5).
+
+Measured at the time of writing: `1 x 19 = 19 <= 20`. Exactly one slot is spare.
+
+**The margin is one job, which is why this clause exists.** Raising build concurrency to `2`
+makes the product `38` against `20`. Adding one new job that overlaps the peak makes it exactly
+`20`, with nothing spare. The first violates the product outright; the second consumes the last
+slot, after which any further overlap queues instead of running. Both leave the "no slot
+contention" regime for the overlapping one, whose measured `wallSeconds` was p50 `536.5 s` and
+p95 `944.1 s` over `n=32`
+(`data/ci_optimization/merge_queue_concurrency_2026-11-21_after_n10/summary.json`
+`statistics.wallSeconds.p50` / `.p95`; success stratum `statistics.strata.success.wallSeconds`
+p50 `479.5 s` / p95 `669.8 s`; `statistics.queuedSecondsSum.p50` `291 s`). The 600 s ceiling of
+§5.2 is therefore governed by this product, not by the number of verifications.
+
+**Wall clock is a maximum over the critical path, never a sum over verifiers.** The six-stage
+serial chain measured today is `build-base-artifacts 49 s -> go-critical-lane shard 121 s ->
+attest/admission-check 76 s -> mint-prepare 15 s -> mint-publish 57 s -> admission-check 4 s`,
+plus `13 s` of scheduling gaps, for `336 s`. That chain, not the job count, is what a new
+verification must not lengthen: a stage added inside a sharded or slack-bearing stage costs
+nothing on the wall, and a stage added in series costs its full duration.
+
 ## §6. Overrun semantics
 
 | observation | meaning | what it does | what it does not do |
