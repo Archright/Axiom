@@ -125,7 +125,7 @@ ledger; this is the read side declining to guess.)
 The tool does not call the network. Collect first, then merge:
 
 ```bash
-gh api "repos/Archright/Axiom/rulesets/rule-suites?time_period=month" \
+gh api "repos/Archright/Axiom/rulesets/rule-suites?ref=refs/heads/main&per_page=100&time_period=month&rule_suite_result=bypass" \
   > raw/bypass_refs_heads_main.json
 
 ./bin/rule_suite_bypass_ledger merge \
