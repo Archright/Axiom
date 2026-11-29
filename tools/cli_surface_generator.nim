@@ -121,6 +121,22 @@ proc generateParseFlagProc(enumName: string): string {.raises: [].} =
            "      return Result[" & enumName & ", string](ok: true, value: flag)\n" &
            "  Result[" & enumName & ", string](ok: false, err: \"unknown option: \" & arg)\n"
 
+const intFlagHelper = """func takeIntFlag(args: seq[string]; i: int; name: string):
+    Result[int, string] {.raises: [].} =
+  if i + 1 >= args.len:
+    return Result[int, string](ok: false, err: "missing value: --" & name)
+  let parsed = safeParseInt(args[i + 1])
+  if parsed.isErr:
+    return Result[int, string](ok: false, err:
+      "invalid integer for --" & name & ": " & args[i + 1])
+  Result[int, string](ok: true, value: parsed.get)"""
+
+func hasIntField(fields: seq[FieldMeta]): bool {.raises: [].} =
+  for f in fields:
+    if f.nimType == "int":
+      return true
+  false
+
 proc generateParseFlagsProc(typeName: string; fields: seq[FieldMeta];
                             enumName: string): string {.raises: [].} =
   let procName = "parse" & typeName
@@ -164,11 +180,9 @@ proc generateParseFlagsProc(typeName: string; fields: seq[FieldMeta];
         lines.add("      result.value." & f.name & " = true")
         lines.add("      inc i")
     elif f.nimType == "int":
-      let resVar = f.name & "Res"
-      lines.add("      if i + 1 >= args.len: return Result[" & typeName & ", string](ok: false, err: \"missing value: " & flagStr & "\")")
-      lines.add("      let " & resVar & " = safeParseInt(args[i + 1])")
-      lines.add("      if " & resVar & ".isErr: return Result[" & typeName & ", string](ok: false, err: \"invalid integer for " & flagStr & ": \" & args[i + 1])")
-      lines.add("      result.value." & f.name & " = " & resVar & ".get")
+      lines.add("      let value = takeIntFlag(args, i, \"" & flagStr[2..^1] & "\")")
+      lines.add("      if value.isErr: return Result[" & typeName & ", string](ok: false, err: value.err)")
+      lines.add("      result.value." & f.name & " = value.get")
       lines.add("      i += 2")
     elif f.nimType == "string":
       lines.add("      if i + 1 >= args.len: return Result[" & typeName & ", string](ok: false, err: \"missing value: " & flagStr & "\")")
@@ -287,6 +301,7 @@ proc generateCliSurface*(inputPath, outputPath: string; featuresDir: string = ""
   output.add("import cli/cli_types")
   output.add("")
 
+  var emittedIntFlagHelper = false
   for (enumName, flagsName) in surface:
     let variants = extractEnumVariants(source, enumName)
     let fields = extractFieldsFromObject(source, flagsName)
@@ -309,6 +324,10 @@ proc generateCliSurface*(inputPath, outputPath: string; featuresDir: string = ""
     output.add("")
     output.add(generateParseFlagProc(enumName))
     output.add("")
+    if not emittedIntFlagHelper and hasIntField(fields):
+      output.add(intFlagHelper)
+      output.add("")
+      emittedIntFlagHelper = true
     output.add(generateParseFlagsProc(flagsName, fields, enumName))
     output.add("")
     output.add(generateValidateProc(flagsName))
