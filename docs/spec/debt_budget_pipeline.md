@@ -258,6 +258,18 @@ A generation digest mismatch (stored digest ≠ recomputed digest) is always tre
 2. Exit code is `1` immediately (no ratchet — this is a security property, not a policy threshold).
 3. The event is logged to the audit trail.
 
+### 5.5 Accepted Ceiling: `nimtry_violation_count` = 4381
+
+Owner decision (#354, 2026-11-29): the ceiling stays at **4381** while the measured
+count is 4376, i.e. 5 of slack. The ceiling is a stop, not a target. It exists so
+that a change which adds violations fails; margin is restored by retiring entries,
+never by raising the ceiling. A reduction below 4381 is a separate, measured change
+with its own baseline re-anchor, and is not bundled with unrelated work.
+
+The same rule applies to `data/decision_binding_baseline.json`: its file headroom is
+0 (253/253) by the same decision, so a single new violation is meant to fail the
+build.
+
 ---
 
 ## 6. Validate Verification Command Examples
