@@ -669,7 +669,7 @@ test-gateway-fast: $(GATEWAY_FAST_LANE_PRODUCTS) ## R1-fast -- single gateway co
 	@echo "[AXIOM GATE] R1-fast: running $(T)..."
 	@AXIOM_JOBS=$(if $(filter $(AXIOM_CI),1),2,$(shell nproc)) ./bin/all_gateway_runner --skip-known-failing=config/known_failing_gateway.txt --probe-known-failing --junit-output=build/gateway-junit.xml "$(T)"
 
-test-gateway-all: $(GATEWAY_LOCAL_LANE_PRODUCTS) ## 모든 gateway 테스트 실행 (landing policy + coverage — 86개, known-failing 포함, 디버그용)
+test-gateway-all: $(GATEWAY_LOCAL_LANE_PRODUCTS) ## run ALL gateway tests (landing policy + coverage — 86, known-failing included, debug)
 	@echo "[AXIOM GATE] Running ALL Gateway Tests (landing policy + coverage, known-failing 포함)..."
 	@AXIOM_JOBS=$(if $(filter $(AXIOM_CI),1),2,$(shell nproc)) ./bin/all_gateway_runner --root=tests/gateway --root=$(GATEWAY_COVERAGE_DIR) --junit-output=build/gateway-junit.xml
 
@@ -678,7 +678,7 @@ test-gateway-all: $(GATEWAY_LOCAL_LANE_PRODUCTS) ## 모든 gateway 테스트 실
 # is never consumed by CI gates. Same runner/flags/prebuilt binaries as
 # test-gateway (identical compile+run semantics), only the root and junit
 # output differ.
-test-gateway-coverage: $(GATEWAY_LOCAL_LANE_PRODUCTS) ## coverage plane — tests/gateway_coverage/*_feature_test.nim (로컬, CI 미소비)
+test-gateway-coverage: $(GATEWAY_LOCAL_LANE_PRODUCTS) ## coverage plane — tests/gateway_coverage/*_feature_test.nim (local, not consumed by CI)
 	@echo "[AXIOM GATE] Running Gateway Coverage Suite (tests/$(GATEWAY_COVERAGE_DIR) — non-landing plane)..."
 	@AXIOM_JOBS=$(if $(filter $(AXIOM_CI),1),2,$(shell nproc)) ./bin/all_gateway_runner --root=$(GATEWAY_COVERAGE_DIR) --skip-known-failing=config/known_failing_gateway.txt --probe-known-failing --junit-output=build/gateway-junit-coverage.xml $(shell ls $(GATEWAY_COVERAGE_DIR)/*_feature_test.nim)
 
