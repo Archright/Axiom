@@ -293,7 +293,43 @@ bin/all_gateway_runner: tests/gateway/all_gateway_runner.nim
 bin/nimtry: src/gate/nimtry.nim $(shell find src -name '*.nim')
 	$(NIM) c $(NIM_TOOL_FLAGS) -d:release -o:$@ $<
 
+# The remaining landing-lane products, as file targets for the LOCAL debug lanes
+# (test-gateway-all / test-gateway-coverage) so a warm re-run recompiles nothing.
+#
+# The CI mint (`gateway-binaries`) deliberately keeps its inline plain `nim c`
+# recipe: it runs on a fresh CI checkout (bin/ empty), so file targets there would
+# recompile anyway (no benefit = theater), and its plain `nim c -d:release` loads
+# config.nims (embeds data/command_policy.json, generates build_env.nim) — a build
+# the NIM_TOOL_FLAGS (--skipProjCfg) targets above do NOT reproduce (measured:
+# run_gate 214KB vs 192KB). These five products keep the producer's plain flags
+# for the same reason; the two that staticRead data/command_policy.json also
+# declare it as a prerequisite so a data edit forces a rebuild (fail-closed).
+#
+# Scope is over-approximate (src tree), never under: a missed rebuild in a
+# verdict-producing binary is a wrong verdict; a needless stat is free.
+bin/hotspot_coverage_gate: src/gate/runners/hotspot_coverage_gate.nim $(shell find src -name '*.nim')
+	$(NIM) c --hints:off -d:release -o:$@ $<
+
+bin/conflict_marker_gate: src/gate/runners/conflict_marker_gate.nim $(shell find src -name '*.nim')
+	$(NIM) c --hints:off -d:release -o:$@ $<
+
+bin/golden_master_gate: src/gate/runners/golden_master_gate.nim $(shell find src -name '*.nim')
+	$(NIM) c --hints:off -d:release -o:$@ $<
+
+build/git_wrapper: src/gate/utils/git_wrapper.nim data/command_policy.json $(shell find src -name '*.nim')
+	$(NIM) c --hints:off -d:release -o:$@ $<
+
+build/command_policy_gate: src/gate/utils/command_policy_gate.nim data/command_policy.json $(shell find src -name '*.nim')
+	$(NIM) c --hints:off -d:release -o:$@ $<
+
 GATEWAY_FAST_LANE_PRODUCTS := bin/run_gate bin/nimtry bin/all_gateway_runner
+
+# Full landing-lane product set built by the LOCAL debug lanes. The three shared
+# binaries reuse the file targets above (NIM_TOOL_FLAGS, the same builds the
+# R1-fast lane uses); the other five are the plain-flag targets just above.
+GATEWAY_LOCAL_LANE_PRODUCTS := bin/run_gate bin/nimtry build/git_wrapper \
+	build/command_policy_gate bin/hotspot_coverage_gate bin/conflict_marker_gate \
+	bin/golden_master_gate bin/all_gateway_runner
 
 test-gateway: gateway-provision ## landing lane — committed policy set (LG-001..014, §0.7 비즈니스 BDD)
 	@bin/impact_closure_selector --policy-files "$(LANDING_POLICY)" >/dev/null || { echo "[AXIOM GATE] FAIL — landing policy unreadable/invalid: $(LANDING_POLICY)"; exit 1; }
@@ -633,9 +669,8 @@ test-gateway-fast: $(GATEWAY_FAST_LANE_PRODUCTS) ## R1-fast -- single gateway co
 	@echo "[AXIOM GATE] R1-fast: running $(T)..."
 	@AXIOM_JOBS=$(if $(filter $(AXIOM_CI),1),2,$(shell nproc)) ./bin/all_gateway_runner --skip-known-failing=config/known_failing_gateway.txt --probe-known-failing --junit-output=build/gateway-junit.xml "$(T)"
 
-test-gateway-all: ## 모든 gateway 테스트 실행 (landing policy + coverage — 86개, known-failing 포함, 디버그용)
+test-gateway-all: $(GATEWAY_LOCAL_LANE_PRODUCTS) ## 모든 gateway 테스트 실행 (landing policy + coverage — 86개, known-failing 포함, 디버그용)
 	@echo "[AXIOM GATE] Running ALL Gateway Tests (landing policy + coverage, known-failing 포함)..."
-	@nim c --hints:off -d:release -o:bin/all_gateway_runner tests/gateway/all_gateway_runner.nim
 	@AXIOM_JOBS=$(if $(filter $(AXIOM_CI),1),2,$(shell nproc)) ./bin/all_gateway_runner --root=tests/gateway --root=$(GATEWAY_COVERAGE_DIR) --junit-output=build/gateway-junit.xml
 
 # Non-landing coverage plane (plan Phase 3 / E8): the tests moved out of the
@@ -643,17 +678,8 @@ test-gateway-all: ## 모든 gateway 테스트 실행 (landing policy + coverage 
 # is never consumed by CI gates. Same runner/flags/prebuilt binaries as
 # test-gateway (identical compile+run semantics), only the root and junit
 # output differ.
-test-gateway-coverage: ## coverage plane — tests/gateway_coverage/*_feature_test.nim (로컬, CI 미소비)
-	@echo "[AXIOM GATE] Building gateway execution binaries..."
-	@nim c --hints:off -d:release -o:bin/run_gate src/cli/run_gate.nim
-	@nim c --hints:off -d:release -o:bin/nimtry src/gate/nimtry.nim
-	@nim c --hints:off -d:release -o:build/git_wrapper src/gate/utils/git_wrapper.nim
-	@nim c --hints:off -d:release -o:build/command_policy_gate src/gate/utils/command_policy_gate.nim
-	@nim c --hints:off -d:release -o:bin/hotspot_coverage_gate src/gate/runners/hotspot_coverage_gate.nim
-	@nim c --hints:off -d:release -o:bin/conflict_marker_gate src/gate/runners/conflict_marker_gate.nim
-	@nim c --hints:off -d:release -o:bin/golden_master_gate src/gate/runners/golden_master_gate.nim
+test-gateway-coverage: $(GATEWAY_LOCAL_LANE_PRODUCTS) ## coverage plane — tests/gateway_coverage/*_feature_test.nim (로컬, CI 미소비)
 	@echo "[AXIOM GATE] Running Gateway Coverage Suite (tests/$(GATEWAY_COVERAGE_DIR) — non-landing plane)..."
-	@nim c --hints:off -d:release -o:bin/all_gateway_runner tests/gateway/all_gateway_runner.nim
 	@AXIOM_JOBS=$(if $(filter $(AXIOM_CI),1),2,$(shell nproc)) ./bin/all_gateway_runner --root=$(GATEWAY_COVERAGE_DIR) --skip-known-failing=config/known_failing_gateway.txt --probe-known-failing --junit-output=build/gateway-junit-coverage.xml $(shell ls $(GATEWAY_COVERAGE_DIR)/*_feature_test.nim)
 
 bin/setup-hooks: tools/setup_hooks.nim
