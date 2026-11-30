@@ -246,12 +246,12 @@
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
-      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:360f19fe3898686b2a13fdc2d249ca7763f7bea85657a2aa4354f405c7376155",
+      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:2b729a390eb0aabb0a1b4bbe32c27c3e0c6702b64c4cc0486211b770376348c8",
       "count": 1,
       "file": "src/cli/run_gate.nim",
       "firstSeen": "",
       "lastSeen": "",
-      "rawContentHash": "sha256:bd86a55cf2d73cb926a763116f3dede0637550b62945c974cff562f1cd501c02"
+      "rawContentHash": "sha256:4e83bdb2009c28a877fe35c7db43a604cec4b46d2a50608decdbd88f944b7577"
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
