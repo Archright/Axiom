@@ -110,7 +110,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gitleaks-bin"
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/gitleaks-bin"
           "$RUNNER_TEMP/gitleaks-bin/gitleaks" version
-      - name: "[scan] history leg — the declared publication surface"
+      - name: "[scan] history leg — venue-scoped publication surface"
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           # --exit-code 1 makes gitleaks exit nonzero on findings; the
@@ -118,12 +120,33 @@ jobs:
           # baseline owns the triage), so `|| true` here is NOT a bypass:
           # the evaluator below fails on any fingerprint outside the
           # baseline and UNKNOWNs on a missing/unparsable report.
-          # SSOT: security-policy.yml secretScan.historyScopeLogOpts (:37).
-          # git rev-list semantics: origin/main + HEAD are positive revisions;
-          # the --glob adds every fetched refs/remotes/pr/* server PR ref.
+          # SSOT: security-policy.yml secretScan.historyScopeLogOpts (schedule)
+          # and secretScan.landingHistoryScopeLogOpts (landing venues).
+          #
+          # VENUE SCOPING (issue #582, docs/spec/github_secret_scan_history_quirks.md):
+          # the repository-wide sweep (origin/main HEAD --glob=refs/remotes/pr/*)
+          # makes the history dimension scan EVERY reachable PR head, so a
+          # secret-triggering commit on an UNRELATED branch ejects an in-flight
+          # landing (measured 2026-11-29, PR #578 ejected by #580's commit).
+          # The landing venues must adjudicate only the commits THIS landing
+          # introduces: `origin/main..HEAD` is exactly that set — on
+          # merge_group HEAD is the batch merge commit (base = origin/main), on
+          # pull_request HEAD's base is origin/main — so the scan is scoped to
+          # the commits being landed, not to unrelated open PR refs. The
+          # nightly/dispatch audit keeps the full publication-surface sweep.
+          case "$EVENT_NAME" in
+            pull_request|merge_group)
+              LOG_OPTS="origin/main..HEAD" ;;
+            schedule|workflow_dispatch)
+              LOG_OPTS="origin/main HEAD --glob=refs/remotes/pr/*" ;;
+            *)
+              echo "history leg: venue undeterminable for event '$EVENT_NAME'" >&2
+              exit 1 ;;
+          esac
+          echo "history leg scope ($EVENT_NAME): gitleaks git --log-opts '$LOG_OPTS'"
           "$RUNNER_TEMP/gitleaks-bin/gitleaks" git \
             --redact=100 \
-            --log-opts "origin/main HEAD --glob=refs/remotes/pr/*" \
+            --log-opts "$LOG_OPTS" \
             --report-format json \
             --report-path "$RUNNER_TEMP/gitleaks_history.json" \
             --no-banner --exit-code 1 . || true
@@ -139,10 +162,14 @@ jobs:
           test -s "$RUNNER_TEMP/gitleaks_tree.json"
       # The former informational closed-PR-ref audit lived here. It is gone by
       # construction: refs/pull/*/head are part of the declared publication
-      # surface now, so the history leg above already adjudicates them —
-      # keeping a second, non-blocking lane would recompute the same commit
-      # set and report a verdict the gate does not use (the duplicated-lane
-      # anti-pattern). A polluted PR ref is now a blocking FAIL.
+      # surface, so the nightly schedule/dispatch history leg (which keeps the
+      # full `origin/main HEAD --glob=refs/remotes/pr/*` sweep) already
+      # adjudicates them — keeping a second, non-blocking lane would recompute
+      # the same commit set and report a verdict the gate does not use (the
+      # duplicated-lane anti-pattern). Per issue #582 the LANDING venues scope
+      # the history leg to `origin/main..HEAD`, so a polluted PR ref is not
+      # ejected at landing; it is still a blocking FAIL on the nightly sweep
+      # that owns the full publication surface.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           # nim scope: these jobs compile standalone evaluators with

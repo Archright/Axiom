@@ -77,21 +77,34 @@ batch.
 
 ## Q3. Mechanism: history is repository-wide, tree is the checkout
 
+> **Resolution (issue #582, 2026-11-30):** the history leg is now VENUE-SCOPED.
+> The `pull_request` and `merge_group` venues scan only `origin/main..HEAD` (the
+> commits this landing introduces) via
+> `security-policy.yml secretScan.landingHistoryScopeLogOpts`; only the
+> `schedule` / `workflow_dispatch` audit keeps the full publication-surface
+> sweep (`scheduleHistoryScopeLogOpts`). This removes the cross-PR ejection: a
+> secret on an unrelated branch no longer appears in a victim's batch run,
+> because unrelated `refs/remotes/pr/*` heads are not in `origin/main..HEAD`.
+> Detections are preserved — every commit that is *being landed* is still
+> scanned, and the nightly sweep still covers everything reachable. The QA
+> below records the pre-fix mechanism for history.
+
 The dimension runs two `gitleaks` (8.30.1, release tarball, built-in default
 ruleset) legs over one checkout:
 
-- history leg -- `gitleaks git --log-opts "origin/main HEAD --glob=refs/remotes/pr/*"`
-  after an explicit refspec fetch of `refs/heads/*` and `refs/pull/*/head`. The
-  commit set is every commit reachable from `origin/main`, from `HEAD` (the PR
-  merge commit, the merge-group commit, or `main`), and from every fetched PR
-  head ref.
+- history leg -- `gitleaks git --log-opts "<scope>"` after an explicit refspec
+  fetch of `refs/heads/*` and `refs/pull/*/head`. Pre-fix the scope was
+  `origin/main HEAD --glob=refs/remotes/pr/*`: every commit reachable from
+  `origin/main`, from `HEAD` (the PR merge commit, the merge-group commit, or
+  `main`), and from every fetched PR head ref. Post-fix the landing venues scan
+  `origin/main..HEAD`; only `schedule`/`workflow_dispatch` keep the full sweep.
 - tree leg -- `gitleaks dir` over the checkout root: the working tree of this
   run, and nothing else.
 
-The history dimension is therefore repository-wide over reachable refs, *not*
-scoped to the PR's own commits. In the observed batch the tree leg was clean --
-the batch tree did not contain #580's file at all, which is why the same
-structural line reads `history=394 tree=393` and `new=1`.
+Pre-fix the history dimension was therefore repository-wide over reachable refs,
+*not* scoped to the PR's own commits. In the observed batch the tree leg was
+clean -- the batch tree did not contain #580's file at all, which is why the
+same structural line reads `history=394 tree=393` and `new=1`.
 
 Both legs can report the same physical line. #580's own `pull_request` run
 (`46241294254`) did exactly that, with `new=2`:
