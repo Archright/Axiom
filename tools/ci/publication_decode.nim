@@ -106,7 +106,7 @@ proc decodeHtmlNumeric(cp: int): int {.inline.} =
 
 proc decodeText*(input: string,
                  namedEntities: Table[string, string] = initTable[string, string]()):
-    Result[string, string] =
+    Result[string, string] {.raises: [].} =
   ## Decode Unicode escapes and HTML character references in one pass.
   ## `namedEntities` maps a named HTML reference (without `&`/`;`) to its
   ## replacement string; pass the pinned WHATWG table. Unknown names are left
@@ -215,7 +215,7 @@ proc decodeText*(input: string,
         if j < input.len and input[j] == ';' and j > i + 1:
           let name = input[i+1 ..< j]
           if namedEntities.hasKey(name):
-            outp.add(namedEntities[name])
+            outp.add(namedEntities.getOrDefault(name, ""))
             i = j + 1
             continue
         # unknown / unterminated: literal '&'

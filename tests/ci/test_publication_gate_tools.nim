@@ -769,6 +769,80 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
     check "data/i18n/ko.json" in
       rep{"exemptedChangedPaths"}.getElems().mapIt(it.getStr())
 
+  # ── decode-before-judge (issue #359) ──────────────────────────────────
+  ## Escaped Hangul (`\uD55C\uAE00`) is ASCII on the wire, so the default
+  ## evaluator passes it. With the policy switch `decode: enabled: "true"`,
+  ## the decoder runs first and the escaped code points are exposed and
+  ## FAILed, with `postDecode: true` provenance on each violation.
+  proc writePolicyWithDecode(dir, filename: string): string =
+    result = dir / filename
+    var text = readFile(ScriptPolicy)
+    if not text.endsWith("\n"): text.add("\n")
+    text.add("decode:\n  enabled: \"true\"\n")
+    writeFile(result, text)
+
+  test "escaped Hangul PASSES when decode is off (ASCII on the wire)":
+    let (repo, base) = seedRepo("esc_off")
+    writeFile(repo / "esc.txt", "hello \\uD55C\\uAE00 world\n")
+    commitAll(repo, "escaped korean")
+    let head = revParse(repo, "HEAD")
+    let outPath = repo.parentDir / "report.json"
+    let r = runScript(repo, base, head, ScriptPolicy, outPath)
+    if r.code != 0:
+      echo "escaped-hangul decode-off expected PASS, got " & $r.code & ":\n" & r.output
+    check r.code == 0
+    let rep = parseJson(readFile(outPath))
+    check rep{"decode"}{"enabled"}.getBool() == false
+    check rep{"verdict"}.getStr() == "PASS"
+
+  test "escaped Hangul FAILS when decode is on, with postDecode provenance":
+    let (repo, base) = seedRepo("esc_on")
+    writeFile(repo / "esc.txt", "hello \\uD55C\\uAE00 world\n")
+    commitAll(repo, "escaped korean")
+    let head = revParse(repo, "HEAD")
+    let outPath = repo.parentDir / "report.json"
+    let policy = writePolicyWithDecode(repo.parentDir, "policy-decode.yml")
+    let r = runScript(repo, base, head, policy, outPath)
+    if r.code != 1:
+      echo "escaped-hangul decode-on expected FAIL, got " & $r.code & ":\n" & r.output
+    check r.code == 1
+    let rep = parseJson(readFile(outPath))
+    check rep{"decode"}{"enabled"}.getBool() == true
+    check rep{"verdict"}.getStr() == "FAIL"
+    let viols = rep{"violations"}.getElems()
+    check viols.len > 0
+    # every violation came from the decode channel, not the wire bytes
+    for v in viols: check v{"postDecode"}.getBool() == true
+
+  test "malformed escape is UNKNOWN (fail-closed) when decode is on":
+    let (repo, base) = seedRepo("esc_bad")
+    writeFile(repo / "esc.txt", "hello \\uD800 world\n")   # lone surrogate
+    commitAll(repo, "bad escape")
+    let head = revParse(repo, "HEAD")
+    let outPath = repo.parentDir / "report.json"
+    let policy = writePolicyWithDecode(repo.parentDir, "policy-decode.yml")
+    let r = runScript(repo, base, head, policy, outPath)
+    if r.code != 2:
+      echo "malformed escape expected UNKNOWN, got " & $r.code & ":\n" & r.output
+    check r.code == 2
+    let rep = parseJson(readFile(outPath))
+    check rep{"verdict"}.getStr() == "UNKNOWN"
+
+  test "policy with a non-bool decode flag is UNKNOWN":
+    let (repo, base) = seedRepo("dec_bad")
+    writeFile(repo / "en.txt", "plain text\n")
+    commitAll(repo, "en")
+    let head = revParse(repo, "HEAD")
+    let outPath = repo.parentDir / "report.json"
+    var text = readFile(ScriptPolicy)
+    if not text.endsWith("\n"): text.add("\n")
+    text.add("decode:\n  enabled: \"yes\"\n")
+    let badPolicy = repo.parentDir / "policy-bad-decode.yml"
+    writeFile(badPolicy, text)
+    let r = runScript(repo, base, head, badPolicy, outPath)
+    check r.code == 2
+    check "POLICY ERROR" in r.output
+
 suite "attestor — out-of-tree SHA-bound attestation rejects stale commit/tree SHAs":
 
   test "issues ELIGIBLE when 6 checks + 5 dimensions match (commit, tree) and FAILS verify on SHA drift":
