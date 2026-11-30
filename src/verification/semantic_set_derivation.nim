@@ -258,7 +258,7 @@ func isCertifiedNoEffectPath*(path: string): bool {.raises: [].} =
 # Computed staticRead declarations — the k12 blind-spot closure (T6 guard)
 # ---------------------------------------------------------------------------
 
-const ComputedStaticReadTargets*: array[30, string] = [
+const ComputedStaticReadTargets*: array[29, string] = [
   "AGENTS.md",
   "axiom.nimble",
   "config/gates.manifest.toml",
@@ -275,7 +275,6 @@ const ComputedStaticReadTargets*: array[30, string] = [
   "data/command_policy.json",
   "data/debt_budgets.json",
   "data/feature_manifest.json",
-  "data/i18n/ko.json",
   "data/policy_manifest.json",
   "data/stateless_whitelist.json",
   "docs/DEBT_REGISTRY.md",

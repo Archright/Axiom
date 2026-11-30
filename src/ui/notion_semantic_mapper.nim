@@ -6,7 +6,6 @@ axiomLayer "presentation"
 ## SSOT: https://app.notion.com/p/344c1d573f3f802299b5fecd0086e0a7
 
 import std/strutils
-import std/json
 
 type
   NotionGateKind* = enum
@@ -26,24 +25,6 @@ const GateLocalizedDescriptions*: array[NotionGateKind, string] = [
   "Deterministic correction via f×g×h integrity patterns"
 ]
 
-const koJsonData = staticRead("../../data/i18n/ko.json")
-
-const koGateNames: array[NotionGateKind, string] = static:
-  let parsed = parseJson(koJsonData)
-  [
-    parsed["gates"]["sieve"]["name"].getStr(),
-    parsed["gates"]["diagnosis"]["name"].getStr(),
-    parsed["gates"]["guidance"]["name"].getStr()
-  ]
-
-const koGateDescriptions: array[NotionGateKind, string] = static:
-  let parsed = parseJson(koJsonData)
-  [
-    parsed["gates"]["sieve"]["description"].getStr(),
-    parsed["gates"]["diagnosis"]["description"].getStr(),
-    parsed["gates"]["guidance"]["description"].getStr()
-  ]
-
 # axiom:warning-fix — mapOrchestrationStatusToGate declared but not used (keep for future use)
 func mapOrchestrationStatusToGate*(status: string): NotionGateKind {.used, raises: [].} =
   let lower = status.toLowerAscii
@@ -60,14 +41,11 @@ func mapOrchestrationStatusToGate*(status: string): NotionGateKind {.used, raise
     ngkSieve
 
 func renderGateLabel*(gate: NotionGateKind; locale: string = "en"): string {.raises: [].} =
-  if locale == "ko":
-    "[" & koGateNames[gate] & "]"
-  else:
-    "[" & GateLocalizedNames[gate] & "]"
+  discard locale
+  "[" & GateLocalizedNames[gate] & "]"
 
 func renderGateSectionHeader*(gate: NotionGateKind; locale: string = "en"): string {.raises: [].} =
-  let label = renderGateLabel(gate, locale)
-  let desc = if locale == "ko": koGateDescriptions[gate] else: GateLocalizedDescriptions[gate]
-  "━━━ " & label & " ━━━ " & desc
+  discard locale
+  "━━━ " & renderGateLabel(gate) & " ━━━ " & GateLocalizedDescriptions[gate]
 {.pop.}
 

@@ -504,7 +504,7 @@ const KeygenClosureFiles = [
   "config/templates/bad_plan_no_tasks.md",
   "data/axiom_catalog.json", "data/command_policy.json",
   "data/stateless_whitelist.json", "data/policy_manifest.json",
-  "data/feature_manifest.json", "data/i18n/ko.json",
+  "data/feature_manifest.json",
   "docs/spec/spec_registry.json", "tools/ci/smoke_test.nim"]
 
 proc keygenBody(): string =

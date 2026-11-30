@@ -477,8 +477,8 @@ if seedReady:
     ## measured correction of the report's phrasing: NO data/*.json is in the
     ## exclusion table N (NoEffectPrefixRules covers .github/.githooks/
     ## .opencode/.axiom/.config/.cursorrules + license/copying/readme — no
-    ## data face). The 6 data files (command_policy·debt_budgets·
-    ## feature_manifest·i18n/ko·policy_manifest·stateless_whitelist —
+    ## data face). The 5 data files (command_policy·debt_budgets·
+    ## feature_manifest·policy_manifest·stateless_whitelist —
     ## semantic_set_derivation.nim ComputedStaticReadTargets) are the k12
     ## DECLARED compile-input face, not exclusions. Both classes are semantic
     ## members: a byte change in EITHER advances the digest → the judgment key
