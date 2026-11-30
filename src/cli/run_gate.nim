@@ -47,13 +47,23 @@ proc runNimCheck(files: seq[string]): GateResult {.raises: [CatchableError], axi
   runCommand("nim", @["check"] & files, maxOutputLen = MaxOutputBytes)
 
 proc runNimtry(files: seq[string]): GateResult {.raises: [CatchableError].} =
-  ## Run the nimtry gate on the provided files.
+  ## Run the nimtry architecture gate over the WHOLE source tree.
+  ##
+  ## nimtry's purity/effect rules resolve I/O reachability by a reverse BFS over
+  ## a whole-tree call graph (see src/gate/nimtry/purity_queries.nim). Invoking
+  ## it on a single file omits the cross-file callee, so an impure `proc` is
+  ## misclassified as non-I/O — a context-of-invocation false positive, not a
+  ## defect in the named file. `--full-tree` is the canonical architecture
+  ## scope, used identically by the in-process gate
+  ## (src/gate/in_process_gates.nim: runNimtryInProcess(@["--full-tree"])).
+  ## The `files` list still drives the per-file `nim check` above; it is not
+  ## forwarded here because whole-tree scope subsumes it.
   if files.len == 0:
     return pass("[nimtry] No files provided; skipping.\n")
 
   # Prefer pre-built binary.
   if fileExists("bin/nimtry"):
-    return runCommand("bin/nimtry", files, maxOutputLen = MaxOutputBytes)
+    return runCommand("bin/nimtry", @["--full-tree"], maxOutputLen = MaxOutputBytes)
 
   return fail("[nimtry] ERROR: bin/nimtry not found — architecture check REQUIRED.\n")
 
