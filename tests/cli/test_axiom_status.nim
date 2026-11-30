@@ -97,6 +97,13 @@ not valid json at all
 
 const warnSeverityRun = """{"gateId":"import-encapsulation","result":"fail","durationNs":10000000,"ts":"2026-07-04T10:00:00+09:00","stage":"pre-commit","commit":"abc123def456","branch":"core","tier":1,"cached":false}"""
 
+# Append-only evidence log also carries non-gate records (merge-admission lines
+# written by merge_cli) that have no gateId. A leading such line must NOT erase
+# the whole gate-history view. Regression for the all-or-nothing reader bug.
+const mixedEvidenceHistory = """{"stage":"merge-admission","timestamp":"2026-11-23T03:22:05Z","prNumber":326,"headSha":"abc","decision":"mergeAborted"}
+{"gateId":"nimtry","result":"pass","durationNs":50000000,"ts":"2026-07-04T10:00:00+09:00","stage":"pre-commit","commit":"abc123def456","branch":"core","tier":1,"cached":false}
+{"gateId":"import-encapsulation","result":"pass","durationNs":30000000,"ts":"2026-07-04T10:00:00+09:00","stage":"pre-commit","commit":"abc123def456","branch":"core","tier":1,"cached":false}"""
+
 # ── Tests ─────────────────────────────────────────────────────────────────────
 
 suite "axiom_status — GateClass enum":
@@ -282,5 +289,28 @@ suite "axiom_status — robustness and edge cases":
   test "history with warn-severity gate fail --gate returns 0":
     withWorkspace(warnSeverityRun):
       check runStatusCli(@["--gate", "import-encapsulation"]) == 0
+
+suite "axiom_status — mixed evidence log (regression: non-gate records must not erase gate history)":
+  test "leading merge-admission record does not poison gate history (exit 0, not no-history)":
+    withWorkspace(mixedEvidenceHistory):
+      check runStatusCli(@[]) == 0
+
+  test "leading merge-admission record: --json returns a run, not no-history":
+    withWorkspace(mixedEvidenceHistory):
+      let capPath = getTempDir() / "axiom_status_mixed_" &
+        $getCurrentProcessId() & ".json"
+      var code = 1
+      var output = ""
+      let cap = beginStdoutCapture(capPath)
+      try:
+        code = runStatusCli(@["--json"])
+      finally:
+        output = endStdoutCapture(cap)
+        removeFile(capPath)
+      check code == 0
+      let doc = parseJson(output)
+      check doc.hasKey("run")
+      check doc["run"].kind == JObject
+      check doc["run"]["gates"].len == 2
 
 {.pop.}

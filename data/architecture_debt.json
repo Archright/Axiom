@@ -57,12 +57,12 @@
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
-      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:c37d5fbd24e678d7435331a9bd400daa7d44e84d82ad6f220453d3d57fb89a25",
+      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:c3cfd8b2c0fd8561b5d31d7c6bd94b7c2e1169f3a9b35e124310f5071a7536b0",
       "count": 1,
       "file": "src/cli/axiom_status.nim",
       "firstSeen": "",
       "lastSeen": "",
-      "rawContentHash": "sha256:cb5efc7eac3b88e2fe53ebef5b08c8977981daa7528e4de5cf927bb7a61362f4"
+      "rawContentHash": "sha256:204e146d0abd760a5c0681b5ffe268b77a0e3272103ce46eb1abef0175ef98ae"
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
