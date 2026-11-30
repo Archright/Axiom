@@ -109,6 +109,94 @@ proc osvVulnerabilities(report: JsonNode): seq[JsonNode] =
           "package": pkg{"package"}{"name"}.getStr(""),
           "ecosystem": pkg{"package"}{"ecosystem"}.getStr("")})
 
+proc repoRootFromPolicy(policyPath: string): string =
+  ## Walk up from the policy file to the dir containing both compliance/ and
+  ## tools/. Keeps the lock path resolvable regardless of cwd (the workflow runs
+  ## from the checkout root; tests may pass an absolute --policy).
+  try:
+    var d =
+      if fileExists(policyPath): policyPath
+      elif fileExists(getCurrentDir() / policyPath): getCurrentDir() / policyPath
+      else: policyPath
+    d = parentDir(d)
+    var guard = 0
+    while d.len > 0 and guard < 64:
+      if dirExists(d / "compliance") and dirExists(d / "tools"):
+        return d
+      let p = parentDir(d)
+      if p == d: break
+      d = p
+      guard.inc
+    getCurrentDir()
+  except CatchableError:
+    try: getCurrentDir()
+    except CatchableError: ""
+
+proc checkSupplyLock(policyNode: YNode;
+                     policyPath: string): tuple[verdict, cause: string] =
+  ## Validate the ScanCode pip supply lock declared under supplyChainPins.
+  ## Absent block => PASS (inert). Present => the lock file must exist, be
+  ## non-empty, pin every required distribution, and carry a --hash line for
+  ## every name==version pin. Malformed => FAIL; missing/unreadable/empty =>
+  ## UNKNOWN (blocking, fail-closed). Mirrors pip's --require-hashes contract.
+  let sc = policyNode.yGet("supplyChainPins")
+  if sc.isNone or sc.get.kind != yMap:
+    return ("PASS", "")
+  let lockRel = sc.get.yStr("scanCodeLockFile")
+  if lockRel.len == 0:
+    return ("UNKNOWN", "supplyChainPins.scanCodeLockFile missing")
+  var lockPath = lockRel
+  if not fileExists(lockPath):
+    let cand = repoRootFromPolicy(policyPath) / lockRel
+    if fileExists(cand): lockPath = cand
+  let lockText = readFileOrErr(lockPath)
+  if lockText.isErr:
+    return ("UNKNOWN", "supply lock unreadable (" & lockPath & "): " & lockText.error)
+  let text = lockText.get
+  if text.strip().len == 0:
+    return ("UNKNOWN", "supply lock empty: " & lockPath)
+  var pins = 0
+  var hashed = 0
+  var pendingHash = false
+  for raw in text.splitLines():
+    let line = raw.strip()
+    if line.len == 0 or line.startsWith("#"):
+      if pendingHash:
+        return ("FAIL", "distribution pin without a --hash line (near a blank/comment)")
+      continue
+    if line.startsWith("--hash="):
+      hashed.inc
+      pendingHash = false
+    elif line.contains("==") and not line.startsWith("--"):
+      if pendingHash:
+        return ("FAIL", "distribution pin without a --hash line: " & line)
+      pins.inc
+      pendingHash = true
+  if pendingHash:
+    return ("FAIL", "last distribution pin has no --hash line")
+  if pins == 0:
+    return ("UNKNOWN", "supply lock declares no distribution pins: " & lockPath)
+  if hashed < pins:
+    return ("FAIL", "hash lines (" & $hashed & ") < distribution pins (" & $pins & ")")
+  for req in sc.get.yListStrs("requiredDistributions"):
+    var found = false
+    for raw in text.splitLines():
+      if raw.strip().startsWith(req):
+        found = true
+        break
+    if not found:
+      return ("FAIL", "required distribution absent from lock: " & req)
+  let minPins = sc.get.yStr("minimumPinnedDistributions")
+  if minPins.len > 0:
+    var minInt = 0
+    try:
+      minInt = parseInt(minPins)
+    except CatchableError:
+      return ("UNKNOWN", "minimumPinnedDistributions not an integer: " & minPins)
+    if pins < minInt:
+      return ("FAIL", "pinned distributions (" & $pins & ") < declared minimum (" & minPins & ")")
+  return ("PASS", "")
+
 proc main() {.raises: [].} =
   let inputsRes = parseArgs()
   if inputsRes.isErr:
@@ -160,6 +248,15 @@ proc main() {.raises: [].} =
     verdict = "UNKNOWN"
     cause = "unmapped osv-scanner exit code: " & $inputs.exitCode
 
+  # ── ScanCode pip supply-lock integrity (supplyChainPins; fail-closed) ──
+  let supply = checkSupplyLock(policyNode.get, inputs.policyPath)
+  if supply.verdict == "FAIL":
+    verdict = "FAIL"
+    cause = supply.cause
+  elif supply.verdict == "UNKNOWN" and verdict == "PASS":
+    verdict = "UNKNOWN"
+    cause = supply.cause
+
   let report = %*{
     "dimension": "dependency-scan",
     "verdict": verdict,
@@ -169,6 +266,7 @@ proc main() {.raises: [].} =
     "vulnerabilities": vulns,
     "cause": cause,
     "declaredCoverageLimitations": limitations,
+    "supplyChainLock": supply.verdict,
   }
   try:
     writeFile(inputs.outPath, report.pretty() & "\n")
@@ -177,6 +275,8 @@ proc main() {.raises: [].} =
     quit(ExitUnknown)
   echo ToolName & ": " & verdict & " (exitCode=" & $inputs.exitCode &
     " vulnerabilities=" & $vulns.len & ")"
+  echo "  supplyChainLock=" & supply.verdict &
+    (if supply.cause.len > 0: " (" & supply.cause & ")" else: "")
   for v in vulns:
     echo "  VULNERABILITY: " & v{"id"}.getStr & " " &
       v{"package"}.getStr & " (" & v{"ecosystem"}.getStr & ")"

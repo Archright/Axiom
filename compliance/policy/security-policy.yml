@@ -99,6 +99,24 @@ dependencyScan:
     - "128: no package sources found → PASS with declaredCoverageLimitations recorded"
     - "other: UNKNOWN → blocking"
 
+# supply-chain pins — hash-locked tool supply beyond the release binaries.
+# The ScanCode toolchain (license-scan dimension) is installed from a
+# pip hash-checking lock (tools/ci/requirements-scancode.txt), not a release
+# binary. publication_dependency_eval validates the lock ARTIFACT fail-closed:
+# missing/unreadable/empty lock → UNKNOWN (blocking); a name==version pin with
+# no --hash=sha256: line, a required distribution absent from the lock, or
+# fewer than minimumPinnedDistributions pins → FAIL. The pip --require-hashes
+# CONSUMPTION lives in publication-integrity.yml (a trustSurface / App-17 path,
+# landed via the break-glass lane — docs/spec/publication_integrity_scanlock_quirks.md).
+# No evaluator previously read a supply-chain key; this block is inert until
+# checked, and the check below is what makes it enforced (not theater).
+supplyChainPins:
+  scanCodeLockFile: "tools/ci/requirements-scancode.txt"
+  requiredDistributions:
+    - "scancode-toolkit==32.5.0"
+    - "pluggy==1.5.0"
+  minimumPinnedDistributions: "80"
+
 sbom:
   tool: "syft"
   pinnedVersion: "v1.57.0"
