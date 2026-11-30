@@ -292,15 +292,20 @@ jobs:
         # warm every run (202,171,572 B). The B-layer key stays bound to
         # a_fp=sha256(a-key), so this scope change cannot cross-match a full
         # B payload; the deriver consumes no B artifact, so a miss is inert.
-        # Pin rotated c021c338 -> 84a5940: 84a5940's action.yml is byte-identical
-        # to origin/main's (sha256 35dc4de2d842dc49), while c021c338 is the
-        # 2026-11-12 clean-room baseline (15fea97a0511edcb) whose libpcre3 step
+        # Pin rotated c021c338 -> 84a5940. The pin is a fixed commit judged as a
+        # blob at that SHA, never against a moving origin/main: its action.yml
+        # blob is fe590d1dfcf302d4e006abd0fcb7535e45f71db0 (sha256
+        # 35dc4de2d842dc49), re-derivable via
+        # `git rev-parse 84a5940:.github/actions/setup-axiom-toolchain/action.yml`
+        # and recorded in docs/evidence/libpcre_supply_ordering_2026-11-24.md
+        # section 9.4. c021c338 is the 2026-11-12 clean-room baseline (action.yml
+        # sha256 15fea97a0511edcb) whose libpcre3 step
         # is still `apt-get install` — measured 31,826 ms in this very job on
         # run 45932832329, i.e. the whole remaining provisioning cost after the
         # scope change. 84a5940 materializes the pinned release asset instead
         # (~0.2 s measured in its own commit). The pin's trust property is
-        # preserved: it is still an immutable SHA, and its bytes are exactly
-        # what main already runs via the local `./` path everywhere else.
+        # preserved: it is an immutable SHA, and its bytes are re-derivable
+        # from that SHA alone (git cat-file), independent of where main points.
         uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@84a5940184a566fc3d8c47f4f8cbb317047d8d88
         with:
           provision-scope: 'nim'
