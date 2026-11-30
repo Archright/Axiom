@@ -415,3 +415,66 @@ rather than "executed and passed" (the same boundary as
 
 E3(수용 PR의 `b-cache-hit`)은 본 PR의 게이트 런에서 관측 — 본 문서가 그 증거 기록의
 수용자이자 산출물이다.
+
+## 5. 18-path byte-identity delegation matrix (2026-11-30, Slice A pre-decision)
+
+App `5795152` requires the 18 paths in `config/policy/trust_surface_manifest.json` to be
+blob-identical between the merge-group commit G and its base B_mg. This records which paths
+can be delegated to GitHub-native `uses:@sha` pins or required-workflows rules, and which
+must keep custom verification. **Premise correction**: a required-workflows rule is
+organization-level and returns HTTP 403 on the Free plan (see §3, 2026-11-17 update, and
+`docs/agents/operations.md`). So the hypothesis that "required workflows replace
+byte-identity" does **not** hold on the current plan. The only real delegation levers are
+(a) the `uses:@sha` callee pin already in use and (b) a self-amendment predicate (below).
+
+### 5.1 Four-bucket classification
+
+- **A -- callee (execution already pinned by `uses:@sha`)**: `setup-axiom-toolchain/action.yml`,
+  `admission-check.yml`, `certificate-mint.yml`, `runner-pool-acceptance.yml`. `admission-gate-v2.yml`
+  calls them `@<40hex>`, so the executed bytes are fixed independently of the PR tree.
+  byte-identity here is a **redundant belt**.
+- **B -- top-level producer (runs its own file from G)**: `admission-gate-v2.yml` (the
+  orchestrator), `axiom-operational-slice.yml`, `bsec-integrity.yml`, `debt-registry-gate.yml`,
+  `generation-acceptance.yml`, `publication-integrity.yml`. These are top-level triggers that
+  cannot be pinned with `uses:@sha`. **Non-delegable on Free** -- the only native fix
+  (out-of-repo pinned required-workflow) is 403. The byte-identity of `admission-gate-v2.yml`
+  itself is the sole defense against self-modification.
+- **C -- judgment input (read from B)**: `app_landing_binding.json`, `epoch_manifest.json`,
+  `merge_admission.json`, `trust_surface_manifest.json`, `repository_surface.json`,
+  `trusted_writer_set.json`. The current run reads all of them from **B**, so a change in the
+  head is inert for this run. byte-identity is a **transition guard** that stops the change
+  from *landing* through the normal queue. Not replaceable by required-workflows/`@sha`, but
+  replaceable by a **monotonic self-amendment predicate** (the `repository_surface.json`
+  `selfAmendment` contract is the precedent).
+- **D -- verifier source**: `tools/surface_guard.nim` (compiled from B -- inert this run and
+  self-amendable, LOW), `tests/ci/test_vs0_admission_aggregate_fail_closed.nim` (**compiled and
+  run from G** -- if the head weakens it, the weakened test passes green, so byte-identity is
+  **structurally load-bearing**; non-delegable until it is re-architected to compile from B).
+
+### 5.2 Non-delegable (residual) set
+
+`admission-gate-v2.yml` (the B orchestrator), `tests/ci/test_vs0_...nim` (D, runs from G), and
+the **root of trust** -- the callee SHA pin table plus the `admission-check` required-check
+context's expected-source (App 5795152) binding. These are events only the rule owner
+(architect) changes.
+
+### 5.3 DEBT#542 self-reference break proposal (implementation is a separate PR; only the decision is fixed here)
+
+The minimal path to break the self-reference cycle ("the file that must change forbids
+changing it"):
+1. Release byte-identity for A (redundant), C (B-read), and D/surface_guard -- A is covered by
+   `@sha`, and C/D are B-read/B-compiled, so only the transition guard needs replacing with a
+   self-amend predicate.
+2. Move the self-amend judgment into a **pinned callee** (`uses:@sha`, code the candidate
+   cannot change), admitting only the base-declared `allowedPaths` plus a **strictly monotonic
+   version** from `trust_surface_manifest@B` (mirror of conditions a-d in
+   `tools/surface_guard.nim`). The cycle terminates at the pinned callee.
+3. Re-architect `test_vs0` to compile from B, which then lets D be released too.
+4. One residual layer remains: `admission-gate-v2.yml` itself (not relocatable out-of-repo on
+   Free). Only a legitimate event that changes the pin table uses a one-time break-glass.
+
+**Conclusion**: on the Free plan, "full replacement by required workflows" is impossible
+(403). The smallest delegation is a **single documented policy PR** that removes A's redundant
+belt and converts C/D to a self-amend predicate; afterwards, changes within the shrunk freeze
+land through the normal PR path. This section is the pre-decision for that design; the actual
+policy change is an architect-approved separate PR.
