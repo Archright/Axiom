@@ -444,6 +444,11 @@ attributions:
     evidence: "spec contribution-terms wording matches the generic CLA rule"
     licenses:
       - "LicenseRef-scancode-generic-cla"
+  - file: "CONTRIBUTING.md"
+    classification: "documentary-mention"
+    evidence: "contribution-guidance prose (how to submit changes, sign-off terms) matches ScanCode's generic CLA rule; the document states the SAL-1.0 licensing of contributions rather than granting a separate CLA -- same class as docs/spec/filesystem_contract.md"
+    licenses:
+      - "LicenseRef-scancode-generic-cla"
   - file: "docs/spec/PDF_REFERENCES.md"
     classification: "documentary-mention"
     evidence: "bibliography lists the papers' licenses (one CC-BY-NC-ND-3.0 paper cited; B1 §1-D/§5 REMOVE manifest)"
