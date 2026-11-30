@@ -1,10 +1,11 @@
 # Publication-integrity ScanCode supply lock (requirements-scancode.txt)
 
-> **Status**: data artifact + generation record for issue #417. **The lock is NOT yet
-> consumed.** The consuming change is `.github/workflows/publication-integrity.yml:216-222`,
-> which is a `trustSurface` path (`config/policy/merge_admission.json`), so wiring it in is a
-> break-glass / architect-approved step (see "Pending wiring"). This document does **not**
-> claim the lock is enforced today; claiming otherwise would be Theater (AGENTS.md §0.9).
+> **Status**: data artifact + generation record for issue #417. The lock **IS consumed**:
+> `.github/workflows/publication-integrity.yml:250` (step) runs
+> `pip install --quiet --require-hashes -r tools/ci/requirements-scancode.txt` (`:254-255`),
+> landed by PR #608 (commit `e6c7304b`). The lock is additionally validated fail-closed by
+> `publication_dependency_eval.nim` under `security-policy.yml:119-120` `supplyChainPins`
+> (PR #606). Both the install and the validation are landed facts on `main`.
 
 ## What this is
 
@@ -38,14 +39,13 @@ committed lock is the frozen record; it is not regenerated in CI.
   as `--require-hashes` input (`tools/ci/requirements-scancode.txt`).
 - **Platform match:** 10 cp312-specific manylinux wheels + 70 pure-python `*-none-any` wheels;
   consistent with `ubuntu-24.04` / CPython 3.12 x86_64.
-- **NOT yet run on the actual runner.** Because the workflow does not consume the lock yet, CI
-  does not exercise it. The first `merge_group` run **after** the wiring change is the
-  authoritative proof (see protocol below). Until that run, treat the lock as "cross-resolved,
-  unverified-on-runner".
+- **Consumed in CI** (`publication-integrity.yml:254-255`, landing venues only). The lock is
+  now exercised on every `merge_group|schedule|workflow_dispatch` run; the remaining evidence
+  step is to record the first post-#608 `merge_group` run id per the protocol below.
 
-## Pending wiring (architect-approved trustSurface batch — NOT applied here)
+## Applied wiring (PR #608, commit `e6c7304b` — landed on `main`)
 
-`publication-integrity.yml:216-222` today:
+Before (pre-#608) the `[tool]` step installed unpinned:
 
 ```yaml
       - name: "[tool] scancode-toolkit 32.5.0 + pluggy 1.5.0 (venv, pinned)"
@@ -57,21 +57,21 @@ committed lock is the frozen record; it is not regenerated in CI.
           "$RUNNER_TEMP/scancode-venv/bin/scancode" --version
 ```
 
-Target diff (apply inside the approved batch):
+As landed (`publication-integrity.yml:250-255`), the step installs from the hash lock:
 
-```diff
--          "$RUNNER_TEMP/scancode-venv/bin/pip" install --quiet \
--            'scancode-toolkit==32.5.0' 'pluggy==1.5.0'
-+          LOCK="$GITHUB_WORKSPACE/tools/ci/requirements-scancode.txt"
-+          test -s "$LOCK"
-+          "$RUNNER_TEMP/scancode-venv/bin/pip" install --quiet --require-hashes -r "$LOCK"
+```yaml
+      - name: "[tool] scancode-toolkit 32.5.0 + pluggy 1.5.0 (venv, hash-pinned)"
+        run: |
+          ...
+          "$RUNNER_TEMP/scancode-venv/bin/pip" install --quiet --require-hashes \
+            -r tools/ci/requirements-scancode.txt
 ```
 
-`$GITHUB_WORKSPACE` is the checkout root (checkout at `:213-215`); `test -s` fails closed before
-any install if the lock is missing/empty. Shards run only on `merge_group|schedule|workflow_dispatch`
-(`:205`), so the install is landing-venue only — it cannot be exercised on `pull_request`.
+The install is landing-venue only (shards run on `merge_group|schedule|workflow_dispatch`), so it
+cannot be exercised on `pull_request`; the `requirements-scancode.txt` path is resolved from the
+checkout root, and `--require-hashes` fails closed on any missing/mismatched artifact.
 
-## Verification protocol (after wiring)
+## Verification protocol (post-wiring)
 
 1. Local fail-closed: `python3 -m venv /tmp/v && /tmp/v/bin/pip install --require-hashes -r
    tools/ci/requirements-scancode.txt` succeeds; delete one `--hash` line -> the same command
@@ -85,10 +85,13 @@ any install if the lock is missing/empty. Shards run only on `merge_group|schedu
 
 ## Scope
 
-- This lock closes **#417 part 2** (hash pinning) mechanically. **#417 part 1** (`script_hash`
-  the executed body vs cache-key identity) is a separate `setup-axiom-toolchain/action.yml` change
-  and is **not** addressed here.
-- Enforcement wiring (making a required check *read and fail on* a supply-chain policy) is a
-  separate architect decision — the lock alone is a data artifact, not a policy enforcement.
-- `tools/ci/**` and `docs/spec/**` are PRODUCT (not trustSurface, not closure); this addition
-  needs no epoch and no break-glass.
+- This lock closes **#417 part 2** (hash pinning) mechanically; the consuming install landed in
+  PR #608 (`publication-integrity.yml:254-255`). **#417 part 1** (`script_hash` the executed body
+  vs cache-key identity) is a separate `setup-axiom-toolchain/action.yml` change and is **not**
+  addressed here.
+- Enforcement is now present: `publication_dependency_eval.nim` validates the lock fail-closed
+  under `security-policy.yml:119-120` `supplyChainPins` (PR #606), so a lock violation fails a
+  required check rather than remaining a passive data artifact.
+- `tools/ci/**` and `docs/spec/**` are PRODUCT (not trustSurface, not closure); the original lock
+  addition needed no epoch and no break-glass. The consuming workflow wiring (`.github/`) was a
+  trustSurface change and landed through the audited lane (PR #608).
