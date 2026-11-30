@@ -122,22 +122,31 @@ proc loadHistory(): seq[GateRecord] {.axiomEffect: IOEffect, tags: [AxiomIOEffec
       let trimmed = line.strip()
       if trimmed.len == 0 or trimmed[0] != '{':
         continue
-      let obj = parseJson(trimmed)
-      var rec: GateRecord
-      rec.gateId = obj["gateId"].getStr()
-      rec.result = obj["result"].getStr()
-      rec.durationNs = obj["durationNs"].getInt(0)
-      rec.ts = obj["ts"].getStr()
-      rec.stage = obj["stage"].getStr()
-      rec.commit = obj["commit"].getStr()
-      rec.branch = obj["branch"].getStr("main")
-      rec.tier = obj["tier"].getInt(0)
-      rec.cached = obj["cached"].getBool(false)
-      if obj.hasKey("outputFile"):
-        rec.outputFile = obj["outputFile"].getStr()
-      if obj.hasKey("skipReason"):
-        rec.skipReason = obj["skipReason"].getStr()
-      result.add(rec)
+      try:
+        let obj = parseJson(trimmed)
+        # This append-only file also carries non-gate evidence records (e.g.
+        # merge-admission lines appended by merge_cli). They have no gateId;
+        # one such line must not erase the whole history view — tolerate each
+        # line independently and skip any record that is not a gate result.
+        if not (obj.hasKey("gateId") and obj.hasKey("result")):
+          continue
+        var rec: GateRecord
+        rec.gateId = obj["gateId"].getStr()
+        rec.result = obj["result"].getStr()
+        rec.durationNs = obj["durationNs"].getInt(0)
+        rec.ts = obj["ts"].getStr()
+        rec.stage = obj["stage"].getStr()
+        rec.commit = obj["commit"].getStr()
+        rec.branch = obj["branch"].getStr("main")
+        rec.tier = obj["tier"].getInt(0)
+        rec.cached = obj["cached"].getBool(false)
+        if obj.hasKey("outputFile"):
+          rec.outputFile = obj["outputFile"].getStr()
+        if obj.hasKey("skipReason"):
+          rec.skipReason = obj["skipReason"].getStr()
+        result.add(rec)
+      except CatchableError:
+        continue  # axiom:best-effort(ioboundary catch)
   except CatchableError:
     discard  # axiom:best-effort(ioboundary catch)
 func classifyGate(rec: GateRecord; severity: GateSeverity): GateClass =
