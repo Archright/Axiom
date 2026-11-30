@@ -9,6 +9,16 @@
 ## Common/Inherited punctuation, HTML entities, Unicode escapes, images, and
 ## GitHub conversation text are outside this stage's detection.
 ##
+## DECODE-BEFORE-JUDGE (issue #359, opt-in via policy `decode`):
+##   When the policy declares `decode: enabled: "true"`, every added line is
+##   run through the deterministic `publication_decode` transform before the
+##   Script judge, so ASCII escape channels (`\uD55C\uAE00`, `&#54620;`, ...)
+##   can no longer hide non-Latin content. The transform is fail-closed: an
+##   invalid escape is UNKNOWN (blocking), never a pass. With `decode` absent
+##   or `enabled: "false"` the evaluator behaves exactly as before (the wire
+##   bytes are judged verbatim), so the policy is the single activation switch
+##   and no caller/flag change is required.
+##
 ## Adjudication (fail-closed):
 ##   - added lines only; context/removed lines are never scanned;
 ##   - a modified non-English line emits a new added line and FAILS;
@@ -31,6 +41,7 @@ import core/trusted/layer_declaration
 import core/crypto/hash_kernel
 import core/results
 import tools/ci/publication_yaml
+import tools/ci/publication_decode
 
 axiomLayer "tools"
 
@@ -142,6 +153,11 @@ proc semverAtLeast(actual, minimum: string): bool =
   if a.minor != m.minor: return a.minor > m.minor
   a.patch >= m.patch
 
+proc hasNonAscii(s: string): bool =
+  for c in s:
+    if ord(c) > 0x7F: return true
+  false
+
 proc isValidUtf8(s: string): bool =
   ## Strict UTF-8 validator (overlong, surrogate, and >U+10FFFF rejected).
   var i = 0
@@ -225,6 +241,29 @@ type
     gitMinVersion: string
     claim: string
     limitations: seq[string]
+    ## decode-before-judge (issue #359). Optional: absent in the policy means
+    ## disabled, so the pre-existing behavior is the default and no other code
+    ## path needs to change when the switch is turned on.
+    decodeEnabled: bool
+
+proc decodeEnabledFrom(root: YNode): tuple[enabled: bool, parseErr: string] =
+  ## Parse the optional top-level `decode:` map. Missing map -> disabled.
+  let dOpt = yGet(root, "decode")
+  if dOpt.isNone:
+    return (false, "")
+  let d = dOpt.get
+  if d.kind != yMap:
+    return (false, "policy decode block must be a mapping")
+  let en = d.yStr("enabled")
+  if en.len == 0:
+    return (false, "policy decode.enabled is required when decode is present")
+  if en != "true" and en != "false":
+    return (false, "policy decode.enabled must be \"true\" or \"false\"")
+  # Named HTML entity references (&name;) need the pinned WHATWG table, which is
+  # a separate supply decision; they stay literal here and are a declared
+  # limitation. The numeric (&#DDD; / &#xHH;) and Unicode-escape channels are
+  # fully covered by this switch.
+  (en == "true", "")
 
 proc loadPolicy(path: string): Result[Policy, string] =
   var text: string
@@ -301,6 +340,11 @@ proc loadPolicy(path: string): Result[Policy, string] =
   p.gitMinVersion = yStr(tc.get, "gitMinVersion")
   if p.ripgrepVersion.len == 0 or p.gitMinVersion.len == 0:
     return err("policy toolContract needs ripgrepVersion and gitMinVersion")
+
+  let dec = decodeEnabledFrom(root)
+  if dec.parseErr.len > 0:
+    return err(dec.parseErr)
+  p.decodeEnabled = dec.enabled
 
   ok(p)
 
@@ -389,6 +433,8 @@ type
     path: string
     lineNo: int
     content: string
+    postDecode: bool   ## true when a decode channel produced the non-ASCII
+                       ## that the Script judge will see (issue #359)
 
   FileSection = object
     oldPath: string
@@ -676,6 +722,28 @@ proc main() {.raises: [].} =
         continue
       additions.add(Addition(path: dst, lineNo: a.lineNo, content: a.content))
 
+  # ── decode-before-judge (issue #359, opt-in) ─────────────────────────
+  # When the policy enables `decode`, transform every added line through the
+  # deterministic decoder so ASCII escape channels cannot hide non-Latin
+  # content from the Script judge. Fail-closed: a malformed escape is a
+  # blocking UNKNOWN, never a pass. When disabled this is a no-op and the
+  # wire bytes are judged verbatim (pre-existing behavior).
+  if policy.decodeEnabled and unknowns.len == 0:
+    for i in 0 ..< additions.len:
+      let decoded = decodeText(additions[i].content)
+      if decoded.isErr:
+        unknowns.add("decode failed at " & additions[i].path & ":" &
+          $additions[i].lineNo & ": " & decoded.error)
+        continue
+      let outStr = decoded.get
+      # postDecode is true only when decoding INTRODUCED a non-ASCII code point
+      # that the wire bytes did not already carry; a literal Hangul line is
+      # judged as before, so the provenance bit answers "did an escape channel
+      # smuggle this in".
+      if not hasNonAscii(additions[i].content) and hasNonAscii(outStr):
+        additions[i].postDecode = true
+      additions[i].content = outStr
+
   # ── scan the collected added lines with the pinned detector ──────────
   var scanPath = ""
   if additions.len > 0 and unknowns.len == 0:
@@ -727,7 +795,8 @@ proc main() {.raises: [].} =
         let key = rec.path & ":" & $rec.lineNo & ":" & cp
         if key notin violationKeys:
           violationKeys.incl(key)
-          violations.add(%*{"path": rec.path, "line": rec.lineNo, "codePoint": cp})
+          violations.add(%*{"path": rec.path, "line": rec.lineNo,
+                            "codePoint": cp, "postDecode": rec.postDecode})
     elif r.exitCode == 1:
       discard
     else:
@@ -759,6 +828,7 @@ proc main() {.raises: [].} =
     "tool": {"name": "ripgrep", "version": rgVersion, "sha256": rgSha,
              "path": inputs.rgPath},
     "git": {"version": gitVersion, "minVersion": policy.gitMinVersion},
+    "decode": {"enabled": policy.decodeEnabled},
     "binding": {
       "baseSha": base,
       "headSha": inputs.headSha,

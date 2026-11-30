@@ -10,6 +10,20 @@ shape), ADR-0044 (the Script allowlist this extends), and
 **Class**: research/design. Nothing here authorizes a workflow or policy change; those are
 separate break-glass / epoch acts (see §5).
 
+> **Implementation status (2026-11-30).** The escape-decoding channel is now wired into the
+> existing `tools/ci/publication_script_eval.nim` as a policy-gated, opt-in transform
+> (`decode: enabled: "true"` in `script-scan-policy.yml`), reusing the pure
+> `tools/ci/publication_decode.nim` from PR #613. It is **off by default** and changes no
+> workflow, no dimension count, and no ruleset, so it lands on the surface-38 lane with no
+> epoch. Turning it **on** in the production policy is deliberately NOT done here: 60 tracked
+> files legitimately contain `\uXXXX` / `&#NNN;` escapes (data JSON, Nim sources, test
+> fixtures that stay ASCII on purpose), so activation must first ship the labeled acceptance
+> corpus + per-path migration baseline so existing debt does not false-FAIL — that is the
+> Stage-B activation this document still specifies. The pure decoder is unit-tested
+> (`tests/ci/test_publication_decode.nim`) and the opt-in wiring is exercised by
+> `tests/ci/test_publication_gate_tools.nim` (decode off = PASS, on = FAIL with
+> `postDecode: true`, malformed = UNKNOWN).
+
 ---
 
 ## 1. Verified facts — what the current Script scan does, and its provenance-blind spots
