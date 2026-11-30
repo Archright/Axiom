@@ -2,8 +2,7 @@
 # dimension of the publication-integrity gate.
 #
 # EXACT CLAIM: a landing diff may add no Unicode code point whose Unicode
-# Script property is outside {ASCII range, Latin, Greek, Common, Inherited},
-# except exact-path product i18n exemptions.
+# Script property is outside {ASCII range, Latin, Greek, Common, Inherited}.
 #
 # NOT THE CLAIM: "English-only". Latin-script non-English prose, Greek prose,
 # Common/Inherited punctuation, HTML entities, Unicode escapes, images, and
@@ -36,10 +35,6 @@ allowedScripts:
   - "Common"
   - "Inherited"
 
-exemptPaths:
-  - path: "data/i18n/ko.json"
-    reason: "product i18n resource: Korean locale catalog"
-
 documentExtensions:
   - "pdf"
   - "docx"
@@ -50,7 +45,7 @@ documentExtensions:
   - "odp"
   - "epub"
 
-claim: "the landing diff introduces no Unicode code point whose Script property is outside {ASCII range, Latin, Greek, Common, Inherited}, except exact-path product i18n exemptions"
+claim: "the landing diff introduces no Unicode code point whose Script property is outside {ASCII range, Latin, Greek, Common, Inherited}"
 
 declaredLimitations:
   - "Latin-script non-English prose (French, Spanish, German) is not detected"

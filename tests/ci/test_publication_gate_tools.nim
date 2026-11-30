@@ -654,12 +654,12 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
     gitIn(repo, @["commit", "-q", "-m", msg])
 
   proc seedRepo(name: string): tuple[repo, base: string] =
-    ## The base commit tracks the policy's exact exempt path: the evaluator's
-    ## exempt-path liveness check is itself fail-closed.
+    ## The base commit seeds a tracked file so added-line scans have a stable
+    ## base. The policy configures no exempt paths (English-only landing), so
+    ## there is no exempt-path liveness fixture to seed here.
     let d = fixtureDir("script_" & name)
     let repo = d / "repo"
-    createDir(repo / "data/i18n")
-    writeFile(repo / "data/i18n/ko.json", "{\"greeting\": \"hello\"}\n")
+    createDir(repo)
     writeFile(repo / "src.txt", "english baseline\n")
     gitIn(repo, @["init", "-q"])
     commitAll(repo, "base")
@@ -753,21 +753,6 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
     check rep{"verdict"}.getStr() == "PASS"
     check rep{"renamedPaths"}.getElems().mapIt(it.getStr()).anyIt(
       "src.txt -> renamed.txt" in it)
-
-  test "exempt-path change PASSES":
-    let (repo, base) = seedRepo("exempt")
-    writeFile(repo / "data/i18n/ko.json", "{\"greeting\": \"" & KoreanFixture & "\"}\n")
-    commitAll(repo, "i18n")
-    let head = revParse(repo, "HEAD")
-    let outPath = repo.parentDir / "report.json"
-    let r = runScript(repo, base, head, ScriptPolicy, outPath)
-    if r.code != 0:
-      echo "script-scan expected PASS on exempt path, got " & $r.code & ":\n" & r.output
-    check r.code == 0
-    let rep = parseJson(readFile(outPath))
-    check rep{"verdict"}.getStr() == "PASS"
-    check "data/i18n/ko.json" in
-      rep{"exemptedChangedPaths"}.getElems().mapIt(it.getStr())
 
   # ── decode-before-judge (issue #359) ──────────────────────────────────
   ## Escaped Hangul (`\uD55C\uAE00`) is ASCII on the wire, so the default
