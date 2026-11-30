@@ -274,7 +274,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "65d94a1ef1ed5a6bfad76a751b5ba1b9cecf65c5"
+      "sha": "3305cbc6721ab8425c5e4f315c3ac6bcc3116b8a"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -4404,7 +4404,7 @@
     "src/verification/vault_manifest.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ca7639f907452cec3bbe1b04f26aa7448c7e720c"
+      "sha": "0ed5d95b3b24344fb1bb85726d1efe71c41921b7"
     },
     "src/verification/verification_subject.nim": {
       "mode": "100644",

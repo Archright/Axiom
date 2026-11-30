@@ -77,8 +77,12 @@ proc mergeResult*(m: var VaultManifest, functionName: string,
       lastVerifiedAt: ts, irHash: irHash)
 
 proc atomicWriteManifest*(m: VaultManifest, path: string) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Atomic write: createDir → tmp + writeFile + moveFile.
-  ## Follows state_ledger.nim tmp+fsync+rename pattern.
+  ## Atomic write: createDir → writeFile(tmp) → safeMoveFile(rename), same
+  ## directory/filesystem. This is rename-atomic, NOT fsync-durable: unlike the
+  ## state_ledger.nim tmp+fsync+rename precedent, no fsync is issued before the
+  ## rename. That is acceptable here because the raw manifest file is a derived
+  ## cache (see the "Non-authoritative cache" note below); the authoritative
+  ## record is the TrustCommit journal entry committed after this write.
   let tmpPath = path & ".tmp"
   try:
     createDir(path.parentDir)

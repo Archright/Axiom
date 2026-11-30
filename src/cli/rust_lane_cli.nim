@@ -1282,13 +1282,14 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
       precomputedOutcome = some(outcome),
       precomputedLlbcRoot = llbcRoot)
     if rec.issued:
-      var entry = entryFor(name, "verified", "")
-      entry["certPath"] = %rec.certPath
-      entry["irHash"] = %rec.irHash
-      entries.add(entry)
-      inc verified
-      log.add("[AXIOM][rust-lane] verified: " & name & " → " & rec.certPath)
-      # Sync vault manifest entry matching the persisted certificate body (#247).
+      # Sync the vault manifest row BEFORE declaring success (#247). Fail-open
+      # removed: a certificate whose inventory row cannot be recorded is exactly
+      # the CERT_INVENTORY_MISMATCH that `ax cert export` rejects downstream, so
+      # it must classify this target as an `error` (run exits non-zero), never as
+      # a clean `verified`. The body already exists on disk, so the honesty
+      # contract is to surface the gap, not to hide it behind a log warning.
+      var manifestSynced = true
+      var manifestFailReason = ""
       try:
         let certNode = parseJson(readFile(rec.certPath))
         vaultManifest.mergeResult(
@@ -1299,7 +1300,24 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
           "smLean")
         vaultManifestDirty = true
       except CatchableError as e:
-        log.add("[AXIOM][rust-lane] manifest merge warning for " & rec.certPath & ": " & e.msg)
+        manifestSynced = false
+        manifestFailReason = e.msg
+      if manifestSynced:
+        var entry = entryFor(name, "verified", "")
+        entry["certPath"] = %rec.certPath
+        entry["irHash"] = %rec.irHash
+        entries.add(entry)
+        inc verified
+        log.add("[AXIOM][rust-lane] verified: " & name & " → " & rec.certPath)
+      else:
+        let entry = entryFor(name, "error",
+          "certificate issued to " & rec.certPath &
+          " but vault manifest row could not be recorded (fail-closed, #247): " &
+          manifestFailReason)
+        entries.add(entry)
+        inc errorCount
+        log.add("[AXIOM][rust-lane] error: " & name & " → manifest sync failed: " &
+                manifestFailReason)
       continue
     let (status, reason) = classifyIssuanceBlock(rec)
     var entry = entryFor(name, status, reason)
