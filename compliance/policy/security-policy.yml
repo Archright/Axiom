@@ -25,15 +25,21 @@ secretScan:
   # Verified against the release's gitleaks_8.30.1_checksums.txt asset
   # (2026-11-09). The locally measured gitleaks binary is the same version.
   pinnedSha256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-  # SCAN SCOPE = the publication surface: every commit reachable from the
-  # default branch (origin/main), the current HEAD (PR merge commit /
-  # merge-group commit / main), and all refs/pull/*/head server refs — the
-  # refs that become visible when the repository is made public. Local-only
-  # ref namespaces (archive fetch remnants, pre-cutover preservation refs,
-  # local tags not on the server) are deliberately OUT of scope: they are not
-  # part of the published repository. The workflow fetches exactly these
-  # refspecs before scanning, so the local baseline and CI scan the SAME
-  # commit set (deterministic verdicts).
+  # SCAN SCOPE — venue-split (issue #582; github_secret_scan_history_quirks.md).
+  # scheduleHistoryScopeLogOpts: the full publication surface (default branch,
+  # the current HEAD, and every refs/pull/*/head server ref) — the nightly and
+  # manual audit sweep. landingHistoryScopeLogOpts: the commits a landing
+  # introduces (origin/main..HEAD) — the pull_request and merge_group venues.
+  # The landing venues must NOT scan unrelated PR heads: doing so let a
+  # secret-triggering commit on another branch eject an in-flight landing
+  # (measured 2026-11-29, PR #578 ejected by #580's commit). The tree leg
+  # (gitleaks dir) is unchanged and still scopes to the working tree. The
+  # workflow fetches exactly these refspecs before scanning, so the local
+  # baseline and CI scan the SAME commit set (deterministic verdicts).
+  scheduleHistoryScopeLogOpts: "origin/main HEAD --glob=refs/remotes/pr/*"
+  landingHistoryScopeLogOpts: "origin/main..HEAD"
+  # Retained for local tooling/tests that read the legacy single key; equals
+  # the full publication-surface scope (the schedule venue).
   historyScopeLogOpts: "origin/main HEAD --glob=refs/remotes/pr/*"
   fetchRefspecs:
     - "+refs/heads/*:refs/remotes/origin/*"
