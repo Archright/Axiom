@@ -215,6 +215,15 @@ Rust-lane regression.
 
 ### R7 criticality: what 0/23 does and does not gate
 
+**Normative — VKS-fully-green (VKD = 1.0) is a `should`/aspirational target, not
+a `must`/product-acceptance requirement.** No VKD value gates product
+acceptance: coverage below `r7.vkdMinThreshold` is a `non-critical` `FAIL` that
+resolves to `CONDITIONAL GO` (never `NO-GO`), and the readiness start gate
+passes on `CONDITIONAL GO`. Only coverage *honesty* (measured
+`verifiedEmitterScope` ⊄ `claimedScope`, i.e. overclaim) promotes to `NO-GO`;
+that integrity rule is a hard invariant and is independent of this target
+demotion. (Contract SSOT: `docs/spec/productization_contract.md` §6b.)
+
 `0/23` is a measurement with a named condition attached, not a blocking
 precondition.
 

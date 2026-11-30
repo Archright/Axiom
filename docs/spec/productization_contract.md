@@ -288,6 +288,7 @@ semantic equality 정의 — raw artifact byte equality 아님:
 
 **VKD (Verified Kernel Density) = |VKS ∩ certGreen| / |VKS|**
 
+- **Normative - VKD (and VKS-fully-green) is a target ('should'), not a product-acceptance requirement ('must').** VKS-fully-green (VKD = 1.0) is an aspirational goal only; **no VKD value is a product-acceptance prerequisite.** When `VKD < vkdMinThreshold`, R7 = `FAIL`, but R7 is **`non-critical`**, so the product verdict is **`CONDITIONAL GO`** (never NO-GO) and the readiness start gate passes; product acceptance does not require any specific VKD value. Only **coverage honesty** - the measured `verifiedEmitterScope` is not a subset of `claimedScope` (**overclaim**) - promotes to R1/R2 `FAIL` and forces NO-GO; that integrity rule is a hard invariant and is preserved independently of this target demotion. Evidence: `tools/readiness_evaluator.nim` `ruleR7` (non-critical R7 + overclaim promotion), `docs/spec/verification_density.md` section "R7 criticality".
 - 분모 `|VKS|` = `Kernel_total` − `kernel_exempt_symbols`. **23 (kernel 40 − exempt 17)은 `ax scope lock`이 산출한 스냅샷 값이지 고정 상수가 아니다** — 규칙(rule)은 `kernel_total − kernel_exempt_symbols`를 동적 재계산하는 것이며, 정본 값은 `data/verification_scope.lock`(`updated_by: "ax scope lock"`)이 운반한다. 이는 [docs/spec/verification_density.md §Binary Contract — Baseline vs Scope]의 "dynamic value, **not** a hardcoded `40`" 규칙과 동일 계약이다.
 - 분자 `|VKS ∩ certGreen|` 는 **`isVkdAdmissible` 만 사용**한다.
 - **`isDeepVerified`(broad)는 VKD numerator에 사용 금지** — `isDeepVerified`는 더 넓은 증명 범위를 의미하며, VKD 분자로 쓰면 VKD가 과장되다.
