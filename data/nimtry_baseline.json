@@ -533,10 +533,10 @@
       "severity": "warning"
     },
     {
-      "id": "f5e9bde5d463021bc737d9b1e9b672f8adbf3a1c6ddad3e5eab2460db0ed9166",
+      "id": "59d1d020bb750801990bb4b7b7898f50642c6369308f65534f566cee392d093c",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:893 function runRustLaneCli spans 407 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:893 function runRustLaneCli spans 425 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
