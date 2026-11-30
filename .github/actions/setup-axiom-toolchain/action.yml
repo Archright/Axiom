@@ -1221,15 +1221,22 @@ runs:
         # docs — --retry-all-errors, >= 7.71.0); small script, so the full
         # recipe incl. time caps applies.
         elan_init_sha256=a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53
+        # Download OUTSIDE the workspace (same discipline as the choosenim
+        # init.sh fetch above): a working-tree-root installer file is flagged
+        # as an unknown root entry by tools/ci/validate_root_manifest.nim on a
+        # cold A-layer miss (the elan step only runs when lean is not a warm
+        # cache hit), so elan-init.sh left in the repo root fails the static
+        # gate. $RUNNER_TEMP keeps the installer off the validated tree.
+        elan_init="$RUNNER_TEMP/elan-init.sh"
         curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
           --retry-max-time 5 --connect-timeout 3 --max-time 20 \
-          https://elan.lean-lang.org/elan-init.sh -o elan-init.sh
-        if ! printf '%s  %s\n' "$elan_init_sha256" elan-init.sh | sha256sum -c -; then
+          https://elan.lean-lang.org/elan-init.sh -o "$elan_init"
+        if ! printf '%s  %s\n' "$elan_init_sha256" "$elan_init" | sha256sum -c -; then
           echo "::error::elan-init.sh sha256 mismatch — refusing to execute unverified installer." >&2
           exit 1
         fi
-        chmod +x elan-init.sh
-        ./elan-init.sh -y --default-toolchain leanprover/lean4:v4.33.0
+        chmod +x "$elan_init"
+        "$elan_init" -y --default-toolchain leanprover/lean4:v4.33.0
         # Fail closed: ax prove Phase-3B lean-verify runs `lake build` on an
         # `import Lake` module; without a working Lake module every shard fails.
         if ! check_lake_probe; then
