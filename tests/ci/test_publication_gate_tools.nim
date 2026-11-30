@@ -453,6 +453,36 @@ suite "dependency — exit-code adjudication is closed":
     check run(bins[3], @["--exit-code", "77"] & common).code == 2
     check run(bins[3], @["--exit-code", "128"] & common).code == 0
 
+  test "supplyChainPins lock is fail-closed (hashless FAIL / missing UNKNOWN / real PASS)":
+    let d = fixtureDir("dep_lock")
+    writeFile(d / "osv.json", """{"results": []}""")
+    let lockDir = d.replace('\\', '/')
+    proc policyFor(lockName: string): string =
+      result = d / ("pol_" & lockName & ".yml")
+      writeFile(result,
+        "dependencyScan:\n" &
+        "  pinnedVersion: \"v2.7.1\"\n" &
+        "supplyChainPins:\n" &
+        "  scanCodeLockFile: \"" & lockDir & "/" & lockName & "\"\n" &
+        "  requiredDistributions:\n" &
+        "    - \"scancode-toolkit==32.5.0\"\n" &
+        "    - \"pluggy==1.5.0\"\n" &
+        "  minimumPinnedDistributions: \"2\"\n")
+    # hashless: a distribution pin with no --hash line -> FAIL (exit 1)
+    writeFile(d / "nohash.txt",
+      "scancode-toolkit==32.5.0\npluggy==1.5.0\n    --hash=sha256:bbb\n")
+    # good: every pin carries a --hash line -> PASS (exit 0)
+    writeFile(d / "good.txt",
+      "scancode-toolkit==32.5.0 \\\n    --hash=sha256:aaa\n" &
+      "pluggy==1.5.0 \\\n    --hash=sha256:bbb\n")
+    let base = @["--exit-code", "0", "--report", d / "osv.json"]
+    check run(bins[3], base & @["--policy", policyFor("nohash.txt"),
+      "--out", d / "r.json"]).code == 1
+    check run(bins[3], base & @["--policy", policyFor("absent.txt"),
+      "--out", d / "r.json"]).code == 2
+    check run(bins[3], base & @["--policy", policyFor("good.txt"),
+      "--out", d / "r.json"]).code == 0
+
 suite "sbom — vacuous or malformed SPDX never passes":
 
   test "empty SPDX object FAILS; valid SPDX PASSES":
