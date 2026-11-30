@@ -3121,6 +3121,11 @@
       "type": "blob",
       "sha": "e435000bb14b33b66bc8175acdf0abce777d2bfb"
     },
+    "src/gate/runners/debt_integrity_gate.nim": {
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ae91ff4ecd72e94daeafeab503f8208150f53752"
+    },
     "src/gate/runners/decision_binding_gate.nim": {
       "mode": "100644",
       "type": "blob",
@@ -4424,7 +4429,7 @@
     "tools/ci/derive_checker_closure.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "428dacd93718424f5898f6b448c3f98bf8f0f1c0"
+      "sha": "1b805843fed07cb099572e602e19d74d6593424d"
     },
     "tools/ci/impact_closure_selector.nim": {
       "mode": "100644",
