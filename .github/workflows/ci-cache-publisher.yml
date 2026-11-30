@@ -301,7 +301,11 @@ jobs:
       # Seeding has exactly one purpose: publish an A entry into the
       # default-branch scope. The A key is a tree-relative 2-file hash
       # (action.yml, nimble.lock), so it is byte-identical when computed from the
-      # default branch (local recompute = 40c34681..., matches the live key tail).
+      # default branch: the seed re-derives script_hash from those same two
+      # tree-relative inputs with the consumer's formula, so a consumer whose
+      # action.yml and nimble.lock bytes match the default branch derives the
+      # identical tail. No digest is quoted here (a pinned digest decays the next
+      # time either input changes).
       # There is therefore no reason to execute candidate code at all. The split
       # also removes WORKSPACE CONTAMINATION, not just code execution: the seed no
       # longer depends on the order in which provisioning artifacts happen to be
@@ -870,8 +874,10 @@ jobs:
   # Key invariance: the A key = f(RUNNER_OS, gcc_fp, glibc_fp, script_hash) and
   # script_hash = sha256 over (action.yml, nimble.lock), both tree-relative. The
   # key computed on the default branch is byte-identical to what consumers
-  # request: local recompute 40c34681d4d9148a9d4373895f0b524ea1b71496 equals the
-  # live key tail.
+  # request by construction: this job re-derives script_hash from the very same
+  # two tree-relative inputs, so a consumer whose two input blobs match the
+  # default branch derives the identical tail. No digest is quoted here (a
+  # pinned digest would decay the next time either input changes).
   #
   # Authority compliance (what this job does NOT do): no seeding suppression, no
   # self-managed TTL, no `gh cache delete`. The 301 leftovers are delegated to
