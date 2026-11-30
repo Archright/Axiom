@@ -55,8 +55,9 @@ are judged by their own format contracts. Natural-language string data inside th
 counted separately as a non-prose finding (section 7) and is never silently passed.
 
 **Out of scope -- conversation**: PR titles, PR bodies, issues, reviews, and commit
-messages are governed by the contributor contract (issue #373; the root
-`CONTRIBUTING.md` awaits the audited trust-surface lane). No current gate reads them.
+messages are governed by the contributor contract (the root `CONTRIBUTING.md`,
+landed via the audited trust-surface lane under issue #373). No current gate reads
+them.
 A workflow could read PR fields from the event payload, commit messages from `git
 log`, and issues or reviews through the API, so this is a gap in the gate, not a
 platform impossibility. They are declared as a limitation, not as a pass.
@@ -295,5 +296,5 @@ gate convention: 0 PASS, 1 FAIL, 2 UNKNOWN.
 - `compliance/provenance/source-origin.yml` -- ownership classes.
 - `compliance/policy/script-scan-policy.yml` -- the Script detector contract this
   policy consumes.
-- Issue #373 -- the contributor-facing language rule (the root `CONTRIBUTING.md`
-  awaits the audited trust-surface lane).
+- Issue #373 -- the contributor-facing language rule (the root `CONTRIBUTING.md`,
+  landed via the audited trust-surface lane).

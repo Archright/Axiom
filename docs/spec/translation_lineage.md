@@ -130,7 +130,7 @@ meaning retroactively.
 ## 4. What lineage does not do
 
 - It does not authorize a translation. Authorization comes from the contribution and
-  review process (issue #373; the root `CONTRIBUTING.md` awaits the audited
+  review process (issue #373; the root `CONTRIBUTING.md`, landed via the audited
   trust-surface lane).
 - It does not replace the CLA. A contributor grants rights under the CLA; lineage
   records the transformation.
@@ -182,4 +182,4 @@ The digests above are illustrative placeholders, not recorded values.
 - `compliance/provenance/source-origin.yml` -- legal provenance (separate record).
 - `tools/ci/publication_yaml.nim` -- the YAML subset parser.
 - Issue #373 -- contributor obligations for translated changes (the root
-  `CONTRIBUTING.md` awaits the audited trust-surface lane).
+  `CONTRIBUTING.md`, landed via the audited trust-surface lane).
