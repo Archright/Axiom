@@ -490,6 +490,20 @@ attributions:
       - "mit"
       - "licenseref-scancode-other-copyleft"
       - "licenseref-scancode-unknown-license-reference"
+  - file: "docs/spec/359_nlid_gate_design.md"
+    classification: "documentary-mention"
+    evidence: "the NLID design record compares candidate detectors by licence (franc-min MIT, fastText model CC BY-SA 3.0, langdetect Apache-2.0) and quotes the English-only allow/deny policy text (the GPL/AGPL/LGPL/CC-BY-NC/SSPL families appear AS the deny list) - a comparison, not a grant; the LicenseRef-scancode-other-copyleft atom is the scanner's decomposition of the quoted licence names"
+    licenses:
+      - "apache-2.0"
+      - "cc-by-4.0"
+      - "cc-by-sa-3.0"
+      - "agpl-3.0-or-later"
+      - "gpl-1.0-or-later"
+      - "lgpl-2.0-or-later"
+      - "cc-by-nc-4.0"
+      - "sspl-1.0"
+      - "mit"
+      - "licenseref-scancode-other-copyleft"
 
   # ── subject-manifest-record ────────────────────────────────────────────
   - file: "experiments/act2-wp-toml-b1-input-integrity/MANIFEST"
