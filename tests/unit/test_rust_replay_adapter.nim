@@ -32,8 +32,15 @@
 ##      a non-empty diagnostic on any forged field (tampered profile or
 ##      command — fail-closed).
 ##
-## Environment gate: the whole file skips with an explicit message when
-## `rustc` is not on PATH (skip, not failure).
+## Environment gate (explicit skips, never failures):
+##   * `rustc` not on PATH → the WHOLE file skips with an explicit message.
+##   * toolchain IDENTITY unmeasurable (no `rustup` on PATH, or the active
+##     toolchain exposes no readable `<sysroot>/lib/rustlib/components`) →
+##     ONLY the identity-dependent tests skip (the rvAgree full-record test
+##     and both declared-pin tests), each with an explicit action hint.
+##     Every other test runs and asserts exactly as before. Identity is a
+##     pure function of (`findExe "rustup"`, `fileExists
+##     <sysroot>/lib/rustlib/components`) — no network, no wall-clock.
 
 import std/[unittest, options, strutils, os, osproc, sequtils, tables]
 
@@ -51,6 +58,42 @@ let rustcPresent = findExe("rustc").len > 0
 if not rustcPresent:
   echo "SKIP: rustc not found on PATH — Rust replay adapter tests skipped (explicit skip, not a failure)"
   quit(0)
+
+proc rustToolchainIdentityMeasurable(): bool =
+  ## True iff the toolchain IDENTITY (active channel + installed components)
+  ## is measurable: `rustup` is on PATH AND the active toolchain exposes the
+  ## readable `<sysroot>/lib/rustlib/components` registry. rustup records the
+  ## installed set in that `components` file — upstream rustup
+  ## `Component::uninstall` "drops the component's name from the `components`
+  ## file" — and `rustup component add <name>` is the documented install path
+  ## (https://doc.rust-lang.org/rustup/concepts/components.html). A
+  ## source-tarball rustc (e.g. Debian's /usr) ships neither rustup nor a
+  ## components file. Pure function of the filesystem (findExe + fileExists
+  ## over `rustc --print sysroot`) — no network, no wall-clock.
+  if findExe("rustup").len == 0:
+    return false
+  var sysroot = ""
+  try:
+    let (outp, code) = execCmdEx("rustc --print sysroot",
+                                 options = {poStdErrToStdOut, poUsePath})
+    if code == 0:
+      sysroot = outp.strip()
+  except CatchableError:
+    return false
+  sysroot.len > 0 and fileExists(sysroot / "lib" / "rustlib" / "components")
+
+let rustIdentityMeasurable = rustToolchainIdentityMeasurable()
+
+template identityTest(name: string; body: untyped) =
+  ## Register an identity-dependent test only when the toolchain identity is
+  ## measurable; otherwise emit an explicit, actionable skip — never a
+  ## failure, and never a weakened assertion when the prerequisite holds.
+  if rustIdentityMeasurable:
+    test name:
+      body
+  else:
+    echo "SKIP: rust toolchain identity unmeasurable — cannot run '" & name &
+      "' (install rustup + components: `rustup component add rust-docs`, or the pinned toolchain)"
 
 let bv64 = irTypeBitVec64()
 
@@ -163,7 +206,7 @@ suite "rust_replay_adapter — harness end-to-end (real rustc)":
       postconditions: @[propLeSeven],
       pinnedChannel: pinnedChannel)
 
-  test "violation reproduced on the real toolchain → rvAgree with full record":
+  identityTest "violation reproduced on the real toolchain → rvAgree with full record":
     putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_replay_state")
     let root = makeSubjectFixture("ax_rust_replay_violated", RustSubject)
     let record = runRustCounterexampleReplay(violatedCfg(root))
@@ -216,7 +259,7 @@ suite "rust_replay_adapter — harness end-to-end (real rustc)":
     check record.exitCode == 0
     check record.diagnostics.len > 0
 
-  test "measured channel satisfies the declared pin → still rvAgree":
+  identityTest "measured channel satisfies the declared pin → still rvAgree":
     putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_replay_state")
     let root = makeSubjectFixture("ax_rust_replay_pin_ok", RustSubject)
     # Pin with the MEASURED channel identity from a first (unpinned) run —
@@ -228,7 +271,7 @@ suite "rust_replay_adapter — harness end-to-end (real rustc)":
     check record.verdict == rvAgree
     check record.declaredPin == unpinned.rustChannel
 
-  test "declared pin violated → rvUnavailable (fail-closed, no execution)":
+  identityTest "declared pin violated → rvUnavailable (fail-closed, no execution)":
     putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_replay_state")
     let root = makeSubjectFixture("ax_rust_replay_pin_bad", RustSubject)
     let record = runRustCounterexampleReplay(violatedCfg(root, "nightly-2099-01-01"))
