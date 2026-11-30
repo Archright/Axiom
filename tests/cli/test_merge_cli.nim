@@ -2476,3 +2476,45 @@ suite "adjudicateRotation — split pathSetDigest (ADR-0042)":
       "{\"schemaVersion\":\"" & RotationClosureSchemaVersion & "\"}")).isOk
     check closureDocSchemaOk(parseJson("{\"schemaVersion\":\"v0\"}")).isErr
     check closureDocSchemaOk(parseJson("{}")).isErr
+
+suite "adjudicateRotation - #456 debt_integrity_gate closure membership (mutation proof)":
+  test "PRE-#456 model: editing a NON-member debt gate is closure-invisible -> NORMAL (the gap)":
+    # Before #456 seeded src/gate/runners/debt_integrity_gate.nim into
+    # SeedMembers it was NOT a closure member: a PR weakening it changed zero
+    # members of the derived closure, so the candidate delta classified NORMAL
+    # and the weakening landed without rotation authorization. This models that
+    # pre-seed state (debt gate absent from every derived set).
+    let b = lineSet("100644 blob a1\tci/checker.mk",
+                    "100644 blob b2\ttools/ci/derive_checker_closure.nim")
+    let pinB = some(b)
+    let adj = adjudicateRotation(b, b, b, pinB, some(b),
+      @["src/gate/runners/debt_integrity_gate.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "POST-#456 model: editing the SEEDED debt gate shifts derived(M) -> ROTATION (the fix)":
+    # After seeding, the debt gate IS a closure member: a PR that weakens it
+    # changes its closure sha in derived(M), making the candidate delta
+    # non-zero. Classification is ROTATION (never a silent NORMAL), and since
+    # the path is an existing member the rotation allowlist accepts it.
+    let b = lineSet("100644 blob a1\tci/checker.mk",
+                    "100644 blob b2\ttools/ci/derive_checker_closure.nim",
+                    "100644 blob d1\tsrc/gate/runners/debt_integrity_gate.nim")
+    let m = lineSet("100644 blob a1\tci/checker.mk",
+                    "100644 blob b2\ttools/ci/derive_checker_closure.nim",
+                    "100644 blob d2\tsrc/gate/runners/debt_integrity_gate.nim")
+    let pinB = some(b)
+    let pinH = some(m)
+    let adj = adjudicateRotation(m, b, m, pinB, pinH,
+      @["src/gate/runners/debt_integrity_gate.nim"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check not adj.check.genesis
+    check adj.reasonCode.len == 0
