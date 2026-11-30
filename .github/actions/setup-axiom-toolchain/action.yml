@@ -37,7 +37,9 @@ description: >
   measurement; this is the guard for the once-real image-drift class: gcc
   11.3 vs 13.1 LTO mismatch, run 35963379690, docs/evidence/
   ghec_ruleset_p1c_bypass_2026-09-24.md:100) + build-script identity (hash of
-  this action + nimble.lock). Runner image LABELS (ImageOS/ImageVersion)
+  the executed action body via $GITHUB_ACTION_PATH + nimble.lock; #417 p1 made
+  this the executed body, not the caller-checkout path, so a remote-pinned
+  invocation keys on the same bytes it runs). Runner image LABELS (ImageOS/ImageVersion)
   were part of the key from the first keygen (257a9319a — same commit that
   introduced the gcc/glibc fingerprints) and were REMOVED 2026-10-01:
   LABEL_NOISE 실측(114/114 런, 2026-09-30 창) — gcc_fp/glibc_fp/script_hash
@@ -247,10 +249,31 @@ runs:
         gcc_fp="nogcc"
         if command -v gcc >/dev/null 2>&1; then gcc_fp="$(gcc --version 2>/dev/null | sha256sum | cut -c1-16 || true)"; fi
         glibc_fp="$(ldd --version 2>/dev/null | head -1 | sha256sum | cut -c1-16 || true)"
-        # Build-script identity — the provisioning script itself + the
-        # dependency lock (nimble.lock). Any change invalidates every A entry:
-        # never reuse a toolchain provisioned under a different script/lock.
-        script_hash="$(sha256sum .github/actions/setup-axiom-toolchain/action.yml nimble.lock | sha256sum | cut -c1-40)"
+        # Build-script identity — the EXECUTED action body + the dependency
+        # lock (nimble.lock). Any change invalidates every A entry: never
+        # reuse a toolchain provisioned under a different script/lock.
+        #
+        # #417 p1: hash the executed body, not the caller-checkout path. When
+        # this action is invoked remote-pinned
+        # (`uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@<sha>`),
+        # the runner executes the action body at the pinned revision while the
+        # caller's checkout may hold a DIFFERENT version of the same relative
+        # path. The old form hashed the caller-checkout path bytes, so the
+        # cache-key identity diverged from the executed body. Resolve the body
+        # via $GITHUB_ACTION_PATH (the checkout the runner actually executes)
+        # and fold it content-only (strip the path column) so the key depends
+        # on the body + lock bytes alone, independent of checkout directory.
+        # nimble.lock stays caller-relative: it is a workspace input, not part
+        # of the action package.
+        #
+        # Cost: this changes script_hash, so every A-layer and B-layer key is
+        # invalidated exactly once (expected one-shot cold; same class as the
+        # LABEL_NOISE removal at :42). The action.yml blob also advances in the
+        # mint-domain TrustedExecutorSet (config/executor_authority.json) per
+        # ADR-0021 D7; that binding is a separate, already-settled authority and
+        # is not modified by this cache-identity fix.
+        action_body="${GITHUB_ACTION_PATH:-.github/actions/setup-axiom-toolchain}/action.yml"
+        script_hash="$( { sha256sum nimble.lock; sha256sum "$action_body" | cut -d' ' -f1; } | sha256sum | cut -c1-40)"
         # Runtime-scope entries use a dedicated key namespace (axiom-a-rt-*):
         # runtime now saves ~/.local/bin too, and the distinct prefix prevents
         # first-save-wins cross-scope contamination (same key + different
@@ -1198,15 +1221,22 @@ runs:
         # docs — --retry-all-errors, >= 7.71.0); small script, so the full
         # recipe incl. time caps applies.
         elan_init_sha256=a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53
+        # Download OUTSIDE the workspace (same discipline as the choosenim
+        # init.sh fetch above): a working-tree-root installer file is flagged
+        # as an unknown root entry by tools/ci/validate_root_manifest.nim on a
+        # cold A-layer miss (the elan step only runs when lean is not a warm
+        # cache hit), so elan-init.sh left in the repo root fails the static
+        # gate. $RUNNER_TEMP keeps the installer off the validated tree.
+        elan_init="$RUNNER_TEMP/elan-init.sh"
         curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
           --retry-max-time 5 --connect-timeout 3 --max-time 20 \
-          https://elan.lean-lang.org/elan-init.sh -o elan-init.sh
-        if ! printf '%s  %s\n' "$elan_init_sha256" elan-init.sh | sha256sum -c -; then
+          https://elan.lean-lang.org/elan-init.sh -o "$elan_init"
+        if ! printf '%s  %s\n' "$elan_init_sha256" "$elan_init" | sha256sum -c -; then
           echo "::error::elan-init.sh sha256 mismatch — refusing to execute unverified installer." >&2
           exit 1
         fi
-        chmod +x elan-init.sh
-        ./elan-init.sh -y --default-toolchain leanprover/lean4:v4.33.0
+        chmod +x "$elan_init"
+        "$elan_init" -y --default-toolchain leanprover/lean4:v4.33.0
         # Fail closed: ax prove Phase-3B lean-verify runs `lake build` on an
         # `import Lake` module; without a working Lake module every shard fails.
         if ! check_lake_probe; then
