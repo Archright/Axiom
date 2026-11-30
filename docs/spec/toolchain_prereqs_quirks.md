@@ -45,14 +45,35 @@ The correct response is to change the **invocation scope**, not to edit source,
 add a whitelist entry, or weaken the rule. This document does not assert that any
 code or gate change is warranted, and none is made here. It is not a code fix.
 
-## Residual signal for the Lean golden leg (under investigation)
+## Lean golden leg needs `lake`/`lean` on PATH (determined cause)
 
-Presence of `ircheck` is necessary, but the observed golden-leg failure is not
-purely a missing-binary skip: with `ircheck` present, a prior run surfaced a
-kernel-rejection signal (`evidence == "lean_kernel_rejected"`) in a golden leg,
-yielding `vdCandidate` / `vsInconclusive`. That signal is under separate
-investigation. This document records it as an open observation and does **not**
-claim it resolved.
+The golden-leg `lean_kernel_rejected` -> `vdCandidate` / `vsInconclusive` signal
+is an **environment (PATH) cause, not a proof regression** [measured 2026-11-30].
+
+The kernel lane executes the rendered artifact via `lake env lean --threads=1
+<artifact>.lean` (`src/verification/obligation/canonical_verification.nim:789`).
+When `lake`/`lean` are not resolvable on PATH, the kernel check cannot produce an
+acceptance and the result folds to `lean_kernel_rejected`. On the reference host
+`lake` lives only in `~/.elan/bin` (elan's install dir), which a non-login shell
+often omits from PATH.
+
+Measured on a clean `origin/main` worktree with `ircheck` present:
+
+| PATH includes `~/.elan/bin`? | `test_bug_verdict_projection` |
+|---|---|
+| no  | golden leg -> `lean_kernel_rejected` -> `vdCandidate` (16 OK, 3 FAILED) |
+| **yes** | all legs pass (**18 OK, 0 FAILED**), "the real Lean kernel verifies the golden composite (vdVerified, sealed)" |
+
+Remedy: put the Lean toolchain on PATH before running the suite, e.g.
+
+```sh
+export PATH="$HOME/.elan/bin:$PATH"   # elan installs lake/lean here
+cd proofs && lake build ircheck       # if not already built
+```
+
+`ircheck` presence alone is necessary but not sufficient; the kernel call also
+needs `lake`/`lean` on PATH. This is the same class of environment prerequisite,
+not a defect in the proof or the projection logic.
 
 ## Manual diagnostic - `tools/ci/local_toolchain_preflight.nim`
 
@@ -105,6 +126,8 @@ lane) and enforces nothing.
 - Descriptive and diagnostic only; it enforces nothing.
 - Registers no debt entry and does not modify `AGENTS.md`.
 - Makes no code, gate, `.gitignore`, `config/`, or CI change.
-- Does not claim the Lean golden-leg kernel-rejection signal is fixed.
+- Records the Lean golden-leg `lean_kernel_rejected` signal as an environment
+  (PATH) cause -- `lake`/`lean` must be on PATH for the kernel lane -- resolved
+  by putting `~/.elan/bin` on PATH; it is not a proof or projection defect.
 - Does not claim the Rust identity sub-case is fixed (a sibling change addresses
   it).

@@ -69,15 +69,23 @@ proc rustSysroot(): string {.raises: [].} =
   result = q("rustc --print sysroot")
 
 proc checkLean(lines: var seq[string]): bool {.raises: [].} =
-  ## Lean prerequisite: lake on PATH or ~/.elan/bin, and the built ircheck binary.
+  ## Lean prerequisite: lake AND lean resolvable (kernel lane runs
+  ## `lake env lean ...`), plus the built ircheck binary.
   result = true
   let lake = findTool("lake", [".elan/bin"])
+  let lean = findTool("lean", [".elan/bin"])
   if lake.len == 0:
     result = false
     lines.add "[MISSING] lake (Lean build tool) not found (PATH, ~/.elan/bin)"
     lines.add "          remedy: install elan (https://lean-lang.org) so 'lake' is available"
   else:
     lines.add "[ok] lake: " & lake
+  if lean.len == 0:
+    result = false
+    lines.add "[MISSING] lean not found (PATH, ~/.elan/bin) — kernel lane runs 'lake env lean'"
+    lines.add "          remedy: ensure ~/.elan/bin is on PATH (export PATH=\"$HOME/.elan/bin:$PATH\")"
+  else:
+    lines.add "[ok] lean: " & lean
   if not fileExists(IrcheckRel):
     result = false
     lines.add "[MISSING] ircheck reference extractor at " & IrcheckRel
