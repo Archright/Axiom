@@ -562,6 +562,43 @@ suite "report — venue gate, skipped is UNKNOWN, failure is FAIL, missing repor
            "binding": {"commitSha": TestHead}}))
     check run(bins[5], common & allOk).code == 0
 
+  test "require-nlid seam (issue #359): seventh dimension required only when on (NEG-SKIP-01)":
+    let d = fixtureDir("rep_nlid")
+    writeDimensions(d)
+    writeFile(d / "nlid.json",
+      $(%*{"dimension": "nlid", "verdict": "PASS", "binding": {"headSha": TestHead}}))
+    let base = @["--venue", "merge_group",
+                 "--out", d / "gate.json",
+                 "--head-sha", TestHead,
+                 "--tree-sha", "0000ffff0000ffff0000ffff0000ffff0000ffff",
+                 "--policy-file", ScriptPolicy] &
+      (Dims6.mapIt("--report" & "=" & it & "=" & (d / it & ".json")))
+    let jobs6 = Dims6.mapIt("--job" & "=" & it & "=success")
+    # A) flag OFF: six-dimension run → PASS and the report is the unchanged
+    #    v2 / six-required shape (activation is inert until Stage B).
+    check run(bins[5], base & jobs6).code == 0
+    let offRep = parseJson(readFile(d / "gate.json"))
+    check offRep{"schemaVersion"}.getInt() == 2
+    check offRep{"requiredDimensions"}.len == 6
+    check "nlid" notin offRep{"requiredDimensions"}.getElems().mapIt(it.getStr())
+    # B) flag ON but the nlid job is absent → required-but-missing → UNKNOWN
+    check run(bins[5], @["--require-nlid"] & base & jobs6).code == 2
+    # C) flag ON and the nlid sub-job is SKIPPED → UNKNOWN (the platform
+    #    skipped-is-success trap NEG-SKIP-01 exists to catch)
+    check run(bins[5], @["--require-nlid"] & base & jobs6 &
+      @["--job=nlid=skipped", "--report", "nlid=" & (d / "nlid.json")]).code == 2
+    # D) flag ON with nlid success + commit-bound PASS report → PASS, and the
+    #    report is now v3 / seven-required.
+    check run(bins[5], @["--require-nlid"] & base & jobs6 &
+      @["--job=nlid=success", "--report", "nlid=" & (d / "nlid.json")]).code == 0
+    let onRep = parseJson(readFile(d / "gate.json"))
+    check onRep{"schemaVersion"}.getInt() == 3
+    check onRep{"requiredDimensions"}.len == 7
+    # E) flag OFF but an nlid report is actually PRESENT → out-of-universe gating
+    #    drift → UNKNOWN, never silently ignored.
+    check run(bins[5], base & jobs6 &
+      @["--report", "nlid=" & (d / "nlid.json")]).code == 2
+
   test "preflight venue requires exactly {secret-scan}":
     let d = fixtureDir("rep_preflight")
     writeDimensions(d)
