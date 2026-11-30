@@ -319,6 +319,46 @@ bin/purity_check: tools/local_purity_check.nim
 DEBT_AUDIT_SRCS := tools/debt_engine.nim $(wildcard src/core/debt/*.nim) \
                    $(wildcard src/infrastructure/debt_audit/*.nim)
 
+# Over-approximate dependency closures for gate/tool binary file rules.
+#
+# Nim has no --depfile (verified), so make cannot derive the real import closure.
+# The same hazard is documented at ci/checker.mk:275-281 and docs/spec/
+# make_depfile_gap_quirk.md: given a stale binary, a missed rebuild is a WRONG
+# VERDICT (fail-open), while an unnecessary rebuild only costs time. We therefore
+# choose the direction that can never be wrong: an over-approx prerequisite set.
+#
+# `make` stats the whole prerequisite set on each invocation. The `find` itself is
+# ~7 ms; GNU make's implicit-rule graph over the 1652 files adds ~0.6 s -- still a
+# measured ~5.7x win over the unconditional `nim c` it replaces (~3.8 s per warm
+# invocation, which recompiles/rechecks on every call). This is strictly fail-
+# closed: a dependency can NEVER be missed by omission (the whole closure is a
+# prerequisite), and mtime changes propagate. It does NOT require graphviz `dot`
+# (which `nim genDepend` hard-requires and which is not a pinned toolchain dep),
+# does not pollute the tree with `.dot` files, and does not execute on
+# `make -n`/`make -pn` the way a `-include`d deps file would.
+TOOLS_AND_SRC_SRCS := $(shell find tools src -name '*.nim' 2>/dev/null)
+# src-importing tools need the full src+tools closure; std-only tools need only
+# themselves, so they keep their single named source as the sole prerequisite.
+SRC_LINKED_TOOL_SRCS := $(TOOLS_AND_SRC_SRCS)
+
+# File targets for the drift/integrity gates. Previously each gate recipe ran an
+# unconditional `nim c`, recompiling every invocation even on a warm tree. These
+# are now file targets so GNU make owns the up-to-date decision; the gate targets
+# above merely depend on the binary. sync_topology and sync_decisions import src/,
+# so they take the over-approximate closure; sync_certs and cert_integrity_gate
+# import only std + the checksums package, so a single source is their full dep set.
+bin/sync_topology: tools/sync_topology.nim $(SRC_LINKED_TOOL_SRCS)
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
+bin/sync_decisions: tools/sync_decisions.nim $(SRC_LINKED_TOOL_SRCS)
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
+bin/sync_certs: tools/sync_certs.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
+bin/cert_integrity_gate: tools/cert_integrity_gate.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
 # `bin/nimtry` is a prerequisite, and deliberately NOT order-only.
 #
 # `bin/debt_engine --validate` reports its `nimtry_violations` dimension by
@@ -490,9 +530,8 @@ check-type-registry-drift: ## Type registry must equal the declarations in src/ 
 		-o:$${TMPDIR:-/tmp}/ax-type-registry-drift \
 		tests/unit/test_type_registry_drift.nim
 
-check-topology-drift: ## Topology drift guard (regenerates + git diff --exit-code)
+check-topology-drift: bin/sync_topology ## Topology drift guard (regenerates + git diff --exit-code)
 	@echo "=== [check-topology-drift] topology drift guard ==="
-	@nim c --hints:off -o:bin/sync_topology tools/sync_topology.nim
 	@bin/sync_topology
 	@if git diff --exit-code -- src/gate/manifest.d/*.json src/generated/manifest_registry.nim src/generated/gate_registry.nim src/generated/helper_registry.nim config/gates.manifest.toml; then \
 		echo "OK -- all generated files in sync"; \
@@ -501,24 +540,20 @@ check-topology-drift: ## Topology drift guard (regenerates + git diff --exit-cod
 		exit 1; \
 	fi
 
-check-decision-graph-drift: ## Decision graph drift guard (sync_decisions)
+check-decision-graph-drift: bin/sync_decisions ## Decision graph drift guard (sync_decisions)
 	@echo "=== [check-decision-graph-drift] decision graph drift guard ==="
-	@nim c --hints:off -o:bin/sync_decisions tools/sync_decisions.nim
 	@bin/sync_decisions --ci-drift-check
 
-check-cert-manifest-drift: ## Certificate manifest drift guard (sync_certs)
+check-cert-manifest-drift: bin/sync_certs ## Certificate manifest drift guard (sync_certs)
 	@echo "=== [check-cert-manifest-drift] certificate manifest drift guard ==="
-	@nim c --hints:off -o:bin/sync_certs tools/sync_certs.nim
 	@bin/sync_certs --ci-drift-check
 
-check-cert-integrity: ## Certificate integrity gate (full mode — all certs vs manifest)
+check-cert-integrity: bin/cert_integrity_gate ## Certificate integrity gate (full mode — all certs vs manifest)
 	@echo "=== [check-cert-integrity] certificate integrity gate (full) ==="
-	@nim c --hints:off -o:bin/cert_integrity_gate tools/cert_integrity_gate.nim
 	@bin/cert_integrity_gate --mode full
 
-check-cert-integrity-fast: ## Certificate integrity gate (fast mode — changed certs only)
+check-cert-integrity-fast: bin/cert_integrity_gate ## Certificate integrity gate (fast mode — changed certs only)
 	@echo "=== [check-cert-integrity-fast] certificate integrity gate (fast) ==="
-	@nim c --hints:off -o:bin/cert_integrity_gate tools/cert_integrity_gate.nim
 	@bin/cert_integrity_gate --mode fast
 
 promote-assets: bin/promote_assets ## Asset promotion (staging → validated → atomic canonical)
@@ -614,10 +649,16 @@ check-quality-gate: ## Quality gate (SSOT-driven, staged-file AST scan)
 		echo "[quality-gate] SKIP -- no changed Nim files (incremental gate, no-op)"; \
 	fi
 
-validate-root-layout: ## Filesystem Contract V2 root manifest validation + test battery (docs/spec/filesystem_contract.md)
-	$(NIM) c --hints:off -o:bin/validate_root_manifest tools/ci/validate_root_manifest.nim
+bin/validate_root_manifest: tools/ci/validate_root_manifest.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
+# Imports ../ci/validate_root_manifest, so that source is its closure; the test
+# binary also takes the validator source as a prerequisite.
+build/validate_root_manifest_test: tools/tests/validate_root_manifest_test.nim tools/ci/validate_root_manifest.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:build/validate_root_manifest_test $<
+
+validate-root-layout: bin/validate_root_manifest build/validate_root_manifest_test ## Filesystem Contract V2 root manifest validation + test battery (docs/spec/filesystem_contract.md)
 	bin/validate_root_manifest
-	$(NIM) c --hints:off -o:build/validate_root_manifest_test tools/tests/validate_root_manifest_test.nim
 	AXIOM_PROJECT_ROOT=$(CURDIR) build/validate_root_manifest_test
 	@echo "✅ validate-root-layout PASS — filesystem contract honored (validator + tests)"
 
@@ -1886,12 +1927,11 @@ check-vacuity-simple: ## Lean 4 vacuity scanner via `lake env lean --run` (canon
 	fi
 	@echo "✅ Vacuity check passed"
 
-bin/doc_path_validator: tools/ci/doc_path_validator.nim
+bin/doc_path_validator: tools/ci/doc_path_validator.nim $(SRC_LINKED_TOOL_SRCS)
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
 
-doc-path-validator: ## Validate documentation file path references (fail-closed; DEBT#403 FIXED)
+doc-path-validator: bin/doc_path_validator ## Validate documentation file path references (fail-closed; DEBT#403 FIXED)
 	@echo "=== [Φ2d] Doc Path Validator ==="
-	@$(NIM) c $(NIM_TOOL_FLAGS) -o:bin/doc_path_validator tools/ci/doc_path_validator.nim
 	bin/doc_path_validator
 
 check-perf:
