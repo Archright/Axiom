@@ -32,7 +32,20 @@ The gate hook employs a **Merkle-based memoization layer** (`src/core/gate/gate_
 - L2 Functional gates: checked before spawn, saved on completion.
 - Single-gate mode (child processes): checked/saved directly.
 
-## 3.1c Unified Nimcache (cli-build Optimization)
+## 3.1c Unified Nimcache (cli-build Optimization) - HISTORICAL / SUPERSEDED (2026-11-30)
+
+> **HISTORICAL / STALE (2026-11-30)**: the `shared_<flagDigest>` unified nimcache described in
+> this section is not the current implementation. No such code exists today.
+> `config.nims` now assigns one isolated nimcache per build mode:
+>
+> - `build/nimcache/release`
+> - `build/nimcache/test`
+> - `build/nimcache/debug`
+> - `build/nimcache/gate_hook`
+>
+> See `config.nims` lines 12 to 20.
+> Also see line 225.
+> The text below is retained as history only.
 
 The cli-build process compiles 6 CLI binaries (`main`, `ax`, `server`, `gate_hook`, `unified_sentry`, `all_gateway_runner`). Historically, each target used an **isolated nimcache directory**, causing ~99.5% redundant compilation: `build/nimcache/main/` and `build/nimcache/ax/` share 616 of 617 artifacts, yet Nim recompiled all shared modules twice.
 
