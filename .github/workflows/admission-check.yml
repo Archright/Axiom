@@ -126,19 +126,19 @@
 name: admission-check
 
 on:
-  # Cutover: 레거시 native pull_request 트리거 제거 — 유일 실행 경로는
-  # repository-native 오케스트레이터(admission-gate,
-  # .github/workflows/admission-gate-v2.yml)의 workflow_call. caller는
-  # pull_request 이벤트를 받으며 callee github context가 caller를 상속하므로
-  # event_name/pull_request 페이로드가 그대로 전파되어 아래 모든 B/H/PR 유도가
-  # 동일하게 해석된다. 오케스트레이션은 여기에 없다 — gateway 호출·DAG·verdict는
-  # 게이트 오케스트레이터(레포지토리 ruleset 27097366의 required context 생산)
-  # 소관. (구 org ruleset SHA pin 서술은 2026-11-17 폐기 — ADR-0041.)
+  # Cutover: remove legacy native pull_request trigger — the only execution path is
+  # repository-native orchestrator (admission-gate,
+  # .github/workflows/admission-gate-v2.yml) workflow_call. The caller
+  # receives the pull_request event, and since the callee github context inherits from the caller,
+  # the event_name/pull_request payload is propagated as-is, so all B/H/PR derivations below
+  # are interpreted identically. Orchestration is not here — gateway invocation, DAG, verdict are
+  # the gate orchestrator's concern (produces the required context of repository ruleset 27097366)
+  # responsibility. (The former org ruleset SHA pin description was retired on 2026-11-17 — ADR-0041.)
   #
-  # ADR-0025 Amendment A2 동반 (2026-09-27): 회전 allowlist 개정(PR-α)과
-  # 원자 페어 — tws의 trustedAdmissionWorkflowSha는 이 파일 blob sha와
-  # 동일 diff에서 갱신된다 (landing-integrity ATOMICITY). 본 파일의 blob
-  # 변경은 A2 회전 동반 허용 집합에 속한다 (A2 최소 정합 집합).
+  # Accompanies ADR-0025 Amendment A2 (2026-09-27): the rotation allowlist amendment (PR-α) and
+  # an atomic pair — tws's trustedAdmissionWorkflowSha is updated in the same diff
+  # as this file's blob sha (landing-integrity ATOMICITY). This file's blob
+  # change belongs to the A2 rotation-companion allowed set (A2 minimal consistency set).
   #
   # ORCHESTRATOR CONTRACT — final qualification artifact: the admission-check
   # job uploads `admission-check-<candidate head>-<run_attempt>` (candidate head
@@ -190,23 +190,23 @@ on:
         default: ''
         type: string
 
-# B3 (2026-09-27, 4/4 결정론): 이 파일의 레거시 top-level concurrency 블록은
-# 게이트(workflow_call) 컨텍스트에서 결정적 job-kill을 유발한다. 공식 문서
-# (Reusing workflow configurations — github.com actions reference)에 따르면
-# called workflow의 ${{ github.workflow }} = CALLER 이름으로 평가된다 —
-# admission-gate 안에서 본 그룹과 runner-pool-acceptance.yml의 그룹이 모두
-# `admission-gate-<PR>`로 수렴하고, 양쪽 cancel-in-progress: true이므로 두
-# callee가 동시 발화할 때 먼저 생성된 callee invocation의 job들이 생성
-# 시점에 0-step 취소된다 (runner 미할당; 실측: epoch N+6 acceptance 1차 런
+# B3 (2026-09-27, 4/4 determinism): the legacy top-level concurrency block in this file
+# causes a deterministic job-kill in the gate (workflow_call) context. Per the official docs
+# (Reusing workflow configurations — github.com actions reference),
+# the called workflow's ${{ github.workflow }} evaluates to the CALLER name —
+# inside admission-gate, this group and the group in runner-pool-acceptance.yml both
+# converge to `admission-gate-<PR>`, and since both have cancel-in-progress: true, the two
+# callees fire simultaneously, the jobs of the earlier-created callee invocation are
+# canceled at creation time with 0 steps (runner not assigned; measured: epoch N+6 acceptance first run
 # 36487512164 gateway/select·proof-reconcile cancelled — "higher priority
-# waiting request", 및 동일 구성에서 select PASS 46s — 비결정적 레이스).
-# 같은 PR 재실행 취소(archived producer pattern)는 cutover #287 이후 네이티브
-# pull_request 트리거가 제거되어 죽은 경로 — 유일 실행 경로는
-# repository-native 오케스트레이터의 workflow_call이며, 그 컨텍스트에서 이
-# 블록은 아무 권한도 만들지 않고
-# B3 킬러만 만든다. 따라서 제거한다 (runner-pool-acceptance.yml은 push@main
-# 네이티브 실행의 동일-SHA 재실행 취소를 위해 유지 — 그룹 키에 event_name
-# 스코프 추가로 게이트 컨텍스트 충돌 원천 차단).
+# waiting request", and in the same configuration select PASS 46s — a nondeterministic race).
+# Canceling a re-run of the same PR (archived producer pattern) is a dead path after cutover #287,
+# since the native pull_request trigger was removed — the only execution path is
+# the repository-native orchestrator's workflow_call, and in that context this
+# block grants no authority and
+# only creates the B3 killer. Therefore remove it (runner-pool-acceptance.yml is kept
+# for same-SHA re-run cancellation of native push@main execution — by adding event_name
+# scope to the group key, the source of gate context conflicts is blocked).
 
 permissions:
   contents: read
@@ -498,10 +498,10 @@ jobs:
         run: |
           set -euo pipefail
           make ci-bootstrap
-          # plain make = 정본 진입점: main의 Makefile이 `include ci/checker.mk`로
-          # Tier C 단일 정의를 흡수한다 (전환기 #274 이전 B에는 ci/checker.mk가
-          # 없어 `make -f ci/checker.mk`가 fail했음 — 2026-09-26 실측; plain make는
-          # 옛 Makefile 인라인·신 include 양쪽에서 성립).
+          # plain make = canonical entry point: main's Makefile absorbs it via `include ci/checker.mk`
+          # the single Tier C definition (in transition-era B before #274, ci/checker.mk
+          # was absent, so `make -f ci/checker.mk` failed — measured 2026-09-26; plain make
+          # holds for both the old Makefile inline and the new include).
           # ircheck is the reference extractor for the attest chain's
           # stage-b extraction-agreement; `lake build` (default targets)
           # builds lean_libs only, so build the lean_exe explicitly
@@ -752,11 +752,11 @@ jobs:
       SUBJECT_HEAD: ${{ needs.admission-independents.outputs.subject_head }}
       SUBJECT_HEAD_TREE_OID: ${{ needs.admission-independents.outputs.subject_head_tree_oid }}
       SUBJECT_ID: ${{ needs.admission-independents.outputs.subject_id }}
-    # Cutover 이후: 게이트 호출런만 존재(callee가 caller의 pull_request 컨텍스트
-    # 상속 — 동일 유도 경로). ADR-0027: merge_group 호출 상속 — 이벤트 페이로드의
-    # pull_request는 비고, merge_group.head_sha/base_sha/base_ref이 identity를
-    # 공급한다 (P1/P2). 세 절 모두 거짓이면 skipped → 게이트 verdict가
-    # skipped를 FAILURE로 전환 (fail-closed: no run, no verdict).
+    # After cutover: only gate call-runs exist (the callee inherits the caller's pull_request context
+    # — the same derivation path). ADR-0027: merge_group call inheritance — the event payload's
+    # pull_request is empty, and merge_group.head_sha/base_sha/base_ref supply the
+    # identity (P1/P2). If all three clauses are false, skipped → the gate verdict
+    # converts skipped to FAILURE (fail-closed: no run, no verdict).
     # `!cancelled()` (L3 prereg §2.4 — replaces the former `always()`):
     # preserves exactly the survive-on-need-skip/failure behavior the
     # verdict leg depends on (build-base is attest-only, so every VERDICT
@@ -2165,8 +2165,8 @@ jobs:
       # removing the circular dependency (admission ← ledger ←
       # attest-append). The orchestrator DAG runs `admission` with NO `needs:`, so on
       # a fresh run mint-prepare/mint-publish have NOT published yet and the
-      # artifact is legitimately absent — ADR-0022 §D5-3: "`--cert`가 있으면
-      # artifact가, 없으면 side-ref ledger가 source다 (bootstrap/recovery)".
+      # artifact is legitimately absent — ADR-0022 §D5-3: "if `--cert` is present,
+      # the artifact is the source, and if absent the side-ref ledger is the source (bootstrap/recovery)".
       # ⇒ SOFT: `continue-on-error` (a missing artifact must never fail the
       # job) and no `if:` (download is provisioning/observation, not a
       # verification slice — ungated like the checkouts/toolchain above).
@@ -2481,7 +2481,7 @@ jobs:
           # queue path) and the caller's run attempt — the values every
           # identity.json MUST bind to, checked by the L1 leg below.
           SL02_EVENT_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-          # #667 rotation-정합 merge: the SUBJECT head resolved at the event
+          # #667 rotation-consistent merge: the SUBJECT head resolved at the event
           # boundary (empty on merge_group — the run body re-derives it as
           # the run head's parent2 there). Env-carried per the ADR-0033 §E
           # no-new-tokens contract (quirk Q4): expression interpolation
@@ -2523,7 +2523,7 @@ jobs:
           # supply (any 1..4) is a run-level err, never a verdict (the
           # consumer cannot distinguish a torn upload from a tampered one —
           # both fail closed). Empty files are rejected in the same breath
-          # (빈 아티팩트 위장 금지 — an empty line-file would digest-match an
+          # (no disguising an empty artifact — an empty line-file would digest-match an
           # empty re-derivation and read as a valid empty closure).
           DERIVED_SETS_DIR=""
           if [ -d .derived-closure ]; then
@@ -2544,7 +2544,7 @@ jobs:
           # verifies every supplied closure against the run's OWN event
           # fields. H = the run's SUBJECT head (pull_request.head.sha, or
           # the queue run head's parent2 on merge_group — resolved just
-          # below per the #667 rotation-정합 merge), B = event base. HEAD is
+          # below per the #667 rotation-consistent merge), B = event base. HEAD is
           # NOT an identity source in this checkout (the workspace root IS
           # B — HEAD == B would mislabel every set).
           H_EVT="${SL02_EVENT_HEAD:-}"
@@ -2566,7 +2566,7 @@ jobs:
             git -C "$GITHUB_WORKSPACE" fetch --depth=1 --no-tags --force origin "$1" \
               || fail "cannot fetch candidate head $1 by object (git object access — fail-closed)"
           }
-          # H := SUBJECT head (ADR-0027 P2 α-split; #667 rotation-정합 merge).
+          # H := SUBJECT head (ADR-0027 P2 α-split; #667 rotation-consistent merge).
           # pull_request carries it in the payload (SL02_PR_HEAD env);
           # merge_group re-derives it as the run head's parent2 (the PR head
           # inside the trial merge — P1: no head_ref parsing). The pre-#667
@@ -2597,7 +2597,7 @@ jobs:
             # deterministic, fail-closed on UNRESOLVED), so the verdict stage
             # derives the sets itself from the same event-frozen inputs:
             #   H = the SUBJECT head resolved above (SL02_PR_HEAD, or the
-            #   run head's parent2 on merge_group — #667 rotation-정합),
+            #   run head's parent2 on merge_group — #667 rotation-consistent),
             #   B = AXIOM_MAIN_SHA.
             #   SL-02 correction (ADR-0033 §A): the H source is the event-
             #   resolved subject, NOT `git rev-parse HEAD` — the verdict
@@ -2639,7 +2639,7 @@ jobs:
             # ④ line-set(pin@H) == set(H)); the workspace root is the B
             # checkout so a plain `cp` would copy the B pin and make ④
             # unverifiable (ROT_NEW_PIN for every genuine rotation).
-            # (#667 rotation-정합 merge — supersedes the pre-merge `cp`.)
+            # (#667 rotation-consistent merge — supersedes the pre-merge `cp`.)
             git -C "$GITHUB_WORKSPACE" show "$H_EVT:config/trusted_writer_set.json" > .derived-closure/pin-H.json \
               || fail "pin@H copy failed (fail-closed)"
             SL02_PIN_BLOB="$(git -C "$GITHUB_WORKSPACE" rev-parse "$H_EVT:config/trusted_writer_set.json")" \
@@ -2668,7 +2668,7 @@ jobs:
             #   ① format: all three SHA fields are 40-hex, runAttempt numeric
             #   ② event comparison: candidateHeadSha == H_EVT and baseSha ==
             #      B_EVT byte-equal. H_EVT is the SUBJECT head (ADR-0027 α;
-            #      #667 rotation-정합 merge re-anchor): pull_request's head
+            #      #667 rotation-consistent merge re-anchor): pull_request's head
             #      sha, or on merge_group the queue run head's parent2
             #      (G² — the PR head the certificate binds via continuity
             #      parent2==headSha), re-derived from the event's G above —
@@ -2736,13 +2736,13 @@ jobs:
             sl02_digest_of() { printf '%s' "$(LC_ALL=C sort "$1")" | sha256sum | cut -d' ' -f1; }
             bin/derive_checker_closure --ref "$H_EVT" --repo "$GITHUB_WORKSPACE" > .sl02-rederive-H.txt \
               || fail "L2: deriver re-run @H unresolved (fail-closed)"
-            [ -s .sl02-rederive-H.txt ] || fail "L2: deriver re-run @H produced empty output (0 미선언 — fail-closed)"
+            [ -s .sl02-rederive-H.txt ] || fail "L2: deriver re-run @H produced empty output (0 undeclared — fail-closed)"
             SL02_DH_ART="$(sl02_digest_of "$DERIVED_SETS_DIR/derived-H.txt")"
             SL02_DH_RUN="$(printf '%s' "$(LC_ALL=C sort .sl02-rederive-H.txt)" | sha256sum | cut -d' ' -f1)"
             [ "$SL02_DH_ART" = "$SL02_DH_RUN" ] || fail "L2①: derived-H digest mismatch — artifact $SL02_DH_ART != in-run re-derivation $SL02_DH_RUN (member loss/excess — deny)"
             bin/derive_checker_closure --ref "$B_EVT" --repo "$GITHUB_WORKSPACE" > .sl02-rederive-B.txt \
               || fail "L2: deriver re-run @B unresolved (fail-closed)"
-            [ -s .sl02-rederive-B.txt ] || fail "L2: deriver re-run @B produced empty output (0 미선언 — fail-closed)"
+            [ -s .sl02-rederive-B.txt ] || fail "L2: deriver re-run @B produced empty output (0 undeclared — fail-closed)"
             SL02_DB_ART="$(sl02_digest_of "$DERIVED_SETS_DIR/derived-B.txt")"
             SL02_DB_RUN="$(printf '%s' "$(LC_ALL=C sort .sl02-rederive-B.txt)" | sha256sum | cut -d' ' -f1)"
             [ "$SL02_DB_ART" = "$SL02_DB_RUN" ] || fail "L2③: derived-B digest mismatch — artifact $SL02_DB_ART != in-run re-derivation $SL02_DB_RUN (member loss/excess — deny)"
@@ -2841,7 +2841,7 @@ jobs:
             # in format to the H/B legs.
             bin/derive_checker_closure --tree "$CD_M" --repo "$GITHUB_WORKSPACE" > .sl02-rederive-M.txt \
               || fail "CANDIDATE_DERIVE_M_UNRESOLVED: closure derivation @candidate tree $CD_M unresolved (fail-closed)"
-            [ -s .sl02-rederive-M.txt ] || fail "CANDIDATE_DERIVE_M_UNRESOLVED: deriver @M produced empty output (0 미선언 — fail-closed)"
+            [ -s .sl02-rederive-M.txt ] || fail "CANDIDATE_DERIVE_M_UNRESOLVED: deriver @M produced empty output (0 undeclared — fail-closed)"
             if [ -f "$DERIVED_SETS_DIR/derived-M.txt" ]; then
               # Artifact path (all-or-none 5-file set): the supplied
               # derived-M must equal the in-run re-derivation byte-for-byte —
@@ -2899,14 +2899,14 @@ jobs:
           else
             echo "[check] certificate source = SIDE-REF LEDGER scan (subject-certificate-${SL02_RUN_ATTEMPT} not published in this run — pre-gate/ordering, ADR-0022 §D5-3 bootstrap path)"
           fi
-          # stdout/stderr 분리 수집 후 결합: `--json` stdout은 8192B 버퍼
-          # flush 경계에서 잘리고 stderr 로그([INFO]...)는 unbuffered로 같은
-          # 파일 offset에 끼어든다 — 2>&1 단일 수집 시 대형 JSON(~9.5KB,
-          # rotationCheck.changed 성장, #303)이 중간에서 분할되어 verdict
-          # 파서가 "Unfinished string at EOF"로 죽음 (2026-09-28 실측:
-          # offset 8192에 [INFO] 삽입, gate verdict 4연속 실패). 별도 파일
-          # 수집(stdout = 순수 단일 라인 JSON) 후 순서대로 결합하면
-          # interleave가 원천 차단된다. 파일명/아티팩트 컨트랙트 불변.
+          # Collect stdout/stderr separately then combine: `--json` stdout is an 8192B buffer
+          # truncated at the flush boundary, and the stderr log ([INFO]...) is unbuffered and
+          # interleaves at the same file offset — under a single 2>&1 capture, the large JSON (~9.5KB,
+          # rotationCheck.changed growth, #303) is split in the middle and the verdict
+          # parser dies with "Unfinished string at EOF" (measured 2026-09-28:
+          # [INFO] inserted at offset 8192, gate verdict failed 4 times in a row). Collecting in a separate
+          # file (stdout = pure single-line JSON) and then combining in order
+          # blocks interleaving at the source. Filename/artifact contract unchanged.
           "$GITHUB_WORKSPACE/bin/ax" merge "$PR_NUM" --dry-run --json "${CERT_ARGS[@]}" \
             > .admission.stdout 2> .admission.stderr || {
               echo "[check] admission evaluation FAILED (fail-closed) — stderr:"
