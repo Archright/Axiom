@@ -302,3 +302,52 @@ contract supersedes both for the commit path.
 - Section 4.3 explicitly declines the stronger claim that a stale binary passes
   (B). The evidence in `src/core/gate/gate_cas.nim` contradicts that formulation,
   and the narrower builder-binding gap is what remains.
+
+## 11. Owner decision (ratified 2026-12-01, issue #579)
+
+The sanctioned commit-path owner is **(B), the orchestrator in
+`src/gate/gateway.nim`**. The two lanes remain alternatives and are never
+composed.
+
+### 11.1 Why (B), not (A)
+
+The decision must satisfy two criteria at once: local commit speed (warm target
+< 10s, `docs/spec/anti_theater_gate.md:96`) and the impossibility of bypassing
+the gate (fail-closed).
+
+- (A) cannot be fail-closed. `git commit --no-verify` suppresses `pre-commit`
+  (git-commit(1), githooks(5)), and `.githooks/` carries no compensating
+  `prepare-commit-msg` or `commit-msg` hook that could re-run the checks. (A) is
+  also undiscovered while `core.hooksPath` is unset. A bypass-impossible
+  boundary therefore cannot be built on (A).
+- (B) runs its gate phase before the inner commit, so it is the only lane where
+  the sanctioned path always gates (`src/gate/gateway.nim:391` gates, `:445`
+  commits). The bypass that remains — a raw `git commit` — skips either lane; it
+  is the documented audited emergency path (`docs/agents/operations.md:142,159`;
+  `.axiom/bypass_audit.jsonl`), with merge admission as the backstop.
+
+### 11.2 `--no-verify` is retained (dedup, not bypass)
+
+`src/gate/gateway.nim:445` keeps `--no-verify`. Removing it does not make (A)
+authoritative (11.1) and, were `core.hooksPath` ever set, would execute the four
+shared gates a second time within one commit — double adjudication against §2.6
+single authority. Retaining it is the mechanism this contract already describes
+(§5): it removes (A) from the (B) lane so the shared gates run exactly once.
+
+### 11.3 `core.hooksPath` stays unset in the (B) lane
+
+A guard that fails the commit when `core.hooksPath` is unset is rejected. The
+sanctioned (B) lane is defined by running its own gates and passing
+`--no-verify`, so "unset" is its expected state; failing on it would break every
+sanctioned commit while adding no safety. Fail-closed on (B) comes from the
+gate-binary presence check (DEBT#286, `src/gate/gateway.nim:410-428`) and the
+AOT CAS `countMissingCasBinaries` (`src/gate/gateway.nim:618`), not from hook
+discovery.
+
+### 11.4 Warm budget (honest state)
+
+This section creates no new measurement. The documented budgets are warm < 10s
+(`docs/spec/anti_theater_gate.md:96`, `docs/spec/gate_registry.md:161`) and AOT
+hit < 5s (`docs/spec/aot_pipeline.md:51,96`). No end-to-end measured warm
+commit-gate total exists under `docs/evidence/`; recording one is a follow-up,
+not a claim of this section.
