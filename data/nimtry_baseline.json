@@ -1,10 +1,10 @@
 {
   "version": 2,
-  "created": "2026-11-29T19:50:53+09:00",
-  "total_violations": 4376,
+  "created": "2026-12-01T19:02:32+09:00",
+  "total_violations": 4378,
   "by_severity": {
     "warning": 4008,
-    "error": 368
+    "error": 370
   },
   "violations": [
     {
@@ -228,21 +228,21 @@
       "id": "e088995e9138c5fbd8d2457d66c31f25a93aa0e2a624e2fd7ddac876db9f38ca",
       "rule": "SOLID",
       "file": "src/cli/axiom_status.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_status.nim:181 function renderFormatted spans 92 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_status.nim:190 function renderFormatted spans 92 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "a26d52ea886f27438395b21fc584434ec7751fc32842835e641212e869dd2c11",
       "rule": "SOLID",
       "file": "src/cli/axiom_status.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_status.nim:367 function renderGateDetail spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_status.nim:376 function renderGateDetail spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "001fadc71fb9a8a20fb1acb3981f32ecdf537c5f019717a4d40ed99bbe07cd0f",
       "rule": "SOLID",
       "file": "src/cli/axiom_status.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_status.nim:442 function runStatusCli spans 119 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_status.nim:451 function runStatusCli spans 119 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -7565,6 +7565,20 @@
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/workflow_lane_guard/lane_with_emission.yml",
       "detail": "[safety-language-ban] tests/fixtures/workflow_lane_guard/lane_with_emission.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "dcf8995e5833597937dda59ee2a5aa05bfca6ddff64bd5b449291563cf13aff3",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_guard_reject_probe/axiom_guard_reject_probe.llbc",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_guard_reject_probe/axiom_guard_reject_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "75397e5128f52b37138b7109d4b04bf1a6fe76722ed84e79efddc2ed77a5e69a",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_guard_reject_probe/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_guard_reject_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
       "severity": "error"
     },
     {

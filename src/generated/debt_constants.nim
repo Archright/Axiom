@@ -5,10 +5,10 @@
 const
   DebtEntryCount* {.intdefine.} = 305
   DebtRowCount* {.intdefine.} = 305
-  DebtOpenCount* {.intdefine.} = 42
+  DebtOpenCount* {.intdefine.} = 41
   DebtOpenCritical* {.intdefine.} = 0
   DebtOpenHigh* {.intdefine.} = 24
-  DebtOpenMedium* {.intdefine.} = 16
+  DebtOpenMedium* {.intdefine.} = 15
   DebtOpenLow* {.intdefine.} = 2
   DebtCriticalThreshold* {.intdefine.} = 30
   DebtProjectionVersion* = "2"
