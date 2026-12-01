@@ -9,10 +9,11 @@
 # the artifact upload only widens execution (evidence survives a failure).
 # Producers: `tools/ci/run_manifest.jq` + Makefile `verify-contract-release-e2e-full`.
 #
-# DAG: `axiom-operational-slice` and `static-gates` are PARALLEL lanes (no
-# `needs:` between them). `readiness-payload` joins the PRODUCER only, because
-# every step it runs consumes producer artifacts and nothing else, so its work
-# starts the moment the producer's uploads exist. `readiness-verdict` is the only
+# DAG: `axiom-operational-slice`, `static-gates` and `readiness-prebuild` are
+# PARALLEL lanes (no `needs:` between them). `readiness-payload` joins the
+# producer and readiness-prebuild: it consumes producer evidence plus prebuilt
+# payload binaries, so its work starts when those uploads exist.
+# `readiness-verdict` is the only
 # required context this file contributes and the single join over the whole
 # graph: it asserts both dependencies by positive equality and republishes the
 # decision. It computes nothing, so it costs seconds rather than the payload's
@@ -434,6 +435,72 @@ jobs:
           set -euo pipefail
           make local-verify-static-ci
 
+  # readiness-prebuild - compiles the readiness payload's executables in a
+  # lane that is parallel to the evidence producer. The payload then runs
+  # prebuilt binaries instead of compiling them inside the join, and
+  # skip-a-restore can omit the ~1GB A-layer toolchain on a verified B hit.
+  # The lane carries no required context; readiness-verdict still asserts the
+  # payload result by positive equality. The binaries are scoped to this run's
+  # checkout (same repo root), so compile-time root anchoring is unchanged.
+  readiness-prebuild:
+    if: ${{ !cancelled() }}
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-axiom-toolchain
+        id: setup-tc
+        with:
+          cache-build-source: ${{ github.sha }}
+      - name: Build the release verifier (B-miss cold supply)
+        # tests/config.nims requires bin/ax before any tests/ compile. On a
+        # verified B hit the setup already restored it; on a miss this is the
+        # same release compile authority the producer uses.
+        if: steps.setup-tc.outputs.b-cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          make ci-compile -j4
+      - name: Prebuild readiness-payload binaries
+        # Serial compiles only: each nimcache is unique and no step writes
+        # Work/, data/ or the gate state, so the lane has no cross-compile
+        # contention. The producer's 130s pole absorbs this lane's runtime.
+        run: |
+          set -euo pipefail
+          export AXIOM_HERMETIC_BUILDING=1
+          mkdir -p build/nimcache build/readiness_start/e2e
+          nim c --path:src -d:release --hints:off --nimcache:build/nimcache/readiness_collect_prebuild -o:bin/readiness_collect_ci tools/ci/readiness_collect_ci.nim
+          nim c --hints:off --nimcache:build/nimcache/readiness_gate_prebuild -o:bin/readiness_start_gate src/gate/runners/readiness_start_gate.nim
+          nim c --hints:off -o:bin/readiness_evaluator tools/readiness_evaluator.nim
+          nim c --hints:off -o:bin/metrics_materializer src/verification/obligation/metrics_materializer.nim
+          nim c -d:release --threads:on --listFullPaths:off --hints:off -d:AXIOM_GATE_BOND=1 --nimcache:build/nimcache/readiness_start_e2e_prebuild --out:build/readiness_start/e2e/productization_start_vertical_slice_feature_test.e2e tests/gateway/productization_start_vertical_slice_feature_test.nim
+          nim c --hints:off --nimcache:build/nimcache/readiness_verdict_mapping_prebuild -o:build/readiness_verdict_mapping tests/ci/test_readiness_verdict_mapping.nim
+          nim c --hints:off --nimcache:build/nimcache/readiness_collect_independence_prebuild -o:build/readiness_collect_independence tests/ci/test_readiness_collect_independence.nim
+          nim c --hints:off --nimcache:build/nimcache/readiness_policy_test_prebuild -o:build/readiness_policy_test tests/readiness/readiness_policy_test.nim
+          nim c --hints:off --nimcache:build/nimcache/readiness_r8_sequence_test_prebuild -o:build/readiness_r8_sequence_test tests/readiness/readiness_r8_sequence_test.nim
+          nim c --hints:off --nimcache:build/nimcache/readiness_outcome_test_prebuild -o:build/readiness_outcome_test tests/unit/test_readiness_outcome_test.nim
+      - name: Upload prebuilt readiness-payload binaries
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readiness-prebuild-binaries
+          path: |
+            bin/readiness_start_gate
+            bin/readiness_collect_ci
+            bin/readiness_evaluator
+            bin/metrics_materializer
+            build/readiness_verdict_mapping
+            build/readiness_collect_independence
+            build/readiness_policy_test
+            build/readiness_r8_sequence_test
+            build/readiness_outcome_test
+            build/readiness_start/e2e/*.e2e
+          retention-days: 1
+          overwrite: true
+
   # readiness-payload - DEBT#537 closure: the R1-R8 evidence -> evaluator ->
   # verdict -> exit chain, executed as WORK instead of as the required context.
   # The required context is `readiness-verdict` at the end of this file (the 7th
@@ -441,7 +508,8 @@ jobs:
   # ADR-0037 operator-PUT-first ordering). Contract:
   # docs/spec/readiness_verdict_check.md.
   # Why the work is here and not in the join (Slice A, 2026-11-26): every step
-  # below consumes the PRODUCER job's artifacts. None of it reads `static-gates`
+  # below consumes the PRODUCER evidence or the readiness-prebuild binaries.
+  # None of it reads `static-gates`
   # output - the gate set writes no artifact and feeds no step here - yet the old
   # single job declared that lane as a dependency and therefore started only
   # after it ended: 175 s measured on merge_group 46143448551, added to this
@@ -462,7 +530,7 @@ jobs:
   # (`axiom-operational-slice`, `readiness-verdict`) are unchanged, and this
   # PR's own run of `readiness-verdict` self-validates the new graph.
   readiness-payload:
-    needs: [axiom-operational-slice]
+    needs: [axiom-operational-slice, readiness-prebuild]
     if: ${{ !cancelled() }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 60
@@ -493,6 +561,14 @@ jobs:
         # operation, not a degraded lane.
         with:
           cache-build-source: ${{ github.sha }}
+          # The readiness-prebuild lane already compiled the gate, evaluator,
+          # collector, E2E and test binaries. This job only executes them; the
+          # B-layer supplies proofs/.lake + ircheck and the supply binaries.
+          # skip-a-restore skips the ~1GB A-layer only when B is a verified
+          # exact hit; on a cold B it still installs the full toolchain for the
+          # cold fallback. Unlike provision-scope, this input never enters the
+          # key formula, so the B key still matches the producer/prebuild lane.
+          skip-a-restore: true
       - name: Restore the operational-slice evidence artifacts (same run, needs-scoped)
         # The producer's uploads (above) carry both logs/* files and bin/ax —
         # adding bin/ax moves the artifact's least-common ancestor to the
@@ -511,6 +587,11 @@ jobs:
         with:
           name: axiom-operational-slice-r3
           path: logs
+      - name: Restore the prebuilt readiness-payload binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: readiness-prebuild-binaries
+          path: .
       - name: "Supply verification: bin/ax provenance + run-manifest binary binding"
         # The verdict this job computes consumes artifacts produced by the
         # producer job's verifier binary; run-manifest.json is that binary's
@@ -615,7 +696,7 @@ jobs:
         # locally the fallback mktemp dir keeps the same property.
         run: |
           set -euo pipefail
-          AXIOM_HERMETIC_BUILDING=1 nim c --path:src -d:release --hints:off --nimcache:build/nimcache/readiness_collect -o:bin/readiness_collect_ci tools/ci/readiness_collect_ci.nim
+          chmod +x bin/readiness_collect_ci
           PROBE_ROOT="${RUNNER_TEMP:-$(mktemp -d)}"
           PROBE_DIR="$PROBE_ROOT/axiom_rust_probe"
           rm -rf "$PROBE_DIR"
@@ -642,9 +723,12 @@ jobs:
         # must equal the env-declared AXIOM_CI_REPO_HEAD / AXIOM_CI_TREE_DIGEST
         # below, derived from the same committed tree both jobs checked out).
         # The gate's exit code IS this job's verdict — no post-processing.
+        env:
+          AXIOM_READINESS_PREBUILT: "1"
+          AXIOM_READINESS_E2E_PREBUILT: "1"
         run: |
           set -euo pipefail
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_gate -o:bin/readiness_start_gate src/gate/runners/readiness_start_gate.nim
+          chmod +x bin/readiness_start_gate bin/readiness_evaluator bin/metrics_materializer
           AXIOM_CI=1 AXIOM_CI_PRESERVE_CACHE=1 AXIOM_CI_REPO_HEAD="$GITHUB_SHA" \
             AXIOM_CI_TREE_DIGEST="$(printf '%s' "$(git ls-tree -r HEAD)" | sha256sum | cut -d' ' -f1)" \
             ./bin/readiness_start_gate
@@ -657,17 +741,16 @@ jobs:
         # (verdict→exit mapping, collector independence). tests/config.nims
         # asserts bin/ax exists before any tests/ compile — satisfied by the
         # supply step above.
+        env:
+          AXIOM_READINESS_PREBUILT: "1"
+          AXIOM_READINESS_E2E_PREBUILT: "1"
         run: |
           set -euo pipefail
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_verdict_mapping -o:build/readiness_verdict_mapping tests/ci/test_readiness_verdict_mapping.nim
+          chmod +x build/readiness_verdict_mapping build/readiness_collect_independence build/readiness_policy_test build/readiness_r8_sequence_test build/readiness_outcome_test
           ./build/readiness_verdict_mapping
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_collect_independence -o:build/readiness_collect_independence tests/ci/test_readiness_collect_independence.nim
           ./build/readiness_collect_independence
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_policy_test -o:build/readiness_policy_test tests/readiness/readiness_policy_test.nim
           ./build/readiness_policy_test
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_r8_sequence_test -o:build/readiness_r8_sequence_test tests/readiness/readiness_r8_sequence_test.nim
           ./build/readiness_r8_sequence_test
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_outcome_test -o:build/readiness_outcome_test tests/unit/test_readiness_outcome_test.nim
           ./build/readiness_outcome_test
       - name: "Step summary: the readiness decision record"
         # Visible verdict/conditions record on the check run — the same JSON

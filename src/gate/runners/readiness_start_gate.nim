@@ -88,7 +88,10 @@ axiomLayer "gate"
 ## AXIOM_START_GATE_AX_BIN overrides the `ax` binary the productization E2E
 ## execs; AXIOM_READINESS_E2E_MEMO=1 lets that E2E reuse a recorded PASS when
 ## the identity of its source, ax binary, compile profile and toolchain is
-## byte-identical (unset = always execute);
+## byte-identical (unset = always execute); AXIOM_READINESS_PREBUILT=1 uses
+## the prebuilt evaluator/metrics binaries instead of compiling them, and
+## AXIOM_READINESS_E2E_PREBUILT=1 runs the prebuilt E2E binary instead of
+## compiling it in this process (the readiness-prebuild lane supplies both);
 ## registered in docs/spec/environment_inputs.md §2.15.
 
 import std/[os, osproc, strutils, times, json, sequtils, algorithm]
@@ -115,6 +118,8 @@ const
   EvalTimeEnv = "AXIOM_READINESS_EVAL_TIME"
   StartGateAxBinaryEnv = "AXIOM_START_GATE_AX_BIN"
   E2EMemoEnv = "AXIOM_READINESS_E2E_MEMO"
+  PrebuiltEnv = "AXIOM_READINESS_PREBUILT"
+  PrebuiltE2EEnv = "AXIOM_READINESS_E2E_PREBUILT"
   E2EMemoSchema = "axiom.readiness-start.e2e-memo.v1"
   E2ECompileProfile =
     "nim c -d:release --threads:on --listFullPaths:off --hints:off " &
@@ -247,6 +252,19 @@ proc compileAndRunE2E(root: string, src: string): bool =
             " records a PASS for source bytes, ax binary, compile profile and " &
             "toolchain identical to this invocation's, so the compile+run " &
             "would reproduce it; skipped.")
+    return true
+  if getEnv(PrebuiltE2EEnv) == "1" and fileExists(outBin):
+    logInfo("readiness_start_gate", "[E2E] prebuilt: " & outBin)
+    let prebuiltStarted = epochTime()
+    let (pOut, pCode) = runCmd(quoteShell(outBin), root)
+    stdout.write(pOut)
+    if pCode != 0:
+      logError("readiness_start_gate", "[E2E] prebuilt run FAILED exit=" & $pCode)
+      return false
+    logInfo("readiness_start_gate", "[E2E] OK (prebuilt): " & src & " (exit 0)")
+    if identity != "":
+      writeE2EMemo(root, src, identity, name,
+                   int64((epochTime() - prebuiltStarted) * 1000.0))
     return true
   if not dirExists(root / E2EOutDir):
     createDir(root / E2EOutDir)
@@ -471,6 +489,8 @@ proc compileEvaluator(root: string): bool =
   if not fileExists(srcPath):
     logError("readiness_start_gate", "evaluator source missing: " & srcPath)
     return false
+  if getEnv(PrebuiltEnv) == "1" and fileExists(binPath):
+    return true
   if fileExists(binPath) and not fileNewer(srcPath, binPath):
     return true
   logInfo("readiness_start_gate", "building " & EvaluatorBinary & " ...")
@@ -491,6 +511,8 @@ proc compileMetricsMaterializer(root: string): bool =
   if not fileExists(srcPath):
     logError("readiness_start_gate", "metrics-materializer source missing: " & srcPath)
     return false
+  if getEnv(PrebuiltEnv) == "1" and fileExists(binPath):
+    return true
   if fileExists(binPath) and not fileNewer(srcPath, binPath):
     return true
   logInfo("readiness_start_gate", "building " & MetricsMaterializerBinary & " ...")

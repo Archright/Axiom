@@ -638,9 +638,10 @@ suite "readiness verdict mapping (DEBT#537)":
     # The suite drives the gate seven times over identical E2E inputs, so the
     # switch in runGate turns six of those into a memo hit. This asserts the
     # shape of that saving instead of trusting it: exactly one recorded gate
-    # invocation compiled the E2E, every other one reported a memo HIT, and a
+    # invocation executed the E2E (compiled in the normal lane, prebuilt in
+    # the readiness-prebuild lane), every other one reported a memo HIT, and a
     # PASS record for this identity exists. If the memo ever started standing
-    # in for a run that did not happen, `compiled` would drop to 0 and this
+    # in for a run that did not happen, both counts would drop to 0 and this
     # fails rather than silently saving time.
     var logs: seq[string] = @[]
     var compiled = 0
@@ -648,13 +649,13 @@ suite "readiness verdict mapping (DEBT#537)":
     for f in walkFiles(Work / "gate_logs" / "*.log"):
       logs.add(extractFilename(f))
       let recorded = readFile(f)
-      if "[E2E] compiling" in recorded:
+      if "[E2E] compiling" in recorded or "[E2E] prebuilt" in recorded:
         inc compiled
       if "[E2E] memo HIT" in recorded:
         inc reused
     logs.sort()
     checkpoint("gate invocations recorded: " & $logs.len & " " & $logs.join(","))
-    checkpoint("E2E compiled for real in " & $compiled & ", reused in " & $reused)
+    checkpoint("E2E executed for real in " & $compiled & ", reused in " & $reused)
     check logs.len >= 2
     check compiled == 1
     check reused == logs.len - 1
