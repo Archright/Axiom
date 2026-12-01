@@ -968,12 +968,16 @@ const NlidProseExtensions = ["md", "mdx", "txt", "rst", "adoc"]
 proc isProsePath(path: string): bool {.raises: [].} =
   extensionOf(path) in NlidProseExtensions
 
-proc collectNlidUnits(additions: seq[Addition]):
+proc collectNlidUnits(additions: seq[Addition];
+                      fencedByPath: Table[string, HashSet[int]]):
     tuple[units: seq[NlidUnit]; toAdd: seq[int]] {.raises: [].} =
   ## Group consecutive added prose lines of one file into paragraph blocks (see
   ## buildNlidBlocks) before the detector runs. A per-line unit made short
   ## English fragments (headings, bullets, code-dominated lines) a measured
   ## false-positive source; a contiguous block restores the trigram mass.
+  ## Added lines that the full head blob shows to be inside a fenced code block
+  ## are skipped: a diff does not carry unchanged fence delimiters, so the diff
+  ## alone cannot tell code from prose.
   var runLines: seq[NlidLine] = @[]
   var runIdx: seq[int] = @[]
   var prevPath = ""
@@ -989,6 +993,12 @@ proc collectNlidUnits(additions: seq[Addition]):
     if not isProsePath(additions[i].path):
       continue
     let a = additions[i]
+    let inFence = a.lineNo in fencedByPath.getOrDefault(a.path)
+    if inFence:
+      flush()
+      prevPath = ""
+      prevLineNo = -1
+      continue
     if runLines.len > 0 and (a.path != prevPath or a.lineNo != prevLineNo + 1):
       flush()
     runLines.add(NlidLine(lineNo: a.lineNo, text: a.content))
@@ -1161,7 +1171,8 @@ proc runTree(inputs: Inputs; policy: Policy; unknowns: var seq[string]):
       let got = optionalFileSha(pair[1])
       if pair[1].len > 0 and got.len > 0 and got != pair[2]:
         unknowns.add(pair[0] & " sha256 " & got & " != policy " & pair[2])
-    let collected = collectNlidUnits(additions)
+    let collected = collectNlidUnits(additions,
+      initTable[string, HashSet[int]]())
     var dets: seq[NlidDetection] = @[]
     if collected.units.len > 0 and unknowns.len == 0:
       dets = runNlidDetector(inputs, collected.units, unknowns)
@@ -1505,7 +1516,17 @@ proc main() {.raises: [].} =
         let got = optionalFileSha(pair[1])
         if pair[1].len > 0 and got.len > 0 and got != pair[2]:
           unknowns.add(pair[0] & " sha256 " & got & " != policy " & pair[2])
-      let collected = collectNlidUnits(additions)
+      # A diff carries only added lines; unchanged fence delimiters are absent,
+      # so read the head blob to learn which added lines are fenced code and
+      # never judge those as prose (issue #359 FP: a diagram inside a fence was
+      # classified nld/fra when only its middle lines were added).
+      var fencedByPath = initTable[string, HashSet[int]]()
+      for a in additions:
+        if isProsePath(a.path) and not fencedByPath.hasKey(a.path):
+          let blob = gitShowBlob(inputs.repoRoot, inputs.headSha, a.path)
+          if blob.isOk:
+            fencedByPath[a.path] = fencedCodeLines(blob.get)
+      let collected = collectNlidUnits(additions, fencedByPath)
       let units = collected.units
       let unitToAdd = collected.toAdd
       var dets: seq[NlidDetection] = @[]

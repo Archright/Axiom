@@ -1119,7 +1119,7 @@ declarations:
     origin: "THIRD_PARTY"
     source: "https://example.com/x"
     copyright: "Fixture"
-    license: "MIT"
+    license: "LicenseRef-Fixture-1.0"
 """
     ## A long-enough English sentence so the NLID stub classifies it `en`
     ## (not a below-minimum-length per-unit UNKNOWN).
@@ -1132,7 +1132,7 @@ declarations:
     createDir(repo / "docs")
     createDir(repo / "LICENSES")
     writeFile(repo / "src/en.txt", EnglishBaseline)
-    writeFile(repo / "LICENSES/MIT.txt", "third party text\n")
+    writeFile(repo / "LICENSES/FIXTURE.txt", "third party text\n")
     gitIn(repo, @["init", "-q"])
     commitAll(repo, "base")
     let origin = d / "origin.yml"

@@ -8,7 +8,7 @@
 ##
 ## Pure function: no git, no rg, no node, no network. Runs anywhere.
 
-import std/[strutils, unittest]
+import std/[sets, strutils, unittest]
 import tools/ci/publication_nlid_classify
 
 const Floor = 0.90
@@ -148,3 +148,21 @@ suite "nlid prose-block unit extraction (issue #359 false-positive fix)":
     let blocks = buildNlidBlocks(lines)
     check blocks.len == 1
     check blocks[0].text == FrLong
+
+  test "fencedCodeLines marks delimiters and interior lines only":
+    let doc = "line one\n```\ncode a\ncode b\n```\nafter\n~~~\ntilde\n~~~\nend"
+    let f = fencedCodeLines(doc)
+    check 1 notin f
+    check 2 in f   # ```
+    check 3 in f   # code
+    check 4 in f   # code
+    check 5 in f   # ```
+    check 6 notin f
+    check 7 in f   # ~~~
+    check 8 in f   # code
+    check 9 in f   # ~~~
+    check 10 notin f
+
+  test "fencedCodeLines ignores non-fence content":
+    let f = fencedCodeLines("a\nb\n\nc")
+    check f.len == 0
