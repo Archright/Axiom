@@ -3,14 +3,14 @@ axiomLayer "gate"
 {.push raises: [].}
 # axiomIoBoundary
 
-## Agent Pre-flight Guard — 동기화 안전성 검증
+## Agent Pre-flight Guard - synchronization safety verification
 ##
-## 에이전트가 코드 수정/커밋 전 반드시 실행하는 합의 게이트.
-## Detached HEAD, Upstream 미동기화, 인프라 파일 중복 생성을 사전 차단.
+## The consensus gate an agent MUST run before modifying/committing code.
+## Pre-blocks detached HEAD, unsynchronized upstream, and duplicate infra files.
 ##
-## 사용법:
+## Usage:
 ##   nim c -r src/gate/runners/agent_preflight.nim
-##   # 또는 AGENTS.md 규칙에 따라 코드 수정 직전 실행
+##   # or run immediately before code changes, per AGENTS.md rules
 
 import std/os
 import std/osproc
@@ -29,44 +29,44 @@ proc safeExec(cmd: string): tuple[output: string, exitCode: int] =
     ("", -1)
 
 proc verifyWorkspaceState*(): PreflightResult =
-  ## 1. Detached HEAD 가드 — reflog 유실 방지
+  ## 1. Detached HEAD guard - prevents reflog loss
   let (branchOut, branchCode) = safeExec("git branch --show-current")
   if branchCode != 0 or branchOut.strip() == "":
     return PreflightResult(
       safe: false,
-      reason: "Detached HEAD 상태에서 작업은 허용되지 않습니다. " &
-              "Reflog 유실 리스크가 있습니다. " &
-              "먼저 'git checkout <branch>'로 브랜치에 진입하십시오.")
+      reason: "Working on a detached HEAD is not allowed. " &
+              "There is a risk of losing the reflog. " &
+              "First enter a branch with 'git checkout <branch>'.")
 
-  # 2. Upstream 미동기화 가드 — 파일 중복 생성 방지
+  # 2. Upstream synchronization guard - prevents duplicate file creation
   discard safeExec("git fetch origin 2>/dev/null")
   let (statusOut, _) = safeExec("git status -uno")
   if "behind" in statusOut:
     return PreflightResult(
       safe: false,
-      reason: "로컬 브랜치가 Upstream보다 뒤쳐져 있습니다. " &
-              "파일 중복 생성 위험이 있으니 먼저 'git pull --rebase'를 수행하십시오.")
+      reason: "The local branch is behind upstream. " &
+              "There is a risk of creating duplicate files; run 'git pull --rebase' first.")
 
-  # 3. Merge/Rebase 진행 중 가드
+  # 3. Merge/Rebase in progress guard
   if dirExists(".git/rebase-merge") or dirExists(".git/rebase-apply") or
      fileExists(".git/MERGE_HEAD"):
     return PreflightResult(
       safe: false,
-      reason: "Merge 또는 Rebase가 진행 중입니다. " &
-              "충돌 해결 후 'git rebase --continue' 또는 'git merge --continue'를 먼저 수행하십시오.")
+      reason: "A merge or rebase is in progress. " &
+              "Resolve conflicts and run 'git rebase --continue' or 'git merge --continue' first.")
 
-  return PreflightResult(safe: true, reason: "Workspace 무결성 검증 통과.")
+  return PreflightResult(safe: true, reason: "Workspace integrity check passed.")
 
 proc checkInfraFileOverlap*(files: seq[string]): PreflightResult =
-  ## 인프라 스크립트(bin/*, tools/*) 신규 작성 시 중복 검사
+  ## Duplicate check when creating new infrastructure scripts (bin/*, tools/*)
   for f in files:
     if f.startsWith("bin/") or f.startsWith("tools/"):
       let (lsOut, lsCode) = safeExec("git ls-files --others --exclude-standard " & f.quoteShell)
       if lsCode == 0 and lsOut.strip().len > 0:
-        # 파일이 이미 tracked되지 않고 untracked로 존재 = 다른 브랜치에서 이미 생성됨
-        discard  # untracked는 OK (새로 생성 중)
-      # core/main 양쪽에서 생성 여부는 리베이스 시 자동 감지
-  return PreflightResult(safe: true, reason: "인프라 파일 중복 검사 통과.")
+        # File is not tracked yet but exists untracked = already created on another branch
+        discard  # untracked is OK (currently being created)
+      # Whether it was created on core/main is auto-detected during rebase
+  return PreflightResult(safe: true, reason: "Infrastructure file duplicate check passed.")
 
 when isMainModule:
   let res = verifyWorkspaceState()
