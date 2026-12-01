@@ -73,12 +73,24 @@ type
     jobs: seq[tuple[name, result: string]]
     reports: seq[tuple[dimension, path: string]]
     policyFiles: seq[string]
+    requireNlid: bool   ## issue #359 Stage-A activation seam. Default false:
+                        ## with it off the landing verdict is byte-identical to
+                        ## today's six-dimension judgment (no epoch needed).
+                        ## Stage B's workflow job passes it, flipping the
+                        ## required-set and job-set together (atomic, §5.4).
 
-proc requiredDimensions(venue: string): seq[string] =
+proc allDimensions(requireNlid: bool): seq[string] =
+  ## The universe of dimensions this process is configured to know about.
+  ## `nlid` enters the universe only when the activation seam is on, so an
+  ## unflagged run cannot accidentally credit or drift on a seventh dimension.
+  result = @Dimensions
+  if requireNlid: result.add "nlid"
+
+proc requiredDimensions(venue: string, requireNlid: bool): seq[string] =
   ## Venue → required set. A closed enum: the caller (main) has already
   ## rejected anything not listed here.
   if venue in PreflightEvents: @PreflightDimensions
-  elif venue in LandingEvents: @Dimensions
+  elif venue in LandingEvents: allDimensions(requireNlid)
   else: @[]
 
 proc knownVenue(venue: string): bool =
@@ -96,6 +108,11 @@ proc parseArgs(): Result[Inputs, string] =
       break
     of cmdLongOption, cmdShortOption:
       let key = p.key
+      if key == "require-nlid":
+        # Closed boolean flag (no value): the single seam that turns the
+        # seventh dimension on (issue #359 §5.4). Supplied only by the workflow.
+        inputs.requireNlid = true
+        continue
       var val = p.val
       if val.len == 0:
         p.next()
@@ -159,8 +176,8 @@ proc main() {.raises: [].} =
       "' is not a recognised venue (preflight: " & PreflightEvents.join("|") &
       "; landing: " & LandingEvents.join("|") & ")"
     quit(ExitFail)
-  let required = requiredDimensions(inputs.venue)
-  let optional = Dimensions.filterIt(it notin required)
+  let required = requiredDimensions(inputs.venue, inputs.requireNlid)
+  let optional = allDimensions(inputs.requireNlid).filterIt(it notin required)
 
   var
     blockers: seq[string] = @[]
@@ -214,15 +231,16 @@ proc main() {.raises: [].} =
       unknowns.add("dimension " & d & " report claims dimension '" &
         reportedDimension & "' — identity mismatch")
       continue
-    if d == "script-scan":
-      # script-scan is the only dimension whose evaluator binds the commit it
-      # adjudicated. A report for another commit is not this gate's verdict.
+    if d in ["script-scan", "nlid"]:
+      # The commit-binding dimensions (script-scan, and issue #359's nlid) each
+      # bind the commit they adjudicated. A report for another commit is not
+      # this gate's verdict; a report with no bound commit is UNKNOWN.
       let bound = reportBoundCommit(node)
       if bound.len == 0:
-        unknowns.add("dimension script-scan report has no binding commit sha")
+        unknowns.add("dimension " & d & " report has no binding commit sha")
         continue
       if bound != inputs.headSha:
-        blockers.add("dimension script-scan report binds commit " & bound &
+        blockers.add("dimension " & d & " report binds commit " & bound &
           " but the gate head is " & inputs.headSha)
         continue
     let v = node{"verdict"}.getStr("")
@@ -264,8 +282,16 @@ proc main() {.raises: [].} =
     if unknowns.len > 0: "UNKNOWN"
     elif blockers.len > 0: "FAIL"
     else: "PASS"
+  # Issue #359 Stage-A seam: with --require-nlid OFF (default) every byte below
+  # is identical to the pre-#359 six-dimension report, so the activation needs no
+  # epoch until Stage B supplies the flag alongside the workflow job.
+  let schemaVer = if inputs.requireNlid: 3 else: 2
+  let landingText = if inputs.requireNlid:
+      "all seven dimensions are required; this is the canonical landing verdict"
+    else:
+      "all six dimensions are required; this is the canonical landing verdict"
   let report = %*{
-    "schemaVersion": 2,
+    "schemaVersion": schemaVer,
     "gate": "publication-integrity",
     "venue": inputs.venue,
     "canonicalLandingVerdict": inputs.venue in LandingEvents,
@@ -279,7 +305,7 @@ proc main() {.raises: [].} =
     },
     "venueSemantics": {
       "preflight": "only the preflight set is required; PASS here is NOT a landing credential",
-      "landing": "all six dimensions are required; this is the canonical landing verdict"
+      "landing": landingText
     },
     "binding": {
       "commitSha": inputs.headSha,
