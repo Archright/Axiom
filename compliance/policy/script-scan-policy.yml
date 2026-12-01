@@ -48,11 +48,27 @@ documentExtensions:
 claim: "the landing diff introduces no Unicode code point whose Script property is outside {ASCII range, Latin, Greek, Common, Inherited}"
 
 declaredLimitations:
-  - "Latin-script non-English prose (French, Spanish, German) is not detected"
-  - "Greek prose is not detected (Greek is allowed for mathematical notation)"
+  - "Latin-script non-English prose below the NLID minimumLength or confidenceFloor is not flagged as non-English (it is UNKNOWN, never silently passed)"
+  - "Greek prose is not detected by NLID (Greek is allowed for mathematical notation)"
   - "Common/Inherited punctuation is allowed (U+3002, U+3001, U+30FC, emoji, symbols)"
-  - "HTML numeric entities and Unicode escapes are ASCII and are not detected"
+  - "HTML numeric entities and Unicode escapes are not decoded at this stage; escape-encoded non-Latin text is not detected"
   - "Images and binary files outside documentExtensions are not inspected"
   - "PR titles, bodies, issues, reviews, and commit messages are not scanned"
   - "Code points are judged by Unicode Script (default ripgrep engine, Unicode 15.0)"
   - "Non-UTF-8 text is UNKNOWN (blocked), never silently passed"
+
+# NLID dimension (issue #359 Stage B activation). The NLID detector is a pinned
+# external Node + franc-min process (ADR-0050 sec.c) invoked at the I/O boundary;
+# its language answers are adjudicated by the pure tools/ci/publication_nlid_classify.
+# Only the fields the evaluator enforces are recorded here (model/entities/glossary
+# are sha-verified when the caller supplies the artifacts); the franc-min tarball
+# and Node runtime are pinned by the publication-integrity workflow itself.
+nlid:
+  detector: "franc-min"
+  version: "6.2.0"
+  modelSha256: "8a9e225daa848446d520eefa658cae854bc945a6ae871547603f46f8323f148c"
+  entitiesSha256: "d741d877ac77c4194c4ad526b5b4a19aef8dfe411ab840a466891cdbb9f362e6"
+  glossaryPath: "data/translation_lineage/glossary-en-v1.yml"
+  glossarySha256: "028021c1c3c937c5d7a777c7b3ed657cc245210ddd710e9a1f688337b49b2b9b"
+  confidenceFloor: "0.90"
+  minimumLength: "40"

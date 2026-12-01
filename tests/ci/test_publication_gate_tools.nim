@@ -960,20 +960,11 @@ suite "nlid — diff-scope adjudication with a stub detector (issue #359 Stage A
                    "--nlid-runner", runner,
                    "--out", outPath])
 
-  let nlidPolicy = block:
-    let p = fixtureDir("nlid_pol") / "policy.yml"
-    writeFile(p, readFile(ScriptPolicy) & "\n" & """nlid:
-  detector: "franc-min"
-  version: "6.2.0"
-  modelSha256: "8a9e225daa848446d520eefa658cae854bc945a6ae871547603f46f8323f148c"
-  entitiesSha256: "0000000000000000000000000000000000000000000000000000000000000000"
-  glossaryPath: "data/translation_lineage/glossary-en-v1.yml"
-  glossarySha256: "1111111111111111111111111111111111111111111111111111111111111111"
-  confidenceFloor: "0.90"
-  minimumLength: "40"
-  baseline: "data/english_only/nlid_baseline.json"
-""")
-    p
+  # Stage B activated the NLID block in the canonical policy; use it directly.
+  # The evaluator only sha-verifies model/entities/glossary when the caller
+  # passes those artifacts, and runNlid passes none, so the real digests are inert
+  # here (the detector is the deterministic stub runner below).
+  let nlidPolicy = ScriptPolicy
 
   let stubRunner = block:
     let r = fixtureDir("nlid_stub") / "detect.sh"

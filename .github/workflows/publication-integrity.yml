@@ -19,10 +19,10 @@ name: publication-integrity
 # `github.event_name`:
 #
 #   pull_request                      → venue=preflight → {secret-scan}
-#   merge_group | schedule | workflow_dispatch → venue=landing → all 6
+#   merge_group | schedule | workflow_dispatch → venue=landing → all 7
 #   any other event                   → venue undeterminable → FAIL (exit 1)
 #
-# The landing venue is the SOLE canonical verdict: it runs all six dimensions.
+# The landing venue is the SOLE canonical verdict: it runs all seven dimensions.
 # The preflight venue is a fast early-warning lane, NOT a landing credential.
 #
 # THE THREE TRAPS THIS STRUCTURE CLOSES (each was a real green-while-blind path):
@@ -67,6 +67,133 @@ permissions:
   contents: read
 
 jobs:
+  # ── dimension: nlid (issue #359 Stage B — the seventh landing dimension) ──
+  # Latin-script non-English prose detector. franc-min adjudicates one language
+  # per added prose line; tools/ci/publication_nlid_classify turns the answers
+  # into the closed criterion counters. Landing venues only (same gate as the
+  # other dimensions); a skipped job uploads no report, so a preflight venue
+  # never sees it. The aggregator is still the sole required context.
+  nlid:
+    if: ${{ github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # merge_group diffs the queue base; the other landing venues diff the
+      # pushed commit against its parent (HEAD~1, resolved below).
+      NLID_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (repo sha-pin)
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: "[tool] node 22.11.0 + franc-min 6.2.0 closure (tarball + sha256)"
+        run: |
+          set -euo pipefail
+          NLID_DIR="$RUNNER_TEMP/nlid"
+          NODE_DIR="$RUNNER_TEMP/node"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/node.tar.xz" \
+            "https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz"
+          echo "83bf07dd343002a26211cf1fcd46a9d9534219aad42ee02847816940bf610a72  $RUNNER_TEMP/node.tar.xz" | sha256sum -c -
+          mkdir -p "$NODE_DIR"
+          tar -xJf "$RUNNER_TEMP/node.tar.xz" -C "$NODE_DIR" --strip-components=1
+          "$NODE_DIR/bin/node" --version
+          mkdir -p "$NLID_DIR/node_modules"
+          fetch_pkg() {
+            local name="$1" ver="$2" sha="$3"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.tgz" "https://registry.npmjs.org/$name/-/$name-$ver.tgz"
+            echo "$sha  $RUNNER_TEMP/$name.tgz" | sha256sum -c -
+            mkdir -p "$NLID_DIR/node_modules/$name"
+            tar -xzf "$RUNNER_TEMP/$name.tgz" -C "$NLID_DIR/node_modules/$name" --strip-components=1
+          }
+          fetch_pkg franc-min 6.2.0 82417c7fe3778988b00b1b0c4db783b583ce9c8321dd7279f7a7f67709686654
+          fetch_pkg trigram-utils 2.0.1 3390b247fcb2dc1589ee3fa714986bce010af465446299746ee9928094bee8e6
+          fetch_pkg n-gram 2.0.2 05cf48444f90a33bac1750cf30f18dbafd975b8006d6c6496acccf93571df504
+          fetch_pkg collapse-white-space 2.1.0 7e2300655decce051cf4c8ece8cf997ed0c16ce6eb3cec975529d12cfa211d5e
+          echo "8a9e225daa848446d520eefa658cae854bc945a6ae871547603f46f8323f148c  $NLID_DIR/node_modules/franc-min/data.js" | sha256sum -c -
+          curl -fsSL --retry 3 -o "$NLID_DIR/entities.json" "https://html.spec.whatwg.org/entities.json"
+          echo "d741d877ac77c4194c4ad526b5b4a19aef8dfe411ab840a466891cdbb9f362e6  $NLID_DIR/entities.json" | sha256sum -c -
+          cat > "$NLID_DIR/adapter.mjs" <<'JS'
+          import {francAll} from 'franc-min'
+          import {createInterface} from 'node:readline'
+          const rl = createInterface({input: process.stdin, crlfDelay: Infinity})
+          const out = []
+          rl.on('line', (raw) => {
+            const line = raw.trim()
+            if (!line) return
+            let rec
+            try {
+              rec = JSON.parse(line)
+            } catch {
+              return
+            }
+            const text = typeof rec.text === 'string' ? rec.text : ''
+            let lang = 'und'
+            let confidence = 0
+            try {
+              const tuples = francAll(text, {minLength: 1})
+              const top = tuples && tuples.length ? tuples[0] : ['und', 0]
+              lang = typeof top[0] === 'string' ? top[0] : 'und'
+              confidence = typeof top[1] === 'number' ? top[1] : 0
+              if (lang === 'eng') lang = 'en'
+            } catch {
+              lang = 'und'
+              confidence = 0
+            }
+            out.push(JSON.stringify({line: rec.line, lang, confidence}))
+          })
+          rl.on('close', () => {
+            if (out.length) process.stdout.write(out.join('\n') + '\n')
+          })
+          JS
+          cat > "$NLID_DIR/run-nlid" <<EOF
+          #!/usr/bin/env bash
+          exec "$NODE_DIR/bin/node" "$NLID_DIR/adapter.mjs"
+          EOF
+          chmod +x "$NLID_DIR/run-nlid"
+      - uses: ./.github/actions/setup-axiom-toolchain
+        with:
+          provision-scope: nim
+          skip-nimble-install: 'false'
+          cache-build-source: ${{ github.sha }}
+      - name: "[adjudicate] publication_script_eval --dimension nlid"
+        run: |
+          set -euo pipefail
+          CHECKSUMS_VER="$(jq -r '.packages.checksums.version // empty' nimble.lock)"
+          CHECKSUMS_SHA1="$(jq -r '.packages.checksums.checksums.sha1 // empty' nimble.lock)"
+          [ -n "$CHECKSUMS_VER" ] && [ -n "$CHECKSUMS_SHA1" ] || { echo "FATAL: cannot resolve checksums pin from nimble.lock" >&2; exit 1; }
+          CHECKSUMS_PATH="$HOME/.nimble/pkgs2/checksums-${CHECKSUMS_VER}-${CHECKSUMS_SHA1}"
+          [ -d "$CHECKSUMS_PATH" ] && [ -f "$CHECKSUMS_PATH/checksums/sha2.nim" ] || { echo "FATAL: lockfile-pinned checksums package missing at $CHECKSUMS_PATH" >&2; exit 1; }
+          nim c --hints:off --warnings:off \
+            --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath \
+            --path:. --path:src --path:"$CHECKSUMS_PATH" \
+            --nimcache:build/nimcache/vsi_nlid \
+            -o:build/vsi_nlid tools/ci/publication_script_eval.nim
+          BASE="$NLID_BASE"
+          if [ -z "$BASE" ]; then BASE="$(git rev-parse HEAD~1)"; fi
+          ./build/vsi_nlid \
+            --dimension nlid \
+            --mode diff \
+            --policy compliance/policy/script-scan-policy.yml \
+            --repo-root . \
+            --head "${{ github.sha }}" \
+            --base "$BASE" \
+            --nlid-runner "$RUNNER_TEMP/nlid/run-nlid" \
+            --nlid-model "$RUNNER_TEMP/nlid/node_modules/franc-min/data.js" \
+            --nlid-entities "$RUNNER_TEMP/nlid/entities.json" \
+            --glossary data/translation_lineage/glossary-en-v1.yml \
+            --out "$RUNNER_TEMP/report_nlid.json"
+      - name: "[evidence] upload dimension report"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publication-report-nlid
+          path: ${{ runner.temp }}/report_nlid.json
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
   # ── dimension: secret-scan ────────────────────────────────────────────
   secret-scan:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
@@ -768,7 +895,7 @@ jobs:
 
   # ── the single bound verdict ──────────────────────────────────────────
   publication-integrity:
-    needs: [secret-scan, license-scan, dependency-scan, provenance, sbom, script-scan]
+    needs: [secret-scan, nlid, license-scan, dependency-scan, provenance, sbom, script-scan]
     # ALWAYS runs, on EVERY venue: the required context (this job id) must never
     # report `skipped`, because the platform treats a skipped required check as
     # SUCCESS. Venue is decided INSIDE the job from `github.event_name` (the
@@ -781,12 +908,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (repo sha-pin)
         with:
           persist-credentials: false
-      - name: "[evidence] download the six dimension reports"
+      - name: "[evidence] download the seven dimension reports"
         # A sub-job that failed before uploading its report leaves a MISSING
         # artifact — continue-on-error turns that into an UNKNOWN verdict in
         # the aggregator (never a pass). NOT a bypass: the aggregator reads
         # every verdict from the reports, not from this step's status.
-        # All six dimension reports use the publication-report-* name (the
+        # All seven dimension reports use the publication-report-* name (the
         # script-scan artifact included); the SBOM bundle is the sole explicit
         # download below because its report rides a non-matching artifact.
         continue-on-error: true
@@ -843,19 +970,22 @@ jobs:
             --venue "${GITHUB_EVENT_NAME}" \
             --out "$RUNNER_TEMP/publication-integrity-report.json" \
             --head-sha "${{ github.sha }}" \
-            --tree-sha "$(git rev-parse '${{ github.sha }}^{tree}')" \
+              --tree-sha "$(git rev-parse '${{ github.sha }}^{tree}')" \
+              --require-nlid \
             --job secret-scan=${{ needs.secret-scan.result }} \
             --job license-scan=${{ needs.license-scan.result }} \
             --job dependency-scan=${{ needs.dependency-scan.result }} \
             --job provenance=${{ needs.provenance.result }} \
             --job sbom=${{ needs.sbom.result }} \
-            --job script-scan=${{ needs.script-scan.result }} \
+              --job script-scan=${{ needs.script-scan.result }} \
+              --job nlid=${{ needs.nlid.result }} \
             --report secret-scan="$D/report_secret.json" \
             --report license-scan="$D/report_license.json" \
             --report dependency-scan="$D/report_dependency.json" \
             --report provenance="$D/report_provenance.json" \
             --report sbom="$D/report_sbom.json" \
-            --report script-scan="$D/report_script_scan.json" \
+              --report script-scan="$D/report_script_scan.json" \
+              --report nlid="$D/report_nlid.json" \
             --policy-file compliance/policy/license-policy.yml \
             --policy-file compliance/policy/security-policy.yml \
             --policy-file compliance/policy/provenance-policy.yml \
