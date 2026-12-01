@@ -12,29 +12,29 @@
 # App consumer is retired — that App, axiom-ci-elastic 4879411, is
 # uninstalled, ADR-0041).
 #
-# 2-STAGE STRUCTURE (approved plan rev.7, Phase 2 item 7 — 산출물별 생성
-# authority 단일화):
+# 2-STAGE STRUCTURE (approved plan rev.7, Phase 2 item 7 -- per-artifact generation
+# authority unification):
 #   * `prepare` (contents: READ at job level): admission lane
-#     build-base-artifacts(B-결속 바이트 — manifest build_sha == B + per-file
-#     sha256, SL-08) 소비 + witness 검증 + 서명 + DATA-ONLY cert artifact
-#     업로드 (trusted-name `subject-certificate-<run_attempt>`; artifact
-#     구성원 = certificate.json + cert-manifest.txt뿐 — 실행 바이너리를
-#     담지 않는다, cert_sha256을 manifest에 기록). 생성 authority = single
-#     build site 1개 ([B1] — C5/C1 계약 개정 2026-09-29: write-tier
-#     자체빌드(계약 예외 C1) 제거, 소비자 재생성 0 전체 성립 — ADR-0026
-#     C1 개정문 참조).
-#   * `publish` (contents: WRITE — 유일한 write 보유 job): prepare artifact
-#     다운로드(artifact-id, TOCTOU 회피) → [X] 결속 계약 5종(artifact
-#     identity · file digest · field binding · Ed25519+closure · CAS 원자성)
-#     → [B2] 데이터 인과 ((a) gateway run.headSha == cert.headSha · (b)
-#     canonical merge-tree SHA 등가 · (c) gateway lane conclusion==success)
-#     → D6 멱등 + FF-CAS 3분기 reconciliation(exactly-once: 첫1/재실행0) →
+#     build-base-artifacts (B-bound bytes -- manifest build_sha == B + per-file
+#     sha256, SL-08) consume + witness verify + sign + DATA-ONLY cert artifact
+#     upload (trusted-name `subject-certificate-<run_attempt>`; artifact
+#     members = certificate.json + cert-manifest.txt only -- it does not
+#     carry the executable binary; record cert_sha256 in the manifest). Generation authority = single
+#     build site 1 ([B1] -- C5/C1 contract amendment 2026-09-29: write-tier
+#     self-build (contract exception C1) removed; consumer regeneration 0 holds globally -- ADR-0026
+#     C1 amendment reference).
+#   * `publish` (contents: WRITE -- the sole job holding write): prepare artifact
+#     download (artifact-id, avoid TOCTOU) -> [X] 5 binding contracts (artifact
+#     identity / file digest / field binding / Ed25519+closure / CAS atomicity)
+#     -> [B2] data causality ((a) gateway run.headSha == cert.headSha / (b)
+#     canonical merge-tree SHA equivalence / (c) gateway lane conclusion==success)
+#     -> D6 idempotent + FF-CAS three-branch reconciliation (exactly-once: first 1/rerun 0) ->
 #     ledger-append(provenance: cert_sha256 · gateway run_id · headSha ·
-#     tree identity · conclusion=success · field-binding 통과).
-#     N+5 slice split: (P1)/(P2)/(P4) = SL-04 (scope_sl04 게이트 — 발화),
-#     (P0)/(P5)/(P6)/(P7) = SL-0713 (scope_sl0713 게이트 — 미정착 NO-FIRE),
-#     (P3) = SL-22 trusted B supply (scope_sl22 게이트 — cache exact-hit +
-#     provenance | B-checkout build; artifact 바이트는 실행 입력이 아니다).
+#     tree identity / conclusion=success / field-binding pass).
+#     N+5 slice split: (P1)/(P2)/(P4) = SL-04 (scope_sl04 gate -- fires),
+#     (P0)/(P5)/(P6)/(P7) = SL-0713 (scope_sl0713 gate -- not-yet-landed NO-FIRE),
+#     (P3) = SL-22 trusted B supply (scope_sl22 gate -- cache exact-hit +
+#     provenance | B-checkout build; artifact bytes are not an execution input).
 #   Caller contract: the repository-native admission orchestrator
 #   (.github/workflows/admission-gate-v2.yml) calls this workflow ONCE per stage
 #   (`stage: prepare` / `stage: publish`; publish call gated on
@@ -63,20 +63,20 @@
 #    original ran on the dedicated axiom-publisher pool; 22.04 was tried but
 #    broke against the ubuntu-latest-built nimcache — LTO version mismatch,
 #    run 35963379690; ubuntu-latest itself migrates, so this workflow pins
-#    24.04 — Phase 3 L2 image determinism). C5/C1 계약 개정 (2026-09-29)
-#    이후 prepare는 빌드를 수행하지 않는다 — B-결속 bin/ax를 admission
-#    lane build-base-artifacts에서 소비할 뿐이고, 그 바이너리를 cert
-#    artifact에 담지 않는다 (DATA ONLY). publish는 trusted supply를
-#    독립 해결한다: setup-axiom-toolchain B-layer exact hit +
-#    --check-provenance, 또는 (miss 시) B checkout에서 ci-compile-ax
-#    빌드 — artifact 바이트는 어떤 분기에서도 실행되지 않는다 (cache는
-#    acceleration, never evidence; mint는 B-layer cache writer가 아니다).
+#    24.04 -- Phase 3 L2 image determinism). C5/C1 contract amendment (2026-09-29)
+#    subsequently prepare does not perform a build -- it only consumes the B-bound bin/ax in the admission
+#    lane build-base-artifacts, and does not put that binary into the cert
+#    artifact (DATA ONLY). publish resolves the trusted supply
+#    independently: setup-axiom-toolchain B-layer exact hit +
+#    --check-provenance, or (on miss) ci-compile-ax build from B checkout --
+#    artifact bytes are never executed on any branch (cache is
+#    acceleration, never evidence; mint is not a B-layer cache writer).
 #    A-layer save is allowed from any run (A rarely changes -> first save
 #    wins).
-#  * trigger: Cutover 이후 workflow_call 단일 (repository-native 오케스트레이터
-#    admission-gate — 'org ruleset이 SHA 고정'은 구 서술: org ruleset
-#    25218071·23943917은 2026-11-17 폐기, ADR-0041). 레거시 workflow_run
-#    트리거는 전환 PR에서 제거 — mint 발화 권한 = 게이트 DAG만.
+#  * trigger: single workflow_call after Cutover (repository-native orchestrator
+#    admission-gate -- 'org ruleset pins SHA' is old wording: org ruleset
+#    25218071/23943917 retired 2026-11-17, ADR-0041). The legacy workflow_run
+#    trigger is removed in the cutover PR -- mint fire authority = gate DAG only.
 #  * M (the PR merge commit) NO LONGER PRE-EXISTS at mint time: the approved
 #    flow lands ONLY AFTER minting (signed certificate(B,H) -> landing).
 #    Landing is now GitHub-native MERGE via the merge queue (ADR-0041 — the
@@ -85,7 +85,7 @@
 #    merge_commit_sha and validated the merge shape — that derivation is
 #    REMOVED; M is created post-mint by the native merge. The certificate
 #    binds (B, H) only — it never binds M, so minting works pre-landing by
-#    design (INV-1 certTree conjunct 추가 — C1 기계 검증 4-conjunct 불변).
+#    design (INV-1 certTree conjunct added -- C1 machine verification 4-conjunct invariant).
 #  * the witness's provenance `mergeSha` field is the check run's event
 #    github.sha (M_observed). PR-3 identity chain (ADR-0025 §11): mergeSha's
 #    TREE is now a mint gate — step (3b) re-derives tree(mergeSha) via the
@@ -116,14 +116,14 @@
 # (d) the witness manifest. All verification of the witness is executed by
 # the B-built trusted bin/ax (`cert attest --sign`).
 #
-# Trigger: workflow_call 단일 (Cutover) — repository-native 오케스트레이터 admission-gate가
-# runId/runAttempt/headSha/baseSha/prNumber/stage를 공급하며 활성화 가드가 모든
-# 공급 사실을 GitHub API로 재검증한다: run object(자기 run 결속
+# Trigger: single workflow_call (Cutover) -- the repository-native orchestrator admission-gate
+# supplies runId/runAttempt/headSha/baseSha/prNumber/stage and the activation guard re-verifies all
+# supplied facts via the GitHub API: run object (self run binding
 # runId==GITHUB_RUN_ID · gate path · attempt) + PR API(head/base identity,
-# base.ref == main), fail-closed (step (0)의 self-reference 논증 참조).
-# ADR-0027: merge_group 이벤트(=merge-queue 후보)도 동일 workflow_call 경로로
-# 수용 — prNumber=0 (P1: PR 객체 없음 — 정직 값), head/base identity는
-# runObj.head_sha + merge_group 페이로드로 재검증 (PR-API leg는 N=0 무효).
+# base.ref == main), fail-closed (see the self-reference argument in step (0)).
+# ADR-0027: the merge_group event (= merge-queue candidate) is also accepted through the same workflow_call
+# path -- prNumber=0 (P1: no PR object -- an honest value), head/base identity is
+# re-verified with runObj.head_sha + the merge_group payload (the PR-API leg is void at N=0).
 #
 # Permissions: top-level contents: write (TrustedWriterSet scan target — the
 # ledger FF-CAS append executes in the `publish` job ONLY, which carries the
@@ -141,31 +141,31 @@ on:
   workflow_call:
     inputs:
       stage:
-        description: 'mint stage — prepare (read tier: witness verify + sign + DATA-ONLY cert artifact upload — no executable member) | publish (write tier: trusted B supply + [X] 5종 binding + B2 data causality + D6/CAS append). Any other value skips both jobs → caller verdict converts skipped to FAILURE (fail-closed, plan Phase 2 item 7).'
+                description: 'mint stage -- prepare (read tier: witness verify + sign + DATA-ONLY cert artifact upload -- no executable member) | publish (write tier: trusted B supply + [X] 5 binding + B2 data causality + D6/CAS append). Any other value skips both jobs -> caller verdict converts skipped to FAILURE (fail-closed, plan Phase 2 item 7).'
         required: true
         type: string
       runId:
-        description: 'orchestrator(게이트) 자기 run id — step (0) self-binding(GITHUB_RUN_ID == 입력)으로 검증'
+                description: 'orchestrator(gate) self run id -- verified by step (0) self-binding (GITHUB_RUN_ID == input)'
         required: true
         type: string
       runAttempt:
-        description: 'orchestrator 자기 run attempt — run object와 대조 검증'
+                description: 'orchestrator self run attempt -- cross-checked against the run object'
         required: true
         type: string
       headSha:
-        description: 'PR head SHA (H) — orchestrator 공급; PR API로 재검증 (head identity)'
+                description: 'PR head SHA (H) -- orchestrator-supplied; re-verified via PR API (head identity)'
         required: true
         type: string
       baseSha:
-        description: 'PR base SHA (B) — orchestrator 공급; PR API로 재검증 (base identity)'
+                description: 'PR base SHA (B) -- orchestrator-supplied; re-verified via PR API (base identity)'
         required: true
         type: string
       prNumber:
-        description: 'PR number — orchestrator 공급; PR API로 재검증 (base.ref == main)'
+                description: 'PR number -- orchestrator-supplied; re-verified via PR API (base.ref == main)'
         required: true
         type: string
-  # Cutover: 레거시 workflow_run 트리거 제거 — 유일 실행 경로 = admission-gate의
-  # workflow_call (stage 스플릿 — 아래 job guard가 분기).
+    # Cutover: legacy workflow_run trigger removed -- the sole execution path = admission-gate's
+    # workflow_call (stage split -- the job guard below branches).
 
 # Top-level permissions: contents:write — this workflow IS the single
 # TrustedWriterSet member (top-level scan target, verify_trusted_writer_set.sh
@@ -179,11 +179,11 @@ permissions:
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────
-  # STAGE 1 — prepare (read tier). 생성 authority: single build site 1개
-  # (admission lane build-base-artifacts 소비 — C5/C1 계약 개정 2026-09-29,
-  # ADR-0026 C1 개정문; 계약 예외 자체빌드는 폐기). Produces the signed
+    # STAGE 1 -- prepare (read tier). Generation authority: single build site 1
+    # (consumes admission lane build-base-artifacts -- C5/C1 contract amendment 2026-09-29,
+    # ADR-0026 C1 amendment; the contract-exception self-build is retired). Produces the signed
   # subject-continuity certificate + the cert-artifact manifest (cert_sha256
-  # 등 — [X] 2 provenance 기록) and uploads the DATA-ONLY
+    # etc. -- [X] 2 provenance records) and uploads the DATA-ONLY
   # `subject-certificate-<run_attempt>` (certificate.json + cert-manifest.txt;
   # no bin/ax member) for the publish stage.
   # Image-pinned ubuntu-24.04 (NOT 22.04, NOT ubuntu-latest): the restored
@@ -199,17 +199,17 @@ jobs:
   prepare:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 45
-    # Stage guard — fail-closed 분기: prepare는 stage == 'prepare'인 호출에서만
-    # 실행. 다른 stage 값 → 두 job 모두 skipped → caller verdict가 skipped를
-    # FAILURE로 전환 ([F] failure-path — skipped가 green이 되는 경로 0).
+        # Stage guard -- fail-closed branch: prepare runs only for a call with stage == 'prepare'
+        # . Any other stage value -> both jobs skipped -> caller verdict converts skipped to
+        # FAILURE ([F] failure-path -- there is no path where skipped becomes green).
     if: ${{ inputs.stage == 'prepare' }}
     permissions:
       contents: read
       actions: read
       pull-requests: read
     env:
-      # 경로 공통 실행 사실 — orchestrator inputs (workflow_run 트리거 제거로
-      # event payload 경로는 도달 불가능; 빈 값이면 하류 스텝 형식 검증에서
+            # Execution facts common to the path -- orchestrator inputs (with the workflow_run trigger removed
+            # the event payload path is unreachable; if empty, downstream step format validation
       # fail-closed).
       RUN_ID: ${{ inputs.runId }}
       RUN_ATTEMPT: ${{ inputs.runAttempt }}
@@ -244,16 +244,16 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # (0) Activation guard — workflow_call path, fail-closed:
-      #     공급 사실 (runId/runAttempt/headSha/baseSha/prNumber)을 GitHub
-      #     API로 재검증 — (a) runId == GITHUB_RUN_ID (orchestrator는 자기
-      #     run을 공급 — self-binding), (b) run object event ∈
+            #     re-verify the supplied facts (runId/runAttempt/headSha/baseSha/prNumber) via the GitHub
+            #     API -- (a) runId == GITHUB_RUN_ID (the orchestrator supplies its own
+            #     run -- self-binding), (b) run object event in
       #     {pull_request, workflow_call} ∧ path == .github/workflows/
       #     admission-gate-v2.yml (orchestrator run identity), (c) run_attempt
-      #     일치, (d) PR API head/base identity + base.ref == main. 자기
-      #     run의 conclusion은 mint 실행 시점에 정의 불가(진행 중)하므로
-      #     "admission 성공" 요건은 게이트 `needs: [admission]` + verdict
-      #     fail-closed DAG가 platform 측에서 대신 강제한다 — mint의
-      #     재검증과 중복되지 않는 대체다. 한 건이라도 어긋나면 → fail-closed.
+            #     match, (d) PR API head/base identity + base.ref == main. The conclusion of its own
+            #     run is undefined at mint execution time (in progress), so
+            #     the "admission success" requirement is enforced platform-side by the gate `needs: [admission]` + verdict
+            #     fail-closed DAG -- a substitute that does not duplicate mint's
+            #     re-verification. If any single item diverges -> fail-closed.
       # ────────────────────────────────────────────────────────────────
       - name: "(0) Activation guard — API re-verify (workflow_call)"
         env:
@@ -379,22 +379,22 @@ jobs:
       #   pre-landing mint; see header). Chain:
       #     RUN_ID = inputs.runId (call)
       #     runObj = GET /actions/runs/$RUN_ID   (needs actions: read)
-      #       call: path==admission-gate-v2.yml (orchestrator 자기 run — step (0)
-      #         의 self-binding과 짝) ∧ pull_requests는 입력 PR과 교차검증
-      #         (0건 허용) ∧ conclusion 미검증(게이트 needs+verdict가 대체 —
-      #         step (0) 주석의 self-reference 논증)
+            #       call: path==admission-gate-v2.yml (orchestrator self run -- paired with step (0)
+            #         self-binding) AND pull_requests cross-checked against the input PR
+            #         (0 allowed) AND conclusion not verified (the gate needs+verdict substitute --
+            #         the self-reference argument in the step (0) comment)
       #     N = inputs.prNumber (call)
       #     pr = GET /pulls/$N → H = pr.head.sha, BR = pr.base.ref == "main"
       #       (base moved → fail-closed). B = inputs.baseSha (anchor, B*);
       #       pr.base.sha is a creation-time snapshot — journal-only, no
       #       equality (ADR-0027 Amendment B).
       #     ADR-0027 (P1 + α; probe: docs/evidence/merge_queue_probe_2026-09-29.md):
-      #       merge_group 경로(N=0) — PR 객체 없음; RUN_HEAD = runObj.head_sha
-      #       (== merge-group commit G), B/base.ref = merge_group 페이로드, 입력
-      #       교차검증 (PR-API leg 없음). SUBJECT_HEAD := G^2 (parents(G)[1] —
-      #       PR head; parents(G)[0] == B 교차검증, 2-parent fail-closed γ
-      #       검출기, Git Data API by-object). H export = SUBJECT_HEAD (인증
-      #       주제); RUN_HEAD export = 실행/후보 정체성 (G).
+            #       merge_group path (N=0) -- no PR object; RUN_HEAD = runObj.head_sha
+            #       (== merge-group commit G), B/base.ref = merge_group payload, input
+            #       cross-check (no PR-API leg). SUBJECT_HEAD := G^2 (parents(G)[1] --
+            #       PR head; parents(G)[0] == B cross-check, 2-parent fail-closed gamma
+            #       detector, Git Data API by-object). H export = SUBJECT_HEAD (authenticated
+            #       subject); RUN_HEAD export = execution/candidate identity (G).
       #   Exports B, H, PR_NUMBER, RUN_HEAD for downstream (checkout of B,
       #   identity checks, artifact provenance).
       # ────────────────────────────────────────────────────────────────
@@ -454,13 +454,13 @@ jobs:
           r_event="$(printf '%s' "$run_obj" | jq -r '.event')"
           r_path="$(printf '%s' "$run_obj" | jq -r '.path')"
           case "$r_event" in pull_request|workflow_call|merge_group) ;; *) fail "runObj.event='$r_event' not in {pull_request, workflow_call, merge_group}" ;; esac
-          # workflow_call 경로 — orchestrator(자기) run identity. conclusion
-          # 미검증 근거는 step (0)의 self-reference 논증 (게이트 needs +
-          # verdict가 admission 성공을 platform측으로 강제).
+                    # workflow_call path -- orchestrator(self) run identity. The basis for not
+                    # verifying conclusion is the self-reference argument in step (0) (the gate needs +
+                    # verdict enforces admission success platform-side).
           [ "$r_path" = ".github/workflows/admission-gate-v2.yml" ] || fail "runObj.path='$r_path' != .github/workflows/admission-gate-v2.yml (orchestrator run)"
-          # PR 번호는 orchestrator 입력. run object의
-          # pull_requests는 workflow_call 실행에서 비어 있을 수 있으므로 누락은
-          # 허용하되, 존재하면 반드시 입력과 일치해야 한다 (fail-closed).
+                    # The PR number is an orchestrator input. The run object's
+                    # pull_requests may be empty on a workflow_call run, so omission is
+                    # allowed, but if present it must match the input (fail-closed).
           n_pulls="$(printf '%s' "$run_obj" | jq '.pull_requests | length')"
           if [ "$n_pulls" -gt 0 ]; then
             found="$(printf '%s' "$run_obj" | jq --arg n "$PR_NUMBER" '[.pull_requests[] | select(.number == ($n|tonumber))] | length')"
@@ -468,7 +468,7 @@ jobs:
           fi
           N="$PR_NUMBER"
           printf '%s' "$N" | grep -qE '^[0-9]+$' || fail "PR number '$N' malformed"
-          # (2a)가 event 없이 검증하도록 run-object 사실 export.
+                    # Export run-object facts so (2a) can verify without the event.
           echo "MINT_RUN_PATH=$r_path" >> "$GITHUB_ENV"
           if [ "$N" = "0" ]; then
             # ADR-0027 (P1 + α; probe: docs/evidence/merge_queue_probe_2026-09-29.md):
@@ -509,9 +509,9 @@ jobs:
             [ "$g_base" = "$B" ] || fail "SUBJECT_HEAD: G^1 '$g_base' != B '$B' (merge-group base mismatch — fail-closed)"
             H="$SUBJECT_HEAD"
           else
-            # PR 번호는 orchestrator 입력. run object의
-            # pull_requests는 workflow_call 실행에서 비어 있을 수 있으므로 누락은
-            # 허용하되, 존재하면 반드시 입력과 일치해야 한다 (fail-closed).
+                        # The PR number is an orchestrator input. The run object's
+                        # pull_requests may be empty on a workflow_call run, so omission is
+                        # allowed, but if present it must match the input (fail-closed).
             n_pulls="$(printf '%s' "$run_obj" | jq '.pull_requests | length')"
             if [ "$n_pulls" -gt 0 ]; then
               found="$(printf '%s' "$run_obj" | jq --arg n "$PR_NUMBER" '[.pull_requests[] | select(.number == ($n|tonumber))] | length')"
@@ -548,12 +548,12 @@ jobs:
       # ────────────────────────────────────────────────────────────────
       # B checkout — the ONLY checkout in prepare. bin/ax (verify/sign),
       # the policy/scope digests and trusted_writer_set.json are all read
-      # from B; the trusted bin/ax 바이트 자체는 admission lane
-      # build-base-artifacts 소비분 (C5/C1 계약 개정 — 이하 consume step)이며,
-      # 그 바이트를 서명 산출 artifact에 다시 담지 않는다 (DATA ONLY —
-      # VS artifact closure; publish는 SL-22에서 독립 해결).
+            # from B; the trusted bin/ax bytes themselves are the admission lane
+            # build-base-artifacts consumed portion (C5/C1 contract amendment -- the consume step below), and
+            # those bytes are not put back into the signed artifact (DATA ONLY --
+            # VS artifact closure; publish resolves independently in SL-22).
       # NO M/H checkout; the pull_request-run's own SHA is never used as a
-      # ref. 빌드 없음 — toolchain 복원 스텝 불필요.
+            # ref. No build -- no toolchain restore step needed.
       # ────────────────────────────────────────────────────────────────
       - name: "Checkout B only (trusted config/tree; no M/H checkout)"
         # Root checkout (NO path:) is MANDATORY: local action resolution
@@ -569,14 +569,14 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # [slice-engine] Slice Engine execution scope gate (S0-d) — epoch
-      # manifest implementedSlices로 prepare의 semantic stage 발화를
-      # 제한한다. manifest는 `git show $B:<path>` — B 트리의 git object
-      # (워크스페이스 파일이 아니라 B 트리 — Gate A: B가 실행 권위).
-      # SL-12가 implementedSlices에 있으면 scope_sl12=true → (4)/(5)/(5b)
-      # 발화; 없으면 NO-FIRE (skip이 아니라 미발화 — 실행 기록 없음,
-      # I-3/I-5 fail-closed). 미해독/파손 manifest = fail-closed. (5b)
-      # upload는 if-no-files-found: error이므로 (5)와 동일 게이트를 공유 —
-      # (5) 미발화 시 (5b)도 꺼야 NO-FIRE 의미가 보존된다.
+            # Limit prepare's semantic stage firing by the manifest
+            # implementedSlices. The manifest is `git show $B:<path>` -- a git object of the B tree
+            # (not a workspace file but the B tree -- Gate A: B is the execution authority).
+            # If SL-12 is in implementedSlices, scope_sl12=true -> (4)/(5)/(5b)
+            # fire; otherwise NO-FIRE (not a skip but not firing -- no execution record,
+            # I-3/I-5 fail-closed). Unreadable/corrupt manifest = fail-closed. (5b)
+            # upload is if-no-files-found: error and shares the same gate as (5) --
+            # (5b) must also be off when (5) does not fire, to preserve the NO-FIRE meaning.
       # ────────────────────────────────────────────────────────────────
       - name: "[slice-engine] Load epoch manifest implementedSlices (B tree — scope authority)"
         id: slice-engine
@@ -602,7 +602,7 @@ jobs:
           echo "epoch_id=$EPOCH" >> "$GITHUB_OUTPUT"
           echo "implemented_slices=$IMPL" >> "$GITHUB_OUTPUT"
           # scope_sl12 — derived from implementedSlices ONLY (admission-check
-          # slice-engine 게이트와 동일 규약: slice가 manifest에 없으면
+                    # Same convention as the slice-engine gate: if the slice is not in the manifest,
           # NO-FIRE).
           RPT="[slice-engine] epoch=$EPOCH implemented=$IMPL"
           if printf '%s' "$parsed" | jq -e '.implementedSlices | index("SL-12") != null' >/dev/null 2>&1; then
@@ -615,15 +615,15 @@ jobs:
           echo "$RPT"
 
       # ────────────────────────────────────────────────────────────────
-      # system-deps parity (C5/C1 개정 보완 2차, acceptance 3차 런 근인):
-      # 695108a27 선례 — B-built ax가 런타임에 libpcre3 dlopen을 요구
-      # (Nim re 모듈; "could not load: libpcre.so(.3|.1|)" — old-era publish
-      # P3 실측). 빌드 제거로 setup-axiom-toolchain의 system-deps 제공이
-      # 빠졌으므로 restore-only reader로 재배치 (cache = acceleration,
-      # never evidence; 빌드 없음 — 캐시 복원은 실행 환경 정합용).
+            # system-deps parity (C5/C1 amendment supplement 2nd, acceptance 3rd run root cause):
+            # 695108a27 precedent -- the B-built ax requires libpcre3 dlopen at runtime
+            # (Nim re module; "could not load: libpcre.so(.3|.1|)" -- old-era publish
+            # P3 measured). Because the build was removed, setup-axiom-toolchain's system-deps provisioning
+            # was dropped, so relocate it as a restore-only reader (cache = acceleration,
+            # never evidence; no build -- cache restore is for runtime environment consistency).
       # ────────────────────────────────────────────────────────────────
-      # provision-scope runtime: mint는 prebuilt bin/ax sign/ledger만 실행
-      # (kernel/빌드 없음) — Nim/Lean/nimble 복원 생략.
+            # provision-scope runtime: mint executes only the prebuilt bin/ax sign/ledger
+            # (no kernel/build) -- Nim/Lean/nimble restore is skipped.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           cache-save-enabled: 'false'
@@ -654,31 +654,31 @@ jobs:
           WF=".github/workflows/certificate-mint.yml"
           [ -f "$WF" ] || fail "workflow source missing at B workspace"
           grep -q "required: true" "$WF" || fail "workflow_call stage input no longer required (mint structure drift)"
-          # QUIRK(gh_run_observation_quirks Q4): run: 블록(주석 포함)의 표현식
-          # 토큰은 셸 이전에 GitHub 보간되어 패턴이 \1로 붕괴하고, 보간 불가
-          # 문자열이면 워크플로 파싱 자체가 실패한다 — 문자열로 담으려면 \{ 이스케이프로
-          # 토큰을 끊는다(아래 \$\{\{ 패턴. 주석에도 토큰을 쓰지 말 것).
+                    # QUIRK(gh_run_observation_quirks Q4): expression tokens in a run: block (including comments)
+                    # are interpolated by GitHub before the shell and the pattern collapses to \1, and a non-interpolable
+                    # string makes workflow parsing itself fail -- to keep it as a string, break the
+                    # token with a \{ escape (the \$\{\{ pattern below. Do not use tokens in comments either).
           grep -qE 'subject-certificate-\$\{\{[[:space:]]*inputs\.runAttempt' "$WF" \
             || fail "trusted cert-artifact naming convention missing (publish exactly-one anchor drift)"
           echo "[preflight][prepare] checks: policy SSOT certRequired=true + stage input + trusted cert-artifact naming"
           echo "PREFLIGHT PASS — prepare leg: policy SSOT + mint structure contrast (venue=pull_request; preflight success ≠ landing evidence — ADR-0032 (f))"
 
       # ────────────────────────────────────────────────────────────────
-      # [mint] C5/C1 계약 개정 (2026-09-29): B self-build(계약 예외 C1,
-      # ADR-0026 §3) 제거 → admission lane build-base-artifacts(B-결속
-      # 바이트) 소비. 검증 경로 (4)/(5) 불변 — 소비 source만 변경:
+            # [mint] C5/C1 contract amendment (2026-09-29): remove B self-build (contract exception C1,
+            # ADR-0026 3) -> consume admission lane build-base-artifacts (B-bound
+            # bytes). The verification path (4)/(5) is unchanged -- only the consume source changes:
       #   (i)   run-scoped API: GET /actions/runs/{run_id}/artifacts — the
       #         artifact must belong to THIS run instance (workflow_call
-      #         callee job 산출물은 caller run 목록에 노출 — witness (3)
-      #         스텝과 동일 패턴)
+            #         callee job outputs are exposed in the caller run list -- same pattern as the witness (3)
+            #         step)
       #   (ii)  trusted-name: name == "admission-check-base-artifacts"
       #         exactly one, expired=false
       #   (iii) B-binding: manifest.txt build_sha == B ∧ per-file sha256 ==
-      #         manifest 기록 (bin/ax + install_ax_cas + ircheck 전량 — SL-08
-      #         '[check] Verify artifact manifest'와 동일 계약)
+            #         manifest record (bin/ax + install_ax_cas + ircheck all -- same contract as SL-08
+            #         '[check] Verify artifact manifest')
       #   (iv)  install: bin/ax → $B_CHECKOUT_DIR/bin/ax — (4) verify +
-      #         (5) sign의 B-built trusted bin/ax 입력 (artifact에는 담지
-      #         않는다 — DATA ONLY, VS artifact closure)
+            #         (5) sign's B-built trusted bin/ax input (not put into the artifact
+            #         -- DATA ONLY, VS artifact closure)
       # ────────────────────────────────────────────────────────────────
       - name: "[mint] Consume admission B-built bin/ax (build-base-artifacts — run-scoped + build_sha==B + sha256 pin)"
         if: steps.venue.outputs.venue == 'landing'
@@ -761,10 +761,10 @@ jobs:
           # directory since VS-R2 deleted the last tracked file under it.
           mkdir -p "$GITHUB_WORKSPACE/bin"
           install -m 755 "$RUNNER_TEMP/base-artifacts/bin/ax" "$GITHUB_WORKSPACE/bin/ax"
-          # (4) attest --sign의 stage-(b) 추출 합의가 ircheck를 실행한다
+                    # (4) attest --sign executes the ircheck from stage-(b) extraction consensus
           # (extraction_agreement.nim runReferenceExtractorOnWire — worker =
-          # <root>/proofs/.lake/build/bin/ircheck). 빌드 대체 시 함께 소비해야
-          # 검증 경로가 유지된다 (C5/C1 개정 보완 — acceptance 2차 런 근인).
+                    # <root>/proofs/.lake/build/bin/ircheck). When replacing the build, consume this too so the
+                    # verification path is preserved (C5/C1 amendment supplement -- acceptance 2nd run root cause).
           install -m 755 -D "$RUNNER_TEMP/base-artifacts/proofs/.lake/build/bin/ircheck"             "$GITHUB_WORKSPACE/proofs/.lake/build/bin/ircheck"
           echo "MINT_BASEART: OK — admission B-built bin/ax + ircheck consumed (id=$art_id, build_sha==B, per-file sha256 pinned)"
 
@@ -773,12 +773,12 @@ jobs:
       #   expected = (trusted_path, trustedAdmissionWorkflowSha) @B — read at
       #              checkout step from config/trusted_writer_set.json
       #              (NOT the current main — the anchor is B)
-      #   actual   = (workflow_id, path) — call: orchestrator gate run의 path
-      #              vs admission-gate-v2.yml (workflow_id는 과거 org 등록
-      #              네임스페이스 분리로 실측 교차검증 불가였음 — 현행
-      #              repo-native 오케스트레이터는 단일 id 420946486; 판정은
-      #              path 기준).
-      #              불일치 → fail-closed (admission-workflow tamper or
+            #   actual   = (workflow_id, path) -- call: path of the orchestrator gate run
+            #              vs admission-gate-v2.yml (workflow_id could not be cross-verified in the past due to org registration
+            #              namespace separation -- the current
+            #              repo-native orchestrator has a single id 420946486; the judgment is
+            #              path-based).
+            #              mismatch -> fail-closed (admission-workflow tamper or
       #              same-named impostor workflow).
       #   NOTE (GHEC): the blob sha of the admission workflow file at M no
       #   longer exists (no M before landing) — the workflow-blob comparison
@@ -822,7 +822,7 @@ jobs:
           # TrustedWriterSet equality gate enforces that at the top level.
           [ "$TRUSTED_WRITER" = ".github/workflows/certificate-mint.yml" ] || fail "trustedWriterWorkflow='$TRUSTED_WRITER'@B != certificate-mint.yml"
 
-          # ── (2a) blob@B — 공통 검증 (admission 정의 고정) ──
+                    # -- (2a) blob@B -- common verification (admission definition fixed) --
           # workflow blob at B via contents API (ref=B — the anchor).
           # DEBT#474 — bounded transport retry (P3 FINAL site-group): 4
           # attempts, fixed backoff 5/10/20s; transient = curl transport
@@ -870,12 +870,12 @@ jobs:
           blob_sha="$(git hash-object "$blob_tmp")"
           rm -f "$blob_tmp"
           [ "$blob_sha" = "$TRUSTED_ADM_SHA" ] || fail "admission workflow blob@B $blob_sha != trustedAdmissionWorkflowSha $TRUSTED_ADM_SHA@B (admission workflow tamper?)"
-          # call — orchestrator run identity (path). workflow_id는 org 등록
-          # 네임스페이스가 달라 교차검증 불가였다(.github 정의 id 367694978 ≠
-          # ruleset 실행 id 367727531 — 2026-09-26 실측, 역사적; 현행
-          # repo-native 오케스트레이터는 단일 id 420946486): identity 담보 =
-          # path(server 할당, 위조 불가) + step (0)의 self-binding (구
-          # ruleset SHA pin은 org ruleset 폐기로 소멸 — 2026-11-17, ADR-0041).
+                    # call -- orchestrator run identity (path). workflow_id could not be cross-verified
+                    # because the org registration namespace differed (.github definition id 367694978 !=
+                    # ruleset execution id 367727531 -- measured 2026-09-26, historical; the current
+                    # repo-native orchestrator has a single id 420946486): identity assurance =
+                    # path (server-assigned, unforgeable) + step (0) self-binding (the old
+                    # ruleset SHA pin vanished when the org ruleset was retired -- 2026-11-17, ADR-0041).
           # G1 Lever-B (2026-10-16): controller workflow path renamed
           # admission-gate.yml → admission-gate-v2.yml (registration-surface
           # lever — ruleset binding key = repository_id + path); the
@@ -1133,8 +1133,8 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # (4) Witness verification by the B-BUILT trusted bin/ax. The ax
-      #     binary (admission lane 소비분 — build-base-artifacts, build_sha==B
-      #     + per-file sha256 pin, C5/C1 계약 개정 2026-09-29) parses
+            #     binary (admission lane consumed -- build-base-artifacts, build_sha==B
+            #     + per-file sha256 pin, C5/C1 contract amendment 2026-09-29) parses
       #     publisher input strictly: the witness JSON is sent to
       #     `attest --sign` — which re-derives every digest itself and
       #     normalizes the canonical certificate representation from the
@@ -1180,16 +1180,16 @@ jobs:
           echo "MINT_VERIFY: OK — witness verified + normalized; certificate $(basename "$cert") binds (B, H) + certTree=$cert_tree"
 
       # ────────────────────────────────────────────────────────────────
-      # (5) [X] 2 (prepare 원천) — cert digest + artifact manifest + 업로드.
-      #     cert_sha256은 서명 직후 산출되어 manifest에 기록된다 (provenance
-      #     기록 — 전송 무결성은 플랫폼 artifact 다이제스트가 담당; sidecar
-      #     비교 메커니즘은 폐기, plan [X] §2). trusted-name
-      #     `subject-certificate-<run_attempt>` — run-scoped + exactly-one은
-      #     publish step (P1)에서 API로 재검증. 전송 artifact는 DATA ONLY
-      #     (certificate.json + cert-manifest.txt) — bin/ax를 담지 않는다
-      #     (VS artifact closure: publish는 artifact 바이트를 실행하지 않고
-      #     trusted bin/ax를 B 유래 공급원에서 해결한다). manifest는
-      #     B/run/cert provenance를 publish에 전달한다 (build_sha == B —
+            # (5) [X] 2 (prepare source) -- cert digest + artifact manifest + upload.
+            #     cert_sha256 is produced right after signing and recorded in the manifest (provenance
+            #     record -- transport integrity is handled by the platform artifact digest; the sidecar
+            #     comparison mechanism is retired, plan [X] 2). trusted-name
+            #     `subject-certificate-<run_attempt>` -- run-scoped + exactly-one is
+            #     re-verified via API in publish step (P1). The transport artifact is DATA ONLY
+            #     (certificate.json + cert-manifest.txt) -- it does not carry bin/ax
+            #     (VS artifact closure: publish does not execute artifact bytes but
+            #     resolves the trusted bin/ax from the B-derived supply). The manifest
+            #     passes B/run/cert provenance to publish (build_sha == B --
       #     [X]2 binding).
       # ────────────────────────────────────────────────────────────────
       - name: "(5) Cert artifact digest + manifest + upload (subject-certificate-<run_attempt>)"
@@ -1231,10 +1231,10 @@ jobs:
           echo "MINT_CERTART: OK — cert_sha256=$CERT_SHA256 subject=${SUBJECT_ID:0:12} certTree=$CERT_TREE (data-only artifact: certificate.json + cert-manifest.txt)"
 
       - name: "(5b) Upload subject-certificate artifact (trusted-name)"
-        # (5)와 동일 게이트: if-no-files-found: error이므로 (5) 미발화 시
-        # (5b)도 꺼야 한다 — (5) NO-FIRE (SL-12 미정착) 상태에서 upload가
-        # 파일 부재 error로 실패하면 NO-FIRE 의미가 파괴된다 (I-3: skip
-        # 아닌 미발화 보존).
+                # Same gate as (5): if-no-files-found: error, so when (5) does not fire
+                # (5b) must also be off -- in the (5) NO-FIRE (SL-12 not landed) state, an upload failing
+                # on missing files would destroy the NO-FIRE meaning (I-3: preserve not-firing,
+                # not skip).
         if: steps.slice-engine.outputs.scope_sl12 == 'true' && steps.venue.outputs.venue == 'landing'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1246,9 +1246,9 @@ jobs:
             ${{ runner.temp }}/cert-artifact/certificate.json
             ${{ runner.temp }}/cert-artifact/cert-manifest.txt
           if-no-files-found: error
-          # 전송용 아티팩트 — 소비자는 전부 동일 run 내부(mint publish P1/P3,
-          # verdict --cert). durable 증거는 side-ref ledger(axiom/certificates).
-          # 3일 = 실행 상한 120분의 36배.
+                    # Transport artifact -- all consumers are inside the same run (mint publish P1/P3,
+                    # verdict --cert). Durable evidence is the side-ref ledger (axiom/certificates).
+                    # 3 days = 36x the 120-minute execution ceiling.
           retention-days: 3
           # overwrite: the name is subject-attempt-scoped (inputs.runAttempt —
           # trusted-name / publish exactly-one anchor), but a re-run of THIS mint
@@ -1263,20 +1263,20 @@ jobs:
   #   [prepare, gateway] on the caller side). Publish re-verifies every
   #   upstream fact itself (run-scoped API + jobs API — nothing is trusted
   #   from the caller graph beyond the artifact substrate).
-  #   Steps: [X] 1-5 binding → [B2] (a)(b)(c) → D6 + CAS 3분기 → append.
+    #   Steps: [X] 1-5 binding -> [B2] (a)(b)(c) -> D6 + CAS three-branch -> append.
   #   Slice split (N+5): (P1)/(P2)/(P4) = SL-04 certificate validity
-  #   (scope_sl04 게이트 — 이 epoch 발화) · (P0)/(P5)/(P6)/(P7) =
-  #   SL-0713 publish choreography + [B2] + D6 (scope_sl0713 게이트 —
-  #   SL-0713 미정착 = NO-FIRE) · (P3) = SL-22 trusted B supply
-  #   (scope_sl22 게이트 — cache exact-hit + provenance | B-checkout
-  #   build; artifact 바이트는 실행 입력이 아니다).
+    #   (scope_sl04 gate -- fires this epoch) / (P0)/(P5)/(P6)/(P7) =
+    #   SL-0713 publish choreography + [B2] + D6 (scope_sl0713 gate --
+    #   SL-0713 not landed = NO-FIRE) / (P3) = SL-22 trusted B supply
+    #   (scope_sl22 gate -- cache exact-hit + provenance | B-checkout
+    #   build; artifact bytes are not an execution input).
   # ─────────────────────────────────────────────────────────────────────
   publish:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 30
-    # Stage guard — fail-closed 분기: publish는 stage == 'publish'인 호출에서만
-    # 실행. 다른 stage 값 → 두 job 모두 skipped → caller verdict가 skipped를
-    # FAILURE로 전환 (fail-closed, [F]).
+        # Stage guard -- fail-closed branch: publish runs only for a call with stage == 'publish'
+        # . Any other stage value -> both jobs skipped -> caller verdict converts skipped to
+        # FAILURE (fail-closed, [F]).
     if: ${{ inputs.stage == 'publish' }}
     permissions:
       contents: write
@@ -1312,10 +1312,10 @@ jobs:
               ;;
           esac
       # ────────────────────────────────────────────────────────────────
-      # B checkout — publish의 유일한 checkout (원형 복원: freeze era
-      # mint-publish도 B checkout + setup-axiom-toolchain 조합 — historical
-      # org-era org PR #11 "mint-publish tier B checkout"). 용도: 로컬 액션 해석
-      # (./.github/actions/...) + B-pinned system-deps/cache 정합.
+            # B checkout -- publish's sole checkout (original restoration: the freeze era
+            # mint-publish also used B checkout + setup-axiom-toolchain -- historical
+            # org-era org PR #11 "mint-publish tier B checkout"). Purpose: local action resolution
+            # (./.github/actions/...) + B-pinned system-deps/cache consistency.
       # NO H checkout. Build ONLY on the (P3) cold fallback: the B checkout is
       # the build authority — artifact bytes are never a build/exec input
       # (VS artifact closure).
@@ -1327,9 +1327,9 @@ jobs:
           fetch-depth: 1
 
       # ────────────────────────────────────────────────────────────────
-      # system-deps parity + trusted supply restore (C5/C1 개정 보완 3차,
-      # acceptance 4차 런 근인): publish가 소비하는 bin/ax의 런타임 libpcre3
-      # dlopen 요구 (P3 version probe — 695108a27 선례와 동일). restore-only
+            # system-deps parity + trusted supply restore (C5/C1 amendment supplement 3rd,
+            # acceptance 4th run root cause): the runtime libpcre3 dlopen requirement of
+            # the bin/ax consumed by publish (P3 version probe -- same as the 695108a27 precedent). restore-only
       # reader — cache = acceleration, never evidence.
       # provision-scope 'full' (NOT 'runtime'): (i) the B-layer key must be
       # byte-identical to the ci-cache-publisher writer's keygen (that writer
@@ -1357,14 +1357,14 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # [slice-engine] Slice Engine execution scope gate (publish, N+5) —
-      # epoch manifest implementedSlices로 publish의 semantic stage 발화를
-      # 제한한다 (SL-04: (P1)/(P2)/(P4) [X]1~3 — certificate validity ·
+            # Limit publish's semantic stage firing by the epoch manifest
+            # implementedSlices (SL-04: (P1)/(P2)/(P4) [X]1~3 -- certificate validity /
       # SL-0713: (P0)/(P5)/(P6)/(P7) [B2]/D6 — publish choreography &
-      # ledger, 미정착 = NO-FIRE: 단계 실행 기록 없음, I-3/I-5
-      # fail-closed). manifest는 contents API @ref=B로 판독 (publish는
-      # checkout 없음 — workflow_call caller run의 actions: read 권한으로
-      # B 앵커 객체 identity를 얻는다; prepare의 동명 스텝과 동일 규약:
-      # implementedSlices에 없는 slice = NO-FIRE, 미해독/파손 manifest =
+            # ledger, not landed = NO-FIRE: no step execution record, I-3/I-5
+            # fail-closed). The manifest is read with contents API @ref=B (publish has
+            # no checkout -- obtain the B anchor object identity with the workflow_call caller run's actions: read permission
+            # ; same convention as prepare's same-named step:
+            # a slice absent from implementedSlices = NO-FIRE, unreadable/corrupt manifest =
       # fail-closed).
       # ────────────────────────────────────────────────────────────────
       - name: "[slice-engine] Load epoch manifest implementedSlices (contents API @B — scope authority)"
@@ -1435,7 +1435,7 @@ jobs:
           echo "implemented_slices=$IMPL" >> "$GITHUB_OUTPUT"
           # scope_sl04 / scope_sl0713 / scope_sl15 / scope_sl22 — derived from
           # implementedSlices ONLY (admission-check·prepare slice-engine
-          # 게이트와 동일 규약).
+                    # same convention as the gate).
           RPT="[slice-engine] epoch=$EPOCH implemented=$IMPL"
           for spec in "sl04=SL-04" "sl0713=SL-0713" "sl15=SL-15" "sl22=SL-22"; do
             key="${spec%%=*}"
@@ -1452,9 +1452,9 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # (P0) Publish activation guard — self-binding + gate-run identity +
-      #      PR identity + (a) run head identity. publish는 유일한 write
-      #      authority step이므로 공급 사실 전량을 API로 재검증한다:
-      #      runId == GITHUB_RUN_ID (orchestrator 자기 run),
+            #      PR identity + (a) run head identity. Because publish is the sole write
+            #      authority step, it re-verifies all supplied facts via API:
+            #      runId == GITHUB_RUN_ID (orchestrator self run),
       #      runObj.path == admission-gate-v2.yml (gate run identity),
       #      event ∈ {pull_request, merge_group} — PR venue: PR API head == H
       #      and base.ref == main (base.sha journal-only); merge_group venue:
@@ -1463,8 +1463,8 @@ jobs:
       #      reusable-workflow jobs share the caller run id; the cert's
       #      headSha is re-read from the artifact in step (P4) and compared
       #      with this fact there).
-      #      SL-0713 scope — [B2]/D6 소속 (slice_catalog SL-0713
-      #      verificationSteps (P0)); SL-0713 미정착 = NO-FIRE.
+            #      SL-0713 scope -- belongs to [B2]/D6 (slice_catalog SL-0713
+            #      verificationSteps (P0)); SL-0713 not landed = NO-FIRE.
       # ────────────────────────────────────────────────────────────────
       - name: "(P0) Publish activation guard — self-binding + gate-run identity + PR identity + (a)"
         # ADR-0032: kept venue-UNGATED deliberately — this is light API
@@ -1624,14 +1624,14 @@ jobs:
       # ────────────────────────────────────────────────────────────────
       # (P1) [X] 1 — artifact identity: run-scoped API + trusted-name
       #      (subject-certificate-<run_attempt>, exactly one) + artifact-id
-      #      download (TOCTOU 회피 — listing으로 얻은 고유 artifact id로
-      #      zip을 직접 다운로드; artifact는 업로드 후 불변).
-      #      NOTE: prepare의 artifact = certificate.json + cert-manifest.txt
-      #      (DATA ONLY — bin/ax 없음). publish는 artifact 바이트를 실행하지
-      #      않는다 — trusted bin/ax는 (P3)가 B 유래 공급원에서 해결한다
+            #      download (avoid TOCTOU -- download the zip directly with the unique artifact id
+            #      obtained from the listing; the artifact is immutable after upload).
+            #      NOTE: prepare's artifact = certificate.json + cert-manifest.txt
+            #      (DATA ONLY -- no bin/ax). publish does not execute artifact bytes
+            #      -- the trusted bin/ax is resolved by (P3) from the B-derived supply
       #      (VS artifact closure).
       #      SL-04 scope — [X]1 certificate validity (slice_catalog SL-04
-      #      verificationSteps (P1)); N+5 epoch에서 발화.
+            #      verificationSteps (P1)); fires at the N+5 epoch.
       # ────────────────────────────────────────────────────────────────
       - name: "(P1) [X]1 artifact identity — run-scoped + trusted-name + artifact-id download"
         if: steps.slice-engine.outputs.scope_sl04 == 'true' && steps.venue.outputs.venue == 'landing'
@@ -1711,15 +1711,15 @@ jobs:
           echo "MINT_PUB_ART: OK — artifact identity [X]1 satisfied (run-scoped, trusted-name, artifact-id download)"
 
       # ────────────────────────────────────────────────────────────────
-      # (P2) [X] 2 — file digest: prepare가 서명 직후 기록한 cert_sha256
-      #      (manifest provenance)을 다운로드한 certificate.json의 재계산
-      #      값과 대조. (전송 무결성은 플랫폼 artifact 다이제스트 — 여기서는
-      #      provenance 기록 대조; sidecar 비교 메커니즘 아님, plan [X] §2.)
-      #      동시에 manifest의 run 참조(build_sha==B · run_id/run_attempt/
-      #      pr_number)를 실행 사실과 대조.
+            # (P2) [X] 2 -- file digest: compare the cert_sha256 recorded by prepare right after signing
+            #      (manifest provenance) against the recomputed value of the downloaded certificate.json
+            #      . (Transport integrity is the platform artifact digest -- here it is a
+            #      provenance record comparison; not a sidecar comparison mechanism, plan [X] 2.)
+            #      At the same time compare the manifest's run reference (build_sha==B / run_id/run_attempt/
+            #      pr_number) against the execution facts.
       #      SL-04 scope — [X]2 certificate validity.
       # ────────────────────────────────────────────────────────────────
-      - name: "(P2) [X]2 file digest — cert_sha256 manifest 대조 + build_sha == B (provenance)"
+            - name: "(P2) [X]2 file digest -- cert_sha256 vs manifest + build_sha == B (provenance)"
         if: steps.slice-engine.outputs.scope_sl04 == 'true' && steps.venue.outputs.venue == 'landing'
         run: |
           set -euo pipefail
@@ -1738,11 +1738,11 @@ jobs:
           [ "$m_pr" = "$PR_NUMBER" ] || fail "manifest pr_number '$m_pr' != PR #$PR_NUMBER"
           [ "${#m_cert_sha}" = "64" ] || fail "manifest cert_sha256 malformed"
           actual="$(sha256sum "$GITHUB_WORKSPACE/certificate.json" | awk '{print $1}')"
-          [ "$m_cert_sha" = "$actual" ] || fail "cert_sha256 '$m_cert_sha' (prepare 기록) != sha256(certificate.json) '$actual' (tamper/replacement — [X]2)"
-          echo "MINT_PUB_DIGEST: OK — file digest [X]2 satisfied (cert_sha256 provenance 재계산 대조); build_sha==B"
+                    [ "$m_cert_sha" = "$actual" ] || fail "cert_sha256 '$m_cert_sha' (prepare record) != sha256(certificate.json) '$actual' (tamper/replacement -- [X]2)"
+                    echo "MINT_PUB_DIGEST: OK -- file digest [X]2 satisfied (cert_sha256 provenance recomputed comparison); build_sha==B"
 
       # ────────────────────────────────────────────────────────────────
-      # (P3) [X] 4 (bin/ax 원천) — TRUSTED SUPPLY RESOLUTION. publish NEVER
+            # (P3) [X] 4 (bin/ax source) -- TRUSTED SUPPLY RESOLUTION. publish NEVER
       #      executes (or copies) bytes carried by the subject-certificate
       #      artifact: the artifact is DATA ONLY (certificate.json +
       #      cert-manifest.txt). Resolution order (explicit, fail-closed):
@@ -1757,10 +1757,10 @@ jobs:
       #      supply SOURCE — the acceptance judgment is the provenance
       #      re-derivation (and, on the cold path, the build itself). No
       #      branch of this step can resolve to artifact bytes.
-      #      [B1] 소비자 재생성 0의 유일한 예외 = 이 cold fallback (B checkout
-      #      빌드). artifact 디렉터리는 실행 입력이 아니다.
+            #      [B1] the sole exception to consumer regeneration 0 = this cold fallback (B checkout
+            #      build). The artifact directory is not an execution input.
       # ────────────────────────────────────────────────────────────────
-      - name: "(P3) Bin/ax 준비 — trusted B supply (cache exact-hit + provenance | B-checkout build)"
+            - name: "(P3) Bin/ax supply -- trusted B supply (cache exact-hit + provenance | B-checkout build)"
         # ADR-0032: landing venue only — the trusted supply is consumed by the
         # landing [X]/[B2]/D6 chain, which does not run on the PR preflight.
         # SL-22 scope — the trusted-supply resolution itself (scope_sl22).
@@ -1794,18 +1794,18 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # (P4) [X] 3 — field binding: subjectId/baseSha/headSha/certTree/
-      #      evidenceDigest == 재유도값. 재유도 소스 = (i) 동일 run의
-      #      admission artifact witness (run-scoped 재다운로드 + sha pin),
+            #      evidenceDigest == re-derived value. Re-derivation source = (i) the same run's
+            #      admission artifact witness (run-scoped re-download + sha pin),
       #      (ii) Git Data API (tree(mergeSha) + subject head — merge_group
-      #      α: cert.headSha == G^2), (iii) 실행 사실 대조 — 전부 publish
-      #      스스로 산출하며 cert 필드와 일치해야 한다. cert.headSha ==
+            #      alpha: cert.headSha == G^2), (iii) execution fact comparison -- all computed by publish
+            #      itself and must match the cert fields. cert.headSha ==
       #      SUBJECT head (pull_request = PR head H; merge_group = parents
-      #      (G)[1] — α); run↔candidate 연결은 (P0)의 (a) runObj.head_sha ==
-      #      inputs.headSha == G가 담당. [B2] (a) 게이트웨이 run head ==
-      #      cert 발행 run — 동일 run 인과는 여기서 완결된다.
+            #      (G)[1] -- alpha); the run<->candidate link is handled by (P0)'s (a) runObj.head_sha ==
+            #      inputs.headSha == G. [B2] (a) gateway run head ==
+            #      cert issuance run -- the same-run causality completes here.
       #      SL-04 scope — [X]3 certificate validity.
       # ────────────────────────────────────────────────────────────────
-      - name: "(P4) [X]3 field binding — subjectId/baseSha/headSha/certTree/evidenceDigest == 재유도값 + (a) headSha"
+            - name: "(P4) [X]3 field binding -- subjectId/baseSha/headSha/certTree/evidenceDigest == re-derived + (a) headSha"
         if: steps.slice-engine.outputs.scope_sl04 == 'true' && steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1895,7 +1895,7 @@ jobs:
           else
             SUBJECT_HEAD="$H"
           fi
-          # (i) witness 재다운로드 — 동일 run-scoped API + trusted-name.
+                    # (i) witness re-download -- the same run-scoped API + trusted-name.
           # ADR-0027 (P2): want_name mirrors the candidate head (= publish env
           # H = inputs.headSha; G on merge_group — RUN identity, NOT the
           # subject head) plus the attempt (= publish env RUN_ATTEMPT =
@@ -1966,7 +1966,7 @@ jobs:
             actual="$(sha256sum "$RUNNER_TEMP/admission/witness.json" | awk '{print $1}')"
             [ "$want" = "$actual" ] || fail "witness.sha256 '$want' != sha256(witness.json) '$actual' (tamper?)"
           fi
-          # 재유도값 — cert 필드와 일치해야 한다 ([X] 3 field binding).
+                    # re-derived value -- must match the cert field ([X] 3 field binding).
           w_subject="$(jq -r '.semantic.subject.subjectId' "$RUNNER_TEMP/admission/witness.json")"
           w_evidence="$(jq -r '.semantic.evidenceDigest // empty' "$RUNNER_TEMP/admission/witness.json")"
           w_merge="$(jq -r '.provenance.mergeSha // empty' "$RUNNER_TEMP/admission/witness.json")"
@@ -1975,8 +1975,8 @@ jobs:
           [ "${#w_evidence}" = "64" ] || fail "witness semantic evidenceDigest malformed"
           printf '%s' "$w_merge" | grep -qE '^[0-9a-f]{40}$' || fail "witness provenance mergeSha malformed"
           [ "$w_tool" = "$B" ] || fail "witness provenance toolCommit '${w_tool:0:12}' != B '${B:0:12}'"
-          # tree(mergeSha) 재유도 — Git Data API by-object (admission
-          # orchestrator의 tree-identity job과 동일한 해석; mutable ref 미사용).
+                    # tree(mergeSha) re-derivation -- Git Data API by-object (same resolution as the admission
+                    # orchestrator's tree-identity job; no mutable ref).
           commit_f="$RUNNER_TEMP/mint_p4_merge_commit.json"
           fetch_bounded \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/git/commits/$w_merge" \
@@ -1985,31 +1985,31 @@ jobs:
           commit_obj="$(cat "$commit_f")"
           re_tree="$(printf '%s' "$commit_obj" | jq -r '.tree.sha // empty')"
           printf '%s' "$re_tree" | grep -qE '^[0-9a-f]{40}$' || fail "re-derived merge-candidate tree '$re_tree' malformed"
-          # cert 필드 추출.
+                    # extract cert fields.
           c_subject="$(jq -r '.subjectId' "$GITHUB_WORKSPACE/certificate.json")"
           c_base="$(jq -r '.baseSha' "$GITHUB_WORKSPACE/certificate.json")"
           c_head="$(jq -r '.headSha' "$GITHUB_WORKSPACE/certificate.json")"
           c_tree="$(jq -r '.certTree // empty' "$GITHUB_WORKSPACE/certificate.json")"
           c_evidence="$(jq -r '.evidenceDigest // empty' "$GITHUB_WORKSPACE/certificate.json")"
-          [ "$c_subject" = "$w_subject" ] || fail "cert subjectId ${c_subject:0:12} != 재유도 ${w_subject:0:12} ([X]3)"
+                    [ "$c_subject" = "$w_subject" ] || fail "cert subjectId ${c_subject:0:12} != re-derived ${w_subject:0:12} ([X]3)"
           [ "$c_base" = "$B" ] || fail "cert baseSha ${c_base:0:12} != B ${B:0:12} ([X]3)"
           [ "$c_head" = "$SUBJECT_HEAD" ] || fail "cert headSha ${c_head:0:12} != subject head ${SUBJECT_HEAD:0:12} ([X]3 — α subject identity)"
           [ "$c_tree" = "$re_tree" ] || fail "cert certTree ${c_tree:0:12} != tree(mergeSha) ${re_tree:0:12} ([X]3)"
-          [ "$c_evidence" = "$w_evidence" ] || fail "cert evidenceDigest ${c_evidence:0:12} != 재유도 ${w_evidence:0:12} ([X]3)"
+                    [ "$c_evidence" = "$w_evidence" ] || fail "cert evidenceDigest ${c_evidence:0:12} != re-derived ${w_evidence:0:12} ([X]3)"
           echo "MINT_PUB_BIND: OK — field binding [X]3 (subjectId/baseSha/headSha/certTree/evidenceDigest); (a) run head ${H:0:12} == inputs.headSha; subject head == cert.headSha"
 
       # ────────────────────────────────────────────────────────────────
-      # (P5) [B2] (b) — canonical tree identity 등가. semantic domain 확정
-      #      (plan rev.7 위험 ⑤ gate — 실물 확인 완료): gateway lane의
-      #      canonical tree identity = runner-pool-acceptance select job이
-      #      발행하는 `tested-tree-digest` artifact (git rev-parse
-      #      HEAD^{tree}, 40-hex tree OID) — admission orchestrator의
-      #      tree-identity job이
-      #      mergeTree = tree(github.sha)와 대조하는 그 값과 동일 도메인
-      #      (canonical merge-tree SHA). publish는 3중 등가를 검증한다:
+            # (P5) [B2] (b) -- canonical tree identity equivalence. Semantic domain fixed
+            #      (plan rev.7 risk 5 gate -- physical confirmation done): the gateway lane's
+            #      canonical tree identity = the `tested-tree-digest` artifact published by the
+            #      runner-pool-acceptance select job (git rev-parse
+            #      HEAD^{tree}, 40-hex tree OID) -- the admission orchestrator's
+            #      tree-identity job compares
+            #      mergeTree = tree(github.sha) against that value, same domain
+            #      (canonical merge-tree SHA). publish verifies a triple equivalence:
       #      testedTreeDigest == tree(github.sha) == cert.certTree.
-      #      (gateway artifact의 부재/중복/만료 = fail-closed — publish는
-      #      gateway lane의 성공 증거 없이 발행하지 않는다.)
+            #      (absence/duplication/expiry of the gateway artifact = fail-closed -- publish does not issue
+            #      without the gateway lane's success evidence.)
       #      SL-0713 scope — [B2] (b) (slice_catalog SL-0713).
       # ────────────────────────────────────────────────────────────────
       - name: "(P5) [B2] (b) canonical tree identity — testedTreeDigest == tree(github.sha) == cert.certTree"
@@ -2078,9 +2078,9 @@ jobs:
           [ -f "$RUNNER_TEMP/treedigest/testedTreeDigest" ] || fail "testedTreeDigest file missing inside artifact"
           TESTED_TREE="$(cat "$RUNNER_TEMP/treedigest/testedTreeDigest")"
           printf '%s' "$TESTED_TREE" | grep -qE '^[0-9a-f]{40}$' || fail "testedTreeDigest '$TESTED_TREE' not a 40-hex tree OID (fail-closed)"
-          # tree(github.sha) — pull_request gate run의 github.sha = merge ref
-          # (callee context는 caller 상속); by-object 해석은 admission
-          # orchestrator의 tree-identity job과 동일한 canonical identity다.
+                    # tree(github.sha) -- github.sha of the pull_request gate run = merge ref
+                    # (the callee context inherits from the caller); by-object resolution is the same
+                    # canonical identity as the admission orchestrator's tree-identity job.
           git_sha="${GITHUB_SHA:?GITHUB_SHA not set}"
           printf '%s' "$git_sha" | grep -qE '^[0-9a-f]{40}$' || fail "GITHUB_SHA '$git_sha' not a 40-hex OID"
           commit_f="$RUNNER_TEMP/mint_p5_github_sha_commit.json"
@@ -2097,37 +2097,37 @@ jobs:
           echo "MINT_PUB_TREE: OK — canonical tree identity (b): testedTreeDigest == tree(github.sha) == certTree == $TESTED_TREE"
 
       # ────────────────────────────────────────────────────────────────
-      # (P6) [B2] (c) + 시간 인과 — gateway lane의 결론 job이 전부
-      #      conclusion=success (jobs API, run 고정). job명 규약:
-      #      reusable-call 게이트 job "gateway"의 callee job들은
-      #      "gateway / <callee-job>" 형태로 나타난다 (실측: run 36284170489
-      #      — gateway / select, gateway / gateway-shard (0..7) 등; wrapper
-      #      job "gateway" 단독 항목은 없음 — lane = prefix 매칭, 최소 1개
-      #      필수). 시간 인과(보조): gateway lane 완료 시각 ≤ now.
-      #      mode=none/skipped 대응 (ADR-0025 Amendment C §C.5 — 2026-10-01
-      #      확정): 실측 run 36770241367 (S #409 mode=none) — select가
-      #      mode=none을 판정하면 착지-잡(ci-bootstrap/candidate-build-arm/
-      #      gateway-shard/gateway-identity-gate/proof-reconcile)은 job-level
-      #      if:false로 jobs API에 conclusion=skipped로 materialize한다.
-      #      lane 판정 job = "gateway / select" (candidate마다 실행 — mode=none
-      #      도 exit 0 정상 판정; 결코 실패 아님). skipped lane job은
-      #      (i) select가 mode=none 판정(derivedEmpty-oracle) 또는
-      #      (ii) 미승격 slice 잡 (SL-09 notYet — scope_sl09 if:false)의
-      #      기대 결과 — 둘 중 하나가 기계 검증되어야만 허용되며,
-      #      부재/불일치 = fail-closed (비-mode=none candidate의 skipped·
-      #      실패·부재 전부 차단 — 검사 약화 아님).
-      #      평가 시점 전제 (caller-edge): 이 평가는 lane이 terminal 상태일
-      #      때만 수행된다 — caller 그래프 `mint-publish: needs:
+            # (P6) [B2] (c) + temporal causality -- all conclusion jobs of the gateway lane
+            #      conclusion=success (jobs API, run fixed). job naming convention:
+            #      for the reusable-call gate job "gateway", callee jobs appear as
+            #      "gateway / <callee-job>" (measured: run 36284170489
+            #      -- gateway / select, gateway / gateway-shard (0..7) etc.; there is no standalone
+            #      job "gateway" entry -- lane = prefix match, at least 1
+            #      required). Temporal causality (secondary): gateway lane completion time <= now.
+            #      mode=none/skipped handling (ADR-0025 Amendment C 5 -- confirmed 2026-10-01
+            #      ): measured run 36770241367 (S #409 mode=none) -- when select
+            #      judges mode=none, the landing jobs (ci-bootstrap/candidate-build-arm/
+            #      gateway-shard/gateway-identity-gate/proof-reconcile) materialize in the jobs API as
+            #      conclusion=skipped via job-level if:false.
+            #      lane verdict job = "gateway / select" (runs per candidate -- even mode=none
+            #      exits 0 as a normal verdict; never a failure). A skipped lane job is
+            #      (i) select judged mode=none (derivedEmpty-oracle) or
+            #      (ii) a not-promoted slice job (SL-09 notYet -- scope_sl09 if:false)'s
+            #      expected result -- allowed only if one of the two is machine-verified, and
+            #      absence/mismatch = fail-closed (all skipped/failed/absent for a non-mode=none candidate
+            #      are blocked -- not a weakening of the check).
+            #      Evaluation-time precondition (caller-edge): this evaluation is performed only when the lane
+            #      is in a terminal state -- the caller graph `mint-publish: needs:
       #      [mint-prepare, gateway]` (Archright/.github PR #62, merge
-      #      3a0ae4cc, 2026-10-07 복원)가 그 전제를 그래프로 보장한다.
-      #      간선 부재 상태에서의 실측 레이스: run 37569755722 att.1 —
-      #      평가 04:10:10Z < ci-bootstrap 완료 04:11:18Z, in-progress를
-      #      "abnormal conclusion"으로 fail-closed (MINT_PUB_JOBS FAIL).
-      #      (Archright/.github PR #62 참조는 org 시대 역사 기록이다 —
-      #      현행 caller는 repository-native admission-gate-v2.yml, ADR-0041.)
+            #      3a0ae4cc, restored 2026-10-07) guarantees that precondition as a graph.
+            #      Measured race without the edge: run 37569755722 att.1 --
+            #      evaluation 04:10:10Z < ci-bootstrap completion 04:11:18Z, treating in-progress as
+            #      "abnormal conclusion" fail-closed (MINT_PUB_JOBS FAIL).
+            #      (The Archright/.github PR #62 reference is an org-era historical record --
+            #      the current caller is the repository-native admission-gate-v2.yml, ADR-0041.)
       #      SL-0713 scope — [B2] (c).
       # ────────────────────────────────────────────────────────────────
-      - name: "(P6) [B2] (c) gateway lane conclusion == success + 시간 인과 (jobs API)"
+            - name: "(P6) [B2] (c) gateway lane conclusion == success + temporal causality (jobs API)"
         if: steps.slice-engine.outputs.scope_sl0713 == 'true' && steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -2201,11 +2201,11 @@ jobs:
           n_skip="$(printf '%s' "$all_jobs" | jq -s '[.[] | select(.name | startswith("gateway / ")) | select(.conclusion == "skipped")] | length')"
           skip_reason="none"
           if [ "$n_skip" -gt 0 ]; then
-            # ADR-0025 §C.5 — skipped lane job 허용 조건: (i) SL-09 notYet
-            # (B-tree epoch manifest — 결정적, candidate의 epoch 반영) 또는
-            # (ii) ci-select-decision envelope mode == "none". 둘 다 없으면
-            # fail-closed (candidate가 mode=none이 아닌데 착지-잡이 스킵됨 =
-            # lane 실패).
+                        # ADR-0025 5 -- skipped lane job allowed condition: (i) SL-09 notYet
+                        # (B-tree epoch manifest -- deterministic, candidate's epoch reflected) or
+                        # (ii) ci-select-decision envelope mode == "none". If neither, then
+                        # fail-closed (a non-mode=none candidate whose landing jobs are skipped =
+                        # lane failure).
             skip_ok=0
             if [ -f "$B_CHECKOUT_DIR/config/policy/epoch_manifest.json" ] \
                 && jq -e '.notYetImplementedSlices | index("SL-09")' "$B_CHECKOUT_DIR/config/policy/epoch_manifest.json" >/dev/null 2>&1; then
@@ -2238,28 +2238,28 @@ jobs:
           fi
           gw_done="$(printf '%s' "$all_jobs" | jq -s '[.[] | select(.name | startswith("gateway / ")) | .completed_at // empty] | max // empty')"
           now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          echo "MINT_PUB_JOBS: OK — gateway lane ($n_gw jobs, skipped $n_skip [$skip_reason]) select success; completed_at(max) $gw_done ≤ now $now (시간 인과 보조 기록)"
+                    echo "MINT_PUB_JOBS: OK -- gateway lane ($n_gw jobs, skipped $n_skip [$skip_reason]) select success; completed_at(max) $gw_done <= now $now (temporal causality secondary record)"
           echo "MINT_GATEWAY_DONE=$gw_done" >> "$GITHUB_ENV"
 
       # ────────────────────────────────────────────────────────────────
-      # (P7) D6 멱등 + FF-CAS 3분기 reconciliation + exactly-once
+            # (P7) D6 idempotent + FF-CAS three-branch reconciliation + exactly-once
       #      (plan D6 / Phase 1 item 5):
-      #      A. 멱등 — ledger record로부터의 정당성 검증: record subjectId/
-      #         baseSha/headSha/certTree 일치 + Ed25519 (양방) —
-      #         `ax cert ledger-verify` (mere key membership 아님; witness
-      #         digest는 run-scoped — 교차 런 정체성 금지). 손상 record =
+            #      A. idempotent -- legitimacy verification from the ledger record: record subjectId/
+            #         baseSha/headSha/certTree match + Ed25519 (both ways) --
+            #         `ax cert ledger-verify` (not mere key membership; the witness
+            #         digest is run-scoped -- no cross-run identity). Corrupt record =
       #         fail-closed.
-      #      B. CAS 3분기 — 성공 → append 1 / 실패 → 재조회 → (A) 성립 →
-      #         PASS(0) / 불성립 → FAIL-CLOSED (재시도 loop의 재검사 —
-      #         ledger-append의 내부 FF-CAS retry(≤4)는 유지, 그 이후의
-      #         최종 실패를 여기서 reconciliation으로 판정).
-      #      C. exactly-once assertion — 첫 발행 1 / 재실행 0, 그 외 값은
+            #      B. CAS three-branch -- success -> append 1 / failure -> re-query -> (A) holds ->
+            #         PASS(0) / does not hold -> FAIL-CLOSED (re-check on the retry loop --
+            #         ledger-append's internal FF-CAS retry (<=4) is kept, and the final failure
+            #         after that is judged here as reconciliation).
+            #      C. exactly-once assertion -- first issuance 1 / rerun 0, any other value is
       #         fail-closed.
       #      Provenance: cert_sha256 · gateway run_id · gateway headSha ·
-      #      gateway tree identity · conclusion=success · field-binding 통과.
+            #      gateway tree identity / conclusion=success / field-binding pass.
       #      SL-0713 scope — D6 + CAS (slice_catalog SL-0713).
       # ────────────────────────────────────────────────────────────────
-      - name: "(P7) D6 + FF-CAS 3분기 reconciliation + exactly-once (ledger append)"
+            - name: "(P7) D6 + FF-CAS quarterly reconciliation + exactly-once (ledger append)"
         if: steps.slice-engine.outputs.scope_sl0713 == 'true' && steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -2279,7 +2279,7 @@ jobs:
           commit_meta="B=$B H=${SUBJECT_HEAD:-$H} run_id=$RUN_ID run_attempt=$RUN_ATTEMPT pr=$PR_NUMBER artifact=subject-certificate-$RUN_ATTEMPT cert_sha256=$CERT_SHA256 gateway_run=$RUN_ID gateway_headSha=$H gateway_tree=$GW_TREE gateway_conclusion=success field_binding=ok"
           APPEND_COUNT=0
           if ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-list 2>/dev/null | grep -qx "$SUBJECT_ID" ); then
-            # (A) 멱등 — record 검증 (손상 = fail-closed). append 없음 (exactly-once: 0).
+                        # (A) idempotent -- record verification (corrupt = fail-closed). No append (exactly-once: 0).
             if ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-verify "$cert" >/dev/null ); then
               echo "MINT_D6: OK — idempotent re-run: ledger record consistent (append exactly-once: 0)"
             else
@@ -2291,7 +2291,7 @@ jobs:
               APPEND_COUNT=1
               echo "MINT_PUB: OK — ledger append (first issuance, append 1) with provenance: $commit_meta"
             else
-              # CAS 3분기 prong-2 — 실패 → 재조회 → (A) 성립 → PASS(0) / 불성립 → FAIL-CLOSED.
+                            # CAS three-branch prong-2 -- failure -> re-query -> (A) holds -> PASS(0) / does not hold -> FAIL-CLOSED.
               if ( cd "$B_CHECKOUT_DIR" && GITHUB_TOKEN="$GITHUB_TOKEN" bin/ax cert ledger-list 2>/dev/null | grep -qx "$SUBJECT_ID" \
                   && bin/ax cert ledger-verify "$cert" >/dev/null ); then
                 echo "MINT_PUB: OK — append raced/failed but reconciliation (A) holds: record consistent (append exactly-once: 0)"
@@ -2645,8 +2645,8 @@ jobs:
       #         exactly-once 0/1 (no-op → 0, append → 1), else fail-closed.
       # ────────────────────────────────────────────────────────────────
       - name: "(P7c-x) [SL-15] extension judgment records → judgment CAS ledger append (exactly-once ×3)"
-        # ADR-0032 (b),(f): 원장 append는 landing 전용 — preflight는 정본 증거를
-        # 발행하지 않으며 B-built bin/ax가 없다(venue-gate 누락 결함 수선).
+                # ADR-0032 (b),(f): ledger append is landing-only -- preflight does not issue
+                # canonical evidence and has no B-built bin/ax (venue-gate missing-defect repair).
         if: steps.slice-engine.outputs.scope_sl15 == 'true' && steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
