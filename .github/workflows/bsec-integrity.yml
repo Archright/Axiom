@@ -45,7 +45,7 @@
 #     worktree, so no checked-out content can exfiltrate it.
 #
 # Runtime: hosted `ubuntu-24.04` (jq preinstalled). Do NOT retarget to the
-# self-hosted 러너 — jq 미설치 (measured 2026-09-08,
+# self-hosted runner - jq not installed (measured 2026-09-08,
 # axiom-ci runner-3; admission-check.yml:492-493) and replay.sh's ledger
 # verification consumes jq (bsec/replay.sh ensure_jq).
 #

@@ -322,7 +322,7 @@ jobs:
             assessed="$(jq '[(((.reportJson.display // .display).propositions) // [])] | length' "$state_file")"
             verified="$(jq '[(((.reportJson.display // .display).propositions) // [])[] | select(.verification.attempted == true)] | length' "$state_file")"
             echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "### 명제 capability 롤업 (§3 — display.propositions[])" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Proposition capability rollup (section 3 - display.propositions[])" >> "$GITHUB_STEP_SUMMARY"
             if [ "$assessed" -gt 0 ]; then
               echo "" >> "$GITHUB_STEP_SUMMARY"
               echo "| id | capability | attempted | verdict |" >> "$GITHUB_STEP_SUMMARY"
@@ -333,14 +333,14 @@ jobs:
                     echo "| $pid | $cstatus | $cattempted | $cverdict |" >> "$GITHUB_STEP_SUMMARY"
                   done
               echo "" >> "$GITHUB_STEP_SUMMARY"
-              echo "검증 완료(verified): $verified / 평가(assessed): $assessed" >> "$GITHUB_STEP_SUMMARY"
+              echo "Verified: $verified / assessed: $assessed" >> "$GITHUB_STEP_SUMMARY"
               if [ "$verified" -eq 0 ]; then
                 echo "" >> "$GITHUB_STEP_SUMMARY"
-                echo "**검증을 수행할 수 있는 명제가 없었습니다 — 이 결과는 저장소가 안전하다는 의미가 아닙니다.**" >> "$GITHUB_STEP_SUMMARY"
+                echo "**No proposition could be verified - this result does not mean the repository is safe.**" >> "$GITHUB_STEP_SUMMARY"
               fi
             else
               echo "" >> "$GITHUB_STEP_SUMMARY"
-              echo "propositions rollup 없음 — 명제 문서 없이 실행된 런이거나 state가 persistence 전에 종료했다" >> "$GITHUB_STEP_SUMMARY"
+              echo "No propositions rollup - the run had no proposition document, or state ended before persistence" >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
 

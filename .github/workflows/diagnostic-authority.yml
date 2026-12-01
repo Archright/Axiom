@@ -1,36 +1,36 @@
-# diagnostic-authority — M7 위임 실행 워크플로 (진단 execution의 Actions 위임).
+# diagnostic-authority - M7 delegated execution workflow (Actions delegation of diagnostic execution).
 #
-# 정본 계약: docs/spec/diagnostic_execution_delegation.md (§3 워크플로 계약).
-# watch identity("감시 identity는 merge 상태를 바꿀 수 없다")의 구조적 성립을 위해
-# 진단 credential은 로컬로 가져오지 않는다 — 대신 진단 EXECUTION 자체를 보호된
-# GitHub Actions 환경으로 위임한다:
-#   * 단기 발급 installation 토큰을 job 안에서 민팅한다
-#     (pinned actions/create-github-app-token — release-ship.yml과 동일 핀).
-#   * explicit permission-* + repositories 입력 — 기본 상속 없음(최소 권한 상한,
-#     진단 App 설치 상한의 per-issuance reduction).
-#   * 진단 명령은 같은 job에서 토큰과 함께 실행 — 토큰은 러너 밖으로 나가지 않고
-#     (actions/create-github-app-token의 post step이 job 종료 시 revoke), 로컬
-#     프로세스는 발급 루트(App PEM)에 접근할 수 없다.
-# 토큰은 log/artifact에 기록되지 않는다(add-mask + 출력 금지 + artifact 업로드 없음).
+# Canonical contract: docs/spec/diagnostic_execution_delegation.md (section 3 workflow contract).
+# For the structural establishment of watch identity ("a watch identity cannot change merge state"),
+# diagnostic credentials are not brought locally - instead the diagnostic EXECUTION itself is delegated
+# to a protected GitHub Actions environment:
+#   * mint a short-lived installation token inside the job
+#     (pinned actions/create-github-app-token - same pin as release-ship.yml).
+#   * explicit permission-* + repositories inputs - no default inheritance (least-privilege ceiling,
+#     per-issuance reduction of the diagnostic App installation ceiling).
+#   * the diagnostic command runs with the token in the same job - the token never leaves the runner
+#     (the post step of actions/create-github-app-token revokes it at job end), and the local
+#     process cannot access the issuance root (App PEM).
+# The token is never recorded in logs/artifacts (add-mask + no output + no artifact upload).
 #
-# 실효 스코프 증거 규칙 (§3): 액션 outputs는 token/installation-id/app-slug뿐이고
-# 발급 응답의 permissions/repositories/expires_at은 노출하지 않는다(실측 —
-# action.yml@bcd2ba4). 요청측 지정만으로는 실효 스코프 입증이 아니므로, 응답
-# 관측이 없는 한 실효 스코프는 UNKNOWN으로 기록한다 — "지정했다"를 "검증됐다"로
-# 서술하지 않는다(AGENTS.md §2.2 · merge_authority_integrity.md M6 UNKNOWN 어휘).
+# Effective-scope evidence rule (section 3): action outputs are only token/installation-id/app-slug,
+# and the issuance response's permissions/repositories/expires_at are not exposed (measured -
+# action.yml@bcd2ba4). Request-side specification alone does not prove effective scope, so absent
+# response observation, record effective scope as UNKNOWN - do not describe "specified" as
+# "verified" (AGENTS.md section 2.2, merge_authority_integrity.md M6 UNKNOWN vocabulary).
 #
-# 인간 게이트(§2 등록 스펙): 진단 App 생성은 GitHub에 API가 없다 — 인간이 먼저
-# App을 등록하고 protected environment `diagnostic-authority`에
-# DIAG_APP_ID / DIAG_APP_PRIVATE_KEY를 예치한다(release-authority 선례 —
-# release-ship.yml:193,219-225). 시크릿 부재 시 이 워크플로는 아래 step에서
-# 실패한다 — 그게 fail-closed다(조용한 우회 없음).
+# Human gate (section 2 registration spec): GitHub has no API to create a diagnostic App - a human
+# first registers the App and deposits DIAG_APP_ID / DIAG_APP_PRIVATE_KEY in the protected environment
+# `diagnostic-authority` (release-authority precedent -
+# release-ship.yml:193,219-225). Without the secrets this workflow fails in the step below
+# - that is fail-closed (no silent bypass).
 #
-# 무권한 증명: 최상위 permissions = contents: read 단일, external action은 커밋
-# SHA 고정(repo 정책 sha_pinning_required), workflow_dispatch 단일 트리거
-# (push/pull_request 발화 없음 — 관측 대상 아님, observation.yml 선례).
-# canary drill은 진단 App 권한 상한 안의 WRITE 시도로(merge-affecting), TEST
-# 대상에만 수행된다 — 운영 main 병합·운영 ruleset PUT은 스크립트가 구조적으로
-# 거부한다(tools/ci/m7_canary_drill.sh §guards).
+# No-authority proof: top-level permissions = contents: read only, external actions are commit-SHA
+# pinned (repo policy sha_pinning_required), single workflow_dispatch trigger
+# (no push/pull_request firing - not an observation target, observation.yml precedent).
+# The canary drill performs WRITE attempts (merge-affecting) within the diagnostic App permission
+# ceiling, on TEST targets only - the script structurally refuses operating main merges
+# and production ruleset PUTs (tools/ci/m7_canary_drill.sh section guards).
 
 name: diagnostic-authority
 
@@ -65,9 +65,9 @@ jobs:
     # the environment-scoped secrets (DIAG_APP_ID / DIAG_APP_PRIVATE_KEY).
     environment: diagnostic-authority
     steps:
-      # ── fail-closed registration gate — 시크릿 부재 = 명확한 메시지로 종료 ──
-      # 진단 App 미등록 상태에서는 이 job이 실패한다. 이 실패가 등록 게이트의
-      # 집행점이다(조용한 폴백·우회 경로 없음 — release-ship.yml 선례).
+      # -- fail-closed registration gate - missing secrets = exit with a clear message --
+      # In the unregistered diagnostic App state this job fails. This failure is the enforcement
+      # point of the registration gate (no silent fallback/bypass path - release-ship.yml precedent).
       - name: "[gate] Fail closed when diagnostic App secrets are absent (human registration gate)"
         env:
           DIAG_APP_ID: ${{ secrets.DIAG_APP_ID }}
@@ -93,9 +93,9 @@ jobs:
           private-key: ${{ secrets.DIAG_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
-          # 진단 App 설치 권한 상한(read-only 5개)의 per-issuance reduction:
-          # 요청 자체가 상한과 동일한 최소 집합만 요구한다 — 미지정 권한의 기본
-          # 상속을 만들지 않는다(docs/spec/diagnostic_execution_delegation.md §2·§3).
+          # Per-issuance reduction of the diagnostic App installation permission ceiling (5 read-only):
+          # the request itself asks for the same minimal set as the ceiling - no default inheritance
+          # of unspecified permissions (docs/spec/diagnostic_execution_delegation.md sections 2 and 3).
           permission-contents: read
           permission-metadata: read
           permission-merge-queues: read
@@ -110,7 +110,7 @@ jobs:
           echo "::add-mask::$DIAG_TOKEN"
           echo "token masked; it is consumed in-job only and revoked by the action's post step"
 
-      # ── issuance evidence — response 관측이 없는 축은 UNKNOWN으로 기록한다 ──
+      # -- issuance evidence - record axes without response observation as UNKNOWN --
       - name: "[evidence] Record issuance evidence (token never printed)"
         env:
           DIAG_TOKEN: ${{ steps.diag-token.outputs.token }}
@@ -125,11 +125,11 @@ jobs:
             echo "- effective scope (response permissions/repositories/expires_at): UNKNOWN — the pinned action does not expose the issuance response (action.yml@bcd2ba4 outputs = token/installation-id/app-slug only); request-side specification is NOT verified scope (docs/spec/diagnostic_execution_delegation.md §3)"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # ── 툴체인 — repository_surface.yml과 동일 공급 경로(pinned Nim 2.2.10) ──
-      # nim scope: 이 잡의 toolchain 사용은 nim c뿐이다(lean/lake/z3 미사용 —
-      # publication-integrity 6개 평가자와 동일 계약). skip-nimble-install=false로
-      # 액션이 nimble.lock 전체 클로저를 설치·검증한다(config.nims manifest
-      # bootstrap이 checksums/sha2를 요구) — 수동 단일 핀 설치보다 강한 경로.
+      # -- toolchain - same supply path as repository_surface.yml (pinned Nim 2.2.10) --
+      # nim scope: this job uses only nim c (no lean/lake/z3 -
+      # same contract as the 6 publication-integrity evaluators). With skip-nimble-install=false
+      # the action installs and verifies the whole nimble.lock closure (the config.nims manifest
+      # bootstrap requires checksums/sha2) - a stronger path than a manual single-pin install.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           provision-scope: 'nim'
@@ -178,11 +178,11 @@ jobs:
             echo "- ax merge --dry-run: SKIPPED (diag_pr/diag_main_sha not provided)"
           fi
 
-      # ── canary deny training — 같은 토큰으로 merge-affecting WRITE 시도 → 거부 캡처 ──
-      # TEST 대상만. 운영 main 병합·운영 ruleset(현행 27097366) PUT은 스크립트가 거부한다.
-      # [2026-11-07 매핑 — v1.19.0] 20303214은 구 저장소 id — 현행 Trust Anchor는
-      # 27097366(동적 발견 없이 상수, drills 전 가드 검증 포함: m7_canary_drill.sh
-      # PROD_RULESET_ID="27097366"; 26702792·26996019·24233738은 역사적 id).
+      # -- canary deny training - merge-affecting WRITE attempt with the same token -> capture denial --
+      # TEST targets only. The script refuses operating main merges and production ruleset (current 27097366) PUTs.
+      # [2026-11-07 mapping - v1.19.0] 20303214 is a legacy repository id - the current Trust Anchor is
+      # 27097366 (a constant without dynamic discovery, including pre-drill guard verification: m7_canary_drill.sh
+      # PROD_RULESET_ID="27097366"; 26702792, 26996019, 24233738 are historical ids).
       - name: "[canary] Deny drill — merge-affecting writes MUST be denied (TEST targets only)"
         if: ${{ inputs.run_canary == 'true' }}
         env:

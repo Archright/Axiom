@@ -307,4 +307,4 @@ jobs:
           [ "$units" = "0" ] || fail "expected zero unit blocks on an all-INCAPABLE document, got $units"
           reportable="$(jq '[((.reportJson.display // .display).units // [])[] | select((.bugAttribution == "BUG_FOUND" or .bugAttribution == "BUG_SUSPECTED") and .propositionVerdict == "DISPROVED")] | length' ax_proof_state.json)"
           [ "$reportable" = "0" ] || fail "expected zero reportable units, got $reportable"
-          echo "judged acceptance PASS: all-INCAPABLE exit 1, rollup persisted, zero reportable units — 프로그램 실행 성공 ≠ 검증 성공"
+          echo "judged acceptance PASS: all-INCAPABLE exit 1, rollup persisted, zero reportable units - program execution success != verification success"
