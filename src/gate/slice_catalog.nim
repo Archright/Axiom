@@ -161,7 +161,7 @@ const
                   evidence: ".github/workflows/certificate-mint.yml:1284"),
         SliceStep(stepNamePattern: "(P6) [B2] (c) gateway lane conclusion",
                   evidence: ".github/workflows/certificate-mint.yml:1337"),
-        SliceStep(stepNamePattern: "(P7) D6 + FF-CAS 3분기 reconciliation",
+        SliceStep(stepNamePattern: "(P7) D6 + FF-CAS quarterly reconciliation",
                   evidence: ".github/workflows/certificate-mint.yml:1387")],
       produces: @["certificate.json (published, signed)",
                   "axiom/certificates side-ref ledger append (FF-CAS, exactly-once)"],
@@ -349,7 +349,7 @@ EpochSlice(id: "SL-21", name: "producer closure admission (required-context prod
       verificationSteps: @[
         SliceStep(stepNamePattern: "(P1) [X]1 artifact identity",
                   evidence: ".github/workflows/certificate-mint.yml:1618-1693 (DATA-ONLY extraction — exactly certificate.json + cert-manifest.txt; a pre-uploaded bin/ax member is never extracted and never a command path)"),
-        SliceStep(stepNamePattern: "(P3) Bin/ax 준비",
+        SliceStep(stepNamePattern: "(P3) Bin/ax supply",
                   evidence: ".github/workflows/certificate-mint.yml:1745-1775 (trusted supply resolution - scope_sl22 gate: (1) setup-axiom-toolchain B-layer exact hit + --check-provenance, (2) else B-checkout make -f ci/checker.mk ci-compile-ax + re-verify; the artifact directory is not an execution input)")],
       produces: @["data-only subject-certificate-<run_attempt> artifact (certificate.json + cert-manifest.txt — no executable member)",
                   "trusted bin/ax resolution at publish (B-layer exact hit + provenance | B-checkout ci-compile-ax build; B-anchored provenance re-derived before use)"],
