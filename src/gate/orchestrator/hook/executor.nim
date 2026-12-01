@@ -153,9 +153,9 @@ proc runSingleGateImpl*(gate: GateConfig; repoRoot: string;
   let srcPath = context.resolveGateSourcePath(entry)
   var execPath = entry
 
-  # entry가 이미 존재하는 prebuilt 바이너리(bin/ 등)면 그대로 실행 — JIT 우회.
-  # 소스 우선 정책은 CAS miss 시 깨진 러너 소스(.nim 본문 소실)를 JIT 컴파일하다
-  # 실패시키므로, prebuilt entry가 있으면 그것을 신뢰한다 (2026-07 타임아웃 수정).
+  # If entry is an already-existing prebuilt binary (bin/ etc.), run it as-is - bypass JIT.
+  # The source-first policy, on a CAS miss, tries to JIT-compile broken runner sources (lost .nim body)
+  # and fails, so trust the prebuilt entry when one exists (2026-07 timeout fix).
   let entryAbs = if entry.isAbsolute: entry else: repoRoot / entry
   let hasPrebuiltEntry = fileExists(entryAbs) and fpUserExec in getFilePermissions(entryAbs)
 
@@ -187,9 +187,9 @@ proc runSingleGateImpl*(gate: GateConfig; repoRoot: string;
       stdout: "Gate entry not found and no source: " & entry,
       stderr: "", duration: initDuration())
 
-  # execPath만 quoting — 인자를 포함한 cmd 전체를 quoteShell로 감싸면
-  # "binary --stdin-files"라는 단일 파일명으로 exec을 시도해 즉시 실패한다
-  # (910cfafca 회귀, 2026-07 수정).
+  # Quote only execPath - wrapping the whole cmd including args with quoteShell
+  # attempts exec with a single filename "binary --stdin-files" and fails immediately
+  # (910cfafca regression, 2026-07 fix).
   var cmd = quoteShell(execPath)
   for arg in gate.argsTemplate:
     if arg == "$repoRoot":
@@ -204,13 +204,13 @@ proc runSingleGateImpl*(gate: GateConfig; repoRoot: string;
     cmd.add(" --skip-heavy")
   if gate.id == "integrity-workflow":
     cmd.add(" --allow-jit=" & $(stage == gsManual))
-  # DEBT#493: passFilenames 게이트는 변경 파일 목록을 argsTemplate 뒤에 이어지는
-  # 위치 argv 토큰으로 받는다 — 모든 passFilenames 게이트 바이너리가 실제로 파싱하는
-  # 계약 형태(language_ban_gate: "orchestrator provides staged file paths as args",
-  # import_encapsulation_gate usage "[files...]"). 이전 리터럴 '--stdin-files' 토큰 +
-  # stdin write는 stdin을 읽지 않는 바이너리에 도달해 존재하지 않는 경로를 스캔하고
-  # 공허 PASS를 냈다. argv가 한도를 초과하면 exec이 E2BIG으로 소리 내어 실패한다
-  # (nonzero exit → gate FAIL) — 결정론적 fail-closed, 조용한 오전달 없음.
+  # DEBT#493: passFilenames gates receive the changed-file list as positional
+  # argv tokens that follow argsTemplate - the contract form that every passFilenames
+  # gate binary actually parses (language_ban_gate: "orchestrator provides staged file paths as args",
+  # import_encapsulation_gate usage "[files...]"). The previous literal '--stdin-files' token +
+  # stdin write reached binaries that do not read stdin, scanned nonexistent paths, and
+  # produced a vacuous PASS. If argv exceeds the limit, exec fails loudly with E2BIG
+  # (nonzero exit -> gate FAIL) - deterministic fail-closed, no silent misdelivery.
   if gate.passFilenames and changedFiles.len > 0:
     for f in changedFiles:
       cmd.add(" " & quoteShell(f))

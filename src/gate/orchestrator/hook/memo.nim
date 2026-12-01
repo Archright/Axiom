@@ -52,7 +52,7 @@ var gMemoIndexLoaded: bool = false
 # Verification receipt GC (absorbed from git_ops.nim)
 # ---------------------------------------------------------------------------
 proc gcVerificationReceipts*() {.axiomEffect: IOEffect.} =
-  ## 7일 이상 된 영수증 파일 정리
+  ## Clean up receipt files older than 7 days
   const maxAge = 604800  # 7 days in seconds
   let receiptDir = getCurrentDir() / ".axiom" / "cache" / "verification_receipts"
   if not dirExists(receiptDir): return

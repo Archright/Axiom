@@ -170,7 +170,7 @@ proc runToolVerify(toolRel: string, args: seq[string], projectRoot: string): tup
 
 proc normalizePhase(projectRoot: string)
   {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Phase 1: 상태 정규화 — verify manifest is up-to-date (read-only).
+  ## Phase 1: state normalization - verify manifest is up-to-date (read-only).
   let (ok, msg) = runToolVerify("tools/feature_manifest_generator.nim", @["verify"], projectRoot)
   if not ok:
     logWarn("gateway", "[gateway] feature manifest: " & msg)
@@ -328,12 +328,12 @@ proc runCommitCommand(args: seq[string]): int
 
   let pipelineStart = getMonoTime()
 
-  # ── Phase 1: 상태 정규화 (Idempotent Mutation) ──
+  # ── Phase 1: State normalization (Idempotent Mutation) ──
   let phase1Start = getMonoTime()
   normalizePhase(projectRoot)
   logTiming("Phase 1 (normalize)", phase1Start)
 
-  # ── Phase 2: 스냅샷 고정 (Immutable Snapshot) ──
+  # ── Phase 2: Freeze snapshot (Immutable Snapshot) ──
   let phase2Start = getMonoTime()
   if files.len > 0:
     if not stageFiles(files):
@@ -368,14 +368,14 @@ proc runCommitCommand(args: seq[string]): int
     return 1
   logTiming("Phase 2d (spec drift)", phase2dStart)
 
-  # ── Phase 2.5: COMMIT_EDITMSG 시드 ──
+  # ── Phase 2.5: Seed COMMIT_EDITMSG ──
   let commitMsgPath = projectRoot / ".git" / "COMMIT_EDITMSG"
   try:
     writeFile(commitMsgPath, message)
   except CatchableError as e:
     logWarn("gateway", "[gateway] WARNING: could not seed COMMIT_EDITMSG: " & e.msg)
 
-  # ── Phase 3: 순수 함수 검증 (Verification) ──
+  # ── Phase 3: Pure function verification (Verification) ──
   let phase3Start = getMonoTime()
   var contextToken = ""
   var effectiveSkipCi = skipCi
@@ -435,7 +435,7 @@ proc runCommitCommand(args: seq[string]): int
     return 1
   logTiming("Phase 3.6 (CAS lock)", phase36Start)
 
-  # ── Phase 4: 원자적 커밋 (Atomic Commit) ──
+  # ── Phase 4: Atomic commit (Atomic Commit) ──
   let phase4Start = getMonoTime()
   var finalMessage = message
   if effectiveSkipCi:
@@ -482,7 +482,7 @@ proc countMissingCasBinaries(repoRoot: string; stage: GateStage): int {.axiomEff
     for gate in allGates():
       if gate.entry.len == 0:
         continue
-      # fail-close는 스테이지별 게이트만 — 해당 스테이지에서 precompile 필요 (2026-07 타임아웃 수정)
+      # fail-close only for per-stage gates - precompile required for this stage (2026-07 timeout fix)
       if stage notin gate.stages:
         continue
       if gate.executionMode == "interpreted":

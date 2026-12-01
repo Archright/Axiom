@@ -42,8 +42,8 @@
 # registration, outside the EvidenceKey policyDigest five-file set)
 /data/policy/                         @Archright/architect
 
-# Tier C — gateway execution closure (ADR-0021 execution authority; 실행 코드
-# 변경 = rotation, subject 변경과 구분 — plan "보호 계층" 목록 그대로)
+# Tier C — gateway execution closure (ADR-0021 execution authority; execution code
+# change = rotation, distinct from subject change — exactly the plan "protection layer" list)
 /ci/checker.mk                             @Archright/architect
 /tools/ci/derive_checker_closure.nim       @Archright/architect
 /tools/ci/impact_closure_selector.nim      @Archright/architect
@@ -51,13 +51,13 @@
 /tests/gateway/all_gateway_runner.nim      @Archright/architect
 
 # ── Surface-policy alignment (2026-10-05) ──────────────────────────────────
-# config/repository_surface.json classes.FROZEN 열거 14개 중 CODEOWNERS에 없던
-# 6개 경로를 결속한다. 근거: PRD #475가 FROZEN인 /config.nims을 수정하고도
-# merge되었다 — 정책은 그 파일을 보호 대상이라 선언하지만 승인 권한을 배정한
-# 주체가 없었다. 열거와 승인 권한의 출처를 일치시킨다.
-# ruleset 20303214 require_code_owner_review는 아직 false다(단일 승인자 deadlock,
-# docs/agents/rules_workflow.md §2.3). 이 항목들은 지금은 리뷰 *요청* 대상이며,
-# 플립 이후 merge 선행 요건이 된다. 플립 전까지 merge를 막지는 않는다.
+# Of the 14 FROZEN entries in config/repository_surface.json classes.FROZEN, the 6 paths
+# missing from CODEOWNERS are bound. Rationale: PRD #475 modified the FROZEN /config.nims and
+# was still merged — the policy declares that file protected but assigned approval authority
+# to no one. This aligns the enumeration with the source of approval authority.
+# ruleset 20303214 require_code_owner_review is still false (single-approver deadlock,
+# docs/agents/rules_workflow.md §2.3). These entries are currently review *requests*,
+# and become a merge precondition after the flip. They do not block merge before the flip.
 /config.nims                            @Archright/architect
 /config/policy/                          @Archright/architect
 /.githooks/                              @Archright/architect
@@ -66,15 +66,15 @@
 /vendor/                                 @Archright/architect
 
 
-# bsec-integrity 필수 체크의 신뢰 검사기 + 레코드 (merge_admission.json v1.12.0
-# trustSurface 확장 — trust-surface-codeowners 커버리지 요구 충족; 검사기 자체는
-# base-sourced 2-tree 실행으로 보호되고, 이 커버리지는 승인 권한 결속을 닫는다).
+# Trust checker + record for the bsec-integrity required check (merge_admission.json v1.12.0
+# trustSurface extension — satisfies trust-surface-codeowners coverage requirement; the checker itself is
+# protected by base-sourced 2-tree execution, and this coverage closes the approval-authority binding).
 /experiments/act2-wp-toml-b1-input-integrity/bsec/   @Archright/architect
 
-# publication-integrity 게이트의 정책·판정기 (merge_admission.json v1.20.0
-# trustSurface 확장 — v1.12.0 bsec 선례와 같은 커버리지 클로저. PR #45이
-# trustSurface 열거를 먼저 착지시키고 이 결속이 누락되어 trust-surface-codeowners
-# 가 base 기준 FAIL(2026-11-09 실측, PR #50 라운드) — 본 커밋이 그 차이를 닫는다.
+# Policy/adjudicator for the publication-integrity gate (merge_admission.json v1.20.0
+# trustSurface extension — same coverage closure as the v1.12.0 bsec precedent. PR #45
+# landed the trustSurface enumeration first but this binding was missing, so trust-surface-codeowners
+# FAILed at base (2026-11-09 measurement, PR #50 round) — this commit closes that gap.
 /compliance/policy/                             @Archright/architect
 /compliance/provenance/                         @Archright/architect
 /tools/ci/publication_yaml.nim                  @Archright/architect
@@ -98,12 +98,12 @@
 /data/decision_binding_baseline.json    @Archright/architect
 /tools/decision_binding_checker.nim     @Archright/architect
 
-# readiness-verdict 판정 표면 (merge_admission.json v1.23.0 trustSurface
-# 확장 — v1.12.0 bsec / v1.20.0 publication / v1.22.0 evidence-id 선례와 같은
-# 커버리지 클로저: trustSurface 열거와 소유자 결속은 같은 커밋에 착지한다.
-# config/readiness_policy.json은 config/ 루트에 있어 /config/policy/ 규칙이
-# 덮지 않는다 — 정확 경로 규칙으로 등재한다.
-# src/gate/runners/readiness_start_gate.nim은 /src/gate/ 규칙이 이미 덮는다.)
+# readiness-verdict judgment surface (merge_admission.json v1.23.0 trustSurface
+# extension — same as the v1.12.0 bsec / v1.20.0 publication / v1.22.0 evidence-id precedents
+# coverage closure: the trustSurface enumeration and owner binding land in the same commit.
+# config/readiness_policy.json is at the config/ root, so the /config/policy/ rule
+# does not cover it — register it with an exact-path rule.
+# src/gate/runners/readiness_start_gate.nim is already covered by the /src/gate/ rule.)
 /tools/readiness_evaluator.nim       @Archright/architect
 /tools/ci/readiness_collect_ci.nim   @Archright/architect
 /config/readiness_policy.json        @Archright/architect

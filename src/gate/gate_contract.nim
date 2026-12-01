@@ -10,13 +10,13 @@ axiomLayer "gate"
 #   v1.1: Added skipCiRequested field to GateResult (Plan v13-Absolute, [Arch-Review-Verified])
 #   v1.2: Added gracePeriodUntil field to GateConfig (Grace Period mechanism)
 #   v1.3: Added alwaysRun field to GateConfig (Deterministic scope routing, [Arch-Review-Verified])
-# 이 파일은 main↔core 브랜치 간 공유 계약입니다.
-# 수정 규칙:
-#   1. 필드 추가: 반드시 minor version bump (v1.0 → v1.1)
-#   2. 필드 삭제/이름 변경: 반드시 major version bump (v1.x → v2.0)
-#   3. 자동 리팩토링 도구의 대상이 아닙니다
-#   4. 이 파일의 수정은 human architect 승인이 필요합니다
-#   5. 커밋 메시지에 [Arch-Review-Verified] 키워드 필수
+# This file is a shared contract between the main and core branches.
+# Modification rules:
+#   1. Add a field: must bump the minor version (v1.0 -> v1.1)
+#   2. Delete/rename a field: must bump the major version (v1.x -> v2.0)
+#   3. Not a target for automatic refactoring tools
+#   4. Modifying this file requires human architect approval
+#   5. The [Arch-Review-Verified] keyword is required in the commit message
 # ═══════════════════════════════════════════════════════════════
 
 from core/types/gate_types import FailureCategory, FailCacheTtlSec, cacheTtl,
@@ -57,8 +57,8 @@ type
     grmExhaustive   ## Deep-Validation: full src/ + tests/gateway/ (pre-push, CI)
 
   GateSeverity* = enum
-    gsWarn    ## Warning-only: stderr 출력, exit code 0 허용 (observability phase)
-    gsError   ## Error: exit code 1, CI 차단 (enforcement phase)
+    gsWarn    ## Warning-only: writes to stderr, exit code 0 allowed (observability phase)
+    gsError   ## Error: exit code 1, blocks CI (enforcement phase)
 
   GateResult* = object
     ok*: bool
@@ -66,9 +66,9 @@ type
     stdout*: string
     stderr*: string
     duration*: Duration
-    failureCategory*: FailureCategory  ## ok=false일 때만 유효
-    failureReason*: string             ## ok=false일 때만 유효
-    skipCiRequested*: bool             ## CI=0 cutover 이후 설정자 없음(관성 유지). 스레드 안전 — 각 가드가 자기 결과에만 기록
+    failureCategory*: FailureCategory  ## Valid only when ok=false
+    failureReason*: string             ## Valid only when ok=false
+    skipCiRequested*: bool             ## No setter since the CI=0 cutover (inertia preserved). Thread-safe - each guard writes only its own result
 
   GateErrorCode* = enum
     gecTimeout         ## Gate exceeded time budget

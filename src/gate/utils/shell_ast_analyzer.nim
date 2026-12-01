@@ -27,9 +27,9 @@ import std/[strutils, json, tables]
 
 type
   AnalysisStatus* = enum
-    asSafe        ## 명확히 안전 — 통과
-    asAmbiguous   ## 구조 파악 불가 — fail-closed (BLOCK)
-    asDangerous   ## 명백히 위험 — BLOCK
+    asSafe        ## Clearly safe - pass
+    asAmbiguous   ## Structure indeterminate - fail-closed (BLOCK)
+    asDangerous   ## Clearly dangerous - BLOCK
 
   AnalysisResult* = object
     status*: AnalysisStatus

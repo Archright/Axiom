@@ -27,11 +27,11 @@ func checkProcPurity*(
   ## Audit each proc declaration: if it has no transitive I/O calls, it should be func.
   ## Uses reverse BFS from I/O modules to find all functions that can reach I/O.
 
-  # 1단계: call graph 빌드 + calleeModule 보강
+  # Step 1: build call graph + augment calleeModule
   var graph = buildCallGraph(allFacts)
   graph.resolveCalleeModules(allFacts)
 
-  # 2단계: 함수명 → 모듈 매핑 테이블 구축 (calleeModule 보강용)
+  # Step 2: build function-name -> module mapping table (for calleeModule augmentation)
   # Path-sorted iteration keeps last-write-wins resolution deterministic across
   # filesystems (CI ext4/xfs vs local) — see call_graph resolveCalleeModules.
   var fnToModule = initTable[string, string]()
@@ -39,20 +39,20 @@ func checkProcPurity*(
     for fn in facts.functions:
       fnToModule[fn.name] = facts.path
 
-  # 3단계: 역방향 그래프 빌드 (정규화된 callee → 정규화된 callers)
+  # Step 3: build reverse graph (normalized callee -> normalized callers)
   var reverseGraph = initTable[string, seq[string]]()
   for callerKey, callees in graph.edges:
     for callee in callees:
-      # callee를 정규화된 키로 변환 (module::fn 형태)
+      # Convert callee to a normalized key (module::fn form)
       let calleeModule = graph.calleeModule.getOrDefault(callee, fnToModule.getOrDefault(callee, ""))
       let normalizedCallee = if calleeModule.len > 0: calleeModule & "::" & callee else: callee
       reverseGraph.mgetOrPut(normalizedCallee, @[]).add(callerKey)
 
-  # 4단계: I/O 모듈 함수를 시드로 역방향 BFS
+  # Step 4: reverse BFS seeded from I/O module functions
   var ioReachable = initHashSet[string]()
   var queue = initDeque[string]()
 
-  # I/O 모듈에 직접 정의된 함수들을 시드로 추가
+  # Seed with functions defined directly in I/O modules
   for facts in allFacts:
     if isIoModule(facts.path):
       for fn in facts.functions:
@@ -61,7 +61,7 @@ func checkProcPurity*(
           ioReachable.incl(key)
           queue.addLast(key)
 
-  # I/O를 직접 호출하는 함수들을 시드로 추가
+  # Seed with functions that call I/O directly
   for facts in allFacts:
     for edge in facts.callEdges:
       let calleeModule = graph.calleeModule.getOrDefault(edge.calleeFunction,
@@ -72,7 +72,7 @@ func checkProcPurity*(
           ioReachable.incl(callerKey)
           queue.addLast(callerKey)
 
-  # var proc / 미해석 callee 호출자를 시드로 추가 (conservative: purity 미증명 시 I/O 가정)
+  # Seed with callers of var proc / unresolved callee (conservative: assume I/O when purity is unproven)
   var knownFuncs = initHashSet[string]()
   for facts in allFacts:
     for fn in facts.functions:
@@ -82,15 +82,15 @@ func checkProcPurity*(
       let calleeModule = graph.calleeModule.getOrDefault(edge.calleeFunction,
                          fnToModule.getOrDefault(edge.calleeFunction, ""))
       if calleeModule.len > 0 and isIoModule(calleeModule):
-        continue  # 이미 처리됨
+        continue  # already handled
       if edge.calleeFunction notin knownFuncs:
-        # callee가 어떤 모듈의 함수에도 매칭되지 않음 → var proc, callback 등
+        # callee matches no module function -> var proc, callback, etc.
         let callerKey = edge.callerModule & "::" & edge.callerFunction
         if callerKey notin ioReachable:
           ioReachable.incl(callerKey)
           queue.addLast(callerKey)
 
-  # 역방향 BFS 실행
+  # Run reverse BFS
   while queue.len > 0:
     let current = queue.popFirst()
     let callers = reverseGraph.getOrDefault(current, @[])
@@ -99,7 +99,7 @@ func checkProcPurity*(
         ioReachable.incl(caller)
         queue.addLast(caller)
 
-  # 5단계: ioReachable에 없는 proc만 플래깅
+  # Step 5: flag only procs not in ioReachable
   for facts in allFacts:
     for fn in facts.functions:
       if fn.declKind != fdkProc:

@@ -1,6 +1,6 @@
 # ── Axiom Gate Domain Integrity Guard (Local Invariant) ──
-# Nim 계층적 config 탐색 규칙에 따라 src/gate/ 하위 파일 컴파일 시 자동 적용.
-# 루트 config.nims와 독립적으로 실행 — 전역 설정 오염 없음.
+# Automatically applied when compiling files under src/gate/ per Nim's hierarchical config discovery rules.
+# Runs independently of the root config.nims - no global config pollution.
 import std/os
 
 const projectRoot = thisDir() / "../.."
