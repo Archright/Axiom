@@ -5909,11 +5909,13 @@
       ],
       "source": "vs_test_herm_2026-11-17",
       "productTruthImpact": "UNKNOWN",
-      "status": "open",
-      "resolution": "UNRESOLVED — registration only (this slice does not modify the closed-grammar boundary on either side). Remediation: owner ruling on (a) vs (b) — (a) update the tri test/fixture docs to the v1.3 value-ite reality and add a genuinely out-of-grammar fixture case to keep the rejection class covered, or (b) restrict the collapse to boolean-result ites (fail closed on value-ites) and keep tri as the rejection fixture. The 'tri' assertion stays red and unmasked until then (make test-fast-one T=tests/unit/test_rust_guard_attempt.nim exits non-zero on a fully provisioned environment; hermeticity repairs in this slice make every other outcome deterministic per environment class).",
-      "lastVerifiedAt": "2026-11-17T00:00:00Z",
+      "status": "closed",
+      "resolution": "RESOLVED 2026-12-01 (a): tri no longer represents the out-of-grammar class; the v1.3 boolean Switch collapse accepts it as a value-ite. The tri test now asserts acceptance (attempted, zero mechanical goals). The closed-grammar rejection class moved to tests/fixtures/rust/axiom_guard_reject_probe, an integer-pattern Switch that the producer rejects fail-closed as out-of-scope. axiom_guard_probe/src/lib.rs stays byte-identical (sha256 2e83d7d47d27c6119d732ee098d289d901d2b1b2373e1123823f4780143cd445); the two new fixture files are baseline-anchored via nimtry --update-baseline and the budget ledger was synced.",
+      "lastVerifiedAt": "2026-12-01T10:04:06Z",
       "binding": "registry_disposition",
-      "bindingRationale": "registry_disposition per docs/spec/debt_registry_schema.md §10.1 — registration-only finding; the closed-grammar boundary is a public verification contract whose widening or restriction is an architect decision (AGENTS.md §0.2 grants no agent authority to lower a design grade or widen a grammar), and both candidate fixes change what the tri assertion verifies. Trace: this entry's resolution (UNRESOLVED) and source (vs_test_herm_2026-11-17); external: the in-process probe observation (attempted=true, rexIte body, eaAgree) and the 959b70b commit evidence line recording the identical pre-existing failure set."
+      "bindingRationale": "registry_disposition per docs/spec/debt_registry_schema.md §10.1 — registration-only finding; the closed-grammar boundary is a public verification contract whose widening or restriction is an architect decision (AGENTS.md §0.2 grants no agent authority to lower a design grade or widen a grammar), and both candidate fixes change what the tri assertion verifies. Trace: this entry's resolution (UNRESOLVED) and source (vs_test_herm_2026-11-17); external: the in-process probe observation (attempted=true, rexIte body, eaAgree) and the 959b70b commit evidence line recording the identical pre-existing failure set.",
+      "resolvedAt": "2026-12-01",
+      "resolvedBy": "debt_engine --close"
     },
     {
       "id": "DEBT#552",

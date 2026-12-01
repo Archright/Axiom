@@ -6,7 +6,8 @@ derived from the code guards alone, unlike `axiom_rust_probe` which carries
 a spec sidecar). This tree is a byte-identical copy of the measured probe
 crate (measured 2026-10-18) plus its committed LLBC extraction — nothing
 here is invented; `src/lib.rs` carries the u8 straight-line family plus one
-branching out-of-grammar case exactly as measured.
+branching value-ite case exactly as measured. The closed-grammar **rejection**
+class lives in the separate `axiom_guard_reject_probe` fixture (DEBT#551).
 
 ## Contents
 
@@ -63,7 +64,11 @@ the committed LLBC must be re-measured, not overwritten silently.
 | `offset` | `a + b` | `BinaryOp ["AddChecked", Copy a, Copy b]` + `Assert {check_kind: Overflow [Add Wrap, Move a, Move b], on_failure: Panic}` | **in-grammar** — straight-line, 1 caller overflow obligation |
 | `bump0` | `a + 0` | `BinaryOp ["AddChecked", Copy a, Const (U8 0)]` + same `Assert`/`Overflow`/`on_failure: Panic` shape | **in-grammar** — rustc's built MIR does NOT fold `a + 0`: the Const-0 operand and the overflow Assert both survive, so `bump0` keeps a (trivially provable) guard obligation |
 | `echo` | `a` | `StorageLive` / `Assign (Copy a)` / `Return` — zero arithmetic, no `AddChecked`, no `Assert` | **in-grammar** — no obligation (no-arithmetic control) |
-| `tri` | `if a == b { a } else { b }` | `BinaryOp ["Eq", Move a, Move b]` + `Switch {scrutinee: Bool, branches: [[false → 1]], fallback: 0}` | **OUT of grammar** — branching control (`Switch` terminator), no arithmetic |
+| `tri` | `if a == b { a } else { b }` | `BinaryOp ["Eq", Move a, Move b]` + `Switch {scrutinee: Bool, branches: [[false → 1]], fallback: 0}` | **in-grammar** — the v1.3 boolean Switch collapse accepts it as a value-ite (`rexIte`); no arithmetic, so zero guard goals. INV-4 differential is `eaAgree` |
+
+The out-of-grammar rejection class is covered by a separate fixture
+(`tests/fixtures/rust/axiom_guard_reject_probe/`, integer-pattern `Switch`) so
+this measured tree stays byte-identical (DEBT#551 resolution (a)).
 
 Header blocks recorded from the LLBC (identical to `axiom_rust_probe`):
 `charon_version: 0.1.281`, `translated.options.ullbc: false`,

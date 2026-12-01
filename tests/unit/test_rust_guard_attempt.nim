@@ -58,7 +58,10 @@
 ## Fixture: tests/fixtures/rust/axiom_guard_probe/ (committed, see its
 ## README — measured 2026-10-18, charon 0.1.281): offset(a,b)=a+b,
 ## bump0(a)=a+0 (Const 0 NOT folded by rustc's MIR), echo(a)=a (no
-## arithmetic), tri(a,b) (Switch — outside the closed grammar).
+## arithmetic), tri(a,b) (boolean Switch — accepted as a value-ite by the
+## v1.3 collapse; zero guard goals). The closed-grammar rejection class
+## uses the separate tests/fixtures/rust/axiom_guard_reject_probe/ fixture
+## (integer-pattern Switch — the producer rejects it before the attempt).
 ## Two-add attribution additionally uses the committed
 ## tests/fixtures/rust/axiom_rust_probe/ LLBC (add_u8_mutant = a+b+1).
 ##
@@ -99,6 +102,8 @@ let
   RepoRoot = repoRoot()
   GuardProbePath = RepoRoot / "tests" / "fixtures" / "rust" /
       "axiom_guard_probe" / "axiom_guard_probe.llbc"
+  RejectProbePath = RepoRoot / "tests" / "fixtures" / "rust" /
+      "axiom_guard_reject_probe" / "axiom_guard_reject_probe.llbc"
 
 let lakePresent = findExe("lake").len > 0
 let z3Present = findExe("z3").len > 0 or
@@ -122,6 +127,7 @@ if not rustcPresent:
   echo "SKIP: rustc not found — replay-confirmed attempt tests skip (explicit skip, not a failure)"
 
 let probeText = readFile(GuardProbePath)
+let rejectProbeText = readFile(RejectProbePath)
 let parsed = parseLlbcFile(GuardProbePath)
 
 proc canonicalOf(name: string): RustCanonical =
@@ -390,9 +396,19 @@ if attemptLaneRunnable and rustcPresent:
       check rec.reason ==
         "no derivable guard obligation (attempt ran; zero mechanical goals)"
 
-    test "tri: the producer rejects the grammar — the attempt NEVER runs " &
-        "(fail-closed out-of-subset, not an internal error)":
+    test "tri: the value-ite is accepted — the attempt runs with ZERO " &
+        "mechanical goals (v1.3 boolean Switch collapse)":
       let rec = rustGuardObligationAttempt(probeText, "tri",
+                                           projectRoot = RepoRoot)
+      check rec.attempted
+      check rec.goalCount == 0
+      check rec.goalOutcomes.len == 0
+      check rec.reason ==
+        "no derivable guard obligation (attempt ran; zero mechanical goals)"
+
+    test "pick: integer-pattern Switch is rejected before the attempt " &
+        "(fail-closed out-of-subset, not an internal error)":
+      let rec = rustGuardObligationAttempt(rejectProbeText, "pick",
                                            projectRoot = RepoRoot)
       check not rec.attempted
       check rec.goalCount == 0

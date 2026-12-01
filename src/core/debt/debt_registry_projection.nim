@@ -390,10 +390,10 @@ func genMarkdown*(entries: seq[DebtEntry]): string {.raises: [].} =
   result.add("> Open: " & $openRows & " | Closed: " & $(rows.len - openRows) & "\n")
   var severitySummary = ""
   for sep in orderedSeverities(rowSeverity):
-    if severitySummary.len > 0: severitySummary.add(" | ")
-    severitySummary.add(severityLabel(sep) & ": " & $severityCount.getOrDefault(sep, 0) &
-                        " (open: " & $severityOpen.getOrDefault(sep, 0) & ")")
-  result.add("> " & severitySummary & "\n\n")
+    if severitySummary.len > 0: severitySummary.add("; ")
+    severitySummary.add(severityLabel(sep) & " " & $severityCount.getOrDefault(sep, 0) &
+                        " entries with " & $severityOpen.getOrDefault(sep, 0) & " open")
+  result.add("> Severity summary: " & severitySummary & "\n\n")
   result.add("## Schema\n\n")
   result.add(header & "\n")
   result.add(RowSeparator & "\n\n")
