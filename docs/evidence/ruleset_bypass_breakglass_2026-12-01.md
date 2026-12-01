@@ -1,4 +1,4 @@
-# Ruleset bypass break-glass — FROZEN waiver landing of PR #643 (2026-12-01)
+# Ruleset break-glass records — PR #643 (FROZEN waiver) and PR #645 (rotation repair), 2026-12-01
 
 **Issue:** #360 (remove ruleset write/bypass capability from agent credentials)
 **Landing:** #362 EPOCH-1/2 (i18n translation) via PR #643
@@ -10,8 +10,9 @@
 #360 requires an **audit record** for any administrator/ruleset policy change. #362 was
 granted an explicit architect FROZEN waiver for `src/gate/**` comment translation
 (EPOCH-1/2). The PR could not satisfy the FROZEN `admission-check` verdict mechanically, so
-one audited break-glass cycle was executed and then reverted. This file is the evidence for
-that cycle. The monitor (`tools/merge_ruleset_drift_monitor.nim`) deliberately cannot assert
+two audited break-glass cycles were executed and reverted: a FROZEN-surface waiver for #643
+and, after #643 left the trusted-checker-closure pin stale, a rotation repair for #645. This
+file is the evidence for both cycles. The monitor (`tools/merge_ruleset_drift_monitor.nim`) deliberately cannot assert
 on the ruleset's actor-level bypass field — that field is returned only to callers holding
 ruleset WRITE, and a non-admin watcher never receives it, so asserting on its absence would be
 theatre (AGENTS.md §0.9; monitor header lines 161-169). This record is therefore the only
@@ -57,6 +58,37 @@ pre-change backups, which had been captured before mutation.
   ancestors of `origin/main`.
 - Working-tree integrity: `docs/spec/SVF-SVC_Software_Verification_Using_SVF.pdf` remains the
   133-byte LFS pointer in the committed tree.
+
+## Second event — checker-closure rotation repair (PR #645)
+
+Landing #643 changed 10 `src/gate/**` blob SHAs but did not re-anchor
+`config/trusted_checker_closure.json`, so `origin/main` reached `9ddb8020` with
+`line-set(pin@B) != derived(B)` (predicate condition ③). Under ③ every subsequent PR —
+including a pin-only re-anchor PR — is denied at the merge_group/landing ladder with
+`reasonCode=ROT_OLD_PIN` (the documented S1′ regression), so the pin could not be repaired by
+an ordinary PR.
+
+- Repair content: PR #645, a deterministic value re-anchor of the 10 stale `sha` values to
+  `git rev-parse HEAD:<path>`; path set and `pathSetDigest` unchanged (a value re-anchor inside
+  the anchored set, ADR-0042 / DEBT#558, is not a trust-surface/epoch change).
+- Why break-glass: condition ③ blocks ordinary landing while `pin@B` is stale, so the repair
+  landed via the rotation/operator lane (`--admin` merge).
+- Merge commit: `f5adebfd895c858903c1ba334f7e80c6b62f320b`.
+
+### Second restore incident and correction (disclosed)
+
+The restore in the #645 cycle initially read backups written with PowerShell `>` (UTF-16), so
+`gh api --input` returned HTTP 400 and the temporary admin bypass remained. It was detected
+immediately (`bypass_after=1` on both rulesets) and corrected by rebuilding UTF-8 no-BOM restore
+bodies from the parsed backups; the final readback is `bypass=0` on both, with `27097366` at
+7 contexts + merge queue and `27525972` at `admission-check` unchanged.
+
+### Post-repair verification
+
+- `origin/main` = `f5adebfd`; #645 (`f5adebfd`) is an ancestor of `origin/main`.
+- Recomputing every `trustedCheckerTreeClosure` member against
+  `git rev-parse origin/main:<path>` yields **0** drift.
+- `docs/spec/SVF-...pdf` remains the 133-byte LFS pointer.
 
 ## Residual (unchanged by this record)
 
