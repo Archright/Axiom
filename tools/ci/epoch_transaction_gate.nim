@@ -18,7 +18,12 @@
 ##           + productionExecutionPin record (TWS) + Manifest
 ##           productionExecutionPin field
 ##      A changed group must be closed in its entirety: a promotion updates
-##      {catalog, manifest slice fields} together. The engine/pin update rule
+##      {catalog, manifest slice fields} together. G1's "changed" test is
+##      SEMANTIC, not path-based (2026-12-02, #362): the trigger compares the
+##      base manifest's implemented/not-yet sets with the compiled head
+##      catalog, so name/note/comment-only edits do not demand a manifest
+##      slice-field update; an actual implemented/not-yet move still requires
+##      the atomic {catalog, manifest} pair. The engine/pin update rule
 ##      is SPLIT by the pin's binding target (minimal closure-semantics
 ##      correction, 2026-09-29 — the pre-split "an engine/pin update advances
 ##      {blob, TWS record, manifest pin field} together" rule had NO legal
@@ -480,6 +485,41 @@ proc manifestFieldState(base, head: string): tuple[sliceFieldsChanged,
     jsonStrArray(bN, "notYetImplementedSlices") != jsonStrArray(hN, "notYetImplementedSlices")
   result.pinFieldChanged = jsonStr(bN, "productionExecutionPin") != jsonStr(hN, "productionExecutionPin")
 
+func catalogProjectionDiffers(baseManifest: JsonNode): bool =
+  ## G1 semantic trigger (2026-12-02, #362): compare the BASE manifest's
+  ## recorded slice state against the COMPILED head catalog. A catalog edit is
+  ## an epoch-state change only when it moves a slice between the implemented
+  ## and not-yet sets. Comment/name/note/evidence-only edits leave the
+  ## projection identical and must NOT demand a manifest slice-field update.
+  ## Fail-closed (true) on a missing/non-object base manifest.
+  if baseManifest == nil or baseManifest.kind != JObject:
+    return true
+  var headImpl, headNotYet: seq[string]
+  for s in SliceCatalog:
+    if s.implemented:
+      headImpl.add(s.id)
+    else:
+      headNotYet.add(s.id)
+  headImpl.sort()
+  headNotYet.sort()
+  let baseImpl = jsonStrArray(baseManifest, "implementedSlices")
+  let baseNotYet = jsonStrArray(baseManifest, "notYetImplementedSlices")
+  result = baseImpl != headImpl or baseNotYet != headNotYet
+
+proc catalogSemanticallyChanged(base: string): bool {.axiomEffect: IoEffect.} =
+  ## Layer-1 G1 trigger read: the base manifest (git OID) vs the head catalog
+  ## compiled into this gate. Unreadable/unparsable base manifest = fail-closed
+  ## (true: every G1 pairing requirement then applies).
+  let (bBytes, bCode) = gitShowFile(base, EpochManifestPath)
+  if bCode != 0:
+    return true
+  var bN: JsonNode
+  try:
+    bN = parseJson(bBytes)
+  except CatchableError:
+    return true
+  result = catalogProjectionDiffers(bN)
+
 proc twsFieldSnapshot(oid: string): tuple[pin, writer, digest, closure: string, ok: bool] {.axiomEffect: IoEffect.} =
   ## Canonical TWS field snapshots at a git revision under BOTH layouts:
   ##   * pin VALUE        — trustedAdmissionWorkflowSha
@@ -689,7 +729,9 @@ proc diffFailures(base, head: string): seq[string] {.axiomEffect: IoEffect.} =
          " — introduction transaction (S0-c); 4-way binding enforced from the next epoch commit onward"
     return
 
-  let catalogChanged = (EpochSliceCatalogPath in changed)
+  # G1 trigger is SEMANTIC (#362, 2026-12-02): path membership alone made a
+  # comment/note-only catalog edit demand a fake manifest slice-field update.
+  let catalogChanged = catalogSemanticallyChanged(base)
   let manifestChanged = (EpochManifestPath in changed)
   var engineChanged = false
   for f in EngineMappingFiles:
