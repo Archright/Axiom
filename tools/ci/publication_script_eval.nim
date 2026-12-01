@@ -717,6 +717,13 @@ proc main() {.raises: [].} =
   var submoduleChanged: seq[string] = @[]
   var renamedPaths: seq[string] = @[]
 
+  # An unsupported scope must never silently degrade to diff. A caller that
+  # asks for a full-tree scan and receives a diff-only PASS is a false-pass;
+  # fail closed (UNKNOWN) until tree scope is implemented and activated.
+  if inputs.mode != "diff" and inputs.dimension != "nlid":
+    unknowns.add(inputs.dimension & " --mode " & inputs.mode &
+      " is not supported (diff only)")
+
   # ── tool contract ─────────────────────────────────────────────────────
   var rgVersion = ""
   var rgSha = ""
