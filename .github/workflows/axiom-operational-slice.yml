@@ -294,6 +294,7 @@ jobs:
             logs/run-manifest.sha256
             logs/ax_proof_state.json
             logs/e2e_certificate.json
+            bin/ax
           # upload-artifact v4+ artifacts are immutable and name-unique per run;
           # a re-run re-uploads this fixed name — overwrite replaces it
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
@@ -493,18 +494,18 @@ jobs:
         with:
           cache-build-source: ${{ github.sha }}
       - name: Restore the operational-slice evidence artifacts (same run, needs-scoped)
-        # The producer's uploads (above) carry logs/* files — upload-artifact
-        # strips the least-common ancestor `logs/`, so each artifact root
-        # holds the files themselves; a named download into `path: logs`
-        # reconstructs the producer's layout (logs/run-manifest.json,
-        # logs/r3_relocation.json, …). Fail-closed: if the producer died
-        # before its `if: always()` uploads (runner death), the download
-        # fails and THIS job is red — missing evidence is UNKNOWN, never a
-        # silent green.
+        # The producer's uploads (above) carry both logs/* files and bin/ax —
+        # adding bin/ax moves the artifact's least-common ancestor to the
+        # repo root, so a named download into `path: .` reconstructs both
+        # logs/run-manifest.json and bin/ax at the producer's exact
+        # locations. Fail-closed: if the producer died before its
+        # `if: always()` uploads (runner death), the download fails and
+        # THIS job is red — missing evidence is UNKNOWN, never a silent
+        # green.
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: axiom-operational-slice-evidence
-          path: logs
+          path: .
       - name: Restore the R3 relocation evidence artifact (same run, needs-scoped)
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -550,6 +551,11 @@ jobs:
           # apply) and the documented cold lane re-derives the supply from this
           # tree. A tampered payload is neutralised either way, because the cold
           # lane trusts nothing it did not compile and re-verify.
+          # upload-artifact does not preserve the executable bit; restore it so the
+          # restored-lane check below sees the producer's binary. If chmod fails,
+          # the binary stays non-executable and the cold-lane fallback runs
+          # (fail-closed, never a silent skip).
+          if [ -f bin/ax ]; then chmod +x bin/ax 2>/dev/null || true; fi
           ACTUAL_BIN_SHA=""
           if [ -x bin/ax ]; then ACTUAL_BIN_SHA="$(sha256sum bin/ax | cut -d' ' -f1)"; fi
           if [ -n "$ACTUAL_BIN_SHA" ] && [ "$ACTUAL_BIN_SHA" = "$MANIFEST_BIN_SHA" ]; then
