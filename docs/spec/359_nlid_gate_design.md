@@ -1,28 +1,46 @@
 # 359 — NLID / tree-mode / escape-decoding extension of `publication-integrity` (design)
 
-**Status**: Proposed design (not normative until ratified and implemented). Targets issue
-#359. This document is a `docs/spec/**` PRODUCT artifact; it changes no code, workflow,
-policy, or trust surface.
+**Status**: Design, ratified in part (PR-1, 2026-12-01). PR-1 implements tree scope
+(`--mode tree`), Migration/Strict adjudication, the fail-closed mode matrix, the tree
+digest/binding, and the declared-asset decision in the evaluator, with tests in
+`tests/ci/`. Escape decoding is wired but OFF. The workflow still invokes `--mode diff`;
+the NLID sub-job, `--require-nlid` activation, and a generated baseline remain PR-2.
+Targets issue #359. This document is a `docs/spec/**` PRODUCT artifact.
 **Constraints it serves**: ADR-0045 (Accepted), ADR-0050 §c (NLID detector pin),
 `english_only_policy.md` (§5 modes, §7 criteria, §9 pinning, §10 UNKNOWN, §12 report
 shape), ADR-0044 (the Script allowlist this extends), and
 `publication_integrity_gate.md` §3.6.
-**Class**: research/design. Nothing here authorizes a workflow or policy change; those are
-separate break-glass / epoch acts (see §5).
+**Class**: research/design. Nothing here authorizes a workflow or policy activation;
+those are separate break-glass / epoch acts (see §5).
 
-> **Implementation status (2026-11-30).** The escape-decoding channel is now wired into the
-> existing `tools/ci/publication_script_eval.nim` as a policy-gated, opt-in transform
-> (`decode: enabled: "true"` in `script-scan-policy.yml`), reusing the pure
-> `tools/ci/publication_decode.nim` from PR #613. It is **off by default** and changes no
-> workflow, no dimension count, and no ruleset, so it lands on the surface-38 lane with no
-> epoch. Turning it **on** in the production policy is deliberately NOT done here: 60 tracked
-> files legitimately contain `\uXXXX` / `&#NNN;` escapes (data JSON, Nim sources, test
-> fixtures that stay ASCII on purpose), so activation must first ship the labeled acceptance
-> corpus + per-path migration baseline so existing debt does not false-FAIL — that is the
-> Stage-B activation this document still specifies. The pure decoder is unit-tested
-> (`tests/ci/test_publication_decode.nim`) and the opt-in wiring is exercised by
-> `tests/ci/test_publication_gate_tools.nim` (decode off = PASS, on = FAIL with
-> `postDecode: true`, malformed = UNKNOWN).
+> **Implementation status (2026-12-01, PR-1).** The evaluator now implements the mode
+> matrix, `--mode tree` (full in-scope set from the provenance SSOT), the deterministic
+> tree digest (`binding.treeSha` + `binding.treeDigestSha256`), Migration
+> findings-identity baseline compare, Strict adjudication, and the declared-asset decision
+> (images/PDFs/LFS pointers are assets, not prose). The pure tests
+> (`tests/ci/test_nlid_classify.nim`, `tests/ci/test_publication_decode.nim`) and the
+> end-to-end gate-tool harness (`tests/ci/test_publication_gate_tools.nim`) pin these
+> behaviours. Escape decoding remains **off** (`decode.enabled: "false"`); turning it on
+> and adding the NLID workflow job are PR-2. The tree/NLID dimensions therefore change no
+> landing verdict yet: the production invocation is still
+> `--dimension script-scan --mode diff`.
+
+## 0. Ratified decisions (issue #359 PR-1)
+
+The Architect ratified these five decisions; PR-1 implements them and `tests/ci/` pins
+them:
+
+1. Per-unit classification UNKNOWN is **NON-blocking under Migration** and **BLOCKING
+   under Strict** (`english_only_policy.md` §10).
+2. Images, PDFs, and Git-LFS pointer blobs are **DECLARED OUT-OF-SCOPE** assets (no OCR).
+   A pointer blob is never scanned as prose; it is a declared asset, not a text finding.
+3. The Migration baseline is **findings-identity based** (a content-digest multiset per
+   path), carries `originCommit`, and is a generated, offline-reviewed artifact whose
+   sha256 is bound in the report (`binding.baselineSha256`).
+4. Strict runs only when explicitly requested; it consults no baseline, any finding
+   FAILs, and UNKNOWN outranks FAIL.
+5. Unsupported or contradictory mode combinations **FAIL-CLOSED** (UNKNOWN, exit 2),
+   never silently ignored (validated before any I/O).
 
 ---
 
@@ -164,8 +182,11 @@ reviewable, test-pinned event (the same posture as the Script pattern).
     `english_only_policy.md:108-118`); any finding -> FAIL; terminal criteria
     `disallowedScript = nonEnglish = unknown = koreanLocaleAssets = 0`
     (`english_only_policy.md:159-175`).
-- Phase 1 lands **migration only**. `strict` is defined and unit-tested but the workflow does
-  not invoke it until the terminal criteria are reachable (§6).
+- PR-1 implements **both** modes in the evaluator and pins them with tests
+  (`tests/ci/test_publication_gate_tools.nim`). The workflow still invokes only
+  `--mode diff`; tree/Migration/Strict activation and a generated baseline are a later PR
+  (PR-2), so no landing verdict changes yet. Per-unit UNKNOWN is non-blocking under
+  Migration and blocking under Strict (decision 1).
 
 ### 2.3 The NLID dimension
 
@@ -555,6 +576,11 @@ seven contexts and `bypass_actors: []` before and after (§4.3).
 ---
 
 ## 6. Open questions for the architect
+
+> **Resolved in PR-1:** decisions 1-5 (§0). In particular Q1 (split) is PR-1 groundwork +
+> PR-2 activation, Q3 (assets) is decision 2 (declared out-of-scope, no OCR), and Q7
+> (baseline origin) is decision 3 (`originCommit` + content-digest multiset). Q2, Q4, Q5,
+> Q6, and Q8 remain open.
 
 1. **Single break-glass PR vs. Stage A/B split.** Both satisfy §2.5. The split confines the
    epoch to the workflow but adds the `--require-nlid` seam; the single PR is the ADR-0044

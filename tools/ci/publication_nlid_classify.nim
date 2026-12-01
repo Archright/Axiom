@@ -31,7 +31,7 @@
 ## `unknown > 0` to an UNKNOWN (blocking) verdict and otherwise `nonEnglish > 0`
 ## to FAIL.
 
-import std/[strutils, tables]
+import std/[sets, strutils, tables]
 import core/trusted/layer_declaration
 
 axiomLayer "tools"
@@ -260,3 +260,22 @@ func buildNlidBlocks*(lines: seq[NlidLine]): seq[NlidBlock] {.raises: [].} =
       curStart = lines[idx].lineNo
     cur.add(norm)
   flush()
+
+func fencedCodeLines*(content: string): HashSet[int] {.raises: [].} =
+  ## 1-based line numbers that are fenced-code delimiters or lie inside a
+  ## fenced code block. A diff carries only added lines, so a line whose fence
+  ## delimiters are unchanged context must still be excluded from prose units;
+  ## the caller derives this from the full head blob, not the diff, so code
+  ## inside a fence is never judged as prose (issue #359 FP, e.g. a diagram in
+  ## `docs/spec/publication_integrity_gate.md`).
+  result = initHashSet[int]()
+  var inFence = false
+  var ln = 0
+  for line in content.splitLines():
+    inc ln
+    let t = line.strip()
+    if t.startsWith("```") or t.startsWith("~~~"):
+      result.incl(ln)
+      inFence = not inFence
+    elif inFence:
+      result.incl(ln)

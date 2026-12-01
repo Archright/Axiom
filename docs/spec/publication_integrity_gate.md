@@ -1,6 +1,6 @@
 # publication-integrity 게이트 — 단일 판정 공개 준비성 계약
 
-**Status**: Normative (v1.6, 2026-11-27 — **license-scan 5-shard expansion + the dead duplicate-path check repaired**: `license-scan-shards` runs `[0..4]` (5-way LPT split), the shard-count assertion and the split's `n` are the same constant, and the cross-shard duplicate-path guard now reads the RAW per-shard reports BEFORE the merge dedup — the previous placement (after `group_by(.path) | map(.[0])`) was unreachable and could never fire (§0.9 theater). A zero-report shard directory now prints the count diagnostic instead of dying inside the command substitution. v1.5, 2026-11-21 — **script-scan sixth landing dimension**: the landing venue runs all six dimensions, preflight remains `{secret-scan}`, and any other event is FAIL. [ADR-0044](../adr/0044-unicode-script-allowlist-admission.md) adds a Unicode Script allowlist over added diff lines without a new required check, App, workflow file, or permanent ruleset structure change. v1.4 = venue split (ADR-0043): `pull_request`=preflight `{secret-scan}` / `merge_group|schedule|workflow_dispatch`=landing, all dimensions / any other event=FAIL; ADR-0043 extended ADR-0032 (a)(b) to this workflow's job layer and amended (e); v1.3 = license-scan shard 3-leg expansion (VS-PI-3) + self-heal local audit scope alignment; v1.2 = staging single-root scan restructuring; v1.1 = 2-shard structuring)
+**Status**: Normative (v1.7, 2026-12-01 — **tree scope + Migration/Strict + the NLID seventh dimension (issue #359 PR-1)**: the evaluator implements `--mode tree` over the provenance-derived in-scope set with a deterministic tree digest, Migration (findings-identity baseline) and Strict adjudication, and a fail-closed mode matrix; images/PDFs/Git-LFS pointers are declared out-of-scope assets; NLID is the seventh dimension behind the existing `--require-nlid` seam. The production workflow invocation remains `--mode diff` and NLID stays inert until PR-2. v1.6, 2026-11-27 — **license-scan 5-shard expansion + the dead duplicate-path check repaired**: `license-scan-shards` runs `[0..4]` (5-way LPT split), the shard-count assertion and the split's `n` are the same constant, and the cross-shard duplicate-path guard now reads the RAW per-shard reports BEFORE the merge dedup — the previous placement (after `group_by(.path) | map(.[0])`) was unreachable and could never fire (§0.9 theater). A zero-report shard directory now prints the count diagnostic instead of dying inside the command substitution. v1.5, 2026-11-21 — **script-scan sixth landing dimension**: the landing venue runs all six dimensions, preflight remains `{secret-scan}`, and any other event is FAIL. [ADR-0044](../adr/0044-unicode-script-allowlist-admission.md) adds a Unicode Script allowlist over added diff lines without a new required check, App, workflow file, or permanent ruleset structure change. v1.4 = venue split (ADR-0043): `pull_request`=preflight `{secret-scan}` / `merge_group|schedule|workflow_dispatch`=landing, all dimensions / any other event=FAIL; ADR-0043 extended ADR-0032 (a)(b) to this workflow's job layer and amended (e); v1.3 = license-scan shard 3-leg expansion (VS-PI-3) + self-heal local audit scope alignment; v1.2 = staging single-root scan restructuring; v1.1 = 2-shard structuring)
 **워크플로**: `.github/workflows/publication-integrity.yml` (required context `publication-integrity`)
 **정책 SSOT**:
 - `compliance/policy/license-policy.yml` — 허용 라이선스 allowlist + 거부 가족
@@ -36,6 +36,12 @@ trustSurface에 등록되어 있다 (v1.20.0) — 정책 약화 PR은 자동 병
    (`data/i18n/ko.json`). Unlike items 1–5, this claim is scoped to the diff, not to
    the whole repository surface; it is a Script allowlist, not an "English-only"
    check, and its declared limitations are carried in every report (§3.6).
+7. **NLID (seventh dimension; issue #359)**: over the declared in-scope text, prose
+   units are classified by a pinned NLID detector (franc-min) and adjudicated by
+   `tools/ci/publication_nlid_classify`; a confident non-English unit FAILs. It is
+   activated only by the aggregator's `--require-nlid` seam, so the default six-dimension
+   landing verdict is unchanged until the workflow job is added (PR-2). Like item 6 it is
+   a classification over the declared scope, not an "English-only proof".
 
 본 게이트는 **침해 부재의 증명**이 아니다 (rightsVerificationLimit — 자동 분석 통과는
 권리 검증이 아니다). 계약은 "정책 SSOT와의 기계적 일치"이며, 정책 SSOT 자체는
@@ -48,7 +54,7 @@ trustSurface에 등록되어 있다 (v1.20.0) — 정책 약화 PR은 자동 병
 venue = github.event_name   (job-level if — the `steps` context does not exist yet)
 
 pull_request                                → preflight {secret-scan}
-merge_group | schedule | workflow_dispatch  → landing   all 6 dimensions
+merge_group | schedule | workflow_dispatch  → landing   all 6 dimensions (+ nlid via --require-nlid)
 anything else                               → FAIL (no venue → no verdict)
 
 secret-scan ──────┐  gitleaks 8.30.1 (release pin + sha256 verify)
@@ -56,7 +62,8 @@ license-scan ─────┤  scancode-toolkit==32.5.0 + pluggy==1.5.0 (venv 
 dependency-scan ──┼─→ publication-integrity (aggregator job, needs all + if: !cancelled())
 provenance ───────┤  tools/ci/publication_provenance_validator.nim
 sbom ─────────────┤  syft v1.57.0 → publication_sbom_eval.nim
-script-scan ──────┘  ripgrep 14.1.0 → publication_script_eval.nim
+script-scan ──────┤  ripgrep 14.1.0 → publication_script_eval.nim (--mode diff|tree)
+nlid ─────────────┘  franc-min 6.2.0 → publication_script_eval.nim --dimension nlid
 ```
 
 - sub-job id = dimension name (secret-scan, license-scan, dependency-scan, provenance, sbom, script-scan).
@@ -87,7 +94,7 @@ script-scan ──────┘  ripgrep 14.1.0 → publication_script_eval.ni
 
 | 요소 | preflight (`pull_request`) | landing (`merge_group`/`schedule`/`workflow_dispatch`) |
 |---|---|---|
-| Required dimensions | `{secret-scan}` | all 6 dimensions |
+| Required dimensions | `{secret-scan}` | all 6 dimensions (+ `nlid` when `--require-nlid`; §3.7) |
 | 판정 권위 | **착지 자격 아님** (early-warning) | **착지 자격의 유일 정본** |
 | PASS 문구 | `PREFLIGHT PASS — full publication verification is the merge_group venue` | `publication_report: PASS (venue=landing, canonical)` |
 | context 이름 | `publication-integrity` (불변) | `publication-integrity` (불변) |
@@ -111,12 +118,13 @@ script-scan ──────┘  ripgrep 14.1.0 → publication_script_eval.ni
 
 ### 2.2 Why this split is not a weakening of verification
 
-The landing venue runs all six dimensions unchanged — the meaning, evidence, and
-issuer of the landing credential are all invariant. The split **reduces early warning
-in PRs**; it does not reduce the final guarantee. Defects not caught in a PR (license,
-dependency, origin, SBOM, script allowlist) first surface at landing, and **that gap
-is explicitly accepted** (the same principle as ADR-0032 (b); ADR-0043 (e') limits
-the scope of "no job skip" to the admission legs and the required-context aggregator).
+The landing venue runs all six dimensions unchanged (NLID is the seventh behind the
+`--require-nlid` seam) — the meaning, evidence, and issuer of the landing credential are
+all invariant. The split **reduces early warning in PRs**; it does not reduce the final
+guarantee. Defects not caught in a PR (license, dependency, origin, SBOM, script
+allowlist, NLID) first surface at landing, and **that gap is explicitly accepted** (the
+same principle as ADR-0032 (b); ADR-0043 (e') limits the scope of "no job skip" to the
+admission legs and the required-context aggregator).
 
 The preflight set is `{secret-scan}` because of **irreversibility**, not run time: on a
 public repository a PR branch push is exposed immediately and cannot be undone. The
@@ -200,7 +208,7 @@ blocking buys nothing. Changing this rationale requires an amendment of this sec
 - **선언된 한계**: syft에 Nim 카탈로거가 없어 nimble.lock 의존성은 파일 항목으로만
   나타난다 (매 보고서에 기록).
 
-### 3.6 script-scan
+### 3.6 script-scan (diff | tree)
 
 - **Exact claim**: a landing diff may add no Unicode code point whose Unicode Script
   property is outside `{ASCII range, Latin, Greek, Common, Inherited}`, except
@@ -218,6 +226,22 @@ blocking buys nothing. Changing this rationale requires an amendment of this sec
   FAILS. Inside the non-exempt zone a rename keeps existing debt in place (it adds no
   lines); a rename out of an exempt path is fully rescanned at its destination; a
   rename into an exempt JSON path must still parse as JSON.
+- **Tree scope (`--mode tree`, issue #359 PR-1)**: enumerate `git ls-tree -r -l <head>`
+  blobs, derive the in-scope set from `compliance/provenance/source-origin.yml`
+  (`ORIGINAL` minus `THIRD_PARTY` and declared assets), read each blob once, decode once
+  when decoding is enabled, and judge the whole tree. A path in no provenance class is
+  UNKNOWN; a submodule/gitlink in the tree is UNKNOWN. The report binds
+  `binding.treeSha` (the git tree) and `binding.treeDigestSha256` = sha256 over the
+  sorted `path NUL blob-oid NUL sha256(decodedContent) LF` tuples; the aggregator
+  requires both for a tree-mode report. **Migration** compares a findings-identity
+  (content-digest) multiset per path to `--baseline`: a new/changed identity FAILs, a
+  resolved identity is allowed, and a missing baseline / non-ancestor `originCommit` /
+  detector-pin mismatch is UNKNOWN. **Strict** takes no baseline (a supplied baseline is
+  UNKNOWN), any finding FAILs, per-unit UNKNOWN blocks, and UNKNOWN outranks FAIL. The
+  production workflow still invokes only `--mode diff` in this PR.
+- **Declared out-of-scope assets (issue #359 decision 2)**: images, declared document
+  formats (`documentExtensions`), and Git-LFS pointer blobs are assets, not prose. A
+  pointer blob is skipped, never scanned as prose; no OCR is performed.
 - **Verdicts**: PASS / FAIL / UNKNOWN (closed set); exit 0 / 1 / 2. UNKNOWN is always
   blocking and never a pass.
 - **Fail-closed UNKNOWN**: invalid UTF-8 (the evaluator validates strictly because
@@ -256,6 +280,21 @@ blocking buys nothing. Changing this rationale requires an amendment of this sec
   aggregator rejects a `script-scan` report that lacks a bound commit (UNKNOWN) or
   binds a commit other than the gate head (BLOCKER).
 
+### 3.7 nlid (seventh dimension; issue #359)
+
+- Prose units (paragraph blocks) of the in-scope text are classified by the pinned
+  franc-min detector (an external Node process at the I/O boundary) and adjudicated by
+  the pure `tools/ci/publication_nlid_classify`. A confident non-English unit is a
+  finding.
+- A per-unit UNKNOWN is reported separately and is **non-blocking under Migration** and
+  **blocking under Strict** (`docs/spec/english_only_policy.md` §10; decision 1). The
+  criterion counters (`nonEnglish`, `unknown`, `belowConfidenceFloor`, `disallowedScript`,
+  `koreanLocaleAssets`) are reported separately and never summed.
+- The dimension is activated only by the aggregator's `--require-nlid` seam, so it does
+  not change the default landing verdict until the workflow adds the sub-job (PR-2). Its
+  report commit binding is enforced exactly like `script-scan`'s; a tree-mode NLID report
+  additionally binds `treeSha`/`treeDigestSha256`.
+
 ## 4. 기존 required checks와의 직교성 (공백·중복 매트릭스)
 
 | 검사 | 담당 | publication-integrity와의 중복 |
@@ -265,13 +304,15 @@ blocking buys nothing. Changing this rationale requires an amendment of this sec
 | debt-registry-gate | 극장 레지스트리 계약 (data/debt_registry.json) | 0 — 등록부 스키마 강제, 콘텐츠 라이선스/비밀 무관 |
 | generation-acceptance | 정책·검증 세대 승격 (GPA L1-L4) | 0 — 세대 적합성이지 게이트 산출물이 아님 |
 | axiom-operational-slice | 제품 수직 슬라이스 종단 (prove + Lean 재생) | 0 — 검증 파이프라인 동작성, 배포 콘텐츠 무결성 아님 |
-| **publication-integrity** | **Publication readiness: secrets, licenses, origin, dependencies, SBOM, Unicode Script allowlist** | New — an area none of the five checks above judges |
+| **publication-integrity** | **Publication readiness: secrets, licenses, origin, dependencies, SBOM, Unicode Script allowlist, NLID** | New — an area none of the five checks above judges |
 
 Gap evidence: in the 2026-11-09 local full measurement, before this gate existed, the
 state was: (secrets) 1,978 detections with no audited baseline; (licenses) 45 files
 with unaccounted detections; (origin) 6,548 undeclared files; (SBOM) no artifact — no
 existing check blocked any of these. The gate closes that gap; its landing venue now
-runs six dimensions, with the script allowlist scoped to added diff lines (§3.6).
+runs six dimensions by default (NLID is the seventh behind the `--require-nlid` seam),
+with the script allowlist scoped to added diff lines (§3.6) and a tree mode available to
+the evaluator (not yet invoked by the workflow).
 
 ## 5. 도구 능력 매트릭스와 선언된 한계
 
@@ -281,7 +322,8 @@ runs six dimensions, with the script allowlist scoped to added diff lines (§3.6
 | ScanCode | 32.5.0 + pluggy 1.5.0 (venv) | 라이선스 텍스트·저작권 행 탐지 | 텍스트 패턴 매칭 — 언급/부여 구분 불가 → attribution 기록이 감사 결론의 SSOT |
 | osv-scanner | v2.7.1 (binary sha256 검증) | OSV 색인 생태계 취약점 | Nim/Lean 색인 부재 (매 보고서 기록) |
 | syft | v1.57.0 (tarball sha256 검증) | SPDX-2.3 SBOM 생성 | Nim 카탈로거 부재 (매 보고서 기록) |
-| ripgrep | 14.1.0 (`--version` + binary sha256) | Unicode Script allowlist over added diff lines | Script property only — Latin-script non-English prose, Greek prose, and Common/Inherited punctuation pass (§3.6) |
+| ripgrep | 14.1.0 (`--version` + binary sha256) | Unicode Script allowlist over added diff lines (diff) or in-scope tree blobs (tree) | Script property only — Latin-script non-English prose, Greek prose, and Common/Inherited punctuation pass (§3.6) |
+| franc-min | 6.2.0 (pinned NLID detector, ADR-0050 §c) | Per-unit natural-language classification (nlid) | Short/ambiguous units are UNKNOWN, never PASS; Latin-script languages can be confused (declared limits §3.7) |
 | publication_* 평가기 | 동일 커밋 소스 (trustSurface 보호) | 판정은 전부 Nim 평가기가 수행 (워크플로 bash는 판정하지 않는다) | — |
 
 툴체인 quirk 기록 (측정 2026-11-09): pluggy 1.7이 ScanCode 32.5의 플러그인

@@ -36,11 +36,13 @@
 ## Part of the publication-integrity gate (docs/spec/publication_integrity_gate.md,
 ## ADR-0044). The policy SSOT is compliance/policy/script-scan-policy.yml.
 
-import std/[json, options, os, osproc, parseopt, sets, strutils, unicode]
+import std/[algorithm, json, options, os, osproc, parseopt, sets, strutils,
+            tables, unicode]
 import core/trusted/layer_declaration
 import core/crypto/hash_kernel
 import core/results
 import tools/ci/publication_yaml
+import tools/ci/publication_origin
 import tools/ci/publication_decode
 import tools/ci/publication_nlid_classify
 
@@ -75,15 +77,25 @@ type
     dimension: string
     mode: string
     scanMode: string
+    scanModeExplicit: bool
     nlidRunner: string
     nlidModel: string
     nlidEntities: string
     glossaryPath: string
     baselinePath: string
+    ## Provenance SSOT used to derive the tree-mode in-scope set. Diff mode
+    ## does not consult it (its scope is the changed lines themselves).
+    originPath: string
+
+const
+  ScanModes = ["migration", "strict"]
+  ScopeModes = ["diff", "tree"]
 
 proc parseArgs(): Result[Inputs, string] =
   var inputs = Inputs(policyPath: DefaultPolicy, repoRoot: ".", outPath: "",
-                      dimension: "script-scan", mode: "diff", scanMode: "migration")
+                      dimension: "script-scan", mode: "diff",
+                      scanMode: "migration",
+                      originPath: "compliance/provenance/source-origin.yml")
   var p = initOptParser(commandLineParams())
   while true:
     p.next()
@@ -107,12 +119,15 @@ proc parseArgs(): Result[Inputs, string] =
       of "out": inputs.outPath = val
       of "dimension": inputs.dimension = val
       of "mode": inputs.mode = val
-      of "scan-mode": inputs.scanMode = val
+      of "scan-mode":
+        inputs.scanMode = val
+        inputs.scanModeExplicit = true
       of "nlid-runner": inputs.nlidRunner = val
       of "nlid-model": inputs.nlidModel = val
       of "nlid-entities": inputs.nlidEntities = val
       of "glossary": inputs.glossaryPath = val
       of "baseline": inputs.baselinePath = val
+      of "origin": inputs.originPath = val
       else: return err("unknown option: --" & key)
     of cmdArgument:
       return err("unexpected argument '" & p.key & "'")
@@ -120,6 +135,22 @@ proc parseArgs(): Result[Inputs, string] =
     return err("--dimension must be script-scan|nlid")
   if inputs.mode notin ["diff", "tree"]:
     return err("--mode must be diff|tree")
+  # ── mode matrix (issue #359): validated BEFORE any I/O. An unsupported or
+  # contradictory combination is UNKNOWN (exit 2), never silently ignored.
+  if inputs.scanMode notin ScanModes:
+    return err("--scan-mode must be migration|strict")
+  if inputs.mode == "diff":
+    # Diff scope is the added-lines ratchet; a strict adjudication over a diff
+    # is not a defined mode. Refuse rather than reinterpret it.
+    if inputs.scanMode == "strict":
+      return err("--mode diff cannot be combined with --scan-mode strict")
+  else:  # tree
+    if not inputs.scanModeExplicit:
+      return err("--mode tree requires --scan-mode migration|strict")
+    if inputs.scanMode == "migration" and inputs.baselinePath.len == 0:
+      return err("--mode tree --scan-mode migration requires --baseline")
+    if inputs.scanMode == "strict" and inputs.baselinePath.len > 0:
+      return err("--mode tree --scan-mode strict forbids --baseline")
   if inputs.dimension == "script-scan" and inputs.rgPath.len == 0:
     return err("--rg <path> is required for --dimension script-scan")
   if inputs.dimension == "nlid" and inputs.nlidRunner.len == 0:
@@ -136,6 +167,13 @@ proc parseArgs(): Result[Inputs, string] =
 
 type
   RunResult = tuple[output: string, exitCode: int]
+
+  Addition = object
+    path: string
+    lineNo: int
+    content: string
+    postDecode: bool   ## true when a decode channel produced the non-ASCII
+                       ## that the Script judge will see (issue #359)
 
 proc runShell(cmd: string): RunResult =
   try:
@@ -270,6 +308,9 @@ type
     gitMinVersion: string
     claim: string
     limitations: seq[string]
+    ## Modes the policy authorizes (issue #359). Optional: absent means only
+    ## the historical diff scope. The values are validated against `ScanModes`.
+    modes: seq[string]
     ## decode-before-judge (issue #359). Optional: absent in the policy means
     ## disabled, so the pre-existing behavior is the default and no other code
     ## path needs to change when the switch is turned on.
@@ -343,6 +384,11 @@ proc loadPolicy(path: string): Result[Policy, string] =
   p.limitations = yListStrs(root, "declaredLimitations")
   if p.limitations.len == 0:
     return err("policy declaredLimitations is required")
+
+  p.modes = yListStrs(root, "modes")
+  for m in p.modes:
+    if m notin ScopeModes:
+      return err("policy modes contains an unknown mode: " & m)
 
   p.allowedScripts = yListStrs(root, "allowedScripts")
   var seen: seq[string] = @[]
@@ -487,6 +533,293 @@ proc gitShowBlob(repoRoot, head, path: string): Result[string, string] =
   ok(r.output)
 
 # ---------------------------------------------------------------------------
+# Tree scope (issue #359): full in-scope set at <head>, Migration/Strict
+# ---------------------------------------------------------------------------
+## `--mode tree` enumerates the blobs of `<head>` (`git ls-tree -r -l -z`),
+## derives the in-scope set from the provenance SSOT (ORIGINAL minus
+## THIRD_PARTY and declared NON_PROSE assets), reads each blob once, decodes it
+## once when decoding is enabled, and judges the whole tree. The report binds a
+## deterministic `treeDigestSha256` over the sorted (path, blob-oid,
+## sha256(decodedContent)) tuples plus the git `treeSha`.
+##
+## DECLARED OUT OF SCOPE (decision 2): images, declared document formats, and
+## Git-LFS pointer blobs are assets, never prose. An LFS pointer is a text file
+## in the git tree but it points at a binary stored elsewhere; scanning it as
+## prose is meaningless, so it is recorded as an asset and skipped.
+##
+## A path that matches no provenance class is UNKNOWN (never AXIOM_OWNED by
+## default). A submodule/gitlink in the tree is UNKNOWN.
+
+const
+  ## Asset extensions that are declared non-prose (no OCR). The policy's
+  ## `documentExtensions` is unioned with this closed set.
+  TreeAssetExtensions = [
+    "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub",
+    "png", "jpg", "jpeg", "gif", "bmp", "ico", "webp", "tif", "tiff",
+    "avif", "heic", "svg",
+    "zip", "gz", "tgz", "tar", "bz2", "xz", "7z", "rar", "jar", "war",
+    "woff", "woff2", "ttf", "otf", "eot",
+    "mp3", "mp4", "wav", "ogg", "webm", "mov", "avi", "flac", "m4a",
+    "so", "dll", "exe", "bin", "o", "a", "class", "pyc"]
+
+type
+  TreeEntry = object
+    path: string
+    oid: string
+
+  TreeFinding = object
+    path: string
+    line: int
+    codePoint: string
+    content: string
+
+  Baseline = object
+    dimension: string
+    originCommit: string
+    detectorName: string
+    detectorVersion: string
+    detectorModelSha: string
+    files: Table[string, seq[string]]
+
+proc gitTreeSha(repoRoot, head: string): Result[string, string] =
+  let r = gitRun(repoRoot, @["rev-parse", head & "^{tree}"])
+  if r.exitCode != 0:
+    return err("cannot resolve tree sha for " & head & ": " & detail(r.output))
+  ok(r.output.strip())
+
+proc enumerateTree(repoRoot, head: string;
+                   unknowns: var seq[string]): seq[TreeEntry] =
+  ## NUL-delimited so paths with spaces/quotes stay unambiguous. `-l` adds the
+  ## size field but we only consume mode/type/oid/path.
+  let r = gitRun(repoRoot, @["ls-tree", "-r", "-l", "-z", head])
+  if r.exitCode != 0:
+    unknowns.add("git ls-tree failed: " & detail(r.output))
+    return @[]
+  for rec in r.output.split({'\0'}):
+    if rec.strip().len == 0: continue   # trailing NUL/newline artifact
+    let tab = rec.find('\t')
+    if tab < 0:
+      unknowns.add("unparseable ls-tree record: " & detail(rec))
+      continue
+    let meta = rec[0 ..< tab]
+    let path = rec[tab + 1 .. ^1]
+    let parts = strutils.splitWhitespace(meta)
+    if parts.len < 3:
+      unknowns.add("unparseable ls-tree meta: " & detail(rec))
+      continue
+    let typ = parts[1]
+    let oid = parts[2]
+    if typ != "blob":
+      unknowns.add("non-blob (submodule/gitlink) in tree: " & path)
+      continue
+    result.add(TreeEntry(path: path, oid: oid))
+  result.sort(proc(a, b: TreeEntry): int = cmp(a.path, b.path))
+
+proc isLfsPointer(content: string): bool {.raises: [].} =
+  ## A Git-LFS pointer is stored in the tree as a small ASCII text blob. It is
+  ## a declared asset, not prose (decision 2).
+  content.startsWith("version https://git-lfs.github.com/spec/v1")
+
+proc isDeclaredAsset(path: string; policy: Policy): bool {.raises: [].} =
+  let ext = extensionOf(path)
+  if ext in policy.documentExtensions: return true
+  for e in TreeAssetExtensions:
+    if ext == e: return true
+  false
+
+proc loadOriginDeclarations(path: string): Result[seq[Declaration], string] =
+  var text: string
+  try:
+    text = readFile(path)
+  except CatchableError as e:
+    return err("cannot read origin declarations " & path & ": " & e.msg)
+  let parsed = parseRestrictedYaml(text)
+  if parsed.isErr:
+    return err("origin declarations parse error: " & parsed.error)
+  let decls = loadDeclarations(parsed.get)
+  if decls.isErr:
+    return err("origin declarations error: " & decls.error)
+  ok(decls.get)
+
+proc rgScanTree(inputs: Inputs; policy: Policy; additions: seq[Addition];
+                unknowns: var seq[string]): seq[TreeFinding] =
+  ## Same pinned ripgrep as the diff path, over the collected tree lines. The
+  ## scan file line number maps back to the `additions` record.
+  if additions.len == 0: return @[]
+  let scanPath = getTempDir() / ("script_eval_tree_" & $getCurrentProcessId() & ".txt")
+  try:
+    var f = open(scanPath, fmWrite)
+    for a in additions:
+      f.write(a.content)
+      f.write("\n")
+    f.close()
+  except CatchableError as e:
+    unknowns.add("cannot write tree scan file: " & e.msg)
+    return @[]
+  var pattern = "[^\\x00-\\x7F"
+  for s in policy.allowedScripts:
+    pattern.add("\\p{" & s & "}")
+  pattern.add("]")
+  let cmd = quoteShell(inputs.rgPath) & " --no-config -o -n --text -e " &
+    quoteShell(pattern) & " -- " & quoteShell(scanPath)
+  let r = runShell(cmd)
+  var keys = initHashSet[string]()
+  if r.exitCode == 0:
+    for line in r.output.splitLines():
+      if line.len == 0: continue
+      let idx = line.find(':')
+      if idx < 0:
+        unknowns.add("unparseable ripgrep output: " & detail(line))
+        continue
+      var recNo = 0
+      try: recNo = parseInt(line[0 ..< idx])
+      except ValueError:
+        unknowns.add("unparseable ripgrep line number: " & detail(line))
+        continue
+      if recNo < 1 or recNo > additions.len:
+        unknowns.add("ripgrep line number out of range: " & $recNo)
+        continue
+      let m = line[idx + 1 .. ^1]
+      if m.len == 0:
+        unknowns.add("empty ripgrep match on line " & $recNo)
+        continue
+      let rec = additions[recNo - 1]
+      var cp = ""
+      try:
+        let rune = runeAt(m, 0)
+        cp = "U+" & toHex(ord(rune), 4)
+      except CatchableError:
+        unknowns.add("cannot decode matched code point at " & rec.path & ":" &
+          $rec.lineNo)
+        continue
+      let key = rec.path & ":" & $rec.lineNo & ":" & cp
+      if key notin keys:
+        keys.incl(key)
+        result.add(TreeFinding(path: rec.path, line: rec.lineNo,
+                               codePoint: cp, content: rec.content))
+  elif r.exitCode == 1:
+    discard
+  else:
+    unknowns.add("ripgrep exited " & $r.exitCode & ": " & detail(r.output))
+  try: removeFile(scanPath)
+  except CatchableError: discard  # axiom:best-effort(temp scan cleanup — verdict already fixed)
+
+proc loadBaseline(path: string): Result[Baseline, string] =
+  var text: string
+  try:
+    text = readFile(path)
+  except CatchableError as e:
+    return err("cannot read baseline " & path & ": " & e.msg)
+  var node: JsonNode
+  try:
+    node = parseJson(text)
+  except CatchableError as e:
+    return err("baseline is not valid JSON: " & e.msg)
+  if node.kind != JObject or node{"files"} == nil or
+     node{"files"}.kind != JObject:
+    return err("baseline root must carry a `files` object")
+  var b = Baseline()
+  b.dimension = node{"dimension"}.getStr("")
+  b.originCommit = node{"originCommit"}.getStr("")
+  let det = node{"detector"}
+  if det != nil and det.kind == JObject:
+    b.detectorName = det{"name"}.getStr("")
+    b.detectorVersion = det{"version"}.getStr("")
+    b.detectorModelSha = det{"modelSha256"}.getStr("")
+  if not isHexSha(b.originCommit):
+    return err("baseline originCommit must be a 40-hex commit sha")
+  for k, v in node{"files"}:
+    if v.kind != JArray:
+      return err("baseline files[" & k & "] must be an array")
+    var digs: seq[string] = @[]
+    for x in v:
+      if x.kind != JString:
+        return err("baseline digest for " & k & " must be a string")
+      digs.add(x.getStr())
+    b.files[k] = digs
+  ok(b)
+
+proc validateBaseline(inputs: Inputs; policy: Policy; base: Baseline;
+                      unknowns: var seq[string]): bool =
+  ## Detector pin + ancestry. Any mismatch is a blocking UNKNOWN (decision 3).
+  result = false
+  if base.dimension != inputs.dimension:
+    unknowns.add("baseline dimension '" & base.dimension & "' != " &
+      inputs.dimension)
+    return
+  if inputs.dimension == "script-scan":
+    if base.detectorName.len == 0 or base.detectorVersion.len == 0:
+      unknowns.add("baseline script-scan detector pin is missing")
+      return
+    if base.detectorName != "ripgrep":
+      unknowns.add("baseline detector '" & base.detectorName & "' != ripgrep")
+      return
+    if base.detectorVersion != policy.ripgrepVersion:
+      unknowns.add("baseline ripgrep version " & base.detectorVersion &
+        " != policy " & policy.ripgrepVersion)
+      return
+  else:
+    if base.detectorName.len == 0 or base.detectorVersion.len == 0 or
+       base.detectorModelSha.len == 0:
+      unknowns.add("baseline nlid detector pin is missing")
+      return
+    if base.detectorName != policy.nlidDetector:
+      unknowns.add("baseline nlid detector " & base.detectorName &
+        " != policy " & policy.nlidDetector)
+      return
+    if base.detectorVersion != policy.nlidVersion:
+      unknowns.add("baseline nlid version " & base.detectorVersion &
+        " != policy " & policy.nlidVersion)
+      return
+    if base.detectorModelSha != policy.nlidModelSha:
+      unknowns.add("baseline nlid modelSha256 mismatch")
+      return
+  let anc = gitRun(inputs.repoRoot,
+    @["merge-base", "--is-ancestor", base.originCommit, inputs.headSha])
+  if anc.exitCode == 1:
+    unknowns.add("baseline originCommit " & base.originCommit &
+      " is not an ancestor of head")
+    return
+  if anc.exitCode != 0:
+    unknowns.add("baseline ancestry check failed: " & detail(anc.output))
+    return
+  result = true
+
+proc findingIdentity(dimension, content: string; codePoint = ""): string =
+  ## Content-based finding identity (decision 3). A finding is identified by the
+  ## decoded text it arises from plus the disallowed code point (Script only),
+  ## so a line move that keeps the text does not count as a new identity.
+  sha256Hex(dimension & "\0" & content & "\0" & codePoint)
+
+proc compareBaseline(current: Table[string, seq[string]]; base: Baseline):
+    tuple[newCount: int; perFile: seq[JsonNode]] =
+  ## Multiset comparison per path. `current ⊆ baseline` passes (resolved
+  ## findings are allowed); any current identity above its baseline multiplicity
+  ## is a new/changed identity -> FAIL.
+  var paths: seq[string] = @[]
+  for k in current.keys: paths.add(k)
+  for k in base.files.keys:
+    if k notin current: paths.add(k)
+  paths.sort()
+  for p in paths:
+    let cur = current.getOrDefault(p)
+    let bas = base.files.getOrDefault(p)
+    var bt = initTable[string, int]()
+    for x in bas:
+      bt[x] = bt.getOrDefault(x) + 1
+    var newCount = 0
+    for x in cur:
+      let remaining = bt.getOrDefault(x)
+      if remaining > 0:
+        bt[x] = remaining - 1
+      else:
+        inc newCount
+    if cur.len > 0 or bas.len > 0:
+      result.perFile.add(%*{"path": p, "baseline": bas.len,
+                            "current": cur.len, "new": newCount})
+    result.newCount += newCount
+
+# ---------------------------------------------------------------------------
 # Deterministic diff command
 # ---------------------------------------------------------------------------
 
@@ -508,13 +841,6 @@ proc diffCommand(repoRoot, base, head: string): string =
 # ---------------------------------------------------------------------------
 
 type
-  Addition = object
-    path: string
-    lineNo: int
-    content: string
-    postDecode: bool   ## true when a decode channel produced the non-ASCII
-                       ## that the Script judge will see (issue #359)
-
   FileSection = object
     oldPath: string
     newPath: string
@@ -642,12 +968,16 @@ const NlidProseExtensions = ["md", "mdx", "txt", "rst", "adoc"]
 proc isProsePath(path: string): bool {.raises: [].} =
   extensionOf(path) in NlidProseExtensions
 
-proc collectNlidUnits(additions: seq[Addition]):
+proc collectNlidUnits(additions: seq[Addition];
+                      fencedByPath: Table[string, HashSet[int]]):
     tuple[units: seq[NlidUnit]; toAdd: seq[int]] {.raises: [].} =
   ## Group consecutive added prose lines of one file into paragraph blocks (see
   ## buildNlidBlocks) before the detector runs. A per-line unit made short
   ## English fragments (headings, bullets, code-dominated lines) a measured
   ## false-positive source; a contiguous block restores the trigram mass.
+  ## Added lines that the full head blob shows to be inside a fenced code block
+  ## are skipped: a diff does not carry unchanged fence delimiters, so the diff
+  ## alone cannot tell code from prose.
   var runLines: seq[NlidLine] = @[]
   var runIdx: seq[int] = @[]
   var prevPath = ""
@@ -663,6 +993,12 @@ proc collectNlidUnits(additions: seq[Addition]):
     if not isProsePath(additions[i].path):
       continue
     let a = additions[i]
+    let inFence = a.lineNo in fencedByPath.getOrDefault(a.path)
+    if inFence:
+      flush()
+      prevPath = ""
+      prevLineNo = -1
+      continue
     if runLines.len > 0 and (a.path != prevPath or a.lineNo != prevLineNo + 1):
       flush()
     runLines.add(NlidLine(lineNo: a.lineNo, text: a.content))
@@ -721,6 +1057,215 @@ proc optionalFileSha(path: string): string {.raises: [].} =
   except CatchableError: ""
 
 # ---------------------------------------------------------------------------
+# Tree-mode adjudication (issue #359): enumerate, judge, baseline, digest
+# ---------------------------------------------------------------------------
+
+proc runTree(inputs: Inputs; policy: Policy; unknowns: var seq[string]):
+    tuple[verdict: string, report: JsonNode, echoLines: seq[string]] =
+  var additions: seq[Addition] = @[]
+  var assetsOut: seq[string] = @[]
+  var thirdPartyOut: seq[string] = @[]
+  var unclassified: seq[string] = @[]
+  var inScopeFiles = 0
+  var digestInput = ""
+
+  let treeRes = gitTreeSha(inputs.repoRoot, inputs.headSha)
+  var treeSha = ""
+  if treeRes.isErr:
+    unknowns.add(treeRes.error)
+  else:
+    treeSha = treeRes.get
+
+  # Provenance SSOT: the in-scope set is derived, never re-declared.
+  var originPath = inputs.originPath
+  if not fileExists(originPath) and not originPath.isAbsolute:
+    originPath = inputs.repoRoot / originPath
+  let declsRes = loadOriginDeclarations(originPath)
+  var decls: seq[Declaration] = @[]
+  if declsRes.isErr:
+    unknowns.add(declsRes.error)
+  else:
+    decls = declsRes.get
+
+  if unknowns.len == 0:
+    let entries = enumerateTree(inputs.repoRoot, inputs.headSha, unknowns)
+    for e in entries:
+      let origin = firstMatch(decls, e.path)
+      if origin.isNone:
+        unknowns.add("path in no provenance class: " & e.path)
+        unclassified.add(e.path)
+        continue
+      let d = origin.get
+      if d.origin == "THIRD_PARTY":
+        thirdPartyOut.add(e.path)
+        continue
+      if d.origin notin ["ORIGINAL", "AI_GENERATED"]:
+        unknowns.add("path has a non-text provenance class: " & e.path &
+          " (" & d.origin & ")")
+        unclassified.add(e.path)
+        continue
+      if isDeclaredAsset(e.path, policy):
+        assetsOut.add(e.path)
+        continue
+      let blob = gitShowBlob(inputs.repoRoot, inputs.headSha, e.path)
+      if blob.isErr:
+        unknowns.add(blob.error)
+        continue
+      let raw = blob.get
+      if isLfsPointer(raw):
+        assetsOut.add(e.path)
+        continue
+      var content = raw
+      var postDecode = false
+      if policy.decodeEnabled:
+        let decoded = decodeText(raw)
+        if decoded.isErr:
+          unknowns.add("decode failed in tree at " & e.path & ": " & decoded.error)
+          continue
+        content = decoded.get
+        if not hasNonAscii(raw) and hasNonAscii(content):
+          postDecode = true
+      if not isValidUtf8(content):
+        unknowns.add("invalid UTF-8 in tree: " & e.path)
+        continue
+      inc inScopeFiles
+      # Deterministic tree identity (sorted paths): path NUL oid NUL
+      # sha256(decodedContent) LF.
+      digestInput.add(e.path & "\0" & e.oid & "\0" & sha256Hex(content) & "\n")
+      var ln = 1
+      for l in content.splitLines():
+        additions.add(Addition(path: e.path, lineNo: ln, content: l,
+                               postDecode: postDecode))
+        inc ln
+  let treeDigest = sha256Hex(digestInput)
+
+  var findingsNodes: seq[JsonNode] = @[]
+  var criteria = %*{"disallowedScript": 0, "nonEnglish": 0, "unknown": 0,
+                    "belowConfidenceFloor": 0, "koreanLocaleAssets": 0}
+  var metrics = %*{"scannedFiles": inScopeFiles, "matchedFiles": 0,
+                   "findings": 0, "codePoints": 0}
+  var perFileNodes: seq[JsonNode] = @[]
+  var findingCount = 0
+  var matchedPaths = initHashSet[string]()
+  var current = initTable[string, seq[string]]()
+  var strictUnknown = false
+
+  if inputs.dimension == "script-scan":
+    let viol = rgScanTree(inputs, policy, additions, unknowns)
+    findingCount = viol.len
+    for v in viol:
+      let idDig = findingIdentity("script-scan", v.content, v.codePoint)
+      findingsNodes.add(%*{"path": v.path, "line": v.line,
+                           "codePoint": v.codePoint, "postDecode": false,
+                           "identityDigest": idDig})
+      matchedPaths.incl(v.path)
+      current.mgetOrPut(v.path, newSeq[string]()).add(idDig)
+    criteria["disallowedScript"] = %viol.len
+    metrics["codePoints"] = %viol.len
+  else:
+    if not policy.nlidPresent:
+      unknowns.add("policy has no nlid block (required for --dimension nlid)")
+    for pair in [("--nlid-model", inputs.nlidModel, policy.nlidModelSha),
+                 ("--nlid-entities", inputs.nlidEntities, policy.nlidEntitiesSha),
+                 ("--glossary", inputs.glossaryPath, policy.nlidGlossarySha)]:
+      let got = optionalFileSha(pair[1])
+      if pair[1].len > 0 and got.len > 0 and got != pair[2]:
+        unknowns.add(pair[0] & " sha256 " & got & " != policy " & pair[2])
+    let collected = collectNlidUnits(additions,
+      initTable[string, HashSet[int]]())
+    var dets: seq[NlidDetection] = @[]
+    if collected.units.len > 0 and unknowns.len == 0:
+      dets = runNlidDetector(inputs, collected.units, unknowns)
+    let cls = classifyNlid(collected.units, dets, policy.nlidMinimumLength,
+                           policy.nlidConfidenceFloor)
+    criteria["nonEnglish"] = %cls.nonEnglish
+    criteria["unknown"] = %cls.unknown
+    criteria["belowConfidenceFloor"] = %cls.belowConfidenceFloor
+    findingCount = cls.findings.len
+    for fnd in cls.findings:
+      let ai = collected.toAdd[fnd.line - 1]
+      let blockText = collected.units[fnd.line - 1].text
+      let idDig = findingIdentity("nlid", blockText)
+      findingsNodes.add(%*{"path": additions[ai].path, "unit": fnd.line,
+                           "line": additions[ai].lineNo, "detected": fnd.lang,
+                           "confidenceFloor": policy.nlidConfidenceFloor,
+                           "textDigest": sha256Hex(blockText),
+                           "identityDigest": idDig,
+                           "postDecode": additions[ai].postDecode})
+      matchedPaths.incl(additions[ai].path)
+      current.mgetOrPut(additions[ai].path, newSeq[string]()).add(idDig)
+    if inputs.scanMode == "strict" and cls.unknown > 0:
+      strictUnknown = true
+
+  metrics["matchedFiles"] = %matchedPaths.len
+  metrics["findings"] = %findingCount
+
+  var baselineSha = ""
+  var baselineOrigin = ""
+  var verdict = ""
+  if inputs.scanMode == "migration":
+    let baseRes = loadBaseline(inputs.baselinePath)
+    if baseRes.isErr:
+      unknowns.add(baseRes.error)
+    else:
+      let base = baseRes.get
+      try: baselineSha = sha256Hex(readFile(inputs.baselinePath))
+      except CatchableError: baselineSha = ""
+      baselineOrigin = base.originCommit
+      if validateBaseline(inputs, policy, base, unknowns):
+        let cmp = compareBaseline(current, base)
+        perFileNodes = cmp.perFile
+        verdict = if cmp.newCount > 0: "FAIL" else: "PASS"
+  else:
+    if strictUnknown:
+      verdict = "UNKNOWN"
+    elif findingCount > 0:
+      verdict = "FAIL"
+    else:
+      verdict = "PASS"
+
+  if unknowns.len > 0:
+    verdict = "UNKNOWN"
+
+  var unknownNodes: seq[JsonNode] = @[]
+  for u in unknowns: unknownNodes.add(%u)
+
+  var report = newJObject()
+  report["schemaVersion"] = %2
+  report["dimension"] = %inputs.dimension
+  report["claim"] = %policy.claim
+  report["verdict"] = %verdict
+  report["mode"] = %*{"scope": "tree", "scanMode": inputs.scanMode}
+  report["policy"] = %*{"path": policy.path, "sha256": policy.sha256}
+  report["binding"] = %*{
+    "baseSha": (if inputs.scanMode == "migration": baselineOrigin else: ""),
+    "headSha": inputs.headSha,
+    "treeSha": treeSha,
+    "treeDigestSha256": treeDigest,
+  }
+  report["metrics"] = metrics
+  report["criteria"] = criteria
+  report["findings"] = %findingsNodes
+  report["unknowns"] = %unknownNodes
+  report["assetsOutOfScope"] = %assetsOut
+  report["thirdPartyOutOfScope"] = %thirdPartyOut
+  report["unclassifiedPaths"] = %unclassified
+  report["perFileCounts"] = %perFileNodes
+  report["declaredLimitations"] = %policy.limitations
+  if inputs.scanMode == "migration" and baselineSha.len > 0:
+    report["binding"]["baselineSha256"] = %baselineSha
+    report["binding"]["baselineOriginCommit"] = %baselineOrigin
+    report["baseline"] = %*{"path": inputs.baselinePath, "sha256": baselineSha,
+                            "originCommit": baselineOrigin,
+                            "dimension": inputs.dimension}
+
+  var echoLines: seq[string] = @[]
+  echoLines.add(ToolName & ": " & verdict & " (dimension=" & inputs.dimension &
+    ", mode=tree/" & inputs.scanMode & ", files=" & $inScopeFiles &
+    ", findings=" & $findingCount & ", unknowns=" & $unknowns.len & ")")
+  (verdict, report, echoLines)
+
+# ---------------------------------------------------------------------------
 # Report assembly
 # ---------------------------------------------------------------------------
 
@@ -745,13 +1290,6 @@ proc main() {.raises: [].} =
   var binarySkipped: seq[string] = @[]
   var submoduleChanged: seq[string] = @[]
   var renamedPaths: seq[string] = @[]
-
-  # An unsupported scope must never silently degrade to diff. A caller that
-  # asks for a full-tree scan and receives a diff-only PASS is a false-pass;
-  # fail closed (UNKNOWN) until tree scope is implemented and activated.
-  if inputs.mode != "diff" and inputs.dimension != "nlid":
-    unknowns.add(inputs.dimension & " --mode " & inputs.mode &
-      " is not supported (diff only)")
 
   # ── tool contract ─────────────────────────────────────────────────────
   var rgVersion = ""
@@ -798,6 +1336,42 @@ proc main() {.raises: [].} =
     let tracked = gitRun(inputs.repoRoot, @["ls-files", "--error-unmatch", ep])
     if tracked.exitCode != 0:
       unknowns.add("exempt path is not tracked: " & ep)
+
+  # ── tree scope (issue #359): full in-scope set, Migration/Strict ──────
+  # A separate pipeline from the diff path below. It never resolves a diff
+  # base; Migration binds the baseline origin, Strict binds no baseline.
+  if inputs.mode == "tree":
+    try:
+      if not isHexSha(inputs.headSha):
+        unknowns.add("head is not a 40-hex commit sha")
+      let tr = runTree(inputs, policy, unknowns)
+      var treeUnknownNodes: seq[JsonNode] = @[]
+      for u in unknowns: treeUnknownNodes.add(%u)
+      tr.report["unknowns"] = %treeUnknownNodes
+      if unknowns.len > 0:
+        tr.report["verdict"] = %"UNKNOWN"
+      let treeVerdict = tr.report{"verdict"}.getStr("UNKNOWN")
+      try:
+        writeFile(inputs.outPath, tr.report.pretty() & "\n")
+      except CatchableError as e:
+        echo ToolName & " OUTPUT ERROR: " & e.msg
+        quit(ExitUnknown)
+      for line in tr.echoLines: echo line
+      for f in tr.report{"findings"}.getElems():
+        if inputs.dimension == "nlid":
+          echo "  NON-ENGLISH: " & f{"path"}.getStr() & ":" &
+            $f{"line"}.getInt() & " " & f{"detected"}.getStr()
+        else:
+          echo "  VIOLATION: " & f{"path"}.getStr() & ":" &
+            $f{"line"}.getInt() & " " & f{"codePoint"}.getStr()
+      for u in unknowns: echo "  UNKNOWN: " & u
+      quit(case treeVerdict
+           of "PASS": ExitPass
+           of "FAIL": ExitFail
+           else: ExitUnknown)
+    except CatchableError as e:
+      echo ToolName & " TREE ERROR: " & e.msg
+      quit(ExitUnknown)
 
   # ── baseline and diff ────────────────────────────────────────────────
   var base = ""
@@ -932,9 +1506,7 @@ proc main() {.raises: [].} =
   # crash or a pass.
   if inputs.dimension == "nlid":
     try:
-      if inputs.mode != "diff":
-        unknowns.add("nlid --mode " & inputs.mode &
-          " is not implemented in Stage A (diff only)")
+      # Tree scope is adjudicated earlier (runTree); reaching here means diff.
       if not policy.nlidPresent:
         unknowns.add("policy has no nlid block (required for --dimension nlid)")
       # optional binding verification when the caller supplies the artifacts
@@ -944,7 +1516,17 @@ proc main() {.raises: [].} =
         let got = optionalFileSha(pair[1])
         if pair[1].len > 0 and got.len > 0 and got != pair[2]:
           unknowns.add(pair[0] & " sha256 " & got & " != policy " & pair[2])
-      let collected = collectNlidUnits(additions)
+      # A diff carries only added lines; unchanged fence delimiters are absent,
+      # so read the head blob to learn which added lines are fenced code and
+      # never judge those as prose (issue #359 FP: a diagram inside a fence was
+      # classified nld/fra when only its middle lines were added).
+      var fencedByPath = initTable[string, HashSet[int]]()
+      for a in additions:
+        if isProsePath(a.path) and not fencedByPath.hasKey(a.path):
+          let blob = gitShowBlob(inputs.repoRoot, inputs.headSha, a.path)
+          if blob.isOk:
+            fencedByPath[a.path] = fencedCodeLines(blob.get)
+      let collected = collectNlidUnits(additions, fencedByPath)
       let units = collected.units
       let unitToAdd = collected.toAdd
       var dets: seq[NlidDetection] = @[]

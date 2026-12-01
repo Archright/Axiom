@@ -25,6 +25,23 @@ stage: "1"
 scope: "added-lines"
 baselineCommit: "db0e977f6219d33dcfc91be1f9e238a72f2dd53b"
 
+# Modes this dimension authorizes (issue #359). `diff` is the original
+# added-lines ratchet (the production workflow invocation today). `tree` is the
+# full in-scope set at the judged commit, adjudicated by `--scan-mode`:
+#   migration: findings-identity baseline compare (increase = FAIL, resolved = PASS)
+#   strict:    no baseline, any finding = FAIL (per-unit UNKNOWN blocks)
+# The workflow still invokes `--mode diff`; tree activation is a later PR.
+modes:
+  - "diff"
+  - "tree"
+
+# Escape/entity decoding (issue #359). Implemented and OFF: turning it on is a
+# separate activation act because it would expose pre-existing escape-encoded
+# data (see declaredLimitations). With `enabled: "false"` the wire bytes are
+# judged verbatim, exactly as before.
+decode:
+  enabled: "false"
+
 toolContract:
   ripgrepVersion: "14.1.0"
   gitMinVersion: "2.40.0"
@@ -45,17 +62,18 @@ documentExtensions:
   - "odp"
   - "epub"
 
-claim: "the landing diff introduces no Unicode code point whose Script property is outside {ASCII range, Latin, Greek, Common, Inherited}"
+claim: "in-scope text introduces no Unicode code point outside {ASCII range, Latin, Greek, Common, Inherited} and no non-English prose (NLID); scope is added diff lines in diff mode and the full in-scope tree in tree mode, adjudicated by Migration (baseline ratchet) or Strict (zero findings)"
 
 declaredLimitations:
-  - "Latin-script non-English prose below the NLID minimumLength or confidenceFloor is not flagged as non-English (it is UNKNOWN, never silently passed)"
+  - "Latin-script non-English prose below the NLID minimumLength or confidenceFloor is not flagged as non-English (it is UNKNOWN, never silently passed; per-unit UNKNOWN is non-blocking under Migration and blocking under Strict)"
   - "Greek prose is not detected by NLID (Greek is allowed for mathematical notation)"
   - "Common/Inherited punctuation is allowed (U+3002, U+3001, U+30FC, emoji, symbols)"
-  - "HTML numeric entities and Unicode escapes are not decoded at this stage; escape-encoded non-Latin text is not detected"
-  - "Images and binary files outside documentExtensions are not inspected"
+  - "Escape/entity decoding is implemented but DISABLED in this policy (decode.enabled = false); while disabled, escape-encoded non-Latin text is not detected"
+  - "Images, declared document formats (documentExtensions), and Git-LFS pointer blobs are declared out-of-scope assets, not prose; no OCR is performed"
   - "PR titles, bodies, issues, reviews, and commit messages are not scanned"
   - "Code points are judged by Unicode Script (default ripgrep engine, Unicode 15.0)"
   - "Non-UTF-8 text is UNKNOWN (blocked), never silently passed"
+  - "In tree mode a path declared in no provenance class is UNKNOWN; the tree is scoped to ORIGINAL paths minus THIRD_PARTY and declared assets"
 
 # NLID dimension (issue #359 Stage B activation). The NLID detector is a pinned
 # external Node + franc-min process (ADR-0050 sec.c) invoked at the I/O boundary;
@@ -63,6 +81,11 @@ declaredLimitations:
 # Only the fields the evaluator enforces are recorded here (model/entities/glossary
 # are sha-verified when the caller supplies the artifacts); the franc-min tarball
 # and Node runtime are pinned by the publication-integrity workflow itself.
+#
+# baseline: the Migration findings-identity baseline (generated, offline-reviewed,
+# sha256 bound in the report). Schema (tools/ci/publication_script_eval.nim
+# loadBaseline): {schemaVersion, dimension, originCommit, detector:{name,version,
+# modelSha256}, files:{<path>: [<finding-content-digest>, ...]}}.
 nlid:
   detector: "franc-min"
   version: "6.2.0"
@@ -72,3 +95,5 @@ nlid:
   glossarySha256: "028021c1c3c937c5d7a777c7b3ed657cc245210ddd710e9a1f688337b49b2b9b"
   confidenceFloor: "0.90"
   minimumLength: "40"
+  baseline: "data/english_only/nlid_baseline.json"
+  baselineSchema: "1"
