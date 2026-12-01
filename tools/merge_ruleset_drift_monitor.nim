@@ -276,6 +276,14 @@ const
   ## The default branch whose rules the resolved ruleset must target
   ## (cross-validation endpoint: repos/<repo>/rules/branches/main).
   DefaultBranchName* = "main"
+  ## The merge-queue head_branch prefix. A landed merge commit's check-suite
+  ## `head_branch` is `gh-readonly-queue/<base>/...` while the queue ref exists;
+  ## after landing the ref is deleted and the field commonly reads null. The
+  ## landing-mode observation therefore classifies only positive evidence and
+  ## reports UNKNOWN otherwise — a two-way "prefix => queue else direct" rule is
+  ## unsound (a direct merge may carry zero suites, and a null head_branch is
+  ## the post-deletion norm, not a direct-merge signal).
+  QueueBranchPrefix* = "gh-readonly-queue/"
   ## The normative policy SSOT the expected context set is derived from.
   DefaultPolicyPath* = "config/policy/merge_admission.json"
   ## The compiled-in constant mirror the policy is compared against
@@ -1329,6 +1337,61 @@ func judgeProducerObservation*(checkRuns: JsonNode; expectedContexts: seq[string
   result.ok = holds == expectedContexts.len
 
 # ---------------------------------------------------------------------------
+# Landing-mode observation — make the queue vs direct-merge boundary explicit
+# ---------------------------------------------------------------------------
+
+type
+  LandingMode* = enum
+    lmQueue = "queue"
+    lmDirectMerge = "direct-merge"
+    lmUnknown = "unknown"
+
+func classifyLandingMode*(checkSuites: JsonNode): LandingMode {.raises: [].} =
+  ## Pure: classify how an observed landed SHA reached the branch from the
+  ## check-suite `head_branch` field. This is an ADDITIVE observation, never a
+  ## verdict input. Only positive evidence is classified:
+  ##   * any suite whose head_branch starts with QueueBranchPrefix -> lmQueue
+  ##   * a suite whose head_branch equals the default branch      -> lmDirectMerge
+  ## Everything else (null/absent head_branch, empty array, truncated read) is
+  ## lmUnknown — the queue ref is deleted after landing, so a null head_branch
+  ## is the normal post-merge state, not proof of a direct merge. Reading null
+  ## as direct would fabricate the very boundary this observation exists to
+  ## report honestly.
+  let arr = child(checkSuites, "check_suites")
+  if arr.isNil or arr.kind != JArray:
+    return lmUnknown
+  let totalNode = child(checkSuites, "total_count")
+  if not totalNode.isNil and totalNode.kind == JInt and totalNode.getInt() > arr.len:
+    return lmUnknown
+  var sawDirect = false
+  for cs in arr.items:
+    if cs.isNil or cs.kind != JObject:
+      continue
+    let hb = child(cs, "head_branch")
+    if hb.isNil or hb.kind != JString or hb.getStr().len == 0:
+      continue
+    let branch = hb.getStr()
+    if branch.startsWith(QueueBranchPrefix):
+      return lmQueue
+    if branch == DefaultBranchName:
+      sawDirect = true
+  if sawDirect:
+    return lmDirectMerge
+  lmUnknown
+
+func landingModeLine*(mode: LandingMode): string {.raises: [].} =
+  ## Pure: the one-line rendering of a landing-mode observation.
+  case mode
+  of lmQueue:
+    "landing mode: queue (head_branch " & QueueBranchPrefix & "...)"
+  of lmDirectMerge:
+    "landing mode: direct-merge boundary (head_branch " & DefaultBranchName &
+      " — no merge_queue ref observed for this landing)"
+  of lmUnknown:
+    "landing mode: UNKNOWN (head_branch null/absent or no check-suite — " &
+      "queue-vs-direct not decidable; fail-closed observation, not a verdict)"
+
+# ---------------------------------------------------------------------------
 # Leg 4 pure core — the read-only bypass observable
 # ---------------------------------------------------------------------------
 
@@ -1568,6 +1631,20 @@ proc fetchCheckRuns*(repo, sha: string): tuple[ok: bool; text: string] {.axiomEf
   ## truncation can never be read as "the context was never produced".
   let (output, code) = execCmdEx(
     "gh api repos/" & repo & "/commits/" & sha & "/check-runs?per_page=100")
+  if code != 0:
+    return (false, output.strip())
+  if output.strip().len == 0:
+    return (false, "empty response from gh api")
+  (true, output)
+
+proc fetchCheckSuites*(repo, sha: string): tuple[ok: bool; text: string] {.axiomEffect: IoEffect.} =
+  ## IO: live check-suites read for the additive landing-mode observation.
+  ## per_page=100 mirrors fetchCheckRuns (the default 30 truncates). Any
+  ## failure -> ok=false at the observation layer; the caller reports UNKNOWN
+  ## and does NOT fail the run — a null/absent head_branch is the normal
+  ## post-landing state, so an unreachable suite surface is unobserved, not drift.
+  let (output, code) = execCmdEx(
+    "gh api repos/" & repo & "/commits/" & sha & "/check-suites?per_page=100")
   if code != 0:
     return (false, output.strip())
   if output.strip().len == 0:
@@ -1853,6 +1930,25 @@ proc main() {.axiomEffect: IoEffect.} =
           echo "  " & line
         if not obs.ok:
           ok = false
+    # Additive landing-mode observation (NOT a verdict input): make the queue
+    # vs direct-merge boundary explicit. Queue refs are deleted after landing,
+    # so head_branch is commonly null — report UNKNOWN explicitly rather than
+    # guess. Never flips `ok` (unobserved != drift).
+    let suites = fetchCheckSuites(repo, observeSha)
+    if not suites.ok:
+      echo "  landing mode: UNKNOWN (check-suites fetch failed: " &
+        firstLine(suites.text) & ")"
+    else:
+      var suitesJson: JsonNode = nil
+      var suitesParsed = true
+      try:
+        suitesJson = parseJson(suites.text)
+      except JsonParsingError:
+        suitesParsed = false
+      if not suitesParsed:
+        echo "  landing mode: UNKNOWN (unparsable check-suites JSON)"
+      else:
+        echo "  " & landingModeLine(classifyLandingMode(suitesJson))
   else:
     echo "  producer observation: NOT PERFORMED (no --observe-sha) — additive observation, " &
       "not one of the four normative expectations"
