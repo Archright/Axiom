@@ -42,6 +42,7 @@ import core/crypto/hash_kernel
 import core/results
 import tools/ci/publication_yaml
 import tools/ci/publication_decode
+import tools/ci/publication_nlid_classify
 
 axiomLayer "tools"
 
@@ -66,9 +67,23 @@ type
     baseSha: string
     repoRoot: string
     outPath: string
+    ## issue #359 — one binary, a dimension selector. `script-scan` is the
+    ## existing behavior; `nlid` is the seventh dimension (Stage A). `mode`
+    ## selects scope (diff = added lines, the Phase-1 ratchet; tree = full
+    ## in-scope set — later). The NLID detector is an external pinned process
+    ## (Node + franc-min) at the I/O boundary, invoked via `nlidRunner`.
+    dimension: string
+    mode: string
+    scanMode: string
+    nlidRunner: string
+    nlidModel: string
+    nlidEntities: string
+    glossaryPath: string
+    baselinePath: string
 
 proc parseArgs(): Result[Inputs, string] =
-  var inputs = Inputs(policyPath: DefaultPolicy, repoRoot: ".", outPath: "")
+  var inputs = Inputs(policyPath: DefaultPolicy, repoRoot: ".", outPath: "",
+                      dimension: "script-scan", mode: "diff", scanMode: "migration")
   var p = initOptParser(commandLineParams())
   while true:
     p.next()
@@ -90,11 +105,25 @@ proc parseArgs(): Result[Inputs, string] =
       of "base": inputs.baseSha = val
       of "repo-root": inputs.repoRoot = val
       of "out": inputs.outPath = val
+      of "dimension": inputs.dimension = val
+      of "mode": inputs.mode = val
+      of "scan-mode": inputs.scanMode = val
+      of "nlid-runner": inputs.nlidRunner = val
+      of "nlid-model": inputs.nlidModel = val
+      of "nlid-entities": inputs.nlidEntities = val
+      of "glossary": inputs.glossaryPath = val
+      of "baseline": inputs.baselinePath = val
       else: return err("unknown option: --" & key)
     of cmdArgument:
       return err("unexpected argument '" & p.key & "'")
-  if inputs.rgPath.len == 0:
-    return err("--rg <path> is required")
+  if inputs.dimension notin ["script-scan", "nlid"]:
+    return err("--dimension must be script-scan|nlid")
+  if inputs.mode notin ["diff", "tree"]:
+    return err("--mode must be diff|tree")
+  if inputs.dimension == "script-scan" and inputs.rgPath.len == 0:
+    return err("--rg <path> is required for --dimension script-scan")
+  if inputs.dimension == "nlid" and inputs.nlidRunner.len == 0:
+    return err("--nlid-runner <cmd> is required for --dimension nlid")
   if inputs.headSha.len == 0:
     return err("--head <40-hex> is required")
   if inputs.outPath.len == 0:
@@ -245,6 +274,18 @@ type
     ## disabled, so the pre-existing behavior is the default and no other code
     ## path needs to change when the switch is turned on.
     decodeEnabled: bool
+    ## NLID dimension (issue #359 Stage A). Optional `nlid:` block; required when
+    ## the CLI selects --dimension nlid (validated in main, fail-closed).
+    nlidPresent: bool
+    nlidDetector: string
+    nlidVersion: string
+    nlidModelSha: string
+    nlidEntitiesSha: string
+    nlidGlossaryPath: string
+    nlidGlossarySha: string
+    nlidConfidenceFloor: float
+    nlidMinimumLength: int
+    nlidBaseline: string
 
 proc decodeEnabledFrom(root: YNode): tuple[enabled: bool, parseErr: string] =
   ## Parse the optional top-level `decode:` map. Missing map -> disabled.
@@ -345,6 +386,44 @@ proc loadPolicy(path: string): Result[Policy, string] =
   if dec.parseErr.len > 0:
     return err(dec.parseErr)
   p.decodeEnabled = dec.enabled
+
+  # ── optional NLID block (issue #359). Absent here; the CLI decides whether it
+  # is required (--dimension nlid validates presence in main, fail-closed).
+  let nOpt = yGet(root, "nlid")
+  if nOpt.isSome:
+    let n = nOpt.get
+    if n.kind != yMap:
+      return err("policy nlid block must be a mapping")
+    p.nlidPresent = true
+    p.nlidDetector = yStr(n, "detector")
+    p.nlidVersion = yStr(n, "version")
+    p.nlidModelSha = yStr(n, "modelSha256")
+    p.nlidEntitiesSha = yStr(n, "entitiesSha256")
+    p.nlidGlossaryPath = yStr(n, "glossaryPath")
+    p.nlidGlossarySha = yStr(n, "glossarySha256")
+    p.nlidBaseline = yStr(n, "baseline")
+    let floorStr = yStr(n, "confidenceFloor")
+    let minLenStr = yStr(n, "minimumLength")
+    if p.nlidDetector.len == 0 or p.nlidVersion.len == 0:
+      return err("policy nlid needs detector and version")
+    if p.nlidModelSha.len == 0 or p.nlidEntitiesSha.len == 0:
+      return err("policy nlid needs modelSha256 and entitiesSha256")
+    if p.nlidGlossaryPath.len == 0 or p.nlidGlossarySha.len == 0:
+      return err("policy nlid needs glossaryPath and glossarySha256")
+    if floorStr.len == 0 or minLenStr.len == 0:
+      return err("policy nlid needs confidenceFloor and minimumLength")
+    try:
+      p.nlidConfidenceFloor = parseFloat(floorStr)
+    except ValueError:
+      return err("policy nlid confidenceFloor is not a number: " & floorStr)
+    if p.nlidConfidenceFloor <= 0.0 or p.nlidConfidenceFloor > 1.0:
+      return err("policy nlid confidenceFloor must be in (0,1]")
+    try:
+      p.nlidMinimumLength = parseInt(minLenStr)
+    except ValueError:
+      return err("policy nlid minimumLength is not an integer: " & minLenStr)
+    if p.nlidMinimumLength <= 0:
+      return err("policy nlid minimumLength must be > 0")
 
   ok(p)
 
@@ -549,6 +628,71 @@ proc parseDiff(text: string): seq[FileSection] =
   sections
 
 # ---------------------------------------------------------------------------
+# NLID adjudication (issue #359 Stage A, diff scope)
+# ---------------------------------------------------------------------------
+## Phase-1 units are per-line spans of prose files (the NLID dimension targets
+## Latin-script non-English PROSE the Script detector allows; code is not prose).
+## The detector is an external pinned process (Node + franc-min): it reads
+## `{"line":N,"text":"..."}` JSON lines on stdin and answers
+## `{"line":N,"lang":"..","confidence":X}` JSON lines on stdout. All judgment is
+## the pure `classifyNlid` core; a detector failure is a blocking UNKNOWN.
+
+const NlidProseExtensions = ["md", "mdx", "txt", "rst", "adoc"]
+
+proc isProsePath(path: string): bool {.raises: [].} =
+  extensionOf(path) in NlidProseExtensions
+
+proc runNlidDetector(inputs: Inputs; units: seq[NlidUnit];
+                     unknowns: var seq[string]): seq[NlidDetection] =
+  let pid = $getCurrentProcessId()
+  let unitsPath = getTempDir() / ("nlid_units_" & pid & ".jsonl")
+  let detPath = getTempDir() / ("nlid_det_" & pid & ".jsonl")
+  let errPath = getTempDir() / ("nlid_err_" & pid & ".txt")
+  try:
+    var f = open(unitsPath, fmWrite)
+    for u in units:
+      f.write($(%*{"line": u.line, "text": u.text}) & "\n")
+    f.close()
+  except CatchableError as e:
+    unknowns.add("cannot write nlid units: " & e.msg)
+    return @[]
+  let cmd = quoteShell(inputs.nlidRunner) & " < " & quoteShell(unitsPath) &
+    " > " & quoteShell(detPath) & " 2> " & quoteShell(errPath)
+  let r = runShell(cmd)
+  var errText = ""
+  try:
+    if fileExists(errPath): errText = readFile(errPath)
+  except CatchableError:
+    discard
+  if r.exitCode != 0:
+    unknowns.add("nlid runner failed (" & $r.exitCode & "): " &
+      detail(errText & r.output))
+    return @[]
+  var dets: seq[NlidDetection] = @[]
+  try:
+    for line in readFile(detPath).splitLines():
+      if line.strip().len == 0: continue
+      let node = parseJson(line)
+      let ln = node{"line"}.getInt(-1)
+      let lang = node{"lang"}.getStr("")
+      var conf = 0.0
+      try: conf = node{"confidence"}.getFloat(0.0)
+      except CatchableError: conf = 0.0
+      if ln <= 0:
+        unknowns.add("nlid runner emitted an invalid line id: " & detail(line))
+        continue
+      dets.add(NlidDetection(line: ln, lang: lang, confidence: conf))
+  except CatchableError as e:
+    unknowns.add("nlid runner output unreadable: " & e.msg)
+    return @[]
+  dets
+
+proc optionalFileSha(path: string): string {.raises: [].} =
+  if path.len == 0: return ""
+  try: sha256Hex(readFile(path))
+  except CatchableError: ""
+
+# ---------------------------------------------------------------------------
 # Report assembly
 # ---------------------------------------------------------------------------
 
@@ -577,27 +721,30 @@ proc main() {.raises: [].} =
   # ── tool contract ─────────────────────────────────────────────────────
   var rgVersion = ""
   var rgSha = ""
-  if not fileExists(inputs.rgPath):
-    unknowns.add("ripgrep binary not found: " & inputs.rgPath)
-  else:
-    try: rgSha = sha256Hex(readFile(inputs.rgPath))
-    except CatchableError: rgSha = ""
-    let v = runShell(quoteShell(inputs.rgPath) & " --version")
-    if v.exitCode != 0:
-      unknowns.add("ripgrep --version failed: " & detail(v.output))
+  # ripgrep is the Script detector; the NLID dimension uses its own pinned
+  # process and must not require an --rg it was never given.
+  if inputs.dimension == "script-scan":
+    if not fileExists(inputs.rgPath):
+      unknowns.add("ripgrep binary not found: " & inputs.rgPath)
     else:
-      let first = v.output.splitLines()[0]
-      if first.startsWith("ripgrep "):
-        # Upstream release builds print "ripgrep 14.1.0 (rev <sha>)"; distro
-        # builds print "ripgrep 14.1.0". The policy pins the release number,
-        # not the build revision, so compare the first whitespace token.
-        let rest = first["ripgrep ".len .. ^1].strip()
-        let tokens = strutils.splitWhitespace(rest)
-        if tokens.len > 0:
-          rgVersion = tokens[0]
-      if rgVersion != policy.ripgrepVersion:
-        unknowns.add("ripgrep version mismatch: policy=" & policy.ripgrepVersion &
-          " actual=" & rgVersion)
+      try: rgSha = sha256Hex(readFile(inputs.rgPath))
+      except CatchableError: rgSha = ""
+      let v = runShell(quoteShell(inputs.rgPath) & " --version")
+      if v.exitCode != 0:
+        unknowns.add("ripgrep --version failed: " & detail(v.output))
+      else:
+        let first = v.output.splitLines()[0]
+        if first.startsWith("ripgrep "):
+          # Upstream release builds print "ripgrep 14.1.0 (rev <sha>)"; distro
+          # builds print "ripgrep 14.1.0". The policy pins the release number,
+          # not the build revision, so compare the first whitespace token.
+          let rest = first["ripgrep ".len .. ^1].strip()
+          let tokens = strutils.splitWhitespace(rest)
+          if tokens.len > 0:
+            rgVersion = tokens[0]
+        if rgVersion != policy.ripgrepVersion:
+          unknowns.add("ripgrep version mismatch: policy=" & policy.ripgrepVersion &
+            " actual=" & rgVersion)
 
   var gitVersion = ""
   let gv = gitRun(inputs.repoRoot, @["--version"])
@@ -743,6 +890,88 @@ proc main() {.raises: [].} =
       if not hasNonAscii(additions[i].content) and hasNonAscii(outStr):
         additions[i].postDecode = true
       additions[i].content = outStr
+
+  # ── NLID dimension (issue #359 Stage A): judge decoded prose units ────
+  # Reuses the diff/decode pipeline above; only the detector and adjudication
+  # differ. Wrapped so any unexpected error is a blocking UNKNOWN, never a
+  # crash or a pass.
+  if inputs.dimension == "nlid":
+    try:
+      if inputs.mode != "diff":
+        unknowns.add("nlid --mode " & inputs.mode &
+          " is not implemented in Stage A (diff only)")
+      if not policy.nlidPresent:
+        unknowns.add("policy has no nlid block (required for --dimension nlid)")
+      # optional binding verification when the caller supplies the artifacts
+      for pair in [("--nlid-model", inputs.nlidModel, policy.nlidModelSha),
+                   ("--nlid-entities", inputs.nlidEntities, policy.nlidEntitiesSha),
+                   ("--glossary", inputs.glossaryPath, policy.nlidGlossarySha)]:
+        let got = optionalFileSha(pair[1])
+        if pair[1].len > 0 and got.len > 0 and got != pair[2]:
+          unknowns.add(pair[0] & " sha256 " & got & " != policy " & pair[2])
+      var units: seq[NlidUnit] = @[]
+      var unitToAdd: seq[int] = @[]
+      for i in 0 ..< additions.len:
+        if isProsePath(additions[i].path):
+          units.add(NlidUnit(line: units.len + 1, text: additions[i].content))
+          unitToAdd.add(i)
+      var dets: seq[NlidDetection] = @[]
+      if units.len > 0 and unknowns.len == 0:
+        dets = runNlidDetector(inputs, units, unknowns)
+      let cls = classifyNlid(units, dets, policy.nlidMinimumLength,
+                             policy.nlidConfidenceFloor)
+      var findingNodes: seq[JsonNode] = @[]
+      for fnd in cls.findings:
+        let ai = unitToAdd[fnd.line - 1]
+        findingNodes.add(%*{"path": additions[ai].path, "unit": fnd.line,
+                            "line": additions[ai].lineNo, "detected": fnd.lang,
+                            "confidenceFloor": policy.nlidConfidenceFloor,
+                            "postDecode": additions[ai].postDecode})
+      var unknownNodes: seq[JsonNode] = @[]
+      for u in unknowns: unknownNodes.add(%u)
+      let verdict =
+        if unknowns.len > 0: "UNKNOWN"
+        elif cls.nonEnglish > 0: "FAIL"
+        else: "PASS"
+      let report = %*{
+        "schemaVersion": 2,
+        "dimension": "nlid",
+        "claim": policy.claim,
+        "verdict": verdict,
+        "mode": {"scope": inputs.mode, "scanMode": inputs.scanMode},
+        "policy": {"path": policy.path, "sha256": policy.sha256},
+        "detectors": [
+          {"id": "nlid", "name": policy.nlidDetector, "version": policy.nlidVersion,
+           "modelSha256": policy.nlidModelSha, "entitiesSha256": policy.nlidEntitiesSha,
+           "glossarySha256": policy.nlidGlossarySha}
+        ],
+        "binding": {"baseSha": base, "headSha": inputs.headSha,
+                    "mergeBaseSha": mergeBase, "diffDigestSha256": diffDigest},
+        "criteria": {"nonEnglish": cls.nonEnglish, "unknown": cls.unknown,
+                     "belowConfidenceFloor": cls.belowConfidenceFloor,
+                     "disallowedScript": 0, "koreanLocaleAssets": 0},
+        "findings": findingNodes,
+        "unknowns": unknownNodes,
+        "declaredLimitations": policy.limitations,
+      }
+      try:
+        writeFile(inputs.outPath, report.pretty() & "\n")
+      except CatchableError as e:
+        echo ToolName & " OUTPUT ERROR: " & e.msg
+        quit(ExitUnknown)
+      echo ToolName & ": " & verdict & " (dimension=nlid, units=" & $units.len &
+        ", nonEnglish=" & $cls.nonEnglish & ", unknown=" & $cls.unknown & ")"
+      for f in findingNodes:
+        echo "  NON-ENGLISH: " & f{"path"}.getStr() & ":" &
+          $f{"line"}.getInt() & " " & f{"detected"}.getStr()
+      for u in unknowns: echo "  UNKNOWN: " & u
+      quit(case verdict
+           of "PASS": ExitPass
+           of "FAIL": ExitFail
+           else: ExitUnknown)
+    except CatchableError as e:
+      echo ToolName & " NLID ERROR: " & e.msg
+      quit(ExitUnknown)
 
   # ── scan the collected added lines with the pinned detector ──────────
   var scanPath = ""

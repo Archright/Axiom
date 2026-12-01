@@ -940,3 +940,137 @@ suite "attestor — out-of-tree SHA-bound attestation rejects stale commit/tree 
     ])
     check verifyStaleTree.code == 1
     check "STALE_ATTESTATION_SHA_MISMATCH" in verifyStaleTree.output
+
+suite "nlid — diff-scope adjudication with a stub detector (issue #359 Stage A)":
+  ## The NLID detector is an external pinned process (Node + franc-min) at the
+  ## I/O boundary. These tests inject a DETERMINISTIC stub runner (a bash+grep
+  ## script) so the evaluator WIRING (parse units -> run external detector ->
+  ## pure classifyNlid -> report) is exercised without a Node install. The
+  ## franc-min ACCURACY is not tested here (that needs the pinned runtime); the
+  ## adjudication contract is (NEG-LATIN-01: Latin-script French FAILS).
+
+  proc runNlid(repo, base, head, policy, runner, outPath: string):
+      tuple[code: int, output: string] =
+    run(bins[7], @["--dimension", "nlid",
+                   "--mode", "diff",
+                   "--policy", policy,
+                   "--repo-root", repo,
+                   "--head", head,
+                   "--base", base,
+                   "--nlid-runner", runner,
+                   "--out", outPath])
+
+  let nlidPolicy = block:
+    let p = fixtureDir("nlid_pol") / "policy.yml"
+    writeFile(p, readFile(ScriptPolicy) & """
+nlid:
+  detector: "franc-min"
+  version: "6.2.0"
+  modelSha256: "8a9e225daa848446d520eefa658cae854bc945a6ae871547603f46f8323f148c"
+  entitiesSha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  glossaryPath: "data/translation_lineage/glossary-en-v1.yml"
+  glossarySha256: "1111111111111111111111111111111111111111111111111111111111111111"
+  confidenceFloor: "0.90"
+  minimumLength: "40"
+  baseline: "data/english_only/nlid_baseline.json"
+""")
+    p
+
+  let stubRunner = block:
+    let r = fixtureDir("nlid_stub") / "detect.sh"
+    writeFile(r, """#!/usr/bin/env bash
+while IFS= read -r line; do
+  [ -z "$line" ] && continue
+  if printf '%s' "$line" | grep -q 'francais'; then
+    printf '{"line":%s,"lang":"fr","confidence":0.97}\n' "$(printf '%s' "$line" | sed -E 's/.*"line":([0-9]+).*/\1/')"
+  else
+    printf '{"line":%s,"lang":"en","confidence":0.97}\n' "$(printf '%s' "$line" | sed -E 's/.*"line":([0-9]+).*/\1/')"
+  fi
+done
+""")
+    discard execCmdEx("chmod +x " & quoteShell(r))
+    r
+
+  var nlidRepo = ""
+  var nlidBase = ""
+  block:
+    let d = fixtureDir("nlid_repo")
+    nlidRepo = d / "repo"
+    createDir(nlidRepo)
+    writeFile(nlidRepo / "README.md", "base english line\n")
+    let gi = proc(args: seq[string]) =
+      var cmd = "git -c user.email=fixture@example.com -c user.name=Fixture -c commit.gpgsign=false"
+      for a in args: cmd.add(" " & quoteShell(a))
+      let r = execCmdEx(cmd, workingDir = nlidRepo)
+      if r.exitCode != 0:
+        echo "NLID FIXTURE GIT FAIL: " & cmd & "\n" & r.output
+        quit(1)
+    gi(@["init", "-q"]); gi(@["add", "-A"]); gi(@["commit", "-q", "-m", "base"])
+    nlidBase = execCmdEx("git rev-parse HEAD", workingDir = nlidRepo).output.strip()
+
+  test "clean English markdown diff -> PASS (zero criteria)":
+    var repo = nlidRepo
+    writeFile(repo / "README.md",
+      "base english line\nThis markdown paragraph is a plain English sentence long enough to judge.\n")
+    let gc = proc(msg: string) =
+      for a in @[@["add", "-A"], @["commit", "-q", "-m", msg]]:
+        discard execCmdEx("git -c user.email=f@e.x -c user.name=F -c commit.gpgsign=false " &
+          a.mapIt(quoteShell(it)).join(" "), workingDir = repo)
+    gc("en")
+    let head = execCmdEx("git rev-parse HEAD", workingDir = repo).output.strip()
+    let outPath = repo.parentDir / "nlid-report.json"
+    let r = runNlid(repo, nlidBase, head, nlidPolicy, stubRunner, outPath)
+    if r.code != 0: echo "nlid expected PASS, got " & $r.code & ":\n" & r.output
+    check r.code == 0
+    let rep = parseJson(readFile(outPath))
+    check rep{"dimension"}.getStr() == "nlid"
+    check rep{"verdict"}.getStr() == "PASS"
+    check rep{"criteria"}{"nonEnglish"}.getInt() == 0
+    check rep{"binding"}{"headSha"}.getStr() == head
+
+  test "NEG-LATIN-01: Latin-script French prose -> FAIL (nonEnglish > 0)":
+    var repo = fixtureDir("nlid_fr") / "repo"
+    createDir(repo)
+    let gi = proc(args: seq[string]) =
+      var cmd = "git -c user.email=fixture@example.com -c user.name=Fixture -c commit.gpgsign=false"
+      for a in args: cmd.add(" " & quoteShell(a))
+      let r = execCmdEx(cmd, workingDir = repo)
+      if r.exitCode != 0: quit(1)
+    gi(@["init", "-q"])
+    writeFile(repo / "README.md", "base english line\n")
+    gi(@["add", "-A"]); gi(@["commit", "-q", "-m", "base"])
+    let base = execCmdEx("git rev-parse HEAD", workingDir = repo).output.strip()
+    writeFile(repo / "README.md",
+      "base english line\nCeci est une phrase francais suffisamment longue pour etre jugee.\n")
+    gi(@["add", "-A"]); gi(@["commit", "-q", "-m", "fr"])
+    let head = execCmdEx("git rev-parse HEAD", workingDir = repo).output.strip()
+    let outPath = repo.parentDir / "nlid-report.json"
+    let r = runNlid(repo, base, head, nlidPolicy, stubRunner, outPath)
+    if r.code != 1: echo "nlid expected FAIL, got " & $r.code & ":\n" & r.output
+    check r.code == 1
+    let rep = parseJson(readFile(outPath))
+    check rep{"verdict"}.getStr() == "FAIL"
+    check rep{"criteria"}{"nonEnglish"}.getInt() >= 1
+    check rep{"findings"}.getElems().len >= 1
+    check rep{"findings"}[0]{"detected"}.getStr() != "en"
+
+  test "detector failure is a blocking UNKNOWN, never a pass":
+    var repo = fixtureDir("nlid_fail") / "repo"
+    createDir(repo)
+    let gi = proc(args: seq[string]) =
+      var cmd = "git -c user.email=fixture@example.com -c user.name=Fixture -c commit.gpgsign=false"
+      for a in args: cmd.add(" " & quoteShell(a))
+      let r = execCmdEx(cmd, workingDir = repo)
+      if r.exitCode != 0: quit(1)
+    gi(@["init", "-q"])
+    writeFile(repo / "README.md", "base\n")
+    gi(@["add", "-A"]); gi(@["commit", "-q", "-m", "base"])
+    let base = execCmdEx("git rev-parse HEAD", workingDir = repo).output.strip()
+    writeFile(repo / "README.md",
+      "base\nAn added English line that is definitely long enough to be a unit.\n")
+    gi(@["add", "-A"]); gi(@["commit", "-q", "-m", "en"])
+    let head = execCmdEx("git rev-parse HEAD", workingDir = repo).output.strip()
+    let outPath = repo.parentDir / "nlid-fail.json"
+    let r = runNlid(repo, base, head, nlidPolicy, "/bin/false", outPath)
+    check r.code == 2
+    check parseJson(readFile(outPath)){"verdict"}.getStr() == "UNKNOWN"
