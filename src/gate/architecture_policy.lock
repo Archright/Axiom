@@ -165,8 +165,8 @@ description = "DEBT#201: counts pure forwarding stubs in src/core/. Hub stubs (a
 # Required strings that must appear verbatim in AGENTS.md to enforce the
 # "memory-only SSOT" rule: project policy must live in AGENTS.md, not in
 # agent session memory or ephemeral notes.
-no_memory_records = "메모리에 기록하지 말 것"
-agents_ssot = "프로젝트 정책/규칙/컨벤션은 모두 AGENTS.md에"
+no_memory_records = "Do not write to memory"
+agents_ssot = "All project policy/rules/conventions belong in AGENTS.md"
 
 
 [legacy_violations]

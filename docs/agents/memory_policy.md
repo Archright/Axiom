@@ -4,8 +4,8 @@ This file is **auto-generated** from `[memory_policy_markers]` in `src/gate/arch
 
 AGENTS.md must contain the following markers verbatim:
 
-- **agents_ssot**: `프로젝트 정책/규칙/컨벤션은 모두 AGENTS.md에`
-- **no_memory_records**: `메모리에 기록하지 말 것`
+- **agents_ssot**: `All project policy/rules/conventions belong in AGENTS.md`
+- **no_memory_records**: `Do not write to memory`
 
 ## Rationale
 
