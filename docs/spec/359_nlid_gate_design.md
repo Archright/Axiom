@@ -170,11 +170,21 @@ reviewable, test-pinned event (the same posture as the Script pattern).
 ### 2.3 The NLID dimension
 
 Natural-language identification over the same decoded, in-scope units. A "unit" is a coherent
-prose span: Phase 1 uses **per-line** units for prose file types and **per-string** units for
-non-prose data carriers (JSON string values), because `franc` needs enough trigram mass and
-per-line keeps findings localisable. Units below the detector's declared minimum length, and
-any `und` (undetermined) classification, are **UNKNOWN** — never `en` (`english_only_policy.md:204-226`;
-ADR-0050 §c.3). A classification below the configured confidence floor is also UNKNOWN.
+prose span. For prose file types Phase 1 aggregates **consecutive added prose lines into
+paragraph blocks**: structural lines (markdown headings, fenced code) and lines with no
+alphabetic prose are excluded, inline code and link markup are stripped, and consecutive prose
+lines are joined so `franc` has the trigram mass it needs. Non-prose data carriers (JSON
+string values) use **per-string** units.
+
+**Why blocks, not lines (measured 2026-12-01, issue #359).** `franc-min` normalizes its top
+language to confidence `1.0`, so the confidence floor cannot reject a bad guess. Judged
+per-line, short English fragments — a heading, a bullet, a code-dominated line — were
+classified `fra`/`nld`/`tgl` at `1.0` and failed the dimension. The same English text judged
+as a contiguous block is `en`, while French and Spanish prose stay non-English (see the
+NEG-LATIN and FP-BLOCK fixtures). A per-unit class the detector cannot classify (a span below
+the declared minimum length, an `und` guess, or a below-floor guess) is **UNKNOWN** — never
+`en` (`english_only_policy.md` §10; ADR-0050 §c.3). Per-unit UNKNOWN is reported and, under
+Migration, does not by itself fail the verdict; it blocks under Strict.
 
 Criterion counters are reported **separately and never summed** (`english_only_policy.md:121-138`):
 `nonEnglish`, `unknown`, `belowConfidenceFloor`, plus the pre-existing `disallowedScript` and
@@ -412,6 +422,7 @@ which already builds the evaluators with the workflow's exact flags —
 |---|---|---|---|
 | **NEG-SKIP-01** | a landing venue where the `nlid` sub-job result is `skipped` (or the dimension is absent) | `publication_report` -> **UNKNOWN**, never PASS | aggregator fold `:171-183`; assert `verdict == "UNKNOWN"` and `unresolvedUnknownCount > 0` |
 | **NEG-LATIN-01** | a `--mode diff`/`tree` run whose decoded content is plain French prose (Latin Script, so the Script detector passes) | NLID -> **FAIL** (`nonEnglish > 0`) | NLID runner fixture; assert `verdict == "FAIL"` and a `findings[]` entry with `detected != "en"` |
+| **FP-BLOCK-01** | a diff adding legitimate English prose whose individual lines include a heading, an inline-code-dominated line, and a short fragment (the measured `fra`/`nld`/`tgl` false positives) | NLID -> **PASS** (`nonEnglish == 0`) because consecutive prose lines are judged as one block | `tests/ci/test_nlid_classify.nim` block-builder cases + end-to-end diff fixture; assert no `findings[]` and `verdict == "PASS"` |
 | **NEG-ESCAPE-01** | added (or tree) content containing the ASCII bytes `\uD55C\uAE00` | decode -> Hangul -> **FAIL** (`disallowedScript > 0`, `postDecode == true`) | decode unit + Script scan; assert `verdict == "FAIL"` and a `violations[]` entry with `postDecode == true` |
 | **clean canary PASS** | an all-ASCII English added line / all-English tree slice | **PASS** (`violations == 0`, `unknowns == 0`) | assert `verdict == "PASS"` |
 

@@ -642,6 +642,35 @@ const NlidProseExtensions = ["md", "mdx", "txt", "rst", "adoc"]
 proc isProsePath(path: string): bool {.raises: [].} =
   extensionOf(path) in NlidProseExtensions
 
+proc collectNlidUnits(additions: seq[Addition]):
+    tuple[units: seq[NlidUnit]; toAdd: seq[int]] {.raises: [].} =
+  ## Group consecutive added prose lines of one file into paragraph blocks (see
+  ## buildNlidBlocks) before the detector runs. A per-line unit made short
+  ## English fragments (headings, bullets, code-dominated lines) a measured
+  ## false-positive source; a contiguous block restores the trigram mass.
+  var runLines: seq[NlidLine] = @[]
+  var runIdx: seq[int] = @[]
+  var prevPath = ""
+  var prevLineNo = -1
+  template flush() =
+    if runLines.len > 0:
+      for b in buildNlidBlocks(runLines):
+        result.units.add(NlidUnit(line: result.units.len + 1, text: b.text))
+        result.toAdd.add(runIdx[b.firstIdx])
+      runLines = @[]
+      runIdx = @[]
+  for i in 0 ..< additions.len:
+    if not isProsePath(additions[i].path):
+      continue
+    let a = additions[i]
+    if runLines.len > 0 and (a.path != prevPath or a.lineNo != prevLineNo + 1):
+      flush()
+    runLines.add(NlidLine(lineNo: a.lineNo, text: a.content))
+    runIdx.add(i)
+    prevPath = a.path
+    prevLineNo = a.lineNo
+  flush()
+
 proc runNlidDetector(inputs: Inputs; units: seq[NlidUnit];
                      unknowns: var seq[string]): seq[NlidDetection] =
   let pid = $getCurrentProcessId()
@@ -915,12 +944,9 @@ proc main() {.raises: [].} =
         let got = optionalFileSha(pair[1])
         if pair[1].len > 0 and got.len > 0 and got != pair[2]:
           unknowns.add(pair[0] & " sha256 " & got & " != policy " & pair[2])
-      var units: seq[NlidUnit] = @[]
-      var unitToAdd: seq[int] = @[]
-      for i in 0 ..< additions.len:
-        if isProsePath(additions[i].path):
-          units.add(NlidUnit(line: units.len + 1, text: additions[i].content))
-          unitToAdd.add(i)
+      let collected = collectNlidUnits(additions)
+      let units = collected.units
+      let unitToAdd = collected.toAdd
       var dets: seq[NlidDetection] = @[]
       if units.len > 0 and unknowns.len == 0:
         dets = runNlidDetector(inputs, units, unknowns)
