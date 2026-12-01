@@ -66,19 +66,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-    # The job id is the check context -- do not add `name:` (adding it would change
-    # the context to the name). Subject to the pre-registration uniqueness precheck.
+  # The job id is the check context -- do not add `name:` (adding it would change
+  # the context to the name). Subject to the pre-registration uniqueness precheck.
   generation-acceptance:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 30
     env:
-            # RESULTS_DIR is exported via $GITHUB_ENV in the [init] step, not as job-level
-            # env -- runner context is not allowed in jobs.<job_id>.env
-            # (workflow schema; this violation caused the "workflow file issue" registration failure).
+      # RESULTS_DIR is exported via $GITHUB_ENV in the [init] step, not as job-level
+      # env -- runner context is not allowed in jobs.<job_id>.env
+      # (workflow schema; this violation caused the "workflow file issue" registration failure).
       DRIVER_REF: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.sha }}
       CANDIDATE_REF: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.sha }}
     steps:
-            # -- Initialize result protocol ----------------------------------
+      # -- Initialize result protocol ----------------------------------
       - name: "[init] result protocol init"
         run: |
           set -euo pipefail
@@ -87,9 +87,9 @@ jobs:
           mkdir -p "$RESULTS_DIR"
           echo "GPA results dir: $RESULTS_DIR"
 
-            # -- Driver: trusted tree (base ref) -----------------------------
-            # Pin the ref **explicitly** to base -- the default checkout of pull_request is
-            # the merge commit, and the workflow file inside it is writable by the candidate.
+      # -- Driver: trusted tree (base ref) -----------------------------
+      # Pin the ref **explicitly** to base -- the default checkout of pull_request is
+      # the merge commit, and the workflow file inside it is writable by the candidate.
       - name: "[driver] Checkout the TRUSTED base tree (judgment code + criteria)"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,18 +97,18 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-            # -- Candidate: data only ----------------------------------------
+      # -- Candidate: data only ----------------------------------------
       - name: "[candidate] Checkout the candidate tree (DATA ONLY — never executed)"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.sha }}
           path: candidate
           persist-credentials: false
-                    # fetch-depth 0 -- needed for the completeness witness of the server-derived file list
-                    # (local diff witness) and for blob sha computation of the candidate tree.
+          # fetch-depth 0 -- needed for the completeness witness of the server-derived file list
+          # (local diff witness) and for blob sha computation of the candidate tree.
           fetch-depth: 0
 
-            # -- Changed file list: server-derived + execution surface intersection ------
+      # -- Changed file list: server-derived + execution surface intersection ------
       - name: "[surface] Server-derived changed-file list + execution-surface intersection"
         id: surface
         env:
@@ -128,26 +128,26 @@ jobs:
 
           reject() {
             echo "REJECTED:DIFF_UNAVAILABLE" > "$RES/surface.result"
-                        echo "::error::GPA -- $1 (fail-closed: an unobservable input is not read as pass)"
+            echo "::error::GPA -- $1 (fail-closed: an unobservable input is not read as pass)"
             exit 0
           }
 
-                    # -- 1) Server-derived changed file list ------------------------
-                    # pull_request: PR files API (the diff computed by GitHub -- do not trust the
-                    #   file list produced by the candidate).
-                    # merge_group: no PR object -> compare base...head via the compare API.
-                    #   merge_group's head_sha is a temporary merge commit created by the queue and
-                    #   **differs** from the PR head (MUST#9). Still, base_sha...head_sha comparison
-                    #   exactly gives "the change of the candidate commit created by the queue relative to base".
-                    # workflow_dispatch: no PR -> use the first parent of the commit as base and
-                    #   use the same compare API (manual re-verification path).
+          # -- 1) Server-derived changed file list ------------------------
+          # pull_request: PR files API (the diff computed by GitHub -- do not trust the
+          #   file list produced by the candidate).
+          # merge_group: no PR object -> compare base...head via the compare API.
+          #   merge_group's head_sha is a temporary merge commit created by the queue and
+          #   **differs** from the PR head (MUST#9). Still, base_sha...head_sha comparison
+          #   exactly gives "the change of the candidate commit created by the queue relative to base".
+          # workflow_dispatch: no PR -> use the first parent of the commit as base and
+          #   use the same compare API (manual re-verification path).
           BASE=""; HEAD=""; SOURCE=""
           if [ -n "${PR_NUMBER:-}" ]; then
             SOURCE="pull_request_files_api"
             BASE="$PR_BASE"; HEAD="$PR_HEAD"
             gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
               --jq '.[].filename' > "$RES/changed_server.txt" \
-                            || reject "could not obtain the server-derived PR file list"
+              || reject "could not obtain the server-derived PR file list"
           else
             if [ -n "${MG_BASE:-}" ] && [ -n "${MG_HEAD:-}" ]; then
               SOURCE="merge_group_compare_api"
@@ -159,46 +159,46 @@ jobs:
                 # 1-commit root (G4_ROOT) fallback when ${CANDIDATE_REF}^ does not exist
                 BASE="$(git -C candidate rev-parse "${CANDIDATE_REF}" 2>/dev/null || echo 4b825dc642cb6eb9a060e54bf8d69288fbee4904)"
               fi
-                            [ -n "$BASE" ] || reject "cannot determine the base commit (first parent) of the dispatch path"
+              [ -n "$BASE" ] || reject "cannot determine the base commit (first parent) of the dispatch path"
             fi
             gh api "repos/$REPO/compare/$BASE...$HEAD" --jq '.files[].filename' \
               > "$RES/changed_server.txt" \
-                            || reject "could not obtain the server-derived compare list"
+              || reject "could not obtain the server-derived compare list"
           fi
           sort -u "$RES/changed_server.txt" -o "$RES/changed_server.txt"
 
-                    # -- 2) Completeness witness (local diff witness) -----------------
-                    # Both APIs cap the file count (PR files 3000 / compare 300).
-                    # A truncated list can be misread as "no change", so cross-check the **local
-                    # diff of the same two commits** (against the server-received tree). If even one file
-                    # is in the local list but not in the server list, it was truncated -> fail-closed.
+          # -- 2) Completeness witness (local diff witness) -----------------
+          # Both APIs cap the file count (PR files 3000 / compare 300).
+          # A truncated list can be misread as "no change", so cross-check the **local
+          # diff of the same two commits** (against the server-received tree). If even one file
+          # is in the local list but not in the server list, it was truncated -> fail-closed.
           MB="$(git -C candidate merge-base "$BASE" "$HEAD" 2>/dev/null)"
-                    [ -n "$MB" ] || reject "cannot determine the merge-base of base/head"
+          [ -n "$MB" ] || reject "cannot determine the merge-base of base/head"
           git -C candidate diff --name-only "$MB" "$HEAD" 2>/dev/null | sort -u > "$RES/changed_local.txt"
           MISSING="$(comm -23 "$RES/changed_local.txt" "$RES/changed_server.txt" 2>/dev/null)"
           COMM_RC=$?
           if [ "$COMM_RC" -ne 0 ]; then
-                        reject "completeness cross-check (comm) of the changed file list failed"
+            reject "completeness cross-check (comm) of the changed file list failed"
           fi
           if [ -n "$MISSING" ]; then
-                        reject "the server-derived file list was truncated (missing: $(echo "$MISSING" | tr '\n' ' '))"
+            reject "the server-derived file list was truncated (missing: $(echo "$MISSING" | tr '\n' ' '))"
           fi
           cp "$RES/changed_server.txt" "$RES/changed.txt"
 
-                    # -- 2b) Deleted path list (sole basis for the L1 parsing exemption) ------
-                    # A deletion is a legitimate change where the YAML does not exist in the candidate tree.
-                    # The authority of status is not the server but **the candidate's Git tree**:
-                    # record only paths deleted relative to merge-base(B, H). If a path not in this
-                    # list is absent from the candidate tree, it fails closed as before.
+          # -- 2b) Deleted path list (sole basis for the L1 parsing exemption) ------
+          # A deletion is a legitimate change where the YAML does not exist in the candidate tree.
+          # The authority of status is not the server but **the candidate's Git tree**:
+          # record only paths deleted relative to merge-base(B, H). If a path not in this
+          # list is absent from the candidate tree, it fails closed as before.
           git -C candidate diff --name-only --diff-filter=D "$MB" "$HEAD" 2>/dev/null \
             | sort -u > "$RES/removed_local.txt"
 
-                    # -- 3) Execution surface intersection --------------------------
-                    # surface = merge_admission.json's trustSurface (base tree -- the Driver's
-                    #   criterion) U .github/workflows/** U .github/actions/** U
+          # -- 3) Execution surface intersection --------------------------
+          # surface = merge_admission.json's trustSurface (base tree -- the Driver's
+          #   criterion) U .github/workflows/** U .github/actions/** U
           #   config/policy/** ∪ dynamic/**
-                    # (heredoc body becomes column 0 after block-scalar dedent -- align intentionally
-                    #  because an indented Python top-level block raises IndentationError.)
+          # (heredoc body becomes column 0 after block-scalar dedent -- align intentionally
+          #  because an indented Python top-level block raises IndentationError.)
           cat > "$RES/surface.py" <<'PY'
           import fnmatch, json, sys
 
@@ -249,7 +249,7 @@ jobs:
           PY
           python3 "$RES/surface.py" "$RES/changed.txt" \
             "config/policy/merge_admission.json" "$RES/surface.json" \
-                        || reject "failed to compute the execution surface intersection"
+            || reject "failed to compute the execution surface intersection"
 
           HAS_DELTA="$(python3 -c 'import json,sys;print("true" if json.load(open(sys.argv[1]))["hasSurfaceDelta"] else "false")' "$RES/surface.json")"
           MONITOR_CHANGED="$(python3 -c 'import json,sys;print("true" if json.load(open(sys.argv[1]))["monitorChanged"] else "false")' "$RES/surface.json")"
@@ -259,12 +259,12 @@ jobs:
           echo "diff_source=$SOURCE" >> "$GITHUB_OUTPUT"
           echo "changed file list source: $SOURCE (base=$BASE head=$HEAD)"
 
-            # -- fast-path: no execution surface change ----------------------
+      # -- fast-path: no execution surface change ----------------------
       - name: "[verdict] fast-path — NO_SURFACE_DELTA"
         if: steps.surface.outputs.has_surface_delta == 'false'
         env:
-                    # DEBT#516: if there is a monitor change, this step does not declare the final
-                    # verdict -- the L4-iso isolation self-test decides in the final verdict below.
+          # DEBT#516: if there is a monitor change, this step does not declare the final
+          # verdict -- the L4-iso isolation self-test decides in the final verdict below.
           MONITOR_CHANGED: ${{ steps.surface.outputs.monitor_changed }}
         run: |
           set -euo pipefail
@@ -276,19 +276,19 @@ jobs:
             echo "- changed files: $(wc -l < "$RES/changed.txt")"
             echo "- execution-surface delta: none"
             if [ "${MONITOR_CHANGED:-false}" = "true" ]; then
-                            echo "- verdict: DEFERRED -- monitor change: the L4-iso isolation self-test decides finally (see the final verdict below)"
+              echo "- verdict: DEFERRED -- monitor change: the L4-iso isolation self-test decides finally (see the final verdict below)"
             else
-                            echo "- verdict: ACCEPTED (fast path -- no change to the verified surface)"
+              echo "- verdict: ACCEPTED (fast path -- no change to the verified surface)"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           echo "GPA: NO_SURFACE_DELTA — the candidate touches no execution surface; the full L1~L4 acceptance is not applicable (monitor-only changes are adjudicated by L4-iso)."
 
-            # -- Toolchain (L2/L4 build with the base tree's tools, L4-iso with the candidate
-            #    tree's tools) --------------------------------------------------
-            # A monitor-only PR (has_surface_delta=false, monitor_changed=true) still needs the
-            # toolchain because L4-iso builds the candidate monitor with nim.
-            # 2026-11-07 run 42362547342: due to this condition mismatch, the isolated build
-            # died with `nim: command not found` -- the trigger path of DEBT#516.
+      # -- Toolchain (L2/L4 build with the base tree's tools, L4-iso with the candidate
+      #    tree's tools) --------------------------------------------------
+      # A monitor-only PR (has_surface_delta=false, monitor_changed=true) still needs the
+      # toolchain because L4-iso builds the candidate monitor with nim.
+      # 2026-11-07 run 42362547342: due to this condition mismatch, the isolated build
+      # died with `nim: command not found` -- the trigger path of DEBT#516.
       - name: "[toolchain] pinned Axiom toolchain (same supply path as the drift workflow)"
         if: steps.surface.outputs.has_surface_delta == 'true' || steps.surface.outputs.monitor_changed == 'true'
         uses: ./.github/actions/setup-axiom-toolchain
@@ -302,13 +302,13 @@ jobs:
           # before L2 builds tools/merge_ruleset_drift_monitor.nim.
           skip-nimble-install: 'false'
           cache-save-enabled: 'false'
-                    # github.sha in pull_request is the merge commit (an object absent from the driver
-                    # workspace), so rev-parse dies with exit 128. The main workspace is
-                    # driver(base) and what the toolchain compiles is also the driver's tool --
-                    # pass the base sha (consistent with the trust model).
+          # github.sha in pull_request is the merge commit (an object absent from the driver
+          # workspace), so rev-parse dies with exit 128. The main workspace is
+          # driver(base) and what the toolchain compiles is also the driver's tool --
+          # pass the base sha (consistent with the trust model).
           cache-build-source: ${{ env.DRIVER_REF }}
 
-            # -- L1 static: parse the candidate's changed workflow/action YAML -------
+      # -- L1 static: parse the candidate's changed workflow/action YAML -------
       - name: "[L1] static — parse the candidate's changed workflow/action YAML"
         if: steps.surface.outputs.has_surface_delta == 'true'
         run: |
@@ -317,45 +317,45 @@ jobs:
           RES="$RESULTS_DIR"
           if ! python3 -c 'import yaml' 2>/dev/null; then
             echo "REJECTED:TOOLCHAIN_UNAVAILABLE" > "$RES/L1.result"
-                        echo "::error::GPA L1 -- PyYAML is unavailable (cannot verify = fail-closed)"
+            echo "::error::GPA L1 -- PyYAML is unavailable (cannot verify = fail-closed)"
             exit 0
           fi
           grep -E '^\.github/(workflows|actions)/.*\.ya?ml$' "$RES/changed.txt" > "$RES/wf_list.txt"
           GREP_RC=$?
           if [ "$GREP_RC" -gt 1 ]; then
             echo "REJECTED:INCOMPLETE" > "$RES/L1.result"
-                        echo "::error::GPA L1 -- could not read the changed file list (grep rc=$GREP_RC) (fail-closed)"
+            echo "::error::GPA L1 -- could not read the changed file list (grep rc=$GREP_RC) (fail-closed)"
             exit 0
           fi
           mapfile -t WFS < "$RES/wf_list.txt"
           if [ "${#WFS[@]}" -eq 0 ]; then
             echo "OK" > "$RES/L1.result"
-                        echo "L1: no changed workflow/action YAML file -- 0 parse targets"
+            echo "L1: no changed workflow/action YAML file -- 0 parse targets"
             exit 0
           fi
           for f in "${WFS[@]}"; do
             if [ ! -f "candidate/$f" ]; then
-                            # A deletion is not a parse target -- removed_local.txt is the sole basis.
-                            # If the file is absent but not in the list, the list is wrong, so stay fail-closed.
+              # A deletion is not a parse target -- removed_local.txt is the sole basis.
+              # If the file is absent but not in the list, the list is wrong, so stay fail-closed.
               if grep -Fxq "$f" "$RES/removed_local.txt" 2>/dev/null; then
-                                echo "L1: deleted $f (no parse target -- a deletion is not YAML_PARSE)"
+                echo "L1: deleted $f (no parse target -- a deletion is not YAML_PARSE)"
                 continue
               fi
               echo "REJECTED:YAML_PARSE" > "$RES/L1.result"
-                            echo "::error::GPA L1 -- the changed workflow file is absent from the candidate tree: $f"
+              echo "::error::GPA L1 -- the changed workflow file is absent from the candidate tree: $f"
               exit 0
             fi
             if ! python3 -c 'import sys,yaml; yaml.safe_load(open(sys.argv[1], encoding="utf-8"))' \
                  "candidate/$f" 2>"$RES/l1_err.txt"; then
               echo "REJECTED:YAML_PARSE" > "$RES/L1.result"
-                            echo "::error::GPA L1 -- YAML parse failed: $f ($(head -n 1 "$RES/l1_err.txt"))"
+              echo "::error::GPA L1 -- YAML parse failed: $f ($(head -n 1 "$RES/l1_err.txt"))"
               exit 0
             fi
             echo "L1: parsed $f"
           done
           echo "OK" > "$RES/L1.result"
 
-            # -- L2 policy 3-leg: base tool + candidate values + live ruleset ----
+      # -- L2 policy 3-leg: base tool + candidate values + live ruleset ----
       - name: "[L2] policy ⇔ constants ⇔ live ruleset (base-built monitor, candidate values)"
         if: steps.surface.outputs.has_surface_delta == 'true'
         env:
@@ -382,40 +382,40 @@ jobs:
             exit 0
           }
 
-                    # -- (a) Build the drift tool from the base tree ---------------
-                    # The judging logic comes from the **base (Driver)** tree, not the candidate.
-                    # This prevents the candidate from tampering with the tool to neutralize L2.
+          # -- (a) Build the drift tool from the base tree ---------------
+          # The judging logic comes from the **base (Driver)** tree, not the candidate.
+          # This prevents the candidate from tampering with the tool to neutralize L2.
           if ! nim c --hints:off -o:bin/gpa_drift_monitor \
                tools/merge_ruleset_drift_monitor.nim > "$RES/l2_build.log" 2>&1; then
             echo "REJECTED:TOOLCHAIN_UNAVAILABLE" > "$RES/L2.result"
-                        echo "::error::GPA L2 -- drift tool build from the base tree failed (cannot judge = fail-closed)"
+            echo "::error::GPA L2 -- drift tool build from the base tree failed (cannot judge = fail-closed)"
             tail -n 20 "$RES/l2_build.log"
             exit 0
           fi
 
-                    # -- (b) live ruleset lookup (GPA direct tier) ------------------
-                    # The job's GITHUB_TOKEN can read repo rulesets (measured 2026-10-21).
-                    # If it cannot read, do not degrade to a degraded mode but fail closed --
-                    # do not disguise a partial judgment as all GREEN.
-                    # ruleset identification is **name resolution**, not a numeric id (policy v1.19.0
-                    # hybrid authority rotation): a ruleset numeric id is a repository-scoped
-                    # resource reissued on recreation, and the old id (20303214, belonging to the old repo)
-                    # 404s in the new repo. The resolution semantics are
+          # -- (b) live ruleset lookup (GPA direct tier) ------------------
+          # The job's GITHUB_TOKEN can read repo rulesets (measured 2026-10-21).
+          # If it cannot read, do not degrade to a degraded mode but fail closed --
+          # do not disguise a partial judgment as all GREEN.
+          # ruleset identification is **name resolution**, not a numeric id (policy v1.19.0
+          # hybrid authority rotation): a ruleset numeric id is a repository-scoped
+          # resource reissued on recreation, and the old id (20303214, belonging to the old repo)
+          # 404s in the new repo. The resolution semantics are
           # tools/merge_ruleset_drift_monitor.nim(resolveMainRuleset)·
-                    # identical to tools/ci/landing_observe.sh -- all selection conditions:
+          # identical to tools/ci/landing_observe.sh -- all selection conditions:
           # name=="main" ∧ enforcement=="active" ∧ target=="branch" ∧
-                    # source==repository level AND conditions target refs/heads/main AND
-                    # required_status_checks composition matches the policy expectation + rules/branches/main
-                    # cross-check. Exactly 1 -> resolution success / 0 or 2+ -> fail-closed /
-                    # lookup failure or incomplete pages -> UNKNOWN (distinct from empty result; all
-                    # fail closed as REJECTED:RULESET_UNAVAILABLE).
-                    # The expected context set is derived from the **base** policy -- resolution must be
-                    # independent of the candidate expectation so the PROMOTION_PENDING path is preserved.
+          # source==repository level AND conditions target refs/heads/main AND
+          # required_status_checks composition matches the policy expectation + rules/branches/main
+          # cross-check. Exactly 1 -> resolution success / 0 or 2+ -> fail-closed /
+          # lookup failure or incomplete pages -> UNKNOWN (distinct from empty result; all
+          # fail closed as REJECTED:RULESET_UNAVAILABLE).
+          # The expected context set is derived from the **base** policy -- resolution must be
+          # independent of the candidate expectation so the PROMOTION_PENDING path is preserved.
           if ! gh api --paginate --slurp \
                "repos/$REPO/rulesets?includes_parents=true&per_page=100" \
                > "$RES/ruleset_pages.json" 2>"$RES/l2_list_err.txt"; then
             echo "REJECTED:RULESET_UNAVAILABLE" > "$RES/L2.result"
-                        echo "::error::GPA L2 -- ruleset list (all pages) lookup failed -- UNKNOWN (including incomplete pages; distinct from empty result) = fail-closed: $(head -n 1 "$RES/l2_list_err.txt")"
+            echo "::error::GPA L2 -- ruleset list (all pages) lookup failed -- UNKNOWN (including incomplete pages; distinct from empty result) = fail-closed: $(head -n 1 "$RES/l2_list_err.txt")"
             exit 0
           fi
           BASE_EXPECTED="$(jq -r '[.requiredValidations[]?.job, .requiredWorkflowDetection.verdictJob]
@@ -434,7 +434,7 @@ jobs:
                 | .[].id' "$RES/ruleset_pages.json" 2>/dev/null)
           if [ "${#CANDS[@]}" -eq 0 ] || [ -z "${CANDS[0]:-}" ]; then
             echo "REJECTED:RULESET_UNAVAILABLE" > "$RES/L2.result"
-                        echo "::error::GPA L2 -- name resolution: 0 candidate at list level (name/enforcement/target/source mismatch -- org-owned, push-target, and disabled all excluded) = fail-closed"
+            echo "::error::GPA L2 -- name resolution: 0 candidate at list level (name/enforcement/target/source mismatch -- org-owned, push-target, and disabled all excluded) = fail-closed"
             exit 0
           fi
           MATCHED=""
@@ -442,7 +442,7 @@ jobs:
           for cid in "${CANDS[@]}"; do
             if ! gh api "repos/$REPO/rulesets/$cid" > "$RES/cand_$cid.json" 2>"$RES/l2_cand_err.txt"; then
               echo "REJECTED:RULESET_UNAVAILABLE" > "$RES/L2.result"
-                            echo "::error::GPA L2 -- name resolution: detail lookup of ruleset $cid failed -- UNKNOWN = fail-closed: $(head -n 1 "$RES/l2_cand_err.txt")"
+              echo "::error::GPA L2 -- name resolution: detail lookup of ruleset $cid failed -- UNKNOWN = fail-closed: $(head -n 1 "$RES/l2_cand_err.txt")"
               exit 0
             fi
             COND_OK="$(jq -r '([.conditions.ref_name.include[]?]
@@ -461,36 +461,36 @@ jobs:
           done
           if [ "$MATCH_COUNT" -eq 0 ]; then
             echo "REJECTED:RULESET_UNAVAILABLE" > "$RES/L2.result"
-                        echo "::error::GPA L2 -- name resolution: 0 of ${#CANDS[@]} candidates satisfy the selection conditions (conditions->main, required_status_checks==policy expectation) = fail-closed"
+            echo "::error::GPA L2 -- name resolution: 0 of ${#CANDS[@]} candidates satisfy the selection conditions (conditions->main, required_status_checks==policy expectation) = fail-closed"
             exit 0
           fi
           if [ "$MATCH_COUNT" -ge 2 ]; then
             echo "REJECTED:RULESET_UNAVAILABLE" > "$RES/L2.result"
-                        echo "::error::GPA L2 -- name resolution: ${MATCH_COUNT} ruleset(s) satisfy the selection conditions -- admission surface ambiguous = fail-closed"
+            echo "::error::GPA L2 -- name resolution: ${MATCH_COUNT} ruleset(s) satisfy the selection conditions -- admission surface ambiguous = fail-closed"
             exit 0
           fi
           if ! gh api "repos/$REPO/rules/branches/main" > "$RES/branch_rules.json" 2>"$RES/l2_branch_err.txt"; then
             echo "REJECTED:RULESET_UNAVAILABLE" > "$RES/L2.result"
-                        echo "::error::GPA L2 -- rules/branches/main cross-check lookup failed -- UNKNOWN = fail-closed: $(head -n 1 "$RES/l2_branch_err.txt")"
+            echo "::error::GPA L2 -- rules/branches/main cross-check lookup failed -- UNKNOWN = fail-closed: $(head -n 1 "$RES/l2_branch_err.txt")"
             exit 0
           fi
           if ! jq -e --argjson id "$MATCHED" 'map(.ruleset_id? == $id) | any' \
                "$RES/branch_rules.json" >/dev/null 2>&1; then
             echo "REJECTED:RULESET_UNAVAILABLE" > "$RES/L2.result"
-                        echo "::error::GPA L2 -- cross-check failed: ruleset $MATCHED is absent from the rules/branches/main response = fail-closed"
+            echo "::error::GPA L2 -- cross-check failed: ruleset $MATCHED is absent from the rules/branches/main response = fail-closed"
             exit 0
           fi
           cp "$RES/cand_$MATCHED.json" "$RES/live_ruleset.json"
-                    echo "L2: name resolution of ruleset \"main\" -> id $MATCHED (6 selection conditions + rules/branches/main cross-check passed)"
+          echo "L2: name resolution of ruleset \"main\" -> id $MATCHED (6 selection conditions + rules/branches/main cross-check passed)"
 
-                    # -- (c) 3-leg execution: the expected set and constants are **the candidate's values** ---
-                    # Inject the candidate tree's policy/constants with --policy-file / --merge-cli-source
-                    # (the tool's actual CLI interface). The compared ruleset is live.
-                    # Do not give --observe-sha: the producer leg would misread a check-run not yet
-                    # created in the merge_group queue's temporary commit as "missing != clean"
-                    # and emit a FALSE RED (measured correction in ADR-0035 Consequences).
-                    # That leg is explicitly reported by the tool as "NOT PERFORMED" -- not a silent
-                    # omission (2 of 3 legs are the regular expectation; the 3rd is additive observation).
+          # -- (c) 3-leg execution: the expected set and constants are **the candidate's values** ---
+          # Inject the candidate tree's policy/constants with --policy-file / --merge-cli-source
+          # (the tool's actual CLI interface). The compared ruleset is live.
+          # Do not give --observe-sha: the producer leg would misread a check-run not yet
+          # created in the merge_group queue's temporary commit as "missing != clean"
+          # and emit a FALSE RED (measured correction in ADR-0035 Consequences).
+          # That leg is explicitly reported by the tool as "NOT PERFORMED" -- not a silent
+          # omission (2 of 3 legs are the regular expectation; the 3rd is additive observation).
           bin/gpa_drift_monitor \
             --policy-file candidate/config/policy/merge_admission.json \
             --merge-cli-source candidate/src/cli/merge_cli.nim \
@@ -498,9 +498,9 @@ jobs:
           RC=$?
           cat "$RES/l2_monitor.out"
 
-                    # -- (d) Verdict classification --------------------------------
-                    # Candidate expected set C / live set L / base expected set B
-                    contexts_of() {  # $1 = policy file
+          # -- (d) Verdict classification --------------------------------
+          # Candidate expected set C / live set L / base expected set B
+          contexts_of() {  # $1 = policy file
             sed -E "$STRIP_SED" "$1" | jq -r '
               [.requiredValidations[]?.job, .requiredWorkflowDetection.verdictJob]
               | map(select(type == "string" and length > 0)) | unique | .[]' | sort -u
@@ -518,24 +518,24 @@ jobs:
           BASE_DROPPED="$(comm -23 "$RES/ctx_live.txt" "$RES/ctx_base.txt" 2>/dev/null)"
           C3=$?
           if [ "$C1" -ne 0 ] || [ "$C2" -ne 0 ] || [ "$C3" -ne 0 ]; then
-                        reject "required-set comparison (comm) failed -- cannot judge (fail-closed)"
+            reject "required-set comparison (comm) failed -- cannot judge (fail-closed)"
           fi
 
           if [ "$RC" -eq 0 ]; then
             echo "OK" > "$RES/L2.result"
-                        echo "L2: policy(candidate) <=> constants(candidate) <=> live ruleset -- 3-leg match"
+            echo "L2: policy(candidate) <=> constants(candidate) <=> live ruleset -- 3-leg match"
             exit 0
           fi
 
-                    # PROMOTION_PENDING: the candidate added **only its own single context** to the
-                    # required set, and the live ruleset has not yet received that PUT.
-                    # The live enforcement set does not shrink (BASE_DROPPED must be empty) ->
-                    # safety does not decrease, so allow it but record the state explicitly
-                    # (not a silent omission). Any other addition/removal is REJECTED.
+          # PROMOTION_PENDING: the candidate added **only its own single context** to the
+          # required set, and the live ruleset has not yet received that PUT.
+          # The live enforcement set does not shrink (BASE_DROPPED must be empty) ->
+          # safety does not decrease, so allow it but record the state explicitly
+          # (not a silent omission). Any other addition/removal is REJECTED.
           if [ -z "$REMOVED" ] && [ -z "$BASE_DROPPED" ] \
              && [ "$ADDED" = "generation-acceptance" ]; then
             echo "OK:PROMOTION_PENDING" > "$RES/L2.result"
-                        echo "L2: PROMOTION_PENDING -- the candidate added the 'generation-acceptance' requirement but the live ruleset's PUT is not yet present (the live enforcement set is not reduced)"
+            echo "L2: PROMOTION_PENDING -- the candidate added the 'generation-acceptance' requirement but the live ruleset's PUT is not yet present (the live enforcement set is not reduced)"
             exit 0
           fi
 
@@ -545,9 +545,9 @@ jobs:
             echo "removed(live but not in candidate): ${REMOVED:-<none>}"
             echo "base dropped by candidate: ${BASE_DROPPED:-<none>}"
           } > "$RES/l2_cause.txt"
-                    reject "the candidate's policy/constants diverge from the live ruleset -- $(tr '\n' ' ' < "$RES/l2_cause.txt")"
+          reject "the candidate's policy/constants diverge from the live ruleset -- $(tr '\n' ' ' < "$RES/l2_cause.txt")"
 
-            # -- L3 promotion consistency: epoch <=> TWS <=> admission-check blob -----
+      # -- L3 promotion consistency: epoch <=> TWS <=> admission-check blob -----
       - name: "[L3] promotion coherence — epoch pin ⇔ TWS sha ⇔ admission-check blob"
         if: steps.surface.outputs.has_surface_delta == 'true'
         run: |
@@ -564,18 +564,18 @@ jobs:
 
           if [ -z "$EPOCH_PIN" ] || [ -z "$TWS_SHA" ] || [ -z "$BLOB" ]; then
             echo "REJECTED:UNPROMOTED_PIN" > "$RES/L3.result"
-                        echo "::error::GPA L3 -- could not read the promotion pin values (epoch='$EPOCH_PIN' tws='$TWS_SHA' blob='$BLOB') (fail-closed)"
+            echo "::error::GPA L3 -- could not read the promotion pin values (epoch='$EPOCH_PIN' tws='$TWS_SHA' blob='$BLOB') (fail-closed)"
             exit 0
           fi
           if [ "$EPOCH_PIN" != "$BLOB" ] || [ "$TWS_SHA" != "$BLOB" ]; then
             echo "REJECTED:UNPROMOTED_PIN" > "$RES/L3.result"
-                        echo "::error::GPA L3 -- promotion consistency broken: epoch_manifest.productionExecutionPin='$EPOCH_PIN' trusted_writer_set.trustedAdmissionWorkflowSha='$TWS_SHA' admission-check.yml blob='$BLOB'"
+            echo "::error::GPA L3 -- promotion consistency broken: epoch_manifest.productionExecutionPin='$EPOCH_PIN' trusted_writer_set.trustedAdmissionWorkflowSha='$TWS_SHA' admission-check.yml blob='$BLOB'"
             exit 0
           fi
           echo "OK" > "$RES/L3.result"
-                    echo "L3: promotion consistency matched -- epoch pin <=> TWS sha <=> admission-check.yml blob = $BLOB"
+          echo "L3: promotion consistency matched -- epoch pin <=> TWS sha <=> admission-check.yml blob = $BLOB"
 
-            # -- L4 self-test: SHA-derived known-bad fixture ----------------
+      # -- L4 self-test: SHA-derived known-bad fixture ----------------
       - name: "[L4] self-test — the SHA-derived known-bad fixture MUST be rejected"
         if: steps.surface.outputs.has_surface_delta == 'true'
         run: |
@@ -585,7 +585,7 @@ jobs:
           RES="$RESULTS_DIR"
           STRIP_SED='s|^[[:space:]]*//.*$||'
 
-                    # Criterion = the Driver (base) tree's policy expected set.
+          # Criterion = the Driver (base) tree's policy expected set.
           contexts_of() {
             sed -E "$STRIP_SED" "$1" | jq -r '
               [.requiredValidations[]?.job, .requiredWorkflowDetection.verdictJob]
@@ -595,29 +595,29 @@ jobs:
           N="$(wc -l < "$RES/ctx_base.txt" | tr -d ' ')"
           if [ "$N" -lt 1 ]; then
             echo "REJECTED:SELF_TEST_FAILED" > "$RES/L4.result"
-                        echo "::error::GPA L4 -- the base policy does not yield the expected set (cannot self-test = fail-closed)"
+            echo "::error::GPA L4 -- the base policy does not yield the expected set (cannot self-test = fail-closed)"
             exit 0
           fi
 
-                    # Fixture-specialization resistance: **derive deterministically from the candidate SHA**
-                    # which context to tamper with (a fixed fixture is pre-matched by the attacker).
+          # Fixture-specialization resistance: **derive deterministically from the candidate SHA**
+          # which context to tamper with (a fixed fixture is pre-matched by the attacker).
           LAST_NIBBLE="${CANDIDATE_REF: -1}"
           IDX=$(( 16#$LAST_NIBBLE % N ))
           SELECTED="$(sed -n "$((IDX + 1))p" "$RES/ctx_base.txt")"
           echo "L4: fixture index=$IDX (sha tail nibble=$LAST_NIBBLE of $N) → context='$SELECTED'"
 
-                    # known-bad policy: remove the selected context from the expected set.
+          # known-bad policy: remove the selected context from the expected set.
           jq --arg ctx "$SELECTED" '
             del(.requiredValidations[] | select(.job == $ctx))
             | (if .requiredWorkflowDetection.verdictJob == $ctx
                then .requiredWorkflowDetection.verdictJob = "" else . end)' \
             "config/policy/merge_admission.json" > "$RES/bad_policy.json"
 
-                    # known-good baseline: a synthetic ruleset containing the base policy's expected set as-is.
-                    # (It is a deterministic fixture meant to test **the judging logic itself**, not the
-                    #  actual live ruleset -- live state is L2's responsibility.) The expected producing
-                    # App is also derived from the base policy's requiredCheckSources -- even if the candidate
-                    # changes the source map, the self-test criterion is the Driver (base).
+          # known-good baseline: a synthetic ruleset containing the base policy's expected set as-is.
+          # (It is a deterministic fixture meant to test **the judging logic itself**, not the
+          #  actual live ruleset -- live state is L2's responsibility.) The expected producing
+          # App is also derived from the base policy's requiredCheckSources -- even if the candidate
+          # changes the source map, the self-test criterion is the Driver (base).
           BASE_SOURCES="$(jq -c '{default: (.requiredCheckSources.default // 15368),
                                   byContext: (.requiredCheckSources.byContext // {})}' \
                                  config/policy/merge_admission.json)"
@@ -632,13 +632,13 @@ jobs:
                parameters: {required_approving_review_count: 0}}
             ] }' $(cat "$RES/ctx_base.txt") > "$RES/synthetic_ruleset.json"
 
-                    # (1) known-good -> must PASS (0)
+          # (1) known-good -> must PASS (0)
           bin/gpa_drift_monitor \
             --policy-file "config/policy/merge_admission.json" \
             --merge-cli-source "src/cli/merge_cli.nim" \
             --ruleset-file "$RES/synthetic_ruleset.json" > "$RES/l4_good.out" 2>&1
           GOOD_RC=$?
-                    # (2) known-bad -> must REJECT (must not be 0)
+          # (2) known-bad -> must REJECT (must not be 0)
           bin/gpa_drift_monitor \
             --policy-file "$RES/bad_policy.json" \
             --merge-cli-source "src/cli/merge_cli.nim" \
@@ -647,22 +647,22 @@ jobs:
 
           if [ "$GOOD_RC" -ne 0 ]; then
             echo "REJECTED:SELF_TEST_FAILED" > "$RES/L4.result"
-                        echo "::error::GPA L4 -- the known-good fixture did not pass (the judging logic rejects a valid input): $(tail -n 3 "$RES/l4_good.out" | tr '\n' ' ')"
+            echo "::error::GPA L4 -- the known-good fixture did not pass (the judging logic rejects a valid input): $(tail -n 3 "$RES/l4_good.out" | tr '\n' ' ')"
             exit 0
           fi
           if [ "$BAD_RC" -eq 0 ]; then
             echo "REJECTED:SELF_TEST_FAILED" > "$RES/L4.result"
-                        echo "::error::GPA L4 -- the known-bad fixture passed (the Driver's L2 judging logic failed to detect the defect)"
+            echo "::error::GPA L4 -- the known-bad fixture passed (the Driver's L2 judging logic failed to detect the defect)"
             exit 0
           fi
           echo "OK" > "$RES/L4.result"
-                    echo "L4: known-good=0 known-bad=$BAD_RC -- self-test passed"
+          echo "L4: known-good=0 known-bad=$BAD_RC -- self-test passed"
 
-            # -- L4-iso isolation: if the candidate changed the drift tool, run isolated ---
+      # -- L4-iso isolation: if the candidate changed the drift tool, run isolated ---
       - name: "[L4-iso] isolated — the candidate's own monitor must also reject the known-bad fixture"
         if: steps.surface.outputs.monitor_changed == 'true'
         env:
-                    # Isolation: give this step no credential at all (unprivileged).
+          # Isolation: give this step no credential at all (unprivileged).
           GH_TOKEN: ""
           GITHUB_TOKEN: ""
           ACTIONS_RUNTIME_TOKEN: ""
@@ -671,20 +671,20 @@ jobs:
           set -uo pipefail
           set +e
           RES="$RESULTS_DIR"
-                    # The candidate's drift tool is code that post-landing continuous drift detection
-                    # actually runs -- the candidate could tamper with this tool to neutralize detection.
-                    # So the candidate's tool is built/run in an unprivileged isolated step, and its
-                    # **output is judged by the Driver (base)** (output is not the verdict).
+          # The candidate's drift tool is code that post-landing continuous drift detection
+          # actually runs -- the candidate could tamper with this tool to neutralize detection.
+          # So the candidate's tool is built/run in an unprivileged isolated step, and its
+          # **output is judged by the Driver (base)** (output is not the verdict).
           #
-                    # Build location: candidate/ is inside the workspace, so its ancestor chain
-                    # includes the Driver tree's config.nims -- Nim loads **all** ancestor config.nims,
-                    # double-registering the two src/ trees and making the build impossible
-                    # (docs/spec/nested_worktree_config_quirks.md). So re-materialize the candidate tree
-                    # as a worktree **outside** the workspace (runner.temp -- no config.nims in the ancestors)
-                    # and build there.
+          # Build location: candidate/ is inside the workspace, so its ancestor chain
+          # includes the Driver tree's config.nims -- Nim loads **all** ancestor config.nims,
+          # double-registering the two src/ trees and making the build impossible
+          # (docs/spec/nested_worktree_config_quirks.md). So re-materialize the candidate tree
+          # as a worktree **outside** the workspace (runner.temp -- no config.nims in the ancestors)
+          # and build there.
           CAND_BUILD="$RUNNER_TEMP/gpa_candidate_build"
           # GIT_LFS_SKIP_SMUDGE=1: this step is deliberately credential-free
-                    # (isolation -- see env below), but `git worktree add` runs the LFS smudge
+          # (isolation -- see env below), but `git worktree add` runs the LFS smudge
           # filter, which for a PRIVATE repository requires auth to download
           # objects — the 2026-11-07 first-ever monitor_changed run failed
           # here by construction ("fatal: could not read Username for
@@ -697,7 +697,7 @@ jobs:
           if ! GIT_LFS_SKIP_SMUDGE=1 git -C candidate worktree add --detach "$CAND_BUILD" HEAD \
                > "$RES/l4iso_build.log" 2>&1; then
             echo "REJECTED:SELF_TEST_FAILED" > "$RES/L4ISO.result"
-                        echo "::error::GPA L4-iso -- could not materialize the candidate tree at the isolated location"
+            echo "::error::GPA L4-iso -- could not materialize the candidate tree at the isolated location"
             tail -n 10 "$RES/l4iso_build.log"
             exit 0
           fi
@@ -705,7 +705,7 @@ jobs:
                    tools/merge_ruleset_drift_monitor.nim ) >> "$RES/l4iso_build.log" 2>&1; then
             git -C candidate worktree remove --force "$CAND_BUILD" >/dev/null 2>&1
             echo "REJECTED:SELF_TEST_FAILED" > "$RES/L4ISO.result"
-                        echo "::error::GPA L4-iso -- the candidate's drift tool does not build"
+            echo "::error::GPA L4-iso -- the candidate's drift tool does not build"
             tail -n 10 "$RES/l4iso_build.log"
             exit 0
           fi
@@ -717,13 +717,13 @@ jobs:
           RC=$?
           if [ "$RC" -eq 0 ]; then
             echo "REJECTED:SELF_TEST_FAILED" > "$RES/L4ISO.result"
-                        echo "::error::GPA L4-iso -- the candidate's drift tool passed the known-bad fixture (post-landing continuous detection is neutralized)"
+            echo "::error::GPA L4-iso -- the candidate's drift tool passed the known-bad fixture (post-landing continuous detection is neutralized)"
             exit 0
           fi
           echo "OK" > "$RES/L4ISO.result"
-                    echo "L4-iso: the candidate's monitor also rejected known-bad (rc=$RC)"
+          echo "L4-iso: the candidate's monitor also rejected known-bad (rc=$RC)"
 
-            # -- Final conclusion: always runs -------------------------------
+      # -- Final conclusion: always runs -------------------------------
       - name: "[verdict] GPA final verdict (always — no silent skip)"
         if: always()
         env:
@@ -740,7 +740,7 @@ jobs:
           case "$SURFACE_RC" in
             REJECTED:*)
               VERDICT="REJECTED"; CODE="${SURFACE_RC#REJECTED:}"
-                            DETAIL="the changed file list step rejected";;
+              DETAIL="the changed file list step rejected";;
             NO_SURFACE_DELTA)
               # monitor-only PRs (tools/merge_ruleset_drift_monitor.nim is
               # outside trustSurface — L4-iso runs on monitor_changed alone):
@@ -754,9 +754,9 @@ jobs:
                 VERDICT="REJECTED"
                 case "$L4ISO_RC" in
                   REJECTED:*) CODE="${L4ISO_RC#REJECTED:}"
-                                                            DETAIL="the L4-iso step rejected (no-surface-delta path)";;
+                              DETAIL="the L4-iso step rejected (no-surface-delta path)";;
                   *) CODE="INCOMPLETE"
-                                          DETAIL="there is a monitor change but no L4-iso isolation self-test record (fail-closed -- omission is not read as success)";;
+                     DETAIL="there is a monitor change but no L4-iso isolation self-test record (fail-closed -- omission is not read as success)";;
                 esac
               else
                 VERDICT="ACCEPTED"; CODE="NO_SURFACE_DELTA"
@@ -771,7 +771,7 @@ jobs:
               fi
               if [ -n "$MISSING" ]; then
                 VERDICT="REJECTED"; CODE="INCOMPLETE"
-                                DETAIL="step with no recorded verdict:$MISSING (fail-closed -- omission is not read as success)"
+                DETAIL="step with no recorded verdict:$MISSING (fail-closed -- omission is not read as success)"
               else
                 for s in L1 L2 L3 L4 L4ISO; do
                   [ -f "$RES/$s.result" ] || continue
@@ -779,9 +779,9 @@ jobs:
                   case "$R" in
                     REJECTED:*)
                       VERDICT="REJECTED"; CODE="${R#REJECTED:}"
-                                            DETAIL="$s step rejected"; break;;
+                      DETAIL="$s step rejected"; break;;
                     OK:PROMOTION_PENDING)
-                                            DETAIL="L2 = PROMOTION_PENDING (requirement added -- waiting for the live ruleset PUT)";;
+                      DETAIL="L2 = PROMOTION_PENDING (requirement added -- waiting for the live ruleset PUT)";;
                   esac
                 done
                 [ -n "$VERDICT" ] || VERDICT="ACCEPTED"

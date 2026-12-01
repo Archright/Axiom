@@ -141,31 +141,31 @@ on:
   workflow_call:
     inputs:
       stage:
-                description: 'mint stage -- prepare (read tier: witness verify + sign + DATA-ONLY cert artifact upload -- no executable member) | publish (write tier: trusted B supply + [X] 5 binding + B2 data causality + D6/CAS append). Any other value skips both jobs -> caller verdict converts skipped to FAILURE (fail-closed, plan Phase 2 item 7).'
+        description: 'mint stage -- prepare (read tier: witness verify + sign + DATA-ONLY cert artifact upload -- no executable member) | publish (write tier: trusted B supply + [X] 5 binding + B2 data causality + D6/CAS append). Any other value skips both jobs -> caller verdict converts skipped to FAILURE (fail-closed, plan Phase 2 item 7).'
         required: true
         type: string
       runId:
-                description: 'orchestrator(gate) self run id -- verified by step (0) self-binding (GITHUB_RUN_ID == input)'
+        description: 'orchestrator(gate) self run id -- verified by step (0) self-binding (GITHUB_RUN_ID == input)'
         required: true
         type: string
       runAttempt:
-                description: 'orchestrator self run attempt -- cross-checked against the run object'
+        description: 'orchestrator self run attempt -- cross-checked against the run object'
         required: true
         type: string
       headSha:
-                description: 'PR head SHA (H) -- orchestrator-supplied; re-verified via PR API (head identity)'
+        description: 'PR head SHA (H) -- orchestrator-supplied; re-verified via PR API (head identity)'
         required: true
         type: string
       baseSha:
-                description: 'PR base SHA (B) -- orchestrator-supplied; re-verified via PR API (base identity)'
+        description: 'PR base SHA (B) -- orchestrator-supplied; re-verified via PR API (base identity)'
         required: true
         type: string
       prNumber:
-                description: 'PR number -- orchestrator-supplied; re-verified via PR API (base.ref == main)'
+        description: 'PR number -- orchestrator-supplied; re-verified via PR API (base.ref == main)'
         required: true
         type: string
-    # Cutover: legacy workflow_run trigger removed -- the sole execution path = admission-gate's
-    # workflow_call (stage split -- the job guard below branches).
+  # Cutover: legacy workflow_run trigger removed -- the sole execution path = admission-gate's
+  # workflow_call (stage split -- the job guard below branches).
 
 # Top-level permissions: contents:write — this workflow IS the single
 # TrustedWriterSet member (top-level scan target, verify_trusted_writer_set.sh
@@ -179,11 +179,11 @@ permissions:
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────
-    # STAGE 1 -- prepare (read tier). Generation authority: single build site 1
-    # (consumes admission lane build-base-artifacts -- C5/C1 contract amendment 2026-09-29,
-    # ADR-0026 C1 amendment; the contract-exception self-build is retired). Produces the signed
+  # STAGE 1 -- prepare (read tier). Generation authority: single build site 1
+  # (consumes admission lane build-base-artifacts -- C5/C1 contract amendment 2026-09-29,
+  # ADR-0026 C1 amendment; the contract-exception self-build is retired). Produces the signed
   # subject-continuity certificate + the cert-artifact manifest (cert_sha256
-    # etc. -- [X] 2 provenance records) and uploads the DATA-ONLY
+  # etc. -- [X] 2 provenance records) and uploads the DATA-ONLY
   # `subject-certificate-<run_attempt>` (certificate.json + cert-manifest.txt;
   # no bin/ax member) for the publish stage.
   # Image-pinned ubuntu-24.04 (NOT 22.04, NOT ubuntu-latest): the restored
@@ -199,17 +199,17 @@ jobs:
   prepare:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 45
-        # Stage guard -- fail-closed branch: prepare runs only for a call with stage == 'prepare'
-        # . Any other stage value -> both jobs skipped -> caller verdict converts skipped to
-        # FAILURE ([F] failure-path -- there is no path where skipped becomes green).
+    # Stage guard -- fail-closed branch: prepare runs only for a call with stage == 'prepare'
+    # . Any other stage value -> both jobs skipped -> caller verdict converts skipped to
+    # FAILURE ([F] failure-path -- there is no path where skipped becomes green).
     if: ${{ inputs.stage == 'prepare' }}
     permissions:
       contents: read
       actions: read
       pull-requests: read
     env:
-            # Execution facts common to the path -- orchestrator inputs (with the workflow_run trigger removed
-            # the event payload path is unreachable; if empty, downstream step format validation
+      # Execution facts common to the path -- orchestrator inputs (with the workflow_run trigger removed
+      # the event payload path is unreachable; if empty, downstream step format validation
       # fail-closed).
       RUN_ID: ${{ inputs.runId }}
       RUN_ATTEMPT: ${{ inputs.runAttempt }}
@@ -244,16 +244,16 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # (0) Activation guard — workflow_call path, fail-closed:
-            #     re-verify the supplied facts (runId/runAttempt/headSha/baseSha/prNumber) via the GitHub
-            #     API -- (a) runId == GITHUB_RUN_ID (the orchestrator supplies its own
-            #     run -- self-binding), (b) run object event in
+      #     re-verify the supplied facts (runId/runAttempt/headSha/baseSha/prNumber) via the GitHub
+      #     API -- (a) runId == GITHUB_RUN_ID (the orchestrator supplies its own
+      #     run -- self-binding), (b) run object event in
       #     {pull_request, workflow_call} ∧ path == .github/workflows/
       #     admission-gate-v2.yml (orchestrator run identity), (c) run_attempt
-            #     match, (d) PR API head/base identity + base.ref == main. The conclusion of its own
-            #     run is undefined at mint execution time (in progress), so
-            #     the "admission success" requirement is enforced platform-side by the gate `needs: [admission]` + verdict
-            #     fail-closed DAG -- a substitute that does not duplicate mint's
-            #     re-verification. If any single item diverges -> fail-closed.
+      #     match, (d) PR API head/base identity + base.ref == main. The conclusion of its own
+      #     run is undefined at mint execution time (in progress), so
+      #     the "admission success" requirement is enforced platform-side by the gate `needs: [admission]` + verdict
+      #     fail-closed DAG -- a substitute that does not duplicate mint's
+      #     re-verification. If any single item diverges -> fail-closed.
       # ────────────────────────────────────────────────────────────────
       - name: "(0) Activation guard — API re-verify (workflow_call)"
         env:
@@ -379,22 +379,22 @@ jobs:
       #   pre-landing mint; see header). Chain:
       #     RUN_ID = inputs.runId (call)
       #     runObj = GET /actions/runs/$RUN_ID   (needs actions: read)
-            #       call: path==admission-gate-v2.yml (orchestrator self run -- paired with step (0)
-            #         self-binding) AND pull_requests cross-checked against the input PR
-            #         (0 allowed) AND conclusion not verified (the gate needs+verdict substitute --
-            #         the self-reference argument in the step (0) comment)
+      #       call: path==admission-gate-v2.yml (orchestrator self run -- paired with step (0)
+      #         self-binding) AND pull_requests cross-checked against the input PR
+      #         (0 allowed) AND conclusion not verified (the gate needs+verdict substitute --
+      #         the self-reference argument in the step (0) comment)
       #     N = inputs.prNumber (call)
       #     pr = GET /pulls/$N → H = pr.head.sha, BR = pr.base.ref == "main"
       #       (base moved → fail-closed). B = inputs.baseSha (anchor, B*);
       #       pr.base.sha is a creation-time snapshot — journal-only, no
       #       equality (ADR-0027 Amendment B).
       #     ADR-0027 (P1 + α; probe: docs/evidence/merge_queue_probe_2026-09-29.md):
-            #       merge_group path (N=0) -- no PR object; RUN_HEAD = runObj.head_sha
-            #       (== merge-group commit G), B/base.ref = merge_group payload, input
-            #       cross-check (no PR-API leg). SUBJECT_HEAD := G^2 (parents(G)[1] --
-            #       PR head; parents(G)[0] == B cross-check, 2-parent fail-closed gamma
-            #       detector, Git Data API by-object). H export = SUBJECT_HEAD (authenticated
-            #       subject); RUN_HEAD export = execution/candidate identity (G).
+      #       merge_group path (N=0) -- no PR object; RUN_HEAD = runObj.head_sha
+      #       (== merge-group commit G), B/base.ref = merge_group payload, input
+      #       cross-check (no PR-API leg). SUBJECT_HEAD := G^2 (parents(G)[1] --
+      #       PR head; parents(G)[0] == B cross-check, 2-parent fail-closed gamma
+      #       detector, Git Data API by-object). H export = SUBJECT_HEAD (authenticated
+      #       subject); RUN_HEAD export = execution/candidate identity (G).
       #   Exports B, H, PR_NUMBER, RUN_HEAD for downstream (checkout of B,
       #   identity checks, artifact provenance).
       # ────────────────────────────────────────────────────────────────
@@ -454,13 +454,13 @@ jobs:
           r_event="$(printf '%s' "$run_obj" | jq -r '.event')"
           r_path="$(printf '%s' "$run_obj" | jq -r '.path')"
           case "$r_event" in pull_request|workflow_call|merge_group) ;; *) fail "runObj.event='$r_event' not in {pull_request, workflow_call, merge_group}" ;; esac
-                    # workflow_call path -- orchestrator(self) run identity. The basis for not
-                    # verifying conclusion is the self-reference argument in step (0) (the gate needs +
-                    # verdict enforces admission success platform-side).
+          # workflow_call path -- orchestrator(self) run identity. The basis for not
+          # verifying conclusion is the self-reference argument in step (0) (the gate needs +
+          # verdict enforces admission success platform-side).
           [ "$r_path" = ".github/workflows/admission-gate-v2.yml" ] || fail "runObj.path='$r_path' != .github/workflows/admission-gate-v2.yml (orchestrator run)"
-                    # The PR number is an orchestrator input. The run object's
-                    # pull_requests may be empty on a workflow_call run, so omission is
-                    # allowed, but if present it must match the input (fail-closed).
+          # The PR number is an orchestrator input. The run object's
+          # pull_requests may be empty on a workflow_call run, so omission is
+          # allowed, but if present it must match the input (fail-closed).
           n_pulls="$(printf '%s' "$run_obj" | jq '.pull_requests | length')"
           if [ "$n_pulls" -gt 0 ]; then
             found="$(printf '%s' "$run_obj" | jq --arg n "$PR_NUMBER" '[.pull_requests[] | select(.number == ($n|tonumber))] | length')"
@@ -468,7 +468,7 @@ jobs:
           fi
           N="$PR_NUMBER"
           printf '%s' "$N" | grep -qE '^[0-9]+$' || fail "PR number '$N' malformed"
-                    # Export run-object facts so (2a) can verify without the event.
+          # Export run-object facts so (2a) can verify without the event.
           echo "MINT_RUN_PATH=$r_path" >> "$GITHUB_ENV"
           if [ "$N" = "0" ]; then
             # ADR-0027 (P1 + α; probe: docs/evidence/merge_queue_probe_2026-09-29.md):
@@ -509,9 +509,9 @@ jobs:
             [ "$g_base" = "$B" ] || fail "SUBJECT_HEAD: G^1 '$g_base' != B '$B' (merge-group base mismatch — fail-closed)"
             H="$SUBJECT_HEAD"
           else
-                        # The PR number is an orchestrator input. The run object's
-                        # pull_requests may be empty on a workflow_call run, so omission is
-                        # allowed, but if present it must match the input (fail-closed).
+            # The PR number is an orchestrator input. The run object's
+            # pull_requests may be empty on a workflow_call run, so omission is
+            # allowed, but if present it must match the input (fail-closed).
             n_pulls="$(printf '%s' "$run_obj" | jq '.pull_requests | length')"
             if [ "$n_pulls" -gt 0 ]; then
               found="$(printf '%s' "$run_obj" | jq --arg n "$PR_NUMBER" '[.pull_requests[] | select(.number == ($n|tonumber))] | length')"
@@ -548,12 +548,12 @@ jobs:
       # ────────────────────────────────────────────────────────────────
       # B checkout — the ONLY checkout in prepare. bin/ax (verify/sign),
       # the policy/scope digests and trusted_writer_set.json are all read
-            # from B; the trusted bin/ax bytes themselves are the admission lane
-            # build-base-artifacts consumed portion (C5/C1 contract amendment -- the consume step below), and
-            # those bytes are not put back into the signed artifact (DATA ONLY --
-            # VS artifact closure; publish resolves independently in SL-22).
+      # from B; the trusted bin/ax bytes themselves are the admission lane
+      # build-base-artifacts consumed portion (C5/C1 contract amendment -- the consume step below), and
+      # those bytes are not put back into the signed artifact (DATA ONLY --
+      # VS artifact closure; publish resolves independently in SL-22).
       # NO M/H checkout; the pull_request-run's own SHA is never used as a
-            # ref. No build -- no toolchain restore step needed.
+      # ref. No build -- no toolchain restore step needed.
       # ────────────────────────────────────────────────────────────────
       - name: "Checkout B only (trusted config/tree; no M/H checkout)"
         # Root checkout (NO path:) is MANDATORY: local action resolution
@@ -569,14 +569,14 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # [slice-engine] Slice Engine execution scope gate (S0-d) — epoch
-            # Limit prepare's semantic stage firing by the manifest
-            # implementedSlices. The manifest is `git show $B:<path>` -- a git object of the B tree
-            # (not a workspace file but the B tree -- Gate A: B is the execution authority).
-            # If SL-12 is in implementedSlices, scope_sl12=true -> (4)/(5)/(5b)
-            # fire; otherwise NO-FIRE (not a skip but not firing -- no execution record,
-            # I-3/I-5 fail-closed). Unreadable/corrupt manifest = fail-closed. (5b)
-            # upload is if-no-files-found: error and shares the same gate as (5) --
-            # (5b) must also be off when (5) does not fire, to preserve the NO-FIRE meaning.
+      # Limit prepare's semantic stage firing by the manifest
+      # implementedSlices. The manifest is `git show $B:<path>` -- a git object of the B tree
+      # (not a workspace file but the B tree -- Gate A: B is the execution authority).
+      # If SL-12 is in implementedSlices, scope_sl12=true -> (4)/(5)/(5b)
+      # fire; otherwise NO-FIRE (not a skip but not firing -- no execution record,
+      # I-3/I-5 fail-closed). Unreadable/corrupt manifest = fail-closed. (5b)
+      # upload is if-no-files-found: error and shares the same gate as (5) --
+      # (5b) must also be off when (5) does not fire, to preserve the NO-FIRE meaning.
       # ────────────────────────────────────────────────────────────────
       - name: "[slice-engine] Load epoch manifest implementedSlices (B tree — scope authority)"
         id: slice-engine
@@ -602,7 +602,7 @@ jobs:
           echo "epoch_id=$EPOCH" >> "$GITHUB_OUTPUT"
           echo "implemented_slices=$IMPL" >> "$GITHUB_OUTPUT"
           # scope_sl12 — derived from implementedSlices ONLY (admission-check
-                    # Same convention as the slice-engine gate: if the slice is not in the manifest,
+          # Same convention as the slice-engine gate: if the slice is not in the manifest,
           # NO-FIRE).
           RPT="[slice-engine] epoch=$EPOCH implemented=$IMPL"
           if printf '%s' "$parsed" | jq -e '.implementedSlices | index("SL-12") != null' >/dev/null 2>&1; then
@@ -615,15 +615,15 @@ jobs:
           echo "$RPT"
 
       # ────────────────────────────────────────────────────────────────
-            # system-deps parity (C5/C1 amendment supplement 2nd, acceptance 3rd run root cause):
-            # 695108a27 precedent -- the B-built ax requires libpcre3 dlopen at runtime
-            # (Nim re module; "could not load: libpcre.so(.3|.1|)" -- old-era publish
-            # P3 measured). Because the build was removed, setup-axiom-toolchain's system-deps provisioning
-            # was dropped, so relocate it as a restore-only reader (cache = acceleration,
-            # never evidence; no build -- cache restore is for runtime environment consistency).
+      # system-deps parity (C5/C1 amendment supplement 2nd, acceptance 3rd run root cause):
+      # 695108a27 precedent -- the B-built ax requires libpcre3 dlopen at runtime
+      # (Nim re module; "could not load: libpcre.so(.3|.1|)" -- old-era publish
+      # P3 measured). Because the build was removed, setup-axiom-toolchain's system-deps provisioning
+      # was dropped, so relocate it as a restore-only reader (cache = acceleration,
+      # never evidence; no build -- cache restore is for runtime environment consistency).
       # ────────────────────────────────────────────────────────────────
-            # provision-scope runtime: mint executes only the prebuilt bin/ax sign/ledger
-            # (no kernel/build) -- Nim/Lean/nimble restore is skipped.
+      # provision-scope runtime: mint executes only the prebuilt bin/ax sign/ledger
+      # (no kernel/build) -- Nim/Lean/nimble restore is skipped.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           cache-save-enabled: 'false'
@@ -654,31 +654,31 @@ jobs:
           WF=".github/workflows/certificate-mint.yml"
           [ -f "$WF" ] || fail "workflow source missing at B workspace"
           grep -q "required: true" "$WF" || fail "workflow_call stage input no longer required (mint structure drift)"
-                    # QUIRK(gh_run_observation_quirks Q4): expression tokens in a run: block (including comments)
-                    # are interpolated by GitHub before the shell and the pattern collapses to \1, and a non-interpolable
-                    # string makes workflow parsing itself fail -- to keep it as a string, break the
-                    # token with a \{ escape (the \$\{\{ pattern below. Do not use tokens in comments either).
+          # QUIRK(gh_run_observation_quirks Q4): expression tokens in a run: block (including comments)
+          # are interpolated by GitHub before the shell and the pattern collapses to \1, and a non-interpolable
+          # string makes workflow parsing itself fail -- to keep it as a string, break the
+          # token with a \{ escape (the \$\{\{ pattern below. Do not use tokens in comments either).
           grep -qE 'subject-certificate-\$\{\{[[:space:]]*inputs\.runAttempt' "$WF" \
             || fail "trusted cert-artifact naming convention missing (publish exactly-one anchor drift)"
           echo "[preflight][prepare] checks: policy SSOT certRequired=true + stage input + trusted cert-artifact naming"
           echo "PREFLIGHT PASS — prepare leg: policy SSOT + mint structure contrast (venue=pull_request; preflight success ≠ landing evidence — ADR-0032 (f))"
 
       # ────────────────────────────────────────────────────────────────
-            # [mint] C5/C1 contract amendment (2026-09-29): remove B self-build (contract exception C1,
-            # ADR-0026 3) -> consume admission lane build-base-artifacts (B-bound
-            # bytes). The verification path (4)/(5) is unchanged -- only the consume source changes:
+      # [mint] C5/C1 contract amendment (2026-09-29): remove B self-build (contract exception C1,
+      # ADR-0026 3) -> consume admission lane build-base-artifacts (B-bound
+      # bytes). The verification path (4)/(5) is unchanged -- only the consume source changes:
       #   (i)   run-scoped API: GET /actions/runs/{run_id}/artifacts — the
       #         artifact must belong to THIS run instance (workflow_call
-            #         callee job outputs are exposed in the caller run list -- same pattern as the witness (3)
-            #         step)
+      #         callee job outputs are exposed in the caller run list -- same pattern as the witness (3)
+      #         step)
       #   (ii)  trusted-name: name == "admission-check-base-artifacts"
       #         exactly one, expired=false
       #   (iii) B-binding: manifest.txt build_sha == B ∧ per-file sha256 ==
-            #         manifest record (bin/ax + install_ax_cas + ircheck all -- same contract as SL-08
-            #         '[check] Verify artifact manifest')
+      #         manifest record (bin/ax + install_ax_cas + ircheck all -- same contract as SL-08
+      #         '[check] Verify artifact manifest')
       #   (iv)  install: bin/ax → $B_CHECKOUT_DIR/bin/ax — (4) verify +
-            #         (5) sign's B-built trusted bin/ax input (not put into the artifact
-            #         -- DATA ONLY, VS artifact closure)
+      #         (5) sign's B-built trusted bin/ax input (not put into the artifact
+      #         -- DATA ONLY, VS artifact closure)
       # ────────────────────────────────────────────────────────────────
       - name: "[mint] Consume admission B-built bin/ax (build-base-artifacts — run-scoped + build_sha==B + sha256 pin)"
         if: steps.venue.outputs.venue == 'landing'
@@ -761,10 +761,10 @@ jobs:
           # directory since VS-R2 deleted the last tracked file under it.
           mkdir -p "$GITHUB_WORKSPACE/bin"
           install -m 755 "$RUNNER_TEMP/base-artifacts/bin/ax" "$GITHUB_WORKSPACE/bin/ax"
-                    # (4) attest --sign executes the ircheck from stage-(b) extraction consensus
+          # (4) attest --sign executes the ircheck from stage-(b) extraction consensus
           # (extraction_agreement.nim runReferenceExtractorOnWire — worker =
-                    # <root>/proofs/.lake/build/bin/ircheck). When replacing the build, consume this too so the
-                    # verification path is preserved (C5/C1 amendment supplement -- acceptance 2nd run root cause).
+          # <root>/proofs/.lake/build/bin/ircheck). When replacing the build, consume this too so the
+          # verification path is preserved (C5/C1 amendment supplement -- acceptance 2nd run root cause).
           install -m 755 -D "$RUNNER_TEMP/base-artifacts/proofs/.lake/build/bin/ircheck"             "$GITHUB_WORKSPACE/proofs/.lake/build/bin/ircheck"
           echo "MINT_BASEART: OK — admission B-built bin/ax + ircheck consumed (id=$art_id, build_sha==B, per-file sha256 pinned)"
 
@@ -773,12 +773,12 @@ jobs:
       #   expected = (trusted_path, trustedAdmissionWorkflowSha) @B — read at
       #              checkout step from config/trusted_writer_set.json
       #              (NOT the current main — the anchor is B)
-            #   actual   = (workflow_id, path) -- call: path of the orchestrator gate run
-            #              vs admission-gate-v2.yml (workflow_id could not be cross-verified in the past due to org registration
-            #              namespace separation -- the current
-            #              repo-native orchestrator has a single id 420946486; the judgment is
-            #              path-based).
-            #              mismatch -> fail-closed (admission-workflow tamper or
+      #   actual   = (workflow_id, path) -- call: path of the orchestrator gate run
+      #              vs admission-gate-v2.yml (workflow_id could not be cross-verified in the past due to org registration
+      #              namespace separation -- the current
+      #              repo-native orchestrator has a single id 420946486; the judgment is
+      #              path-based).
+      #              mismatch -> fail-closed (admission-workflow tamper or
       #              same-named impostor workflow).
       #   NOTE (GHEC): the blob sha of the admission workflow file at M no
       #   longer exists (no M before landing) — the workflow-blob comparison
@@ -822,7 +822,7 @@ jobs:
           # TrustedWriterSet equality gate enforces that at the top level.
           [ "$TRUSTED_WRITER" = ".github/workflows/certificate-mint.yml" ] || fail "trustedWriterWorkflow='$TRUSTED_WRITER'@B != certificate-mint.yml"
 
-                    # -- (2a) blob@B -- common verification (admission definition fixed) --
+          # -- (2a) blob@B -- common verification (admission definition fixed) --
           # workflow blob at B via contents API (ref=B — the anchor).
           # DEBT#474 — bounded transport retry (P3 FINAL site-group): 4
           # attempts, fixed backoff 5/10/20s; transient = curl transport
@@ -870,12 +870,12 @@ jobs:
           blob_sha="$(git hash-object "$blob_tmp")"
           rm -f "$blob_tmp"
           [ "$blob_sha" = "$TRUSTED_ADM_SHA" ] || fail "admission workflow blob@B $blob_sha != trustedAdmissionWorkflowSha $TRUSTED_ADM_SHA@B (admission workflow tamper?)"
-                    # call -- orchestrator run identity (path). workflow_id could not be cross-verified
-                    # because the org registration namespace differed (.github definition id 367694978 !=
-                    # ruleset execution id 367727531 -- measured 2026-09-26, historical; the current
-                    # repo-native orchestrator has a single id 420946486): identity assurance =
-                    # path (server-assigned, unforgeable) + step (0) self-binding (the old
-                    # ruleset SHA pin vanished when the org ruleset was retired -- 2026-11-17, ADR-0041).
+          # call -- orchestrator run identity (path). workflow_id could not be cross-verified
+          # because the org registration namespace differed (.github definition id 367694978 !=
+          # ruleset execution id 367727531 -- measured 2026-09-26, historical; the current
+          # repo-native orchestrator has a single id 420946486): identity assurance =
+          # path (server-assigned, unforgeable) + step (0) self-binding (the old
+          # ruleset SHA pin vanished when the org ruleset was retired -- 2026-11-17, ADR-0041).
           # G1 Lever-B (2026-10-16): controller workflow path renamed
           # admission-gate.yml → admission-gate-v2.yml (registration-surface
           # lever — ruleset binding key = repository_id + path); the
@@ -1133,8 +1133,8 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # (4) Witness verification by the B-BUILT trusted bin/ax. The ax
-            #     binary (admission lane consumed -- build-base-artifacts, build_sha==B
-            #     + per-file sha256 pin, C5/C1 contract amendment 2026-09-29) parses
+      #     binary (admission lane consumed -- build-base-artifacts, build_sha==B
+      #     + per-file sha256 pin, C5/C1 contract amendment 2026-09-29) parses
       #     publisher input strictly: the witness JSON is sent to
       #     `attest --sign` — which re-derives every digest itself and
       #     normalizes the canonical certificate representation from the
@@ -1180,16 +1180,16 @@ jobs:
           echo "MINT_VERIFY: OK — witness verified + normalized; certificate $(basename "$cert") binds (B, H) + certTree=$cert_tree"
 
       # ────────────────────────────────────────────────────────────────
-            # (5) [X] 2 (prepare source) -- cert digest + artifact manifest + upload.
-            #     cert_sha256 is produced right after signing and recorded in the manifest (provenance
-            #     record -- transport integrity is handled by the platform artifact digest; the sidecar
-            #     comparison mechanism is retired, plan [X] 2). trusted-name
-            #     `subject-certificate-<run_attempt>` -- run-scoped + exactly-one is
-            #     re-verified via API in publish step (P1). The transport artifact is DATA ONLY
-            #     (certificate.json + cert-manifest.txt) -- it does not carry bin/ax
-            #     (VS artifact closure: publish does not execute artifact bytes but
-            #     resolves the trusted bin/ax from the B-derived supply). The manifest
-            #     passes B/run/cert provenance to publish (build_sha == B --
+      # (5) [X] 2 (prepare source) -- cert digest + artifact manifest + upload.
+      #     cert_sha256 is produced right after signing and recorded in the manifest (provenance
+      #     record -- transport integrity is handled by the platform artifact digest; the sidecar
+      #     comparison mechanism is retired, plan [X] 2). trusted-name
+      #     `subject-certificate-<run_attempt>` -- run-scoped + exactly-one is
+      #     re-verified via API in publish step (P1). The transport artifact is DATA ONLY
+      #     (certificate.json + cert-manifest.txt) -- it does not carry bin/ax
+      #     (VS artifact closure: publish does not execute artifact bytes but
+      #     resolves the trusted bin/ax from the B-derived supply). The manifest
+      #     passes B/run/cert provenance to publish (build_sha == B --
       #     [X]2 binding).
       # ────────────────────────────────────────────────────────────────
       - name: "(5) Cert artifact digest + manifest + upload (subject-certificate-<run_attempt>)"
@@ -1231,10 +1231,10 @@ jobs:
           echo "MINT_CERTART: OK — cert_sha256=$CERT_SHA256 subject=${SUBJECT_ID:0:12} certTree=$CERT_TREE (data-only artifact: certificate.json + cert-manifest.txt)"
 
       - name: "(5b) Upload subject-certificate artifact (trusted-name)"
-                # Same gate as (5): if-no-files-found: error, so when (5) does not fire
-                # (5b) must also be off -- in the (5) NO-FIRE (SL-12 not landed) state, an upload failing
-                # on missing files would destroy the NO-FIRE meaning (I-3: preserve not-firing,
-                # not skip).
+        # Same gate as (5): if-no-files-found: error, so when (5) does not fire
+        # (5b) must also be off -- in the (5) NO-FIRE (SL-12 not landed) state, an upload failing
+        # on missing files would destroy the NO-FIRE meaning (I-3: preserve not-firing,
+        # not skip).
         if: steps.slice-engine.outputs.scope_sl12 == 'true' && steps.venue.outputs.venue == 'landing'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1246,9 +1246,9 @@ jobs:
             ${{ runner.temp }}/cert-artifact/certificate.json
             ${{ runner.temp }}/cert-artifact/cert-manifest.txt
           if-no-files-found: error
-                    # Transport artifact -- all consumers are inside the same run (mint publish P1/P3,
-                    # verdict --cert). Durable evidence is the side-ref ledger (axiom/certificates).
-                    # 3 days = 36x the 120-minute execution ceiling.
+          # Transport artifact -- all consumers are inside the same run (mint publish P1/P3,
+          # verdict --cert). Durable evidence is the side-ref ledger (axiom/certificates).
+          # 3 days = 36x the 120-minute execution ceiling.
           retention-days: 3
           # overwrite: the name is subject-attempt-scoped (inputs.runAttempt —
           # trusted-name / publish exactly-one anchor), but a re-run of THIS mint
@@ -1263,20 +1263,20 @@ jobs:
   #   [prepare, gateway] on the caller side). Publish re-verifies every
   #   upstream fact itself (run-scoped API + jobs API — nothing is trusted
   #   from the caller graph beyond the artifact substrate).
-    #   Steps: [X] 1-5 binding -> [B2] (a)(b)(c) -> D6 + CAS three-branch -> append.
+  #   Steps: [X] 1-5 binding -> [B2] (a)(b)(c) -> D6 + CAS three-branch -> append.
   #   Slice split (N+5): (P1)/(P2)/(P4) = SL-04 certificate validity
-    #   (scope_sl04 gate -- fires this epoch) / (P0)/(P5)/(P6)/(P7) =
-    #   SL-0713 publish choreography + [B2] + D6 (scope_sl0713 gate --
-    #   SL-0713 not landed = NO-FIRE) / (P3) = SL-22 trusted B supply
-    #   (scope_sl22 gate -- cache exact-hit + provenance | B-checkout
-    #   build; artifact bytes are not an execution input).
+  #   (scope_sl04 gate -- fires this epoch) / (P0)/(P5)/(P6)/(P7) =
+  #   SL-0713 publish choreography + [B2] + D6 (scope_sl0713 gate --
+  #   SL-0713 not landed = NO-FIRE) / (P3) = SL-22 trusted B supply
+  #   (scope_sl22 gate -- cache exact-hit + provenance | B-checkout
+  #   build; artifact bytes are not an execution input).
   # ─────────────────────────────────────────────────────────────────────
   publish:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 30
-        # Stage guard -- fail-closed branch: publish runs only for a call with stage == 'publish'
-        # . Any other stage value -> both jobs skipped -> caller verdict converts skipped to
-        # FAILURE (fail-closed, [F]).
+    # Stage guard -- fail-closed branch: publish runs only for a call with stage == 'publish'
+    # . Any other stage value -> both jobs skipped -> caller verdict converts skipped to
+    # FAILURE (fail-closed, [F]).
     if: ${{ inputs.stage == 'publish' }}
     permissions:
       contents: write
@@ -1312,10 +1312,10 @@ jobs:
               ;;
           esac
       # ────────────────────────────────────────────────────────────────
-            # B checkout -- publish's sole checkout (original restoration: the freeze era
-            # mint-publish also used B checkout + setup-axiom-toolchain -- historical
-            # org-era org PR #11 "mint-publish tier B checkout"). Purpose: local action resolution
-            # (./.github/actions/...) + B-pinned system-deps/cache consistency.
+      # B checkout -- publish's sole checkout (original restoration: the freeze era
+      # mint-publish also used B checkout + setup-axiom-toolchain -- historical
+      # org-era org PR #11 "mint-publish tier B checkout"). Purpose: local action resolution
+      # (./.github/actions/...) + B-pinned system-deps/cache consistency.
       # NO H checkout. Build ONLY on the (P3) cold fallback: the B checkout is
       # the build authority — artifact bytes are never a build/exec input
       # (VS artifact closure).
@@ -1327,9 +1327,9 @@ jobs:
           fetch-depth: 1
 
       # ────────────────────────────────────────────────────────────────
-            # system-deps parity + trusted supply restore (C5/C1 amendment supplement 3rd,
-            # acceptance 4th run root cause): the runtime libpcre3 dlopen requirement of
-            # the bin/ax consumed by publish (P3 version probe -- same as the 695108a27 precedent). restore-only
+      # system-deps parity + trusted supply restore (C5/C1 amendment supplement 3rd,
+      # acceptance 4th run root cause): the runtime libpcre3 dlopen requirement of
+      # the bin/ax consumed by publish (P3 version probe -- same as the 695108a27 precedent). restore-only
       # reader — cache = acceleration, never evidence.
       # provision-scope 'full' (NOT 'runtime'): (i) the B-layer key must be
       # byte-identical to the ci-cache-publisher writer's keygen (that writer
@@ -1357,14 +1357,14 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # [slice-engine] Slice Engine execution scope gate (publish, N+5) —
-            # Limit publish's semantic stage firing by the epoch manifest
-            # implementedSlices (SL-04: (P1)/(P2)/(P4) [X]1~3 -- certificate validity /
+      # Limit publish's semantic stage firing by the epoch manifest
+      # implementedSlices (SL-04: (P1)/(P2)/(P4) [X]1~3 -- certificate validity /
       # SL-0713: (P0)/(P5)/(P6)/(P7) [B2]/D6 — publish choreography &
-            # ledger, not landed = NO-FIRE: no step execution record, I-3/I-5
-            # fail-closed). The manifest is read with contents API @ref=B (publish has
-            # no checkout -- obtain the B anchor object identity with the workflow_call caller run's actions: read permission
-            # ; same convention as prepare's same-named step:
-            # a slice absent from implementedSlices = NO-FIRE, unreadable/corrupt manifest =
+      # ledger, not landed = NO-FIRE: no step execution record, I-3/I-5
+      # fail-closed). The manifest is read with contents API @ref=B (publish has
+      # no checkout -- obtain the B anchor object identity with the workflow_call caller run's actions: read permission
+      # ; same convention as prepare's same-named step:
+      # a slice absent from implementedSlices = NO-FIRE, unreadable/corrupt manifest =
       # fail-closed).
       # ────────────────────────────────────────────────────────────────
       - name: "[slice-engine] Load epoch manifest implementedSlices (contents API @B — scope authority)"
@@ -1435,7 +1435,7 @@ jobs:
           echo "implemented_slices=$IMPL" >> "$GITHUB_OUTPUT"
           # scope_sl04 / scope_sl0713 / scope_sl15 / scope_sl22 — derived from
           # implementedSlices ONLY (admission-check·prepare slice-engine
-                    # same convention as the gate).
+          # same convention as the gate).
           RPT="[slice-engine] epoch=$EPOCH implemented=$IMPL"
           for spec in "sl04=SL-04" "sl0713=SL-0713" "sl15=SL-15" "sl22=SL-22"; do
             key="${spec%%=*}"
@@ -1452,9 +1452,9 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # (P0) Publish activation guard — self-binding + gate-run identity +
-            #      PR identity + (a) run head identity. Because publish is the sole write
-            #      authority step, it re-verifies all supplied facts via API:
-            #      runId == GITHUB_RUN_ID (orchestrator self run),
+      #      PR identity + (a) run head identity. Because publish is the sole write
+      #      authority step, it re-verifies all supplied facts via API:
+      #      runId == GITHUB_RUN_ID (orchestrator self run),
       #      runObj.path == admission-gate-v2.yml (gate run identity),
       #      event ∈ {pull_request, merge_group} — PR venue: PR API head == H
       #      and base.ref == main (base.sha journal-only); merge_group venue:
@@ -1463,8 +1463,8 @@ jobs:
       #      reusable-workflow jobs share the caller run id; the cert's
       #      headSha is re-read from the artifact in step (P4) and compared
       #      with this fact there).
-            #      SL-0713 scope -- belongs to [B2]/D6 (slice_catalog SL-0713
-            #      verificationSteps (P0)); SL-0713 not landed = NO-FIRE.
+      #      SL-0713 scope -- belongs to [B2]/D6 (slice_catalog SL-0713
+      #      verificationSteps (P0)); SL-0713 not landed = NO-FIRE.
       # ────────────────────────────────────────────────────────────────
       - name: "(P0) Publish activation guard — self-binding + gate-run identity + PR identity + (a)"
         # ADR-0032: kept venue-UNGATED deliberately — this is light API
@@ -1624,14 +1624,14 @@ jobs:
       # ────────────────────────────────────────────────────────────────
       # (P1) [X] 1 — artifact identity: run-scoped API + trusted-name
       #      (subject-certificate-<run_attempt>, exactly one) + artifact-id
-            #      download (avoid TOCTOU -- download the zip directly with the unique artifact id
-            #      obtained from the listing; the artifact is immutable after upload).
-            #      NOTE: prepare's artifact = certificate.json + cert-manifest.txt
-            #      (DATA ONLY -- no bin/ax). publish does not execute artifact bytes
-            #      -- the trusted bin/ax is resolved by (P3) from the B-derived supply
+      #      download (avoid TOCTOU -- download the zip directly with the unique artifact id
+      #      obtained from the listing; the artifact is immutable after upload).
+      #      NOTE: prepare's artifact = certificate.json + cert-manifest.txt
+      #      (DATA ONLY -- no bin/ax). publish does not execute artifact bytes
+      #      -- the trusted bin/ax is resolved by (P3) from the B-derived supply
       #      (VS artifact closure).
       #      SL-04 scope — [X]1 certificate validity (slice_catalog SL-04
-            #      verificationSteps (P1)); fires at the N+5 epoch.
+      #      verificationSteps (P1)); fires at the N+5 epoch.
       # ────────────────────────────────────────────────────────────────
       - name: "(P1) [X]1 artifact identity — run-scoped + trusted-name + artifact-id download"
         if: steps.slice-engine.outputs.scope_sl04 == 'true' && steps.venue.outputs.venue == 'landing'
@@ -1711,15 +1711,15 @@ jobs:
           echo "MINT_PUB_ART: OK — artifact identity [X]1 satisfied (run-scoped, trusted-name, artifact-id download)"
 
       # ────────────────────────────────────────────────────────────────
-            # (P2) [X] 2 -- file digest: compare the cert_sha256 recorded by prepare right after signing
-            #      (manifest provenance) against the recomputed value of the downloaded certificate.json
-            #      . (Transport integrity is the platform artifact digest -- here it is a
-            #      provenance record comparison; not a sidecar comparison mechanism, plan [X] 2.)
-            #      At the same time compare the manifest's run reference (build_sha==B / run_id/run_attempt/
-            #      pr_number) against the execution facts.
+      # (P2) [X] 2 -- file digest: compare the cert_sha256 recorded by prepare right after signing
+      #      (manifest provenance) against the recomputed value of the downloaded certificate.json
+      #      . (Transport integrity is the platform artifact digest -- here it is a
+      #      provenance record comparison; not a sidecar comparison mechanism, plan [X] 2.)
+      #      At the same time compare the manifest's run reference (build_sha==B / run_id/run_attempt/
+      #      pr_number) against the execution facts.
       #      SL-04 scope — [X]2 certificate validity.
       # ────────────────────────────────────────────────────────────────
-            - name: "(P2) [X]2 file digest -- cert_sha256 vs manifest + build_sha == B (provenance)"
+      - name: "(P2) [X]2 file digest -- cert_sha256 vs manifest + build_sha == B (provenance)"
         if: steps.slice-engine.outputs.scope_sl04 == 'true' && steps.venue.outputs.venue == 'landing'
         run: |
           set -euo pipefail
@@ -1738,11 +1738,11 @@ jobs:
           [ "$m_pr" = "$PR_NUMBER" ] || fail "manifest pr_number '$m_pr' != PR #$PR_NUMBER"
           [ "${#m_cert_sha}" = "64" ] || fail "manifest cert_sha256 malformed"
           actual="$(sha256sum "$GITHUB_WORKSPACE/certificate.json" | awk '{print $1}')"
-                    [ "$m_cert_sha" = "$actual" ] || fail "cert_sha256 '$m_cert_sha' (prepare record) != sha256(certificate.json) '$actual' (tamper/replacement -- [X]2)"
-                    echo "MINT_PUB_DIGEST: OK -- file digest [X]2 satisfied (cert_sha256 provenance recomputed comparison); build_sha==B"
+          [ "$m_cert_sha" = "$actual" ] || fail "cert_sha256 '$m_cert_sha' (prepare record) != sha256(certificate.json) '$actual' (tamper/replacement -- [X]2)"
+          echo "MINT_PUB_DIGEST: OK -- file digest [X]2 satisfied (cert_sha256 provenance recomputed comparison); build_sha==B"
 
       # ────────────────────────────────────────────────────────────────
-            # (P3) [X] 4 (bin/ax source) -- TRUSTED SUPPLY RESOLUTION. publish NEVER
+      # (P3) [X] 4 (bin/ax source) -- TRUSTED SUPPLY RESOLUTION. publish NEVER
       #      executes (or copies) bytes carried by the subject-certificate
       #      artifact: the artifact is DATA ONLY (certificate.json +
       #      cert-manifest.txt). Resolution order (explicit, fail-closed):
@@ -1757,10 +1757,10 @@ jobs:
       #      supply SOURCE — the acceptance judgment is the provenance
       #      re-derivation (and, on the cold path, the build itself). No
       #      branch of this step can resolve to artifact bytes.
-            #      [B1] the sole exception to consumer regeneration 0 = this cold fallback (B checkout
-            #      build). The artifact directory is not an execution input.
+      #      [B1] the sole exception to consumer regeneration 0 = this cold fallback (B checkout
+      #      build). The artifact directory is not an execution input.
       # ────────────────────────────────────────────────────────────────
-            - name: "(P3) Bin/ax supply -- trusted B supply (cache exact-hit + provenance | B-checkout build)"
+      - name: "(P3) Bin/ax supply -- trusted B supply (cache exact-hit + provenance | B-checkout build)"
         # ADR-0032: landing venue only — the trusted supply is consumed by the
         # landing [X]/[B2]/D6 chain, which does not run on the PR preflight.
         # SL-22 scope — the trusted-supply resolution itself (scope_sl22).
@@ -1794,18 +1794,18 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # (P4) [X] 3 — field binding: subjectId/baseSha/headSha/certTree/
-            #      evidenceDigest == re-derived value. Re-derivation source = (i) the same run's
-            #      admission artifact witness (run-scoped re-download + sha pin),
+      #      evidenceDigest == re-derived value. Re-derivation source = (i) the same run's
+      #      admission artifact witness (run-scoped re-download + sha pin),
       #      (ii) Git Data API (tree(mergeSha) + subject head — merge_group
-            #      alpha: cert.headSha == G^2), (iii) execution fact comparison -- all computed by publish
-            #      itself and must match the cert fields. cert.headSha ==
+      #      alpha: cert.headSha == G^2), (iii) execution fact comparison -- all computed by publish
+      #      itself and must match the cert fields. cert.headSha ==
       #      SUBJECT head (pull_request = PR head H; merge_group = parents
-            #      (G)[1] -- alpha); the run<->candidate link is handled by (P0)'s (a) runObj.head_sha ==
-            #      inputs.headSha == G. [B2] (a) gateway run head ==
-            #      cert issuance run -- the same-run causality completes here.
+      #      (G)[1] -- alpha); the run<->candidate link is handled by (P0)'s (a) runObj.head_sha ==
+      #      inputs.headSha == G. [B2] (a) gateway run head ==
+      #      cert issuance run -- the same-run causality completes here.
       #      SL-04 scope — [X]3 certificate validity.
       # ────────────────────────────────────────────────────────────────
-            - name: "(P4) [X]3 field binding -- subjectId/baseSha/headSha/certTree/evidenceDigest == re-derived + (a) headSha"
+      - name: "(P4) [X]3 field binding -- subjectId/baseSha/headSha/certTree/evidenceDigest == re-derived + (a) headSha"
         if: steps.slice-engine.outputs.scope_sl04 == 'true' && steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1895,7 +1895,7 @@ jobs:
           else
             SUBJECT_HEAD="$H"
           fi
-                    # (i) witness re-download -- the same run-scoped API + trusted-name.
+          # (i) witness re-download -- the same run-scoped API + trusted-name.
           # ADR-0027 (P2): want_name mirrors the candidate head (= publish env
           # H = inputs.headSha; G on merge_group — RUN identity, NOT the
           # subject head) plus the attempt (= publish env RUN_ATTEMPT =
@@ -1966,7 +1966,7 @@ jobs:
             actual="$(sha256sum "$RUNNER_TEMP/admission/witness.json" | awk '{print $1}')"
             [ "$want" = "$actual" ] || fail "witness.sha256 '$want' != sha256(witness.json) '$actual' (tamper?)"
           fi
-                    # re-derived value -- must match the cert field ([X] 3 field binding).
+          # re-derived value -- must match the cert field ([X] 3 field binding).
           w_subject="$(jq -r '.semantic.subject.subjectId' "$RUNNER_TEMP/admission/witness.json")"
           w_evidence="$(jq -r '.semantic.evidenceDigest // empty' "$RUNNER_TEMP/admission/witness.json")"
           w_merge="$(jq -r '.provenance.mergeSha // empty' "$RUNNER_TEMP/admission/witness.json")"
@@ -1975,8 +1975,8 @@ jobs:
           [ "${#w_evidence}" = "64" ] || fail "witness semantic evidenceDigest malformed"
           printf '%s' "$w_merge" | grep -qE '^[0-9a-f]{40}$' || fail "witness provenance mergeSha malformed"
           [ "$w_tool" = "$B" ] || fail "witness provenance toolCommit '${w_tool:0:12}' != B '${B:0:12}'"
-                    # tree(mergeSha) re-derivation -- Git Data API by-object (same resolution as the admission
-                    # orchestrator's tree-identity job; no mutable ref).
+          # tree(mergeSha) re-derivation -- Git Data API by-object (same resolution as the admission
+          # orchestrator's tree-identity job; no mutable ref).
           commit_f="$RUNNER_TEMP/mint_p4_merge_commit.json"
           fetch_bounded \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/git/commits/$w_merge" \
@@ -1985,31 +1985,31 @@ jobs:
           commit_obj="$(cat "$commit_f")"
           re_tree="$(printf '%s' "$commit_obj" | jq -r '.tree.sha // empty')"
           printf '%s' "$re_tree" | grep -qE '^[0-9a-f]{40}$' || fail "re-derived merge-candidate tree '$re_tree' malformed"
-                    # extract cert fields.
+          # extract cert fields.
           c_subject="$(jq -r '.subjectId' "$GITHUB_WORKSPACE/certificate.json")"
           c_base="$(jq -r '.baseSha' "$GITHUB_WORKSPACE/certificate.json")"
           c_head="$(jq -r '.headSha' "$GITHUB_WORKSPACE/certificate.json")"
           c_tree="$(jq -r '.certTree // empty' "$GITHUB_WORKSPACE/certificate.json")"
           c_evidence="$(jq -r '.evidenceDigest // empty' "$GITHUB_WORKSPACE/certificate.json")"
-                    [ "$c_subject" = "$w_subject" ] || fail "cert subjectId ${c_subject:0:12} != re-derived ${w_subject:0:12} ([X]3)"
+          [ "$c_subject" = "$w_subject" ] || fail "cert subjectId ${c_subject:0:12} != re-derived ${w_subject:0:12} ([X]3)"
           [ "$c_base" = "$B" ] || fail "cert baseSha ${c_base:0:12} != B ${B:0:12} ([X]3)"
           [ "$c_head" = "$SUBJECT_HEAD" ] || fail "cert headSha ${c_head:0:12} != subject head ${SUBJECT_HEAD:0:12} ([X]3 — α subject identity)"
           [ "$c_tree" = "$re_tree" ] || fail "cert certTree ${c_tree:0:12} != tree(mergeSha) ${re_tree:0:12} ([X]3)"
-                    [ "$c_evidence" = "$w_evidence" ] || fail "cert evidenceDigest ${c_evidence:0:12} != re-derived ${w_evidence:0:12} ([X]3)"
+          [ "$c_evidence" = "$w_evidence" ] || fail "cert evidenceDigest ${c_evidence:0:12} != re-derived ${w_evidence:0:12} ([X]3)"
           echo "MINT_PUB_BIND: OK — field binding [X]3 (subjectId/baseSha/headSha/certTree/evidenceDigest); (a) run head ${H:0:12} == inputs.headSha; subject head == cert.headSha"
 
       # ────────────────────────────────────────────────────────────────
-            # (P5) [B2] (b) -- canonical tree identity equivalence. Semantic domain fixed
-            #      (plan rev.7 risk 5 gate -- physical confirmation done): the gateway lane's
-            #      canonical tree identity = the `tested-tree-digest` artifact published by the
-            #      runner-pool-acceptance select job (git rev-parse
-            #      HEAD^{tree}, 40-hex tree OID) -- the admission orchestrator's
-            #      tree-identity job compares
-            #      mergeTree = tree(github.sha) against that value, same domain
-            #      (canonical merge-tree SHA). publish verifies a triple equivalence:
+      # (P5) [B2] (b) -- canonical tree identity equivalence. Semantic domain fixed
+      #      (plan rev.7 risk 5 gate -- physical confirmation done): the gateway lane's
+      #      canonical tree identity = the `tested-tree-digest` artifact published by the
+      #      runner-pool-acceptance select job (git rev-parse
+      #      HEAD^{tree}, 40-hex tree OID) -- the admission orchestrator's
+      #      tree-identity job compares
+      #      mergeTree = tree(github.sha) against that value, same domain
+      #      (canonical merge-tree SHA). publish verifies a triple equivalence:
       #      testedTreeDigest == tree(github.sha) == cert.certTree.
-            #      (absence/duplication/expiry of the gateway artifact = fail-closed -- publish does not issue
-            #      without the gateway lane's success evidence.)
+      #      (absence/duplication/expiry of the gateway artifact = fail-closed -- publish does not issue
+      #      without the gateway lane's success evidence.)
       #      SL-0713 scope — [B2] (b) (slice_catalog SL-0713).
       # ────────────────────────────────────────────────────────────────
       - name: "(P5) [B2] (b) canonical tree identity — testedTreeDigest == tree(github.sha) == cert.certTree"
@@ -2078,9 +2078,9 @@ jobs:
           [ -f "$RUNNER_TEMP/treedigest/testedTreeDigest" ] || fail "testedTreeDigest file missing inside artifact"
           TESTED_TREE="$(cat "$RUNNER_TEMP/treedigest/testedTreeDigest")"
           printf '%s' "$TESTED_TREE" | grep -qE '^[0-9a-f]{40}$' || fail "testedTreeDigest '$TESTED_TREE' not a 40-hex tree OID (fail-closed)"
-                    # tree(github.sha) -- github.sha of the pull_request gate run = merge ref
-                    # (the callee context inherits from the caller); by-object resolution is the same
-                    # canonical identity as the admission orchestrator's tree-identity job.
+          # tree(github.sha) -- github.sha of the pull_request gate run = merge ref
+          # (the callee context inherits from the caller); by-object resolution is the same
+          # canonical identity as the admission orchestrator's tree-identity job.
           git_sha="${GITHUB_SHA:?GITHUB_SHA not set}"
           printf '%s' "$git_sha" | grep -qE '^[0-9a-f]{40}$' || fail "GITHUB_SHA '$git_sha' not a 40-hex OID"
           commit_f="$RUNNER_TEMP/mint_p5_github_sha_commit.json"
@@ -2097,37 +2097,37 @@ jobs:
           echo "MINT_PUB_TREE: OK — canonical tree identity (b): testedTreeDigest == tree(github.sha) == certTree == $TESTED_TREE"
 
       # ────────────────────────────────────────────────────────────────
-            # (P6) [B2] (c) + temporal causality -- all conclusion jobs of the gateway lane
-            #      conclusion=success (jobs API, run fixed). job naming convention:
-            #      for the reusable-call gate job "gateway", callee jobs appear as
-            #      "gateway / <callee-job>" (measured: run 36284170489
-            #      -- gateway / select, gateway / gateway-shard (0..7) etc.; there is no standalone
-            #      job "gateway" entry -- lane = prefix match, at least 1
-            #      required). Temporal causality (secondary): gateway lane completion time <= now.
-            #      mode=none/skipped handling (ADR-0025 Amendment C 5 -- confirmed 2026-10-01
-            #      ): measured run 36770241367 (S #409 mode=none) -- when select
-            #      judges mode=none, the landing jobs (ci-bootstrap/candidate-build-arm/
-            #      gateway-shard/gateway-identity-gate/proof-reconcile) materialize in the jobs API as
-            #      conclusion=skipped via job-level if:false.
-            #      lane verdict job = "gateway / select" (runs per candidate -- even mode=none
-            #      exits 0 as a normal verdict; never a failure). A skipped lane job is
-            #      (i) select judged mode=none (derivedEmpty-oracle) or
-            #      (ii) a not-promoted slice job (SL-09 notYet -- scope_sl09 if:false)'s
-            #      expected result -- allowed only if one of the two is machine-verified, and
-            #      absence/mismatch = fail-closed (all skipped/failed/absent for a non-mode=none candidate
-            #      are blocked -- not a weakening of the check).
-            #      Evaluation-time precondition (caller-edge): this evaluation is performed only when the lane
-            #      is in a terminal state -- the caller graph `mint-publish: needs:
+      # (P6) [B2] (c) + temporal causality -- all conclusion jobs of the gateway lane
+      #      conclusion=success (jobs API, run fixed). job naming convention:
+      #      for the reusable-call gate job "gateway", callee jobs appear as
+      #      "gateway / <callee-job>" (measured: run 36284170489
+      #      -- gateway / select, gateway / gateway-shard (0..7) etc.; there is no standalone
+      #      job "gateway" entry -- lane = prefix match, at least 1
+      #      required). Temporal causality (secondary): gateway lane completion time <= now.
+      #      mode=none/skipped handling (ADR-0025 Amendment C 5 -- confirmed 2026-10-01
+      #      ): measured run 36770241367 (S #409 mode=none) -- when select
+      #      judges mode=none, the landing jobs (ci-bootstrap/candidate-build-arm/
+      #      gateway-shard/gateway-identity-gate/proof-reconcile) materialize in the jobs API as
+      #      conclusion=skipped via job-level if:false.
+      #      lane verdict job = "gateway / select" (runs per candidate -- even mode=none
+      #      exits 0 as a normal verdict; never a failure). A skipped lane job is
+      #      (i) select judged mode=none (derivedEmpty-oracle) or
+      #      (ii) a not-promoted slice job (SL-09 notYet -- scope_sl09 if:false)'s
+      #      expected result -- allowed only if one of the two is machine-verified, and
+      #      absence/mismatch = fail-closed (all skipped/failed/absent for a non-mode=none candidate
+      #      are blocked -- not a weakening of the check).
+      #      Evaluation-time precondition (caller-edge): this evaluation is performed only when the lane
+      #      is in a terminal state -- the caller graph `mint-publish: needs:
       #      [mint-prepare, gateway]` (Archright/.github PR #62, merge
-            #      3a0ae4cc, restored 2026-10-07) guarantees that precondition as a graph.
-            #      Measured race without the edge: run 37569755722 att.1 --
-            #      evaluation 04:10:10Z < ci-bootstrap completion 04:11:18Z, treating in-progress as
-            #      "abnormal conclusion" fail-closed (MINT_PUB_JOBS FAIL).
-            #      (The Archright/.github PR #62 reference is an org-era historical record --
-            #      the current caller is the repository-native admission-gate-v2.yml, ADR-0041.)
+      #      3a0ae4cc, restored 2026-10-07) guarantees that precondition as a graph.
+      #      Measured race without the edge: run 37569755722 att.1 --
+      #      evaluation 04:10:10Z < ci-bootstrap completion 04:11:18Z, treating in-progress as
+      #      "abnormal conclusion" fail-closed (MINT_PUB_JOBS FAIL).
+      #      (The Archright/.github PR #62 reference is an org-era historical record --
+      #      the current caller is the repository-native admission-gate-v2.yml, ADR-0041.)
       #      SL-0713 scope — [B2] (c).
       # ────────────────────────────────────────────────────────────────
-            - name: "(P6) [B2] (c) gateway lane conclusion == success + temporal causality (jobs API)"
+      - name: "(P6) [B2] (c) gateway lane conclusion == success + temporal causality (jobs API)"
         if: steps.slice-engine.outputs.scope_sl0713 == 'true' && steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -2201,11 +2201,11 @@ jobs:
           n_skip="$(printf '%s' "$all_jobs" | jq -s '[.[] | select(.name | startswith("gateway / ")) | select(.conclusion == "skipped")] | length')"
           skip_reason="none"
           if [ "$n_skip" -gt 0 ]; then
-                        # ADR-0025 5 -- skipped lane job allowed condition: (i) SL-09 notYet
-                        # (B-tree epoch manifest -- deterministic, candidate's epoch reflected) or
-                        # (ii) ci-select-decision envelope mode == "none". If neither, then
-                        # fail-closed (a non-mode=none candidate whose landing jobs are skipped =
-                        # lane failure).
+            # ADR-0025 5 -- skipped lane job allowed condition: (i) SL-09 notYet
+            # (B-tree epoch manifest -- deterministic, candidate's epoch reflected) or
+            # (ii) ci-select-decision envelope mode == "none". If neither, then
+            # fail-closed (a non-mode=none candidate whose landing jobs are skipped =
+            # lane failure).
             skip_ok=0
             if [ -f "$B_CHECKOUT_DIR/config/policy/epoch_manifest.json" ] \
                 && jq -e '.notYetImplementedSlices | index("SL-09")' "$B_CHECKOUT_DIR/config/policy/epoch_manifest.json" >/dev/null 2>&1; then
@@ -2238,28 +2238,28 @@ jobs:
           fi
           gw_done="$(printf '%s' "$all_jobs" | jq -s '[.[] | select(.name | startswith("gateway / ")) | .completed_at // empty] | max // empty')"
           now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-                    echo "MINT_PUB_JOBS: OK -- gateway lane ($n_gw jobs, skipped $n_skip [$skip_reason]) select success; completed_at(max) $gw_done <= now $now (temporal causality secondary record)"
+          echo "MINT_PUB_JOBS: OK -- gateway lane ($n_gw jobs, skipped $n_skip [$skip_reason]) select success; completed_at(max) $gw_done <= now $now (temporal causality secondary record)"
           echo "MINT_GATEWAY_DONE=$gw_done" >> "$GITHUB_ENV"
 
       # ────────────────────────────────────────────────────────────────
-            # (P7) D6 idempotent + FF-CAS three-branch reconciliation + exactly-once
+      # (P7) D6 idempotent + FF-CAS three-branch reconciliation + exactly-once
       #      (plan D6 / Phase 1 item 5):
-            #      A. idempotent -- legitimacy verification from the ledger record: record subjectId/
-            #         baseSha/headSha/certTree match + Ed25519 (both ways) --
-            #         `ax cert ledger-verify` (not mere key membership; the witness
-            #         digest is run-scoped -- no cross-run identity). Corrupt record =
+      #      A. idempotent -- legitimacy verification from the ledger record: record subjectId/
+      #         baseSha/headSha/certTree match + Ed25519 (both ways) --
+      #         `ax cert ledger-verify` (not mere key membership; the witness
+      #         digest is run-scoped -- no cross-run identity). Corrupt record =
       #         fail-closed.
-            #      B. CAS three-branch -- success -> append 1 / failure -> re-query -> (A) holds ->
-            #         PASS(0) / does not hold -> FAIL-CLOSED (re-check on the retry loop --
-            #         ledger-append's internal FF-CAS retry (<=4) is kept, and the final failure
-            #         after that is judged here as reconciliation).
-            #      C. exactly-once assertion -- first issuance 1 / rerun 0, any other value is
+      #      B. CAS three-branch -- success -> append 1 / failure -> re-query -> (A) holds ->
+      #         PASS(0) / does not hold -> FAIL-CLOSED (re-check on the retry loop --
+      #         ledger-append's internal FF-CAS retry (<=4) is kept, and the final failure
+      #         after that is judged here as reconciliation).
+      #      C. exactly-once assertion -- first issuance 1 / rerun 0, any other value is
       #         fail-closed.
       #      Provenance: cert_sha256 · gateway run_id · gateway headSha ·
-            #      gateway tree identity / conclusion=success / field-binding pass.
+      #      gateway tree identity / conclusion=success / field-binding pass.
       #      SL-0713 scope — D6 + CAS (slice_catalog SL-0713).
       # ────────────────────────────────────────────────────────────────
-            - name: "(P7) D6 + FF-CAS quarterly reconciliation + exactly-once (ledger append)"
+      - name: "(P7) D6 + FF-CAS quarterly reconciliation + exactly-once (ledger append)"
         if: steps.slice-engine.outputs.scope_sl0713 == 'true' && steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -2279,7 +2279,7 @@ jobs:
           commit_meta="B=$B H=${SUBJECT_HEAD:-$H} run_id=$RUN_ID run_attempt=$RUN_ATTEMPT pr=$PR_NUMBER artifact=subject-certificate-$RUN_ATTEMPT cert_sha256=$CERT_SHA256 gateway_run=$RUN_ID gateway_headSha=$H gateway_tree=$GW_TREE gateway_conclusion=success field_binding=ok"
           APPEND_COUNT=0
           if ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-list 2>/dev/null | grep -qx "$SUBJECT_ID" ); then
-                        # (A) idempotent -- record verification (corrupt = fail-closed). No append (exactly-once: 0).
+            # (A) idempotent -- record verification (corrupt = fail-closed). No append (exactly-once: 0).
             if ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-verify "$cert" >/dev/null ); then
               echo "MINT_D6: OK — idempotent re-run: ledger record consistent (append exactly-once: 0)"
             else
@@ -2291,7 +2291,7 @@ jobs:
               APPEND_COUNT=1
               echo "MINT_PUB: OK — ledger append (first issuance, append 1) with provenance: $commit_meta"
             else
-                            # CAS three-branch prong-2 -- failure -> re-query -> (A) holds -> PASS(0) / does not hold -> FAIL-CLOSED.
+              # CAS three-branch prong-2 -- failure -> re-query -> (A) holds -> PASS(0) / does not hold -> FAIL-CLOSED.
               if ( cd "$B_CHECKOUT_DIR" && GITHUB_TOKEN="$GITHUB_TOKEN" bin/ax cert ledger-list 2>/dev/null | grep -qx "$SUBJECT_ID" \
                   && bin/ax cert ledger-verify "$cert" >/dev/null ); then
                 echo "MINT_PUB: OK — append raced/failed but reconciliation (A) holds: record consistent (append exactly-once: 0)"
@@ -2645,8 +2645,8 @@ jobs:
       #         exactly-once 0/1 (no-op → 0, append → 1), else fail-closed.
       # ────────────────────────────────────────────────────────────────
       - name: "(P7c-x) [SL-15] extension judgment records → judgment CAS ledger append (exactly-once ×3)"
-                # ADR-0032 (b),(f): ledger append is landing-only -- preflight does not issue
-                # canonical evidence and has no B-built bin/ax (venue-gate missing-defect repair).
+        # ADR-0032 (b),(f): ledger append is landing-only -- preflight does not issue
+        # canonical evidence and has no B-built bin/ax (venue-gate missing-defect repair).
         if: steps.slice-engine.outputs.scope_sl15 == 'true' && steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
