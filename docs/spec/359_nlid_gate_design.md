@@ -100,8 +100,8 @@ The exact claim deliberately excludes the following (carried into every report a
 |---|---|---|
 | Latin-script non-English prose (French, Spanish, German) | Script = Latin is allowlisted; language is never examined | `script-scan-policy.yml:56`; `publication_script_scan_quirks.md:163` |
 | Greek prose | Greek is allowlisted on purpose (math notation) | `script-scan-policy.yml:57` |
-| Unicode escapes (`\uD55C\uAE00`) | **CLOSED by decode (PR-2)**: ASCII bytes are decoded before judging, so escaped Hangul FAILs; context-insensitive over-decoding is a declared limitation | `script-scan-policy.yml` (`decode.enabled: "true"`); `publication_decode.nim`; `test_publication_decode.nim` |
-| HTML numeric/named entities (`&#54620;`) | **CLOSED by decode (PR-2)**: decoded against the pinned WHATWG table before judging | same |
+| Unicode escapes (backslash-u escaped Hangul) | **CLOSED by decode (PR-2)**: ASCII bytes are decoded before judging, so escaped Hangul FAILs; context-insensitive over-decoding is a declared limitation | `script-scan-policy.yml` (`decode.enabled: "true"`); `publication_decode.nim`; `test_publication_decode.nim` |
+| HTML numeric/named entities (e.g. the decimal entity for Hangul) | **CLOSED by decode (PR-2)**: decoded against the pinned WHATWG table before judging | same |
 | Percent-encoded UTF-8 (`%ED%95%9C...`) | ASCII bytes | `publication_script_scan_quirks.md:161` (undeclared) |
 | Images / binaries outside `documentExtensions` | binary-skipped, not OCR'd | `script-scan-policy.yml:60`; `publication_script_eval.nim:628-633` |
 | GitHub conversation text (PR titles/bodies/issues/reviews/commits) | not in any tree scan | `script-scan-policy.yml:61`; `english_only_policy.md:53-63` |

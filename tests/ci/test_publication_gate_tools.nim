@@ -792,7 +792,7 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
       "src.txt -> renamed.txt" in it)
 
   # ── decode-before-judge (issue #359) ──────────────────────────────────
-  ## Escaped Hangul (`\uD55C\uAE00`) is ASCII on the wire. The canonical policy
+  ## Escaped Hangul (backslash-u form) is ASCII on the wire. The canonical policy
   ## enables decode (PR-2 activation), so the decoder runs first, exposes the
   ## escaped code points, and FAILs with `postDecode: true` provenance. The
   ## `off` variant pins that disabling decode restores verbatim wire judging.
