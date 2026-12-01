@@ -243,6 +243,20 @@ proc main() {.raises: [].} =
         blockers.add("dimension " & d & " report binds commit " & bound &
           " but the gate head is " & inputs.headSha)
         continue
+      # Tree-mode reports (issue #359) additionally bind the git tree and a
+      # deterministic tree digest. A stale tree / missing digest is not this
+      # gate's verdict (UNKNOWN/BLOCKER), never silently accepted.
+      if node{"mode"}{"scope"}.getStr("") == "tree":
+        let treeSha = node{"binding"}{"treeSha"}.getStr("")
+        let treeDigest = node{"binding"}{"treeDigestSha256"}.getStr("")
+        if treeSha.len == 0 or treeDigest.len == 0:
+          unknowns.add("dimension " & d &
+            " tree-mode report lacks binding.treeSha/treeDigestSha256")
+          continue
+        if treeSha != inputs.treeSha:
+          blockers.add("dimension " & d & " report binds tree " & treeSha &
+            " but the gate tree is " & inputs.treeSha)
+          continue
     let v = node{"verdict"}.getStr("")
     if v.len == 0:
       unknowns.add("dimension " & d & " report has no verdict field")

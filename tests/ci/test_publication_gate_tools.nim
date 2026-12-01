@@ -22,7 +22,7 @@
 ## 평가기는 프로덕션 경로 그대로 빌드해(osproc nim c, 워크플로와 동일 플래그)
 ## fixture 입력으로 실행한다 — 재구현 아님.
 
-import std/[unittest, json, os, osproc, strutils, sequtils]
+import std/[unittest, json, os, osproc, strutils, sequtils, tables]
 
 const
   RepoRoot = block:
@@ -797,10 +797,15 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
   ## the decoder runs first and the escaped code points are exposed and
   ## FAILed, with `postDecode: true` provenance on each violation.
   proc writePolicyWithDecode(dir, filename: string): string =
+    ## The canonical policy now declares `decode: enabled: "false"`; flip the
+    ## switch in place (appending a second `decode:` key would be a duplicate,
+    ## which the policy parser correctly rejects).
     result = dir / filename
     var text = readFile(ScriptPolicy)
-    if not text.endsWith("\n"): text.add("\n")
-    text.add("decode:\n  enabled: \"true\"\n")
+    if not text.contains("enabled: \"false\""):
+      echo "FATAL: canonical policy has no decode.enabled false switch to flip"
+      quit(1)
+    text = text.replace("enabled: \"false\"", "enabled: \"true\"")
     writeFile(result, text)
 
   test "escaped Hangul PASSES when decode is off (ASCII on the wire)":
@@ -857,8 +862,7 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
     let head = revParse(repo, "HEAD")
     let outPath = repo.parentDir / "report.json"
     var text = readFile(ScriptPolicy)
-    if not text.endsWith("\n"): text.add("\n")
-    text.add("decode:\n  enabled: \"yes\"\n")
+    text = text.replace("enabled: \"false\"", "enabled: \"yes\"")
     let badPolicy = repo.parentDir / "policy-bad-decode.yml"
     writeFile(badPolicy, text)
     let r = runScript(repo, base, head, badPolicy, outPath)
@@ -1064,3 +1068,302 @@ done
     let r = runNlid(repo, base, head, nlidPolicy, "/bin/false", outPath)
     check r.code == 2
     check parseJson(readFile(outPath)){"verdict"}.getStr() == "UNKNOWN"
+
+
+suite "tree mode ? mode matrix, digest, Migration/Strict, assets (#359)":
+  ## `--mode tree` is exercised end-to-end against scratch git repos with the
+  ## evaluator built by the workflow's exact flags (bins[7]). A finding identity
+  ## is content-based (path + decoded line + code point), so a Migration baseline
+  ## can be rebuilt from a Strict report's `identityDigest` fields.
+
+  let rgBin = findExe("rg")
+  block:
+    if rgBin.len == 0:
+      echo "FATAL: ripgrep not found on PATH ? the tree-mode suite refuses to skip"
+      quit(1)
+
+  proc gitIn(repo: string, args: seq[string]) =
+    var cmd = "git -c user.email=fixture@example.com -c user.name=Fixture " &
+      "-c commit.gpgsign=false"
+    for a in args:
+      cmd.add(" " & quoteShell(a))
+    let r = execCmdEx(cmd, workingDir = repo)
+    if r.exitCode != 0:
+      echo "TREE FIXTURE GIT FAIL: " & cmd & "\n" & r.output
+      quit(1)
+
+  proc revParse(repo, rev: string): string =
+    let r = execCmdEx("git rev-parse " & rev, workingDir = repo)
+    if r.exitCode != 0:
+      echo "TREE FIXTURE GIT FAIL: git rev-parse " & rev & "\n" & r.output
+      quit(1)
+    r.output.strip()
+
+  proc commitAll(repo, msg: string) =
+    gitIn(repo, @["add", "-A"])
+    gitIn(repo, @["commit", "-q", "-m", msg])
+
+  const
+    OriginAll = """
+schemaVersion: "1"
+declarations:
+  - path: "src/**"
+    origin: "ORIGINAL"
+    copyright: "Fixture Author"
+    license: "LicenseRef-Axiom-SAL-1.0"
+  - path: "docs/**"
+    origin: "ORIGINAL"
+    copyright: "Fixture Author"
+    license: "LicenseRef-Axiom-SAL-1.0"
+  - path: "LICENSES/**"
+    origin: "THIRD_PARTY"
+    source: "https://example.com/x"
+    copyright: "Fixture"
+    license: "MIT"
+"""
+    ## A long-enough English sentence so the NLID stub classifies it `en`
+    ## (not a below-minimum-length per-unit UNKNOWN).
+    EnglishBaseline = "This is a plain English baseline sentence long enough to judge.\n"
+
+  proc newTreeRepo(name: string): tuple[repo, origin, base: string] =
+    let d = fixtureDir("tree_" & name)
+    let repo = d / "repo"
+    createDir(repo / "src")
+    createDir(repo / "docs")
+    createDir(repo / "LICENSES")
+    writeFile(repo / "src/en.txt", EnglishBaseline)
+    writeFile(repo / "LICENSES/MIT.txt", "third party text\n")
+    gitIn(repo, @["init", "-q"])
+    commitAll(repo, "base")
+    let origin = d / "origin.yml"
+    writeFile(origin, OriginAll)
+    (repo, origin, revParse(repo, "HEAD"))
+
+  proc runTreeScript(repo, origin, head, policy, outPath, scanMode: string,
+                     baseline = ""): tuple[code: int, output: string] =
+    var args = @["--dimension", "script-scan", "--mode", "tree",
+                 "--scan-mode", scanMode,
+                 "--policy", policy, "--origin", origin, "--rg", rgBin,
+                 "--head", head, "--repo-root", repo, "--out", outPath]
+    if baseline.len > 0:
+      args.add("--baseline")
+      args.add(baseline)
+    run(bins[7], args)
+
+  proc writeScriptBaseline(path, head: string; findings: seq[JsonNode]) =
+    var byPath = initTable[string, seq[string]]()
+    for f in findings:
+      byPath.mgetOrPut(f{"path"}.getStr(), @[]).add(f{"identityDigest"}.getStr())
+    var filesNode = newJObject()
+    for p, digs in byPath:
+      var arr = newJArray()
+      for d in digs: arr.add(%d)
+      filesNode[p] = arr
+    let b = %*{"schemaVersion": 1, "dimension": "script-scan",
+               "originCommit": head,
+               "detector": {"name": "ripgrep", "version": "14.1.0"}}
+    b["files"] = filesNode
+    writeFile(path, b.pretty())
+
+  proc makeNlidStub(dir: string): string =
+    result = dir / "detect.sh"
+    writeFile(result, """#!/usr/bin/env bash
+while IFS= read -r line; do
+  [ -z "$line" ] && continue
+  n=$(printf '%s' "$line" | sed -E 's/.*"line":([0-9]+).*/\1/')
+  if printf '%s' "$line" | grep -q 'francais'; then
+    printf '{"line":%s,"lang":"fr","confidence":0.97}\n' "$n"
+  else
+    printf '{"line":%s,"lang":"en","confidence":0.97}\n' "$n"
+  fi
+done
+""")
+    discard execCmdEx("chmod +x " & quoteShell(result))
+
+  proc runTreeNlid(repo, origin, head, outPath, stub, scanMode: string,
+                   baseline = ""): tuple[code: int, output: string] =
+    var args = @["--dimension", "nlid", "--mode", "tree",
+                 "--scan-mode", scanMode,
+                 "--policy", ScriptPolicy, "--origin", origin,
+                 "--nlid-runner", stub, "--head", head,
+                 "--repo-root", repo, "--out", outPath]
+    if baseline.len > 0:
+      args.add("--baseline")
+      args.add(baseline)
+    run(bins[7], args)
+
+  test "mode matrix fails closed before I/O (exit 2, no report)":
+    let (repo, origin, base) = newTreeRepo("matrix")
+    let outFile = repo.parentDir / "r.json"
+    proc call(extra: seq[string]): tuple[code: int, output: string] =
+      run(bins[7], @["--dimension", "script-scan",
+                     "--policy", ScriptPolicy, "--rg", rgBin,
+                     "--head", base, "--repo-root", repo,
+                     "--out", outFile] & extra)
+    # unknown --scan-mode
+    var r = call(@["--mode", "tree", "--scan-mode", "bogus"])
+    check r.code == 2
+    check "INPUT ERROR" in r.output
+    # --mode diff with --scan-mode strict is contradictory
+    r = call(@["--mode", "diff", "--scan-mode", "strict", "--base", base])
+    check r.code == 2
+    # tree + migration requires --baseline
+    r = run(bins[7], @["--dimension", "script-scan", "--mode", "tree",
+                       "--scan-mode", "migration",
+                       "--policy", ScriptPolicy, "--origin", origin,
+                       "--rg", rgBin, "--head", base, "--repo-root", repo,
+                       "--out", outFile])
+    check r.code == 2
+    # tree + strict forbids --baseline
+    let bl = repo.parentDir / "b.json"
+    writeFile(bl, "{}")
+    r = run(bins[7], @["--dimension", "script-scan", "--mode", "tree",
+                       "--scan-mode", "strict", "--baseline", bl,
+                       "--policy", ScriptPolicy, "--origin", origin,
+                       "--rg", rgBin, "--head", base, "--repo-root", repo,
+                       "--out", outFile])
+    check r.code == 2
+    # tree requires an explicit scan-mode
+    r = run(bins[7], @["--dimension", "script-scan", "--mode", "tree",
+                       "--policy", ScriptPolicy, "--origin", origin,
+                       "--rg", rgBin, "--head", base, "--repo-root", repo,
+                       "--out", outFile])
+    check r.code == 2
+    check fileExists(outFile) == false
+
+  test "tree Strict: any finding FAILs, clean PASSes, binds treeSha+digest":
+    let (repo, origin, base) = newTreeRepo("strict")
+    let outFile = repo.parentDir / "strict.json"
+    var r = runTreeScript(repo, origin, base, ScriptPolicy, outFile, "strict")
+    check r.code == 0
+    let clean = parseJson(readFile(outFile))
+    check clean{"verdict"}.getStr() == "PASS"
+    check clean{"mode"}{"scope"}.getStr() == "tree"
+    check clean{"binding"}{"treeDigestSha256"}.getStr().len == 64
+    check clean{"binding"}{"treeSha"}.getStr() == revParse(repo, "HEAD^{tree}")
+    writeFile(repo / "src/ko.txt", "hello\n" & KoreanFixture & "\n")
+    commitAll(repo, "ko")
+    let head = revParse(repo, "HEAD")
+    r = runTreeScript(repo, origin, head, ScriptPolicy, outFile, "strict")
+    check r.code == 1
+    let rep = parseJson(readFile(outFile))
+    check rep{"verdict"}.getStr() == "FAIL"
+    check rep{"findings"}.getElems().len >= 1
+
+  test "tree digest is deterministic and changes with the tree":
+    let (repo, origin, base) = newTreeRepo("digest")
+    let outFile = repo.parentDir / "d.json"
+    discard runTreeScript(repo, origin, base, ScriptPolicy, outFile, "strict")
+    let d1 = parseJson(readFile(outFile)){"binding"}{"treeDigestSha256"}.getStr()
+    discard runTreeScript(repo, origin, base, ScriptPolicy, outFile, "strict")
+    let d2 = parseJson(readFile(outFile)){"binding"}{"treeDigestSha256"}.getStr()
+    check d1 == d2
+    writeFile(repo / "src/en.txt", "A changed English baseline sentence long enough to judge.\n")
+    commitAll(repo, "change")
+    let head = revParse(repo, "HEAD")
+    discard runTreeScript(repo, origin, head, ScriptPolicy, outFile, "strict")
+    let d3 = parseJson(readFile(outFile)){"binding"}{"treeDigestSha256"}.getStr()
+    check d3 != d1
+
+  test "Git-LFS pointer and declared document assets are out-of-scope, not prose":
+    let (repo, origin, base) = newTreeRepo("assets")
+    # A pointer blob with Hangul after the LFS signature: if scanned as prose it
+    # would FAIL. It is a declared asset instead.
+    writeFile(repo / "docs/pointer.md",
+      "version https://git-lfs.github.com/spec/v1\n" &
+      "oid sha256:deadbeef\nsize 12\n" & KoreanFixture & "\n")
+    writeFile(repo / "docs/asset.pdf", "\x00\x01binary " & KoreanFixture & "\n")
+    commitAll(repo, "assets")
+    let head = revParse(repo, "HEAD")
+    let outFile = repo.parentDir / "assets.json"
+    let r = runTreeScript(repo, origin, head, ScriptPolicy, outFile, "strict")
+    check r.code == 0
+    let rep = parseJson(readFile(outFile))
+    check rep{"verdict"}.getStr() == "PASS"
+    let assets = rep{"assetsOutOfScope"}.getElems().mapIt(it.getStr())
+    check "docs/pointer.md" in assets
+    check "docs/asset.pdf" in assets
+
+  test "tree Migration: new identity FAILs; exact baseline PASSes; resolved PASSes":
+    let (repo, origin, base) = newTreeRepo("mig")
+    writeFile(repo / "src/ko.txt", "hello\n" & KoreanFixture & "\n")
+    commitAll(repo, "ko")
+    let head = revParse(repo, "HEAD")
+    let outFile = repo.parentDir / "mig.json"
+    let emptyBl = repo.parentDir / "empty-baseline.json"
+    writeFile(emptyBl, $(%*{"schemaVersion": 1, "dimension": "script-scan",
+      "originCommit": head,
+      "detector": {"name": "ripgrep", "version": "14.1.0"},
+      "files": {}}))
+    var r = runTreeScript(repo, origin, head, ScriptPolicy, outFile, "migration", emptyBl)
+    check r.code == 1
+    check parseJson(readFile(outFile)){"verdict"}.getStr() == "FAIL"
+    # exact baseline derived from a Strict run -> PASS
+    let strictOut = repo.parentDir / "mig-strict.json"
+    discard runTreeScript(repo, origin, head, ScriptPolicy, strictOut, "strict")
+    let strictRep = parseJson(readFile(strictOut))
+    let exactBl = repo.parentDir / "exact-baseline.json"
+    writeScriptBaseline(exactBl, head, strictRep{"findings"}.getElems())
+    r = runTreeScript(repo, origin, head, ScriptPolicy, outFile, "migration", exactBl)
+    check r.code == 0
+    let passRep = parseJson(readFile(outFile))
+    check passRep{"verdict"}.getStr() == "PASS"
+    check passRep{"binding"}{"baselineSha256"}.getStr().len == 64
+    # an extra (resolved) baseline identity is allowed -> still PASS
+    var bnode = parseJson(readFile(exactBl))
+    bnode["files"]["src/ko.txt"].add(%("00".repeat(32)))
+    let resolvedBl = repo.parentDir / "resolved-baseline.json"
+    writeFile(resolvedBl, bnode.pretty())
+    r = runTreeScript(repo, origin, head, ScriptPolicy, outFile, "migration", resolvedBl)
+    check r.code == 0
+    check parseJson(readFile(outFile)){"verdict"}.getStr() == "PASS"
+
+  test "tree mode: a path in no provenance class is UNKNOWN":
+    let (repo, origin, base) = newTreeRepo("unclass")
+    createDir(repo / "misc")
+    writeFile(repo / "misc/x.txt", "text\n")
+    commitAll(repo, "undeclared")
+    let head = revParse(repo, "HEAD")
+    let outFile = repo.parentDir / "u.json"
+    let r = runTreeScript(repo, origin, head, ScriptPolicy, outFile, "strict")
+    check r.code == 2
+    check parseJson(readFile(outFile)){"verdict"}.getStr() == "UNKNOWN"
+
+  test "tree NLID FP-BLOCK: heading + bullet + prose judged as a block PASS":
+    let (repo, origin, base) = newTreeRepo("fpblock")
+    let d = repo.parentDir
+    let stub = makeNlidStub(d)
+    writeFile(repo / "docs/README.md",
+      "## 11. Owner decision\n\n" &
+      "The gateway owns the commit boundary and this is an ordinary English sentence.\n" &
+      "- It has a bullet item that is still plain English prose.\n")
+    commitAll(repo, "english docs")
+    let head = revParse(repo, "HEAD")
+    let outFile = d / "nlid-fp.json"
+    let r = runTreeNlid(repo, origin, head, outFile, stub, "strict")
+    if r.code != 0: echo "tree nlid FP-BLOCK expected PASS, got " & $r.code & ":\n" & r.output
+    check r.code == 0
+    let rep = parseJson(readFile(outFile))
+    check rep{"verdict"}.getStr() == "PASS"
+    check rep{"criteria"}{"nonEnglish"}.getInt() == 0
+
+  test "tree NLID: per-unit UNKNOWN blocks Strict but not Migration":
+    let (repo, origin, base) = newTreeRepo("nlid_unknown")
+    let d = repo.parentDir
+    let stub = makeNlidStub(d)
+    writeFile(repo / "docs/README.md", "base english line\nshort.\n")
+    commitAll(repo, "short")
+    let head = revParse(repo, "HEAD")
+    let outFile = d / "u.json"
+    var r = runTreeNlid(repo, origin, head, outFile, stub, "strict")
+    check r.code == 2
+    check parseJson(readFile(outFile)){"criteria"}{"unknown"}.getInt() >= 1
+    let bl = d / "bl.json"
+    writeFile(bl, $(%*{"schemaVersion": 1, "dimension": "nlid",
+      "originCommit": head,
+      "detector": {"name": "franc-min", "version": "6.2.0",
+        "modelSha256": "8a9e225daa848446d520eefa658cae854bc945a6ae871547603f46f8323f148c"},
+      "files": {}}))
+    r = runTreeNlid(repo, origin, head, outFile, stub, "migration", bl)
+    check r.code == 0
+    check parseJson(readFile(outFile)){"verdict"}.getStr() == "PASS"
