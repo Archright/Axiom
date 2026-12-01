@@ -662,8 +662,7 @@ proc runNlidDetector(inputs: Inputs; units: seq[NlidUnit];
   var errText = ""
   try:
     if fileExists(errPath): errText = readFile(errPath)
-  except CatchableError:
-    discard
+  except CatchableError: discard  # axiom:best-effort(nlid stderr is diagnostic; the runner exit code owns the verdict)
   if r.exitCode != 0:
     unknowns.add("nlid runner failed (" & $r.exitCode & "): " &
       detail(errText & r.output))
