@@ -2829,7 +2829,7 @@
     "src/gate/attestation.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "eddbf7e946b6c0752efa9afbe23849cbc429cc34"
+      "sha": "22a77677451bc8d864390f591da02f76e1bd68f7"
     },
     "src/gate/cache/soundness_cache_io.nim": {
       "mode": "100644",
@@ -2849,7 +2849,7 @@
     "src/gate/config.nims": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3d86e855c790387c063b3836f6ceec21c52c85c3"
+      "sha": "24cba8b86956c2ebdf9527f52c2ccdd64e1849de"
     },
     "src/gate/config_loader.nim": {
       "mode": "100644",
@@ -2899,7 +2899,7 @@
     "src/gate/gate_contract.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f76ae3e58abbb494e6e2c3145fe7ff5f2f76ef75"
+      "sha": "1e8b6b81ce699e217079063f01132f30e85c755f"
     },
     "src/gate/gate_dag.nim": {
       "mode": "100644",
@@ -2929,7 +2929,7 @@
     "src/gate/gate_utils.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "07576132f6db747242a2f2d9ab472ce883a61fe8"
+      "sha": "02e004b372f2e731e853d861c2d04d37b522466e"
     },
     "src/gate/git.nim": {
       "mode": "100644",
@@ -3039,12 +3039,12 @@
     "src/gate/nimtry/purity_queries.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b0501c9268d07a165acb377af589d2c03c8b3600"
+      "sha": "f57d7d11ea563d83293e8d32b3b4928d3e9b6c1f"
     },
     "src/gate/nimtry/safety_queries.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e05591f1a22e28c69fdaa31d42447704a83ffaf3"
+      "sha": "f21cf0cf52230e53e0f958295af261b1ff46df3e"
     },
     "src/gate/nimtry/soc_queries.nim": {
       "mode": "100644",
@@ -3084,12 +3084,12 @@
     "src/gate/orchestrator/hook/executor.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7130209af0cf61029251b51102974ecf69e1cbae"
+      "sha": "14de63d48b0b88bb3ac6519809e868157abb4d3f"
     },
     "src/gate/orchestrator/hook/memo.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6e8308e828ac1bc9c9771b6c000429867a682488"
+      "sha": "b32ba54df5ac67af81562f81e07a39ac1f63c90c"
     },
     "src/gate/orchestrator_hook.nim": {
       "mode": "100644",
@@ -3164,7 +3164,7 @@
     "src/gate/semantic_alias_mapper.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "84a02c9eb67a197f3aa2ef8f8a1e49b95105a1a8"
+      "sha": "e06849e13df1f6ea4af1428e6c5086553a3c020a"
     },
     "src/gate/slice_hash.nim": {
       "mode": "100644",
@@ -3229,7 +3229,7 @@
     "src/gate/utils/shell_ast_analyzer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f008596fc2e8c4aca10f4c568819758f1cc6ad39"
+      "sha": "39a8570f7567724b479f03da2c98d768d0b94b4a"
     },
     "src/generated/gate_registry.nim": {
       "mode": "100644",
