@@ -4,7 +4,7 @@
 > Projection: P1 v2
 > Total entries: 305
 > Open: 41 | Closed: 264
-> Critical: 10 (open: 0) | High: 117 (open: 24) | Medium: 120 (open: 15) | Low: 57 (open: 2) | Low-medium: 1 (open: 0)
+> Severity summary: Critical 10 entries with 0 open; High 117 entries with 24 open; Medium 120 entries with 15 open; Low 57 entries with 2 open; Low-medium 1 entries with 0 open
 
 ## Schema
 

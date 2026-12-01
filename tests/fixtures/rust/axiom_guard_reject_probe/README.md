@@ -16,31 +16,33 @@ boolean-Switch probe stays byte-identical (DEBT#551 resolution (a)).
 
 ## Provenance
 
-- **Measured**: 2026-12-01 (scratch crate `/tmp/reject-probe-run/`).
-- **Charon pin**: `0.1.281` (commit `798016509139eb51f0d764645f76d068d34ba5f6`)
-  — the same pin as the boolean-Switch probe and `PinnedCharonVersion` /
-  `PinnedCharonPinCommit` (`src/verification/extraction_provenance.nim:65-70`).
-- **Toolchain**: selected by charon itself (`nightly-2026-09-17`); the ambient
-  default toolchain on PATH is irrelevant to the result.
-- `translated.options.ullbc: false`, `has_errors: false`.
+The measurement date is 2026-12-01 and the scratch crate was `/tmp/reject-probe-run/`.
+The Charon pin is version 0.1.281 at commit `798016509139eb51f0d764645f76d068d34ba5f6`.
+This matches the boolean switch probe and the pinned constants in
+`src/verification/extraction_provenance.nim:65-70`.
+The toolchain is selected by Charon itself at nightly 2026-09-17.
+The ambient default toolchain on the path is irrelevant to the result.
+The translated options set `ullbc` to false and `has_errors` to false.
 
 ## Fingerprints
 
-- `src/lib.rs` sha256:
-  `25f1a2960fb81e61231b4684aa5028b84648ea234acbdf78faac043293e038a9`
-- `axiom_guard_reject_probe.llbc` sha256:
-  `45f1b8ec4e95ed74154e64bd1b8a67679f539d1790f473ebc24b3f31ffda4b80`
+The source digest is `25f1a2960fb81e61231b4684aa5028b84648ea234acbdf78faac043293e038a9`.
+The LLBC digest is `45f1b8ec4e95ed74154e64bd1b8a67679f539d1790f473ebc24b3f31ffda4b80`.
+Both digests must remain unchanged.
 
 ## Exact regeneration command
 
-From a TEMP COPY of this crate directory (never run charon inside
+From a temporary copy of this crate directory (never run charon inside
 `tests/fixtures/` — the run creates `target/` and would dirty the fixture
 tree):
 
+This crate has no dependencies, so the lockfile resolves offline.
+The pinned Charon command then regenerates the LLBC file.
+
 ```sh
 cp -r tests/fixtures/rust/axiom_guard_reject_probe /tmp/reject-probe-run && cd /tmp/reject-probe-run
-cargo generate-lockfile --offline   # no dependencies: resolves offline, no registry/index fetch
-charon cargo                        # pinned charon 0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)
+cargo generate-lockfile --offline
+charon cargo
 ```
 
 With all defaults it writes `./axiom_guard_reject_probe.llbc` (JSON

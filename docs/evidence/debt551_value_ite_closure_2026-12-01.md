@@ -1,55 +1,58 @@
-# DEBT#551 closure — value-ite reality + a separate rejection fixture (2026-12-01)
+# Debt 551 closure record
 
-**Status**: landed · **Decision**: (a) from the registered options · **Owner ruling**: human architect (this slice).
+Date: 2026-12-01.
+
+Status: landed for this slice. The selected option is A.
+The owner ruling is the human architect for this slice.
 
 ## Change
 
-- `tests/unit/test_rust_guard_attempt.nim`
-  - `tri` now asserts the v1.3 reality: the boolean `Switch` is accepted as a
-    value-ite, the attempt runs, and zero mechanical goals are derived.
-  - The closed-grammar **rejection** assertion is preserved, but against a
-    genuinely out-of-grammar subject: `pick` (integer-pattern `Switch`).
-- `tests/fixtures/rust/axiom_guard_reject_probe/` (new, separate crate)
-  - `src/lib.rs`: `pick(a, b) = match a { 0 => b, 1 => a, _ => b }`
-  - LLBC generated with the pinned charon `0.1.281`
-    (`798016509139eb51f0d764645f76d068d34ba5f6`), measured 2026-12-01.
-  - `src/lib.rs` sha256 `25f1a2960fb81e61231b4684aa5028b84648ea234acbdf78faac043293e038a9`
-  - LLBC sha256 `45f1b8ec4e95ed74154e64bd1b8a67679f539d1790f473ebc24b3f31ffda4b80`
-- `tests/fixtures/rust/axiom_guard_probe/README.md`: `tri` reclassified as an
-  accepted value-ite; the measured tree itself is unchanged
-  (`src/lib.rs` sha256 `2e83d7d47d27c6119d732ee098d289d901d2b1b2373e1123823f4780143cd445`).
-- `DEBT#551` closed through the canonical atomic mutation device:
-  `bin/debt_engine --close DEBT#551 --resolution ...` (pre-validate → mutate →
-  P1 regen → P2 ledger sync → post-validate).
+The unit test file is `tests/unit/test_rust_guard_attempt.nim`.
+The `tri` case now asserts the accepted value-ite behavior.
+The attempt runs and it derives zero mechanical goals.
+The rejection assertion is preserved for a real out-of-grammar
+subject: the `pick` case with an integer-pattern switch.
 
-The producer (`src/verification/llbc_to_canonical.nim`) is not modified: this
-slice records the already-landed v1.3 behavior and re-points the rejection test
-at a shape the closed grammar actually rejects.
+A separate fixture crate records that rejection:
+`tests/fixtures/rust/axiom_guard_reject_probe/`.
+The source file defines `pick(a, b) = match a { 0 => b, 1 => a, _ => b }`.
+The committed LLBC file was generated with the pinned Charon tool.
+The Charon version is 0.1.281 and the commit is `798016509139eb51f0d764645f76d068d34ba5f6`.
+The source digest is `25f1a2960fb81e61231b4684aa5028b84648ea234acbdf78faac043293e038a9`
+and the LLBC digest is `45f1b8ec4e95ed74154e64bd1b8a67679f539d1790f473ebc24b3f31ffda4b80`.
+The existing probe README reclassifies `tri` as accepted.
+The measured probe tree is unchanged.
 
-## Baseline re-anchor (why it is not masking)
+The debt was closed with the canonical atomic command.
+The command is `bin/debt_engine --close DEBT#551 --resolution ...`.
+The command pre-validates, mutates, regenerates P1, syncs P2,
+and then post-validates.
 
-The new fixture adds two intentional non-Nim files under `tests/fixtures/rust/`.
-The `SAFETY-language-ban` query reports them as new ERROR violations. They are
-the same fixture class as the six existing Rust probe fixtures already anchored
-in `data/nimtry_baseline.json`; no product-code violation is added.
+The producer `src/verification/llbc_to_canonical.nim` is not
+modified. This slice records the v1.3 behavior and points the
+rejection test at a shape the closed grammar rejects.
 
-- `./bin/nimtry src/ --update-baseline`: total 4,376 → 4,378,
-  errors 368 → 370 (the two new fixture files only)
-- `./bin/debt_engine --sync-budget`: BUDGET#004 `nimtry_violations`
-  4,376 → 4,378
-- Then `bin/debt_engine --close DEBT#551` re-validated 4 PASS / 0 DRIFT.
+## Baseline re-anchor
 
-## Local verification (WSL Ubuntu-24.04, pinned Nim 2.2.10)
+The new fixture adds two non-Nim files under the Rust fixtures.
+The safety language query reports them as new errors.
+They match the existing Rust probe fixture class that is already
+anchored in the baseline. No product code violation is added.
 
-| command | observed |
-|---|---|
-| `make test-fast-one T=tests/unit/test_rust_guard_attempt.nim` | 0 `[FAILED]`; `tri` and `pick` OK |
-| `make test-fast` | `test-fast PASSED — 80 cheap deterministic unit tests green` |
-| `make check-debt` | 1,903/1,903 checks, 6 PASS / 0 DRIFT |
-| `make debt-check` | Active violations 4,378 / Cap 4,381; all open debts marker-bound; PASS |
+The baseline moved from 4,376 to 4,378 and errors moved from
+368 to 370. Only the two new fixture files are counted.
+The budget record BUDGET#004 was synced to 4,378.
+The close command then validated four checks with zero drift.
+
+## Local verification
+
+The focused test ran with zero failures; both `tri` and `pick` passed.
+The fast test target passed all 80 cheap deterministic tests.
+The debt check passed 1,903 of 1,903 checks with zero drift.
+The debt cap check reported 4,378 active violations against a cap of 4,381.
 
 ## Non-goals
 
-- No grammar widening or restriction beyond the already-landed v1.3 behavior.
-- No weakening of the rejection assertion; it now has a real out-of-grammar
-  subject instead of a stale boolean-`Switch` expectation.
+No grammar change beyond the accepted v1.3 behavior.
+No weakening of the rejection assertion. The assertion now
+targets a real out-of-grammar subject and not a stale boolean switch.
