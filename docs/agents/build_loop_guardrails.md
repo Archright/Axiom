@@ -180,6 +180,13 @@ git --no-pager status
 
 ## 10. DX 4계층 Build Loop (L0–L3)
 
+> **CORRECTION (2026-11-30)**: the FAST / L1 gate count is **10**, not **6**. The authoritative
+> definition is `GATES_FAST` in `Makefile` (lines 40-42): check-determinism, env-check,
+> check-imports, check-debt, check-nim-theater, check-proof-unit-consistency,
+> check-proof-unit-reconcile, check-epoch-transaction, validate-root-layout,
+> check-type-registry-drift = 10 gates. Stale 6 counts in the tables below are superseded by
+> this note (the L2 row already states GATES_FAST 10).
+
 ### 10.1 계층 개요
 
 | 계층 | 목적 | 명령 | 게이트 수 | 캐시 정책 |

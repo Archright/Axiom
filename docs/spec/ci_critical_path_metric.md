@@ -40,7 +40,7 @@ Numbering contract: §4–§6 and §2.x are referenced by existing documents and
 
 Two reasons make the primary target the default, and both are derived from policy.
 
-- **2 of the 7** required contexts declared by `config/policy/merge_admission.json` (`axiom-operational-slice`, `readiness-verdict`) come from this single workflow. The two jobs are **serial**: `readiness-verdict: needs: [axiom-operational-slice]`.
+- **2 of the 7** required contexts declared by `config/policy/merge_admission.json` (`axiom-operational-slice`, `readiness-verdict`) come from this single workflow. The dependency chain is **three-stage**: `readiness-payload: needs: [axiom-operational-slice]` then `readiness-verdict: needs: [readiness-payload, static-gates]` (the `readiness-payload` stage was inserted by an earlier split; `static-gates` is the parallel static-gate lane).
 - Of those, `readiness-verdict` is the **last finisher** in a majority of the observed cycles. The last finisher's completion is the end of the admission wall, so omitting this workflow means the dominant segment of the wall is never measured.
 
 The claim is **not** that the primary target is *always* the last finisher. Some cycles ended with `admission-check`, so the per-candidate last finisher is recorded separately (§3.2). The secondary target expands its 8 top-level jobs into 26 records that mostly run in parallel, and in observation it finished before the primary target — it carries slack, so improving its metric does not move the wall.

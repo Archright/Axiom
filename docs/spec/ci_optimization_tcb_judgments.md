@@ -231,6 +231,10 @@ semantic equivalence ∧ evidence equivalence ∧ canonical identity equivalence
 
 `AXIOM_PROVE_WORKERS > 1`(현재 **1로 고정** — `runner-pool-acceptance.yml:992`) 승격 후보는 **동일 입력에 대해 N-워커/싱글-워커 결과가 결정적으로 동일함**을 반복 실행으로 증명해야 한다.
 
+> **CORRECTION (2026-11-30)**: the `AXIOM_PROVE_WORKERS: "1"` pin cited in the line above as
+> `runner-pool-acceptance.yml:992` is at **line 1021** (verified with
+> `grep -n AXIOM_PROVE_WORKERS .github/workflows/runner-pool-acceptance.yml` -> `1021:`).
+
 - 근거: `productization_contract.md:237` — `parallelOverheadMs`는 제외(성능 telemetry)지만, verification **결정론**은 병렬 실행에서도 유지되어야 한다(canonical semantic equality — §1.1, :226-243).
 - 병렬 정책 선례: `config.nims:23-41` — `getDeterministicParallelJobs`는 컴파일-타임에 host RAM/CPU에서 결정적 병렬 잡 수를 산출(:27-39), `switch("parallelBuild", …)` :41 — **config.nims는 §-1 불변 파일이므로 판정은 측정만 할 수 있고 수정할 수 없다.**
 

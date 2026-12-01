@@ -2,6 +2,11 @@
 
 > Column: P1 fast-target 도입 전 실측 기준선 (DX 개선을 정량 입증하기 위한 데이터).
 
+> **SUPERSEDED (2026-11-30)**: The `test-fast` = **23.5s** figure below predates the
+> current 80-unit tree and the cache-retention change. Current measured `test-fast` is
+> warm ~**103.3s / 100.3s**, wipe ~**283.6s** (source: `Makefile` comments around the
+> `test-fast` target, dated 2026-11-29). The original data below is retained as history.
+
 ## 환경
 - 소스: `tests/unit/axiom_ir_test.nim` (대표 유닛)
 - Nim 2.2.10, `-d:allowMissingZ3`, gcc, LTO off (debug profile)
