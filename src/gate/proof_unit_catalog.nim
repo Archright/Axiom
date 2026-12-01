@@ -110,7 +110,7 @@ const
 # docs/agents/rules_workflow.md (tools/generate_embedded_docs.nim:13-17); the
 # remaining docs/agents files are normative docs on the gate-scan axis
 # (proof_unit_consistency_gate (g) roots docs/agents|docs/spec|config/policy),
-# so their impact is non-zero on that axis too — "0 아님" (정정 2026-09-30,
+# so their impact is non-zero on that axis too - "not zero" (correction 2026-09-30,
 # plan Phase 2d; classification unchanged). Other docs paths remain
 # non-affecting via the ".md" extension below — existing behavior preserved.
 # ═══════════════════════════════════════════════════════════════════════════

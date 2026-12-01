@@ -2,7 +2,7 @@ import core/trusted/layer_declaration
 axiomLayer "gate"
 {.push raises: [].}
 
-## Action Key — "함수의 지문"
+## Action Key - "the fingerprint of a function"
 ##
 ## Bazel model: Action Key encodes ALL aspects that could affect output.
 ## Identity = Hash(inputs ∪ path_manifest ∪ source_date ∪ command ∪ env)

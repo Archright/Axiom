@@ -1,5 +1,5 @@
-##  이 목록은 Check 6의 SSOT 진실 출처다. 등록 게이트와 별개인 헬퍼/유틸리티/미배선 모듈만 담는다.
-##  추가/제거는 이 파일과 sync_topology로 결정론적으로 반영된다.
+##  This list is the SSOT source of truth for Check 6. It contains only helper/utility/unwired modules that are separate from registered gates.
+##  Additions/removals are reflected deterministically via this file and sync_topology.
 
 import core/trusted/layer_declaration
 import core/trusted/axiom_pragmas_lite

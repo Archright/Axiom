@@ -7,9 +7,9 @@ import std/tables
 
 type
   SemanticGateAlias* = enum
-    sgaSieve      ## pre-commit  → Sieve-Gate (판별)
-    sgaDiagnosis  ## pre-push    → Diagnosis-Gate (진단)
-    sgaGuidance   ## ci-cd       → Guidance-Gate (교정)
+    sgaSieve      ## pre-commit  -> Sieve-Gate (screening)
+    sgaDiagnosis  ## pre-push    -> Diagnosis-Gate (diagnosis)
+    sgaGuidance   ## ci-cd       -> Guidance-Gate (correction)
     sgaUnknown    ## unrecognized
 
 const

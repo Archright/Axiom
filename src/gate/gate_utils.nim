@@ -41,10 +41,10 @@ proc execCmdExWithBond*(cmd: string): tuple[output: string, exitCode: int] {.rai
       discard
 
 proc safeExecCmd*(command: string): Result[tuple[output: string, exitCode: int], string] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## I/O 경계에서 예외를 Result 값으로 격리 (Exception-to-Value Lifting).
-  ## src/gate/ 내부의 고수준 함수는 이 함수를 통해 간접 호출하면
-  ## {.raises: [].}을 유지할 수 있습니다.
-  ## Context7 검증: std/results는 Nim 공식 에러 핸들링 패턴.
+  ## Isolate exceptions into Result values at the I/O boundary (Exception-to-Value Lifting).
+  ## High-level functions inside src/gate/ that call indirectly through this function
+  ## can keep {.raises: [].}.
+  ## Context7 verification: std/results is the official Nim error-handling pattern.
   try:
     let (outp, code) = execCmdEx(command)
     ok((outp, code))

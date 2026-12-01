@@ -18,14 +18,14 @@ type
     treeHash*: string                ## git write-tree — staged index Merkle root
     branch*: string                  ## git rev-parse --abbrev-ref HEAD
     timestamp*: int64                ## Unix epoch
-    totalDurationNs*: int64          ## 파이프라인 총 소요시간
-    gateCount*: int                  ## 실행된 게이트 수
-    passedCount*: int                ## 통과 게이트 수
-    failedCount*: int                ## 실패 게이트 수
-    cachedCount*: int                ## 캐시 히트 게이트 수
-    bottleneckId*: string            ## 가장 느린 게이트 ID
-    bottleneckNs*: int64             ## 가장 느린 게이트 소요시간
-    contextId*: string               ## AXIOM_GATE_CONTEXT_ID 값
+    totalDurationNs*: int64          ## Total pipeline duration
+    gateCount*: int                  ## Number of gates executed
+    passedCount*: int                ## Number of passed gates
+    failedCount*: int                ## Number of failed gates
+    cachedCount*: int                ## Number of cache-hit gates
+    bottleneckId*: string            ## ID of the slowest gate
+    bottleneckNs*: int64             ## Duration of the slowest gate
+    contextId*: string               ## Value of AXIOM_GATE_CONTEXT_ID
     receiptHash*: string             ## SHA-256(above fields + signing_key)
     binaryFreshnessOk*: bool         ## gate_hook binary freshness
     manifestHash*: string            ## manifest.d content hash

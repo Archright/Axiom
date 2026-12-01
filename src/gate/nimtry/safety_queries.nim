@@ -500,7 +500,7 @@ proc checkLanguageBan*(
   allFacts: seq[ModuleFacts];
   policy: ArchitecturePolicy
 ): seq[ArchitectureViolationArtifact] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Language Ban: src/와 tests/ 디렉토리에서 허용되지 않은 확장자를 가진 파일 탐지
+  ## Language Ban: detect files with disallowed extensions in src/ and tests/ directories
   ## AGENTS.md §1.1: Nim only. Exceptions: Lean 4 proofs, Markdown, build configs.
   let allowedExtensions = [".nim", ".lean", ".md", ".toml", ".nims", ".lock", ".feature", ".json", ""].toHashSet()
   let scanPaths = ["src/", "tests/"]
@@ -514,11 +514,11 @@ proc checkLanguageBan*(
       for path in walkDirRec(scanPath):
         let (_, _, ext) = splitFile(path)
 
-        # 허용된 확장자인지 확인
+        # Check whether the extension is allowed
         if ext in allowedExtensions:
           continue
 
-        # 면제 경로인지 확인
+        # Check whether the path is exempt
         var isExempt = false
         for exemptPath in exemptPaths:
           if path.startsWith(exemptPath):
@@ -528,7 +528,7 @@ proc checkLanguageBan*(
         if isExempt:
           continue
 
-        # 위반 사항 생성
+        # Create a violation
         result.add(ArchitectureViolationArtifact(
           rule: "SAFETY-language-ban",
           detail: path & " has disallowed extension '" & ext & "'. Use Nim (.nim) only.",
@@ -536,7 +536,7 @@ proc checkLanguageBan*(
           severity: "error"
         ))
     except CatchableError:
-      discard  # 파일 시스템 오류 무시  # axiom:best-effort(ioboundary catch)
+      discard  # Ignore file system errors  # axiom:best-effort(ioboundary catch)
 
 proc registerSafetyQueries*(queries: var seq[NimtryQuery]) {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   # ── Safety queries ─────────────────────────────────────────────────
