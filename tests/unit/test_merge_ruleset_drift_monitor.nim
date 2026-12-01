@@ -584,6 +584,45 @@ suite "judgeProducerObservation — the policy ↔ live producer leg":
     check "incomplete" in drift[0]
     check "missing" notin drift[0]
 
+suite "classifyLandingMode — the queue vs direct-merge boundary observation":
+  test "a queue head_branch classifies as queue":
+    let s = %* {"total_count": 1,
+                "check_suites": [{"head_branch": "gh-readonly-queue/main/pr-322-abc"}]}
+    check classifyLandingMode(s) == lmQueue
+    check "queue" in landingModeLine(lmQueue)
+
+  test "a default-branch head_branch classifies as direct-merge":
+    let s = %* {"total_count": 1, "check_suites": [{"head_branch": "main"}]}
+    check classifyLandingMode(s) == lmDirectMerge
+    check "direct-merge" in landingModeLine(lmDirectMerge)
+
+  test "a null head_branch (post-landing ref deletion) is UNKNOWN, never direct":
+    let s = %* {"total_count": 1, "check_suites": [{"head_branch": newJNull()}]}
+    check classifyLandingMode(s) == lmUnknown
+    check "UNKNOWN" in landingModeLine(lmUnknown)
+
+  test "an absent head_branch key is UNKNOWN":
+    let s = %* {"total_count": 1, "check_suites": [{}]}
+    check classifyLandingMode(s) == lmUnknown
+
+  test "an empty check_suites array is UNKNOWN (no suites != direct)":
+    let s = %* {"total_count": 0, "check_suites": []}
+    check classifyLandingMode(s) == lmUnknown
+
+  test "a non-array payload is UNKNOWN":
+    check classifyLandingMode(%* {"check_suites": 7}) == lmUnknown
+    check classifyLandingMode(parseJson("{}")) == lmUnknown
+
+  test "a truncated read is UNKNOWN, never direct":
+    let s = %* {"total_count": 5, "check_suites": [{"head_branch": "main"}]}
+    check classifyLandingMode(s) == lmUnknown
+
+  test "queue evidence wins over a coexisting default-branch suite":
+    let s = %* {"total_count": 2,
+                "check_suites": [{"head_branch": "main"},
+                                 {"head_branch": "gh-readonly-queue/main/pr-1-x"}]}
+    check classifyLandingMode(s) == lmQueue
+
 suite "ruleOfType / hasStatusContext":
   test "rule lookup by type":
     check not ruleOfType(HEALTHY, "merge_queue").isNil
