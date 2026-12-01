@@ -154,7 +154,7 @@ static:
       doAssert false, "Competing SSOT detected"
   if fileExists(agmdPath):
     let agmd = readFile(agmdPath)
-    let markers = ["메모리에 기록하지 말 것", "프로젝트 정책/규칙/컨벤션은 모두 AGENTS.md에"]
+    let markers = ["Do not write to memory", "All project policy/rules/conventions belong in AGENTS.md"]
     for m in markers:
       if m notin agmd:
         echo "[axiomAstLint][error] AGENTS.md missing marker: " & m
