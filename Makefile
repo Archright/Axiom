@@ -1609,19 +1609,23 @@ test-fast: ## L1: 빠른 증분 developer verify (캐시 보존, no LTO, 병렬 
 	@echo "=== [L1] test-fast: incremental developer verification (no release/LTO) ==="
 	@$(MAKE) $(GATES_FAST) || exit 1
 	@mkdir -p /tmp/opencode/ax-unittest-cache build/test-fast-out; \
-	i=0; \
+	JOBS=$$(nproc 2>/dev/null); case "$$JOBS" in ''|*[!0-9]*|0) JOBS=1;; esac; \
+	rm -f /tmp/opencode/ax-ut*.rc /tmp/opencode/ax-ut*.log; \
+	i=0; running=0; \
 	for t in $(TESTS_FAST_UNIT); do \
+	  if [ "$$running" -ge "$$JOBS" ]; then wait -n || true; running=$$((running-1)); fi; \
 	  i=$$((i+1)); \
 	  ( AXIOM_CI_PRESERVE_CACHE=1 AXIOM_HERMETIC_BUILDING=1 $(NIM) c -r --hints:off --nimcache:/tmp/opencode/ax-unittest-cache/$$i -o:build/test-fast-out/ax-ut$$i "$$t" \
-	      > /tmp/opencode/ax-ut$$i.log 2>&1 ) & \
+	      > /tmp/opencode/ax-ut$$i.log 2>&1; echo $$? > /tmp/opencode/ax-ut$$i.rc ) & \
+	  running=$$((running+1)); \
 	done; \
 	wait; \
 	FAIL=0; \
 	N=$$(echo "$(TESTS_FAST_UNIT)" | wc -w); \
 	for i in $$(seq 1 $$N); do \
-	  if [ -s /tmp/opencode/ax-ut$$i.log ]; then \
-	    if grep -qE "Error:|Check failed|\[FAILED\]|Traceback" /tmp/opencode/ax-ut$$i.log; then echo "[FAIL] unit $$i"; cat /tmp/opencode/ax-ut$$i.log | tail -8; FAIL=$$((FAIL+1)); fi; \
-	  fi; \
+	  rc=$$(cat /tmp/opencode/ax-ut$$i.rc 2>/dev/null); \
+	  case "$$rc" in ''|*[!0-9]*) echo "[FAIL] unit $$i (missing/invalid rc)"; FAIL=$$((FAIL+1)); continue;; esac; \
+	  if [ "$$rc" -ne 0 ]; then echo "[FAIL] unit $$i (exit $$rc)"; tail -8 /tmp/opencode/ax-ut$$i.log 2>/dev/null; FAIL=$$((FAIL+1)); fi; \
 	done; \
 	if [ "$$FAIL" -gt 0 ]; then echo "❌ test-fast: $$FAIL unit test(s) failed"; exit 1; fi; \
 	echo "✅ test-fast PASSED — $$i cheap deterministic unit tests green (incremental, no LTO)"
