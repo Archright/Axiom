@@ -1,31 +1,31 @@
-# admission-ssot-drift — 상시 required-check SSOT 드리프트 감지 (ADR-0035 §4).
+# admission-ssot-drift -- continuous required-check SSOT drift detection (ADR-0035 4).
 #
-# 정본 계약: docs/adr/0035-admission-ssot.md §4 (드리프트 감지 ≠ 병합 시점 강제).
-# policy SSOT: config/policy/merge_admission.json (기계 판독 정규 원본) —
-#   기대 집합 = requiredValidations[].job ∪ requiredWorkflowDetection.verdictJob.
+# Canonical contract: docs/adr/0035-admission-ssot.md 4 (drift detection != merge-time enforcement).
+# policy SSOT: config/policy/merge_admission.json (machine-readable canonical source) --
+#   expected set = requiredValidations[].job U requiredWorkflowDetection.verdictJob.
 #
-# 이 워크플로는 **required check가 아니다** — required 집합은 그대로 3개
-# (admission-check / bsec-integrity / debt-registry-gate). 병합을 막지 않으며
+# This workflow is **not a required check** -- the required set stays at 3
+# (admission-check / bsec-integrity / debt-registry-gate). It does not block merging and
 # it changes no GitHub state (GET-only observation — subject to the monitor purity gate;
 # leg 4 likewise issues only GETs of rule-suites, commits/<sha>/pulls, and check-runs).
-# 드리프트가 있으면 이 job 자체가 RED로 loudly 실패한다(관측 신호).
+# if there is drift this job itself fails RED loudly (observation signal).
 #
-# 3변 대조(ADR-0035 §3 — 같은 값 3곳 복사는 SSOT가 아님):
-#   leg 1  policy ↔ 상수     : 정적 — src/cli/merge_cli.nim의 RequiredChecks /
-#                               RequiredWorkflowIds 대조 (credential 불필요).
-#   leg 2  policy ↔ ruleset  : live ruleset 20303214 — 실측(2026-10-21,
-#                               run 39603184495): job 자신의 GITHUB_TOKEN으로
-#                               판정 가능(4/4 PASS). 진단 App token은
-#                               더 제한된 credential이다.
-#                               [2026-11-07 매핑 — v1.19.0 hybrid authority
-#                               rotation] 20303214은 구 저장소 소속 id로
-#                               현행 repo에서 404 — leg 2는 이제 모니터의
-#                               이름 해석("main")이 판정한다(2026-11-17 관측
-#                               id 27097366; 26702792·26996019·24233738은
-#                               역사적 id).
-#   leg 3  policy ↔ producer : main에 실제로 착지한 최신 병합 기록(PR merge의
-#                               mergeCommit) check-runs 생산 App 확인 —
-#                               checks:read 필요(작업 GITHUB_TOKEN으로 가능).
+# 3-way cross-check (ADR-0035 3 -- copying the same value to 3 places is not an SSOT):
+#   leg 1  policy <-> constants : static -- compare RequiredChecks /
+#                               RequiredWorkflowIds in src/cli/merge_cli.nim (no credential needed).
+#   leg 2  policy <-> ruleset   : live ruleset 20303214 -- measured (2026-10-21,
+#                               run 39603184495): the job's own GITHUB_TOKEN can judge
+#                               (4/4 PASS). The diagnostic App token is
+#                               a more restricted credential.
+#                               [2026-11-07 mapping -- v1.19.0 hybrid authority
+#                               rotation] 20303214 is an old-repo id and 404s in the
+#                               current repo -- leg 2 is now judged by the monitor's
+#                               name resolution ("main") (observed 2026-11-17
+#                               id 27097366; 26702792/26996019/24233738 are
+#                               historical ids).
+#   leg 3  policy <-> producer : the latest merge record actually landed on main (the PR merge's
+#                               mergeCommit) check-runs producing App --
+#                               needs checks:read (works with the job GITHUB_TOKEN).
 #
 # leg 4 (bypass observation — an additional observation, **outside** the 3-way comparison of ADR-0035 §3):
 #   it finds landings with result=bypass in rulesets/rule-suites and attributes each to the
@@ -49,36 +49,36 @@
 #   "bypass observation: NOT PERFORMED (no --observe-bypasses)"
 #   — neither a false PASS nor a hard failure (no silent omission).
 #
-# credential 2단 계약 (fail-closed, 명시적):
-#   tier 1 (diagnostic-app): 진단 App 시크릿이 등록된 경우 — job 안에서
-#     installation token을 민팅(diagnostic-authority.yml과 동일 패턴)하고
+# 2-tier credential contract (fail-closed, explicit):
+#   tier 1 (diagnostic-app): when the diagnostic App secret is registered -- mint an
+#     installation token inside the job (same pattern as diagnostic-authority.yml) and
 #     reads the rulesets API → adjudicates all 4 (leg 4 included: on mint, the
 #     permission-administration:read covers rule-suites, contents:read covers
 #     commits/<sha>/pulls, and checks:read covers the PR-head check-runs).
-#   tier 2 (job-token): 진단 App이 아직 등록되지 않은 경우(현행 — 진단 App
-#     등록은 인간 게이트, docs/spec/diagnostic_execution_delegation.md §2;
-#     GitHub API로 App을 만들 수 없다) — job 자신의 GITHUB_TOKEN을 쓴다.
+#   tier 2 (job-token): when the diagnostic App is not yet registered (current -- diagnostic App
+#     registration is a human gate, docs/spec/diagnostic_execution_delegation.md 2;
+#     a GitHub API cannot create an App) -- use the job's own GITHUB_TOKEN.
 #     measured: this token can read the repository ruleset → legs 1, 2 and 3 adjudicated.
-#     ruleset 읽기가 실패하면 모니터가 그 leg을 NOT PERFORMED로 명시 보고한다
+#     if ruleset reading fails the monitor explicitly reports that leg as NOT PERFORMED
 #     (degraded mode — no silent omission). As measured above, leg 4 does not hold on this tier,
 #     so it is not enabled and stays NOT PERFORMED. A partial adjudication is not
 #     disguised as an overall GREEN.
 #
-# 권한 상한: contents:read / actions:read / checks:read / pull-requests:read —
-# 최소 상한(pull-requests:read는 관찰 SHA 선택기의 gh pr list --state merged
-# 조회 전용 — GET 관측, 2026-11-15 재작업).
-# 외부 action은 커밋 SHA 고정(repo 정책 sha_pinning_required).
+# Permission ceiling: contents:read / actions:read / checks:read / pull-requests:read --
+# minimal ceiling (pull-requests:read is only for the observed SHA selector's gh pr list --state merged
+# query -- GET observation, 2026-11-15 rework).
+# External actions are pinned to commit SHA (repo policy sha_pinning_required).
 
 name: admission-ssot-drift
 
 on:
   schedule:
-    # 매일 04:37 UTC — 정각( :00 ) 회피(herd window), 낮 시간대 회피.
+    # Daily 04:37 UTC -- avoid the top of the hour (:00) herd window and daytime.
     - cron: '37 4 * * *'
   workflow_dispatch:
     inputs:
       observe_sha:
-        description: '관찰할 SHA (비우면 최신 merge_group head를 자동 선택).'
+        description: 'SHA to observe (empty = auto-select the latest merge_group head).'
         required: false
         default: ''
 
@@ -86,8 +86,8 @@ permissions:
   contents: read
   actions: read
   checks: read
-  # 관찰 SHA를 merge_group run 메타데이터가 아니라 **실제 병합 기록**에서
-  # 고르기 위해 필요하다(아래 선택기 주석 참조).
+  # Needed to choose the observed SHA from the **actual merge record** rather than
+  # merge_group run metadata (see the selector comment below).
   pull-requests: read
 
 concurrency:
@@ -98,13 +98,13 @@ jobs:
   admission-ssot-drift:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 30
-    # protected environment — 진단 App 시크릿(DIAG_APP_ID / DIAG_APP_PRIVATE_KEY)의
-    # 보관 위치(diagnostic-authority.yml과 동일). environment 보호 규칙이 없으므로
-    # schedule 발화도 승인 대기로 정지하지 않는다(측정 2026-10-21:
+    # protected environment -- storage location of the diagnostic App secrets (DIAG_APP_ID / DIAG_APP_PRIVATE_KEY)
+    # (same as diagnostic-authority.yml). There is no environment protection rule, so
+    # a schedule firing does not pause for approval (measured 2026-10-21:
     # protection_rules = []).
     environment: diagnostic-authority
     steps:
-      # ── credential 계층 판정 — 명시적 출력(조용한 폴백 금지) ──
+      # -- credential tier decision -- explicit output (no silent fallback) --
       - name: "[tier] Select the diagnostic credential tier (explicit — no silent fallback)"
         id: tier
         env:
@@ -132,7 +132,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # ── tier 1: 진단 installation token을 job 안에서 민팅 (로컬로 나가지 않음) ──
+      # -- tier 1: mint the diagnostic installation token inside the job (never leaves locally) --
       - name: "Mint diagnostic installation token (in-job, same-job consumption, pinned action)"
         id: diag-token
         if: steps.tier.outputs.tier == 'diagnostic-app'
@@ -142,8 +142,8 @@ jobs:
           private-key: ${{ secrets.DIAG_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
-          # 진단 App 설치 권한 상한의 per-issuance reduction — rulesets API는
-          # Administration:read를 요구한다(docs/spec/diagnostic_execution_delegation.md §2·§3).
+          # per-issuance reduction of the diagnostic App installation permission ceiling -- the rulesets API
+          # requires Administration:read (docs/spec/diagnostic_execution_delegation.md 2, 3).
           permission-contents: read
           permission-metadata: read
           permission-checks: read
@@ -159,7 +159,7 @@ jobs:
           echo "::add-mask::$DIAG_TOKEN"
           echo "token masked; it is consumed in-job only and revoked by the action's post step"
 
-      # ── 툴체인 — repository_surface.yml / diagnostic-authority.yml과 동일 공급 경로 ──
+      # -- toolchain -- same supply path as repository_surface.yml / diagnostic-authority.yml --
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           # nim scope — the monitor is compiled with `nim c` and never invokes
@@ -179,82 +179,82 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           OBSERVE_SHA: ${{ inputs.observe_sha }}
-          # 정착 창(분) — 관찰 대상 PR 착지(mergedAt) 후 이만큼 경과해야 관찰한다.
-          # 근거는 아래 주석(2026-11-14 실측, run 43591242341).
+          # settle window (minutes) -- must elapse this long after the observed PR lands (mergedAt) before observing.
+          # Basis is the comment below (measured 2026-11-14, run 43591242341).
           SETTLE_MINUTES: '20'
         run: |
           set -euo pipefail
           SUMMARY="$GITHUB_STEP_SUMMARY"
 
-          # ── 관찰 SHA — **실제로 main에 착지한** 병합 커밋 ──────────────────
-          # 주의(2026-10-21 실측 정정): 진행 중(in_progress) run의 head_sha를
-          # 관찰하면 그 run의 check-run(특히 'admission-check')이 아직 생성되지
-          # 않아 producer leg이 'missing != clean'으로 FALSE RED를 낸다
-          # (첫 dispatch run 39603184495가 정확히 그 사례).
+          # -- observed SHA -- the merge commit that **actually landed on main** ----------
+          # Caution (2026-10-21 measurement correction): observing the head_sha of an
+          # in-progress run means that run's check-run (especially 'admission-check') is not
+          # yet created, so the producer leg reports 'missing != clean' as a FALSE RED
+          # (the first dispatch run 39603184495 is exactly that case).
           #
-          # 정착 창(settle window) — 2026-11-14 실측 정정(run 43591242341,
-          # 이슈 #57): merge_group 배치의 느린 프로듀서(publication-integrity
-          # 11:43:26Z, admission-gate 11:45:58Z — 관찰 시각 11:42:25Z 기준
-          # +61s/+213s에야 check-run을 materialize)가 아직 check-run을 만들지
-          # 않은 착지 직후 SHA를 잡아 leg3 4/6 FALSE RED를 냈다. 드리프트가
-          # 아니라 경쟁(race)이므로 **정착 창만큼 오래 전에 착지한** 커밋을
-          # 관찰한다. 착지 후 경과는 드리프트의 정의가 아니라 관찰 시점
-          # 선택이므로 required context 집합·monitor·판정 임계는 불변이다.
+          # settle window -- 2026-11-14 measurement correction (run 43591242341,
+          # issue #57): slow producers of the merge_group batch (publication-integrity
+          # 11:43:26Z, admission-gate 11:45:58Z -- relative to observation 11:42:25Z
+          # they materialize check-runs only at +61s/+213s) meant the selector picked a SHA right after
+          # landing before check-runs existed and produced leg3 4/6 FALSE RED. This is not drift
+          # but a race, so observe commits that **landed at least the settle window earlier**.
+          # Time since landing is not the definition of drift but an observation-time
+          # choice, so the required context set / monitor / threshold are invariant.
           #
-          # 앵커가 **merged_at(PR 병합 기록)**인 이유(2026-11-15 정정):
-          #   * `actions/runs`의 `updated_at`은 안정적 시간 앵커가 아니다 —
-          #     run 상태가 바뀔 때마다 이동하고 재실행(re-run)은
-          #     `run_started_at`을 reset한다(공식 스키마: "Resets on re-run").
-          #     재실행 한 번이 정착 창의 기준점을 앞으로 당겨, 이 창이 존재하는
-          #     이유인 경쟁(race)을 재노출한다. mergedAt은 병합이 일어난 불변
-          #     순간이다 — PR은 정확히 한 번 병합되고 어떤 플랫폼 이벤트
-          #     (재실행 포함)도 그 시각을 이동시키지 못한다.
-          #   * merge_group run의 `completed+success`는 **그룹 착지를 뜻하지
-          #     않는다** — 한 워크플로가 끝났을 뿐이고, 실측(4e9c8dfa)에서
-          #     모니터 조회 11:42:25Z는 실제 `merged_at` 11:46:16Z보다 4분
-          #     앞섰다. 실측(2026-11-15 전수): merge_group run 864개의 head
-          #     96개 중 23개는 main에 존재하지 않는다(실패·드롭 배치) — run
-          #     기반 선택기는 착지하지 않은 SHA를 관찰할 수 있다. PR 병합
-          #     기록(mergeCommit.oid = main first-parent 체인의 착지 커밋,
-          #     실측 74/74 일치)을 쓰면 이 클래스가 정의상 사라진다.
-          #   * runs 목록은 완결을 보증하지 않는다: per_page=20은 착지 버스트
-          #     때 필터 결과가 비어 exit 1이 된다(실측: 1분 그리드 3,569 시점
-          #     중 269 = 7.5% 빈 선택). per_page를 늘려도 1,000건 상한(Q16)
-          #     하에서 "조회가 완전하다"는 보증이 되지 않는다. PR 목록
-          #     (limit 100)은 유계하고 그 한계를 fail-closed 메시지에 명시한다
-          #     (실측 최대 20분 착지 버스트 5건 — 20배 여유).
-          #   * 선택식: gh pr list -R "$REPO" --state merged --base main
+          # Why the anchor is **merged_at (the PR merge record)** (2026-11-15 correction):
+          #   * `actions/runs`' `updated_at` is not a stable time anchor --
+          #     it moves whenever run state changes and a re-run
+          #     resets `run_started_at` (official schema: "Resets on re-run").
+          #     A single re-run advances the settle-window origin and re-exposes
+          #     the race this window exists for. mergedAt is the immutable
+          #     moment the merge happened -- a PR merges exactly once and no platform event
+          #     (including re-runs) can move that time.
+          #   * a merge_group run's `completed+success` does **not mean the group landed** --
+          #     it only means one workflow finished, and in the measurement (4e9c8dfa)
+          #     the monitor query 11:42:25Z was 4 minutes ahead of the actual `merged_at` 11:46:16Z
+          #     . Measurement (2026-11-15 exhaustive): of 864 merge_group run heads,
+          #     23 of 96 do not exist on main (failed/dropped batches) -- a run-based
+          #     selector can observe a SHA that never landed. Using the PR merge
+          #     record (mergeCommit.oid = the landing commit on the main first-parent chain,
+          #     measured 74/74 match) makes this class disappear by definition.
+          #   * The runs list does not guarantee completeness: per_page=20 during a landing
+          #     burst makes the filtered result empty and exit 1 (measured: of 3,569 points on a 1-minute grid,
+          #     269 = 7.5% empty selections). Raising per_page does not give a guarantee
+          #     that "the query is complete" under the 1,000 cap (Q16). The PR list
+          #     (limit 100) is bounded and states that bound in the fail-closed message
+          #     (measured max 20-minute landing burst of 5 -- 20x headroom).
+          #   * selection: gh pr list -R "$REPO" --state merged --base main
           #     --limit 100 --json number,mergedAt,mergeCommit,baseRefName
-          #     → mergeCommit.oid가 있고 baseRefName=="main"이며
-          #     now-mergedAt >= SETTLE_MINUTES*60 인 것 중 **최대 mergedAt**
-          #     (max_by — 목록 정렬 순서에 의존하지 않는다).
+          #     -> among entries with mergeCommit.oid, baseRefName=="main", and
+          #     now-mergedAt >= SETTLE_MINUTES*60, pick **max mergedAt**
+          #     (max_by -- independent of the list sort order).
           #
-          # 20분인 이유: 실측 최대 materialize 지연이 그룹 형성 후 +7.6분
-          # (admission-gate 11:45:58Z, 형성 11:38:26Z)이므로 약 2.5배 여유다.
-          # 착지 전수 재생(74 landing 구간, 1분 그리드+실행 시점 3,574)에서 이
-          # 선택식은 빈 선택 0·경쟁(race) 위반 0·미착지 SHA 0이었다. 폴링/슬립
-          # 없이 시간은 이 선택기에서만 쓴다(잡 내부 대기 금지).
+          # Why 20 minutes: measured max materialize delay is +7.6 minutes after group formation
+          # (admission-gate 11:45:58Z, formation 11:38:26Z), so about 2.5x headroom.
+          # Across a full landing replay (74 landing spans, 1-minute grid + run time 3,574) this
+          # selector had 0 empty selections, 0 race violations, 0 unlanded SHAs. Without
+          # polling/sleep, time is spent only in this selector (no in-job waiting).
           #
-          # 측정된 경계(정직 기록): 회전 경로 수동 병합(예: PR #76,
-          # 2026-11-14T15:32Z)은 merge queue를 경유하지 않아 merge 커밋에
-          # merge_group 페이즈 check-run이 없다(required 6-context 중 5개가
-          # 그 커밋에 영구 부재). 이 선택기는 [mergedAt+정착창, 다음 큐 착지
-          # +정착창) 동안 그 SHA를 고른다(재생 3,574 그리드 중 8분) — 모니터는
-          # missing context를 정직하게 보고한다(드리프트는 아니지만 관측은
-          # 참이다; 실제 모니터 실행 5회 중 이 창에 든 것은 0회). PR 목록
-          # 필드로 큐 경유 여부를 구별할 수 없다(mergedBy는 큐/수동 동일 —
-          # 실측). 경계는 문서로 남긴다(Q21; 재생 측정:
+          # Measured boundary (honest record): a manual merge via the rotation path (e.g., PR #76,
+          # 2026-11-14T15:32Z) does not pass through the merge queue, so the merge commit has
+          # no merge_group-phase check-runs (5 of the 6 required contexts are permanently
+          # absent on that commit). This selector picks that SHA during
+          # [mergedAt+settle, next queue landing+settle) (8 minutes of the 3,574-grid replay) -- the monitor
+          # honestly reports the missing context (not drift but the observation is
+          # true; of 5 actual monitor runs, 0 fell in this window). The PR list
+          # field cannot distinguish queue vs manual (mergedBy is the same for both --
+          # measured). The boundary is documented (Q21; replay measurement:
           # docs/evidence/vs_c1_merged_at_anchor_replay_2026-11-15.md).
           #
-          # jq 변수 주입 금지(2026-11-15 실측, gh 2.102.0): gh의 --jq는 jq
-          # CLI가 아니다 — `--arg`는 "unknown flag"로 죽고 `$env`도 "variable
-          # not defined"로 죽는다(매 실행 SHA 공백 → 항시 fail-closed).
-          # SETTLE_MINUTES는 셸이 프로그램 텍스트에 인라인하는
-          # '"$SETTLE_MINUTES"' 스플라이스로만 전달한다(정본 등록:
+          # Do not inject jq variables (2026-11-15 measured, gh 2.102.0): gh's --jq is not the jq
+          # CLI -- `--arg` dies with "unknown flag" and `$env` dies with "variable
+          # not defined" (SHA blank every run -> always fail-closed).
+          # SETTLE_MINUTES is passed only as the '"$SETTLE_MINUTES"' splice
+          # inlined by the shell into the program text (canonical registration:
           # docs/spec/gh_run_observation_quirks.md Q20;
-          # certificate-mint.yml:445의 --arg는 별도 jq CLI 파이프라인).
-          # gh pr list 실패·jq 평가 실패는 빈 출력으로 아래 fail-closed로
-          # 떨어진다(조용한 통과 방향이 아님).
+          # certificate-mint.yml:445's --arg is a separate jq CLI pipeline).
+          # gh pr list failure / jq evaluation failure fall into the fail-closed path below
+          # with empty output (not a silent pass direction).
           SHA="$OBSERVE_SHA"
           if [ -z "$SHA" ]; then
             SHA=$(gh pr list -R "$REPO" --state merged --base main --limit 100 --json number,mergedAt,mergeCommit,baseRefName --jq '[.[] | select(.baseRefName == "main") | select(.mergeCommit.oid != null) | select((now - (.mergedAt|fromdateiso8601)) >= ('"$SETTLE_MINUTES"'*60))] | max_by(.mergedAt).mergeCommit.oid // ""' 2>/dev/null || true)
@@ -285,10 +285,10 @@ jobs:
             # When it is not turned on, the monitor prints NOT PERFORMED itself (see the header).
             ARGS="$ARGS --observe-bypasses"
           else
-            # tier 2: Administration:read credential가 없다 — ruleset leg은
-            # 통째로 불가하므로, 실패 시 명시적 DEGRADED MODE로 내려간다
-            # (monitor가 NOT PERFORMED로 보고한다 — 부분 판정을 전체 GREEN으로
-            #  위장하지 않는다).
+            # tier 2: no Administration:read credential -- the ruleset leg is
+            # entirely impossible, so on failure it degrades to an explicit DEGRADED MODE
+            # (the monitor reports NOT PERFORMED -- do not disguise a partial verdict as all GREEN
+          #  ).
             ARGS="$ARGS --allow-unavailable-ruleset"
           fi
 
