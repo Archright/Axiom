@@ -1,46 +1,46 @@
-# runner-pool-acceptance — 셀프호스트 러너 풀 프로덕션 가동 검증 스모크.
-# 실제 비즈니스 시나리오(tests/gateway, 86개)를 결정론 8-way 분할(SHARD_COUNT=8,
-# NR%n 파티션, Makefile:gateway_shard_files 단일 SSOT)로 동시 실행한다.
-# 레시피는 tag ci-frozen-2026-09 admission_producer.yml r1-gateway-shards 잡을
-# 16-way로 스케일한 것을 Path A(2026-09-22)가 8-way로 통합한 형태다.
-# 3→16은 shard 수 확대, 16→8(K=8)은 billed-server-hours 감축 — 둘 다
-# fail-fast:false(전체 레그 관측성 확보 — 성공 판정 조건은 동일).
+# runner-pool-acceptance — self-hosted runner pool production activation verification smoke.
+# Runs the real business scenarios (tests/gateway, 86) concurrently in a deterministic 8-way split (SHARD_COUNT=8,
+# NR%n partition, Makefile:gateway_shard_files single SSOT).
+# The recipe is the tag ci-frozen-2026-09 admission_producer.yml r1-gateway-shards job
+# scaled to 16-way, consolidated to 8-way by Path A (2026-09-22).
+# 3→16 expands the shard count, 16→8 (K=8) reduces billed-server-hours — both
+# fail-fast:false (ensures observability of all legs — success criteria unchanged).
 #
-# Path A (2026-09-22, ADR-0023 Amendment A1.8): 통합 K=8 — 동일 workload trace에서
-# 1VM=1job 불변을 유지하면서 gateway partition을 16-way → 8-way로 통합 (역사적 결정).
-# Phase 2 item 9 (2026-09-27, 단일 생성 authority): 잡 구조 = ci-bootstrap 1 +
-# candidate-build-arm 1 + gateway-shard 8 = 10 jobs. arm shard는 인-잡 컴파일 제거,
-# candidate-arm64 아티팩트 download 소비 (compile=0 — 동일-아키 h4 §4-b 유지).
-# ⚠️ 10 jobs는 *구조 상한*이지 실행 횟수가 아니다 — SL-09 미승격 epoch
-# (config/policy/epoch_manifest.json notYetImplementedSlices — 현재 epoch N+7)
-# 에서는 SL-09 귀속 잡(candidate-build-arm · gateway-shard 8-leg ·
-# gateway-identity-gate · proof-reconcile)이 게이트 false로 미실행이며,
-# release-ship L2 경로(force_full=true)의 실제 실행은 ci-bootstrap 1잡뿐이다
-# (build + provenance). 실행된 잡 집합의 권위는 executed-jobs 잡이 발행하는
-# `executed_jobs` 출력이며, 호출자가 이를 기대 계약과 대조한다.
-# 사용자 지연 예산 ≤15분 하에서 채택된 K=8 결정 규칙을 따른다.
-# 신뢰 경계 불변: --ephemeral 러너 + 1VM=1job + decide.nim/userdata.nim 무변경.
-# partition identity-set(union=86 / intersection=0)은
-# Makefile:test-gateway-shard-audit이 fail-closed로 보장하며, 실행 후
-# identity-set 게이트(test-gateway-identity-gate)가 중복/누락을 추가 차단한다.
+# Path A (2026-09-22, ADR-0023 Amendment A1.8): consolidated K=8 — on the same workload trace,
+# preserves the 1VM=1job invariant while consolidating the gateway partition from 16-way → 8-way (historical decision).
+# Phase 2 item 9 (2026-09-27, single producing authority): job structure = ci-bootstrap 1 +
+# candidate-build-arm 1 + gateway-shard 8 = 10 jobs. The arm shard removes in-job compilation,
+# consumes the candidate-arm64 artifact download (compile=0 — preserves same-arch h4 §4-b).
+# ⚠️ 10 jobs is a *structural upper bound*, not an execution count — in the SL-09 unpromoted epoch
+# (config/policy/epoch_manifest.json notYetImplementedSlices — current epoch N+7)
+# the SL-09-attributed jobs (candidate-build-arm · gateway-shard 8-leg ·
+# gateway-identity-gate · proof-reconcile) do not run because the gate is false, and
+# on the release-ship L2 path (force_full=true) only the single ci-bootstrap job actually runs
+# (build + provenance). The authority for the executed job set is the
+# `executed_jobs` output published by the executed-jobs job, and the caller compares it against the expected contract.
+# Follows the K=8 decision rule adopted under the ≤15-minute user latency budget.
+# Trust boundary invariant: --ephemeral runner + 1VM=1job + decide.nim/userdata.nim unchanged.
+# The partition identity-set (union=86 / intersection=0) is
+# guaranteed fail-closed by Makefile:test-gateway-shard-audit, and after execution
+# the identity-set gate (test-gateway-identity-gate) additionally blocks duplicates/omissions.
 name: runner-pool-acceptance
 
-# 자동 실행: workflow_dispatch (2026-09-22 L3 결정) +
-# workflow_call (release-ship L2 위임 — force_full+target_sha, ADR-0024).
-# push@main 트리거 및 잡내 B-캐시 save/manifest 경로는 제거
-# (ADR-0025 Amendment B): 머지 이벤트에는 이 워크플로를 포함 아무것도
-# 발화하지 않으며(착지 = 순수 GitHub 네이티브 ref 이동), B-캐시의 단일
-# writer는 외부 퍼블리셔 ci-cache-publisher.yml (workflow_run — 게이트
-# 아티팩트를 tree-OID 검증해 default-branch 스코프로 재발행,
-# cache-mode: write, J3 "캐시는 증거 아님" 유지).
-# PR 실행은 repository-native 오케스트레이터 (admission-gate,
-# .github/workflows/admission-gate-v2.yml)의 workflow_call 경유 —
-# 직접 pull_request 트리거 없음 (L4 결정 존치): caller context가
-# workflow_call로 전파되므로 select의 Δ 판정은 PR base/head SHA를 사용한다.
-# workflow_call(force_full=true) 시 select는 스킵 → L2 진행 (ADR-0017
-# A1.3 유지, ADR-0024). 단 force_full은 SL-09 게이트를 열지 *않는다* —
-# SL-09 승격 여부는 sl09-scope 잡이 manifest에서 판정한다 (미승격 epoch에서
-# gateway 스위트는 미실행 — 실행 집합은 executed_jobs 출력으로 발행).
+# Automatic execution: workflow_dispatch (2026-09-22 L3 decision) +
+# workflow_call (release-ship L2 delegation — force_full+target_sha, ADR-0024).
+# The push@main trigger and the in-job B-cache save/manifest path are removed
+# (ADR-0025 Amendment B): on merge events nothing, including this workflow,
+# fires (landing = pure GitHub-native ref movement), and the single
+# writer of the B-cache is the external publisher ci-cache-publisher.yml (workflow_run — re-publishes
+# the gate artifact to default-branch scope after tree-OID verification,
+# cache-mode: write, preserving J3 "cache is not evidence").
+# PR execution goes through the repository-native orchestrator (admission-gate,
+# .github/workflows/admission-gate-v2.yml) via workflow_call —
+# no direct pull_request trigger (L4 decision retained): the caller context is
+# propagated via workflow_call, so the Δ decision of select uses the PR base/head SHA.
+# On workflow_call(force_full=true), select is skipped → L2 proceeds (ADR-0017
+# A1.3 retained, ADR-0024). However force_full does *not* open the SL-09 gate —
+# whether SL-09 is promoted is decided by the sl09-scope job from the manifest (in an unpromoted epoch
+# the gateway suite does not run — the execution set is published via the executed_jobs output).
 on:
   workflow_call:
     inputs:
@@ -51,16 +51,16 @@ on:
         default: false
         required: false
         type: boolean
-    # ── 호출자 소비 출력 (reusable workflow) ─────────────────────────────────
-    # GitHub은 재사용 워크플로의 *내부 잡*을 호출자에게 노출하지 않는다 —
-    # 호출자가 읽을 수 있는 것은 이 워크플로의 출력뿐이다. 따라서 "어떤 잡이
-    # 실제로 실행되었고 어떤 결론이었는가"를 callee가 직접 발행한다.
-    #   executed_jobs      — 검증 레인 잡 6종의 결론 집합(name=conclusion, 정렬,
-    #                        쉼표 결합). SKIPPED와 SUCCESS를 collapse하지 않으며
-    #                        SL-09 미승격 스킵은 사유 토큰을 명시한다.
-    #   scope_sl09         — SL-09 실행 범위 권위('true'|'false') + 그 사실.
-    #   scope_sl09_reason  — 사유 토큰 (sl09_promoted | sl09_not_promoted).
-    #   epoch_id           — 판정된 epoch (config/policy/epoch_manifest.json).
+    # ── Caller-consumed outputs (reusable workflow) ─────────────────────────────────
+    # GitHub does not expose the *internal jobs* of a reusable workflow to the caller —
+    # the only thing the caller can read is the outputs of this workflow. Therefore "which jobs
+    # actually ran and what conclusion they had" is published directly by the callee.
+    #   executed_jobs      — conclusion set of the 6 verification-lane jobs (name=conclusion, sorted,
+    #                        comma-joined). Does not collapse SKIPPED and SUCCESS, and
+    #                        SL-09 unpromoted skips specify a reason token.
+    #   scope_sl09         — SL-09 execution scope authority ('true'|'false') + that fact.
+    #   scope_sl09_reason  — reason token (sl09_promoted | sl09_not_promoted).
+    #   epoch_id           — the decided epoch (config/policy/epoch_manifest.json).
     outputs:
       # Each reusable-workflow output is an OBJECT with `description` and
       # `value` (GitHub "Reusing workflows"); a bare `name: ${{ ... }}`
@@ -77,27 +77,27 @@ on:
       epoch_id:
         description: "Epoch id judged from config/policy/epoch_manifest.json"
         value: ${{ jobs['sl09-scope'].outputs.epoch_id }}
-  # workflow_dispatch 입력 (Phase 2 item 9 실증 경로 — 2026-09-27): 수동 디스패치도
-  # workflow_call과 동일한 입력 계약(target_sha + force_full)을 받는다. 기본값은
-  # 기존 계약과 동일 — 인자 없이 디스패치하면 select가 mode=none 등 정상 판정하고
-  # (force_full=false), 40-hex target_sha를 주면 그 SHA를 체크아웃한다. force_full=true는
-  # select를 건너뛰고 ADR-0017 A1.3의 임의-트리거 L2와 동일하게 진행한다
-  # (SL-09 게이트는 별도 — sl09-scope 잡이 manifest에서 판정: 미승격 epoch에서
-  #  gateway 스위트는 미실행).
+  # workflow_dispatch input (Phase 2 item 9 demonstration path — 2026-09-27): manual dispatch also
+  # receives the same input contract as workflow_call (target_sha + force_full). Defaults are
+  # the same as the existing contract — dispatching without arguments lets select decide normally e.g. mode=none
+  # (force_full=false), and providing a 40-hex target_sha checks out that SHA. force_full=true
+  # skips select and proceeds identically to the arbitrary-trigger L2 of ADR-0017 A1.3
+  # (the SL-09 gate is separate — the sl09-scope job decides from the manifest: in an unpromoted epoch
+  #  the gateway suite does not run).
   workflow_dispatch:
     inputs:
       target_sha:
         description: >-
-          실증/운영 체크아웃 ref — 생략 시 디스패치 ref의 HEAD(github.sha)로 폴백
-          (기존 동작과 동일).
+          Demonstration/production checkout ref — if omitted, falls back to the HEAD of the dispatch ref (github.sha)
+          (same as existing behavior).
         required: false
         type: string
       force_full:
         description: >-
-          true = select 건너뛰고 L2 진행 (ADR-0017 A1.3 임의 트리거 —
-          workflow_call(force_full)과 동일 의미. 단 SL-09 게이트는 sl09-scope가
-          manifest에서 판정 — 미승격 epoch에서는 gateway 스위트 미실행).
-          기본 false = 기존 select 판정 유지.
+          true = skip select and proceed to L2 (ADR-0017 A1.3 arbitrary trigger —
+          same meaning as workflow_call(force_full). However the SL-09 gate is decided by sl09-scope
+          from the manifest — in an unpromoted epoch the gateway suite does not run).
+          default false = keep the existing select decision.
         required: false
         default: false
         type: boolean
@@ -105,19 +105,19 @@ on:
 #    branches: [main]
 
 # Same-PR obsolete run cancellation (latency-only platform guard).
-# B3 (2026-09-27, 4/4 결정론 + epoch N+6 acceptance 1차/2차 런 실측):
-# 게이트(workflow_call) 컨텍스트에서 ${{ github.workflow }} = CALLER 이름
-# (공식 문서 — Reusing workflow configurations)으로 평가되어, 이 그룹이
-# admission-check.yml의 (제거된) 레거시 블록과 `admission-gate-<PR>`로
-# 충돌했고 cancel-in-progress: true가 먼저 생성된 callee invocation의
-# job들을 0-step 취소했다 (36487512164 gateway/select·proof-reconcile
-# cancelled / 36489225998 admission callee 0-step FAIL — 비결정적 레이스).
-# admission-check 레거시 블록은 PR #340에서 제거 완료. 그룹 키에
-# event_name을 삽입해 게이트 컨텍스트 (`admission-gate-pull_request-<PR>`)
-# 와 네이티브 실행(workflow_dispatch — `runner-pool-acceptance-workflow_dispatch-<sha>`)
-# 를 분리한다 — 교차 event 충돌은 구조적으로 불가. push@main 트리거는
-# 제거되어(ADR-0025 Amendment B) 착지 후 취소 대상 run 자체가 없으며,
-# 남는 취소 대상은 dispatch 동일-SHA 재실행뿐이다 (계약 — ADR-0023).
+# B3 (2026-09-27, 4/4 determinism + epoch N+6 acceptance run #1/#2 measured):
+# In the gate (workflow_call) context, ${{ github.workflow }} = CALLER name
+# (official documentation — Reusing workflow configurations), so this group
+# collided with the (removed) legacy block of admission-check.yml on `admission-gate-<PR>`
+# and cancel-in-progress: true cancelled the jobs of the earlier-created callee invocation
+# with 0 steps (36487512164 gateway/select·proof-reconcile
+# cancelled / 36489225998 admission callee 0-step FAIL — nondeterministic race).
+# The admission-check legacy block was removed in PR #340. By inserting
+# event_name into the group key, the gate context (`admission-gate-pull_request-<PR>`)
+# and native execution (workflow_dispatch — `runner-pool-acceptance-workflow_dispatch-<sha>`)
+# are separated — cross-event collision is structurally impossible. The push@main trigger
+# is removed (ADR-0025 Amendment B), so after landing there is no run to cancel, and
+# the only remaining cancellation target is a dispatch re-run of the same SHA (contract — ADR-0023).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
@@ -132,28 +132,28 @@ env:
   AXIOM_CI_PRESERVE_CACHE: "1"
 
 jobs:
-  # ── sl09-scope — SL-09 실행 범위 권위 (항상 실행) ─────────────────────────
-  # 왜 별도 잡인가 — 이전 배선의 두 결함이 합쳐져 "SL-09 승격 후 복원"이
-  # 구조적으로 불가능했다:
-  #   (a) `scope_sl09`가 select.outputs에 미선언 → `needs.select.outputs.
-  #       scope_sl09` 참조가 *모든* 모드에서 항상 '' (무조건 false 게이트).
-  #   (b) force_full=true (release-ship L2 경로)에서는 select 잡 자체가
-  #       스킵 → 그 경로에서 해당 값은 존재 자체가 하지 않았다.
-  # 게이트의 원래 출처는 select 잡의 스텝 출력이었다. 이 잡은 그 사실을
-  # **항상 실행되는 독립 잡**으로 옮겨 두 모드 모두에서 사용 가능하게 한다.
+  # ── sl09-scope — SL-09 execution scope authority (always runs) ─────────────────────────
+  # Why a separate job — two defects in the previous wiring combined to make "restore after SL-09 promotion"
+  # structurally impossible:
+  #   (a) `scope_sl09` was undeclared in select.outputs → the `needs.select.outputs.
+  #       scope_sl09` reference was always '' in *all* modes (unconditional false gate).
+  #   (b) on force_full=true (release-ship L2 path), the select job itself is
+  #       skipped → on that path the value did not exist at all.
+  # The original source of the gate was the step output of the select job. This job moves that fact
+  # into an **always-running independent job** so it is available in both modes.
   #
-  # 권위 — 실행 트리의 config/policy/epoch_manifest.json (하드코딩 금지:
-  # manifest가 유일 권위). "실행 트리" = 이 워크플로의 모든 잡이 실제로
-  # 체크아웃·실행하는 트리(inputs.target_sha || github.sha) — 즉 "이번
-  # 실행이 SL-09 레인을 돌릴 수 있는가"의 단일 권위. release 경로에서
-  # select가 없기 때문에 B-tree 값은 그 경로에서 존재하지 않는다.
-  # manifest 판독 불가/파손 = fail-closed(exit 1) — 조용한 false가 아니라
-  # 워크플로 실패로 표면화 (§0.9 fail-open 금지).
+  # Authority — config/policy/epoch_manifest.json of the execution tree (no hardcoding:
+  # the manifest is the sole authority). "Execution tree" = the tree that all jobs of this workflow actually
+  # check out and run (inputs.target_sha || github.sha) — i.e. "this
+  # execution can run the SL-09 lane" is the single authority. On the release path
+  # there is no select, so the B-tree value does not exist on that path.
+  # manifest unreadable/corrupt = fail-closed (exit 1) — not a silent false but
+  # surfaced as a workflow failure (§0.9 no fail-open).
   #
-  # 트리 차이 (select 스텝 출력 vs 이 잡) — select의 스텝 출력은 B-tree
-  # ("main에 착지한 epoch") 기준이라 승격 PR이 진행 중이면 헤드보다 뒤처진다
-  # (의도된 지연). 잡 게이트는 실행 트리 기준이다 — publish되는 트리의
-  # epoch가 그 트리의 검증 스코프를 결정해야 하기 때문.
+  # Tree difference (select step output vs this job) — the step output of select is based on the B-tree
+  # ("the epoch landed on main"), so while a promotion PR is in progress it lags behind the head
+  # (intended lag). The job gate is based on the execution tree — because the
+  # epoch of the published tree must determine the verification scope of that tree.
   sl09-scope:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).slim }}" ]
     timeout-minutes: 10
@@ -201,23 +201,23 @@ jobs:
           fi
 
   # ── A2: select — GitHub-hosted cheap control plane ─────────────────────
-  # caller context(workflow_dispatch / orchestrator workflow_call: PR)에서
-  # provenRequired(Δ) 판정을 내려 downstream job 수요를 직결한다.
+  # In the caller context (workflow_dispatch / orchestrator workflow_call: PR),
+  # decides provenRequired(Δ) and directly links downstream job demand.
   # runs-on: ubuntu-24.04 (GitHub-hosted standard runner; image-pinned —
-  # determinism; ubuntu-latest migrates; repo는 PRIVATE + Enterprise included
-  # minutes 체계 — 체험판 3,000분/월, 유료 전환 50,000분/월,
-  # select 포함 분 소모). 전용/외부 러너 라벨 절대 금지.
-  # workflow_call(force_full=true)는 select를 건너뛴다 (L2 — release-ship 위임, ADR-0024).
-  # M7: 판정 알고리즘은 selector(순수 함수) — 여기서는 호출과 verdict 중계만.
-  # YAML은 스케줄링/전달만 한다. M6: UNCERTAIN → full (fail-closed).
-  # select 실패(exit 0/2 외, toolchain/스크립트 오류)는 판정 부재 → downstream
-  # full 폴백(결과적으로 이 잡 failure → 런도 red — 조용한 강등 없음, §0.9
-  # 문서화된 fail-open: full 실행이 검증 coverage를 보존).
+  # determinism; ubuntu-latest migrates; the repo is PRIVATE + Enterprise included
+  # minutes system — trial 3,000 min/month, paid conversion 50,000 min/month,
+  # including select minute consumption). Dedicated/external runner labels strictly forbidden.
+  # workflow_call(force_full=true) skips select (L2 — release-ship delegation, ADR-0024).
+  # M7: the decision algorithm is the selector (pure function) — here only invocation and verdict relay.
+  # YAML only schedules/relays. M6: UNCERTAIN → full (fail-closed).
+  # select failure (other than exit 0/2, toolchain/script error) = absence of a decision → downstream
+  # full fallback (resulting in this job failure → the run also goes red — no silent downgrade, §0.9
+  # documented fail-open: full execution preserves verification coverage).
   select:
     if: ${{ !(inputs.force_full || false) }}
-    # P5/holdout 채택 (c*=C3, t_train_protocol §5.1/§7.1): select는 LIGHT class —
-    # ubuntu-slim 라우팅. B9/B10: slim 하드 15분 cap → timeout 20→15 (측정 50–94s,
-    # 안전 마진 8×). choosenim 인라인 레시피는 slim(x64)에서 실증 통과(P5 §5.1).
+    # P5/holdout adoption (c*=C3, t_train_protocol §5.1/§7.1): select is LIGHT class —
+    # ubuntu-slim routing. B9/B10: slim hard 15-minute cap → timeout 20→15 (measured 50–94s,
+    # safety margin 8×). The choosenim inline recipe passed demonstration on slim (x64) (P5 §5.1).
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).slim }}" ]
     timeout-minutes: 15
     outputs:
@@ -227,15 +227,15 @@ jobs:
       shards: ${{ steps.decide.outputs.shards }}
       ciBootstrap: ${{ steps.decide.outputs.ciBootstrap }}
       gatewayTestScope: ${{ steps.decide.outputs.gatewayTestScope }}
-      # SL-09 스코프 사실 (select 경로 — B-tree 기준). 이전에는 이 스텝 출력은
-      # 존재했으나 job 출력으로 *선언*되지 않아 `needs.select.outputs.scope_sl09`
-      # 참조가 항상 ''(영속적 무조건-false)이었다. 선언으로 참조를 정합화한다.
-      # 단 — 잡 게이트(발화 여부)의 권위는 sl09-scope 잡(실행 트리 기준)이다:
-      # force_full 경로에서 select 자체가 스킵되어 이 값은 존재하지 않는다.
-      # (두 사실의 트리 차이는 sl09-scope 잡 주석 참조)
+      # SL-09 scope fact (select path — B-tree based). Previously this step output
+      # existed but was not *declared* as a job output, so the `needs.select.outputs.scope_sl09`
+      # reference was always '' (persistent unconditional-false). The declaration reconciles the reference.
+      # However — the authority for the job gate (whether it fires) is the sl09-scope job (execution-tree based):
+      # on the force_full path select itself is skipped, so this value does not exist.
+      # (see the sl09-scope job comment for the tree difference between the two facts)
       scope_sl09: ${{ steps.slice-engine.outputs.scope_sl09 }}
     steps:
-      # fetch-depth 0: base/head 측정에 전체 history 필요 (결정론)
+      # fetch-depth 0: full history needed for base/head measurement (determinism)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target_sha || github.sha }}
@@ -243,35 +243,35 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # [slice-engine] Slice Engine execution scope gate (S0-d) — epoch
-      # manifest implementedSlices로 select의 SL-10 semantic step 발화를
-      # 제한한다. manifest는 `git show $B:<path>` — B 트리의 git object
-      # (워크스페이스 파일이 아니라 B 트리 — Gate A: B가 실행 권위; B =
-      # 이 job의 diff base와 동일 유도: PR base.sha / dispatch HEAD~1 —
-      # 'Resolve deterministic diff base' 스텝과 일치).
-      # SL-10이 implementedSlices에 있으면 scope_sl10=true → decision
-      # envelope 스텝 발화; 없으면 NO-FIRE (skip이 아니라 미발화 — 실행
-      # 기록 없음, I-3/I-5 fail-closed). 미해독/파손 manifest = fail-closed.
-      # 하류 SL-09 귀속 잡(gateway-shard/gateway-identity-gate/
-      # proof-reconcile + ci-bootstrap A3 emit)은 scope_sl09 job-level
-      # 게이트로 NO-FIRE 전환 (epoch N+6 acceptance I-3 보완 — SL-09
-      # 미정착 발화 실측 36492606699 후속; SL-09 승격 시 이 게이트가
-      # 발화를 복원한다).
-      # ⚠️ 게이트 권위의 이전 결함(2026-10-20 수정): 이 스텝 출력은 select의
-      # 잡 출력으로 미선언 → `needs.select.outputs.scope_sl09` 참조가 항상
-      # ''(무조건 false)였고, force_full 경로에서는 select 자체가 스킵되어
-      # 값이 존재하지도 않았다. 그래서 "승격 후 복원"이 구조적으로 불가능했다.
-      # 이제 잡 게이트의 권위는 항상 실행되는 sl09-scope 잡(실행 트리
-      # 기준)이며, 이 스텝 출력은 select 경로의 B-tree 사실로 선언만 된다
-      # (select.outputs.scope_sl09 — force_full 경로에서는 select가 없어
-      #  존재하지 않으므로 게이트로 사용될 수 없다).
+      # manifest implementedSlices limits firing of the SL-10 semantic step of select.
+      # The manifest is `git show $B:<path>` — a git object of the B tree
+      # (not a workspace file but the B tree — Gate A: B is the execution authority; B =
+      # same derivation as the diff base of this job: PR base.sha / dispatch HEAD~1 —
+      # matches the 'Resolve deterministic diff base' step).
+      # if SL-10 is in implementedSlices, scope_sl10=true → decision
+      # envelope step fires; if absent, NO-FIRE (not a skip but non-firing — no
+      # execution record, I-3/I-5 fail-closed). Unreadable/corrupt manifest = fail-closed.
+      # Downstream SL-09-attributed jobs (gateway-shard/gateway-identity-gate/
+      # proof-reconcile + ci-bootstrap A3 emit) switch to NO-FIRE via the scope_sl09 job-level
+      # gate (epoch N+6 acceptance I-3 remediation — SL-09
+      # unlanded firing measurement 36492606699 follow-up; when SL-09 is promoted this gate
+      # restores firing).
+      # ⚠️ Previous gate-authority defect (fixed 2026-10-20): this step output was not
+      # declared as the job output of select → the `needs.select.outputs.scope_sl09` reference was always
+      # '' (unconditional false), and on the force_full path select itself was skipped so
+      # the value did not even exist. Thus "restore after promotion" was structurally impossible.
+      # Now the job gate authority is the always-running sl09-scope job (execution tree
+      # based), and this step output is only declared as the B-tree fact of the select path
+      # (select.outputs.scope_sl09 — on the force_full path there is no select, so
+      #  it does not exist and cannot be used as a gate).
       # ────────────────────────────────────────────────────────────────
       - name: "[slice-engine] Load epoch manifest implementedSlices (B tree — scope authority)"
         id: slice-engine
         run: |
           set -euo pipefail
-          # NOTE: fail() 함수 정의는 derive_checker_closure 워커가 'PATH 미지 실행
-          # 이름'으로 거부한다(정적 해석 불가 — worktree 선행 결함). 의미를 그대로
-          # 유지한 inline `|| { echo ...; exit 1; }` 형태로 대체한다 (출력 바이트 동일).
+          # NOTE: the fail() function definition is rejected by the derive_checker_closure worker as an 'unknown-PATH executable
+          # name' (cannot statically resolve — pre-existing worktree defect). Keeping the meaning,
+          # replace it with an inline `|| { echo ...; exit 1; }` form (identical output bytes).
           EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             B="${{ github.event.pull_request.base.sha }}"
@@ -302,13 +302,13 @@ jobs:
           echo "epoch_id=$EPOCH" >> "$GITHUB_OUTPUT"
           echo "implemented_slices=$IMPL" >> "$GITHUB_OUTPUT"
           # scope_sl10 — derived from implementedSlices ONLY (admission-check
-          # slice-engine 게이트와 동일 규약: slice가 manifest에 없으면
-          # NO-FIRE). scope_sl09는 하류 SL-09 귀속 잡(gateway-shard/
-          # identity-gate/proof-reconcile + ci-bootstrap A3 emit)의 job-level
-          # NO-FIRE 게이트 — SL-09 미정착 epoch에서 SL-09 스텝 실행 자체를
-          # 미발화로 전환한다 (I-3: 실행 기록 없음 — epoch N+6 acceptance
-          # 실측 36492606699: docs-only PR에서 W8 셀렉트로 shard 8-leg 실주행
-          # + executed/junit 발행 — SL-09 notYet 발화 확인 → 소관 게이트 신설).
+          # Same convention as the slice-engine gate: if the slice is absent from the manifest,
+          # NO-FIRE). scope_sl09 is the job-level NO-FIRE gate for downstream SL-09-attributed jobs (gateway-shard/
+          # identity-gate/proof-reconcile + ci-bootstrap A3 emit) — in an SL-09 unlanded epoch
+          # it switches the SL-09 step execution itself to non-firing
+          # (I-3: no execution record — epoch N+6 acceptance
+          # measurement 36492606699: on a docs-only PR, shard 8-leg actually ran due to W8 selection
+          # + executed/junit published — SL-09 notYet firing confirmed → gate established).
           RPT="[slice-engine] epoch=$EPOCH implemented=$IMPL"
           if printf '%s' "$parsed" | jq -e '.implementedSlices | index("SL-10") != null' >/dev/null 2>&1; then
             echo "scope_sl10=true" >> "$GITHUB_OUTPUT"
@@ -326,12 +326,12 @@ jobs:
           fi
           echo "$RPT"
 
-      # testedTreeDigest = landing candidate tree identity — orchestrator의
-      # tree-identity job이 이 아티팩트를 내려받아 mergeTree와 대조한다
-      # (착지 전 등식의 첫 고리: testedTree == mergeTree). 이 checkout의
-      # HEAD^{tree}이 gateway가 실행 대상으로 삼은 트리 — mode(both/none)와
-      # 무관한 invocation identity. SL-10 produce — scope_sl10 게이트 공유
-      # (SL-10 미정착 시 미발화 — produce 없는 NO-FIRE 보존).
+      # testedTreeDigest = landing candidate tree identity — the orchestrator
+      # tree-identity job downloads this artifact and compares it with mergeTree
+      # (first link of the pre-landing equation: testedTree == mergeTree). The
+      # HEAD^{tree} is the tree gateway targets for execution — regardless of mode (both/none)
+      # invocation identity. SL-10 produce — shares the scope_sl10 gate
+      # (does not fire when SL-10 is unlanded — preserves NO-FIRE without produce).
       - name: Publish testedTreeDigest (landing candidate tree)
         if: steps.slice-engine.outputs.scope_sl10 == 'true'
         run: |
@@ -357,20 +357,20 @@ jobs:
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
           overwrite: true
 
-      # Nim 2.2.10 핀 필수 (결정론) — choosenim 공식 경로. selector/gate는
-      # compiler internals를 import하지 않으므로 setup-axiom-toolchain의
-      # compiler-source self-heal은 불필요(축소).
+      # Nim 2.2.10 pin required (determinism) — choosenim official path. selector/gate
+      # do not import compiler internals, so the
+      # compiler-source self-heal is unnecessary (reduced).
       - name: Install Nim 2.2.10 (choosenim, pinned)
         run: |
           set -euo pipefail
           export CHOOSENIM_NO_COLOR=1 CHOOSE_NIM_QUIET=1
-          # 부트스트랩 스크립트는 이동 표적이다 — 내용 해시를 고정하고, 불일치하면
-          # 실행하지 않고 실패한다(부분 파일·파이프 실행 없음). 재핀 방법:
+          # The bootstrap script is a moving target — pin the content hash, and on mismatch
+          # fail without executing (no partial file/pipe execution). To re-pin:
           #   curl -sSfL https://nim-lang.org/choosenim/init.sh | sha256sum
-          # 실패 클래스 exit 35(SSL connect)는 --retry 단독으로는 재시도되지 않으므로
-          # --retry-all-errors가 필수다. 상한은 --retry-max-time에 둔다(curl 문서:
+          # failure class exit 35 (SSL connect) is not retried by --retry alone, so
+          # --retry-all-errors is required. Put the cap in --retry-max-time (curl docs:
           # "before retrying it removes output data from a failed partial transfer
-          # that was written to an output file" — `-o`는 지워지고 `|`는 지워지지 않는다).
+          # that was written to an output file" — `-o` is cleared and `|` is not cleared).
           init_sha256=6c38d83e5f33feb0317647f4fbd757fd2128fef5cdf61b6a6e1709c63b0d8d5c
           curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
             --retry-max-time 5 --connect-timeout 3 --max-time 20 \
@@ -383,22 +383,22 @@ jobs:
           "$HOME/.nimble/bin/choosenim" 2.2.10
           echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
 
-      # selector(impact-closure)는 후보 트리 빌드 유지 (계획 out-of-scope — DEBT):
-      # 게이트·오라클은 아래 B-compile 스텝이 B 전체 트리에서 컴파일한다 (§1).
+      # selector (impact-closure) keeps building the candidate tree (planned out-of-scope — DEBT):
+      # the gate/oracle is compiled by the B-compile step below on the entire B tree (§1).
       - name: Build selector (impact-closure — candidate tree)
         run: |
           set -euo pipefail
           nim c --hints:off --skipParentCfg --skipProjCfg --path:src -o:bin/impact-closure tools/ci/impact_closure_selector.nim
 
-      # Δ = base..head. workflow_dispatch(이벤트에 before 없음): HEAD~1;
+      # Δ = base..head. workflow_dispatch (no before in the event): HEAD~1;
       # root commit → HEAD (1-commit root G4_ROOT compatibility: B must be a
       # valid commit OID so B-tree worktree compile and git show B:nimble.lock
-      # succeed). push@main 경로는 제거됨 (ADR-0025 Amendment B —
-      # 착지 이벤트에 발화하는 워크플로가 없음).
-      # pull_request(caller context가 workflow_call로 전파 — orchestrator 경유):
-      # base/head = PR API 등가 필드 직접 사용.
-      # 40-hex가 아니면 fail-closed (빈 콘텍스트 = 판정 불가 → 잡 실패 →
-      # 하류 full 폴백이 검증 coverage 보존).
+      # succeed). The push@main path is removed (ADR-0025 Amendment B —
+      # no workflow fires on the landing event).
+      # pull_request (caller context propagated via workflow_call — through the orchestrator):
+      # base/head = use the PR API equivalent fields directly.
+      # If not 40-hex, fail-closed (empty context = undecidable → job failure →
+      # downstream full fallback preserves verification coverage).
       - name: Resolve deterministic diff base
         id: base
         run: |
@@ -423,28 +423,28 @@ jobs:
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
 
       # ────────────────────────────────────────────────────────────────
-      # B-전체트리 오라클/게이트 컴파일 (ADR C2 Gate A — verifier는 B에서만
-      # 컴파일, H는 데이터). B = 위 'Resolve deterministic diff base'와 동일
-      # 유도(pr.base.sha / HEAD~1)를 step output으로 재사용 — 의미 변화 없음.
-      # 오라클(derive_checker_closure)과 게이트(proof_reconcile_gate) 모두
-      # B 트리 바이너리: H가 실행 코드를 공급하는 신뢰 순환을 끊는다.
-      # selector(impact-closure)만 후보 트리 빌드 유지 (계획 out-of-scope + DEBT).
-      # -o:bin/<name>은 B worktree 상대 경로 + cp로 워크스페이스 bin에 복사 —
-      # deriver의 제품 매핑(product key = -o: 문자열 그대로)을 유지하기 위한
-      # 형태다: $GITHUB_WORKSPACE 절대 경로 -o:는 오라클이 UNRESOLVED로
-      # 거부한다 (정적 소거 불가). B가 커밋이 아니면(EMPTY_TREE 폴백) fail-closed.
-      # 실패 = evidence 미발행 (0 미선언 금지) — 잡 실패 → 하류 full 폴백(기존
-      # fail-open 의미 보존)이 검증 coverage를 지킨다.
+      # B-full-tree oracle/gate compile (ADR C2 Gate A — the verifier compiles only on B,
+      # H is data). B = same derivation as the 'Resolve deterministic diff base' above
+      # (pr.base.sha / HEAD~1) reused as a step output — no semantic change.
+      # Both the oracle (derive_checker_closure) and the gate (proof_reconcile_gate)
+      # use the B-tree binary: breaks the trust cycle where H supplies executable code.
+      # only selector (impact-closure) keeps building the candidate tree (planned out-of-scope + DEBT).
+      # -o:bin/<name> is a B worktree relative path + copied to the workspace bin with cp —
+      # to preserve the product mapping of the deriver (product key = -o: string as-is)
+      # this form is used: an absolute $GITHUB_WORKSPACE -o: is rejected by the oracle as UNRESOLVED
+      # (cannot be statically eliminated). If B is not a commit (EMPTY_TREE fallback), fail-closed.
+      # failure = evidence not published (no 0 declaration) — job failure → downstream full fallback (existing
+      # fail-open semantics preserved) protects verification coverage.
       - name: Compile oracle + reconcile gate from B (full trusted tree)
         run: |
           set -euo pipefail
           B="${{ steps.base.outputs.base }}"
           printf '%s' "$B" | grep -qE '^[0-9a-f]{40}$' || {
-            echo "FAIL: B='$B' not a 40-hex OID — B full-tree compile 불가 (fail-closed)" >&2
+            echo "FAIL: B='$B' not a 40-hex OID — B full-tree compile impossible (fail-closed)" >&2
             exit 1
           }
           git rev-parse --verify --quiet "$B^{commit}" >/dev/null || {
-            echo "FAIL: B='$B' is not a commit — git worktree add 불가 (fail-closed)" >&2
+            echo "FAIL: B='$B' is not a commit — git worktree add impossible (fail-closed)" >&2
             exit 1
           }
           git worktree add --detach /tmp/btree "$B"
@@ -461,38 +461,38 @@ jobs:
           ls -l bin/derive_checker_closure bin/proof_reconcile_gate
 
       # ────────────────────────────────────────────────────────────────
-      # 오라클 증거 생산 (SL-10 — decide와 동일 scope 게이트, 그 이전에 준비):
-      # 5축 oracle-evidence.json — select가 mode=none 등으로 판정할 때 근거가
-      # 되는 독립 증거. executionClosure 축만 B-빌드 deriver가 H를 --ref git
-      # 객체로 분석(워킹 트리 금지, ADR C2)하고, 나머지 4축은 Δ(B..H 파일
-      # 목록 — git 객체) 대 정적 멤버 집합의 교집합 부재다. 소비자 계약:
-      # proof_reconcile_gate(Phase 2c)의 재유도와 동일하게 생산한다 —
-      #   · derivationDigest = sha256(정규화 문서 minus derivationDigest;
-      #     키 정렬+compact, jq -cS — 게이트 canonicalJson과 동일 바이트)
-      #   · gateScanRoots/embedSet 멤버는 게이트 핀 상수와 정확히 일치(정렬)
-      #   · 정적 3축의 changed 맵(멤버→Δ bool)은 게이트 deltaIn(=isUnderRoot:
-      #     path == m 또는 m+"/" 접두) 재유도와 동일
-      #   · executionClosure.digest = sha256(바이트-정렬 closure 라인 join("\n"),
-      #     후행 newline 제거 — 게이트 d 재유도와 동일 정규화)
-      #   · identity.lockfileDigest = sha256(H 트리 nimble.lock) — 게이트는
-      #     워킹 디렉터리 파일과 대조(CI clean checkout == HEAD)
-      # envHashInputs 멤버는 config.nims:404-421의 실제 envHash 정적 입력
-      # (8파일 + src/gate/manifest.d/*.json glob)을 직접 읽어 확정했다.
-      # deriver exit≠0 = 이 스텝 실패 = evidence 미발행(fail-closed, 0 미선언
-      # 금지). 검증: jq -cS 'del(.derivationDigest)' | sha256sum == derivationDigest.
+      # Oracle evidence production (SL-10 — same scope gate as decide, prepared before it):
+      # 5-axis oracle-evidence.json — independent evidence that is the basis when
+      # select decides e.g. mode=none. Only the executionClosure axis is analyzed by the B-build deriver
+      # as H via --ref git objects (no working tree, ADR C2), and the other 4 axes use Δ (the B..H file
+      # list — git objects) versus the static member set, i.e. absence of intersection. Consumer contract:
+      # produce identically to the re-derivation of proof_reconcile_gate (Phase 2c) —
+      #   · derivationDigest = sha256(normalized document minus derivationDigest;
+      #     key sort+compact, jq -cS — same bytes as the gate canonicalJson)
+      #   · gateScanRoots/embedSet members exactly match the gate pin constants (sorted)
+      #   · the static 3-axis changed map (member→Δ bool) matches the gate deltaIn (=isUnderRoot:
+      #     path == m or m+"/" prefix) re-derivation
+      #   · executionClosure.digest = sha256(byte-sorted closure lines join("\n"),
+      #     trailing newline removed — same normalization as the gate d re-derivation)
+      #   · identity.lockfileDigest = sha256(H tree nimble.lock) — the gate
+      #     compares against the working directory file (CI clean checkout == HEAD)
+      # The envHashInputs members were confirmed by directly reading the actual envHash static inputs
+      # of config.nims:404-421 (8 files + src/gate/manifest.d/*.json glob).
+      # deriver exit≠0 = this step fails = evidence not published (fail-closed, no 0
+      # declaration). Verification: jq -cS 'del(.derivationDigest)' | sha256sum == derivationDigest.
       - name: Produce oracle evidence (5-axis, B-built deriver on H-as-data)
         if: steps.slice-engine.outputs.scope_sl10 == 'true'
         run: |
           set -euo pipefail
           B="${{ steps.base.outputs.base }}"
           HEAD="${{ steps.base.outputs.head }}"
-          # Δ = B..H 변경 파일 목록 (git 객체 — 워킹 트리 무관; 게이트
-          # gitChangedPaths와 동일한 git diff --name-only two-dot 유도)
+          # Δ = B..H changed file list (git objects — independent of working tree; same
+          # git diff --name-only two-dot derivation as the gate gitChangedPaths)
           DELTA="$(git diff --name-only "$B" "$HEAD" 2>/dev/null || git ls-tree -r --name-only HEAD)"
           DELTA_J="$(printf '%s' "$DELTA" | jq -Rs 'split("\n") | map(select(length > 0))')"
-          # (1) executionClosure — B-빌드 deriver: H를 --ref git 객체로만 분석
+          # (1) executionClosure — B-build deriver: analyzes H only as --ref git objects
           CLOSURE="$(bin/derive_checker_closure --ref "$HEAD" || { echo FAIL >&2; exit 1; })"
-          test -n "$CLOSURE" || { echo "FAIL: derive_checker_closure exit non-zero — closure 불완전 (evidence 미발행, fail-closed)" >&2; exit 1; }
+          test -n "$CLOSURE" || { echo "FAIL: derive_checker_closure exit non-zero — closure incomplete (evidence not published, fail-closed)" >&2; exit 1; }
           CLOSURE_DIGEST="$(printf '%s' "$(printf '%s' "$CLOSURE" | LC_ALL=C sort)" | sha256sum | cut -d' ' -f1)"
           CLOSURE_PATHS_J="$(printf '%s' "$CLOSURE" | jq -Rs 'split("\n") | map(select(length > 0)) | map(split("\t")[1])')"
           if [ "$(jq -nc --argjson d "$DELTA_J" --argjson c "$CLOSURE_PATHS_J" '[ $d[] | . as $p | select(($c | index($p)) != null) ] | length > 0')" = true ]; then
@@ -500,8 +500,8 @@ jobs:
           else
             CLOSURE_ABSENT=true
           fi
-          # (2)(3)(5) changed 맵 — 게이트 deltaIn(=isUnderRoot)과 동일 재유도.
-          # roots/embedSet 멤버 = 게이트 핀 상수 · 정렬 순서 (일치 필수).
+          # (2)(3)(5) changed map — same re-derivation as the gate deltaIn (=isUnderRoot).
+          # roots/embedSet members = gate pin constants · sort order (must match).
           GATE_CHANGED="$(jq -nc --argjson delta "$DELTA_J" --argjson m '["config/policy","docs/agents","docs/spec"]' 'reduce $m[] as $k ({}; .[$k] = ([$delta[] | select(. == $k or startswith($k + "/"))] | length > 0))')"
           ENV_CHANGED="$(jq -nc --argjson delta "$DELTA_J" --argjson m '["axiom.nimble","config.nims","config/gates.manifest.toml","config/lint.nims","config/strict.nims","src/gate/manifest.d/*.json","src/gate/topology_spec.nim","src/generated/build_env.nim.default","tools/hermetic_build.nim"]' 'reduce $m[] as $k ({}; .[$k] = ([$delta[] | select(. == $k or startswith($k + "/"))] | length > 0))')"
           EMBED_CHANGED="$(jq -nc --argjson delta "$DELTA_J" --argjson m '["AGENTS.md","docs/agents/architecture.md","docs/agents/rules_workflow.md"]' 'reduce $m[] as $k ({}; .[$k] = ([$delta[] | select(. == $k or startswith($k + "/"))] | length > 0))')"
@@ -520,7 +520,7 @@ jobs:
           else
             EMBED_ABSENT=false
           fi
-          # (4) identity — nimble.lock: B/H git 객체 digest 비교 (unchanged)
+          # (4) identity — nimble.lock: compare B/H git object digests (unchanged)
           LOCK_B="$(git show "$B:nimble.lock" | sha256sum | cut -d' ' -f1)"
           LOCK_H="$(git show "$HEAD:nimble.lock" | sha256sum | cut -d' ' -f1)"
           if [ "$LOCK_B" = "$LOCK_H" ]; then
@@ -529,28 +529,28 @@ jobs:
             LOCK_UNCHANGED=false
           fi
           LOCK_DIGEST="$LOCK_H"
-          # derivedEmpty = 5축 전부 deltaAbsent/unchanged
+          # derivedEmpty = all 5 axes deltaAbsent/unchanged
           if [ "$CLOSURE_ABSENT" = true ] && [ "$GATE_ABSENT" = true ] && [ "$ENV_ABSENT" = true ] && [ "$LOCK_UNCHANGED" = true ] && [ "$EMBED_ABSENT" = true ]; then
             DERIVED_EMPTY=true
           else
             DERIVED_EMPTY=false
           fi
-          AXES="$(jq -nc --argjson ca "$CLOSURE_ABSENT" --arg cd "$CLOSURE_DIGEST" --argjson ga "$GATE_ABSENT" --argjson gch "$GATE_CHANGED" --argjson gr '["config/policy","docs/agents","docs/spec"]' --argjson ea "$ENV_ABSENT" --argjson ech "$ENV_CHANGED" --argjson eh '["axiom.nimble","config.nims","config/gates.manifest.toml","config/lint.nims","config/strict.nims","src/gate/manifest.d/*.json","src/gate/topology_spec.nim","src/generated/build_env.nim.default","tools/hermetic_build.nim"]' --argjson iu "$LOCK_UNCHANGED" --arg ld "$LOCK_DIGEST" --argjson sa "$EMBED_ABSENT" --argjson sch "$EMBED_CHANGED" --argjson es '["AGENTS.md","docs/agents/architecture.md","docs/agents/rules_workflow.md"]' '{executionClosure:{method:"derive_checker_closure(B-전체트리)",digest:$cd,deltaAbsent:$ca},gateScanRoots:{method:"static",roots:$gr,changed:$gch,deltaAbsent:$ga},envHashInputs:{method:"static",members:$eh,changed:$ech,deltaAbsent:$ea},identity:{method:"static",lockfileDigest:$ld,unchanged:$iu},embedSet:{method:"static",members:$es,changed:$sch,deltaAbsent:$sa}}')"
+          AXES="$(jq -nc --argjson ca "$CLOSURE_ABSENT" --arg cd "$CLOSURE_DIGEST" --argjson ga "$GATE_ABSENT" --argjson gch "$GATE_CHANGED" --argjson gr '["config/policy","docs/agents","docs/spec"]' --argjson ea "$ENV_ABSENT" --argjson ech "$ENV_CHANGED" --argjson eh '["axiom.nimble","config.nims","config/gates.manifest.toml","config/lint.nims","config/strict.nims","src/gate/manifest.d/*.json","src/gate/topology_spec.nim","src/generated/build_env.nim.default","tools/hermetic_build.nim"]' --argjson iu "$LOCK_UNCHANGED" --arg ld "$LOCK_DIGEST" --argjson sa "$EMBED_ABSENT" --argjson sch "$EMBED_CHANGED" --argjson es '["AGENTS.md","docs/agents/architecture.md","docs/agents/rules_workflow.md"]' '{executionClosure:{method:"derive_checker_closure(B-full-tree)",digest:$cd,deltaAbsent:$ca},gateScanRoots:{method:"static",roots:$gr,changed:$gch,deltaAbsent:$ga},envHashInputs:{method:"static",members:$eh,changed:$ech,deltaAbsent:$ea},identity:{method:"static",lockfileDigest:$ld,unchanged:$iu},embedSet:{method:"static",members:$es,changed:$sch,deltaAbsent:$sa}}')"
           BODY="$(jq -ncS --argjson delta "$DELTA_J" --argjson de "$DERIVED_EMPTY" --argjson axes "$AXES" '{schema:"axiom/oracle-evidence/v1",derivedEmpty:$de,delta:$delta,axes:$axes}')"
           DERIV="$(printf '%s' "$BODY" | sha256sum | cut -d' ' -f1)"
           printf '%s' "$BODY" | jq -cS --arg d "$DERIV" '. + {derivationDigest: $d}' > oracle-evidence.json
-          # fail-closed: 빈 evidence는 0 미선언 위반 — 비어 있으면 즉시 실패
-          # (self-check는 빈 입력의 sha256이 서로 같아 공허하게 통과할 수 있음)
-          test -s oracle-evidence.json || { echo "FAIL: oracle-evidence.json empty — evidence 미발행 (fail-closed)" >&2; exit 1; }
+          # fail-closed: empty evidence violates the no-0-declaration rule — fail immediately if empty
+          # (the self-check can pass vacuously because the sha256 of empty input is identical)
+          test -s oracle-evidence.json || { echo "FAIL: oracle-evidence.json empty — evidence not published (fail-closed)" >&2; exit 1; }
           DERIV_CHECK="$(jq -cS 'del(.derivationDigest)' oracle-evidence.json | head -c -1 | sha256sum | cut -d' ' -f1)"
-          test "$DERIV_CHECK" = "$DERIV" || { echo "FAIL: derivationDigest self-check mismatch — evidence 훼손 (fail-closed)" >&2; exit 1; }
+          test "$DERIV_CHECK" = "$DERIV" || { echo "FAIL: derivationDigest self-check mismatch — evidence tampered (fail-closed)" >&2; exit 1; }
           echo "ORACLE-EVIDENCE: written derivedEmpty=$DERIVED_EMPTY deltaCount=$(printf '%s' "$DELTA_J" | jq 'length') closureDigest=${CLOSURE_DIGEST:0:12}"
 
-      # selector exit 계약 (선택기 §12): 0 = CERTAIN(→ none|selected), 2 = UNCERTAIN
-      # (→ full, M6), 그 외 = ERROR → job 실패 전파 (fail-closed). mode는 decision
-      # envelope(선택기가 산출)에서 읽고 exit code와 상호 검증한다 — 판정 주체는
-      # selector, shell은 중계. SL-10 verification step — scope_sl10 게이트
-      # (SL-10 미정착 시 미발화, I-3).
+      # selector exit contract (selector §12): 0 = CERTAIN(→ none|selected), 2 = UNCERTAIN
+      # (→ full, M6), otherwise = ERROR → job failure propagation (fail-closed). mode is read from the decision
+      # envelope (produced by the selector) and cross-validated against the exit code — the judging authority is
+      # selector; the shell only relays. SL-10 verification step — scope_sl10 gate
+      # (does not fire when SL-10 is not settled, I-3).
       - name: Run selector (--require-certain, exit 0/2 contract)
         if: steps.slice-engine.outputs.scope_sl10 == 'true'
         id: decide
@@ -572,17 +572,17 @@ jobs:
           echo "shards=$(jq -c .shards decision.json)" >> "$GITHUB_OUTPUT"
           echo "ciBootstrap=$(jq -c .ciBootstrap decision.json)" >> "$GITHUB_OUTPUT"
           echo "gatewayTestScope=$(jq -r .gatewayTestScope decision.json)" >> "$GITHUB_OUTPUT"
-          # decisionHash = sha256(decision.json 바이트). 각 실행 job의 executed 기록을
-          # 이 정확한 decision에 묶는 바인딩 (A3 재확인).
+          # decisionHash = sha256(decision.json bytes). Binding that ties each execution job's executed record
+          # to this exact decision (A3 re-confirmation).
           echo "decisionHash=$(sha256sum decision.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "--- decision envelope ---"
           cat decision.json
 
-      # Decision Record 보존 (하루/7일 보존 — repo 관례: junit retention-days 14를
-      # 참고해 7일. decision + closure 근거(shadow report) 동봉. SL-10 produce
-      # upload — "Run selector"와 동일 게이트: if-no-files-found: error이므로
-      # selector 미발화 시 이 업로드도 꺼야 NO-FIRE 의미가 보존된다 (I-3: skip
-      # 아닌 미발화 보존).
+      # Decision Record retention (1 day/7 days retention — repo convention: referring to junit retention-days 14,
+      # 7 days. Includes decision + closure evidence (shadow report). SL-10 produce
+      # upload — same gate as "Run selector": since if-no-files-found: error,
+      # when the selector does not fire, this upload must also be off to preserve NO-FIRE semantics (I-3: preserve
+      # non-fire, not skip).
       - name: Upload decision record (decision + rationale report)
         if: steps.slice-engine.outputs.scope_sl10 == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -599,9 +599,9 @@ jobs:
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
           overwrite: true
 
-      # reconcile verifier도 여기서 B-compile 스텝이 B 전체 트리에서 컴파일한
-      # 것을 artifact로 전달 — proof-reconcile job이 GitHub-hosted에서 nim
-      # 재설치 없이 같은 결정론 binary를 실행한다 (ADR C2).
+      # The reconcile verifier also receives as an artifact what the B-compile step here compiled from the full B tree
+      # — the proof-reconcile job on GitHub-hosted runs the same deterministic binary without reinstalling nim
+      # (ADR C2).
       - name: Upload reconcile verifier binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -614,14 +614,14 @@ jobs:
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
           overwrite: true
 
-  # 단일 실행 heavy bootstrap: 컴파일 4종을 1개 VM에서 수행하고 artifact로
-  # 전달한다 (8레그 반복 중복 제거). manifest.txt는 레그의 fail-closed 검증
-  # 기준 — per-file sha256, 빌드 SHA(github.sha), toolchain 버전, 레시피 identity.
-  # A3 조건부 실행: workflow_call(force_full, select skipped) / select 실패 →
-  # full 폴백(전량), mode=full → 전량, mode=selected → ciBootstrap flag로만,
-  # mode=none → 스킵.
-  # (GitHub은 SKIPPED를 Success로 취급 — skip 여부 자체가 아니라 decision
-  # record가 성공의 근거이며, 재확인은 proof-reconcile이 담당한다.)
+  # Single-run heavy bootstrap: performs 4 kinds of compilation on one VM and
+  # passes them as artifacts (eliminates the 8-leg repeated duplication). manifest.txt is the leg's fail-closed verification
+  # basis — per-file sha256, build SHA (github.sha), toolchain version, recipe identity.
+  # A3 conditional execution: workflow_call(force_full, select skipped) / select failure →
+  # full fallback (all), mode=full → all, mode=selected → only via ciBootstrap flag,
+  # mode=none → skip.
+  # (GitHub treats SKIPPED as Success — success is grounded not in whether it skipped but in the decision
+  # record, and re-confirmation is handled by proof-reconcile.)
   ci-bootstrap:
     needs: [select, sl09-scope]
     if: ${{ always() && (needs.select.result != 'success' || needs.select.outputs.mode == 'full' || (needs.select.outputs.mode == 'selected' && needs.select.outputs.ciBootstrap == 'true')) }}
@@ -633,12 +633,12 @@ jobs:
           ref: ${{ inputs.target_sha || github.sha }}
           clean: false
 
-      # B-layer restore-only reader (ADR-0025 Amendment B): 이 워크플로의
-      # 어느 잡도 B를 쓴다 — B의 단일 writer는 외부 퍼블리셔
-      # ci-cache-publisher.yml (workflow_run, 게이트 아티팩트를 tree-OID
-      # 검증해 재발행, cache-mode: write). 이 잡이 발행하는
-      # ci-bootstrap-artifacts가 퍼블리셔의 입력이다. A-layer save는
-      # action 내부 계약 (any run, lock-complete + first-save-wins).
+      # B-layer restore-only reader (ADR-0025 Amendment B): no job in this workflow
+      # writes B — B's single writer is the external publisher
+      # ci-cache-publisher.yml (workflow_run, gate artifacts by tree-OID
+      # verifies and republishes, cache-mode: write). The
+      # ci-bootstrap-artifacts that this job publishes is the publisher's input. A-layer save is
+      # an action-internal contract (any run, lock-complete + first-save-wins).
       - uses: ./.github/actions/setup-axiom-toolchain
         id: setup-tc
         with:
@@ -673,34 +673,34 @@ jobs:
         timeout-minutes: 5
 
       # ── S5 build-skip eligibility gate (data/ci_pareto/selection_table.json S5) ──
-      # B-layer exact-key HIT 레인에서만 발화하고, #577의 4종 SourceCoherence
-      # probe를 이 스텝에서 다시 실행한다 (판정은 항상 재계산 — J3: 스킵은 검증된
-      # 공급 재사용일 뿐). 신뢰 트리는 keygen b-probe-tree(cache-build-source
-      # 트리 OID)의 git archive —
-      # action B-probe와 동일한 비순환 앵커(payload가 기대치를 운반하지 않는다).
-      # 불확실성 전부(페이로드 바이너리 결핍·probe 불일치·비트리 identity)에서
-      # eligibility를 보류한다 (fail-closed → 전량 재컴파일). 출력 s5-skip=true는
-      # 아래 컴파일 스텝의 AXIOM_S5_BUILD_SKIP=1로만 소비되며, make 레벨에서
-      # ci-skip-* 타깃이 provenance를 재단언한다 (ci/checker.mk S5 스위치).
+      # Fires only in the B-layer exact-key HIT lane, and re-runs the 4 kinds of SourceCoherence
+      # probes from #577 in this step (judgment is always recomputed — J3: a skip is merely a verified
+      # supply reuse). The trust tree is the git archive of keygen b-probe-tree (cache-build-source
+      # tree OID) —
+      # the same acyclic anchor as action B-probe (the payload does not carry the expectation).
+      # In every uncertainty (missing payload binaries, probe mismatch, non-tree identity),
+      # eligibility is withheld (fail-closed → full recompile). The output s5-skip=true is
+      # consumed only as AXIOM_S5_BUILD_SKIP=1 in the compile step below, and at the make level
+      # the ci-skip-* targets re-assert provenance (ci/checker.mk S5 switch).
       - name: "S5 gate: B-verified supply-reuse eligibility (4× SourceCoherence re-probe)"
         id: s5-gate
         if: steps.setup-tc.outputs.b-cache-hit == 'true'
-        # 판정은 항상 재계산 (J3): action 내부 B-probe(#577)의 결정을 신뢰하지 않고
-        # 이 스텝이 4종 SourceCoherence를 다시 실행한다. 신뢰 트리 = 호출자
-        # checkout 자체 — target_sha의 git object store에서 materialize된 트리이며,
-        # B 페이로드(build/nimcache·.axiom/cache·proofs/.lake·proofs/build·bin/*)에
-        # src/는 없으므로 복원 페이로드가 재계산 입력을 오염시킬 수 없다 (비순환
-        # 앵커 — action B-probe의 git-archive 사본과 동일 트리 내용). 생략된 각
-        # 바이너리의 존재·실행 가능·provenance 일치가 여기서 재단언되고, 하나라도
-        # 실패하면 eligibility가 보류된다 (fail-closed → 전량 재컴파일). bin/*는
-        # 컴파일 레시피의 제품 매핑 경로 — 정적 속가능 (deriver 문법: 루프/continue/
-        # 변수 명령 경로/런타임 절대 경로 명령 금지).
+        # Judgment is always recomputed (J3): does not trust the decision of the action-internal B-probe (#577),
+        # and this step re-runs the 4 kinds of SourceCoherence. Trust tree = the caller's
+        # checkout itself — the tree materialized from target_sha's git object store, and
+        # since the B payload (build/nimcache·.axiom/cache·proofs/.lake·proofs/build·bin/*)
+        # has no src/, the restored payload cannot contaminate the recomputation input (acyclic
+        # anchor — same tree content as the git-archive copy of action B-probe). For each omitted
+        # binary, existence, executability, and provenance match are re-asserted here, and if even one
+        # fails, eligibility is withheld (fail-closed → full recompile). bin/* is
+        # the product mapping path of the compile recipe — statically feasible (deriver grammar: loops/continue/
+        # variable command paths/runtime absolute-path commands forbidden).
         run: |
           set -uo pipefail
           probe_fail=0
-          # AXIOM_ROOT= (빈 값) ≡ unset — findRepoRoot는 len>0만 환경 주입으로
-          # 취급한다 (src/core/utils/repo_root.nim). `env -u`는 deriver 정적
-          # 문법 밖이라 이 형태가 요구된다.
+          # AXIOM_ROOT= (empty value) ≡ unset — findRepoRoot treats only len>0 as environment injection
+          # (src/core/utils/repo_root.nim). `env -u` is outside the deriver static
+          # grammar, so this form is required.
           if AXIOM_ROOT= bin/ax --check-provenance >/dev/null 2>&1; then
             echo "[S5] gate: OK — restored bin/ax embedded BuildSourceHash == live trusted tree (caller checkout)"
           else
@@ -731,9 +731,9 @@ jobs:
           fi
 
       - name: Compile bootstrap artifacts (gate_hook, precompile_gates, ax, install_ax_cas)
-        # AXIOM_S5_BUILD_SKIP=1은 s5-gate가 4종 probe를 모두 통과시킨 경우에만
-        # 설정된다 (위 게이트 fail-closed). make는 이 플래그로 ci-compile의
-        # 컴파일/스킵 분기를 선택하고, 스킵 분기는 provenance를 재단언한다.
+        # AXIOM_S5_BUILD_SKIP=1 is set only when s5-gate passes all 4 kinds of probes
+        # (the gate above is fail-closed). make uses this flag to
+        # choose ci-compile's compile/skip branch, and the skip branch re-asserts provenance.
         env:
           AXIOM_S5_BUILD_SKIP: ${{ steps.s5-gate.outputs.s5-skip == 'true' && '1' || '0' }}
         run: |
@@ -743,17 +743,17 @@ jobs:
           make ci-compile -j4
         timeout-minutes: 15
 
-      # DEBT#502 수정 (생산 부재 — 3단계 누출 중 1): ci-bootstrap이 ircheck를
-      # 생산하지 않아 lane 엔트리가 구조적으로 ircheck-less 부분 페이로드가
-      # 됐고, base 경로의 검증-완전 엔트리는 같은 키에 대해 single-flight에
-      # 영구 선점되어 매 소비자가 `[s5] verified supply absent:
-      # proofs/.lake/build/bin/ircheck` → S5 COLD(~2분)를 반복했다.
-      # ircheck는 attest 사슬의 기준 추출기 — admission-check.yml [build]의
-      # 정준 호출(`cd proofs && lake build ircheck`, lean_exe 명시 타깃 —
-      # 기본 lake build는 lean_lib만 빌드)을 그대로 미러한다. S5 skip 경로에서는
-      # 복원된 proofs/.lake의 lake trace가 재빌드를 생략하므로 수 초의 무결성
-      # 확인 비용만 낸다. 존재 단언 fail-closed — 미생산 lane 페이로드는 아래
-      # manifest 루프와 lane publisher verify(5파일)에서 전부 거절된다.
+      # DEBT#502 fix (production absence — 1 of 3 leaks): ci-bootstrap did not
+      # produce ircheck, so the lane entry structurally became an ircheck-less partial payload,
+      # and the verification-complete entry on the base path was permanently preempted by single-flight
+      # for the same key, so every consumer repeatedly hit `[s5] verified supply absent:
+      # proofs/.lake/build/bin/ircheck` → S5 COLD (~2 min).
+      # ircheck is the reference extractor of the attest chain — mirrors as-is the canonical
+      # invocation of admission-check.yml [build] (`cd proofs && lake build ircheck`, explicit lean_exe target —
+      # default lake build builds only lean_lib). On the S5 skip path,
+      # the restored proofs/.lake's lake trace skips the rebuild, so only a few seconds of integrity
+      # check cost is incurred. Existence assertion is fail-closed — unproduced lane payloads are all
+      # rejected by the manifest loop below and lane publisher verify (5 files).
       - name: Build ircheck (Lean reference extractor — lane supply completion, DEBT#502)
         run: |
           set -euo pipefail
@@ -775,9 +775,9 @@ jobs:
             echo "nim_version:"
             nim --version
           } >> manifest.txt
-          # DEBT#502: ircheck 포함 — lane manifest가 완전 페이로드(5파일)를
-          # 결속한다. lane publisher verify 스텝과 lane fingerprint manifest가
-          # 이 루프의 5파일 집합을 1:1로 대조한다 (부분 페이로드는 저장 불가).
+          # DEBT#502: include ircheck — the lane manifest binds the complete payload (5 files).
+          # The lane publisher verify step and the lane fingerprint manifest
+          # compare this loop's 5-file set 1:1 (partial payloads cannot be stored).
           for f in bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas \
                    proofs/.lake/build/bin/ircheck; do
             test -x "$f" || { echo "FAIL: $f missing or not executable"; exit 1; }
@@ -785,15 +785,15 @@ jobs:
           done
           cat manifest.txt
 
-      # A3 실행 사실: 이 job이 실행됐다는 fact를 decision에 묶은 executed 기록.
-      # decision이 존재할 때(select success)만 발행 — workflow_call(force_full)/
-      # select-실패(full 폴백)는 decision이 없으므로 발행하지 않는다(그 경로는
-      # proof-reconcile이 skipped,
-      # identity-gate가 union==86으로 gateway 실행을 담당).
-      # SL-09 게이트(sl09-scope — 실행 트리 기준 manifest 판정)를 함께 요구한다:
-      # SL-09 미승격 epoch에서는 A3 레코드도 미발화(NO-FIRE) — SL-09 귀속
-      # 산출물이 생성되지 않으므로 proof-reconcile이 대조할 executed set도
-      # 생성되지 않는다 (양쪽이 같은 권위로 움직여야 대조가 성립).
+      # A3 execution fact: the executed record that binds the fact that this job ran to the decision.
+      # Published only when a decision exists (select success) — workflow_call(force_full)/
+      # select failure (full fallback) has no decision, so it is not published (that path is
+      # proof-reconcile skipped,
+      # and identity-gate handles gateway execution with union==86).
+      # Also requires the SL-09 gate (sl09-scope — manifest judgment based on the execution tree):
+      # in an epoch where SL-09 is not promoted, the A3 record also does not fire (NO-FIRE) — since SL-09-attributed
+      # artifacts are not produced, the executed set for proof-reconcile to compare is also
+      # not produced (comparison holds only if both sides move under the same authority).
       - name: Emit executed record (A3 — binds this run to the decision)
         if: needs.select.result == 'success' && needs.sl09-scope.outputs.scope_sl09 == 'true'
         env:
@@ -818,9 +818,9 @@ jobs:
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
           overwrite: true
 
-      # ci-bootstrap-artifacts = 퍼블리셔(ci-cache-publisher)의 입력 —
-      # B-페이로드 전체(nimcache 등)를 동봉해 소비자 PR 게이트가 재빌드
-      # 없이 warm restore를 얻는다 (ADR-0025 Amendment B — 계산 1회/트리).
+      # ci-bootstrap-artifacts = input to the publisher (ci-cache-publisher) —
+      # includes the entire B-payload (nimcache etc.) so the consumer PR gate gets warm restore
+      # without a rebuild (ADR-0025 Amendment B — compute once/tree).
       - name: Upload bootstrap artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload-bootstrap-artifacts
@@ -837,11 +837,11 @@ jobs:
             .axiom/cache
             proofs/.lake
             proofs/build
-          # include-hidden-files: v4 default는 도트 디렉터리(여기서 .axiom/cache,
-          # proofs/.lake — ircheck의 거처)를 통째로 탐색 생략한다. 생략되면
-          # 아티팩트가 ircheck를 잃고 퍼블리셔 lane verify가 fail-closed skip
-          # 한다 (DEBT#502 lane 계약 사실상 불발 — publisher verify 5파일 필수
-          # 집합). 경로 목록·키 파생은 무변경 — 이 플래그만 추가.
+          # include-hidden-files: the v4 default skips searching dot directories entirely (here .axiom/cache,
+          # proofs/.lake — ircheck's home). If skipped,
+          # the artifact loses ircheck and publisher lane verify fail-closed skips
+          # (DEBT#502 lane contract effectively fails — publisher verify requires 5 files
+          # as a set). Path list and key derivation unchanged — only this flag is added.
           if-no-files-found: error
           include-hidden-files: true
           # overwrite (stable name, NOT an attempt suffix — same form as
@@ -871,19 +871,19 @@ jobs:
           gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/${ARTIFACT_ID}" --jq '"observed_expires_at=\(.expires_at) size_in_bytes=\(.size_in_bytes) created_at=\(.created_at)"' \
             || echo "size_in_bytes=unknown observed_expires_at=unknown metadata_status=degraded" # {.bestEffort("""REST artifact metadata is best-effort by contract: a REST failure degrades loudly (this logged line) and NEVER fails the job — the retention record above is context-derived and already emitted.""").}
 
-  # ── Phase 2 item 9: candidate-build-arm — arm 후보 산출물 단일 생성 authority ──
-  # 동일-아키 제약(h4 §4-b) 보존: x64 ci-bootstrap 산출물은 arm에서 실행 불가하므로
-  # arm 후보(4 bootstrap binaries + manifest)를 arm 러너에서 1회만 생성한다.
-  # B1 생성 authority 정규성: candidate-산출물/arch → authority = 이 잡 1개/arch,
-  # shard 재생성 0 (compile=0 — shard는 download-artifact 소비만).
-  # A3 조건부 실행: gateway-shard와 동일 판정을 공유한다 (select 실패/force_full →
-  # full 폴백 전량, mode=full → 전량, selected-W8 → 전량). 소비자와 authority가 같은
-  # 발화 판정을 받아야 full 폴백에서도 소비자가 산출물을 얻는다.
-  # proof-reconcile의 executed==selected(정확 일치, 초과=FAIL) 계약을 건드리지 않기
-  # 위해 이 잡은 executed record를 발행하지 않는다 (기존 executed 2종 계약 불변).
-  # 캐시: restore-only reader (cache-save-enabled 'false') — B의 단일 writer는
-  # 외부 ci-cache-publisher; A-layer save는 action 내부 계약
-  # (lock-complete + first-save-wins). 캐시 키 공식은 shard와 동일 (의미 무변경).
+  # ── Phase 2 item 9: candidate-build-arm — single generation authority for arm candidate artifacts ──
+  # Preserves the same-arch constraint (h4 §4-b): x64 ci-bootstrap artifacts cannot run on arm, so
+  # arm candidates (4 bootstrap binaries + manifest) are generated only once on an arm runner.
+  # B1 generation authority regularity: candidate-artifact/arch → authority = one job per arch,
+  # shard regeneration 0 (compile=0 — shard only consumes download-artifact).
+  # A3 conditional execution: shares the same judgment as gateway-shard (select failure/force_full →
+  # full fallback all, mode=full → all, selected-W8 → all). The consumer and authority must receive the same
+  # firing judgment so that the consumer obtains artifacts even in full fallback.
+  # To avoid touching proof-reconcile's executed==selected (exact match, excess=FAIL) contract,
+  # this job does not publish an executed record (the existing 2-type executed contract is unchanged).
+  # Cache: restore-only reader (cache-save-enabled 'false') — B's single writer is
+  # the external ci-cache-publisher; A-layer save is an action-internal contract
+  # (lock-complete + first-save-wins). The cache key formula is the same as shard (semantics unchanged).
   candidate-build-arm:
     needs: [select, sl09-scope]
     if: ${{ always() && needs.sl09-scope.outputs.scope_sl09 == 'true' && (needs.select.result != 'success' || needs.select.outputs.mode == 'full' || needs.select.outputs.gatewayTestScope == 'ALL') }}
@@ -895,27 +895,27 @@ jobs:
           ref: ${{ inputs.target_sha || github.sha }}
           clean: false
 
-      # Restore-only cache reader — shard와 동일한 A/B 키 공식 (캐시 키 의미 무변경).
+      # Restore-only cache reader — same A/B key formula as shard (cache key semantics unchanged).
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           cache-save-enabled: 'false'
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'
 
-      - name: 'Project deps (warm-equivalent in-tree — arm A-miss 전제)'
+      - name: 'Project deps (warm-equivalent in-tree — arm A-miss assumption)'
         run: |
           set -euo pipefail
           export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
           nimble install -y
           echo "deps installed (warm-equivalent)"
 
-      # 단일 authority 컴파일 — 8개 shard가 이 산출물을 소비한다 (재생성 0).
+      # Single-authority compile — 8 shards consume this artifact (regeneration 0).
       # B1 hoist: ci-compile(4) + gateway-binaries(9) + gateway-hook-binary(1)
       # = the complete set of products the shard legs used to rebuild 8× over
       # (80 duplicate compiles per PR → 10 here, once per arch). Source and
       # flags are the historical per-shard commands verbatim (ci/checker.mk
       # owns the single definition), so the compiled verdict is unchanged.
-      - name: 'Compile candidate (arm, 1회) + manifest'
+      - name: 'Compile candidate (arm, once) + manifest'
         run: |
           set -euo pipefail
           make ci-compile -j4
@@ -936,7 +936,7 @@ jobs:
           echo "CANDIDATE BUILD OK (aarch64) build_sha=${{ inputs.target_sha || github.sha }} products=$(wc -l < manifest.txt)"
         timeout-minutes: 35
 
-      - name: Upload candidate-arm64 (shard 소비용 — 단일 authority 산출물)
+      - name: Upload candidate-arm64 (for shard consumption — single-authority artifact)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload-candidate-arm64
         with:
@@ -992,25 +992,25 @@ jobs:
     # unrelated x64 job. select + candidate-build-arm are real consumption edges
     # and stay.
     needs: [select, candidate-build-arm, sl09-scope]
-    # A3 조건부 실행: workflow_call(force_full, select skipped)/select 실패 → full 폴백(전량),
-    # mode=full → 전량, mode=selected → gatewayTestScope=='ALL'(W8 선택, shards 0..7 전량),
-    # none/selected-W8-미포함 → 전량 스킵(러너 미배정).
-    # 참고: matrix.shard는 job-level if 문맥에서 사용 불가(공식 Contexts 표 —
-    # jobs.<job_id>.if 허용 문맥 = github/needs/vars/inputs + status 함수).
-    # 선택 판정은 W8 단위(unit granularity) → shards는 전량 또는 공집합이며,
-    # 정확한 shard 집합 일치는 proof-reconcile이 executed set으로 fail-closed
-    # 검증한다. matrix는 static [0..7]/K=8 유지 (ADR-0023 A1.8, POLICY 다이얼 금지).
-    # SL-09 scope 게이트 (epoch N+6 acceptance I-3 보완): gateway-shard = SL-09
-    # 귀속 실행 잡 — SL-09 미정착(notYet) 시 미발화 (NO-FIRE — 실행 기록 없음).
-    # select.success 여부와 무관하게 게이트 우선 (select 실패 full 폴백도 SL-09
-    # 발화 — SL-09 승격 후 복원).
+    # A3 conditional execution: workflow_call(force_full, select skipped)/select failure → full fallback (all),
+    # mode=full → all, mode=selected → gatewayTestScope=='ALL' (W8 selected, shards 0..7 all),
+    # none/selected-W8-not-included → skip all (no runner assigned).
+    # Note: matrix.shard is unavailable in job-level if context (official Contexts table —
+    # jobs.<job_id>.if allowed contexts = github/needs/vars/inputs + status functions).
+    # Selection judgment is at W8 unit granularity → shards are all or the empty set, and
+    # exact shard set match is verified fail-closed by proof-reconcile against the executed set.
+    # matrix stays static [0..7]/K=8 (ADR-0023 A1.8, POLICY dial forbidden).
+    # SL-09 scope gate (epoch N+6 acceptance I-3 amendment): gateway-shard = SL-09
+    # attributed execution job — does not fire when SL-09 is not settled (notYet) (NO-FIRE — no execution record).
+    # The gate takes precedence regardless of select.success (even select-failure full fallback fires
+    # SL-09 — restored after promotion).
     if: ${{ always() && needs.sl09-scope.outputs.scope_sl09 == 'true' && (needs.select.result != 'success' || needs.select.outputs.mode == 'full' || needs.select.outputs.gatewayTestScope == 'ALL') }}
-    # P5/holdout 채택 (c*=C3, t_train_protocol §5.1/§7.1): shard는 HEAVY class —
-    # ubuntu-24.04-arm. 동일-아키 제약(h4 §4-b, 유지): x64 ci-bootstrap 아티팩트를
-    # arm이 실행할 수 없다. Phase 2 item 9: arm 후보 산출물의 생성 authority는
-    # candidate-build-arm(동일-아키, 1회) 단독 — shard는 candidate-arm64를
-    # download로 소비하고 재생성 0 (compile=0). 하류 fail-closed 게이트
-    # (identity-gate union==86 + proof-reconcile executed==decision) 동일 의미.
+    # P5/holdout adoption (c*=C3, t_train_protocol §5.1/§7.1): shard is HEAVY class —
+    # ubuntu-24.04-arm. Same-arch constraint (h4 §4-b, maintained): x64 ci-bootstrap artifacts
+    # cannot be executed by arm. Phase 2 item 9: the generation authority for arm candidate artifacts is
+    # candidate-build-arm (same-arch, once) alone — shard consumes candidate-arm64
+    # via download with regeneration 0 (compile=0). Downstream fail-closed gates
+    # (identity-gate union==86 + proof-reconcile executed==decision) same meaning.
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).arm64 }}" ]
     timeout-minutes: 35
     strategy:
@@ -1033,32 +1033,32 @@ jobs:
       # Restore-only cache reader for B (no B save post-step — 8 concurrent
       # legs therefore create no cache-write races; cache is acceleration,
       # never evidence. A-layer still saves, guarded + first-save-wins).
-      # arm A/B-key는 image 포함 구성 → x64 엔트리 미히트 = composite의 arm 경로
-      # (tarball/jq-arm/z3-arm, fix #250/#253/#254) + skip-nimble + 인-트리 deps로
-      # self-provision (h4-r3 실증 경로와 동일).
+      # arm A/B-key includes the image → x64 entry miss = composite's arm path
+      # (tarball/jq-arm/z3-arm, fix #250/#253/#254) + skip-nimble + in-tree deps for
+      # self-provision (same as the h4-r3 demonstrated path).
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           cache-save-enabled: 'false'
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'
 
-      - name: 'Project deps (warm-equivalent in-tree — arm A-miss 전제)'
+      - name: 'Project deps (warm-equivalent in-tree — arm A-miss assumption)'
         run: |
           set -euo pipefail
           export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
           nimble install -y
           echo "deps installed (warm-equivalent)"
 
-      - name: Download candidate-arm64 (단일 authority 산출물 — compile=0)
+      - name: Download candidate-arm64 (single-authority artifact — compile=0)
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: candidate-arm64
           path: .
 
-      # 소비 측 fail-closed 검증: 산출물 존재 + 실행 비트 + producer manifest의
-      # per-file sha256 결속 (전송 무결성 — ci-bootstrap manifest 동일 스키마).
-      # chmod +x: download-artifact v4는 exec 비트를 보존하지 않는다 (proof-reconcile의
-      # `chmod +x verifier/proof_reconcile_gate`와 동일 보상 — run 36301276228 실측).
+      # Consumer-side fail-closed verification: artifact exists + executable bit + producer manifest's
+      # per-file sha256 binding (transfer integrity — same schema as ci-bootstrap manifest).
+      # chmod +x: download-artifact v4 does not preserve the exec bit (same compensation as
+      # `chmod +x verifier/proof_reconcile_gate` in proof-reconcile — measured in run 36301276228).
       - name: 'Verify candidate consumption (fail-closed — manifest digest binding)'
         run: |
           set -euo pipefail
@@ -1090,10 +1090,10 @@ jobs:
         run: make test-gateway SHARD_COUNT=8 SHARD_INDEX=${{ matrix.shard }}
         timeout-minutes: 25
 
-      # A3 실행 사실: 이 shard leg가 실제로 실행됐다는 fact를 decision에 묶는다.
-      # decision이 존재할 때만 발행 (workflow_call(force_full)/select-실패 → proof-reconcile skipped).
-      # decisionHash = select의 decision.json sha256 (proof_reconcile_gate가
-      # 다운로드한 decision.json의 재계산값과 대조).
+      # A3 execution fact: binds the fact that this shard leg actually ran to the decision.
+      # Published only when a decision exists (workflow_call(force_full)/select failure → proof-reconcile skipped).
+      # decisionHash = sha256 of select's decision.json (compared against the recomputed value of
+      # the downloaded decision.json by proof_reconcile_gate).
       - name: Emit executed record (A3 — binds this run to the decision)
         if: needs.select.result == 'success'
         env:
@@ -1118,11 +1118,11 @@ jobs:
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
           overwrite: true
 
-      # Identity set 항등 증명원: 각 shard의 run-suite testcase name(JUnit —
-      # build/gateway-junit.xml, Makefile:test-gateway가 --junit-output으로 생성)을
-      # 보존해 8-way 분할이 전체 비즈니스 시나리오(86개)를 빠짐없이 덮는지
-      # 재현 가능하게 감사한다. 파일 부재 시 warn(fail-closed 감사 기준은
-      # Partition audit 스텝이 이미 담당).
+      # Identity set equivalence proof source: preserves each shard's run-suite testcase names (JUnit —
+      # build/gateway-junit.xml, generated with --junit-output by Makefile:test-gateway)
+      # to reproducibly audit whether the 8-way split completely covers all business scenarios (86).
+      # If the file is absent, warn (the fail-closed audit basis is
+      # already handled by the Partition audit step).
       - name: Upload gateway junit results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1144,32 +1144,32 @@ jobs:
             tail -n 150 "$f"
           done
 
-  # Post-execution identity-set gate. A3 일반화:
-  #   - mode=full / workflow_call(force_full) / select-실패(full 폴백): 기존 union==착지집합 / 중복 0 무변경
-  #     (EXPECTED_GATEWAY_TESTS 기본 'ALL' — M10에서 L2는 이 불변식으로 환원)
-  #   - mode=none (EXPECTED_GATEWAY_TESTS='EMPTY'): shard 0개 실행. B4 정정 —
-  #     예전 주석은 여기서 "identity-gate는 통과 처리"라고 적었고 ci/checker.mk
-  #     의 policy-gate는 같은 조건에서 FAIL이라 두 표면이 모순이었다(DEBT#470).
-  #     이제 한 규칙으로 수렴한다: 착지 집합은 스코프 선택기와 무관하게 실행되어야
-  #     하며, 공집합이 관철되려면 selector가 VERIFIED oracle evidence로 파생한
-  #     기록이 있어야 한다(ci-select-decision: mode=none ∧ gatewayTestScope=EMPTY
-  #     ∧ derivedEmpty=true, 이 run의 decisionHash에 결속). 기록이 있으면 전 항목을
-  #     RECORDED N/A로 계정하고 감사 가능한 N/A 레코드 아티팩트를 발행하며,
-  #     기록이 없으면 FAIL이다 — "근거 없는 부재는 유효한 공집합이 아니다"
+  # Post-execution identity-set gate. A3 generalization:
+  #   - mode=full / workflow_call(force_full) / select failure (full fallback): existing union==landing set / duplicates 0 unchanged
+  #     (EXPECTED_GATEWAY_TESTS defaults to 'ALL' — in M10, L2 reduces to this invariant)
+  #   - mode=none (EXPECTED_GATEWAY_TESTS='EMPTY'): 0 shards execute. B4 correction —
+  #     the old comment here said "identity-gate is treated as passed" and ci/checker.mk
+  #     policy-gate was FAIL under the same condition, so the two surfaces contradicted each other (DEBT#470).
+  #     Now they converge to one rule: the landing set must execute regardless of the scope selector,
+  #     and for the empty set to hold, the selector must have a record derived from VERIFIED
+  #     oracle evidence (ci-select-decision: mode=none ∧ gatewayTestScope=EMPTY
+  #     ∧ derivedEmpty=true, bound to this run's decisionHash). If the record exists, all items are
+  #     accounted as RECORDED N/A and an auditable N/A record artifact is published;
+  #     if the record is absent, it is FAIL — "absence without grounds is not a valid empty set"
   #     (docs/spec/merge_admission_controller.md §2 missing ≠ valid empty).
-  #     기존 if: always() 의미 유지 (gateway-shard가 skipped여도 이 잡은 실행).
-  #   - mode=selected: W8 단위 → scope 'ALL' — legacy 경로와 동일.
-  # Shard가 0개여도 이 잡이 전용 VM을 소비하지 않도록 GitHub-hosted로
-  # 이동: 이 gate는 순수 shell 레시피(ls/grep/comm — nim toolchain 불요)이며
-  # full L2 검증 의미(union==86)는 다운로드한 junit artifact로 그대로 유지된다.
-  # 잡 구조(상한 10 jobs: ci-bootstrap 1 + candidate-build-arm 1 +
-  # gateway-shard 8)는 그대로 — 단 이 잡이 소비하는 gateway 산출물은
-  # SL-09 게이트가 true일 때만 존재한다. SL-09 미승격 epoch(현재 N+7)에서
-  # release-ship L2 경로의 실제 실행은 ci-bootstrap 1잡뿐이며 gateway
-  # 스위트는 실행되지 않는다 (실행 집합의 권위 = executed-jobs 잡의
-  # `executed_jobs` 출력 — 호출자가 계약 대조로 fail-closed 검증).
-  # identity verifier 1잡이 전용 러너 수요에서 제외되는 것이 K=8/matrix와
-  # 무관한 러너 배치 변경이다 (ADR-0024).
+  #     existing if: always() semantics maintained (this job runs even if gateway-shard is skipped).
+  #   - mode=selected: W8 unit → scope 'ALL' — same as legacy path.
+  # So that this job does not consume a dedicated VM even with 0 shards, it is moved
+  # to GitHub-hosted: this gate is a pure shell recipe (ls/grep/comm — no nim toolchain required), and
+  # the full L2 verification meaning (union==86) is maintained as-is via the downloaded junit artifact.
+  # The job structure (cap 10 jobs: ci-bootstrap 1 + candidate-build-arm 1 +
+  # gateway-shard 8) is unchanged — however, the gateway artifacts this job consumes
+  # exist only when the SL-09 gate is true. In the SL-09 unpromoted epoch (currently N+7),
+  # the actual execution of the release-ship L2 path is only 1 ci-bootstrap job, and the gateway
+  # suite does not run (authority of the execution set = the executed-jobs job's
+  # `executed_jobs` output — the caller verifies fail-closed by contract comparison).
+  # Excluding the 1 identity verifier job from dedicated-runner demand is a runner-placement change
+  # unrelated to K=8/matrix (ADR-0024).
   gateway-identity-gate:
     needs: [gateway-shard, select, sl09-scope]
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
@@ -1207,7 +1207,7 @@ jobs:
       - name: Verify identity set (fail-closed — ExpectedNodes == AccountedNodes)
         run: make test-gateway-identity-gate SHARD_COUNT=8
 
-      # The recorded N/A is an artifact, not an absence (§0.9 silent skip 금지).
+      # The recorded N/A is an artifact, not an absence (§0.9 silent skip forbidden).
       # Uploaded with if-no-files-found: error so an EMPTY verdict can never be
       # published without its record; in ALL mode no N/A record is produced and
       # this step simply does not fire.
@@ -1224,28 +1224,28 @@ jobs:
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
           overwrite: true
 
-  # ── A3: proof-reconcile — Decision Record ↔ executed 재확인 (GitHub-hosted) ─
-  # GitHub은 SKIPPED를 Success로 취급하므로 "skip 됐다" 자체는 성공이 아니다.
-  # "왜 skip/선택됐는지가 Decision Record에 있고(선택 = selector의 provably
-  # 판정, M5), 실제 실행 set이 decision과 정확 일치하는지"가 성공이다 — 이
-  # 잡이 그 재확인을 fail-closed로 수행한다 (proof_reconcile_gate).
-  #   - select success + decision 존재: executed(set exact) == decision의
-  #     executableWorkUnits × shards, decisionHash 바인딩, mode 일치.
-  #   - mode=none: executed 0개가 정답 (실행多了도 FAIL).
-  #   - workflow_call(force_full, select skipped)/select 실패: decision 없음 →
-  #     이 잡도 skipped. 그 경로의 gateway 검증은 identity-gate(always,
-  #     union==86)가 담당 — 최소 변경으로 full 경로는 회귀하지 않는다 (ADR-0024).
-  #     (단 SL-09 미승격 epoch에서는 identity-gate도 SL-09 게이트로 미실행 —
-  #      release-ship L2는 build+provenance만 검증하며, 실행 집합은
-  #      executed_jobs 출력으로 발행되어 호출자가 계약 대조로 검증한다.)
-  # verifier는 select job의 B-compile 스텝이 B(전체 trusted tree)에서 컴파일해
-  # artifact로 넘긴다 (ADR C2 Gate A — 결정론; H는 실행 코드가 아니다).
+  # ── A3: proof-reconcile — Decision Record ↔ executed re-confirmation (GitHub-hosted) ─
+  # Since GitHub treats SKIPPED as Success, "it was skipped" is not itself success.
+  # "why it was skipped/selected is in the Decision Record (selection = the selector's provably
+  # judgment, M5), and whether the actual execution set exactly matches the decision" is success — this
+  # job performs that re-confirmation fail-closed (proof_reconcile_gate).
+  #   - select success + decision exists: executed (set exact) == decision's
+  #     executableWorkUnits × shards, decisionHash binding, mode match.
+  #   - mode=none: 0 executed is correct (even extra execution = FAIL).
+  #   - workflow_call(force_full, select skipped)/select failure: no decision →
+  #     this job is also skipped. Gateway verification on that path is handled by identity-gate (always,
+  #     union==86) — with minimal change the full path does not regress (ADR-0024).
+  #     (however, in the SL-09 unpromoted epoch, identity-gate also does not run due to the SL-09 gate —
+  #      release-ship L2 verifies only build+provenance, and the execution set is
+  #      published via the executed_jobs output and verified by the caller through contract comparison.)
+  # The verifier is compiled by the select job's B-compile step from B (the full trusted tree) and
+  # passed as an artifact (ADR C2 Gate A — determinism; H is not executable code).
   proof-reconcile:
     needs: [select, ci-bootstrap, gateway-shard, sl09-scope]
-    # implicit success() 기본값을 always()로 덮어써서 select 성공(decision 존재)만이
-    # 실행 조건 — bootstrap/shard skip(legs=0/partial)에서도 reconcile이
-    # executed==selected를 fail-closed 검증한다(A3 skip-자체 검증).
-    # workflow_call(force_full)/select 실패 시에는 select.result != success → self-skip 유지(기존 계약 불변).
+    # Overrides the implicit success() default with always() so that only select success (decision exists) is
+    # the execution condition — even when bootstrap/shard skip (legs=0/partial), reconcile
+    # fail-closed verifies executed==selected (A3 skip-itself verification).
+    # On workflow_call(force_full)/select failure, select.result != success → self-skip maintained (existing contract unchanged).
     if: ${{ always() && needs.select.result == 'success' && needs.sl09-scope.outputs.scope_sl09 == 'true' }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 10
@@ -1267,10 +1267,10 @@ jobs:
           name: ci-select-verifier
           path: verifier
 
-      # derived-closure(derived-H.txt)는 admission orchestrator closure job의 same-run artifact —
-      # admission-check.yml:797-803과 동일 소비 선례 (pre-gate/부재 epoch 대비
-      # continue-on-error soft 다운로드: artifact가 없어도 이 잡은 죽지 않는다.
-      # 부재 판정은 게이트가 fail-closed로 담당 — 워크플로가 0 미선언하지 않음).
+      # derived-closure (derived-H.txt) is the admission orchestrator closure job's same-run artifact —
+      # same consumption precedent as admission-check.yml:797-803 (against pre-gate/absence epoch
+      # continue-on-error soft download: this job does not die even if the artifact is absent.
+      # absence judgment is handled fail-closed by the gate — the workflow does not leave zero undeclared).
       - name: Load derived-closure sets (orchestrator artifact, soft)
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
@@ -1278,12 +1278,12 @@ jobs:
           name: derived-closure
           path: .derived-closure
 
-      # executed-* artifact는 decision이 존재하는 실행 job만 업로드한다.
-      # decision이 0개 실행을 기대하면(mode=none / selected-실행가능-0) 다운로드를
-      # 건너뛴다 — download-artifact는 0개 매치 시 실패하므로. "어떤 파일이
-      # 기대되는가"는 decision envelope의 자체 사영(ciBootstrap/shards)에서 온다
-      # (YAML에서 재판정 아님 — M7).
-      # merge-multiple: executed-*.json 고유 파일명이라 플랫 병합이 안전하다.
+      # Only execution jobs with an existing decision upload executed-* artifacts.
+      # If the decision expects 0 executions (mode=none / selected-executable-0), the download is
+      # skipped — because download-artifact fails on 0 matches. "Which files
+      # are expected" comes from the decision envelope's own projection (ciBootstrap/shards)
+      # (not re-judged in YAML — M7).
+      # merge-multiple: executed-*.json has unique filenames, so flat merge is safe.
       - name: Download executed records (when any are expected)
         if: ${{ needs.select.outputs.ciBootstrap == 'true' || needs.select.outputs.shards != '[]' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1292,9 +1292,9 @@ jobs:
           path: executed-dir
           merge-multiple: true
 
-      # 오라클 증거(ci-select-decision artifact에 동봉)와 derived-H(admission
-      # orchestrator closure artifact)는 게이트에 경로로 전달 — 해석·부재 판정은 게이트의
-      # fail-closed 도메인 (있으면 결속 검증, 없으면 게이트가 판정).
+      # Oracle evidence (bundled in the ci-select-decision artifact) and derived-H (admission
+      # orchestrator closure artifact) are passed to the gate as paths — interpretation and absence judgment are the gate's
+      # fail-closed domain (verify binding if present, gate judges if absent).
       - name: Run reconcile gate (executed == selected, fail-closed)
         run: |
           set -euo pipefail
@@ -1303,28 +1303,28 @@ jobs:
           ./verifier/proof_reconcile_gate --decision-dir decision-dir --executed-dir executed-dir \
             --oracle-evidence decision-dir/oracle-evidence.json --derived-h .derived-closure/derived-H.txt
 
-  # ── executed-jobs — 실행된 잡 집합 발행 (호출자 소비 단일 정규 문자열) ─────
-  # GitHub은 재사용 워크플로의 내부 잡을 호출자에게 노출하지 않는다 — 호출자가
-  # 읽을 수 있는 것은 이 워크플로의 출력뿐이다. 따라서 "어떤 잡이 실제로
-  # 돌았고 어떤 결론이었는가"를 callee가 직접 집약·발행한다. 호출자
-  # (release-ship)는 이 문자열을 기대 계약과 대조한다 — 미선언/추가/결론
-  # 불일치 = fail-closed.
+  # ── executed-jobs — publish the set of executed jobs (single canonical string consumed by the caller) ─────
+  # GitHub does not expose a reusable workflow's internal jobs to the caller — what the caller
+  # can read is only this workflow's outputs. Therefore "which jobs actually
+  # ran and what conclusion they had" is aggregated and published directly by the callee. The caller
+  # (release-ship) compares this string against the expected contract — undeclared/extra/conclusion
+  # mismatch = fail-closed.
   #
-  # 집합의 범위 = 검증 레인 잡 6종 (select · ci-bootstrap · candidate-build-arm ·
-  # gateway-shard · gateway-identity-gate · proof-reconcile). 워크플로 인프라
-  # 잡(sl09-scope · executed-jobs)은 검증 레인이 아니므로 집합에 포함하지
-  # 않는다 — 그 둘의 실패는 워크플로 자체 실패로 표면화되어 호출자가
-  # fail-closed로 막는다 (재사용 워크플로 호출은 내부 잡 실패 시 실패한다).
+  # Scope of the set = 6 verification lane jobs (select · ci-bootstrap · candidate-build-arm ·
+  # gateway-shard · gateway-identity-gate · proof-reconcile). Workflow infrastructure
+  # jobs (sl09-scope · executed-jobs) are not verification lanes, so they are not included in the set
+  # — failure of those two surfaces as workflow failure itself and is blocked fail-closed by the caller
+  # (a reusable workflow call fails when an internal job fails).
   #
-  # 결론 판독 = needs.<job>.result (success|failure|skipped|cancelled).
-  # matrix 잡(gateway-shard 8-leg)의 result는 매트릭스 전체 결과다 — 8-leg
-  # 전부 성공일 때만 'success'. leg 단위 목록은 GitHub이 노출하지 않으므로
-  # leg粒도는 미검증 잔여항목으로 남는다 (FUTURE).
+  # Conclusion reading = needs.<job>.result (success|failure|skipped|cancelled).
+  # The result of a matrix job (gateway-shard 8-leg) is the entire matrix result — only when all 8 legs
+  # succeed is it 'success'. Since GitHub does not expose the per-leg list,
+  # leg granularity remains an unverified residual item (FUTURE).
   #
-  # SL-09 no-fire 사유: SL-09 게이트로 묶인 잡이 skipped이면 괄호에
-  # sl09_not_promoted를 명시한다 — SKIPPED와 SUCCESS를 절대 collapse하지
-  # 않기 위함. (이 토큰은 "그 잡의 스킵 사유 전수"가 아니라 "SL-09 스코프
-  #  사실"이다 — 예: proof-reconcile은 select 미실행 사유로도 스킵될 수 있다.)
+  # SL-09 no-fire reason: if a job bound by the SL-09 gate is skipped,
+  # sl09_not_promoted is specified in parentheses — so SKIPPED and SUCCESS are never collapsed.
+  # (This token is not "the exhaustive skip reason for that job" but "the SL-09 scope
+  #  fact" — e.g., proof-reconcile may also be skipped because select did not run.)
   executed-jobs:
     if: ${{ always() }}
     needs: [select, sl09-scope, ci-bootstrap, candidate-build-arm, gateway-shard, gateway-identity-gate, proof-reconcile]
