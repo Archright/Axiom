@@ -493,6 +493,10 @@ jobs:
         # operation, not a degraded lane.
         with:
           cache-build-source: ${{ github.sha }}
+          # This job builds/executes nim, cargo, z3 and jq only; the gate E2E
+          # consumes the restored B-layer ircheck/lean_verify_hash and does not
+          # invoke lake. Skip the full A-layer's ~1GB ~/.elan payload.
+          provision-scope: nim
       - name: Restore the operational-slice evidence artifacts (same run, needs-scoped)
         # The producer's uploads (above) carry both logs/* files and bin/ax —
         # adding bin/ax moves the artifact's least-common ancestor to the
