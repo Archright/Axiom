@@ -962,8 +962,7 @@ suite "nlid — diff-scope adjudication with a stub detector (issue #359 Stage A
 
   let nlidPolicy = block:
     let p = fixtureDir("nlid_pol") / "policy.yml"
-    writeFile(p, readFile(ScriptPolicy) & """
-nlid:
+    writeFile(p, readFile(ScriptPolicy) & "\n" & """nlid:
   detector: "franc-min"
   version: "6.2.0"
   modelSha256: "8a9e225daa848446d520eefa658cae854bc945a6ae871547603f46f8323f148c"
