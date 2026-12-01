@@ -55,13 +55,13 @@ jobs:
         with:
           cache-build-source: ${{ github.sha }}
       - name: VS-0 admission aggregate fail-closed contract
-        # G2 판정 생산자(admission-gate-v2.yml aggregate)의 실제 허용 집합을
-        # 고정한다: 7개 전부 success, 또는 merge_group에서 anchor-resolve만
-        # skipped + 나머지 6 success + EVENT_NAME set·≠pull_request. 구조 계약
-        # + 56조합 행동 matrix + mutation 15종. 테스트 파일은 trust surface
-        # (config/policy/trust_surface_manifest.json)에 등록되어 후보가
-        # 약화할 수 없다. 이 step은 required check의 일부이므로 `if:` /
-        # `continue-on-error`로 건너뛰거나 삼킬 수 없다 (파일 헤더 계약).
+        # Pin the actual allowed set of the G2 verdict producer
+        # (admission-gate-v2.yml aggregate): all 7 success, or on merge_group only
+        # anchor-resolve skipped + the other 6 success + EVENT_NAME set != pull_request. Structural
+        # contract + 56-combination behavior matrix + 15 mutations. The test file is on the trust
+        # surface (config/policy/trust_surface_manifest.json), so a candidate
+        # cannot weaken it. This step is part of a required check, so `if:` /
+        # `continue-on-error` cannot skip or swallow it (file header contract).
         run: |
           set -euo pipefail
           python3 -c 'import yaml'
