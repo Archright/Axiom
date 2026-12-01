@@ -35,12 +35,13 @@ modes:
   - "diff"
   - "tree"
 
-# Escape/entity decoding (issue #359). Implemented and OFF: turning it on is a
-# separate activation act because it would expose pre-existing escape-encoded
-# data (see declaredLimitations). With `enabled: "false"` the wire bytes are
-# judged verbatim, exactly as before.
+# Escape/entity decoding (issue #359). ENABLED (PR-2 activation): each judged
+# line is decoded before the Script/NLID judges so ASCII escape channels cannot
+# hide non-Latin / non-English content. Fail-closed: a malformed escape is a
+# blocking UNKNOWN, never a pass. Decoding is context-insensitive (a literal
+# escape-looking string is judged post-decode) and recorded as a limitation.
 decode:
-  enabled: "false"
+  enabled: "true"
 
 toolContract:
   ripgrepVersion: "14.1.0"
@@ -68,7 +69,7 @@ declaredLimitations:
   - "Latin-script non-English prose below the NLID minimumLength or confidenceFloor is not flagged as non-English (it is UNKNOWN, never silently passed; per-unit UNKNOWN is non-blocking under Migration and blocking under Strict)"
   - "Greek prose is not detected by NLID (Greek is allowed for mathematical notation)"
   - "Common/Inherited punctuation is allowed (U+3002, U+3001, U+30FC, emoji, symbols)"
-  - "Escape/entity decoding is implemented but DISABLED in this policy (decode.enabled = false); while disabled, escape-encoded non-Latin text is not detected"
+  - "Escape/entity decoding is ENABLED (decode.enabled = true); decoding is context-insensitive, so a literal escape-looking string is judged post-decode, and a malformed escape is UNKNOWN (fail-closed)"
   - "Images, declared document formats (documentExtensions), and Git-LFS pointer blobs are declared out-of-scope assets, not prose; no OCR is performed"
   - "PR titles, bodies, issues, reviews, and commit messages are not scanned"
   - "Code points are judged by Unicode Script (default ripgrep engine, Unicode 15.0)"
