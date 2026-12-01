@@ -1,26 +1,26 @@
-# repository-surface — Product Surface 판정 관측 전용 check (required check 아님;
-# merge authority 변경 없음). 판정 정책은 PR의 정책이 아니라 BASE_SHA(main 쪽)의
-# 정책을 사용한다 — self-modifying loophole 차단. 부트스트랩: base에 정책이 없는
-# 최초 rollout PR은 POLICY_MISSING FAIL이 예상 동작이며 merge 가능(필수 체크 아님).
-# GitHub-hosted 러너에서 실행(runs-on: CI_RUNNER_MAP.x64 — 현재 ubuntu-24.04,
-# 2026-11-01 GHEC 복귀; 관측 가용성은 GitHub-hosted 러너 풀의 용량·동시성에
-# 의존한다 — 퍼블릭 리포지터리 표준 러너는 무과금). Nim 2.2.10은 setup-axiom-toolchain 액션이
-# PATH에 주입(호스트 시스템 PATH에 없음 — 16샤드 관례와 동일한 공급 경로).
-# 버전 단언은 grep이 마지막 명령이라 nim 부재 시 반드시 실패한다(fail-closed).
+# repository-surface - Product Surface verdict observation-only check (not a required check;
+# no merge authority change). The verdict policy is not the PR's policy but the BASE_SHA (main-side)
+# policy - blocking the self-modifying loophole. Bootstrap: the first rollout PR whose
+# base has no policy gets an expected POLICY_MISSING FAIL and may merge (not a required check).
+# Runs on GitHub-hosted runners (runs-on: CI_RUNNER_MAP.x64 - currently ubuntu-24.04,
+# GHEC return 2026-11-01; observation availability depends on the GitHub-hosted runner pool's
+# capacity and concurrency - standard public-repository runners are free). Nim 2.2.10 is injected
+# into PATH by the setup-axiom-toolchain action (not on the host system PATH - the same supply path as the 16-shard convention).
+# The version assertion is the last command before grep, so a missing nim always fails (fail-closed).
 # authority-first Phase6 probe: trusted definition change path
-# v99 (2026-11-16, SL-20 / VS-1 Surface Truth Epoch): Gate A 정합 — 판정기
-# 바이너리를 BASE 트리(worktree @BASE_SHA)에서 컴파일한다(후보 PR 트리가 판정기를
-# 공급하지 못한다 — admission-check SL-20과 동일 계약, 결정 #21). diff는
-# -c core.quotepath=false로 비-ASCII 경로의 git 인용 변형을 차단하고, HEAD에 정책이
-# 존재하며 BASE 컴파일 가드가 v99+(selfAmendment 지원)일 때만 --head-policy로
-# 전달한다(guard v2 — 전이 창의 v1 base 가드는 base 세대 판정을 그대로 낸다).
+# v99 (2026-11-16, SL-20 / VS-1 Surface Truth Epoch): Gate A alignment - compile the judge
+# binary from the BASE tree (worktree @BASE_SHA) (the candidate PR tree cannot supply the judge
+# - same contract as admission-check SL-20, decision #21). The diff uses
+# -c core.quotepath=false to block git quoting variants of non-ASCII paths, and passes --head-policy
+# only when HEAD has a policy and the BASE-compiled guard is v99+ (selfAmendment support)
+# (guard v2 - a v1 base guard in the transition window returns the base generation verdict).
 #
-# PR 자동 관측이 복원되었다(2026-09-22): pull_request(main) 트리거로 발화된
-# repository-surface 판정이 관측된다. 이 job은 조언적 관측(advvisory)이며 required
-# check가 아니다 — FAIL 관측은 PR에 남지만 merge를 닫지 않는다. merge authority는
-# GitHub ruleset(CODEOWNERS + required checks + merge queue)이고, 로컬 pre-push
-# 게이트(Makefile: check-repository-surface ← push-admissibility)도 우회 가능한
-# preflight일 뿐 집행점이 아니다.
+# PR auto-observation was restored (2026-09-22): the repository-surface verdict fired by the
+# pull_request(main) trigger is observed. This job is advisory observation and not a required
+# check - a FAIL observation stays on the PR but does not close the merge. Merge authority is the
+# GitHub ruleset (CODEOWNERS + required checks + merge queue), and the local pre-push
+# gate (Makefile: check-repository-surface <- push-admissibility) is only a bypassable
+# preflight, not an enforcement point.
 name: repository-surface
 
 on:

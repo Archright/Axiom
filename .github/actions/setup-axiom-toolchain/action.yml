@@ -42,12 +42,12 @@ description: >
   invocation keys on the same bytes it runs). Runner image LABELS (ImageOS/ImageVersion)
   were part of the key from the first keygen (257a9319a — same commit that
   introduced the gcc/glibc fingerprints) and were REMOVED 2026-10-01:
-  LABEL_NOISE 실측(114/114 런, 2026-09-30 창) — gcc_fp/glibc_fp/script_hash
+  LABEL_NOISE measured (114/114 runs, 2026-09-30 window) - gcc_fp/glibc_fp/script_hash
   were identical across the image roll, only a_fp flipped with the label, so
   the label caused false-MISSes and made image-roll-period seeds structurally
   unconsumeable (census §2-§3, docs/evidence/
-  ci_structural_duplicate_census_2026-09-30.md: 구·신 이미지에서 동일 트리·
-  레시피 내용이 a_fp만 달리 2개 키로 시딩됨). gcc_fp covers the LTO-class
+  ci_structural_duplicate_census_2026-09-30.md: in old and new images the same tree and
+  recipe content was seeded under 2 keys differing only in a_fp). gcc_fp covers the LTO-class
   drift directly (gcc --version embeds the package revision); the residual
   (label-only-detectable non-gcc/glibc image drift) is documented as R9 in
   docs/spec/github_delegation_residuals.md. This action.yml change alters
@@ -241,9 +241,9 @@ runs:
         esac
         # OS compat measurement — package fingerprints (gcc --version + glibc
         # via ldd --version). Runner image LABELS (ImageOS/ImageVersion) were
-        # removed 2026-10-01 (LABEL_NOISE, header 계약 주석 + R9): labels make
+        # removed 2026-10-01 (LABEL_NOISE, header contract comment + R9): labels make
         # a_fp flip on image rolls while the toolchain bytes (gcc/glibc/script
-        # identity) stay identical — false-MISS만 유발. The real drift class
+        # identity) stay identical - only causes false-MISS. The real drift class
         # (gcc 11.3 vs 13.1 LTO, run 35963379690) is captured by gcc_fp
         # directly.
         gcc_fp="nogcc"
@@ -900,9 +900,9 @@ runs:
           echo "supply tier 2: installed the pinned release asset via dpkg"
         # tier 3 — GH-hosted image indexes are fresh enough for a direct
         # install; `apt-get update` (~14s, measured run 36614815220) only when
-        # install fails. DPkg::Lock::Timeout — unattended-upgrades가
-        # lock-frontend를 잡고 있는 동안 즉시 exit 100으로 죽지 않고 최대 300초
-        # 대기한다(관측: run 2026-10-27 `E: Could not get lock /var/lib/dpkg/lock-frontend`).
+        # install fails. DPkg::Lock::Timeout - while unattended-upgrades holds
+        # the lock-frontend, do not die immediately with exit 100 but wait up to 300 seconds
+        # (observed: run 2026-10-27 `E: Could not get lock /var/lib/dpkg/lock-frontend`).
         elif sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq "libpcre3=$AXIOM_PCRE_VERSION"; then
           :
         elif sudo apt-get -o DPkg::Lock::Timeout=300 update -qq \
@@ -1103,7 +1103,7 @@ runs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
         else
           if [ "$(uname -m)" = "aarch64" ]; then
-            # arm64: choosenim has no linux_arm64 support (실증: run
+            # arm64: choosenim has no linux_arm64 support (demonstrated: run
             # 36159180130) — bin comes from the official tarball path.
             echo "$HOME/.choosenim/toolchains/nim-${{ inputs.nim-version }}/bin" >> "$GITHUB_PATH"
           else
@@ -1135,9 +1135,9 @@ runs:
         NIM_VERSION="${{ inputs.nim-version }}"
         export CHOOSENIM_NO_COLOR=1 CHOOSE_NIM_QUIET=1
         if [ "$(uname -m)" = "aarch64" ]; then
-          # choosenim은 linux_arm64 미지원 (실증: R3 h2 measure 36159180130 —
-          # "choosenim: linux_arm64 not supported") — warm 인라인 레시피와 동일한
-          # 공식 tarball 경로. compiler/ 소스 포함(arm smoke 실증) → ast.nim 검사 통과.
+          # choosenim does not support linux_arm64 (demonstrated: R3 h2 measure 36159180130 -
+          # "choosenim: linux_arm64 not supported") - the same official tarball path as the warm
+          # inline recipe. Includes compiler/ sources (arm smoke demonstrated) -> ast.nim check passes.
           # Pinned for the default nim-version (2.2.10). Changing nim-version
           # requires re-pinning this digest — a mismatch fails closed.
           arm64_sha256=cd86a6e2bcbf029c4870aa51df5c0169345dbf9959889112fd15d403c13ae33a
@@ -1148,13 +1148,13 @@ runs:
           mkdir -p "$HOME/.choosenim/toolchains/nim-${NIM_VERSION}"
           tar -xJf /tmp/nim-arm64.tar.xz -C "$HOME/.choosenim/toolchains/nim-${NIM_VERSION}" --strip-components=1
         else
-          # 부트스트랩 스크립트는 이동 표적이다 — 내용 해시를 고정하고, 불일치하면
-          # 실행하지 않고 실패한다(부분 파일·파이프 실행 없음). 재핀 방법:
+          # The bootstrap script is a moving target - pin its content hash, and on mismatch
+          # fail without executing (no partial file/pipe execution). Re-pin method:
           #   curl -sSfL https://nim-lang.org/choosenim/init.sh | sha256sum
-          # exit 35(SSL connect)/52/56은 `--retry` 단독으로는 재시도되지 않으므로
-          # `--retry-all-errors`가 필수다(실측: 없으면 1회/16ms, 있으면 4회/6.0s).
-          # 상한은 `--retry-max-time`이며, curl은 재시도 직전 `-o` 파일의 부분
-          # 데이터를 제거하지만 `|` 파이프로 흘린 데이터는 제거하지 않는다.
+          # exit 35 (SSL connect)/52/56 are not retried by `--retry` alone, so
+          # `--retry-all-errors` is required (measured: without it 1 try/16ms, with it 4 tries/6.0s).
+          # The cap is `--retry-max-time`, and curl removes partial data from the `-o` file just
+          # before retrying but does not remove data already sent through a `|` pipe.
           init_sha256=6c38d83e5f33feb0317647f4fbd757fd2128fef5cdf61b6a6e1709c63b0d8d5c
           curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
             --retry-max-time 5 --connect-timeout 3 --max-time 20 \
@@ -1253,8 +1253,8 @@ runs:
       run: |
         set -e
         Z3_VERSION="4.13.3"
-        # 아치 조건부 (H4 arm 실증): x64 zip은 arm에서 exec format error —
-        # arm64-glibc-2.34 자산 실존(정적 검증 + hw-smoke arm 실행 실증).
+        # Arch-conditional (H4 arm demonstrated): the x64 zip gives exec format error on arm -
+        # the arm64-glibc-2.34 asset exists (static verification + hw-smoke arm run demonstrated).
         if [ "$(uname -m)" = "aarch64" ]; then
           Z3_ASSET="z3-${Z3_VERSION}-arm64-glibc-2.34.zip"
           Z3_SHA256="5bc5fd2c501445970de3b13d5699ff601ff51d3e496cb15ce67d7ee2a4a93b03"
@@ -1278,7 +1278,7 @@ runs:
         fi
         unzip -q -o /tmp/z3.zip -d /tmp/z3
         mkdir -p "$HOME/.local/bin"
-        # Archive root은 아치별로 다르다 (z3-*/glob이 양쪽 모두 처리)
+        # The archive root differs per arch (z3-*/glob handles both)
         install -m 0755 /tmp/z3/z3-*/bin/z3 "$HOME/.local/bin/z3"
         rm -rf /tmp/z3 /tmp/z3.zip
       shell: bash
@@ -1295,8 +1295,8 @@ runs:
       run: |
         set -e
         JQ_VERSION="1.7.1"
-        # 아치 조건부 (H4 arm 실증 36169781916: jq-linux64 → exec format error 126)
-        # jq-linux-arm64 자산 실존(정적 검증, jqlang/jq tag jq-1.7.1)
+        # Arch-conditional (H4 arm demonstrated 36169781916: jq-linux64 -> exec format error 126)
+        # the jq-linux-arm64 asset exists (static verification, jqlang/jq tag jq-1.7.1)
         if [ "$(uname -m)" = "aarch64" ]; then
           JQ_ASSET="jq-linux-arm64"
           JQ_SHA256="4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5"
