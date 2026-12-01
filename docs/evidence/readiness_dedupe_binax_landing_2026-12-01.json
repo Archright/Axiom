@@ -1,0 +1,121 @@
+{
+  "schema": "axiom.readiness-dedupe-landing.v1",
+  "date": "2026-12-01",
+  "status": "landed-and-observed",
+  "pull_request": {
+    "number": 631,
+    "head_sha": "5334785c0fa1bc339030b334e00b79c1931e5d38",
+    "merge_base": "c717855b62b1110c468cfd2ceb3011603c8bd08a",
+    "base_branch": "main"
+  },
+  "merge_commit": "38445028ee5d60583d52365c598bedae3303866d",
+  "previous_main": "458b4c00e805b536656b83f3b07da70258389dc0",
+  "landing": {
+    "venue": "audited-break-glass",
+    "delegation_comment": "https://github.com/Archright/Axiom/pull/631#issuecomment-7304689262",
+    "merge_queue_entries_before": 0,
+    "rulesets": [
+      {
+        "id": 27097366,
+        "name": "main",
+        "bypass_actors": [
+          {"actor_type": "OrganizationAdmin", "bypass_mode": "pull_request"}
+        ],
+        "pre_projection_sha256": "542936fd7a0b9cc435ef4cdd337378b2950d3a7a7c972dfeb53d1cb63af3d57e",
+        "post_projection_sha256": "542936fd7a0b9cc435ef4cdd337378b2950d3a7a7c972dfeb53d1cb63af3d57e",
+        "restored": true,
+        "current_user_can_bypass_after": "never"
+      },
+      {
+        "id": 27525972,
+        "name": "main-admission",
+        "bypass_actors": [
+          {"actor_type": "OrganizationAdmin", "bypass_mode": "pull_request"}
+        ],
+        "pre_projection_sha256": "a620c70118242b6b28c0d1b60c69650c8223e68cc09430e07a7752ea72766fbe",
+        "post_projection_sha256": "a620c70118242b6b28c0d1b60c69650c8223e68cc09430e07a7752ea72766fbe",
+        "restored": true,
+        "current_user_can_bypass_after": "never"
+      }
+    ],
+    "actuator": {
+      "method": "PUT",
+      "path": "/repos/Archright/Axiom/pulls/631/merge",
+      "body": {"merge_method": "merge", "sha": "5334785c0fa1bc339030b334e00b79c1931e5d38"},
+      "response": {"merged": true, "sha": "38445028ee5d60583d52365c598bedae3303866d"}
+    },
+    "epoch_pin_tws_changed": false,
+    "note": "non-pinned workflow; no epoch/pin/TWS advance"
+  },
+  "change": {
+    "file": ".github/workflows/axiom-operational-slice.yml",
+    "edits": [
+      "producer evidence upload includes bin/ax",
+      "readiness-payload restores the artifact to the repo root (path: .)",
+      "chmod +x bin/ax before the executable check"
+    ],
+    "supporting": [
+      "docs/evidence/readiness_payload_cold_event_frequency_2026-12-01.md",
+      "data/debt_registry.json DEBT#575 contentHash rebind"
+    ]
+  },
+  "debt": {
+    "id": "DEBT#575",
+    "old_sha256": "fddcf4...",
+    "new_sha256": "c33e86961361d96f8d73fdcb4bdabcfc6c680b8f1afc63b557279ddf8cc2599d",
+    "last_verified_at": "2026-12-01"
+  },
+  "bypass_ledger": {
+    "file": "data/ci_optimization/rule_suite_bypass_ledger/ledger.jsonl",
+    "row_id": 5477864254,
+    "before_sha": "458b4c00e805b536656b83f3b07da70258389dc0",
+    "after_sha": "38445028ee5d60583d52365c598bedae3303866d",
+    "pushed_at": "2026-12-01T16:57:51+09:00",
+    "result": "bypass"
+  },
+  "main_push_run": {
+    "id": 46602738409,
+    "event": "push",
+    "head_sha": "38445028ee5d60583d52365c598bedae3303866d",
+    "conclusion": "success",
+    "jobs": [
+      {"name": "static-gates", "conclusion": "success", "seconds": 106},
+      {"name": "axiom-operational-slice", "conclusion": "success", "seconds": 138},
+      {"name": "readiness-payload", "conclusion": "success", "seconds": 175},
+      {"name": "readiness-verdict", "conclusion": "success", "seconds": 11}
+    ],
+    "readiness_payload": {
+      "job_id": 142488884753,
+      "artifact_id": 15464692355,
+      "artifact_bytes": 4802514,
+      "artifact_sha256": "f0ee6785b047e53cd307d147a4d48f04701439833cd94a690b202474b48888d1",
+      "supply_step_seconds": 0,
+      "supply_log": "SUPPLY VERIFY: OK (restored lane) - provenance + byte binding to the evidence run's verifier binary",
+      "cold_compile_executed": false
+    }
+  },
+  "merge_group_observation": {
+    "id": 46604898690,
+    "head_sha": "99d9031ea501d10025d3cc2a5de40d1bc8bca942",
+    "conclusion": "success",
+    "readiness_payload": {
+      "job_id": 142496107253,
+      "supply_step_seconds": 0,
+      "supply_log": "SUPPLY VERIFY: OK (restored lane) - provenance + byte binding to the evidence run's verifier binary",
+      "cold_compile_executed": false
+    },
+    "note": "axiom-operational-slice merge_group run; the same merge_group event's publication-integrity failed nlid on this landing record, fixed by this commit"
+  },
+  "cold_baseline": {
+    "evidence": "docs/evidence/readiness_payload_cold_event_frequency_2026-12-01.md",
+    "cold_events": 5,
+    "readiness_payload_runs": 68,
+    "window_days": 2.4,
+    "cold_compile_seconds_range": [95, 114]
+  },
+  "reproduction": [
+    "gh run view 46602738409 --repo Archright/Axiom --log --job 142488884753",
+    "gh api repos/Archright/Axiom/rulesets/27097366",
+    "gh api repos/Archright/Axiom/rulesets/rule-suites"
+  ]
+}
