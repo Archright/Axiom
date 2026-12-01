@@ -792,21 +792,29 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
       "src.txt -> renamed.txt" in it)
 
   # ── decode-before-judge (issue #359) ──────────────────────────────────
-  ## Escaped Hangul (`\uD55C\uAE00`) is ASCII on the wire, so the default
-  ## evaluator passes it. With the policy switch `decode: enabled: "true"`,
-  ## the decoder runs first and the escaped code points are exposed and
-  ## FAILed, with `postDecode: true` provenance on each violation.
-  proc writePolicyWithDecode(dir, filename: string): string =
-    ## The canonical policy now declares `decode: enabled: "false"`; flip the
-    ## switch in place (appending a second `decode:` key would be a duplicate,
-    ## which the policy parser correctly rejects).
+  ## Escaped Hangul (`\uD55C\uAE00`) is ASCII on the wire. The canonical policy
+  ## enables decode (PR-2 activation), so the decoder runs first, exposes the
+  ## escaped code points, and FAILs with `postDecode: true` provenance. The
+  ## `off` variant pins that disabling decode restores verbatim wire judging.
+  proc writePolicyWithDecodeFlag(dir, filename, flag: string): string =
+    ## Rewrite the canonical `decode.enabled` switch to `flag` (appending a
+    ## second `decode:` key would be a duplicate, which the policy parser
+    ## correctly rejects).
     result = dir / filename
     var text = readFile(ScriptPolicy)
-    if not text.contains("enabled: \"false\""):
-      echo "FATAL: canonical policy has no decode.enabled false switch to flip"
-      quit(1)
-    text = text.replace("enabled: \"false\"", "enabled: \"true\"")
-    writeFile(result, text)
+    for v in ["true", "false"]:
+      if text.contains("enabled: \"" & v & "\""):
+        writeFile(result, text.replace("enabled: \"" & v & "\"",
+          "enabled: \"" & flag & "\""))
+        return
+    echo "FATAL: canonical policy has no decode.enabled switch to flip"
+    quit(1)
+
+  proc writePolicyWithDecode(dir, filename: string): string =
+    writePolicyWithDecodeFlag(dir, filename, "true")
+
+  proc writePolicyWithDecodeOff(dir, filename: string): string =
+    writePolicyWithDecodeFlag(dir, filename, "false")
 
   test "escaped Hangul PASSES when decode is off (ASCII on the wire)":
     let (repo, base) = seedRepo("esc_off")
@@ -814,7 +822,8 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
     commitAll(repo, "escaped korean")
     let head = revParse(repo, "HEAD")
     let outPath = repo.parentDir / "report.json"
-    let r = runScript(repo, base, head, ScriptPolicy, outPath)
+    let policy = writePolicyWithDecodeOff(repo.parentDir, "policy-decode-off.yml")
+    let r = runScript(repo, base, head, policy, outPath)
     if r.code != 0:
       echo "escaped-hangul decode-off expected PASS, got " & $r.code & ":\n" & r.output
     check r.code == 0
@@ -822,14 +831,13 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
     check rep{"decode"}{"enabled"}.getBool() == false
     check rep{"verdict"}.getStr() == "PASS"
 
-  test "escaped Hangul FAILS when decode is on, with postDecode provenance":
+  test "canonical policy enables decode: escaped Hangul FAILS with postDecode provenance":
     let (repo, base) = seedRepo("esc_on")
     writeFile(repo / "esc.txt", "hello \\uD55C\\uAE00 world\n")
     commitAll(repo, "escaped korean")
     let head = revParse(repo, "HEAD")
     let outPath = repo.parentDir / "report.json"
-    let policy = writePolicyWithDecode(repo.parentDir, "policy-decode.yml")
-    let r = runScript(repo, base, head, policy, outPath)
+    let r = runScript(repo, base, head, ScriptPolicy, outPath)
     if r.code != 1:
       echo "escaped-hangul decode-on expected FAIL, got " & $r.code & ":\n" & r.output
     check r.code == 1
@@ -862,7 +870,9 @@ suite "script-scan — added-line Unicode Script allowlist is fail-closed":
     let head = revParse(repo, "HEAD")
     let outPath = repo.parentDir / "report.json"
     var text = readFile(ScriptPolicy)
-    text = text.replace("enabled: \"false\"", "enabled: \"yes\"")
+    text = text.replace("enabled: \"true\"", "enabled: \"yes\"")
+    if text == readFile(ScriptPolicy):
+      text = text.replace("enabled: \"false\"", "enabled: \"yes\"")
     let badPolicy = repo.parentDir / "policy-bad-decode.yml"
     writeFile(badPolicy, text)
     let r = runScript(repo, base, head, badPolicy, outPath)

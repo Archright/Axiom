@@ -1,11 +1,12 @@
 # 359 — NLID / tree-mode / escape-decoding extension of `publication-integrity` (design)
 
-**Status**: Design, ratified in part (PR-1, 2026-12-01). PR-1 implements tree scope
-(`--mode tree`), Migration/Strict adjudication, the fail-closed mode matrix, the tree
-digest/binding, and the declared-asset decision in the evaluator, with tests in
-`tests/ci/`. Escape decoding is wired but OFF. The workflow still invokes `--mode diff`;
-the NLID sub-job, `--require-nlid` activation, and a generated baseline remain PR-2.
-Targets issue #359. This document is a `docs/spec/**` PRODUCT artifact.
+**Status**: Design, ratified in part (PR-1, 2026-12-01; PR-2 activation, 2026-12-01).
+PR-1 implements tree scope (`--mode tree`), Migration/Strict adjudication, the
+fail-closed mode matrix, the tree digest/binding, and the declared-asset decision in the
+evaluator, with tests in `tests/ci/`. PR-2 enables escape/entity decoding in the
+production policy and wires the pure decode test into CI. The workflow still invokes
+`--mode diff`; switching it to tree mode and generating the Migration baseline remain a
+later activation. Targets issue #359. This document is a `docs/spec/**` PRODUCT artifact.
 **Constraints it serves**: ADR-0045 (Accepted), ADR-0050 §c (NLID detector pin),
 `english_only_policy.md` (§5 modes, §7 criteria, §9 pinning, §10 UNKNOWN, §12 report
 shape), ADR-0044 (the Script allowlist this extends), and
@@ -13,17 +14,20 @@ shape), ADR-0044 (the Script allowlist this extends), and
 **Class**: research/design. Nothing here authorizes a workflow or policy activation;
 those are separate break-glass / epoch acts (see §5).
 
-> **Implementation status (2026-12-01, PR-1).** The evaluator now implements the mode
-> matrix, `--mode tree` (full in-scope set from the provenance SSOT), the deterministic
-> tree digest (`binding.treeSha` + `binding.treeDigestSha256`), Migration
+> **Implementation status (2026-12-01, PR-1; updated PR-2).** The evaluator implements
+> the mode matrix, `--mode tree` (full in-scope set from the provenance SSOT), the
+> deterministic tree digest (`binding.treeSha` + `binding.treeDigestSha256`), Migration
 > findings-identity baseline compare, Strict adjudication, and the declared-asset decision
 > (images/PDFs/LFS pointers are assets, not prose). The pure tests
 > (`tests/ci/test_nlid_classify.nim`, `tests/ci/test_publication_decode.nim`) and the
 > end-to-end gate-tool harness (`tests/ci/test_publication_gate_tools.nim`) pin these
-> behaviours. Escape decoding remains **off** (`decode.enabled: "false"`); turning it on
-> and adding the NLID workflow job are PR-2. The tree/NLID dimensions therefore change no
-> landing verdict yet: the production invocation is still
-> `--dimension script-scan --mode diff`.
+> behaviours. Escape/entity decoding is now **ENABLED** in the production policy
+> (`decode.enabled: "true"`): each judged line is decoded before the Script/NLID judges,
+> so the ASCII-escape channel closes; a malformed escape is a blocking UNKNOWN. The NLID
+> sub-job runs on `merge_group`/`schedule`/`workflow_dispatch` with a sha256-pinned
+> Node+franc-min closure. The production landing invocation remains
+> `--dimension script-scan --mode diff`; tree-mode production activation and a generated
+> tree baseline remain later.
 
 ## 0. Ratified decisions (issue #359 PR-1)
 
@@ -96,8 +100,8 @@ The exact claim deliberately excludes the following (carried into every report a
 |---|---|---|
 | Latin-script non-English prose (French, Spanish, German) | Script = Latin is allowlisted; language is never examined | `script-scan-policy.yml:56`; `publication_script_scan_quirks.md:163` |
 | Greek prose | Greek is allowlisted on purpose (math notation) | `script-scan-policy.yml:57` |
-| Unicode escapes (`\uD55C\uAE00`) | ASCII bytes on the wire; the evaluator never decodes | `script-scan-policy.yml:59`; `publication_script_scan_quirks.md:162` |
-| HTML numeric/named entities (`&#54620;`) | ASCII bytes | same |
+| Unicode escapes (`\uD55C\uAE00`) | **CLOSED by decode (PR-2)**: ASCII bytes are decoded before judging, so escaped Hangul FAILs; context-insensitive over-decoding is a declared limitation | `script-scan-policy.yml` (`decode.enabled: "true"`); `publication_decode.nim`; `test_publication_decode.nim` |
+| HTML numeric/named entities (`&#54620;`) | **CLOSED by decode (PR-2)**: decoded against the pinned WHATWG table before judging | same |
 | Percent-encoded UTF-8 (`%ED%95%9C...`) | ASCII bytes | `publication_script_scan_quirks.md:161` (undeclared) |
 | Images / binaries outside `documentExtensions` | binary-skipped, not OCR'd | `script-scan-policy.yml:60`; `publication_script_eval.nim:628-633` |
 | GitHub conversation text (PR titles/bodies/issues/reviews/commits) | not in any tree scan | `script-scan-policy.yml:61`; `english_only_policy.md:53-63` |
