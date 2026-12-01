@@ -1,0 +1,62 @@
+# Translation lineage -- VS-EN-03 AGENTS.md constitution batch (#357).
+#
+# Batch: the meaning-preserving English translation of AGENTS.md (ADR-0045) and
+# the memory-policy marker tokens bound in three locations (ADR-0050 sec.a,
+# decision (A): retain the static check and translate the literals). Scope is
+# exactly the four files below; the rest of src/gate/architecture_policy.lock
+# (pre-existing Korean rationale strings outside [memory_policy_markers]) is out
+# of this batch and untouched.
+#
+# Authority: AGENTS.md sec-1 names the human architect as the only authority that
+# may amend AGENTS.md. ADR-0050 sec.a.2 records that one-time, path-and-purpose
+# scoped instruction (translate AGENTS.md, meaning-preserving; sec-1 immutability
+# continues on the translated file). The repository owner confirmed the
+# English-only option in session on 2026-12-01. The approval is the translation
+# authorization, not a line-by-line prose review.
+#
+# Evidence (ADR-0050 sec.a.3 honesty clause): the static marker block asserts the
+# translated literals -- positive run rc=0, mutation run (one marker removed)
+# rc=1 with "AGENTS.md missing marker: Do not write to memory", restore rc=0;
+# meta_spec_gate PASS; AGENTS.md Hangul code points = 0.
+
+schemaVersion: "axiom.translation-lineage.v1"
+batchId: "2026-11-vs-en-03-agents-constitution"
+sourceBaseCommit: "c717855b62b1110c468cfd2ceb3011603c8bd08a"
+translatedCommit: "e9b22dc2046bd440b406776d9ecfc00571695c7b"
+
+sourcePaths:
+  - path: "AGENTS.md"
+    blobSha256: "bc2674f4680b71bc24fa0540f9de0718376683f30e047fa162850b427a1134e6"
+  - path: "src/core/ast_lint/axiom_ast_lint.nim"
+    blobSha256: "2bf19d6634a0ec035521ee1f2655088a85529e6495e18c0de523e9d1d78b6cc5"
+  - path: "src/gate/architecture_policy.lock"
+    blobSha256: "ab85bde72cff89822e2724c5114776d352edda661d1413c2fe246cb0815a5a10"
+  - path: "docs/agents/memory_policy.md"
+    blobSha256: "5f944df2a1e61418e61ede9c0e6f2fb9c37e6a345b1111a667fbdaa0e92ec3dd"
+
+translatedPaths:
+  - path: "AGENTS.md"
+    blobSha256: "d105f681dd1f8a261f4f968a567c63f5b7df23c582d8df330ae93368636c95bd"
+  - path: "src/core/ast_lint/axiom_ast_lint.nim"
+    blobSha256: "15e0f1b5b8e365a24fa30fea74f1545ed12394b5ac7c8822fbb15706f7127a34"
+  - path: "src/gate/architecture_policy.lock"
+    blobSha256: "69f96296ea589db36de8f962cf442872fde835641004f42400969e8521e993b0"
+  - path: "docs/agents/memory_policy.md"
+    blobSha256: "0f93a5cf8ff617fe8b5209ee133cf809aa04578f9ee4c8fd7b237d54f56f19c9"
+
+engine:
+  name: "opencode"
+  version: "cli"
+  modelId: "surplus/deepseek-v4.1-flash-1017"
+  modelSha256: "declared-unavailable"
+
+glossarySha256: "028021c1c3c937c5d7a777c7b3ed657cc245210ddd710e9a1f688337b49b2b9b"
+
+review:
+  status: "approved"
+  reviewers:
+    - "architect"
+  date: "2026-12-01"
+
+referenceUpdates: []
+exceptions: []
