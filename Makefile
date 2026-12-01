@@ -1605,30 +1605,52 @@ bench-cost-probe:
 # not move the root" FAILED for that reason alone, not because of the code under
 # test. Same source, binary in build/test-fast-out → PASS. Outputs stay under
 # build/ (gitignored) so the tree placement can never change a verdict.
+#
+# Worktree isolation (2026-12-01, DEBT#552 residual): the batch lane's nimcache,
+# rc, and log files used to live under the machine-global /tmp/opencode. Two
+# concurrent test-fast runs in different worktrees then shared one cache root and
+# clobbered each other's rc/log files, so a verdict could describe another
+# session's run (false red). All lane state now lives under this worktree's
+# gitignored build/ tree; /tmp cleanup remains only for stale pre-cutover dirs.
 test-fast: ## L1: 빠른 증분 developer verify (캐시 보존, no LTO, 병렬 유닛, fast gates)
 	@echo "=== [L1] test-fast: incremental developer verification (no release/LTO) ==="
 	@$(MAKE) $(GATES_FAST) || exit 1
-	@mkdir -p /tmp/opencode/ax-unittest-cache build/test-fast-out; \
+	@CACHE=build/nimcache/test-fast; OUT=build/test-fast-out; \
+	mkdir -p "$$CACHE" "$$OUT"; \
 	JOBS=$$(nproc 2>/dev/null); case "$$JOBS" in ''|*[!0-9]*|0) JOBS=1;; esac; \
-	rm -f /tmp/opencode/ax-ut*.rc /tmp/opencode/ax-ut*.log; \
+	rm -f "$$OUT"/ax-ut*.rc "$$OUT"/ax-ut*.log "$$OUT"/ax-ut*.ms "$$OUT"/units.txt "$$OUT"/timings.txt; \
+	printf '%s\n' $(TESTS_FAST_UNIT) > "$$OUT"/units.txt; \
 	i=0; running=0; \
 	for t in $(TESTS_FAST_UNIT); do \
 	  if [ "$$running" -ge "$$JOBS" ]; then wait -n || true; running=$$((running-1)); fi; \
 	  i=$$((i+1)); \
-	  ( AXIOM_CI_PRESERVE_CACHE=1 AXIOM_HERMETIC_BUILDING=1 $(NIM) c -r --hints:off --nimcache:/tmp/opencode/ax-unittest-cache/$$i -o:build/test-fast-out/ax-ut$$i "$$t" \
-	      > /tmp/opencode/ax-ut$$i.log 2>&1; echo $$? > /tmp/opencode/ax-ut$$i.rc ) & \
+	  ( s=$$(date +%s%N 2>/dev/null || echo 0); \
+	    case "$$s" in ''|*[!0-9]*) s=0;; esac; \
+	    AXIOM_CI_PRESERVE_CACHE=1 AXIOM_HERMETIC_BUILDING=1 $(NIM) c -r --hints:off --nimcache:"$$CACHE"/$$i -o:"$$OUT"/ax-ut$$i "$$t" \
+	      > "$$OUT"/ax-ut$$i.log 2>&1; rc=$$?; \
+	    e=$$(date +%s%N 2>/dev/null || echo 0); \
+	    case "$$e" in ''|*[!0-9]*) e=0;; esac; \
+	    echo $$rc > "$$OUT"/ax-ut$$i.rc; \
+	    echo $$(( (e - s) / 1000000 )) > "$$OUT"/ax-ut$$i.ms ) & \
 	  running=$$((running+1)); \
 	done; \
 	wait; \
 	FAIL=0; \
 	N=$$(echo "$(TESTS_FAST_UNIT)" | wc -w); \
 	for i in $$(seq 1 $$N); do \
-	  rc=$$(cat /tmp/opencode/ax-ut$$i.rc 2>/dev/null); \
+	  rc=$$(cat "$$OUT"/ax-ut$$i.rc 2>/dev/null); \
 	  case "$$rc" in ''|*[!0-9]*) echo "[FAIL] unit $$i (missing/invalid rc)"; FAIL=$$((FAIL+1)); continue;; esac; \
-	  if [ "$$rc" -ne 0 ]; then echo "[FAIL] unit $$i (exit $$rc)"; tail -8 /tmp/opencode/ax-ut$$i.log 2>/dev/null; FAIL=$$((FAIL+1)); fi; \
+	  if [ "$$rc" -ne 0 ]; then echo "[FAIL] unit $$i (exit $$rc)"; tail -8 "$$OUT"/ax-ut$$i.log 2>/dev/null; FAIL=$$((FAIL+1)); fi; \
+	done; \
+	for i in $$(seq 1 $$N); do \
+	  ms=$$(cat "$$OUT"/ax-ut$$i.ms 2>/dev/null); \
+	  case "$$ms" in ''|*[!0-9]*) ms=0;; esac; \
+	  printf '%s\t%s\t%s\n' "$$ms" "$$i" "$$(sed -n "$${i}p" "$$OUT"/units.txt)" >> "$$OUT"/timings.txt; \
 	done; \
 	if [ "$$FAIL" -gt 0 ]; then echo "❌ test-fast: $$FAIL unit test(s) failed"; exit 1; fi; \
-	echo "✅ test-fast PASSED — $$i cheap deterministic unit tests green (incremental, no LTO)"
+	echo "✅ test-fast PASSED — $$i cheap deterministic unit tests green (incremental, no LTO)"; \
+	echo "  slowest 10 units (ms  unit):"; \
+	sort -k1,1nr "$$OUT"/timings.txt | head -10 | while IFS=$$'\t' read -r ms idx path; do echo "  $$ms  $$path"; done
 
 # ── 명시적 단일 테스트 타겟 (자동 affected-test selection 대신 수동 선택) ──────
 # 출력 슬롯: 비-CI 호출은 호출별 private mktemp 디렉토리를 쓰고 EXIT trap으로
@@ -1682,8 +1704,8 @@ clean-cache: ## 모든 로컬 reusable cache 명시 제거 (hermetic + compiler 
 # 새로 주장하지 않고 루트 단위로 통째 제거한다(재생성 가능한 캐시). 멤버 이름을 하드코딩하면
 # 새 멤버 추가 시 clean 공백이 그대로 재발하므로 파생된 루트 변수만 참조한다.
 clean-test-cache: ## remove test/debug nimcache and the L1 unit cache (debug/test profile)
-	rm -rf build/nimcache/test build/nimcache/debug $(VERIFY_CONTRACT_NIMCACHE_ROOT) /tmp/opencode/ax-unittest-cache
-	@echo "✅ test/debug nimcache cleared (incl. test-fast unit cache /tmp/opencode/ax-unittest-cache)"
+	rm -rf build/nimcache/test build/nimcache/debug build/nimcache/test-fast $(VERIFY_CONTRACT_NIMCACHE_ROOT) /tmp/opencode/ax-unittest-cache
+	@echo "✅ test/debug nimcache cleared (incl. test-fast unit cache build/nimcache/test-fast)"
 
 clean-release-cache: ## release/danger nimcache 만 제거 (release/LTO profile)
 	rm -rf build/nimcache/release $(VERIFY_CONTRACT_NIMCACHE_ROOT)
