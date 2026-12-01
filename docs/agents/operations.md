@@ -305,6 +305,19 @@ the test is a human org-admin action. Until then this section records a boundary
 that is configured but not yet enforced at the credential layer. It must not be
 restated as "capability removed".
 
+**Audit record (2026-12-01 — break-glass: PR #643 FROZEN waiver, PR #645 rotation repair).** A
+one-shot, architect-waived FROZEN landing (#362 EPOCH-1/2) whose only blocker was the FROZEN
+`SURFACE_FORBIDDEN` verdict was cleared with an audited break-glass cycle: back up both rulesets,
+apply a temporary admin bypass actor, `gh pr merge --admin`, then restore from the pre-change
+backup (the first restore wrote a mutated in-memory object and was corrected from the on-disk
+backup). Its follow-on rotation repair (#645) used a second audited cycle because #643 left the
+checker-closure pin stale and predicate condition ③ (`ROT_OLD_PIN`) then blocks any ordinary
+re-anchor PR; that restore first used UTF-16 backups and was corrected to UTF-8. Post-restore
+readback for both cycles: both rulesets have empty bypass; required contexts and the merge queue
+are unchanged from the backup. This is an **exception, not a routine**, and it is exactly the capability #360
+targets. Procedure and evidence:
+[docs/evidence/ruleset_bypass_breakglass_2026-12-01.md](../evidence/ruleset_bypass_breakglass_2026-12-01.md).
+
 **Observation discipline.** `admission-check` is published by two different apps:
 the admission verifier (app `5795152`, the required context per
 `config/policy/merge_admission.json` `requiredCheckSources`) and the Actions app
