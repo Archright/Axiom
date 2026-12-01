@@ -31,7 +31,7 @@
 ## `unknown > 0` to an UNKNOWN (blocking) verdict and otherwise `nonEnglish > 0`
 ## to FAIL.
 
-import std/tables
+import std/[strutils, tables]
 import core/trusted/layer_declaration
 
 axiomLayer "tools"
@@ -106,3 +106,157 @@ proc classifyNlid*(units: seq[NlidUnit]; detections: seq[NlidDetection];
       inc result.nonEnglish
       result.findings.add(NlidFinding(line: u.line, lang: d.lang,
                                       confidence: d.confidence))
+
+# ---------------------------------------------------------------------------
+# Prose-unit extraction (issue #359, false-positive prevention)
+# ---------------------------------------------------------------------------
+## WHY (measured 2026-12-01): `franc-min` normalizes its top language to
+## confidence 1.0, so `confidenceFloor` cannot filter a bad guess. Judged
+## per-line, short English fragments — a markdown heading, a bullet, a line
+## dominated by inline code — are misclassified as `fra`/`nld`/`tgl` at 1.0 and
+## FAIL the dimension. Judged as a contiguous prose block, the same English text
+## is classified `en`, while real French/Spanish prose stays non-English.
+## Therefore a "unit" is a contiguous block of added prose lines: structural
+## lines (headings, fenced code) and pure code/punctuation lines are excluded,
+## inline code/link markup is stripped, and consecutive prose lines are joined
+## so the detector has the trigram mass it needs. See
+## docs/spec/359_nlid_gate_design.md §2.3.
+
+type
+  NlidLine* = object
+    lineNo*: int    ## 1-based source line of this added prose line
+    text*: string   ## the added line's decoded content
+
+  NlidBlock* = object
+    startLineNo*: int  ## source line of the block's first prose line
+    firstIdx*: int     ## index into the input seq of that first line
+    text*: string      ## normalized, space-joined prose text
+
+func isAsciiLetter(c: char): bool {.raises: [].} =
+  (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z')
+
+func hasAsciiLetter(s: string): bool {.raises: [].} =
+  for c in s:
+    if isAsciiLetter(c):
+      return true
+  false
+
+func collapseSpaces(s: string): string {.raises: [].} =
+  var acc = ""
+  var prevSpace = true
+  for c in s:
+    if c == ' ' or c == '\t':
+      if not prevSpace:
+        acc.add(' ')
+      prevSpace = true
+    else:
+      acc.add(c)
+      prevSpace = false
+  acc.strip()
+
+func stripInlineProse(s: string): string {.raises: [].} =
+  ## Remove markdown inline code spans and link targets so code tokens do not
+  ## skew the language model. `[text](url)` keeps `text`; `` `code` `` is
+  ## dropped. Pure, total over any bytes.
+  var res = ""
+  var i = 0
+  while i < s.len:
+    let c = s[i]
+    if c == '`':
+      inc i
+      while i < s.len and s[i] != '`':
+        inc i
+      if i < s.len:
+        inc i
+      res.add(' ')
+    elif c == '[':
+      var j = i + 1
+      while j < s.len and s[j] != ']':
+        inc j
+      if j + 1 < s.len and s[j + 1] == '(':
+        res.add(s[i + 1 ..< j])
+        var k = j + 2
+        while k < s.len and s[k] != ')':
+          inc k
+        i = if k < s.len: k + 1 else: k
+      else:
+        res.add(c)
+        inc i
+    else:
+      res.add(c)
+      inc i
+  res
+
+func normalizeProseLine(s: string): string {.raises: [].} =
+  ## Strip leading structural markers (blockquote, list bullet, ordered list,
+  ## table pipes) and inline code/link markup, then collapse whitespace.
+  var t = s.strip()
+  while t.startsWith(">"):
+    t = t[1 .. ^1].strip()
+  var stripping = true
+  while stripping:
+    stripping = false
+    if t.len >= 2 and t[0] in {'-', '*', '+'} and t[1] == ' ':
+      t = t[2 .. ^1].strip()
+      stripping = true
+    else:
+      var d = 0
+      while d < t.len and t[d] in {'0'..'9'}:
+        inc d
+      if d > 0 and d < t.len and t[d] == '.':
+        t = t[d + 1 .. ^1].strip()
+        stripping = true
+  if t.len > 0 and t[0] == '|':
+    t = t[1 .. ^1]
+  if t.len > 0 and t[^1] == '|':
+    t = t[0 ..< t.len - 1]
+  collapseSpaces(stripInlineProse(t))
+
+func isStructuralProseLine(s: string): bool {.raises: [].} =
+  ## A line that is never a prose unit: blank, markdown heading, or a code
+  ## fence delimiter. Fenced code *content* is handled by the fence state.
+  let t = s.strip()
+  if t.len == 0:
+    return true
+  if t.startsWith("#"):
+    return true
+  if t.startsWith("```") or t.startsWith("~~~"):
+    return true
+  false
+
+func buildNlidBlocks*(lines: seq[NlidLine]): seq[NlidBlock] {.raises: [].} =
+  ## Pure: segment one contiguous run of added lines (consecutive source lines
+  ## of one file) into prose blocks. Blocks break at blank/heading/fence lines
+  ## and at lines with no alphabetic prose; fenced code is skipped; consecutive
+  ## prose lines are joined so the detector has enough trigram mass.
+  var cur: seq[string] = @[]
+  var curFirst = -1
+  var curStart = 0
+  var inFence = false
+  template flush() =
+    if cur.len > 0:
+      result.add(NlidBlock(startLineNo: curStart, firstIdx: curFirst,
+                           text: cur.join(" ")))
+      cur = @[]
+      curFirst = -1
+  for idx in 0 ..< lines.len:
+    let raw = lines[idx].text
+    let t = raw.strip()
+    if t.startsWith("```") or t.startsWith("~~~"):
+      flush()
+      inFence = not inFence
+      continue
+    if inFence:
+      continue
+    if isStructuralProseLine(raw):
+      flush()
+      continue
+    let norm = normalizeProseLine(raw)
+    if norm.len == 0 or not hasAsciiLetter(norm):
+      flush()
+      continue
+    if cur.len == 0:
+      curFirst = idx
+      curStart = lines[idx].lineNo
+    cur.add(norm)
+  flush()

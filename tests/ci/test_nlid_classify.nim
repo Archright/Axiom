@@ -8,7 +8,7 @@
 ##
 ## Pure function: no git, no rg, no node, no network. Runs anywhere.
 
-import std/unittest
+import std/[strutils, unittest]
 import tools/ci/publication_nlid_classify
 
 const Floor = 0.90
@@ -19,6 +19,9 @@ proc unit(line: int; text: string): NlidUnit =
 
 proc det(line: int; lang: string; conf: float): NlidDetection =
   NlidDetection(line: line, lang: lang, confidence: conf)
+
+proc nl(line: int; text: string): NlidLine =
+  NlidLine(lineNo: line, text: text)
 
 # Long enough (> 40 runes) English / foreign sentences.
 const EnLong = "This line is an ordinary English sentence with enough characters."
@@ -85,3 +88,63 @@ suite "nlid classify — closed criterion counters (issue #359 §2.3)":
     let c = classifyNlid(units, dets, MinLen, Floor)
     check c.nonEnglish == 0
     check c.unknown == 0
+
+suite "nlid prose-block unit extraction (issue #359 false-positive fix)":
+
+  test "heading is structural, not a unit; consecutive prose lines join":
+    let lines = @[nl(1, "## 11. Owner decision"), nl(2, "The gateway owns the"),
+                  nl(3, "commit boundary.")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 1
+    check blocks[0].firstIdx == 1
+    check blocks[0].startLineNo == 2
+    check blocks[0].text == "The gateway owns the commit boundary."
+
+  test "inline code is stripped, not judged as a language token":
+    let lines = @[nl(1, "`src/gate/gateway.nim:445` keeps the door.")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 1
+    check blocks[0].text == "keeps the door."
+
+  test "markdown link keeps its text, drops the url":
+    let lines = @[nl(1, "See [the contract](https://example.com/x) for why.")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 1
+    check blocks[0].text.contains("contract")
+    check not blocks[0].text.contains("https")
+
+  test "fenced code is skipped entirely":
+    let lines = @[nl(1, "prose before the fence."),
+                  nl(2, "```"), nl(3, "let x = 1"), nl(4, "```"),
+                  nl(5, "prose after the fence.")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 2
+    check blocks[0].text == "prose before the fence."
+    check blocks[1].text == "prose after the fence."
+
+  test "blank line splits blocks":
+    let lines = @[nl(1, "first paragraph."), nl(2, ""), nl(3, "second paragraph.")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 2
+    check blocks[0].text == "first paragraph."
+    check blocks[1].text == "second paragraph."
+
+  test "pure code/punctuation line is excluded":
+    let lines = @[nl(1, "normal prose line here."), nl(2, "=== --- +++"),
+                  nl(3, "more prose follows.")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 2
+    check blocks[0].text == "normal prose line here."
+    check blocks[1].text == "more prose follows."
+
+  test "leading list markers are stripped, bullets join into one block":
+    let lines = @[nl(1, "- first bullet point"), nl(2, "- second bullet point")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 1
+    check blocks[0].text == "first bullet point second bullet point"
+
+  test "French prose is preserved for detection (not stripped)":
+    let lines = @[nl(1, FrLong)]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 1
+    check blocks[0].text == FrLong

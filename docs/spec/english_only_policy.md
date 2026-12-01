@@ -208,21 +208,27 @@ string alone is not a pin.
 
 ## 10. UNKNOWN semantics
 
-UNKNOWN is blocking. It is never a pass and never converted to zero. At minimum the
-following are UNKNOWN:
+UNKNOWN is never a pass and never converted to zero. Two classes are distinguished and
+reported separately; they are never summed.
+
+**Evaluator-level UNKNOWN (blocking).** The evaluator cannot adjudicate the claim. The verdict
+is UNKNOWN (exit 2) while any of these hold:
 
 - invalid UTF-8 in an in-scope file;
 - a submodule or gitlink in the in-scope set;
 - a detector that is missing, version-mismatched, unpinned, or lacking a model digest;
 - a baseline that is absent in Migration mode or present in Strict mode;
-- a language classification below the detector's declared confidence floor;
 - an in-scope path that is declared but not readable at the judged commit;
 - a policy file that fails to parse, or a policy digest that does not match the
   report binding;
 - an exception that does not resolve to exactly one tracked path.
 
-The evaluator MUST report the UNKNOWN count and MUST fail the verdict while it is
-non-zero.
+**Per-unit classification UNKNOWN (reported).** A unit the detector cannot classify
+confidently — a span below the declared minimum length, an `und` (undetermined) guess, or a
+guess below the declared confidence floor — increments the `unknown` counter. Ambiguity is not
+evidence of non-English, so under Migration (and the diff adjudication that backs it) this class
+is reported and does not by itself change the verdict; under Strict it blocks, because the
+terminal criteria require `unknown == 0`. It is never converted to `en`.
 
 ## 11. Translation lineage
 
