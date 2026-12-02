@@ -20,7 +20,17 @@
 - New gate harness `check_heredoc2.js`: extracts every `<<DELIM` heredoc in every `.github/workflows/*.yml`, and for `python*` producers runs `ast.parse` on the body. All workflows: **19 heredocs, 0 python syntax errors** (previously 1).
 - PyYAML `safe_load`: OK.
 - Acceptance regex on `closure-watcher.yml`: empty.
-- Production smoke: after landing, the next `closure-watcher` run must have `drift-freshness` not fail with `SyntaxError` (it may still be STALE for an unrelated freshness reason — see #660 note).
+- Production smoke (observed, not predicted): `workflow_dispatch` run `46817431236` at head `89523b2bd5e5b251bfbb230c57acfb6b61e84bab` — `detect` success, **`drift-freshness` success**, `sweep-test-issues` success. The `SyntaxError` is gone.
+
+## Landing evidence (observed)
+
+- PR #661 MERGED via the **merge queue** (not bypass): merge commit `89523b2bd5e5b251bfbb230c57acfb6b61e84bab`, `mergeQueueEntry` went `QUEUED` -> `AWAITING_CHECKS` -> merged.
+- Required contexts at the merge commit: **7/7** satisfied (check-runs: `admission-check`, `publication-integrity`, `readiness-verdict`; merge_group runs at the merge sha: `bsec-integrity`, `debt-registry-gate`, `generation-acceptance`, `axiom-operational-slice`; `publication-integrity` in both).
+- Both rulesets `bypass_actors` length: **0** before and after (no break-glass used).
+
+## Distinction from #660
+
+This record's `drift-freshness` bug is **not** the cause of #660. #660 tracks `admission-ssot-drift` run #29 (`46765453846`, head `726dfd79`, schedule) being RED — that is the real SSOT drift signal (bypass landings produce 2/7 required contexts), unaffected by this heredoc fix.
 
 ## Trust / landing
 
