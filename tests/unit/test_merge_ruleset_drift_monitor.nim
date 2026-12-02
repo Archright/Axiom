@@ -1292,7 +1292,7 @@ suite "the policy-derived verdict context (never hardcoded)":
   test "the attribution default matches the shipped policy constant":
     check DefaultVerdictContext == "admission-check"
 
-suite "classifyPushTrigger — the direct/bypass carryability primitive (ADR-0035 §4(e-1))":
+suite "classifyPushTrigger: the direct/bypass carryability primitive (ADR-0035 4(e-1))":
   test "block form with push is present":
     let t = """
 name: slice

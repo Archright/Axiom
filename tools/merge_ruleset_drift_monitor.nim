@@ -1411,7 +1411,7 @@ func classifyPushTrigger*(workflowText: string): WorkflowPushTrigger {.raises: [
   ## required contexts a DIRECT (bypass) landing can actually carry: only a
   ## workflow with an `on.push` trigger produces a check-run on a push-to-main
   ## landing, so a `merge_group`/`pull_request`-only workflow's context is
-  ## structurally expected-absent there (ADR-0035 §4(e-1)). Both the inline
+  ## structurally expected-absent there (ADR-0035 4(e-1)). Both the inline
   ## form (`on: push`, `on: [push, merge_group]`) and the block form (`on:`
   ## followed by an indented `push:` key) are recognised. A definition whose
   ## top-level keys are present but carry no `on:` block is `wptUnknown` — the
@@ -2043,7 +2043,7 @@ proc main() {.axiomEffect: IoEffect.} =
 
   # ── leg 3: policy <-> live producer (check-runs app id; checks:read) ──
   if observeSha.len > 0:
-    # Landing-kind awareness (ADR-0035 §4(e-1)): a DIRECT (bypass) landing
+    # Landing-kind awareness (ADR-0035 4(e-1)): a DIRECT (bypass) landing
     # cannot carry merge_group-only contexts, so judge only the push-carryable
     # producer set. Positive bypass evidence comes from the rule-suites read;
     # an unreadable/unparsable window keeps the strict full-set judgment
