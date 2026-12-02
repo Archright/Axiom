@@ -2734,7 +2734,7 @@
     "src/core/utils/repo_root.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "887bb4c3b21cd1cad1ffca787ca377d0e4a5de91"
+      "sha": "100cc4a285075c4cdea7d35c29d7b677755d27f0"
     },
     "src/core/utils/shadow_digests.nim": {
       "mode": "100644",
