@@ -19,6 +19,7 @@ import core/proof/proof_integrity
 import core/trusted/axiom_pragmas
 import core/trusted/trust_commit
 import core/types/certificate_types
+import core/utils/repo_root
 import verification/certificate_verifier
 import verification/cert_reconcile
 
@@ -136,7 +137,14 @@ proc getCanonicalVkdMetrics*(
   ## `forceHydration` is retained for API compatibility and ignored — the
   ## journal is always the live authority; no cache/hydration pass exists.
   try:
-    let scope = loadKernelScope(repoRoot / "data" / "verification_scope.lock", failClosed = true)
+    # §1b single canonical resolution: an `ax scope seed` state copy is honored
+    # by report, then the repo/bundle root, then the legacy CWD path. The
+    # resolved path is what fail-closed reads; `repoRoot` stays the journal
+    # authority below.
+    let stateDir = getEnv("AXIOM_STATE_DIR", "").strip()
+    let cwd = getCurrentDir()
+    let scopePath = resolveEffectiveScopeLockPath(stateDir, repoRoot, cwd)
+    let scope = loadKernelScope(scopePath, failClosed = true)
     let totalFuncs = if scope.vksTotal > 0: scope.vksTotal else: scope.kernelTotal
     if totalFuncs <= 0:
       return VkdMetrics(failed: true)

@@ -23,7 +23,7 @@ axiomLayer "infrastructure"
 ## Live builders: liveFetcher/livePoster (bottom of this file).
 ## Journaling the `ledger-append` record is the caller's job (CLI boundary).
 
-import std/[algorithm, json, os, strutils, httpclient, times]
+import std/[algorithm, base64, json, os, osproc, streams, strtabs, strutils, httpclient, times]
 import core/axiom_pragmas
 import core/results
 import verification/canonical_json
@@ -65,6 +65,11 @@ const
     ## Well-known empty-tree OID — the ledger ROOT commit's tree.
   LedgerCommitMessagePrefix* = "axiom: certificate ledger append "
     ## Commit messages are provenance only — the git objects are the store.
+  RefConflictMarker* = "-> 422"
+    ## The conflict marker every ref-CAS transport embeds in a non-fast-forward
+    ## / raced-ref error. `isRefConflictError` and the offline local git
+    ## transport share this ONE spelling so the bounded retry (re-read tip →
+    ## rebuild → CAS) triggers identically for live GitHub and local git.
 
 func singleRefApiPath*(refName: string): string {.raises: [].} =
   ## Single-ref GET/PATCH endpoints take the ref WITHOUT the leading
@@ -212,6 +217,103 @@ func blobEntrySha*(node: JsonNode; certId: string): Result[string, string] {.rai
       return err("ledger_side_ref: blob entry missing sha for " & want & " (fail-closed)")
     return ok(sha.getStr())
   err("ledger_side_ref: certificate " & want & " not in ledger (fail-closed)")
+
+# ---------------------------------------------------------------------------
+# Offline local-git transport — pure plumbing decoders (fail-closed)
+# ---------------------------------------------------------------------------
+#
+# `localGitLedgerTransport` speaks the EXACT same URL-dispatch contract as
+# `liveLedgerTransport` (same 9 shapes, same JSON responses) but resolves them
+# against a dedicated local bare git repo instead of the GitHub REST API. That
+# makes the Rust provenance ledger work with no GITHUB_TOKEN and no network
+# (root cause of issue #667). The decoders below are pure; the subprocess
+# boundary lives outside the pushed `raises: []` scope (mirroring the live
+# transport placement at the bottom of this file).
+
+type
+  GitRunner* = proc(args: seq[string]; stdin: string; env: seq[(string, string)]): Result[string, string]
+    {.raises: [CatchableError, OSError, Exception].}
+    ## Injectable git subprocess runner (argv only — never a shell). `args` is
+    ## the full git argv WITHOUT the program name; `stdin` is written verbatim
+    ## to the child's stdin; `env` entries override the inherited environment.
+    ## Default implementation: `defaultGitRunner`. Tests inject a wrapper to
+    ## simulate a concurrent ref move between the tip read and the CAS patch.
+
+  GitTreeEntry = object
+    ## One `git ls-tree -r -z` record (path + object type + 40-hex oid).
+    path: string
+    kind: string
+    sha: string
+
+func isLocalGitOid(s: string): bool {.raises: [].} =
+  ## Lowercase 40-hex sha-1 object name — the only OID form the consumer
+  ## accepts (and the one `git init --object-format=sha1` forces).
+  if s.len != 40:
+    return false
+  for c in s:
+    if c notin {'0'..'9', 'a'..'f'}:
+      return false
+  true
+
+func parseGitTreeListing(output: string): Result[seq[GitTreeEntry], string] {.raises: [].} =
+  ## Parse the raw `git ls-tree -r --full-tree -z` stream into entries.
+  ## Records are NUL-terminated `<mode> SP <type> SP <oid> TAB <path>`. A
+  ## malformed record, a non-hex oid, or an empty path is an error — never a
+  ## silently skipped entry (an incomplete listing must never look complete).
+  var entries: seq[GitTreeEntry] = @[]
+  var start = 0
+  var i = 0
+  while i <= output.len:
+    if i == output.len or output[i] == '\0':
+      let record = output[start ..< i]
+      start = i + 1
+      if record.len == 0:
+        if i == output.len:
+          break
+        return err("ledger_side_ref: empty ls-tree record (fail-closed)")
+      let tab = record.find('\t')
+      if tab < 0:
+        return err("ledger_side_ref: ls-tree record missing meta/path tab (fail-closed)")
+      let meta = record[0 ..< tab].split(' ')
+      if meta.len != 3:
+        return err("ledger_side_ref: ls-tree meta is not 3 fields (fail-closed)")
+      if not isLocalGitOid(meta[2]):
+        return err("ledger_side_ref: ls-tree oid is not 40 lowercase hex (fail-closed)")
+      if tab + 1 >= record.len:
+        return err("ledger_side_ref: ls-tree record has an empty path (fail-closed)")
+      let path = record[tab + 1 .. ^1]
+      entries.add(GitTreeEntry(path: path, kind: meta[1], sha: meta[2]))
+    inc i
+  ok(entries)
+
+func parseGitCommitTreeOid(output: string): Result[string, string] {.raises: [].} =
+  ## `git cat-file -p <commit>` → the `tree <oid>` header oid. The first line
+  ## IS the tree line for a commit object; anything else is malformed.
+  let nl = output.find('\n')
+  let firstLine = if nl >= 0: output[0 ..< nl] else: output
+  if not firstLine.startsWith("tree ") or firstLine.len <= 5:
+    return err("ledger_side_ref: commit object missing tree header (fail-closed)")
+  let oid = firstLine[5 .. ^1].strip()
+  if not isLocalGitOid(oid):
+    return err("ledger_side_ref: commit tree oid is not 40 lowercase hex (fail-closed)")
+  ok(oid)
+
+func gitUrlSuffix(url: string): Result[string, string] {.raises: [].} =
+  ## The path after `.../git/` in a GitHub Git Data API URL — the dispatch
+  ## key shared by every live URL shape (e.g. `commits/<sha>`,
+  ## `trees/<sha>?recursive=1`, `blobs`, `refs/heads/axiom/...`).
+  const marker = "/git/"
+  let idx = url.find(marker)
+  if idx < 0 or idx + marker.len >= url.len:
+    return err("ledger_side_ref: URL has no /git/ segment (fail-closed)")
+  ok(url[idx + marker.len .. ^1])
+
+func fullRefFromApiPath(path: string): string {.raises: [].} =
+  ## Inverse of singleRefApiPath: `heads/axiom/x` → `refs/heads/axiom/x`.
+  if path.startsWith("refs/"):
+    path
+  else:
+    "refs/" & path
 
 # ---------------------------------------------------------------------------
 # Read side — `ax cert ledger-list` basis (Phase 5 continuity consumption)
@@ -491,7 +593,7 @@ proc isRefConflictError(err: string): bool {.raises: [].} =
   ## "GitHub API PATCH <url> -> 422: ..." — the "-> 422" marker is the
   ## contract. Every other failure (validation, auth, 5xx, malformed
   ## response, missing sha) is NOT a conflict and fails closed at once.
-  "-> 422" in err
+  RefConflictMarker in err
 
 proc ledgerHasCertAtTip(transport: LedgerTransport; repo, tip, certId: string): Result[bool, string]
     {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -806,3 +908,332 @@ proc liveLedgerTransport*(token: string; refName: string = LedgerRefName): Ledge
   let shared = SharedHttpClient()
   LedgerTransport(fetch: liveFetcher(token, shared), post: livePoster(token, shared),
     patch: liveLedgerPatcher(token, shared), tip: liveLedgerTipReader(token, refName, shared))
+
+# ---------------------------------------------------------------------------
+# Offline local-git transport builder (outside the pushed raises:[] scope —
+# the closures spawn real git subprocesses and declare the house exception
+# set). Same 9 URL shapes + JSON responses as liveLedgerTransport, resolved
+# against a dedicated local bare git repo instead of api.github.com. This is
+# the offline/durable path for the Rust provenance ledger (issue #667: no
+# GITHUB_TOKEN / no network required).
+# ---------------------------------------------------------------------------
+
+const
+  LocalGitAuthorName = "axiom-ledger"
+  LocalGitAuthorEmail = "ledger@axiom.local"
+  LocalGitAuthorDate = "@0 +0000"
+    ## Pinned identity/epoch ⇒ deterministic commit OIDs (same objects ⇒ same
+    ## sha every run). Mirrored onto both author and committer.
+  LocalGitZeroOid = "0000000000000000000000000000000000000000"
+    ## The all-zero old-oid — `git update-ref <ref> <new> <zero>` is the
+    ## create-only CAS (fails when the ref already exists).
+
+proc defaultGitRunner*(root: string): GitRunner =
+  ## Default GitRunner: one argv-spawned `git` subprocess in `root` (never a
+  ## shell), stdin written verbatim, stdout+stderr captured together, exit
+  ## code fail-closed. The inherited environment is preserved and `env`
+  ## overrides are layered on top (pinned author/committer, GIT_INDEX_FILE).
+  ## Construction is I/O-free; all transport happens in the returned closure.
+  return proc(args: seq[string]; stdin: string; env: seq[(string, string)]): Result[string, string]
+      {.raises: [CatchableError, OSError, Exception].} =
+    var table = newStringTable(modeCaseSensitive)
+    for key, val in envPairs():
+      table[key] = val
+    for (key, val) in env:
+      table[key] = val
+    var p: Process
+    try:
+      p = startProcess("git", workingDir = root, args = args, env = table,
+        options = {poUsePath, poStdErrToStdOut})
+    except CatchableError as e:
+      return err("local-git ledger: spawn failed for 'git " & args.join(" ") &
+        "' (fail-closed): " & e.msg)
+    try:
+      p.inputStream.write(stdin)
+      p.inputStream.flush()
+      p.inputStream.close()
+      let outp = p.outputStream.readAll()
+      let code = p.waitForExit()
+      p.close()
+      if code != 0:
+        return err("local-git ledger: git " & args.join(" ") &
+          " failed (fail-closed, exit " & $code & "): " & outp)
+      ok(outp)
+    except CatchableError as e:
+      try: p.close()
+      except CatchableError: discard # axiom:best-effort(resource hygiene only; the runner already errs)
+      return err("local-git ledger: capture failed for 'git " & args.join(" ") &
+        "' (fail-closed): " & e.msg)
+
+proc readLocalGitRef(run: GitRunner; refName: string): Result[string, string]
+    {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Tip of `refName`, or ok("") when the ref does not exist. `for-each-ref`
+  ## exits 0 with empty output for an absent ref (unlike `rev-parse --verify`,
+  ## whose non-zero exit must not be conflated with a real git failure), so
+  ## absence stays a first-class result and every other failure fails closed.
+  let r = run(@["for-each-ref", "--format=%(objectname)", refName], "", @[])
+  if r.isErr:
+    return err("local-git ledger: ref read for " & refName & " failed: " & r.error)
+  let tip = r.get.strip()
+  if tip.len == 0:
+    return ok("")
+  if not isLocalGitOid(tip):
+    return err("local-git ledger: ref " & refName &
+      " resolved to a non-40-hex oid (fail-closed)")
+  ok(tip)
+
+proc localGitLedgerTransport*(root: string; refName: string = LedgerRefName;
+    runner: GitRunner = nil): LedgerTransport =
+  ## Offline LedgerTransport backed by the dedicated bare git repo at `root`.
+  ## `root` is initialized (`git init --bare --object-format=sha1`) if it is
+  ## not already a git dir, lazily on first use. `refName` selects the side
+  ## ref the tip closure resolves; PATCH/POST operate on the ref encoded in
+  ## their URL/body (so one transport can drive several side refs, exactly as
+  ## the live transport does). `runner` is injectable for tests (concurrent
+  ## move simulation); nil ⇒ real `git` subprocesses.
+  let run = if runner.isNil: defaultGitRunner(root) else: runner
+  let baseEnv: seq[(string, string)] = @[
+    ("GIT_AUTHOR_NAME", LocalGitAuthorName),
+    ("GIT_AUTHOR_EMAIL", LocalGitAuthorEmail),
+    ("GIT_AUTHOR_DATE", LocalGitAuthorDate),
+    ("GIT_COMMITTER_NAME", LocalGitAuthorName),
+    ("GIT_COMMITTER_EMAIL", LocalGitAuthorEmail),
+    ("GIT_COMMITTER_DATE", LocalGitAuthorDate)]
+  var indexSeq = 0
+
+  let ensureRepo = proc(): Result[bool, string]
+      {.raises: [CatchableError, OSError, Exception].} =
+    if dirExists(root / "objects") and fileExists(root / "HEAD"):
+      return ok(true)
+    if not dirExists(root):
+      try:
+        createDir(root)
+      except OSError as e:
+        return err("local-git ledger: cannot create root " & root & ": " & e.msg)
+    let r = run(@["init", "--bare", "--object-format=sha1"], "", @[])
+    if r.isErr:
+      return err("local-git ledger: git init failed for " & root & ": " & r.error)
+    ok(true)
+
+  let fetch: JsonFetcher = proc(url: string): Result[JsonNode, string]
+      {.raises: [CatchableError, OSError, Exception].} =
+    let ensured = ensureRepo()
+    if ensured.isErr:
+      return err(ensured.error)
+    let suffixRes = gitUrlSuffix(url)
+    if suffixRes.isErr:
+      return err("local-git ledger fetch: " & suffixRes.error)
+    let rest = suffixRes.get
+    if rest.startsWith("commits/"):
+      let sha = rest["commits/".len .. ^1]
+      if not isLocalGitOid(sha):
+        return err("local-git ledger fetch: malformed commit sha in " & url & " (fail-closed)")
+      let r = run(@["cat-file", "-p", sha], "", baseEnv)
+      if r.isErr:
+        return err("local-git ledger fetch: commit read failed: " & r.error)
+      let treeOid = parseGitCommitTreeOid(r.get)
+      if treeOid.isErr:
+        return err("local-git ledger fetch: " & treeOid.error)
+      return ok(%*{"sha": sha, "tree": {"sha": treeOid.get}})
+    if rest.startsWith("trees/"):
+      var sha = rest["trees/".len .. ^1]
+      let q = sha.find('?')
+      if q >= 0:
+        sha = sha[0 ..< q]
+      if not isLocalGitOid(sha):
+        return err("local-git ledger fetch: malformed tree sha in " & url & " (fail-closed)")
+      if sha == EmptyTreeSha:
+        return ok(%*{"tree": newJArray(), "truncated": false})
+      let r = run(@["ls-tree", "-r", "--full-tree", "-z", sha], "", baseEnv)
+      if r.isErr:
+        return err("local-git ledger fetch: tree read failed: " & r.error)
+      let entries = parseGitTreeListing(r.get)
+      if entries.isErr:
+        return err("local-git ledger fetch: " & entries.error)
+      var arr = newJArray()
+      for e in entries.get:
+        arr.add(%*{"path": e.path, "type": e.kind, "sha": e.sha})
+      return ok(%*{"tree": arr, "truncated": false})
+    if rest.startsWith("blobs/"):
+      let sha = rest["blobs/".len .. ^1]
+      if not isLocalGitOid(sha):
+        return err("local-git ledger fetch: malformed blob sha in " & url & " (fail-closed)")
+      let r = run(@["cat-file", "blob", sha], "", baseEnv)
+      if r.isErr:
+        return err("local-git ledger fetch: blob read failed: " & r.error)
+      return ok(%*{"content": base64.encode(r.get), "encoding": "base64"})
+    err("local-git ledger fetch: unrecognized URL shape " & url & " (fail-closed)")
+
+  let post: JsonPoster = proc(url: string; body: string): Result[JsonNode, string]
+      {.raises: [CatchableError, OSError, Exception].} =
+    let ensured = ensureRepo()
+    if ensured.isErr:
+      return err(ensured.error)
+    let suffixRes = gitUrlSuffix(url)
+    if suffixRes.isErr:
+      return err("local-git ledger post: " & suffixRes.error)
+    let rest = suffixRes.get
+    var node: JsonNode
+    try:
+      node = parseJson(body)
+    except CatchableError as e:
+      return err("local-git ledger post: malformed request body: " & e.msg)
+    if rest == "blobs":
+      let contentNode = node{"content"}
+      if contentNode.isNil or contentNode.kind != JString:
+        return err("local-git ledger post: blob body missing string content (fail-closed)")
+      let r = run(@["hash-object", "-w", "--stdin"], contentNode.getStr(), baseEnv)
+      if r.isErr:
+        return err("local-git ledger post: blob create failed: " & r.error)
+      let oid = r.get.strip()
+      if not isLocalGitOid(oid):
+        return err("local-git ledger post: blob oid is not 40 lowercase hex (fail-closed)")
+      return ok(%*{"sha": oid})
+    if rest == "trees":
+      let baseNode = node{"base_tree"}
+      let baseTree = if baseNode.isNil or baseNode.kind != JString: "" else: baseNode.getStr()
+      let treeNode = node{"tree"}
+      if treeNode.isNil or treeNode.kind != JArray:
+        return err("local-git ledger post: tree body missing tree array (fail-closed)")
+      inc indexSeq
+      let idxPath = getTempDir() / ("axiom-ledger-index-" & $getCurrentProcessId() & "-" & $indexSeq)
+      let idxEnv = baseEnv & @[("GIT_INDEX_FILE", idxPath)]
+      let base = if baseTree.len == 0: EmptyTreeSha else: baseTree
+      let rt = run(@["read-tree", base], "", idxEnv)
+      if rt.isErr:
+        try: removeFile(idxPath)
+        except CatchableError: discard # axiom:best-effort(temp index cleanup only)
+        return err("local-git ledger post: read-tree " & base & " failed: " & rt.error)
+      for entry in treeNode.getElems():
+        if entry.kind != JObject:
+          try: removeFile(idxPath)
+          except CatchableError: discard # axiom:best-effort(temp index cleanup only)
+          return err("local-git ledger post: malformed tree entry (fail-closed)")
+        let mode = entry.getOrDefault("mode").getStr("")
+        let path = entry.getOrDefault("path").getStr("")
+        let sha = entry.getOrDefault("sha").getStr("")
+        if mode notin ["100644", "100755", "120000", "160000"]:
+          try: removeFile(idxPath)
+          except CatchableError: discard # axiom:best-effort(temp index cleanup only)
+          return err("local-git ledger post: unsupported tree entry mode '" & mode & "' (fail-closed)")
+        if path.len == 0 or path.startsWith('/') or path.contains('\0'):
+          try: removeFile(idxPath)
+          except CatchableError: discard # axiom:best-effort(temp index cleanup only)
+          return err("local-git ledger post: malformed tree entry path (fail-closed)")
+        if not isLocalGitOid(sha):
+          try: removeFile(idxPath)
+          except CatchableError: discard # axiom:best-effort(temp index cleanup only)
+          return err("local-git ledger post: tree entry sha is not 40 lowercase hex (fail-closed)")
+        let ui = run(@["update-index", "--add", "--cacheinfo", mode, sha, path], "", idxEnv)
+        if ui.isErr:
+          try: removeFile(idxPath)
+          except CatchableError: discard # axiom:best-effort(temp index cleanup only)
+          return err("local-git ledger post: index update failed: " & ui.error)
+      let wt = run(@["write-tree"], "", idxEnv)
+      try: removeFile(idxPath)
+      except CatchableError: discard # axiom:best-effort(temp index cleanup only)
+      if wt.isErr:
+        return err("local-git ledger post: write-tree failed: " & wt.error)
+      let treeOid = wt.get.strip()
+      if not isLocalGitOid(treeOid):
+        return err("local-git ledger post: written tree oid is not 40 lowercase hex (fail-closed)")
+      return ok(%*{"sha": treeOid})
+    if rest == "commits":
+      let treeNode = node{"tree"}
+      let msgNode = node{"message"}
+      if treeNode.isNil or treeNode.kind != JString:
+        return err("local-git ledger post: commit body missing string tree (fail-closed)")
+      if msgNode.isNil or msgNode.kind != JString:
+        return err("local-git ledger post: commit body missing string message (fail-closed)")
+      let tree = treeNode.getStr()
+      if not isLocalGitOid(tree):
+        return err("local-git ledger post: commit tree is not 40 lowercase hex (fail-closed)")
+      if tree == EmptyTreeSha:
+        let et = run(@["hash-object", "-t", "tree", "-w", "--stdin"], "", baseEnv)
+        if et.isErr:
+          return err("local-git ledger post: empty tree materialization failed: " & et.error)
+      var args = @["-c", "commit.gpgsign=false", "commit-tree", tree]
+      let parentsNode = node{"parents"}
+      if not parentsNode.isNil:
+        if parentsNode.kind != JArray:
+          return err("local-git ledger post: commit parents is not an array (fail-closed)")
+        for p in parentsNode.getElems():
+          if p.kind != JString or not isLocalGitOid(p.getStr()):
+            return err("local-git ledger post: commit parent is not 40 lowercase hex (fail-closed)")
+          args.add("-p")
+          args.add(p.getStr())
+      args.add("-F")
+      args.add("-")
+      let r = run(args, msgNode.getStr(), baseEnv)
+      if r.isErr:
+        return err("local-git ledger post: commit create failed: " & r.error)
+      let oid = r.get.strip()
+      if not isLocalGitOid(oid):
+        return err("local-git ledger post: commit oid is not 40 lowercase hex (fail-closed)")
+      return ok(%*{"sha": oid})
+    if rest == "refs":
+      let refNode = node{"ref"}
+      let shaNode = node{"sha"}
+      if refNode.isNil or refNode.kind != JString or refNode.getStr().len == 0:
+        return err("local-git ledger post: ref body missing ref (fail-closed)")
+      if shaNode.isNil or shaNode.kind != JString or not isLocalGitOid(shaNode.getStr()):
+        return err("local-git ledger post: ref body missing 40-hex sha (fail-closed)")
+      let fullRef = refNode.getStr()
+      let r = run(@["update-ref", fullRef, shaNode.getStr(), LocalGitZeroOid], "", baseEnv)
+      if r.isErr:
+        return err("local-git ledger POST " & url & " " & RefConflictMarker &
+          ": ref create rejected (already exists / raced): " & r.error)
+      return ok(%*{"ref": fullRef, "object": {"sha": shaNode.getStr()}})
+    err("local-git ledger post: unrecognized URL shape " & url & " (fail-closed)")
+
+  let patch: JsonPatcher = proc(url: string; body: string): Result[JsonNode, string]
+      {.raises: [CatchableError, OSError, Exception].} =
+    let ensured = ensureRepo()
+    if ensured.isErr:
+      return err(ensured.error)
+    let suffixRes = gitUrlSuffix(url)
+    if suffixRes.isErr:
+      return err("local-git ledger patch: " & suffixRes.error)
+    let rest = suffixRes.get
+    if not rest.startsWith("refs/"):
+      return err("local-git ledger patch: unrecognized URL shape " & url & " (fail-closed)")
+    let fullRef = fullRefFromApiPath(rest["refs/".len .. ^1])
+    var node: JsonNode
+    try:
+      node = parseJson(body)
+    except CatchableError as e:
+      return err("local-git ledger patch: malformed request body: " & e.msg)
+    let shaNode = node{"sha"}
+    if shaNode.isNil or shaNode.kind != JString or not isLocalGitOid(shaNode.getStr()):
+      return err("local-git ledger patch: body missing 40-hex sha (fail-closed)")
+    let newSha = shaNode.getStr()
+    let forceNode = node{"force"}
+    if not forceNode.isNil and forceNode.kind == JBool and forceNode.getBool():
+      return err("local-git ledger patch: force=true is forbidden (fail-closed)")
+    let cur = readLocalGitRef(run, fullRef)
+    if cur.isErr:
+      return err("local-git ledger patch: " & cur.error)
+    if cur.get.len == 0:
+      return err("local-git ledger PATCH " & url & " " & RefConflictMarker &
+        ": ref " & fullRef & " does not exist (fail-closed)")
+    let anc = run(@["merge-base", "--is-ancestor", cur.get, newSha], "", baseEnv)
+    if anc.isErr:
+      return err("local-git ledger PATCH " & url & " " & RefConflictMarker &
+        ": non-fast-forward update rejected: " & anc.error)
+    let upd = run(@["update-ref", fullRef, newSha, cur.get], "", baseEnv)
+    if upd.isErr:
+      return err("local-git ledger PATCH " & url & " " & RefConflictMarker &
+        ": ref moved concurrently (CAS failed): " & upd.error)
+    ok(%*{"object": {"sha": newSha}})
+
+  let tip: LedgerTipFetcher = proc(repo: string): Result[string, string]
+      {.raises: [CatchableError, OSError, Exception].} =
+    if repo.len == 0:
+      return err("local-git ledger: empty repo")
+    let ensured = ensureRepo()
+    if ensured.isErr:
+      return err(ensured.error)
+    readLocalGitRef(run, refName)
+
+  LedgerTransport(fetch: fetch, post: post, patch: patch, tip: tip)

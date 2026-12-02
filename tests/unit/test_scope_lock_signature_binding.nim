@@ -28,7 +28,7 @@
 ## Run: nim c -r --path:src --hints:off --warnings:off \
 ##        tests/unit/test_scope_lock_signature_binding.nim
 
-import std/[json, os, strutils]
+import std/[json, os, strutils, osproc]
 import core/trusted/axiom_pragmas
 import verification/rust_input_contract
 
@@ -273,6 +273,98 @@ proc main() =
     assert b.checked and (not b.ok), "a tampered committed lock must not pass"
     assert "signatureHash mismatch" in b.reason, "reason: " & b.reason
     assert "axiom_u64_probe::u64_add" in b.reason, "reason: " & b.reason
+
+  # ── (h) every committed lock has an explicit, pinned binding verdict ────
+  # The defect this closes (issue #670): the escape lock was authored under a
+  # pub-STRIPPED canonicalisation, and a later canonicalisation change (v0.6.7
+  # retains `pub`) silently orphaned it. Enumerating EVERY git-tracked lock
+  # with a pinned verdict means such a change cannot leave any lock unreviewed.
+  echo "=== (h) all tracked scope locks have explicit expected verdicts ==="
+
+  type ExpectedLock = tuple[path: string, checked, ok: bool, bound: int]
+
+  const ExpectedLocks: array[11, ExpectedLock] = [
+    # path, checked, ok, bound (-1 = not applicable)
+    ("data/verification_scope.lock", true, true, 6),
+    ("experiments/serde-json-escape-slice-2026-11/inputs/verification_scope.lock",
+      true, true, 2),
+    ("experiments/n1-identity-mismatch-2026-11-04/state_b/data/verification_scope.lock",
+      true, true, 6),
+    ("experiments/n1-identity-mismatch-2026-11-04/state_m/data/verification_scope.lock",
+      true, false, -1),
+    ("experiments/act2-r0-atom-getbitsbe/state_seed/verification_scope.lock",
+      false, true, -1),
+    ("experiments/serde-json-claim-2026-10-31/state_probe/data/verification_scope.lock",
+      true, true, 2),
+    # d1..d5 declare an EXTERNAL subject module `src/error.rs` (serde_json) that
+    # is not in this repo: resolved (checked) but fail-closed "module
+    # unresolvable" — an external-subject classification, never a silent skip.
+    ("experiments/serde-json-claim-2026-10-31/state_d1/data/verification_scope.lock",
+      true, false, -1),
+    ("experiments/serde-json-claim-2026-10-31/state_d2/data/verification_scope.lock",
+      true, false, -1),
+    ("experiments/serde-json-claim-2026-10-31/state_d3/data/verification_scope.lock",
+      true, false, -1),
+    ("experiments/serde-json-claim-2026-10-31/state_d4/data/verification_scope.lock",
+      true, false, -1),
+    ("experiments/serde-json-claim-2026-10-31/state_d5/data/verification_scope.lock",
+      true, false, -1),
+  ]
+
+  proc gitTrackedLocks(root: string): seq[string] =
+    ## The authoritative set of locks is what git tracks; a gitignored run
+    ## state must not force a spurious ExpectedLocks entry.
+    let res = execCmdEx("git ls-files \"*verification_scope.lock\"",
+                        workingDir = root)
+    if res.exitCode != 0:
+      raise newException(IOError, "git ls-files failed (exit " &
+        $res.exitCode & "): " & res.output)
+    for raw in res.output.splitLines():
+      let p = raw.strip()
+      if p.len > 0:
+        result.add(p.replace('\\', '/'))
+
+  check "every git-tracked verification_scope.lock is in ExpectedLocks":
+    let root = repoRoot()
+    let tracked = gitTrackedLocks(root)
+    for e in ExpectedLocks:
+      assert e.path in tracked, "expected lock '" & e.path &
+        "' is not git-tracked (tracked: " & $tracked & ")"
+    for t in tracked:
+      var found = false
+      for e in ExpectedLocks:
+        if e.path == t: found = true
+      assert found, "tracked lock '" & t & "' has no expected-verdict entry " &
+        "in ExpectedLocks — add one so a canonicalisation change cannot orphan it"
+
+  for e in ExpectedLocks:
+    check "lock '" & e.path & "' checked=" & $e.checked & " ok=" & $e.ok &
+          " bound=" & $e.bound:
+      let root = repoRoot()
+      let full = root / e.path
+      assert fileExists(full), "expected lock file does not exist: " & full
+      let lock = parseFile(full)
+      let scope = validateRustScopeSection(lock)
+      assert scope.checked == e.checked,
+        "validateRustScopeSection.checked: expected " & $e.checked & " got " &
+        $scope.checked & " (reason: " & scope.reason & ")"
+      assert scope.ok, "expected lock schema to be well-formed: " & scope.reason
+      let b = verifyRustSignatureBinding([root], lock)
+      assert b.checked == e.checked,
+        "verifyRustSignatureBinding.checked: expected " & $e.checked & " got " &
+        $b.checked & " (reason: " & b.reason & ")"
+      assert b.ok == e.ok,
+        "verifyRustSignatureBinding.ok: expected " & $e.ok & " got " & $b.ok &
+        " (reason: " & b.reason & ")"
+      if e.bound >= 0:
+        assert b.boundTargets == e.bound,
+          "boundTargets: expected " & $e.bound & " got " & $b.boundTargets &
+          " (reason: " & b.reason & ")"
+      # The d1..d5 external-subject locks must fail for the documented reason,
+      # not for some unrelated drift.
+      if e.path.startsWith("experiments/serde-json-claim-2026-10-31/state_d"):
+        assert "module unresolvable" in b.reason,
+          "external-subject lock must fail as module-unresolvable: " & b.reason
 
   # ── summary ────────────────────────────────────────────────────────────
   echo ""
