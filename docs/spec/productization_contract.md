@@ -34,6 +34,7 @@
 - 번들 tar.gz: `ax`(루트 직접 배치 — `bin/` 하위 배치 시 SourceCoherence FATAL) + `config/spec/` + `data/verification_scope.lock`·`data/baseline.json`·`data/bug_attribution/` + 루트 앵커 `.axiom_root`
 - SHA256SUMS + attestation bundle(오프라인 `--bundle` 검증, `--signer-repo Archright/Axiom` 핀) + manifest.json(버전·원본 소스 커밋·빌드 SHA·바이너리 sha256)
 - 태그 = `axiom.nimble` 버전(release-ship verify-metadata 게이트 준수)
+- Release name = the normalized tag, exactly `vX.Y.Z`, for both the Axiom release and the Archright/axiom-cli binary release; release-ship asserts the published `.name` fail-closed.
 
 **실행 계약**:
 
