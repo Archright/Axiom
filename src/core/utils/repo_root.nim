@@ -87,7 +87,7 @@ proc resolveRepoRoot*(): string {.axiomEffect: IOEffect.} =
   ## Calls findRepoRoot at runtime — allows exported proc address checks.
   findRepoRoot()
 
-proc scopeLockCandidates*(stateDir, rootDir, cwd: string): seq[string] {.raises: [].} =
+func scopeLockCandidates*(stateDir, rootDir, cwd: string): seq[string] {.raises: [].} =
   ## Canonical verification_scope.lock search order (contract §1b): the seeded
   ## state copy wins, then the resolved repo/bundle root, then the process CWD.
   ## The state candidate is omitted when AXIOM_STATE_DIR is unset/empty.

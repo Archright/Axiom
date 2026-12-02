@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "created": "2026-12-01T19:02:32+09:00",
-  "total_violations": 4378,
+  "created": "2026-12-03T02:45:03+09:00",
+  "total_violations": 4385,
   "by_severity": {
-    "warning": 4008,
+    "warning": 4015,
     "error": 370
   },
   "violations": [
@@ -50,10 +50,10 @@
       "severity": "warning"
     },
     {
-      "id": "85c4a4e1de82edfe4a80ca8b048a0e82cba8eaa5648e6eb7610edca413f7898e",
+      "id": "b9ec05c444ea05b7304e9e6946fde40ce093f0d0f5caf3c1d9dc08dae38119bb",
       "rule": "SoC",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 107 imports (layer cli max 30)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 108 imports (layer cli max 30)",
       "severity": "warning"
     },
     {
@@ -67,161 +67,161 @@
       "id": "c35f7534a6853596cd08b5f87679ce2409223449b25505479c5cabfcd838b9a7",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:590 function runBatchVerification spans 354 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:591 function runBatchVerification spans 354 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "80a96172c053a47b1f69f784bb891c6f9d85752fd66566853a6785088f24ed22",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1355 function loadBase36OverlayDomain spans 63 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1356 function loadBase36OverlayDomain spans 63 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "a25793452eac0841ab288bbc3a1f581ef71162308c2c8cb6aea3b3b2c6d40441",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1504 function loadBase32RemOverlayDomain spans 61 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1505 function loadBase32RemOverlayDomain spans 61 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "ee1dd821873b72e36cc6b5eba8f9cdc3803fab0d2c3eef07f3504e16e7da0113",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1672 function validateCoutOverlayNode spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1673 function validateCoutOverlayNode spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "d45afc0564969851a7201888d3da982561d183b4d0bd03cbb642e62005ea8419",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1976 function validateTomlD2AgentOverlayNode spans 98 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1977 function validateTomlD2AgentOverlayNode spans 98 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "406c7ddf57a37198c08d0c7310aea5b253a44445c5e8b2725e31aebb91baeb00",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:2457 function validateNimLibp2pBytesviewSliceOverlayNode spans 88 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:2458 function validateNimLibp2pBytesviewSliceOverlayNode spans 88 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "b404fab962dbe843c4970374248593b1bfead561bd825879274e433fc5b747be",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:2909 function validateSidecarOverlayNode spans 71 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:2910 function validateSidecarOverlayNode spans 71 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "31303824c513a84ff3f5ec33f6ad8d6902054fe836b394ce87aa7c3cd1a17de0",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:3316 function substituteParamUse spans 66 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:3317 function substituteParamUse spans 66 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4186b58f52180ebd94dc20151fca06a364f796bb86d8a8937058114992b49b80",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:3743 function validateJrpcErrclassOverlayNode spans 141 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:3744 function validateJrpcErrclassOverlayNode spans 141 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4fcfd5b0cd2c935796128aff758d0dc316e567319a484c6c410c5e72d6a6821e",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4029 function synthesizeJrpcErrclassCandidates spans 125 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4030 function synthesizeJrpcErrclassCandidates spans 125 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f79f881fad2162fde1301f81b45bada0245566c72c682cc4fb0b39f74ce2ca78",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4233 function synthesizeTomlD2AgentCandidate spans 122 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4234 function synthesizeTomlD2AgentCandidate spans 122 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "bf506c4b719aecfa9ba38ae8df9dfc81a9ac66378e3695f5cc6d5a6896d09399",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4416 function synthesizeNimLibp2pBytesviewSliceCandidate spans 121 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4417 function synthesizeNimLibp2pBytesviewSliceCandidate spans 121 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "51722c9e3aa69f190b516315efafe540420314e6ef03770859784489e363c584",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4603 function synthesizeNimSidecarCandidates spans 192 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4604 function synthesizeNimSidecarCandidates spans 192 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4c9bda5768ea5ce1f90d532efe0e74473757accbbb536f51c84212efae4f6458",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4820 function synthesizeBase36RelationalCandidate spans 144 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4821 function synthesizeBase36RelationalCandidate spans 144 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "d8e734565445b1764098926501a478d31629d0b877b497fae8dbabf3164078ff",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5008 function synthesizeBase32RemRangeCandidate spans 168 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5009 function synthesizeBase32RemRangeCandidate spans 168 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a57c68ac9429521e5d8768d939e167720fa70ce06bc4e8b8f88e5edde3610ce",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5061 function findRemTerm spans 55 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5062 function findRemTerm spans 55 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "d72ae8dd60e478125c61fce5494574b5166984b6481b8105ea24801f232b574e",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5232 function synthesizeBase36CoutCandidate spans 119 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5233 function synthesizeBase36CoutCandidate spans 119 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "8f74c2349eeda0c8c8d690397ec9e3276ca707206809bf76d9108b1c2adba7f5",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5442 function publishExternalCandidate spans 52 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5443 function publishExternalCandidate spans 52 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "cb0ae314c6abb2f8425305a6a9d672fd3328f742875c5ad85aa0a00bb587e53a",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6174 function runVerificationWaves spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6175 function runVerificationWaves spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "23fcc011f268f0a75c14c48ad43e76bc0c22596ec4bc80435878641ffe5bb82a",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6689 function prepareProofRun spans 240 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6692 function prepareProofRun spans 240 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "a3fc4361c3d1a29b4f8206c908d88fdd111e29afd14ab66bc974ba8cb9cff192",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7001 function appendDisplayAndPersist spans 122 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7004 function appendDisplayAndPersist spans 122 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "9a25fa23ae9cdc0a3e0ae6f54b460b697884ad591912809bb6d153a1c6406b8a",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7148 function runProofPipeline spans 52 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7151 function runProofPipeline spans 52 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "9d157af42d3928f82a3342e6fd864ee86038f11efbd5188344bd60cba2862753",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7237 function runAxiomEngineCli spans 163 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7240 function runAxiomEngineCli spans 163 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -512,31 +512,31 @@
       "severity": "warning"
     },
     {
-      "id": "0fe4d2b3d1323409221309a3ac01c336e190fa4ab680b037c1de24cfb1d682b0",
+      "id": "481f98f15f5fc9619c7302dc906ec8f4fa9346f765db0ce488bdb0a465722439",
       "rule": "SoC",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim has 33 imports (layer cli max 30)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim has 34 imports (layer cli max 30)",
       "severity": "warning"
     },
     {
       "id": "87c60ccfb5b93c9697cddcaa93f3566f01240d1a8ead5e40855a9d3ac41bba35",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:211 function specPrimary spans 55 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:212 function specPrimary spans 55 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "a3e2b6e2b2644e0df62f59564bcdfddbdc2f4151e518731e585196b5de4c7aa3",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:585 function measureSkReportIdentity spans 99 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:586 function measureSkReportIdentity spans 99 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "59d1d020bb750801990bb4b7b7898f50642c6369308f65534f566cee392d093c",
+      "id": "444fcbc5471140c39eecf7cd9b442286e0774bb7cc3dec443cdf5ec90fa2f9c8",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:893 function runRustLaneCli spans 425 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:977 function runRustLaneCli spans 436 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -547,10 +547,10 @@
       "severity": "warning"
     },
     {
-      "id": "294ca8d16217a2f12f9601ac8940cb9d800ae3995fa4b14f068c91a7bb688d0c",
+      "id": "4df3f71dde6213badb3422eeecfabe7e8bbb9c69c3648de713939f6e4aab00cd",
       "rule": "SOLID",
       "file": "src/cli/scope_cli.nim",
-      "detail": "[soc-surface-area] src/cli/scope_cli.nim:204 function runScopeCli spans 63 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/scope_cli.nim:208 function runScopeCli spans 115 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3697,17 +3697,24 @@
       "severity": "warning"
     },
     {
-      "id": "7311b19472471340f6e4b20b325461635b43612004dad4e0b801547e12632f59",
+      "id": "1ecca3431c933f21ceb683b2de2a112c9200ec5a68d7b05fbe55e20feb25f359",
       "rule": "SOLID",
       "file": "src/verification/ledger_side_ref.nim",
-      "detail": "[soc-surface-area] src/verification/ledger_side_ref.nim has 22 exported functions (layer verification max 20)",
+      "detail": "[soc-surface-area] src/verification/ledger_side_ref.nim has 24 exported functions (layer verification max 20)",
       "severity": "warning"
     },
     {
       "id": "7b795d5d44086ed8edb42576ac07b30a631c3fe74db723e755079a8c6d65f289",
       "rule": "SOLID",
       "file": "src/verification/ledger_side_ref.nim",
-      "detail": "[soc-surface-area] src/verification/ledger_side_ref.nim:511 function appendCertificate spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/ledger_side_ref.nim:613 function appendCertificate spans 79 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
+      "id": "bec6f1541dac5572748de1f315378f5aadf76c2e104c8e74704583548b8380b2",
+      "rule": "SOLID",
+      "file": "src/verification/ledger_side_ref.nim",
+      "detail": "[soc-surface-area] src/verification/ledger_side_ref.nim:986 function localGitLedgerTransport spans 244 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4779,6 +4786,13 @@
       "rule": "SOLID",
       "file": "src/cli/release_cli.nim",
       "detail": "[solid-ocp] src/cli/release_cli.nim has 9 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
+      "severity": "warning"
+    },
+    {
+      "id": "2ffba2c184a46177073a111da7369bd9edd32f3984365b4d94d72c29f600e8e8",
+      "rule": "SOLID",
+      "file": "src/cli/scope_cli.nim",
+      "detail": "[solid-ocp] src/cli/scope_cli.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -7732,14 +7746,14 @@
       "id": "ff0bb3faee03651bad0cff9450627e5f16b27cda05ae43d18d0fd740fd173811",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[safety-proc-purity] newGateReporter (src/cli/axiom_engine.nim:305) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] newGateReporter (src/cli/axiom_engine.nim:306) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "49694305a376a499e1483b5224f1e4acdf44a0de7ac984301491903d9a2b28e0",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[safety-proc-purity] report (src/cli/axiom_engine.nim:307) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] report (src/cli/axiom_engine.nim:308) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -7886,14 +7900,14 @@
       "id": "4833bc0a38357b2c375e1529b4fbb95c948ae46344153eb6ef429015dc499893",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[safety-proc-purity] classifyIssuanceBlock (src/cli/rust_lane_cli.nim:692) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] classifyIssuanceBlock (src/cli/rust_lane_cli.nim:693) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "4b324ccdd1cf25efaab4a59d6dde7a8bfe0bdb0a0968ad12e2af46ee87563578",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[safety-proc-purity] entryFor (src/cli/rust_lane_cli.nim:994) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] entryFor (src/cli/rust_lane_cli.nim:1087) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -8769,6 +8783,13 @@
       "rule": "SAFETY-proc-purity",
       "file": "src/core/utils/idempotent_write.nim",
       "detail": "[safety-proc-purity] writeFileIdempotent (src/core/utils/idempotent_write.nim:8) is proc but has no transitive I/O calls. Convert to func.",
+      "severity": "warning"
+    },
+    {
+      "id": "8bf485bb4921929476fc2fefef56f2eb8fa41a11ee5a7902028b8f85657460be",
+      "rule": "SAFETY-proc-purity",
+      "file": "src/core/utils/repo_root.nim",
+      "detail": "[safety-proc-purity] resolveEffectiveScopeLockPath (src/core/utils/repo_root.nim:100) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -10301,7 +10322,7 @@
       "id": "4faa5c473a2c2ed7be259436a738b6f3eeb5ff25e359365dd998900e01294657",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/ledger_side_ref.nim",
-      "detail": "[safety-proc-purity] isRefConflictError (src/verification/ledger_side_ref.nim:487) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] isRefConflictError (src/verification/ledger_side_ref.nim:589) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -14243,6 +14264,13 @@
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/core/utils/repo_root.nim",
       "detail": "[purity-new-code-must-be-func] src/core/utils/repo_root.nim:85 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "severity": "warning"
+    },
+    {
+      "id": "f451e36f669f90365df594eb3574c9a7b1e24f0fa1bfa5804314d534e43743a1",
+      "rule": "PURITY-new-code-must-be-func",
+      "file": "src/core/utils/repo_root.nim",
+      "detail": "[purity-new-code-must-be-func] src/core/utils/repo_root.nim:100 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -21795,7 +21823,7 @@
       "id": "acaddfad35d3477f9b819a3e9a60a8260e3c2d680f546d22b7db2cf9c87cb1fa",
       "rule": "HYGIENE-when-isMainModule-in-test",
       "file": "tests/unit/test_scope_lock_signature_binding.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_signature_binding.nim:288 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_signature_binding.nim:380 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -24617,6 +24645,13 @@
       "rule": "EFFECT-transitive-io",
       "file": "src/core/types/z3_solver_config.nim",
       "detail": "[effect-transitive-io] resolveZ3Path transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "b7cd0f5fc9d7a0ae0abc691aafdb1ba22b9f6dd034762db0387f87576169d522",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/core/utils/repo_root.nim",
+      "detail": "[effect-transitive-io] resolveEffectiveScopeLockPath transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
     {
@@ -27949,6 +27984,20 @@
       "rule": "EFFECT-transitive-io",
       "file": "src/verification/ledger_side_ref.nim",
       "detail": "[effect-transitive-io] liveLedgerTransport transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "e50e3164a33f7b7f11028d1113686c09a6e80e15e35a110045951079b7f506d0",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/verification/ledger_side_ref.nim",
+      "detail": "[effect-transitive-io] defaultGitRunner transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "3e6f9ff879164dd1859d055764f0bc5402ce889a1df84f3a658e0caf5f2f173b",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/verification/ledger_side_ref.nim",
+      "detail": "[effect-transitive-io] localGitLedgerTransport transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
     {
