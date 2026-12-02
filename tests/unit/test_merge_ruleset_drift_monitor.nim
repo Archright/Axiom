@@ -1291,3 +1291,81 @@ suite "the policy-derived verdict context (never hardcoded)":
 
   test "the attribution default matches the shipped policy constant":
     check DefaultVerdictContext == "admission-check"
+
+suite "classifyPushTrigger: the direct/bypass carryability primitive (ADR-0035 4(e-1))":
+  test "block form with push is present":
+    let t = """
+name: slice
+on:
+  pull_request:
+  merge_group:
+  push:
+  workflow_dispatch:
+jobs:
+  a:
+    runs-on: ubuntu-latest
+"""
+    check classifyPushTrigger(t) == wptPresent
+
+  test "block form without push is absent (merge_group/pull_request only)":
+    let t = """
+on:
+  pull_request:
+  merge_group:
+"""
+    check classifyPushTrigger(t) == wptAbsent
+
+  test "a name: key before on: does not confuse the scan":
+    let t = """
+name: bsec
+on:
+  merge_group:
+  pull_request:
+"""
+    check classifyPushTrigger(t) == wptAbsent
+
+  test "inline scalar on: push is present":
+    check classifyPushTrigger("on: push\n") == wptPresent
+
+  test "inline flow list containing push is present":
+    check classifyPushTrigger("on: [pull_request, push]\n") == wptPresent
+
+  test "inline flow list without push is absent":
+    check classifyPushTrigger("on: [pull_request, merge_group]\n") == wptAbsent
+
+  test "a comment-only on: then an indented push child is present":
+    let t = """
+on:  # triggers
+  push:  # daily
+    branches: [main]
+"""
+    check classifyPushTrigger(t) == wptPresent
+
+  test "no on: block is unknown (never absent — fail-closed caller keeps it)":
+    check classifyPushTrigger("jobs:\n  a:\n    runs-on: ubuntu-latest\n") == wptUnknown
+    check classifyPushTrigger("") == wptUnknown
+
+suite "workflowPathForContext — context -> declared workflow file":
+  test "requiredValidations job resolves to its workflowPath":
+    let p = %* {"requiredValidations": [
+      {"job": "bsec-integrity", "workflowPath": ".github/workflows/bsec-integrity.yml"}]}
+    check workflowPathForContext(p, "bsec-integrity") == ".github/workflows/bsec-integrity.yml"
+
+  test "requiredWorkflowDetection verdictJob resolves to its workflowPath":
+    let p = %* {"requiredWorkflowDetection":
+      {"verdictJob": "admission-check",
+       "workflowPath": ".github/workflows/admission-gate-v2.yml"}}
+    check workflowPathForContext(p, "admission-check") == ".github/workflows/admission-gate-v2.yml"
+
+  test "an unknown context yields the empty string (caller fails closed)":
+    check workflowPathForContext(%* {}, "nope") == ""
+    check workflowPathForContext(nil, "nope") == ""
+
+suite "isBypassLanding — matching the observed SHA against bypass landings":
+  test "a matching after_sha is a bypass landing":
+    check isBypassLanding(@[BypassLanding(afterSha: "abc123")], "abc123")
+
+  test "a non-matching or empty sha is not a bypass landing":
+    check not isBypassLanding(@[BypassLanding(afterSha: "abc123")], "def456")
+    check not isBypassLanding(@[BypassLanding(afterSha: "abc123")], "")
+    check not isBypassLanding(@[], "abc123")

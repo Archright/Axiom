@@ -191,6 +191,27 @@ docs/spec/diagnostic_execution_delegation.md §2). 그 경우 job 자신의
 명시 보고한다(degraded mode — 조용한 생략 금지, 부분 판정을 전체 GREEN으로
 위장하지 않는다).
 
+### (e-1) The direct (bypass) producer set (landing-mode-aware leg 3)
+
+When the observed SHA is confirmed a **direct (bypass) landing** by the
+rule-suites `result=bypass` feed, leg 3 judges not the whole policy
+expectation set but only **the context set a push-to-main landing can actually
+carry**. The carryable set is derived from each workflow definition's `on:`
+triggers, never hardcoded: only a workflow with `on.push` produces a check-run
+on a push-to-main landing, so a `merge_group`/`pull_request`-only workflow's
+context is **structurally expected-absent** on a direct landing and is not
+DRIFT. Today only `.github/workflows/axiom-operational-slice.yml` carries
+`on.push`, so the carryable set is `axiom-operational-slice` and
+`readiness-verdict`. The App-gate verdict of a bypass landing is attributed by
+leg 4 at the PR head.
+
+The boundary is fail-closed: an unreadable workflow file or an unrecognised
+`on:` block keeps the context **carryable** (an expectation is never silently
+dropped). An unreadable/unparsable rule-suites window does not assert bypass
+and keeps the existing strict full-set judgment (`unknown` is not bypass). An
+empty carryable set makes leg 3 red, never green. This section defines only the
+observation rule; it does not change the required-check set.
+
 ### (f) 회전 동반 (rotation companion)
 
 `src/cli/merge_cli.nim`은 `trustedCheckerTreeClosure`의 멤버다
