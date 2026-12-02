@@ -636,7 +636,7 @@ jobs:
 
           if not dated:
               state = 'STALE'
-              reason = 'there is no schedule run at all — admission-ssot-drift's cron has never fired (no history)'
+              reason = 'there is no schedule run at all — the admission-ssot-drift cron has never fired (no history)'
               age_hours = ''
               last_id = ''
               last_created = ''
