@@ -888,6 +888,7 @@ jobs:
               set +e
               PUB_RESP="$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
                 -f tag_name="$VERSION_NORM" \
+                -f name="$VERSION_NORM" \
                 -f target_commitish="$FROZEN_SHA" \
                 -F draft=false 2>&1)"
               PUB_RC=$?
@@ -983,6 +984,20 @@ jobs:
           printf '%s' "$PEELED" | grep -qE '^[0-9a-f]{40}$' || fail "peeled sha malformed: '$PEELED'"
           [ "$PEELED" = "$FROZEN_SHA" ] || fail "peel($VERSION_NORM)=${PEELED:0:12} != FROZEN_SHA=${FROZEN_SHA:0:12}"
           echo "PEEL_ASSERT: OK — $VERSION_NORM peels to $FROZEN_SHA (ref type=$OBJ_TYPE)"
+
+      # ── release title assertion — exact vX.Y.Z (productization contract §1b) ─────
+      - name: Assert release title is vX.Y.Z (fail-closed)
+        if: ${{ steps.publish.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION_NORM: ${{ needs.freeze.outputs.version_norm }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::RELEASE_TITLE_ASSERT: FAIL — $1 (fail-closed)" >&2; exit 1; }
+          TITLE="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION_NORM" --jq '.name // ""')" \
+            || fail "GET release $VERSION_NORM failed"
+          [ "$TITLE" = "$VERSION_NORM" ] || fail "release title '$TITLE' != '$VERSION_NORM'"
+          echo "RELEASE_TITLE_ASSERT: OK — $VERSION_NORM"
 
       # ── §1b S3: Archright/axiom-cli public distribution (cross-repo publish) ──────
       # The same control confirmation (environment release-authority) approves both the Axiom
@@ -1120,7 +1135,7 @@ jobs:
             || fail "② axiom-cli main tip sha malformed: '$CLI_MAIN_SHA'"
           DRAFT_RESP="$(gh api "repos/$CLI_REPO/releases" -X POST \
             -f tag_name="$VERSION_NORM" \
-            -f name="Axiom $VERSION_NORM — binary distribution" \
+            -f name="$VERSION_NORM" \
             -f body="$BODY" \
             -f target_commitish="$CLI_MAIN_SHA" \
             -F draft=true)" \
@@ -1175,6 +1190,8 @@ jobs:
             || fail "⑤ publish assert: release still draft after PATCH"
           [ "$(printf '%s' "$PUB_JSON" | jq -r '.immutable')" = "true" ] \
             || fail "⑤ publish assert: release immutable != true (§1b distribution contract violation — manual review required)"
+          [ "$(printf '%s' "$PUB_JSON" | jq -r '.name // ""')" = "$VERSION_NORM" ] \
+            || fail "⑤ publish assert: release title != $VERSION_NORM (vX.Y.Z policy violation — manual review required)"
           [ "$(printf '%s' "$PUB_JSON" | jq '.assets | length')" = "4" ] \
             || fail "⑤ publish assert: asset count != 4 after publish"
           TAG_SHA="$(gh api "repos/$CLI_REPO/git/ref/tags/$VERSION_NORM" --jq '.object.sha')" \
