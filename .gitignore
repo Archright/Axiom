@@ -16,6 +16,27 @@ kimi-cli/
 kimi-export-*.md
 tools/ci/.purity_pipeline_state.json
 
+# Root-level scratch artifacts: ad-hoc shell-redirection debris (e.g. `cmd >=43`,
+# `>make`), duplicated workflow/job dumps, and stray typo files created at the
+# repo root. These are never source; root sources are tracked explicitly.
+/=*
+/at
+/make
+/Makefile3
+/gandchild.nim
+/gen.d
+/main.nim
+/admission-check.yml
+/agv2.yml
+/certificate-mint.yml
+/rpa.yml
+/toolchain.yml
+/jobs.json
+/jobs2.json
+/ma_b64.txt
+/perf_doc.md
+/{j*
+
 # Build artifacts
 *.exe
 *.dll
