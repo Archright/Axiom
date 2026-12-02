@@ -1392,6 +1392,111 @@ func landingModeLine*(mode: LandingMode): string {.raises: [].} =
       "queue-vs-direct not decidable; fail-closed observation, not a verdict)"
 
 # ---------------------------------------------------------------------------
+# Direct/bypass carryability — which required contexts a push landing can carry
+# ---------------------------------------------------------------------------
+
+type
+  WorkflowPushTrigger* = enum
+    wptUnknown = "unknown"
+      ## no recognisable top-level `on:` block — the caller keeps the context
+      ## (fail-closed: an unreadable shape is never read as "cannot carry").
+    wptAbsent = "absent"
+      ## a recognisable `on:` block with no `push` trigger — structurally
+      ## uncarryable on a direct (push-to-default-branch) landing.
+    wptPresent = "present"
+      ## `push` trigger present — carryable on a direct landing.
+
+func classifyPushTrigger*(workflowText: string): WorkflowPushTrigger {.raises: [].} =
+  ## Pure: does a workflow definition trigger on `push`? Used to decide which
+  ## required contexts a DIRECT (bypass) landing can actually carry: only a
+  ## workflow with an `on.push` trigger produces a check-run on a push-to-main
+  ## landing, so a `merge_group`/`pull_request`-only workflow's context is
+  ## structurally expected-absent there (ADR-0035 §4(e-1)). Both the inline
+  ## form (`on: push`, `on: [push, merge_group]`) and the block form (`on:`
+  ## followed by an indented `push:` key) are recognised. A definition whose
+  ## top-level keys are present but carry no `on:` block is `wptUnknown` — the
+  ## caller treats unknown as carryable so an unrecognised shape can never
+  ## silently drop an expectation.
+  var inOn = false
+  for raw in workflowText.splitLines():
+    let stripped = raw.strip()
+    if not inOn:
+      if stripped.len == 0 or stripped.startsWith("#"):
+        continue
+      var valueStart = -1
+      if raw.len >= 3 and raw[0] == 'o' and raw[1] == 'n' and raw[2] == ':':
+        valueStart = 3
+      elif stripped.startsWith("\"on\":"):
+        valueStart = stripped.find(':') + 1
+      elif stripped.startsWith("'on':"):
+        valueStart = stripped.find(':') + 1
+      if valueStart < 0:
+        # some other top-level key before `on:` — keep scanning
+        continue
+      inOn = true
+      var rest = ""
+      if valueStart < raw.len:
+        rest = raw[valueStart .. ^1].strip()
+      if rest.len == 0 or rest.startsWith("#"):
+        continue
+      if rest == "push" or rest == "\"push\"" or rest == "'push'":
+        return wptPresent
+      if rest.startsWith("["):
+        for item in rest.split({',', '[', ']'}):
+          let tok = item.strip()
+          if tok == "push" or tok == "\"push\"" or tok == "'push'":
+            return wptPresent
+        return wptAbsent
+      if rest.startsWith("{"):
+        # flow mapping — only a substring check is safe; present wins,
+        # otherwise stay UNKNOWN (never fabricate "absent")
+        return (if rest.contains("push"): wptPresent else: wptUnknown)
+      return (if rest.contains("push"): wptPresent else: wptAbsent)
+    # inside the `on:` block
+    if stripped.len == 0 or stripped.startsWith("#"):
+      continue
+    if raw.len > 0 and raw[0] != ' ' and raw[0] != '\t':
+      break                       # next top-level key ends the block
+    if stripped == "push" or stripped == "push:" or stripped.startsWith("push:") or
+        stripped == "- push":
+      return wptPresent
+  if inOn:
+    return wptAbsent
+  wptUnknown
+
+func isBypassLanding*(landings: seq[BypassLanding]; sha: string): bool {.raises: [].} =
+  ## Pure: true iff `sha` is the after_sha of a `bypass`-result landing.
+  if sha.len == 0:
+    return false
+  for l in landings:
+    if l.afterSha == sha:
+      return true
+  false
+
+func workflowPathForContext*(policy: JsonNode; context: string): string {.raises: [].} =
+  ## Pure: the declared workflowPath of one required-check context, read from
+  ## requiredValidations (job -> workflowPath) or requiredWorkflowDetection
+  ## (verdictJob -> workflowPath). Missing -> "" (the caller fails closed).
+  let rv = child(policy, "requiredValidations")
+  if not rv.isNil and rv.kind == JArray:
+    for entry in rv.items:
+      if entry.isNil or entry.kind != JObject:
+        continue
+      let job = child(entry, "job")
+      if not job.isNil and job.kind == JString and job.getStr() == context:
+        let wp = child(entry, "workflowPath")
+        if not wp.isNil and wp.kind == JString:
+          return wp.getStr()
+  let rwd = child(policy, "requiredWorkflowDetection")
+  if not rwd.isNil and rwd.kind == JObject:
+    let vj = child(rwd, "verdictJob")
+    if not vj.isNil and vj.kind == JString and vj.getStr() == context:
+      let wp = child(rwd, "workflowPath")
+      if not wp.isNil and wp.kind == JString:
+        return wp.getStr()
+  ""
+
+# ---------------------------------------------------------------------------
 # Leg 4 pure core — the read-only bypass observable
 # ---------------------------------------------------------------------------
 
@@ -1700,6 +1805,32 @@ func firstPullHead*(pulls: JsonNode): tuple[ok: bool; sha: string] {.raises: [].
       return (true, sha.getStr())
   (false, "")
 
+proc carryableOnDirectLanding*(policy: JsonNode; sources: seq[CheckSource]):
+    seq[CheckSource] {.axiomEffect: IoEffect.} =
+  ## IO: the required contexts a direct (push-to-default-branch) landing can
+  ## actually carry — those whose WORKFLOW DEFINITION triggers on `push`,
+  ## derived from the workflow files named by the policy SSOT (never
+  ## hardcoded). A context is DROPPED only when its workflow file is readable
+  ## and its top-level `on:` block is recognisably absent of `push`; an
+  ## unreadable file, a missing workflowPath, or an unrecognised shape keeps
+  ## the context (fail-closed: this observation must never silently discard an
+  ## expectation).
+  result = @[]
+  for s in sources:
+    let path = workflowPathForContext(policy, s.context)
+    if path.len == 0:
+      result.add(s)
+      continue
+    var text = ""
+    var readable = true
+    try:
+      text = readFile(path)
+    except CatchableError:
+      readable = false
+    if readable and classifyPushTrigger(text) == wptAbsent:
+      continue                       # structurally expected-absent on a direct landing
+    result.add(s)
+
 proc loadPolicy(path: string): tuple[ok: bool; text: string] {.axiomEffect: IoEffect.} =
   ## IO: the policy SSOT read (CWD-relative default). Unreadable -> fail
   ## closed: the expectation set cannot be derived, so no judgment is
@@ -1912,6 +2043,45 @@ proc main() {.axiomEffect: IoEffect.} =
 
   # ── leg 3: policy <-> live producer (check-runs app id; checks:read) ──
   if observeSha.len > 0:
+    # Landing-kind awareness (ADR-0035 §4(e-1)): a DIRECT (bypass) landing
+    # cannot carry merge_group-only contexts, so judge only the push-carryable
+    # producer set. Positive bypass evidence comes from the rule-suites read;
+    # an unreadable/unparsable window keeps the strict full-set judgment
+    # (fail-closed — "unknown landing kind" is never read as "bypass").
+    var bypassLanding = false
+    let ruleSuitesFeed = fetchRuleSuites(repo, "refs/heads/" & DefaultBranchName, timePeriod)
+    if ruleSuitesFeed.ok:
+      var rsJson: JsonNode = nil
+      try:
+        rsJson = parseJson(ruleSuitesFeed.text)
+      except JsonParsingError:
+        rsJson = nil
+      if not rsJson.isNil:
+        bypassLanding = isBypassLanding(bypassLandings(rsJson), observeSha)
+
+    var judgeExpected = expected
+    var judgeSources = sources
+    var judged = true
+    if bypassLanding:
+      let carryable = carryableOnDirectLanding(policy, sources)
+      if carryable.len == 0:
+        echo "  DRIFT producer observation: direct/bypass landing at " & observeSha &
+          " but NO required context is carryable on a push landing — cannot judge (fail closed)"
+        ok = false
+        judged = false
+      else:
+        judgeSources = carryable
+        judgeExpected = @[]
+        var carryableSet = initHashSet[string]()
+        for s in carryable:
+          carryableSet.incl(s.context)
+          judgeExpected.add(s.context)
+        for s in sources:
+          if s.context notin carryableSet:
+            echo "  producer observation: \"" & s.context &
+              "\" not carried by a direct/bypass landing (workflow has no on.push) — " &
+              "structurally expected-absent; the bypass is attributed by leg 4"
+
     let runs = fetchCheckRuns(repo, observeSha)
     if not runs.ok:
       echo "  DRIFT producer observation: check-runs fetch failed (fail closed): " &
@@ -1924,8 +2094,8 @@ proc main() {.axiomEffect: IoEffect.} =
       except JsonParsingError:
         echo "  DRIFT producer observation: unparsable check-runs JSON (fail closed)"
         ok = false
-      if not checkRuns.isNil:
-        let obs = judgeProducerObservation(checkRuns, expected, sources)
+      if judged and not checkRuns.isNil:
+        let obs = judgeProducerObservation(checkRuns, judgeExpected, judgeSources)
         for line in obs.lines:
           echo "  " & line
         if not obs.ok:

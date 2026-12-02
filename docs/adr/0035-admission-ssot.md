@@ -191,6 +191,26 @@ docs/spec/diagnostic_execution_delegation.md §2). 그 경우 job 자신의
 명시 보고한다(degraded mode — 조용한 생략 금지, 부분 판정을 전체 GREEN으로
 위장하지 않는다).
 
+### (e-1) 직접 착지(bypass)의 산출자 집합 (landing-mode-aware leg 3)
+
+leg 3은 관찰 SHA가 **직접 착지(direct/bypass)**임이 rule-suites
+`result=bypass`로 확인되면, 정책 기대 집합 전체가 아니라 **직접 push 착지가
+실제로 운반할 수 있는 컨텍스트 집합**만 판정한다. 운반 가능 집합은 하드코딩이
+아니라 워크플로 정의의 `on:` 트리거에서 파생한다 — `on.push`를 가진
+워크플로만 push-to-main 착지에서 check-run을 생산하므로, `merge_group`/
+`pull_request` 전용 워크플로의 컨텍스트는 직접 착지에서 **구조적으로
+기대-부재**이며 DRIFT가 아니다(현재 `on.push`를 가진 것은
+`.github/workflows/axiom-operational-slice.yml`뿐 → `axiom-operational-slice`·
+`readiness-verdict` 2개). bypass의 App 게이트 판정은 leg 4가 PR head에서
+귀속한다.
+
+경계는 fail-closed다: 워크플로 파일을 읽지 못하거나 `on:` 블록을 인식하지
+못하면 그 컨텍스트를 **운반 가능으로 보존**한다(조용한 기대 삭제 금지).
+rule-suites를 읽지 못하면 bypass로 단정하지 않고 기존의 엄격한 전체 집합
+판정을 유지한다(`unknown`은 bypass가 아니다). 운반 가능 집합이 비면 leg 3은
+판정하지 않고 red다. 이 절은 관측 규칙만 정의하며 required-check 집합을
+바꾸지 않는다.
+
 ### (f) 회전 동반 (rotation companion)
 
 `src/cli/merge_cli.nim`은 `trustedCheckerTreeClosure`의 멤버다
