@@ -1357,6 +1357,84 @@ suite "adjudicateRotation — Amendment A13 rotation companion (verification-art
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
 
+suite "adjudicateRotation -- Amendment A14 rotation companion (verified-count projection)":
+  # The measured delta of PR #993: the verified-count projection rotation's
+  # closure members (wf_state_vacuity.nim, state_manager.nim,
+  # state_persistence.nim), the regenerated closure pin and type registry, plus
+  # two non-member companions -- the contract doc and its canonical-count test.
+  # A14 registers those two and nothing else.
+  func a14Pin(): HashSet[string] {.raises: [].} =
+    lineSet("100644 blob a14b1\tsrc/cli/wf_state_vacuity.nim",
+            "100644 blob a14b2\tsrc/verification/state_manager.nim",
+            "100644 blob a14b3\tsrc/verification/state_persistence.nim")
+  func a14PinH(): HashSet[string] {.raises: [].} =
+    lineSet("100644 blob a14h1\tsrc/cli/wf_state_vacuity.nim",
+            "100644 blob a14h2\tsrc/verification/state_manager.nim",
+            "100644 blob a14h3\tsrc/verification/state_persistence.nim")
+
+  let a14Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/spec/verified_count_projection.md",
+    "src/cli/wf_state_vacuity.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/state_manager.nim",
+    "src/verification/state_persistence.nim",
+    "tests/verification/test_verified_count_canonical.nim"]
+
+  test "PR #993's measured candidate delta (registered subset) -> ROTATION (allowlist OK)":
+    let b = a14Pin()
+    let h = a14PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a14Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A14 admits the enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a14Pin()
+    let h = a14PinH()
+    for sibling in @[
+      "docs/spec/verified_count_projection_extra.md",
+      "tests/verification/test_verified_count_other.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/verification/state_manager.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A14 is exact-match, not a prefix -- the _extra sibling is still denied":
+    let b = a14Pin()
+    let h = a14PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      @["src/verification/state_manager.nim",
+        "tests/verification/test_verified_count_canonical_extra.nim"])
+    check adj.qualification == rqNone
+    check adj.reasonCode == "ROT_ALLOWLIST"
+    check not adj.check.allowlistOk
+
+  test "A14 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a14Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["tests/verification/test_verified_count_canonical.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A14 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a14Pin()
+    let h = a14PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a14Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a14Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
+
 suite "adjudicateRotation — stale old anchor (③ → NOT-ADMIT, single deny point)":
   test "pin@B key present but != derived(B) → NONE (ROT_OLD_PIN)":
     let b = lineSet("100644 blob a1\tci/checker.mk")

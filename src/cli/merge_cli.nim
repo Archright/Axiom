@@ -714,7 +714,15 @@ const
     "tests/unit/test_bundle_tool_scope_lock.nim",
     "tests/unit/test_scope_lock_resolution.nim",
     "tests/unit/test_scope_lock_signature_binding.nim",
-    "tests/verification/test_local_git_ledger_transport.nim"]
+    "tests/verification/test_local_git_ledger_transport.nim",
+    # Amendment A14 (2026-12-04, DEBT#429): the verified-count projection
+    # rotation's two non-member companions -- the contract doc and its
+    # canonical-count test. The three source members and the generated type
+    # registry are already closure members / A6-allowlisted; these two are the
+    # only outside paths measured in the #993 merge_group ROT_ALLOWLIST verdict.
+    # Enumeration only; no glob.
+    "docs/spec/verified_count_projection.md",
+    "tests/verification/test_verified_count_canonical.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
