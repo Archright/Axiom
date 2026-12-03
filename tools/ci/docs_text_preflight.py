@@ -10,12 +10,13 @@ The PR venue runs only `secret-scan`; `nlid` and `script-scan` first run in
     remainder ("-> PASS (292 run blocks, 0 failures)") as `qug`.
 
 This script is a *local* signal, not a replacement for the authoritative
-detectors.  It only inspects added lines under `docs/` in
-`<base>...HEAD` and flags the two shapes above so the author can fix them
-before spending a queue slot.
+detectors.  It inspects added lines against `<base>` in the working tree by
+default (staged + unstaged tracked changes), or against `<base>...HEAD` with
+`--committed`.  Secret-shaped values are checked in docs and prose files;
+the nlid shape is checked in Markdown/text prose only.
 
 Usage:
-    python3 tools/ci/docs_text_preflight.py [--base origin/main] [--strict]
+    python3 tools/ci/docs_text_preflight.py [--base origin/main] [--committed] [--strict]
 
 Exit codes: 0 = no error (warnings allowed unless --strict), 1 = error.
 """
@@ -33,17 +34,28 @@ KEYWORD_RE = re.compile(r"(?i)\b(key|keys|cache|token|secret)\b")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 WORD_RE = re.compile(r"[A-Za-z]{2,}")
 RISK_MARK_RE = re.compile(r"(?i)\bPASS\b|→|✅|❌")
+PROSE_SUFFIXES = (".md", ".mdx", ".txt", ".rst")
 
 
-def git_diff(base: str) -> str:
+def git_diff(base: str, committed: bool) -> str:
+    revspec = f"{base}...HEAD" if committed else base
     proc = subprocess.run(
-        ["git", "diff", "--unified=0", "--no-color", f"{base}...HEAD", "--", "docs"],
-        text=True,
+        ["git", "diff", "--unified=0", "--no-color", revspec, "--"],
         capture_output=True,
     )
     if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or "git diff failed")
-    return proc.stdout
+        raise RuntimeError(
+            proc.stderr.decode("utf-8", errors="replace").strip() or "git diff failed"
+        )
+    return proc.stdout.decode("utf-8", errors="replace")
+
+
+def is_prose(path: str) -> bool:
+    return path.lower().endswith(PROSE_SUFFIXES)
+
+
+def is_doc_surface(path: str) -> bool:
+    return path.lower().startswith("docs/") or is_prose(path)
 
 
 def resolve_base(explicit: str | None) -> str | None:
@@ -72,6 +84,11 @@ def nlid_risk(line: str) -> bool:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", help="base ref (default: origin/main, main, HEAD~1)")
+    ap.add_argument(
+        "--committed",
+        action="store_true",
+        help="check <base>...HEAD instead of the working tree",
+    )
     ap.add_argument("--strict", action="store_true", help="treat warnings as errors")
     args = ap.parse_args()
 
@@ -81,7 +98,7 @@ def main() -> int:
         return 0
 
     try:
-        diff = git_diff(base)
+        diff = git_diff(base, args.committed)
     except RuntimeError as exc:
         print(f"[FAIL] docs-text-preflight: {exc}")
         return 1
@@ -90,22 +107,25 @@ def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
 
-    for raw in diff.splitlines():
-        if raw.startswith("+++ b/"):
-            path = raw[6:]
+    for raw in diff.split("\n"):
+        if raw.startswith("+++ "):
+            target = raw[4:]
+            path = None if target == "/dev/null" else (
+                target[2:] if target.startswith("b/") else target
+            )
             continue
-        if raw.startswith("+++") or raw.startswith("---") or raw.startswith("@@"):
+        if raw.startswith("---") or raw.startswith("@@"):
             continue
         if not raw.startswith("+") or path is None:
             continue
         line = raw[1:]
-        if CACHE_KEY_RE.search(line):
+        if is_doc_surface(path) and CACHE_KEY_RE.search(line):
             errors.append(
                 f"{path}: synthetic cache key (axiom-b-<sha1>-<sha256>) may trip "
                 "gitleaks generic-api-key; keep only a <=9-char tail"
             )
             continue
-        if KEYWORD_RE.search(line):
+        if is_doc_surface(path) and KEYWORD_RE.search(line):
             for token in HEX_RUN_RE.findall(line):
                 if len(token) >= 20:
                     errors.append(
@@ -113,7 +133,7 @@ def main() -> int:
                         "may trip gitleaks generic-api-key; keep only a <=9-char tail"
                     )
                     break
-        if nlid_risk(line):
+        if is_prose(path) and nlid_risk(line):
             warnings.append(
                 f"{path}: low-prose status/inline-code line may be misclassified "
                 "by nlid (seen: qug); rewrite as a prose sentence"
