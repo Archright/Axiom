@@ -154,10 +154,14 @@ proc symbolDifference(derived, expected: seq[string]): tuple[missing, extra: seq
     missing.add(expected[j]); inc j
   (missing, extra)
 
-proc checkScopeLockConsistency(root: string): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc checkScopeLockConsistency(root: string; lockPathOverride: string = ""): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Read-only comparison: derived kernel scope (registry) vs verification_scope.lock.
   ## Full symbol-list comparison, not just count. Does NOT regenerate the lock.
-  let lockPath = root / "data" / "verification_scope.lock"
+  ## `lockPathOverride` lets `ax scope check --lock <path>` validate a seeded
+  ## state lock; Rust signatures still bind against the caller `root` only, so
+  ## an external-subject lock still needs its lane.
+  let lockPath = if lockPathOverride.len > 0: lockPathOverride
+                 else: root / "data" / "verification_scope.lock"
   if not fileExists(lockPath):
     logInfo("scope_cli", "[ERROR] verification_scope.lock not found — run `ax scope lock` (after compile) first")
     return 1
@@ -207,16 +211,17 @@ proc runScopeCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [AxiomI
   let lockPath = root / "data" / "verification_scope.lock"
 
   let sub = if args.len > 0: args[0] else: ""
-  # Argument guard (fail-closed, no mutation): every subcommand of `ax scope`
-  # takes NO options — a flag-looking or unrecognized first argument is a
-  # usage error, not a silent pass-through into a mutating default. Observed
-  # 2026-10-22: `ax scope lock --help` fell through to the mutating `lock`
-  # arm and rewrote data/verification_scope.lock from a help probe.
+  # Argument guard (fail-closed, no mutation): the subcommand must be chosen
+  # explicitly; only `check` (--lock) and `seed` (--force) accept post-subcommand
+  # options. A flag-looking or unrecognized first argument is a usage error, not
+  # a silent pass-through into a mutating default. Observed 2026-10-22:
+  # `ax scope lock --help` fell through to the mutating `lock` arm and rewrote
+  # data/verification_scope.lock from a help probe.
   if sub.len > 0 and sub.startsWith("-"):
-    echo "usage: ax scope [check|init|lock|hash] — unknown option: " & sub
+    echo "usage: ax scope [check|init|lock|hash|seed] — unknown option: " & sub
     return 1
-  if sub.len > 0 and sub notin ["check", "init", "lock", "hash"]:
-    echo "usage: ax scope [check|init|lock|hash] — unknown subcommand: " & sub
+  if sub.len > 0 and sub notin ["check", "init", "lock", "hash", "seed"]:
+    echo "usage: ax scope [check|init|lock|hash|seed] — unknown subcommand: " & sub
     return 1
   case sub
   of "init":
@@ -256,6 +261,58 @@ proc runScopeCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [AxiomI
       return 1
     echo "verification_scope.lock regenerated (kernel_total=" & $kernelTotal & ")"
     return 0
+  of "seed":
+    ## Copy the effective repo/bundle lock into the state seed path
+    ## (`$AXIOM_STATE_DIR/data/verification_scope.lock`), contract §1b. The
+    ## repo/bundle lock itself is never modified; fail-closed when the state
+    ## dir is unset, the source lock is missing, or the copy fails.
+    let stateDir = getEnv("AXIOM_STATE_DIR", "").strip()
+    if stateDir.len == 0:
+      echo "[ERROR] ax scope seed requires AXIOM_STATE_DIR to be set"
+      return 1
+    let sourceLock = resolveEffectiveScopeLockPath("", root, getCurrentDir())
+    if not fileExists(sourceLock):
+      echo "[ERROR] source verification_scope.lock not found at " & sourceLock &
+        " — run `ax scope lock` first"
+      return 1
+    let destLock = stateDir / "data" / "verification_scope.lock"
+    if fileExists(destLock):
+      # Guard the source lock's bytes: a state dir that resolves onto the
+      # repo/bundle lock (e.g. AXIOM_STATE_DIR = repo root) must never be
+      # truncated by copyFile(source, source).
+      try:
+        if sameFile(sourceLock, destLock):
+          echo "[AXIOM] source and destination scope lock are the same file — nothing to seed"
+          return 0
+      except CatchableError:
+        discard  # axiom:best-effort(sameFile probe failure is non-fatal; the --force guard below still fails closed)
+      if "--force" notin args:
+        echo "[ERROR] state scope lock already exists at " & destLock &
+          " — pass --force to overwrite"
+        return 1
+    try:
+      let destDir = parentDir(destLock)
+      if not dirExists(destDir):
+        createDir(destDir)
+      copyFile(sourceLock, destLock)
+    except CatchableError as e:
+      echo "[ERROR] failed to seed state scope lock: " & e.msg
+      return 1
+    echo "[AXIOM] seeded state scope lock at " & destLock & " from " & sourceLock
+    return 0
+  of "check":
+    ## Compare the lock against the runtime registry. `--lock <path>` validates
+    ## a specific lock (e.g. a seeded state copy) directly.
+    var lockOverride = ""
+    var i = 1
+    while i < args.len:
+      if args[i] == "--lock" and i + 1 < args.len:
+        lockOverride = args[i + 1]
+        i += 2
+      else:
+        echo "usage: ax scope check [--lock <path>] — unknown argument: " & args[i]
+        return 1
+    return checkScopeLockConsistency(root, lockOverride)
   of "hash":
     ## Deterministic scope hash. Runtime read-only — fails fast when the lock
     ## is missing (never synthesizes one).

@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d814f3d2674d00c1a032a3639b116013d5e3af04"
+      "sha": "1d07fc01de9f4ff3f1a7001d20f05b01dd0ba3c7"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -69,7 +69,7 @@
     "src/cli/baseline_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "95cc6ca4335433c38e9523fe1958a5aec1d8078f"
+      "sha": "b5f4b28c96be82cd689c3b6b11cc220c13ad3eb5"
     },
     "src/cli/budget_cli.nim": {
       "mode": "100644",
@@ -224,7 +224,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4bbe1c7e0b8d89bbc5f95008091e2089e57a6915"
+      "sha": "b9f8bd614e47e4b265517b9dbf5b5587ba329eb1"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -274,7 +274,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3305cbc6721ab8425c5e4f315c3ac6bcc3116b8a"
+      "sha": "d68ab534f1987859d6016012dad29ec0aa480b26"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -284,7 +284,7 @@
     "src/cli/scope_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fb88250f25f97a6d2acdac6481eb28686e58dd2a"
+      "sha": "38a80c743be80d3ad0a0968e438c742ca9371353"
     },
     "src/cli/selection_state.nim": {
       "mode": "100644",
@@ -309,7 +309,7 @@
     "src/cli/shared/proof_hydration.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4828f1258333618987fee199df841eaa3602a928"
+      "sha": "600121a9cc31847c15e87b4a4440a7ebe4f23de7"
     },
     "src/cli/topology_cli.nim": {
       "mode": "100644",
@@ -2734,7 +2734,7 @@
     "src/core/utils/repo_root.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2fd2b9acc546095a10f68c31a629a839b4a6b65c"
+      "sha": "100cc4a285075c4cdea7d35c29d7b677755d27f0"
     },
     "src/core/utils/shadow_digests.nim": {
       "mode": "100644",
@@ -3894,7 +3894,7 @@
     "src/verification/ledger_side_ref.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "74ad9ee945f6b7034fb393934bda47bd471b155a"
+      "sha": "1251fa5a3e9c84547a84ebd99c797614406c7400"
     },
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",

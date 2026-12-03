@@ -86,3 +86,22 @@ proc resolveRepoRoot*(): string {.axiomEffect: IOEffect.} =
   ## Runtime project root resolution wrapper.
   ## Calls findRepoRoot at runtime — allows exported proc address checks.
   findRepoRoot()
+
+func scopeLockCandidates*(stateDir, rootDir, cwd: string): seq[string] {.raises: [].} =
+  ## Canonical verification_scope.lock search order (contract §1b): the seeded
+  ## state copy wins, then the resolved repo/bundle root, then the process CWD.
+  ## The state candidate is omitted when AXIOM_STATE_DIR is unset/empty.
+  result = @[]
+  if stateDir.len > 0:
+    result.add(stateDir / "data" / "verification_scope.lock")
+  result.add(rootDir / "data" / "verification_scope.lock")
+  result.add(cwd / "data" / "verification_scope.lock")
+
+proc resolveEffectiveScopeLockPath*(stateDir, rootDir, cwd: string): string {.raises: [].} =
+  ## First existing scope lock in the §1b order. When none exists, returns the
+  ## first candidate so callers fail closed on the same path they would read.
+  let candidates = scopeLockCandidates(stateDir, rootDir, cwd)
+  for candidate in candidates:
+    if fileExists(candidate):
+      return candidate
+  candidates[0]

@@ -33,13 +33,17 @@
 
 - 번들 tar.gz: `ax`(루트 직접 배치 — `bin/` 하위 배치 시 SourceCoherence FATAL) + `config/spec/` + `data/verification_scope.lock`·`data/baseline.json`·`data/bug_attribution/` + 루트 앵커 `.axiom_root`
 - SHA256SUMS + attestation bundle(오프라인 `--bundle` 검증, `--signer-repo Archright/Axiom` 핀) + manifest.json(버전·원본 소스 커밋·빌드 SHA·바이너리 sha256)
+- Bundle `proofs/`: the minimal payload of the Rust Lean reference extractor workspace (sources `lakefile.lean`, `lean-toolchain`, `IR.lean`, `IR/*.lean` + `.lake/build/lib/lean/IR/*.olean[+.ilean]`). The `proofs/build/` C shim and the `ircheck` binaries are NOT carried. The manifest `proofsPayloadSha256` binds the payload's path+sha256 set, and verify recomputes it from the tar and compares.
+- `data/verification_scope.lock` is derived at assembly time from a topic-neutral template (`rust_targets=[]`, `vksRust=0`, preserving `kernel_*`/`vksTotal` and canonical key order). verify compares the derived bytes, not the original bytes.
 - 태그 = `axiom.nimble` 버전(release-ship verify-metadata 게이트 준수)
 - Release name = the normalized tag, exactly `vX.Y.Z`, for both the Axiom release and the Archright/axiom-cli binary release; release-ship asserts the published `.name` fail-closed.
 
 **실행 계약**:
 
 - 루트 해석: `AXIOM_ROOT` env 최우선 → 미설정 시 바이너리 위치에서 상향 `.axiom_root` 앵커 탐색(첫 앵커 종료). 번들 루트에 `ax`+`.axiom_root` 배치 시 자동 재현. 트리 밖 앵커 미스는 카탈로그 read fail-closed(Q-013, `docs/spec/nim_2_2_10_stdlib_quirks.md`)
-- 상태: `AXIOM_STATE_DIR` 지정(시드는 `$AXIOM_STATE_DIR/data` 우선 탐색)
+- State: if `AXIOM_STATE_DIR` is set (seed resolution prefers `$AXIOM_STATE_DIR/data`). `ax scope seed` copies the repo/bundle lock into `$AXIOM_STATE_DIR/data` (refuses an existing file unless `--force`; source==dest is a safe no-op). `ax scope check --lock <path>` validates the seed directly.
+- Offline ledger: when `AXIOM_LEDGER_LOCAL_GIT_DIR` is set, extraction provenance is recorded in the designated local bare git repo at `refs/heads/axiom/evidence-cas` instead of GitHub REST (no `GITHUB_TOKEN`/network needed, content-addressed exactly-once). If unset and no token is available, provenance stays fail-closed as before.
+- Rust lane preflight: before extraction, `ax prove --project` fails closed with `INVALID_INPUT` (exit 3) if a declared `rust_targets[].module` cannot be resolved anywhere under the repo/subject roots, or if `AXIOM_RUSTCHECK_CMD` names no executable (also exit 3). Absence of charon/cargo/lake or unbuilt Lean oleans is owned by the lane's own gate (unknown-only exit 1), so preflight only logs it and never renumbers that exit.
 - 런타임 툴체인(전부 공개 소스, 고객 CI 버전 핀 프로비저닝): nim 2.2.10(harness 런타임 컴파일 — 제품 설계상 의도)·z3 4.13.3·lean 4.33.0/elan·git·libpcre3(로드 타임 dlopen 하드 의존)
 - replay deps 4종: 번들 미포함 — 공개 repo에서 SHA 핀 클론(카탈로그 지정 slug)
 - exit 5-state(§v1 CLI Exit-State Contract)**무변경** — 고객 Check 판정은 워크플로우 어댑터가 state rollup을 읽어 매핑: DISPROVED→FAIL, UNKNOWN→FAIL(fail-closed), 전명제 INCAPABLE→정직 요약(판정 없는 green 금지), exit 3/4→FAIL
@@ -399,6 +403,7 @@ v1 exit contract = **5-state (4-state + `NOT_CURRENT`) + non-contract signal**. 
 
 - **One run-exit rule (v1)**: `projectRunOutcome` (`src/core/utils/decision_algebra.nim`) is the only place a canonical run outcome becomes an exit-axis decision. It consumes **only** the `runOutcome.verdict` block written by `verification_decision_authority.evaluateRunOutcome` (or its read-path re-decision): `PASS → CONTINUE → 0`, `FAIL → BLOCK → 1`, `BLOCKED`/`INCONCLUSIVE`/absent/malformed/`gateVerdict`-contradicting `→ UNRESOLVED → 1`. `ax prove` and `ax report --json` are thin projections of it — neither re-derives the rule, and neither reads `summary` to decide. A summary-only document is therefore always `UNRESOLVED` (fail-closed); "nothing failed" is not success while obligations remain unresolved. Topology preview is a separate execution path (it writes no proof state and is not consumed by this rule), not a shape inferred from a boolean inside a verification document. Contract tests: `tests/unit/wf_runners_exit_code_test.nim`, `tests/unit/test_readiness_outcome_test.nim`, `tests/unit/report_engine_test.nim`.
 - **Rust subject lane exit contract (v1)**: `axiom.rust-lane.exit.v1` (`src/cli/rust_lane_cli.nim` `rustLaneExitCode`) governs `ax prove --project <rust crate>`. It is not the run-exit rule: the lane emits extraction/issuance observations and no canonical `runOutcome`. Success requires ≥1 verified target, no failed/timeout/error/blocking target, and **zero unresolved (`unknown`) targets**; an unknown-only report exits `1`. `requirePerfectAsi` can only demote. Zero-goal guard probes become `NOT_REQUIRED` only when the producer emits that decision explicitly (Phase 1b follow-up), never by count inference.
+- **Rust lane preflight (v1)**: before any vault/extraction side effect, `rustLanePreflight` (`src/cli/rust_lane_cli.nim`) rejects a DECLARED reference that does not resolve in this environment — a `rust_targets[].module` unresolvable under the repo and subject roots (lock→file, #669) or an `AXIOM_RUSTCHECK_CMD` that names no executable (pipeline→extractor, #668) — with `INVALID_INPUT`/exit `3`, fail-closed. Environment-provided charon/cargo/lake/olean absence is advisory (logged) and stays owned by the lane's per-target `unknown` path (exit `1`); preflight never renumbers that contract (the tokenless unknown-only negative control remains exit `1`).
 - **Pre-gates are constraints, not verdict authorities**: `requirePerfectAsi`, `continueOnError`, `fatalErrors` are input/execution-condition guards in `axProofShortcutExitCode`. They can only force exit `1` (or waive their own constraint); they can never turn a missing/unresolved verdict into exit `0`.
 - **Wall-clock closure (verdict axis ≠ exit axis)**: a wall-clock timeout is a hang-guard node abort, **not** a verification verdict — only gas/rlimit exhaustion is a deterministic verification failure (`src/verification/batch_uap/loop_driver.nim`, `loop_depth_scheduler.nim`, `isDeterministicFailure`). The exit axis stays fail-closed about it: a run with a timeout but no failed node is `UNRESOLVED` → `1` (previously `ax prove` returned `0` when `verified>0 ∧ timeoutCount>0`; that hole is closed). Timeout keys stay out of the canonical verification hash (§6), so this does not change what "verified" means.
 - **`ax report` (non-`--json`)**: exits `0` unconditionally (`src/cli/report_cli.nim:316`). The JSON path (`--json`) is the only report surface with a failure-distinguishing exit code; the plain-text report is informational only.
@@ -574,6 +579,16 @@ Rust lane의 "완료"는 서로 다른 관측 축 4개로 분리되며, 한 축�
 (commit e6cc760a9) — 현재 Rust 경계는 `exists:false`로 등록되어 있으므로
 **Rust lane = NOT READY**다. "제품 실행 축이 녹색"은 readiness GO의 증거가 아니며, 그 역도
 마찬가지다.
+
+**Offline bundle execution observation (2026-12-03)**: the 1b bundle carries the
+`proofs/` extractor payload and a topic-neutral lock; the extracted bundle's `ax`
+offline-verified an external subject (`axiom_rust_probe::add_u8`) with
+`AXIOM_LEDGER_LOCAL_GIT_DIR` + pinned charon + lean, issued `axiom.certificate.v3`,
+and recorded provenance in the local git side-ref
+(`refs/heads/axiom/evidence-cas`) (exit `0`). In the same run the bundle rejected
+a seeded lock declaring a `rust_targets[].module` it does not carry (a different
+fixture) with `INVALID_INPUT` (exit 3) -- a fail-closed observation of lock->file
+binding. This is evidence of the **product execution axis (#1-8)**, not a readiness GO; the registry `exists:false` stands, so **Rust lane = NOT READY**.
 
 ---
 

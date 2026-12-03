@@ -116,7 +116,8 @@ import verification/extraction_provenance
 import verification/rust_input_contract
   # fileSha256Hex + rustToolchainIdentityToken/validate — the §6c v2
   # measurement primitives (cli→verification has existing precedent)
-import verification/ledger_side_ref  # liveLedgerTransport / LedgerTransport
+import verification/rust_extraction_agreement  # leanOleanPreflightReason (lane preflight)
+import verification/ledger_side_ref  # liveLedgerTransport / localGitLedgerTransport / LedgerTransport
 import verification/llbc_to_canonical
   # RustFileTableRejection — the structured producer rejection facts;
   # llbcFunDeclNamePaths — the enumeration SSOT (the candidate names are the
@@ -890,6 +891,89 @@ func rustLaneCoverageLine*(coverage: LlbcFunDeclCoverage): string {.
   if buckets.len > 0:
     result.add(" (" & buckets.join(", ") & ")")
 
+proc preflightExeAvailable(exe: string): bool {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Existence probing only (charon_runner's Q4 discipline): a bare name keeps
+  ## PATH dispatch, an explicit path is honored as given. Never executes.
+  try:
+    if exe.len == 0:
+      return false
+    if exe.contains('/') or exe.contains('\\'):
+      fileExists(exe)
+    else:
+      findExe(exe).len > 0
+  except CatchableError:
+    false
+
+func firstCommandToken(cmd: string): string {.raises: [].} =
+  ## First argv token of a configured command string (quote-aware), for
+  ## existence probing of `AXIOM_RUSTCHECK_CMD` without executing it.
+  let t = cmd.strip()
+  if t.len == 0:
+    return ""
+  if t[0] == '"':
+    var i = 1
+    while i < t.len and t[i] != '"':
+      inc i
+    return t[1 ..< i]
+  var i = 0
+  while i < t.len and t[i] notin {' ', '\t'}:
+    inc i
+  t[0 ..< i]
+
+proc rustLanePreflight(lockData: JsonNode; projectAbs, repoRoot, charonExe: string;
+    log: var seq[string]): Result[bool, CliError] {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## (issues #669/#668) Fail closed BEFORE any vault/extraction side effect:
+  ## every reference the DECLARED lock makes must resolve in THIS environment.
+  ##
+  ## Fatal classes (a malformed declaration is not a verification claim):
+  ##   (1) a declared `rust_targets[].module` resolves in neither the repo nor
+  ##       the subject root — the lock→file binding (#669);
+  ##   (2) an explicitly set `AXIOM_RUSTCHECK_CMD` names no executable — the
+  ##       pipeline→extractor binding (#668).
+  ## Advisory classes (logged only, never renumbered): charon/cargo/lake and
+  ## the built Lean olean are ENVIRONMENT-provided, and the lane's own pin gate
+  ## (crNotFound/crPinMismatch) and extractor sentinel (-2/-3) already fail
+  ## closed per target. Preflight must not change that declared exit contract
+  ## (verify-rust-lane-live's unknown-only exit 1 is the negative control); it
+  ## only keeps the deficiency visible in the lane log instead of in the dark.
+  for entry in lockData{"rust_targets"}.elems:
+    let sym = entry{"symbol"}.getStr()
+    if sym.len == 0:
+      continue
+    let modName = entry{"module"}.getStr()
+    if resolveLaneModule(modName, projectAbs, repoRoot).len == 0:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+        "[AXIOM] rust lane preflight (fail-closed): declared target '" & sym &
+        "' names module '" & modName & "' which resolves in neither the repo " &
+        "nor the subject root (lock->file binding, issue #669)"))
+  let rcheckCmd = getEnv("AXIOM_RUSTCHECK_CMD", "").strip()
+  if rcheckCmd.len > 0:
+    let tok = firstCommandToken(rcheckCmd)
+    if not preflightExeAvailable(tok):
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+        "[AXIOM] rust lane preflight (fail-closed): AXIOM_RUSTCHECK_CMD names " &
+        "no executable ('" & tok & "') — pipeline->extractor binding, issue #668"))
+  else:
+    let leanSource = repoRoot / "proofs" / "IR" / "RustReferenceExtractor.lean"
+    if not fileExists(leanSource):
+      log.add("[AXIOM][rust-lane] preflight: extractor source absent (" &
+        leanSource & ") and AXIOM_RUSTCHECK_CMD unset — extractor legs fail closed")
+    else:
+      let oleanReason = leanOleanPreflightReason(repoRoot / "proofs")
+      if oleanReason.len > 0:
+        log.add("[AXIOM][rust-lane] preflight: " & oleanReason)
+  if not preflightExeAvailable(charonExe):
+    log.add("[AXIOM][rust-lane] preflight: charon unavailable ('" & charonExe &
+      "') — the identity pin gate fails closed")
+  if not preflightExeAvailable("cargo"):
+    log.add("[AXIOM][rust-lane] preflight: cargo unavailable — " &
+      "'charon cargo' extraction cannot run")
+  ok(true)
+
 proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
     Result[RustLaneCliReport, CliError] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
@@ -906,6 +990,16 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   var declared = initTable[string, JsonNode]()
   for entry in lockData{"rust_targets"}.elems:
     declared[entry{"symbol"}.getStr()] = entry
+
+  # ①b Preflight — the declared lock must resolve in THIS environment before
+  # any vault/extraction side effect (issues #669/#668). Fatal for a declared
+  # module that resolves nowhere and for an AXIOM_RUSTCHECK_CMD that names no
+  # executable; toolchain/olean availability is logged (the lane's own gates
+  # own the exit contract — see rustLanePreflight).
+  let charonExe = getEnv("AXIOM_CHARON_BIN", "charon")
+  let preflight = rustLanePreflight(lockData, projectAbs, repoRoot, charonExe, log)
+  if preflight.isErr:
+    return err(preflight.error)
 
   # ② The certificate vault (DECISION-0622) — fail closed before any work.
   var vaultDir = ""
@@ -924,7 +1018,6 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   # ③ The pinned extraction — the identity gate dominates; the produced LLBC
   # is the ONLY document this lane consumes (never a pre-existing file).
   let workDir = stateRoot / ".axiom" / "rust-lane" / sha256Hex(projectAbs)[0 ..< 16]
-  let charonExe = getEnv("AXIOM_CHARON_BIN", "charon")
   let run = runPinnedCharonCargo(projectAbs, workDir, charonExe)
   log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
           "' measured='" & run.versionLine & "' ok=" & $run.ok)
@@ -1117,12 +1210,20 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   # tip (the liveLedgerTransport refName contract — the certificates default
   # would make every append a non-fast-forward 422).
   let ledgerToken = getEnv("GITHUB_TOKEN", "")
+  let localLedgerDir = getEnv("AXIOM_LEDGER_LOCAL_GIT_DIR", "").strip()
   var extractionLedger = none(LedgerTransport)
-  if ledgerToken.len > 0:
+  var ledgerMode = "absent — provenance will fail closed"
+  if localLedgerDir.len > 0:
+    # Offline durable ledger (issue #667): a dedicated local bare git repo
+    # replaces the GitHub REST transport — no GITHUB_TOKEN, no network. The
+    # same LedgerTransport URL-dispatch contract, backed by git plumbing.
+    extractionLedger = some(localGitLedgerTransport(localLedgerDir, EvidenceCasRefName))
+    ledgerMode = "armed (local-git '" & localLedgerDir & "')"
+  elif ledgerToken.len > 0:
     extractionLedger = some(liveLedgerTransport(ledgerToken, EvidenceCasRefName))
+    ledgerMode = "armed (live)"
   let ledgerRepo = laneLedgerRepo()
-  log.add("[AXIOM][rust-lane] ledger transport " &
-          (if ledgerToken.len > 0: "armed (live)" else: "absent — provenance will fail closed") &
+  log.add("[AXIOM][rust-lane] ledger transport " & ledgerMode &
           "; repo=" & ledgerRepo)
 
   var entries = newJArray()

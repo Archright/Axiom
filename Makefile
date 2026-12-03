@@ -1332,6 +1332,71 @@ verify-rust-lane-live: provision-charon-pinned ## Rust lane runs real pinned-Cha
 	  fail "the run added worktree drift (zero-footprint violation): before='$$PRE' after='$$POST'"; \
 	echo "[smoke][PASS] exit=$$LANE_RC coverage='$(RUST_LANE_COVERAGE)' certs=0 drift=none"
 
+# Offline acceptance for the section-1b bundle's OWN `ax`: it must execute the
+# Rust lane and mint an axiom.certificate.v3 certificate with NO GitHub token,
+# using the local-git evidence ledger transport. Dev/acceptance only (not CI).
+
+.PHONY: bundle-rust-smoke
+bundle-rust-smoke: ## Offline section-1b bundle smoke: own `ax` runs the Rust lane + mints a v3 cert over the local-git ledger (needs pinned charon + lake + built oleans like verify-rust-lane-live; no GH token)
+	@set -eu; \
+	CHARON="$${AXIOM_CHARON_BIN:-$(abspath $(CHARON_BIN))}"; \
+	ROOT="$$(pwd)"; \
+	BASE="$${TMPDIR:-/tmp}/ax-bundle-rust-smoke"; \
+	SUBJ="$$BASE/subject"; \
+	STATE="$$BASE/state"; VAULT="$$BASE/vault"; LEDGER="$$BASE/ledger.git"; \
+	OUT="$$BASE/stdout.txt"; ERR="$$BASE/stderr.txt"; \
+	fail() { echo "[bundle-smoke][FAIL] $$*" >&2; exit 1; }; \
+	[ -x ./bin/ax ] || fail "no ./bin/ax - run 'make build' first (absence is a failure, never a skip)"; \
+	[ -f data/verification_scope.lock ] || fail "missing data/verification_scope.lock (run from the repo root)"; \
+	command -v jq >/dev/null 2>&1 || fail "'jq' is not on PATH (the subject-scoped state lock requires it)"; \
+	case $$CHARON in \
+	  */*) [ -f "$$CHARON" ] || fail "pinned charon not found at '$$CHARON' (absent != skip)" ;; \
+	  *) command -v "$$CHARON" >/dev/null 2>&1 || fail "pinned charon '$$CHARON' not on PATH (absent != skip)" ;; \
+	esac; \
+	MEASURED="$$("$$CHARON" version 2>/dev/null | head -n 1 | tr -d '\r' || true)"; \
+	[ "$$MEASURED" = '$(CHARON_PIN_IDENTITY)' ] || \
+	  fail "charon identity mismatch (fail-closed): pinned='$(CHARON_PIN_IDENTITY)' measured='$${MEASURED:-<none>}'"; \
+	command -v lake >/dev/null 2>&1 || fail "'lake' is not on PATH - the lane's reference extractor shells out to it"; \
+	[ -f '$(RUST_LANE_LEAN_OLEAN)' ] || \
+	  fail "Lean oleans absent at $(RUST_LANE_LEAN_OLEAN) - run: (cd proofs && lake build ircheck)"; \
+	rm -rf "$$BASE"; mkdir -p "$$SUBJ/src" "$$STATE/data" "$$VAULT"; \
+	cp tests/fixtures/rust/axiom_rust_probe/Cargo.toml "$$SUBJ/Cargo.toml"; \
+	cp tests/fixtures/rust/axiom_rust_probe/Cargo.lock "$$SUBJ/Cargo.lock"; \
+	cp tests/fixtures/rust/axiom_rust_probe/src/lib.rs "$$SUBJ/src/lib.rs"; \
+	cp tests/fixtures/rust/axiom_rust_probe/axiom.specs.json "$$SUBJ/axiom.specs.json"; \
+	git -C "$$SUBJ" init -q; \
+	git -C "$$SUBJ" -c user.name=axiom -c user.email=axiom@local -c commit.gpgsign=false add -A; \
+	git -C "$$SUBJ" -c user.name=axiom -c user.email=axiom@local -c commit.gpgsign=false commit -q -m "axiom rust smoke subject"; \
+	HEAD="$$(git -C "$$SUBJ" rev-parse HEAD)"; \
+	jq --arg head "$$HEAD" '.rust_targets = ([ .rust_targets[] | select(.symbol | startswith("axiom_rust_probe::")) | .module = "src/lib.rs" | .specRef = ("axiom.specs.json#" + .symbol) | .commit = $$head ]) | .vksRust = (.rust_targets | length)' data/verification_scope.lock > "$$STATE/data/verification_scope.lock"; \
+	[ "$$(jq -r '.vksRust' "$$STATE/data/verification_scope.lock")" -eq 2 ] || fail "subject-scoped lock did not select the 2 axiom_rust_probe targets (fixture drift)"; \
+	echo "[bundle-smoke] env -u GITHUB_TOKEN -u GH_TOKEN AXIOM_ROOT=$$ROOT AXIOM_STATE_DIR=$$STATE AXIOM_PROVE_VAULT_DIR=$$VAULT AXIOM_CHARON_BIN=$$CHARON AXIOM_LEDGER_LOCAL_GIT_DIR=$$LEDGER ./bin/ax prove --project $$SUBJ --target axiom_rust_probe::add_u8"; \
+	if env -u GITHUB_TOKEN -u GH_TOKEN \
+	     AXIOM_ROOT="$$ROOT" AXIOM_STATE_DIR="$$STATE" AXIOM_PROVE_VAULT_DIR="$$VAULT" \
+	     AXIOM_CHARON_BIN="$$CHARON" AXIOM_LEDGER_LOCAL_GIT_DIR="$$LEDGER" \
+	     ./bin/ax prove --project "$$SUBJ" --target axiom_rust_probe::add_u8 >"$$OUT" 2>"$$ERR"; then \
+	  LANE_RC=0; \
+	else \
+	  LANE_RC=$$?; \
+	fi; \
+	sed -n 's/^\(\[AXIOM\]\[rust-lane\].*\)$$/[bundle-smoke] lane| \1/p' "$$ERR"; \
+	[ "$$LANE_RC" -eq 0 ] || fail "prove exit $$LANE_RC != 0 (see $$ERR)"; \
+	[ -s "$$OUT" ] && fail "prove printed $$(wc -c <"$$OUT") bytes to stdout"; \
+	grep -Fq 'ledger transport armed (local-git' "$$ERR" || fail "local-git ledger transport was not armed (tokenless transport never came up)"; \
+	grep -Fq 'verified: axiom_rust_probe::add_u8' "$$ERR" || fail "missing 'verified: axiom_rust_probe::add_u8' (no certificate was minted)"; \
+	CERT=""; CERT_COUNT=0; \
+	for f in "$$VAULT"/*.json; do \
+	  [ -e "$$f" ] || continue; \
+	  [ "$$(basename "$$f")" = "manifest.json" ] && continue; \
+	  SV="$$(jq -r '.schemaVersion // empty' "$$f")"; \
+	  [ "$$SV" = "axiom.certificate.v3" ] || fail "cert $$f schemaVersion='$$SV' != axiom.certificate.v3"; \
+	  CERT="$$f"; CERT_COUNT=$$((CERT_COUNT + 1)); \
+	done; \
+	[ "$$CERT_COUNT" -eq 1 ] || fail "expected exactly one axiom.certificate.v3 cert, found $$CERT_COUNT"; \
+	git --git-dir="$$LEDGER" for-each-ref > "$$BASE/ledger-refs.txt"; \
+	grep -Fq 'refs/heads/axiom/evidence-cas' "$$BASE/ledger-refs.txt" || fail "ledger ref refs/heads/axiom/evidence-cas absent from the local-git ledger"; \
+	echo "[bundle-smoke][PASS] cert=$$CERT ledger=refs/heads/axiom/evidence-cas transport=local-git tokenless"
+
 # G7-full — CI release E2E. Canonical product-outcome assertion.
 # 정확한 정의: "certificate storage-layout independent + canonical persisted-state projection consistency".
 #  - certificate(data/trusted/certificates 등) 저장구조에는 비의존한다(스캔/열거 없음).

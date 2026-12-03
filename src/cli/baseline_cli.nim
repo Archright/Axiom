@@ -13,17 +13,23 @@ axiomLayer "presentation"
 ## (baseline_snapshot_core.nim) used by tools/baseline_snapshot.nim.
 
 import std/os
+import std/strutils
 import core/axiom_pragmas
 import core/types/results
 import core/proof/proof_integrity
 import core/parsers/safe_parsers
+import core/utils/repo_root
 import infrastructure/logging_facade
 import cli/shared/baseline_snapshot_core
 
 proc kernelScopeFromCwd*(): KernelScopeInfo {.raises: [CatchableError].} =
-  ## Loads verification_scope.lock from the project data dir.
-  ## failClosed=true: missing/corrupt lock raises instead of degrading to empty scope.
-  loadKernelScope(getCurrentDir() / BaselineDataDir / "verification_scope.lock", failClosed = true)
+  ## Loads verification_scope.lock through the §1b canonical resolution:
+  ## seeded `$AXIOM_STATE_DIR/data` first, then the resolved repo/bundle root,
+  ## then the legacy CWD data dir. failClosed=true: missing/corrupt lock raises
+  ## instead of degrading to empty scope.
+  let lockPath = resolveEffectiveScopeLockPath(
+    getEnv("AXIOM_STATE_DIR", "").strip(), resolveRepoRoot(), getCurrentDir())
+  loadKernelScope(lockPath, failClosed = true)
 
 proc cmdBaselineUpdate*(): int {.axiomDecision, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Rebuild data/baseline.json from the stable certificate vault.

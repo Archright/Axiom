@@ -68,7 +68,7 @@
       "commit": "636b16ef52d39848b5cf4968a638d8300c0b8fa6",
       "module": "tests/fixtures/rust/axiom_escape_probe/src/lib.rs",
       "symbol": "axiom_escape_probe::is_escape",
-      "signatureHash": "839892a32bef5dd6124ffa75e46c6d18bc3089c7aa440b75a13d6c0e7140972c",
+      "signatureHash": "25ff795ddef6a9916a5b2b0fce3a185154da52674f3c2a976e072ce4d62259e4",
       "specRef": "tests/fixtures/rust/axiom_escape_probe/axiom.specs.json#axiom_escape_probe::is_escape",
       "conditions": [
         "0 <= ch",
@@ -81,7 +81,7 @@
       "commit": "636b16ef52d39848b5cf4968a638d8300c0b8fa6",
       "module": "tests/fixtures/rust/axiom_escape_probe/src/lib.rs",
       "symbol": "axiom_escape_probe::is_escape_mutant",
-      "signatureHash": "3df9d504f6bf7b96a0388b6f89b187ecd42e1d296d95e9fe8c510e5ff0f526a2",
+      "signatureHash": "f1eb0286fd92830da2138a080a29b1b54c91e0282a02a4ce602f429c50943860",
       "specRef": "tests/fixtures/rust/axiom_escape_probe/axiom.specs.json#axiom_escape_probe::is_escape_mutant",
       "conditions": [
         "0 <= ch",

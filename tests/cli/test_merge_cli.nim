@@ -1136,14 +1136,19 @@ suite "adjudicateRotation — Amendment A11 rotation companion (cert semantic bi
     check adj.reasonCode == "ROT_ALLOWLIST"
     check not adj.check.allowlistOk
 
-  test "A11 does not register axiom.nimble -- reverting it is load-bearing":
+  test "A11 does not register an unenumerated version-side path -- reverting it is load-bearing":
     # The eighth measured path was unrelated scope contamination, not a
     # companion of this rotation. Registering it would have widened the
     # allowlist for a file this rotation has no business changing.
+    #
+    # A13 later registered `axiom.nimble` for the v0.6.8 release identity, so
+    # `axiom.nimble` is no longer a valid negative control here. The A11 intent
+    # (an unregistered, non-companion path denies) is preserved with a path no
+    # amendment enumerates.
     let b = a11Pin()
     let h = a11PinH()
     let adj = adjudicateRotation(h, b, h, some(b), some(h),
-      @["tests/verification/test_kernel_reexecution.nim", "axiom.nimble"])
+      @["tests/verification/test_kernel_reexecution.nim", "config/version_override.toml"])
     check adj.qualification == rqNone
     check adj.reasonCode == "ROT_ALLOWLIST"
     check not adj.check.allowlistOk
@@ -1262,6 +1267,98 @@ suite "adjudicateRotation — Amendment A12 rotation companion (cert claim resol
     check stale.qualification == rqRotation
     check stale.reasonCode == "ROT_NEW_PIN"
     let anchored = adjudicateRotation(h, b, h, some(b), some(h), a12Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
+
+suite "adjudicateRotation — Amendment A13 rotation companion (verification-artifact slice)":
+  # The measured delta of PR #671, taken from the merge_group verdict (run
+  # 47006008089): 26 changed paths, 16 already allowed and exactly ten outside
+  # -- the version surface (axiom.nimble, lakefile.toml), the release bundle
+  # tool plus its workflow, the slice contract pair under experiments/, and the
+  # four unit-contract tests. A13 registers those ten and nothing else.
+  #
+  # Rotation subject: the #667-#670 verification-artifact slice. Its closure
+  # members (repo_root.nim, ledger_side_ref.nim, the src/cli/ seed/check paths)
+  # are already satisfied by A2 companions / pin@B; the ten here are the release
+  # identity, the bundle tool workflow, the slice contract, and the unit
+  # contracts. oldAnchorOk and newAnchorOk were both true in that verdict.
+  func a13Pin(): HashSet[string] {.raises: [].} =
+    lineSet("100644 blob a13b1\tsrc/core/utils/repo_root.nim",
+            "100644 blob a13b2\tsrc/verification/ledger_side_ref.nim",
+            "100644 blob a13b3\tsrc/cli/merge_cli.nim")
+  func a13PinH(): HashSet[string] {.raises: [].} =
+    lineSet("100644 blob a13h1\tsrc/core/utils/repo_root.nim",
+            "100644 blob a13h2\tsrc/verification/ledger_side_ref.nim",
+            "100644 blob a13h3\tsrc/cli/merge_cli.nim")
+
+  let a13Delta = @[
+    ".github/workflows/release-ship.yml",
+    "axiom.nimble",
+    "config/trusted_checker_closure.json",
+    "experiments/serde-json-escape-slice-2026-11/ACCEPTANCE.md",
+    "experiments/serde-json-escape-slice-2026-11/inputs/verification_scope.lock",
+    "lakefile.toml",
+    "src/cli/merge_cli.nim",
+    "src/core/utils/repo_root.nim",
+    "src/verification/ledger_side_ref.nim",
+    "tests/unit/test_bundle_tool_scope_lock.nim",
+    "tests/unit/test_scope_lock_resolution.nim",
+    "tests/unit/test_scope_lock_signature_binding.nim",
+    "tests/verification/test_local_git_ledger_transport.nim",
+    "tools/release/bundle_tool.nim"]
+
+  test "PR #671's measured candidate delta (registered subset) → ROTATION (allowlist OK)":
+    let b = a13Pin()
+    let h = a13PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a13Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A13 admits the enumerated paths only -- unregistered siblings under the same directories stay ROT_ALLOWLIST":
+    let b = a13Pin()
+    let h = a13PinH()
+    for sibling in @[
+      "tests/unit/test_scope_lock_other.nim",
+      "experiments/serde-json-escape-slice-2026-11/OTHER.md",
+      ".github/workflows/other.yml"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/core/utils/repo_root.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A13 is exact-match, not a prefix -- the _extra sibling is still denied":
+    let b = a13Pin()
+    let h = a13PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      @["src/core/utils/repo_root.nim",
+        "tests/unit/test_bundle_tool_scope_lock_extra.nim"])
+    check adj.qualification == rqNone
+    check adj.reasonCode == "ROT_ALLOWLIST"
+    check not adj.check.allowlistOk
+
+  test "A13 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a13Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["tests/unit/test_bundle_tool_scope_lock.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A13 leaves ④ untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a13Pin()
+    let h = a13PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a13Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a13Delta)
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
 

@@ -97,6 +97,7 @@ import core/types/pipeline_core_types
 import infrastructure/logging_facade
 import core/context/run_context
 import core/utils/constants
+import core/utils/repo_root
 import std/typedthreads
 import std/times
 
@@ -6301,11 +6302,13 @@ proc makeSubjectResolver(sourceRoot: string; cache: Table[string, string]): Modu
 
 proc resolveScopeLockPath(): string {.raises: [Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## §10: kernel scope lock follows the AXIOM repo (state identity), not the
-  ## subject. Precedence: stateRoot/data → CWD-relative (legacy zero-diff:
-  ## when stateDir is unset, getCurrentDir()/data is exactly the old path).
-  let sr = getEnv("AXIOM_STATE_DIR", "").strip()
-  if sr.len > 0: sr / "data" / "verification_scope.lock"
-  else: getCurrentDir() / "data" / "verification_scope.lock"
+  ## subject. Single canonical resolution (productization contract §1b): the
+  ## seeded `$AXIOM_STATE_DIR/data` copy wins, then the resolved repo/bundle
+  ## root, then the legacy CWD-relative path. The root fallback is new but is
+  ## the §1b seed semantics shared with `ax report`/`ax baseline`; the CWD tail
+  ## preserves the old zero-diff path when neither state nor root lock exists.
+  let stateDir = getEnv("AXIOM_STATE_DIR", "").strip()
+  resolveEffectiveScopeLockPath(stateDir, resolveRepoRoot(), getCurrentDir())
 
 proc buildNodeIndices(analysis: TopologyAnalysis):
     tuple[fnIdx, moduleIdx: Table[string, string]] =

@@ -146,9 +146,20 @@ Fixture LLBC regeneration (recorded for the first time anywhere — the
 byte-reproduced the measured probe LLBC (sha256
 `a387f2a35d18bdb7b916682556a644baacb68c221270456b66be930362508adf`, 3×).
 The product CLI additionally requires at runtime: `AXIOM_STATE_DIR`
-(containing `data/verification_scope.lock`), `GITHUB_TOKEN` (provenance
-ledger appends — content-addressed, idempotent), and `AXIOM_CHARON_BIN` when
-the pinned binary is not on PATH. Binary-hash pinning of the charon
+(containing `data/verification_scope.lock`; seed it with `ax scope seed`,
+which copies the repo/bundle lock to `$AXIOM_STATE_DIR/data` and refuses to
+overwrite without `--force`), and `AXIOM_CHARON_BIN` when the pinned binary is
+not on PATH. Provenance ledger appends are content-addressed and idempotent:
+they use `GITHUB_TOKEN` (GitHub REST) OR, offline and durably,
+`AXIOM_LEDGER_LOCAL_GIT_DIR` (a dedicated local bare git repo at
+`refs/heads/axiom/evidence-cas`; no token, no network). With neither, the
+provenance stage fails closed (the tokenless unknown-only run is the negative
+control). A lane preflight runs before any vault/extraction side effect: a
+declared `rust_targets[].module` that resolves in neither the repo nor the
+subject root fails `INVALID_INPUT`/3 (lock→file), and an `AXIOM_RUSTCHECK_CMD`
+that names no executable also fails 3 (pipeline→extractor); missing
+charon/cargo/lake or an unbuilt Lean olean is logged and left to the lane's
+per-target fail-closed gate (exit 1). Binary-hash pinning of the charon
 executable itself remains future hardening (not required by the pin-pair
 identity mechanism).
 

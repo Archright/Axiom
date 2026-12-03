@@ -631,6 +631,14 @@ jobs:
           chmod +x "$GITHUB_WORKSPACE/bin/ax"
           AXIOM_ROOT="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/bin/ax" --check-provenance \
             || fail "bin/ax provenance FAIL against frozen tree (SourceCoherence)"
+          # §1b proofs payload: ci-bootstrap-artifacts carries the built
+          # proofs/.lake (uploaded by runner-pool-acceptance with
+          # include-hidden-files). The checkout at the frozen SHA supplies the
+          # tracked Lean sources; bundle_tool stages the minimal extractor
+          # workspace (sources + IR oleans, no ircheck/C shims) and binds it in
+          # the manifest proofsPayloadSha256. An absent proofs dir fails closed.
+          [ -d /tmp/ci-bootstrap-artifacts/proofs/.lake ] \
+            || fail "ci-bootstrap-artifacts lacks proofs/.lake — the §1b proofs payload is unavailable"
           /tmp/bundle_tool assemble \
             --repo-root "$GITHUB_WORKSPACE" \
             --binary "$GITHUB_WORKSPACE/bin/ax" \
@@ -638,7 +646,8 @@ jobs:
             --version "$VERSION_NORM" \
             --source-commit "$TARGET_SHA" \
             --build-sha "$BUILD_SHA" \
-            --out-dir /tmp/release-bundle-assets
+            --out-dir /tmp/release-bundle-assets \
+            --proofs-dir /tmp/ci-bootstrap-artifacts/proofs
       - name: Verify bundle (layout · hashes · manifest · tree equality · runtime)
         env:
           TARGET_SHA: ${{ needs.verify-metadata.outputs.frozen_sha }}
