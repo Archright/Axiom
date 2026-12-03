@@ -149,24 +149,27 @@ func envName*(key: EnvVar): string {.raises: [].} =
   repr(key)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func getAxiomEnv*(key: EnvVar, default: string = ""): string {.raises: [].} =
+func getAxiomEnv*(key: EnvVar, default: string = ""): string {.noSideEffect, raises: [].} =
   ## The ONLY permitted way to read environment variables.
   ## All other modules MUST use this instead of getEnv().
   ## The guard-ring treats env reads as pure configuration projection; the
   ## side-effect escape is confined to this single audited boundary.
+  ## [SEE: docs/spec/nim_effect_system_quirks.md §cast_noSideEffect]
   {.cast(noSideEffect).}:
     getEnv(envName(key), default)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func getAxiomEnvOr*(key: EnvVar, fallback: string): string {.raises: [].} =
+func getAxiomEnvOr*(key: EnvVar, fallback: string): string {.noSideEffect, raises: [].} =
   ## Variant that requires an explicit fallback (no silent empty default).
+  ## [SEE: docs/spec/nim_effect_system_quirks.md §cast_noSideEffect]
   {.cast(noSideEffect).}:
     let val = getEnv(envName(key), "")
     if val.len == 0: fallback else: val
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func hasAxiomEnv*(key: EnvVar): bool {.raises: [].} =
+func hasAxiomEnv*(key: EnvVar): bool {.noSideEffect, raises: [].} =
   ## Check if an env var is set without reading its value.
+  ## [SEE: docs/spec/nim_effect_system_quirks.md §cast_noSideEffect]
   {.cast(noSideEffect).}:
     existsEnv(envName(key))
 
