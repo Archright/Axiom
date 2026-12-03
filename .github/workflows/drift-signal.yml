@@ -88,7 +88,8 @@ concurrency:
 jobs:
   # job name = the second component of the check context. The workflow name is drift-signal, so
   # keep the job name as drift-signal too -- it does not collide with the existing required check contexts
-  # (admission-check / bsec-integrity / debt-registry-gate), so it does not
+  # (admission-check / bsec-integrity / generation-acceptance / axiom-operational-slice /
+  #  publication-integrity / readiness-verdict), so it does not
   # conflict with required checks.
   drift-signal:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]

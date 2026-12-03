@@ -6,8 +6,8 @@ name: dependabot-auto-merge
 # https://docs.github.com/en/code-security/dependabot/working-with-dependabot/automating-dependabot-with-github-actions
 #
 # NOT a required check — the job name is deliberately distinct from the six
-# required contexts (admission-check / bsec-integrity / debt-registry-gate /
-# generation-acceptance / axiom-operational-slice / publication-integrity).
+# required contexts (admission-check / bsec-integrity / generation-acceptance /
+# axiom-operational-slice / publication-integrity / readiness-verdict).
 # Merge authority stays with GitHub (ruleset 20303214 + merge queue; [2026-11-07
 # mapping - v1.19.0] 20303214 is a legacy repository id, current is 27097366 (as of 2026-11-17;
 # 26702792, 26996019, 24233738, 25218071, 23943917 are all historical ids), identified by name resolution);

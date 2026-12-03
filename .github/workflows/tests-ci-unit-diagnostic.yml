@@ -4,8 +4,8 @@
 # This workflow is deliberately NOT a required check and MUST NOT be promoted
 # to the ruleset required_status_checks without an explicit policy decision:
 #   * required checks are the merge contract (ruleset 20303214, main, active:
-#     admission-check, bsec-integrity, debt-registry-gate,
-#     generation-acceptance, axiom-operational-slice as of 2026-10-30;
+#     admission-check, bsec-integrity, generation-acceptance,
+#     axiom-operational-slice, publication-integrity, readiness-verdict as of 2026-12-03;
 #     [2026-11-07 mapping - v1.19.0] 20303214 is a legacy repository id - current is 27097366
 #     (as of 2026-11-17; 26702792, 26996019, 24233738, 25218071, 23943917 are
 #     all historical ids), identified by name resolution ("main")) -
