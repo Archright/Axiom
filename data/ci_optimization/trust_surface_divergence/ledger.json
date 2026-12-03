@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "purpose": "Ratchet ledger for the 15 pre-existing divergences between the App trust-surface manifest (config/policy/trust_surface_manifest.json, 18 exact paths, blob-compared out-of-repo by App 5795152) and the in-repo 3-class repository-surface policy (config/repository_surface.json). A manifest path is CONVERGENT only when it resolves to FROZEN; every non-FROZEN resolution is a DIVERGENCE where the in-repo gates PASS while the App FAILs. This file registers the divergences that already exist so that tools/ci/trust_surface_divergence.nim can distinguish them from newly introduced ones. It is a DETECTOR ledger, not an admission gate: it does not prevent the App preflight deadlock, it makes future divergence visible before a PR opens. Entries are exact paths only (no wildcards), and an entry that no longer corresponds to a real divergence is itself a failure, so the ledger ratchets downward as the divergences are reconciled.",
+  "purpose": "Ratchet ledger for the 15 pre-existing divergences between the App trust-surface manifest (config/policy/trust_surface_manifest.json, 16 exact paths, blob-compared out-of-repo by App 5795152) and the in-repo 3-class repository-surface policy (config/repository_surface.json). A manifest path is CONVERGENT only when it resolves to FROZEN; every non-FROZEN resolution is a DIVERGENCE where the in-repo gates PASS while the App FAILs. This file registers the divergences that already exist so that tools/ci/trust_surface_divergence.nim can distinguish them from newly introduced ones. It is a DETECTOR ledger, not an admission gate: it does not prevent the App preflight deadlock, it makes future divergence visible before a PR opens. Entries are exact paths only (no wildcards), and an entry that no longer corresponds to a real divergence is itself a failure, so the ledger ratchets downward as the divergences are reconciled.",
   "paths": {
     ".github/actions/setup-axiom-toolchain/action.yml": {
       "rationale": "Exact-path CONTROLLED registration (v105) narrows the .github/** FROZEN glob so the sanctioned MUST-T2 trust-surface lane can be pushed at all; the App manifest still denies admission-check on every byte change, so binding merge control exists but the repository-surface class is not FROZEN. Resolves CONTROLLED, not FROZEN.",
@@ -25,10 +25,6 @@
     ".github/workflows/certificate-mint.yml": {
       "rationale": "Exact-path CONTROLLED registration (v107) narrows the .github/** FROZEN glob so the mint producer can be edited inside a sanctioned trust-surface lane. App-side blob comparison remains the binding control. Resolves CONTROLLED, not FROZEN.",
       "trackedAs": "VS-A/break-glass-b-surface-reconciliation"
-    },
-    ".github/workflows/debt-registry-gate.yml": {
-      "rationale": "Required check debt-registry-gate. Exact-path CONTROLLED registration (v111, app-trust-mirror): App manifest membership already denies admission-check on every byte change, so merge control is the trust-surface lane; the FROZEN duplicate only forced the --no-verify push, which skipped all nine pre-push gates. Resolves CONTROLLED, not FROZEN.",
-      "trackedAs": "policy/v111-app-trust-mirror"
     },
     ".github/workflows/generation-acceptance.yml": {
       "rationale": "Required check generation-acceptance. Exact-path CONTROLLED registration (v111, app-trust-mirror): App manifest membership already denies admission-check on every byte change, so merge control is the trust-surface lane; the FROZEN duplicate only forced the --no-verify push, which skipped all nine pre-push gates. Resolves CONTROLLED, not FROZEN.",

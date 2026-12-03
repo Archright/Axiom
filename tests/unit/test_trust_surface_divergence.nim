@@ -3,7 +3,7 @@
 ##
 ## The detector exists because Axiom carries two independent definitions of
 ## "trust surface": the App manifest (config/policy/trust_surface_manifest.json,
-## 17 exact paths, blob-compared out of repo) and the in-repo 3-class policy
+## 16 exact paths, blob-compared out of repo) and the in-repo 3-class policy
 ## (config/repository_surface.json, first match in resolutionOrder order, else
 ## defaultClass). A manifest path is CONVERGENT only when it resolves to FROZEN;
 ## every other resolution is a DIVERGENCE where the in-repo gates PASS while the
@@ -11,7 +11,7 @@
 ##
 ## Case (a) is the FIDELITY PIN, and it is the reason this file imports no
 ## resolver from tools/surface_guard.nim: it runs the detector over the REAL
-## policies and asserts the measured 2 FROZEN / 15 divergent split with the 15
+## policies and asserts the measured 2 FROZEN / 14 divergent split with the 14
 ## exact paths. If the detector's resolution semantics ever drift from the
 ## guard's, this test fails loudly instead of the two silently agreeing.
 ##
@@ -30,7 +30,7 @@ const
   RealPolicy = PolicyPath
   RealLedger = LedgerPath
 
-  ## The measured divergence set at HEAD: 14 CONTROLLED + 1 default-PRODUCT.
+  ## The measured divergence set at HEAD: 13 CONTROLLED + 1 default-PRODUCT.
   ## Sorted, because the detector sorts its output.
   ExpectedDivergences = [
     ".github/actions/setup-axiom-toolchain/action.yml",
@@ -39,7 +39,6 @@ const
     ".github/workflows/axiom-operational-slice.yml",
     ".github/workflows/bsec-integrity.yml",
     ".github/workflows/certificate-mint.yml",
-    ".github/workflows/debt-registry-gate.yml",
     ".github/workflows/generation-acceptance.yml",
     ".github/workflows/publication-integrity.yml",
     ".github/workflows/runner-pool-acceptance.yml",
@@ -90,7 +89,7 @@ proc realFiles(): tuple[manifest, policy, ledger: string] =
   (readFile(RealManifest), readFile(RealPolicy), readFile(RealLedger))
 
 proc withExtraManifestPath(path: string): string =
-  ## The shipped manifest plus one injected path — the 19th-path mutation.
+  ## The shipped manifest plus one injected path — the 17th-path mutation.
   var node = parseJson(readFile(RealManifest))
   node["paths"].add(%path)
   $node
@@ -130,18 +129,18 @@ suite "trust_surface_divergence — resolver semantics":
 
 suite "trust_surface_divergence — real repository state (fidelity pin)":
 
-  test "(a) HEAD produces exactly the 15 registered divergences and exit 0":
+  test "(a) HEAD produces exactly the 14 registered divergences and exit 0":
     let verdict = runPaths(RealManifest, RealPolicy, RealLedger)
     check verdict.exitCode == 0
 
     let found = divergencePaths(verdict.lines)
-    check found.len == 15
-    # The pin: the measured 14 CONTROLLED + 1 default-PRODUCT set, path for path.
+    check found.len == 14
+    # The pin: the measured 13 CONTROLLED + 1 default-PRODUCT set, path for path.
     for expected in ExpectedDivergences:
       check expected in found
-    # 2 of the 17 manifest paths are FROZEN — the convergent remainder.
-    check hasLine(verdict.lines, "SUMMARY manifest=17 convergent=2 divergent=15")
-    echo "  [pin] 17 manifest paths -> 2 convergent / 15 divergent, all registered"
+    # 2 of the 16 manifest paths are FROZEN — the convergent remainder.
+    check hasLine(verdict.lines, "SUMMARY manifest=16 convergent=2 divergent=14")
+    echo "  [pin] 16 manifest paths -> 2 convergent / 14 divergent, all registered"
 
     # Every reported divergence names how it resolved; nothing is unexplained.
     for line in verdict.lines:
@@ -168,9 +167,9 @@ suite "trust_surface_divergence — mutations":
     let verdict = evaluate(probe, policy, ledger)
     check verdict.exitCode == 1
     check "tests/unit/test_pareto_harness.nim" in divergencePaths(verdict.lines)
-    check hasLine(verdict.lines, "SUMMARY manifest=18")
+    check hasLine(verdict.lines, "SUMMARY manifest=17")
     discard manifest
-    echo "  [mut] injected CONTROLLED 19th path -> exit 1, path named"
+    echo "  [mut] injected CONTROLLED 17th path -> exit 1, path named"
 
   test "(c) a FROZEN manifest path is convergent and is not reported":
     let probe = withExtraManifestPath("src/gate/runner_probe.nim")
@@ -178,8 +177,8 @@ suite "trust_surface_divergence — mutations":
     let verdict = evaluate(probe, policy, ledger)
     check verdict.exitCode == 0
     check "src/gate/runner_probe.nim" notin divergencePaths(verdict.lines)
-    check hasLine(verdict.lines, "SUMMARY manifest=18 convergent=3 divergent=15")
-    echo "  [mut] injected FROZEN 19th path -> convergent, not reported"
+    check hasLine(verdict.lines, "SUMMARY manifest=17 convergent=3 divergent=14")
+    echo "  [mut] injected FROZEN 17th path -> convergent, not reported"
 
   test "(d) a missing manifest file exits 2 (fail closed)":
     let verdict = runPaths("build/tests/nonexistent_manifest.json", RealPolicy, RealLedger)
@@ -200,11 +199,11 @@ suite "trust_surface_divergence — mutations":
       %*{"rationale": "stale", "trackedAs": "probe/dead"}
     let (manifest, policy, _) = realFiles()
     let verdict = evaluate(manifest, policy, $ledger)
-    # The new entry is dead, and the 15 real ones are still registered.
+    # The new entry is dead, and the 14 real ones are still registered.
     check verdict.exitCode == 1
     check hasLine(verdict.lines, "DEAD src/gate/already_frozen.nim")
     # The counters live on the SUMMARY line, not on a line of their own.
-    check hasLine(verdict.lines, "SUMMARY manifest=17 convergent=2 divergent=15 registered=15 unregistered=0 dead=1")
+    check hasLine(verdict.lines, "SUMMARY manifest=16 convergent=2 divergent=14 registered=14 unregistered=0 dead=1")
     echo "  [mut] dead ledger entry -> exit 1, DEAD line emitted"
 
   test "(g) a wildcard ledger entry exits 2":

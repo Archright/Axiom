@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "policyId": "axiom-merge-admission-v1",
-  "description": "Merge-admission policy: 7 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change.",
+  "description": "Merge-admission policy: 6 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change. Amendment (2026-12-03, ADR-0052 epoch cutover): the debt-registry-gate required context was removed (7 -> 6) by the coordinated break-glass epoch transition; the workflow/runner purge lands in the follow-up series.",
   "requiredValidations": [
     {
       "workflowPath": ".github/workflows/bsec-integrity.yml",
@@ -9,15 +9,6 @@
       "acceptableConclusion": "success",
       "workflowIdObservation": {
         "value": 414023973,
-        "observedAt": "2026-11-11T01:01:50Z"
-      }
-    },
-    {
-      "workflowPath": ".github/workflows/debt-registry-gate.yml",
-      "job": "debt-registry-gate",
-      "acceptableConclusion": "success",
-      "workflowIdObservation": {
-        "value": 414023986,
         "observedAt": "2026-11-11T01:01:50Z"
       }
     },
@@ -88,7 +79,6 @@
     "src/core/trusted/trust_boundary.nim",
     "src/verification/verification_subject.nim",
     ".github/workflows/bsec-integrity.yml",
-    ".github/workflows/debt-registry-gate.yml",
     "experiments/act2-wp-toml-b1-input-integrity/bsec/replay.sh",
     ".github/workflows/generation-acceptance.yml",
     ".github/workflows/axiom-operational-slice.yml",
@@ -118,5 +108,5 @@
   "reRegistrationNote": "Re-registration history note. The original Korean text was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change.",
   "certRequired": true,
   "vaultCertRequired": true,
-  "version": "1.26.0"
+  "version": "1.27.0"
 }

@@ -1,0 +1,92 @@
+diff --git a/.github/ISSUE_TEMPLATE/debt.yml b/.github/ISSUE_TEMPLATE/debt.yml
+new file mode 100644
+--- /dev/null
++++ b/.github/ISSUE_TEMPLATE/debt.yml
+@@ -0,0 +1,87 @@
++name: Debt registry entry
++description: Register a debt with a DEBT#NNN title anchor and the required evidence fields.
++title: "[debt] "
++labels: ["debt"]
++body:
++  - type: markdown
++    attributes:
++      value: |
++        **Title requirement**: end the issue title with the exact anchor `(DEBT#NNN)`
++        (for example `debt(gate): ... (DEBT#123)`). The anchor is the identity binding;
++        the GitHub issue number may differ. See `docs/spec/debt_issue_registry_contract.md`.
++  - type: input
++    id: debt_id
++    attributes:
++      label: Debt id
++      description: "Canonical form: DEBT#<int> (the legacy DEBT-CI# namespace is closed and must not be reused)."
++      placeholder: "DEBT#123"
++    validations:
++      required: true
++  - type: textarea
++    id: impact
++    attributes:
++      label: Impact
++      description: Human impact statement. What breaks, for whom, and why it matters.
++    validations:
++      required: true
++  - type: dropdown
++    id: severity
++    attributes:
++      label: Severity
++      options:
++        - critical
++        - high
++        - medium
++        - low
++    validations:
++      required: true
++  - type: input
++    id: category
++    attributes:
++      label: Category
++      description: Free-form category preserved verbatim (for example Theater/Swallowed Failure). Category is not a label.
++      placeholder: "Theater/Swallowed Failure"
++    validations:
++      required: true
++  - type: input
++    id: source
++    attributes:
++      label: Source
++      description: Free-form source preserved verbatim. Only theater_audit carries the source label.
++      placeholder: "theater_audit"
++    validations:
++      required: true
++  - type: dropdown
++    id: product_truth
++    attributes:
++      label: productTruthImpact
++      options:
++        - PRODUCT_TRUTH
++        - PRODUCT_SUPPORT
++        - NON_PRODUCT
++        - STALE
++        - UNKNOWN
++    validations:
++      required: true
++  - type: dropdown
++    id: binding
++    attributes:
++      label: Binding
++      options:
++        - nim_pragma
++        - issue_disposition
++        - registry_disposition
++    validations:
++      required: true
++  - type: textarea
++    id: evidence
++    attributes:
++      label: Evidence
++      description: "Include symbol (if any), files, contentHash (copy verbatim when present), lineRange (copy verbatim when present), and lastVerifiedAt. Do not reconstruct absent values."
++    validations:
++      required: true
++  - type: textarea
++    id: resolution
++    attributes:
++      label: Resolution (required when closing)
++      description: One of FIXED, FALSE_POSITIVE, WONT_FIX, ORPHANED, or UNRESOLVED (open issues only). Closed issues must not carry UNRESOLVED.
