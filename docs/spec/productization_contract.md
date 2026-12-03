@@ -33,17 +33,17 @@
 
 - 번들 tar.gz: `ax`(루트 직접 배치 — `bin/` 하위 배치 시 SourceCoherence FATAL) + `config/spec/` + `data/verification_scope.lock`·`data/baseline.json`·`data/bug_attribution/` + 루트 앵커 `.axiom_root`
 - SHA256SUMS + attestation bundle(오프라인 `--bundle` 검증, `--signer-repo Archright/Axiom` 핀) + manifest.json(버전·원본 소스 커밋·빌드 SHA·바이너리 sha256)
-- 번들 `proofs/`: Rust Lean 참조 추출기 워크스페이스의 최소 페이로드(소스 `lakefile.lean`·`lean-toolchain`·`IR.lean`·`IR/*.lean` + `.lake/build/lib/lean/IR/*.olean[+.ilean]`). `proofs/build/` C shim과 `ircheck` 바이너리는 운반하지 않는다. manifest `proofsPayloadSha256`이 페이로드의 경로+sha256 집합을 결속하고 verify가 tar에서 재계산해 대조한다.
-- `data/verification_scope.lock`은 조립 시 주제-중립 템플릿으로 파생된다(`rust_targets=[]`, `vksRust=0`, `kernel_*`/`vksTotal` 보존, 정본 키 순서). verify는 원본 바이트가 아니라 파생 바이트와 대조한다.
+- Bundle `proofs/`: the minimal payload of the Rust Lean reference extractor workspace (sources `lakefile.lean`, `lean-toolchain`, `IR.lean`, `IR/*.lean` + `.lake/build/lib/lean/IR/*.olean[+.ilean]`). The `proofs/build/` C shim and the `ircheck` binaries are NOT carried. The manifest `proofsPayloadSha256` binds the payload's path+sha256 set, and verify recomputes it from the tar and compares.
+- `data/verification_scope.lock` is derived at assembly time from a topic-neutral template (`rust_targets=[]`, `vksRust=0`, preserving `kernel_*`/`vksTotal` and canonical key order). verify compares the derived bytes, not the original bytes.
 - 태그 = `axiom.nimble` 버전(release-ship verify-metadata 게이트 준수)
 - Release name = the normalized tag, exactly `vX.Y.Z`, for both the Axiom release and the Archright/axiom-cli binary release; release-ship asserts the published `.name` fail-closed.
 
 **실행 계약**:
 
 - 루트 해석: `AXIOM_ROOT` env 최우선 → 미설정 시 바이너리 위치에서 상향 `.axiom_root` 앵커 탐색(첫 앵커 종료). 번들 루트에 `ax`+`.axiom_root` 배치 시 자동 재현. 트리 밖 앵커 미스는 카탈로그 read fail-closed(Q-013, `docs/spec/nim_2_2_10_stdlib_quirks.md`)
-- 상태: `AXIOM_STATE_DIR` 지정(시드는 `$AXIOM_STATE_DIR/data` 우선 탐색). `ax scope seed`가 repo/bundle lock을 `$AXIOM_STATE_DIR/data`로 복사한다(기존 파일은 `--force` 없이는 거부, source==dest는 안전 no-op). `ax scope check --lock <path>`는 시드를 직접 검증한다.
-- 오프라인 원장: `AXIOM_LEDGER_LOCAL_GIT_DIR` 설정 시 추출 provenance는 GitHub REST 대신 지정 로컬 bare git repo의 `refs/heads/axiom/evidence-cas`에 기록된다(`GITHUB_TOKEN`·네트워크 불필요, content-addressed exactly-once). 미설정+토큰 없음이면 종전대로 provenance fail-closed.
-- Rust lane preflight: `ax prove --project`는 추출 전에 선언된 `rust_targets[].module`이 repo·subject 어디에서도 해석되지 않으면 `INVALID_INPUT`(3)으로 fail-closed; `AXIOM_RUSTCHECK_CMD`가 실행 파일을 지목하지 않아도 3. charon/cargo/lake 부재나 미빌드 Lean olean은 lane의 자체 게이트(unknown-only exit 1)가 소유하므로 preflight는 로그로만 남기고 exit를 재번호하지 않는다.
+- State: if `AXIOM_STATE_DIR` is set (seed resolution prefers `$AXIOM_STATE_DIR/data`). `ax scope seed` copies the repo/bundle lock into `$AXIOM_STATE_DIR/data` (refuses an existing file unless `--force`; source==dest is a safe no-op). `ax scope check --lock <path>` validates the seed directly.
+- Offline ledger: when `AXIOM_LEDGER_LOCAL_GIT_DIR` is set, extraction provenance is recorded in the designated local bare git repo at `refs/heads/axiom/evidence-cas` instead of GitHub REST (no `GITHUB_TOKEN`/network needed, content-addressed exactly-once). If unset and no token is available, provenance stays fail-closed as before.
+- Rust lane preflight: before extraction, `ax prove --project` fails closed with `INVALID_INPUT` (exit 3) if a declared `rust_targets[].module` cannot be resolved anywhere under the repo/subject roots, or if `AXIOM_RUSTCHECK_CMD` names no executable (also exit 3). Absence of charon/cargo/lake or unbuilt Lean oleans is owned by the lane's own gate (unknown-only exit 1), so preflight only logs it and never renumbers that exit.
 - 런타임 툴체인(전부 공개 소스, 고객 CI 버전 핀 프로비저닝): nim 2.2.10(harness 런타임 컴파일 — 제품 설계상 의도)·z3 4.13.3·lean 4.33.0/elan·git·libpcre3(로드 타임 dlopen 하드 의존)
 - replay deps 4종: 번들 미포함 — 공개 repo에서 SHA 핀 클론(카탈로그 지정 slug)
 - exit 5-state(§v1 CLI Exit-State Contract)**무변경** — 고객 Check 판정은 워크플로우 어댑터가 state rollup을 읽어 매핑: DISPROVED→FAIL, UNKNOWN→FAIL(fail-closed), 전명제 INCAPABLE→정직 요약(판정 없는 green 금지), exit 3/4→FAIL
@@ -580,15 +580,15 @@ Rust lane의 "완료"는 서로 다른 관측 축 4개로 분리되며, 한 축�
 **Rust lane = NOT READY**다. "제품 실행 축이 녹색"은 readiness GO의 증거가 아니며, 그 역도
 마찬가지다.
 
-**오프라인 번들 실행 관측 (2026-12-03)**: §1b 번들은 `proofs/` 추출기 페이로드와
-주제-중립 lock을 운반하며, 추출된 번들의 `ax`가 `AXIOM_LEDGER_LOCAL_GIT_DIR` +
-pinned charon + lean으로 external subject(`axiom_rust_probe::add_u8`)를 오프라인
-검증해 `axiom.certificate.v3`를 발급하고 로컬 git side-ref
-(`refs/heads/axiom/evidence-cas`)에 provenance를 남기는 것을 관측했다(exit `0`).
-같은 실행에서 번들은 자기가 운반하지 않은 `rust_targets[].module`(다른 fixture)을
-선언한 시드 lock을 `INVALID_INPUT`(3)으로 거부했다 — lock→file 결속의 fail-closed
-관측이다. 이는 **제품 실행 축(#1-8)의 증거**이며 readiness GO가 아니다 — 레지스터
-`exists:false`는 그대로이므로 **Rust lane = NOT READY**다.
+**Offline bundle execution observation (2026-12-03)**: the 1b bundle carries the
+`proofs/` extractor payload and a topic-neutral lock; the extracted bundle's `ax`
+offline-verified an external subject (`axiom_rust_probe::add_u8`) with
+`AXIOM_LEDGER_LOCAL_GIT_DIR` + pinned charon + lean, issued `axiom.certificate.v3`,
+and recorded provenance in the local git side-ref
+(`refs/heads/axiom/evidence-cas`) (exit `0`). In the same run the bundle rejected
+a seeded lock declaring a `rust_targets[].module` it does not carry (a different
+fixture) with `INVALID_INPUT` (exit 3) -- a fail-closed observation of lock->file
+binding. This is evidence of the **product execution axis (#1-8)**, not a readiness GO; the registry `exists:false` stands, so **Rust lane = NOT READY**.
 
 ---
 

@@ -5,15 +5,15 @@
 ##     FATAL, verify가 명시 거부) + config/spec/ + data/verification_scope.lock ·
 ##     data/baseline.json · data/bug_attribution/ + 루트 앵커 .axiom_root +
 ##     SAL 1.0 §6.1 파일(LICENSE · LICENSES/ · THIRD-PARTY-NOTICES.md)
-##   * data/verification_scope.lock은 조립 시 주제-중립 템플릿으로 파생된다:
-##     원본 lock의 kernel_*/vksTotal은 보존하고 rust_targets=[] · vksRust=0으로
-##     재직렬화한다(정본 키 순서). verify는 원본 바이트가 아니라 파생 바이트와
-##     대조한다.
-##   * --proofs-dir <dir> 제공 시 Rust Lean 참조 추출기 워크스페이스를 최소
-##     페이로드로 proofs/ 아래에 싣는다(소스: lakefile.lean · lean-toolchain ·
-##     IR.lean · IR/*.lean, 빌드 산출물: .lake/build/lib/lean/IR/*.olean[+.ilean]).
-##     proofs/build/ C shim과 ircheck 바이너리는 운반하지 않는다. manifest의
-##     proofsPayloadSha256이 페이로드 전체(경로+sha256, 정렬)를 결속한다.
+##   * data/verification_scope.lock is derived at assembly time from a topic-neutral template:
+##     preserve kernel_*/vksTotal from the original lock and set rust_targets=[] , vksRust=0
+##     when re-serializing (canonical key order). verify compares the derived bytes, not the
+##     original bytes.
+##   * --proofs-dir <dir>: embed the Rust Lean reference extractor workspace under proofs/
+##     as a minimal payload (sources: lakefile.lean, lean-toolchain,
+##     IR.lean, IR/*.lean; build outputs: .lake/build/lib/lean/IR/*.olean[+.ilean]).
+##     The proofs/build/ C shim and ircheck binaries are NOT carried. The manifest's
+##     proofsPayloadSha256 binds the whole payload (path+sha256, sorted).
 ##   * SHA256SUMS + manifest.json(버전 · 원본 소스 커밋 · 빌드 SHA · 바이너리 sha256)
 ##   * attestation-bundle.jsonl은 attest 단계(release-ship attest-bundle 잡)가
 ##     GitHub artifact attestation에서 산출하고, verify --attestation-bundle이
@@ -83,7 +83,7 @@ const
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
   ]
-  ## --proofs-dir 사용 시 반드시 존재해야 하는 추출기 소스.
+  ## Extractor source that must exist when --proofs-dir is used.
   ProofsRequiredSources = [
     "proofs/lakefile.lean",
     "proofs/lean-toolchain",
@@ -91,7 +91,7 @@ const
     "proofs/IR/RustReferenceExtractor.lean",
   ]
   ProofsBuiltDirSuffix = ".lake/build/lib/lean/IR"
-  ## 정본 lock 키 순서(axiom_pragmas_procs.buildScopeLockJson와 동일).
+  ## Canonical lock key order (same as axiom_pragmas_procs.buildScopeLockJson).
   ScopeLockKeyOrder = [
     "schema_version", "kernel_total", "kernel_symbols", "vksTotal",
     "kernel_exempt_symbols", "rust_targets", "vksRust", "last_updated",
@@ -120,10 +120,10 @@ proc fileSha256*(path: string): string {.raises: [CatchableError].} =
   toLowerAscii($Sha_256.secureHash(readFile(path)))
 
 proc neutralizeScopeLock*(raw: string): results.Result[string, string] {.raises: [].} =
-  ## 순수 함수: 원본 verification_scope.lock JSON에서 주제-중립 템플릿을 파생한다.
-  ## kernel_*/vksTotal 등은 그대로 보존하고 rust_targets=[] · vksRust=0으로
-  ## 재직렬화한다(정본 키 순서). 파싱 불가·필드 부재 → err(fail-closed). 예외를
-  ## 던지지 않으므로 단위 테스트가 tar/gzip 없이 호출할 수 있다.
+  ## Pure function: derive the topic-neutral template from the original verification_scope.lock JSON.
+  ## Preserve kernel_*/vksTotal as-is and set rust_targets=[] , vksRust=0 when
+  ## re-serializing (canonical key order). Unparsable / missing field -> err(fail-closed). It never
+  ## raises, so unit tests can call it without tar/gzip.
   var parsed: JsonNode
   try:
     parsed = parseJson(raw)
@@ -143,7 +143,7 @@ proc neutralizeScopeLock*(raw: string): results.Result[string, string] {.raises:
     return results.err("verification_scope.lock kernel_symbols is not an array")
   if nKernelExempt.kind != JArray:
     return results.err("verification_scope.lock kernel_exempt_symbols is not an array")
-  # 삽입 순서 = ScopeLockKeyOrder (std/json JObject는 OrderedTable).
+  # Insertion order = ScopeLockKeyOrder (std/json JObject is an OrderedTable).
   var neutral = %*{}
   neutral["schema_version"] = parsed.getOrDefault("schema_version")
   neutral["kernel_total"] = nKernelTotal
@@ -154,7 +154,7 @@ proc neutralizeScopeLock*(raw: string): results.Result[string, string] {.raises:
   neutral["vksRust"] = %0
   neutral["last_updated"] = parsed.getOrDefault("last_updated")
   neutral["updated_by"] = parsed.getOrDefault("updated_by")
-  # 파생 불변식: kernel_*/vksTotal 보존 + rust 비움.
+  # Derived invariant: kernel_*/vksTotal preserved + rust emptied.
   if neutral.getOrDefault("kernel_total") != nKernelTotal or
       neutral.getOrDefault("kernel_symbols") != nKernelSymbols or
       neutral.getOrDefault("vksTotal") != nVksTotal or
@@ -166,8 +166,8 @@ proc neutralizeScopeLock*(raw: string): results.Result[string, string] {.raises:
   results.ok(neutral.pretty() & "\n")
 
 proc proofsPayloadSha256*(entries: seq[tuple[path: string, sha256: string]]): string {.raises: [CatchableError].} =
-  ## 순수 함수: (상대경로, sha256) 목록을 경로 기준 정렬한 뒤
-  ## "<sha256>  <path>" 줄들을 개행으로 연결해 다시 sha256 한다(결정적·순서무관).
+  ## Pure function: sort a (relative-path, sha256) list by path, then
+  ## join the "<sha256>  <path>" lines with newlines and sha256 the result (deterministic, order-independent).
   var sorted = entries
   sorted.sort(proc(a, b: tuple[path: string, sha256: string]): int =
     if a.path < b.path: -1
@@ -179,8 +179,8 @@ proc proofsPayloadSha256*(entries: seq[tuple[path: string, sha256: string]]): st
   toLowerAscii($Sha_256.secureHash(lines.join("\n")))
 
 proc proofsPayloadDigestUnder*(contentRoot: string): string {.raises: [CatchableError].} =
-  ## contentRoot(번들 최상위) 아래 proofs/ 페이로드의 정규 digest. 페이로드가
-  ## 없으면 ""(no-proofs 경로와 구분).
+  ## Canonical digest of the proofs/ payload under contentRoot (bundle top level). When the payload
+  ## is absent, return "" (distinct from the no-proofs path).
   let proofsRoot = contentRoot / "proofs"
   if not dirExists(proofsRoot): return ""
   var entries: seq[tuple[path: string, sha256: string]] = @[]
@@ -268,8 +268,8 @@ proc trackedInputFiles*(repoRoot: string): seq[string] =
     if line.len > 0: result.add(line)
 
 proc collectProofsPlan*(repoRoot, proofsDir: string): seq[tuple[src, rel: string]] {.raises: [CatchableError].} =
-  ## 조립 계획: repo tracked 추출기 소스 + proofsDir 빌드 산출물. 필수 소스나
-  ## AxiomIRExpr.olean 부재 → fail. proofs/build C shim·ircheck는 포함하지 않는다.
+  ## Assembly plan: repo-tracked extractor sources + proofsDir build outputs. A required source or
+  ## missing AxiomIRExpr.olean -> fail. The proofs/build C shim and ircheck are not included.
   result = @[]
   for rel in ProofsRequiredSources:
     if not fileExists(repoRoot / rel):
@@ -308,12 +308,12 @@ proc stageBundle*(repoRoot, binary, topDir: string; tracked: seq[string]; stageR
     createDir(stageRoot / topDir / f.parentDir())
     copyFile(src, stageRoot / topDir / f)
     setFilePermissions(stageRoot / topDir / f, FilePerms)
-  # 주제-중립 lock으로 덮어쓴다(원본 rust_targets 비운 파생 템플릿).
+  # Overwrite with the topic-neutral lock (derived template with the original rust_targets emptied).
   if neutralLock.len == 0: fail("internal: neutral verification_scope.lock is empty")
   createDir(stageRoot / topDir / "data")
   writeFile(stageRoot / topDir / "data/verification_scope.lock", neutralLock)
   setFilePermissions(stageRoot / topDir / "data/verification_scope.lock", FilePerms)
-  # proofs/ 최소 페이로드(소스 + 빌드 산출물).
+  # proofs/ minimal payload (sources + build outputs).
   for (src, rel) in proofsPlan:
     if not fileExists(src):
       fail("proofs payload source '" & src & "' missing")
@@ -418,13 +418,13 @@ proc runAssemble*(argv: seq[string]) =
   createDir(work)
   defer: removeDir(work)
 
-  # 주제-중립 scope lock — 원본에서 파생하되 조립 전에 fail-closed 검증한다.
+  # Topic-neutral scope lock - derive from the original, but verify fail-closed before assembly.
   let neutralRes = neutralizeScopeLock(readFile(repoRoot / "data/verification_scope.lock"))
   if neutralRes.isErr():
     fail("cannot derive neutral data/verification_scope.lock: " & neutralRes.error)
   let neutralLock = neutralRes.get()
 
-  # proofs 페이로드 계획(옵션) — --proofs-dir 없으면 no-proofs 경로.
+  # proofs payload plan (optional) - no --proofs-dir means the no-proofs path.
   var proofsPlan: seq[tuple[src, rel: string]] = @[]
   if proofsDir.len > 0:
     if not dirExists(proofsDir): fail("--proofs-dir '" & proofsDir & "' is not a directory")
@@ -574,8 +574,8 @@ proc runVerify*(argv: seq[string]) =
   for e in fileList:
     if e.startsWith(topDir & "/data/bug_attribution/") and e.count('/') == 3: hasBugAttr = true
   if not hasBugAttr: fail("§1b: data/bug_attribution/ empty or missing")
-  # proofs 페이로드: manifest digest가 있으면 필수 파일을 요구하고, digest가 없는데
-  # tar에 proofs/가 있으면 결속되지 않은 페이로드로 거부한다.
+  # proofs payload: when the manifest digest is present, require the mandatory files; when the digest
+  # is absent but the tar contains proofs/, reject as an unbound payload.
   var proofsInTar = false
   for e in fileList:
     if e.startsWith(topDir & "/proofs/"): proofsInTar = true
@@ -605,7 +605,7 @@ proc runVerify*(argv: seq[string]) =
       discard parseJson(readFile(f))
     except CatchableError as e:
       fail("config/spec/" & f.extractFilename() & " is not valid JSON: " & e.msg)
-  # proofs 페이로드 digest 재계산 — tar에서 해제한 바이트로 결속 검증.
+  # Recompute the proofs payload digest and bind it to the extracted tar bytes.
   if mProofsSha.len > 0:
     let measuredProofs = proofsPayloadDigestUnder(exTop)
     if measuredProofs != mProofsSha:
@@ -630,7 +630,7 @@ proc runVerify*(argv: seq[string]) =
     var actual = fileList
     sort(actual, system.cmp[string])
     if expected != actual:
-      var diff = "bundle file set != repo tracked §1b input set + ax (+ proofs payload):"
+      var diff = "bundle file set != repo tracked Sec 1b input set + ax (+ proofs payload):"
       let actualSet = actual.toHashSet()
       for e in expected:
         if e notin actualSet: diff.add("\n  missing-in-bundle: " & e)
@@ -640,7 +640,7 @@ proc runVerify*(argv: seq[string]) =
       fail(diff)
     for tf in tracked:
       if tf == "data/verification_scope.lock":
-        # 번들 lock은 원본이 아니라 파생 주제-중립 템플릿과 대조한다.
+        # Compare the bundle lock against the derived topic-neutral template, not the original.
         if readFile(exTop / tf) != neutralLock:
           fail("bundle payload '" & tf & "' differs from the derived neutral lock (byte inequality)")
       elif readFile(repoRoot / tf) != readFile(exTop / tf):
@@ -648,7 +648,7 @@ proc runVerify*(argv: seq[string]) =
     let (_, diffCode2) = runCmd(gitDiffQuietCmd(repoRoot))
     if diffCode2 != 0:
       fail("--repo-root tree has uncommitted modifications to §1b inputs — comparison base is not the frozen tree")
-    ok("tree-equality: bundle payload == repo tracked §1b inputs (byte-exact, set-exact; neutral lock derived)")
+    ok("tree-equality: bundle payload == repo tracked Sec 1b inputs (byte-exact, set-exact; neutral lock derived)")
 
   # 7. 실실행 (번들 루트에서 ./ax --version) — libpcre3 dlopen 의존 포함.
   if "run-binary" in args.switches:
