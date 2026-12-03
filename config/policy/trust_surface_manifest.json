@@ -10,7 +10,6 @@
     ".github/workflows/axiom-operational-slice.yml",
     ".github/workflows/bsec-integrity.yml",
     ".github/workflows/certificate-mint.yml",
-    ".github/workflows/debt-registry-gate.yml",
     ".github/workflows/generation-acceptance.yml",
     ".github/workflows/publication-integrity.yml",
     ".github/workflows/runner-pool-acceptance.yml",

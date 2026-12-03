@@ -117,15 +117,15 @@ import core/trusted/layer_enforcement
 # ---------------------------------------------------------------------------
 # Required validation — policy SSOT mirror (config/policy/merge_admission.json
 # v1.23.0, ADR-0035 + ADR-0036 + hybrid authority rotation): the required
-# check contexts are the declared seven ('admission-check', 'bsec-integrity',
-# 'debt-registry-gate', 'generation-acceptance', 'axiom-operational-slice',
+# check contexts are the declared six ('admission-check', 'bsec-integrity',
+# 'generation-acceptance', 'axiom-operational-slice',
 # 'publication-integrity', 'readiness-verdict' — the resolved "main"
-# ruleset's required_status_checks: six contexts produced by
+# ruleset's required_status_checks: five contexts produced by
 # integration_id 15368 = the GitHub Actions app, 'admission-check' by the
 # independent GitHub App axiom-admission-verifier (app id 5795152 — the
 # policy SSOT's requiredCheckSources.byContext; ADR-0041) — the app-level
 # producer control; readiness-verdict registers
-# as the 7th context by the operator ruleset PUT after PR-A lands — the
+# as the 6th context by the operator ruleset PUT after PR-A lands — the
 # v1.23.0 activation order, DEBT#537).
 # Check-evidence evaluation is GitHub's ruleset authority at merge time (P12
 # delegation) — these constants are retained as the canonical identity
@@ -143,7 +143,6 @@ const
   RequiredChecks*: seq[string] = @[
     "admission-check",
     "bsec-integrity",
-    "debt-registry-gate",
     "generation-acceptance",
     "axiom-operational-slice",
     "publication-integrity",
@@ -179,7 +178,6 @@ const
   ## SAME commit (one-sided update turns the drift monitor leg 1 RED).
   RequiredWorkflowIds*: seq[tuple[jobName: string, workflowPath: string]] = @[
     ("bsec-integrity", ".github/workflows/bsec-integrity.yml"),
-    ("debt-registry-gate", ".github/workflows/debt-registry-gate.yml"),
     ("generation-acceptance", ".github/workflows/generation-acceptance.yml"),
     ("axiom-operational-slice", ".github/workflows/axiom-operational-slice.yml"),
     # v1.20.0 (2026-11-09): publication-integrity — the single publication

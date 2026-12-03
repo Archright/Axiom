@@ -1,0 +1,102 @@
+--- a/config/policy/merge_admission.json
++++ b/config/policy/merge_admission.json
+@@ -1,7 +1,7 @@
+ {
+   "schemaVersion": 1,
+   "policyId": "axiom-merge-admission-v1",
+-  "description": "Merge-admission policy: 7 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change.",
++  "description": "Merge-admission policy: 6 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change. Amendment (2026-12-03, ADR-0052 epoch cutover): the debt-registry-gate required context was removed (7 -> 6) by the coordinated break-glass epoch transition; the workflow/runner purge lands in the follow-up series.",
+   "requiredValidations": [
+     {
+       "workflowPath": ".github/workflows/bsec-integrity.yml",
+@@ -9,15 +9,6 @@
+       "acceptableConclusion": "success",
+       "workflowIdObservation": {
+         "value": 414023973,
+-        "observedAt": "2026-11-11T01:01:50Z"
+-      }
+-    },
+-    {
+-      "workflowPath": ".github/workflows/debt-registry-gate.yml",
+-      "job": "debt-registry-gate",
+-      "acceptableConclusion": "success",
+-      "workflowIdObservation": {
+-        "value": 414023986,
+         "observedAt": "2026-11-11T01:01:50Z"
+       }
+     },
+@@ -88,7 +79,6 @@
+     "src/core/trusted/trust_boundary.nim",
+     "src/verification/verification_subject.nim",
+     ".github/workflows/bsec-integrity.yml",
+-    ".github/workflows/debt-registry-gate.yml",
+     "experiments/act2-wp-toml-b1-input-integrity/bsec/replay.sh",
+     ".github/workflows/generation-acceptance.yml",
+     ".github/workflows/axiom-operational-slice.yml",
+@@ -118,5 +108,5 @@
+   "reRegistrationNote": "Re-registration history note. The original Korean text was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change.",
+   "certRequired": true,
+   "vaultCertRequired": true,
+-  "version": "1.26.0"
++  "version": "1.27.0"
+ }
+--- a/src/cli/merge_cli.nim
++++ b/src/cli/merge_cli.nim
+@@ -117,15 +117,15 @@
+ # ---------------------------------------------------------------------------
+ # Required validation — policy SSOT mirror (config/policy/merge_admission.json
+ # v1.23.0, ADR-0035 + ADR-0036 + hybrid authority rotation): the required
+-# check contexts are the declared seven ('admission-check', 'bsec-integrity',
+-# 'debt-registry-gate', 'generation-acceptance', 'axiom-operational-slice',
++# check contexts are the declared six ('admission-check', 'bsec-integrity',
++# 'generation-acceptance', 'axiom-operational-slice',
+ # 'publication-integrity', 'readiness-verdict' — the resolved "main"
+-# ruleset's required_status_checks: six contexts produced by
++# ruleset's required_status_checks: five contexts produced by
+ # integration_id 15368 = the GitHub Actions app, 'admission-check' by the
+ # independent GitHub App axiom-admission-verifier (app id 5795152 — the
+ # policy SSOT's requiredCheckSources.byContext; ADR-0041) — the app-level
+ # producer control; readiness-verdict registers
+-# as the 7th context by the operator ruleset PUT after PR-A lands — the
++# as the 6th context by the operator ruleset PUT after PR-A lands — the
+ # v1.23.0 activation order, DEBT#537).
+ # Check-evidence evaluation is GitHub's ruleset authority at merge time (P12
+ # delegation) — these constants are retained as the canonical identity
+@@ -143,7 +143,6 @@
+   RequiredChecks*: seq[string] = @[
+     "admission-check",
+     "bsec-integrity",
+-    "debt-registry-gate",
+     "generation-acceptance",
+     "axiom-operational-slice",
+     "publication-integrity",
+@@ -179,7 +178,6 @@
+   ## SAME commit (one-sided update turns the drift monitor leg 1 RED).
+   RequiredWorkflowIds*: seq[tuple[jobName: string, workflowPath: string]] = @[
+     ("bsec-integrity", ".github/workflows/bsec-integrity.yml"),
+-    ("debt-registry-gate", ".github/workflows/debt-registry-gate.yml"),
+     ("generation-acceptance", ".github/workflows/generation-acceptance.yml"),
+     ("axiom-operational-slice", ".github/workflows/axiom-operational-slice.yml"),
+     # v1.20.0 (2026-11-09): publication-integrity — the single publication
+--- a/tests/cli/test_merge_cli.nim
++++ b/tests/cli/test_merge_cli.nim
+@@ -2412,7 +2412,7 @@
+ # ---------------------------------------------------------------------------
+ suite "RequiredWorkflowIds — the v1.19.0 path-identity mirror":
+   test "every binding is a (job, workflowPath) pair with a workflow file path":
+-    check RequiredWorkflowIds.len == 6
++    check RequiredWorkflowIds.len == 5
+     for b in RequiredWorkflowIds:
+       check b.jobName.len > 0
+       check b.workflowPath.startsWith(".github/workflows/")
+@@ -2423,8 +2423,8 @@
+       jobs.add(b.jobName)
+     jobs.sort()
+     check jobs == @["axiom-operational-slice", "bsec-integrity",
+-                    "debt-registry-gate", "generation-acceptance",
+-                    "publication-integrity", "readiness-verdict"]
++                    "generation-acceptance", "publication-integrity",
++                    "readiness-verdict"]
+   test "no numeric workflow id remains as a binding (ids are observed-at records)":
+     for b in RequiredWorkflowIds:
+       check b.workflowPath != "381835906"

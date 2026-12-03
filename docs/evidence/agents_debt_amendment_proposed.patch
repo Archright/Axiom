@@ -1,0 +1,38 @@
+# Proposed AGENTS.md amendment for ADR-0052.
+# Requires the architect's break-glass epoch; do not apply before the epoch transition.
+#
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -54,7 +54,7 @@
+ 
+ ### 0.5c Debt & QUIRK Markers (HARD RULE)
+ 
+-An ID-less softened expression (`// quirk`, `// hack`) blocks the build — only the double binding `QUIRK(DEBT#xxx)` + `{.axiomDebt: "DEBT#xxx", kind: "quirk".}` is allowed. Do not remove or modify a tracked marker (`data/debt_registry.json`). Enforcement: `architecture_invariants.nim` + `debt_integrity_gate.nim`.
++An ID-less softened expression (`// quirk`, `// hack`) blocks the build — only the double binding `QUIRK(DEBT#xxx)` + `{.axiomDebt: "DEBT#xxx", kind: "quirk".}` is allowed. Do not remove or modify a tracked marker (its GitHub Issue, `DEBT#xxx`). Enforcement: `architecture_invariants.nim` + the offline `debt_marker_gate.nim`; issue/marker drift is observed by the non-required `debt_issue_reconciler`.
+ 
+ ### 0.6 Static-First & Code Policy
+ 
+@@ -73,11 +73,11 @@
+ 
+ ### 0.9 Theater Prohibition (HARD RULE)
+ 
+-**Theater** = pretending to guarantee / pretending to show while guaranteeing nothing (always pass · swallowed failure · disguised stub · empty proof · dead gate · unenforced claim). Introducing it = task failure. A discovered theater **must** be registered in `data/debt_registry.json` (prefix `Theater/`, source `theater_audit`) — never patch it silently. A fail-open path is not theater only when it is documented in `docs/spec/` and logged at runtime.
++**Theater** = pretending to guarantee / pretending to show while guaranteeing nothing (always pass · swallowed failure · disguised stub · empty proof · dead gate · unenforced claim). Introducing it = task failure. A discovered theater **must** be registered as a GitHub Issue with a `DEBT#NNN` title anchor and the `debt`/`source:theater_audit`/`kind:theater` labels (category `Theater/...`, source `theater_audit`) — never patch it silently. A fail-open path is not theater only when it is documented in `docs/spec/` and logged at runtime.
+ 
+ ### 0.9a Theater Registry Schema
+ 
+-Do not add theater/masking behavior. Adhere to the existing `data/debt_registry.json` schema (see the doc) — file+symbol+contentHash match → 0-token skip.
++Do not add theater/masking behavior. Adhere to the debt Issue Form schema (`docs/spec/debt_issue_registry_contract.md`): the required fields, labels, and `DEBT#NNN` anchor — file+symbol+contentHash match → 0-token skip.
+ 
+ ### 0.9b Terminating Infinite Regress (HARD RULE)
+ 
+@@ -196,7 +196,8 @@
+ | AGENTS.md + docs/agents/ | Persistent rules, invariants, prohibitions |
+ | docs/spec/ | Contracts, Claim/Attestation/Certificate semantics, VKD definition, CLI/exit semantics |
+ | config/ | Policy, thresholds, waivers |
+-| data/ | Measurements, baselines, evidence, trajectories |
++| data/ | Measurements, baselines, evidence, trajectories (NOT debt intent; `data/debt_registry.json` is retired) |
++| GitHub Issues | Debt intent/lifecycle (`DEBT#NNN` anchor + labels); NOT code state or evidence |
+ | docs/audit/ | Generated projections; per-point-in-time audits, verdicts |
+ | docs/history/ | Historical grounds (revision history = git) |
+ | docs/evidence/ | Execution evidence (observation·verification records) |

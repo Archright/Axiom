@@ -1,0 +1,2251 @@
+{
+  "breakdown": {
+    "closed_targets": 264,
+    "legacy_non_anchored_issues_left_alone": [
+      589,
+      579,
+      577,
+      574,
+      483,
+      474,
+      470,
+      462,
+      457,
+      456,
+      452,
+      390
+    ],
+    "open_targets": 41,
+    "partially_repaired_entries": [
+      {
+        "debt": "DEBT#304",
+        "issue": 754
+      },
+      {
+        "debt": "DEBT#350",
+        "issue": 801
+      }
+    ],
+    "pre_existing_anchored_issues": [
+      347,
+      384,
+      385
+    ]
+  },
+  "complete": true,
+  "counts": {
+    "closed": 264,
+    "created": 302,
+    "reopened": 3,
+    "skipped": 0,
+    "updated": 3,
+    "verification_failed": 0
+  },
+  "duplicate_anchor_collisions": [],
+  "generated_at": "2026-12-03T02:33:03Z",
+  "labels": [
+    "debt",
+    "severity:critical",
+    "severity:high",
+    "severity:medium",
+    "severity:low",
+    "severity:low-medium",
+    "source:theater_audit",
+    "kind:theater",
+    "status:deferred",
+    "status:accepted",
+    "product-truth:product-truth",
+    "product-truth:product-support",
+    "product-truth:non-product",
+    "product-truth:stale",
+    "product-truth:unknown"
+  ],
+  "mapping": {
+    "DEBT#264": {
+      "action": "created",
+      "issue": 714,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/714",
+      "verified": true
+    },
+    "DEBT#265": {
+      "action": "created",
+      "issue": 715,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/715",
+      "verified": true
+    },
+    "DEBT#266": {
+      "action": "created",
+      "issue": 716,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/716",
+      "verified": true
+    },
+    "DEBT#267": {
+      "action": "created",
+      "issue": 717,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/717",
+      "verified": true
+    },
+    "DEBT#268": {
+      "action": "created",
+      "issue": 718,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/718",
+      "verified": true
+    },
+    "DEBT#269": {
+      "action": "created",
+      "issue": 719,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/719",
+      "verified": true
+    },
+    "DEBT#270": {
+      "action": "created",
+      "issue": 720,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/720",
+      "verified": true
+    },
+    "DEBT#271": {
+      "action": "created",
+      "issue": 721,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/721",
+      "verified": true
+    },
+    "DEBT#272": {
+      "action": "created",
+      "issue": 722,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/722",
+      "verified": true
+    },
+    "DEBT#273": {
+      "action": "created",
+      "issue": 723,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/723",
+      "verified": true
+    },
+    "DEBT#274": {
+      "action": "created",
+      "issue": 724,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/724",
+      "verified": true
+    },
+    "DEBT#275": {
+      "action": "created",
+      "issue": 725,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/725",
+      "verified": true
+    },
+    "DEBT#276": {
+      "action": "created",
+      "issue": 726,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/726",
+      "verified": true
+    },
+    "DEBT#277": {
+      "action": "created",
+      "issue": 727,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/727",
+      "verified": true
+    },
+    "DEBT#278": {
+      "action": "created",
+      "issue": 728,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/728",
+      "verified": true
+    },
+    "DEBT#279": {
+      "action": "created",
+      "issue": 729,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/729",
+      "verified": true
+    },
+    "DEBT#280": {
+      "action": "created",
+      "issue": 730,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/730",
+      "verified": true
+    },
+    "DEBT#281": {
+      "action": "created",
+      "issue": 731,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/731",
+      "verified": true
+    },
+    "DEBT#282": {
+      "action": "created",
+      "issue": 732,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/732",
+      "verified": true
+    },
+    "DEBT#283": {
+      "action": "created",
+      "issue": 733,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/733",
+      "verified": true
+    },
+    "DEBT#284": {
+      "action": "created",
+      "issue": 734,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/734",
+      "verified": true
+    },
+    "DEBT#285": {
+      "action": "created",
+      "issue": 735,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/735",
+      "verified": true
+    },
+    "DEBT#286": {
+      "action": "created",
+      "issue": 736,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/736",
+      "verified": true
+    },
+    "DEBT#287": {
+      "action": "created",
+      "issue": 737,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/737",
+      "verified": true
+    },
+    "DEBT#288": {
+      "action": "created",
+      "issue": 738,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/738",
+      "verified": true
+    },
+    "DEBT#289": {
+      "action": "created",
+      "issue": 739,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/739",
+      "verified": true
+    },
+    "DEBT#290": {
+      "action": "created",
+      "issue": 740,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/740",
+      "verified": true
+    },
+    "DEBT#291": {
+      "action": "created",
+      "issue": 741,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/741",
+      "verified": true
+    },
+    "DEBT#292": {
+      "action": "created",
+      "issue": 742,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/742",
+      "verified": true
+    },
+    "DEBT#293": {
+      "action": "created",
+      "issue": 743,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/743",
+      "verified": true
+    },
+    "DEBT#294": {
+      "action": "created",
+      "issue": 744,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/744",
+      "verified": true
+    },
+    "DEBT#295": {
+      "action": "created",
+      "issue": 745,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/745",
+      "verified": true
+    },
+    "DEBT#296": {
+      "action": "created",
+      "issue": 746,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/746",
+      "verified": true
+    },
+    "DEBT#297": {
+      "action": "created",
+      "issue": 747,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/747",
+      "verified": true
+    },
+    "DEBT#298": {
+      "action": "created",
+      "issue": 748,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/748",
+      "verified": true
+    },
+    "DEBT#299": {
+      "action": "created",
+      "issue": 749,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/749",
+      "verified": true
+    },
+    "DEBT#300": {
+      "action": "created",
+      "issue": 750,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/750",
+      "verified": true
+    },
+    "DEBT#301": {
+      "action": "created",
+      "issue": 751,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/751",
+      "verified": true
+    },
+    "DEBT#302": {
+      "action": "created",
+      "issue": 752,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/752",
+      "verified": true
+    },
+    "DEBT#303": {
+      "action": "created",
+      "issue": 753,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/753",
+      "verified": true
+    },
+    "DEBT#304": {
+      "action": "updated",
+      "issue": 754,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/754",
+      "verified": true
+    },
+    "DEBT#305": {
+      "action": "created",
+      "issue": 755,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/755",
+      "verified": true
+    },
+    "DEBT#306": {
+      "action": "created",
+      "issue": 756,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/756",
+      "verified": true
+    },
+    "DEBT#307": {
+      "action": "created",
+      "issue": 757,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/757",
+      "verified": true
+    },
+    "DEBT#308": {
+      "action": "created",
+      "issue": 758,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/758",
+      "verified": true
+    },
+    "DEBT#309": {
+      "action": "created",
+      "issue": 759,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/759",
+      "verified": true
+    },
+    "DEBT#310": {
+      "action": "created",
+      "issue": 760,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/760",
+      "verified": true
+    },
+    "DEBT#311": {
+      "action": "created",
+      "issue": 761,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/761",
+      "verified": true
+    },
+    "DEBT#312": {
+      "action": "created",
+      "issue": 762,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/762",
+      "verified": true
+    },
+    "DEBT#313": {
+      "action": "created",
+      "issue": 763,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/763",
+      "verified": true
+    },
+    "DEBT#314": {
+      "action": "created",
+      "issue": 764,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/764",
+      "verified": true
+    },
+    "DEBT#315": {
+      "action": "created",
+      "issue": 765,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/765",
+      "verified": true
+    },
+    "DEBT#316": {
+      "action": "created",
+      "issue": 766,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/766",
+      "verified": true
+    },
+    "DEBT#317": {
+      "action": "created",
+      "issue": 767,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/767",
+      "verified": true
+    },
+    "DEBT#318": {
+      "action": "created",
+      "issue": 768,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/768",
+      "verified": true
+    },
+    "DEBT#319": {
+      "action": "created",
+      "issue": 769,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/769",
+      "verified": true
+    },
+    "DEBT#320": {
+      "action": "created",
+      "issue": 770,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/770",
+      "verified": true
+    },
+    "DEBT#321": {
+      "action": "created",
+      "issue": 771,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/771",
+      "verified": true
+    },
+    "DEBT#322": {
+      "action": "created",
+      "issue": 772,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/772",
+      "verified": true
+    },
+    "DEBT#323": {
+      "action": "created",
+      "issue": 773,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/773",
+      "verified": true
+    },
+    "DEBT#324": {
+      "action": "created",
+      "issue": 774,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/774",
+      "verified": true
+    },
+    "DEBT#325": {
+      "action": "created",
+      "issue": 775,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/775",
+      "verified": true
+    },
+    "DEBT#326": {
+      "action": "created",
+      "issue": 776,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/776",
+      "verified": true
+    },
+    "DEBT#327": {
+      "action": "created",
+      "issue": 777,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/777",
+      "verified": true
+    },
+    "DEBT#328": {
+      "action": "created",
+      "issue": 778,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/778",
+      "verified": true
+    },
+    "DEBT#329": {
+      "action": "created",
+      "issue": 779,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/779",
+      "verified": true
+    },
+    "DEBT#330": {
+      "action": "created",
+      "issue": 781,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/781",
+      "verified": true
+    },
+    "DEBT#331": {
+      "action": "created",
+      "issue": 782,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/782",
+      "verified": true
+    },
+    "DEBT#332": {
+      "action": "created",
+      "issue": 783,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/783",
+      "verified": true
+    },
+    "DEBT#333": {
+      "action": "created",
+      "issue": 784,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/784",
+      "verified": true
+    },
+    "DEBT#334": {
+      "action": "created",
+      "issue": 785,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/785",
+      "verified": true
+    },
+    "DEBT#335": {
+      "action": "created",
+      "issue": 786,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/786",
+      "verified": true
+    },
+    "DEBT#336": {
+      "action": "created",
+      "issue": 787,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/787",
+      "verified": true
+    },
+    "DEBT#337": {
+      "action": "created",
+      "issue": 788,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/788",
+      "verified": true
+    },
+    "DEBT#338": {
+      "action": "created",
+      "issue": 789,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/789",
+      "verified": true
+    },
+    "DEBT#339": {
+      "action": "created",
+      "issue": 790,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/790",
+      "verified": true
+    },
+    "DEBT#340": {
+      "action": "created",
+      "issue": 791,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/791",
+      "verified": true
+    },
+    "DEBT#341": {
+      "action": "created",
+      "issue": 792,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/792",
+      "verified": true
+    },
+    "DEBT#342": {
+      "action": "created",
+      "issue": 793,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/793",
+      "verified": true
+    },
+    "DEBT#343": {
+      "action": "created",
+      "issue": 794,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/794",
+      "verified": true
+    },
+    "DEBT#344": {
+      "action": "created",
+      "issue": 795,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/795",
+      "verified": true
+    },
+    "DEBT#345": {
+      "action": "created",
+      "issue": 796,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/796",
+      "verified": true
+    },
+    "DEBT#346": {
+      "action": "created",
+      "issue": 797,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/797",
+      "verified": true
+    },
+    "DEBT#347": {
+      "action": "created",
+      "issue": 798,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/798",
+      "verified": true
+    },
+    "DEBT#348": {
+      "action": "created",
+      "issue": 799,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/799",
+      "verified": true
+    },
+    "DEBT#349": {
+      "action": "created",
+      "issue": 800,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/800",
+      "verified": true
+    },
+    "DEBT#350": {
+      "action": "updated",
+      "issue": 801,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/801",
+      "verified": true
+    },
+    "DEBT#351": {
+      "action": "created",
+      "issue": 802,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/802",
+      "verified": true
+    },
+    "DEBT#352": {
+      "action": "created",
+      "issue": 803,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/803",
+      "verified": true
+    },
+    "DEBT#353": {
+      "action": "created",
+      "issue": 804,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/804",
+      "verified": true
+    },
+    "DEBT#354": {
+      "action": "created",
+      "issue": 805,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/805",
+      "verified": true
+    },
+    "DEBT#355": {
+      "action": "created",
+      "issue": 806,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/806",
+      "verified": true
+    },
+    "DEBT#356": {
+      "action": "created",
+      "issue": 807,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/807",
+      "verified": true
+    },
+    "DEBT#357": {
+      "action": "created",
+      "issue": 808,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/808",
+      "verified": true
+    },
+    "DEBT#358": {
+      "action": "created",
+      "issue": 809,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/809",
+      "verified": true
+    },
+    "DEBT#359": {
+      "action": "created",
+      "issue": 810,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/810",
+      "verified": true
+    },
+    "DEBT#360": {
+      "action": "created",
+      "issue": 811,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/811",
+      "verified": true
+    },
+    "DEBT#361": {
+      "action": "created",
+      "issue": 812,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/812",
+      "verified": true
+    },
+    "DEBT#362": {
+      "action": "created",
+      "issue": 813,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/813",
+      "verified": true
+    },
+    "DEBT#363": {
+      "action": "created",
+      "issue": 814,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/814",
+      "verified": true
+    },
+    "DEBT#365": {
+      "action": "created",
+      "issue": 815,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/815",
+      "verified": true
+    },
+    "DEBT#366": {
+      "action": "created",
+      "issue": 816,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/816",
+      "verified": true
+    },
+    "DEBT#367": {
+      "action": "created",
+      "issue": 817,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/817",
+      "verified": true
+    },
+    "DEBT#368": {
+      "action": "created",
+      "issue": 818,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/818",
+      "verified": true
+    },
+    "DEBT#369": {
+      "action": "created",
+      "issue": 819,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/819",
+      "verified": true
+    },
+    "DEBT#370": {
+      "action": "created",
+      "issue": 820,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/820",
+      "verified": true
+    },
+    "DEBT#372": {
+      "action": "created",
+      "issue": 821,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/821",
+      "verified": true
+    },
+    "DEBT#373": {
+      "action": "created",
+      "issue": 822,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/822",
+      "verified": true
+    },
+    "DEBT#374": {
+      "action": "created",
+      "issue": 823,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/823",
+      "verified": true
+    },
+    "DEBT#375": {
+      "action": "created",
+      "issue": 824,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/824",
+      "verified": true
+    },
+    "DEBT#376": {
+      "action": "created",
+      "issue": 825,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/825",
+      "verified": true
+    },
+    "DEBT#377": {
+      "action": "created",
+      "issue": 826,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/826",
+      "verified": true
+    },
+    "DEBT#378": {
+      "action": "created",
+      "issue": 827,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/827",
+      "verified": true
+    },
+    "DEBT#379": {
+      "action": "created",
+      "issue": 828,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/828",
+      "verified": true
+    },
+    "DEBT#380": {
+      "action": "created",
+      "issue": 829,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/829",
+      "verified": true
+    },
+    "DEBT#381": {
+      "action": "created",
+      "issue": 830,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/830",
+      "verified": true
+    },
+    "DEBT#384": {
+      "action": "created",
+      "issue": 831,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/831",
+      "verified": true
+    },
+    "DEBT#385": {
+      "action": "created",
+      "issue": 832,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/832",
+      "verified": true
+    },
+    "DEBT#390": {
+      "action": "created",
+      "issue": 833,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/833",
+      "verified": true
+    },
+    "DEBT#391": {
+      "action": "created",
+      "issue": 834,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/834",
+      "verified": true
+    },
+    "DEBT#392": {
+      "action": "created",
+      "issue": 835,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/835",
+      "verified": true
+    },
+    "DEBT#393": {
+      "action": "created",
+      "issue": 836,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/836",
+      "verified": true
+    },
+    "DEBT#394": {
+      "action": "created",
+      "issue": 837,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/837",
+      "verified": true
+    },
+    "DEBT#395": {
+      "action": "created",
+      "issue": 838,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/838",
+      "verified": true
+    },
+    "DEBT#396": {
+      "action": "created",
+      "issue": 839,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/839",
+      "verified": true
+    },
+    "DEBT#398": {
+      "action": "created",
+      "issue": 840,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/840",
+      "verified": true
+    },
+    "DEBT#399": {
+      "action": "created",
+      "issue": 841,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/841",
+      "verified": true
+    },
+    "DEBT#400": {
+      "action": "created",
+      "issue": 842,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/842",
+      "verified": true
+    },
+    "DEBT#401": {
+      "action": "created",
+      "issue": 843,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/843",
+      "verified": true
+    },
+    "DEBT#402": {
+      "action": "created",
+      "issue": 844,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/844",
+      "verified": true
+    },
+    "DEBT#403": {
+      "action": "created",
+      "issue": 845,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/845",
+      "verified": true
+    },
+    "DEBT#404": {
+      "action": "created",
+      "issue": 846,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/846",
+      "verified": true
+    },
+    "DEBT#405": {
+      "action": "created",
+      "issue": 847,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/847",
+      "verified": true
+    },
+    "DEBT#406": {
+      "action": "created",
+      "issue": 848,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/848",
+      "verified": true
+    },
+    "DEBT#407": {
+      "action": "created",
+      "issue": 849,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/849",
+      "verified": true
+    },
+    "DEBT#408": {
+      "action": "created",
+      "issue": 850,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/850",
+      "verified": true
+    },
+    "DEBT#409": {
+      "action": "created",
+      "issue": 851,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/851",
+      "verified": true
+    },
+    "DEBT#410": {
+      "action": "created",
+      "issue": 852,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/852",
+      "verified": true
+    },
+    "DEBT#411": {
+      "action": "created",
+      "issue": 853,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/853",
+      "verified": true
+    },
+    "DEBT#412": {
+      "action": "created",
+      "issue": 854,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/854",
+      "verified": true
+    },
+    "DEBT#413": {
+      "action": "created",
+      "issue": 855,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/855",
+      "verified": true
+    },
+    "DEBT#414": {
+      "action": "created",
+      "issue": 856,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/856",
+      "verified": true
+    },
+    "DEBT#415": {
+      "action": "created",
+      "issue": 857,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/857",
+      "verified": true
+    },
+    "DEBT#416": {
+      "action": "created",
+      "issue": 672,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/672",
+      "verified": true
+    },
+    "DEBT#417": {
+      "action": "created",
+      "issue": 858,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/858",
+      "verified": true
+    },
+    "DEBT#418": {
+      "action": "created",
+      "issue": 859,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/859",
+      "verified": true
+    },
+    "DEBT#419": {
+      "action": "created",
+      "issue": 860,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/860",
+      "verified": true
+    },
+    "DEBT#420": {
+      "action": "created",
+      "issue": 673,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/673",
+      "verified": true
+    },
+    "DEBT#421": {
+      "action": "created",
+      "issue": 861,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/861",
+      "verified": true
+    },
+    "DEBT#422": {
+      "action": "created",
+      "issue": 862,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/862",
+      "verified": true
+    },
+    "DEBT#423": {
+      "action": "created",
+      "issue": 863,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/863",
+      "verified": true
+    },
+    "DEBT#424": {
+      "action": "created",
+      "issue": 864,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/864",
+      "verified": true
+    },
+    "DEBT#425": {
+      "action": "created",
+      "issue": 865,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/865",
+      "verified": true
+    },
+    "DEBT#426": {
+      "action": "created",
+      "issue": 674,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/674",
+      "verified": true
+    },
+    "DEBT#427": {
+      "action": "created",
+      "issue": 866,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/866",
+      "verified": true
+    },
+    "DEBT#428": {
+      "action": "created",
+      "issue": 675,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/675",
+      "verified": true
+    },
+    "DEBT#429": {
+      "action": "created",
+      "issue": 676,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/676",
+      "verified": true
+    },
+    "DEBT#430": {
+      "action": "created",
+      "issue": 867,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/867",
+      "verified": true
+    },
+    "DEBT#431": {
+      "action": "created",
+      "issue": 868,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/868",
+      "verified": true
+    },
+    "DEBT#432": {
+      "action": "created",
+      "issue": 869,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/869",
+      "verified": true
+    },
+    "DEBT#433": {
+      "action": "created",
+      "issue": 870,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/870",
+      "verified": true
+    },
+    "DEBT#434": {
+      "action": "created",
+      "issue": 871,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/871",
+      "verified": true
+    },
+    "DEBT#435": {
+      "action": "created",
+      "issue": 872,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/872",
+      "verified": true
+    },
+    "DEBT#436": {
+      "action": "created",
+      "issue": 873,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/873",
+      "verified": true
+    },
+    "DEBT#437": {
+      "action": "created",
+      "issue": 874,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/874",
+      "verified": true
+    },
+    "DEBT#438": {
+      "action": "created",
+      "issue": 875,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/875",
+      "verified": true
+    },
+    "DEBT#439": {
+      "action": "created",
+      "issue": 876,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/876",
+      "verified": true
+    },
+    "DEBT#440": {
+      "action": "created",
+      "issue": 677,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/677",
+      "verified": true
+    },
+    "DEBT#441": {
+      "action": "created",
+      "issue": 678,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/678",
+      "verified": true
+    },
+    "DEBT#442": {
+      "action": "created",
+      "issue": 679,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/679",
+      "verified": true
+    },
+    "DEBT#443": {
+      "action": "created",
+      "issue": 680,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/680",
+      "verified": true
+    },
+    "DEBT#444": {
+      "action": "created",
+      "issue": 877,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/877",
+      "verified": true
+    },
+    "DEBT#445": {
+      "action": "created",
+      "issue": 681,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/681",
+      "verified": true
+    },
+    "DEBT#446": {
+      "action": "created",
+      "issue": 682,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/682",
+      "verified": true
+    },
+    "DEBT#447": {
+      "action": "created",
+      "issue": 878,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/878",
+      "verified": true
+    },
+    "DEBT#448": {
+      "action": "created",
+      "issue": 683,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/683",
+      "verified": true
+    },
+    "DEBT#449": {
+      "action": "created",
+      "issue": 879,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/879",
+      "verified": true
+    },
+    "DEBT#450": {
+      "action": "created",
+      "issue": 880,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/880",
+      "verified": true
+    },
+    "DEBT#451": {
+      "action": "created",
+      "issue": 881,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/881",
+      "verified": true
+    },
+    "DEBT#452": {
+      "action": "created",
+      "issue": 882,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/882",
+      "verified": true
+    },
+    "DEBT#453": {
+      "action": "created",
+      "issue": 883,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/883",
+      "verified": true
+    },
+    "DEBT#454": {
+      "action": "created",
+      "issue": 884,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/884",
+      "verified": true
+    },
+    "DEBT#455": {
+      "action": "created",
+      "issue": 885,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/885",
+      "verified": true
+    },
+    "DEBT#456": {
+      "action": "created",
+      "issue": 886,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/886",
+      "verified": true
+    },
+    "DEBT#457": {
+      "action": "created",
+      "issue": 887,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/887",
+      "verified": true
+    },
+    "DEBT#458": {
+      "action": "created",
+      "issue": 888,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/888",
+      "verified": true
+    },
+    "DEBT#459": {
+      "action": "created",
+      "issue": 889,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/889",
+      "verified": true
+    },
+    "DEBT#460": {
+      "action": "created",
+      "issue": 890,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/890",
+      "verified": true
+    },
+    "DEBT#461": {
+      "action": "created",
+      "issue": 891,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/891",
+      "verified": true
+    },
+    "DEBT#462": {
+      "action": "created",
+      "issue": 892,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/892",
+      "verified": true
+    },
+    "DEBT#463": {
+      "action": "created",
+      "issue": 893,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/893",
+      "verified": true
+    },
+    "DEBT#464": {
+      "action": "created",
+      "issue": 894,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/894",
+      "verified": true
+    },
+    "DEBT#465": {
+      "action": "created",
+      "issue": 895,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/895",
+      "verified": true
+    },
+    "DEBT#466": {
+      "action": "created",
+      "issue": 684,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/684",
+      "verified": true
+    },
+    "DEBT#467": {
+      "action": "created",
+      "issue": 685,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/685",
+      "verified": true
+    },
+    "DEBT#468": {
+      "action": "created",
+      "issue": 686,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/686",
+      "verified": true
+    },
+    "DEBT#469": {
+      "action": "created",
+      "issue": 687,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/687",
+      "verified": true
+    },
+    "DEBT#470": {
+      "action": "created",
+      "issue": 896,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/896",
+      "verified": true
+    },
+    "DEBT#471": {
+      "action": "created",
+      "issue": 897,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/897",
+      "verified": true
+    },
+    "DEBT#472": {
+      "action": "created",
+      "issue": 688,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/688",
+      "verified": true
+    },
+    "DEBT#473": {
+      "action": "created",
+      "issue": 898,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/898",
+      "verified": true
+    },
+    "DEBT#474": {
+      "action": "created",
+      "issue": 899,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/899",
+      "verified": true
+    },
+    "DEBT#475": {
+      "action": "created",
+      "issue": 900,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/900",
+      "verified": true
+    },
+    "DEBT#476": {
+      "action": "created",
+      "issue": 901,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/901",
+      "verified": true
+    },
+    "DEBT#477": {
+      "action": "created",
+      "issue": 902,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/902",
+      "verified": true
+    },
+    "DEBT#478": {
+      "action": "created",
+      "issue": 903,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/903",
+      "verified": true
+    },
+    "DEBT#479": {
+      "action": "created",
+      "issue": 904,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/904",
+      "verified": true
+    },
+    "DEBT#480": {
+      "action": "created",
+      "issue": 905,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/905",
+      "verified": true
+    },
+    "DEBT#481": {
+      "action": "created",
+      "issue": 906,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/906",
+      "verified": true
+    },
+    "DEBT#482": {
+      "action": "created",
+      "issue": 907,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/907",
+      "verified": true
+    },
+    "DEBT#483": {
+      "action": "created",
+      "issue": 689,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/689",
+      "verified": true
+    },
+    "DEBT#484": {
+      "action": "created",
+      "issue": 690,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/690",
+      "verified": true
+    },
+    "DEBT#485": {
+      "action": "created",
+      "issue": 908,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/908",
+      "verified": true
+    },
+    "DEBT#486": {
+      "action": "created",
+      "issue": 909,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/909",
+      "verified": true
+    },
+    "DEBT#487": {
+      "action": "created",
+      "issue": 910,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/910",
+      "verified": true
+    },
+    "DEBT#488": {
+      "action": "created",
+      "issue": 911,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/911",
+      "verified": true
+    },
+    "DEBT#489": {
+      "action": "created",
+      "issue": 912,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/912",
+      "verified": true
+    },
+    "DEBT#490": {
+      "action": "created",
+      "issue": 913,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/913",
+      "verified": true
+    },
+    "DEBT#491": {
+      "action": "created",
+      "issue": 914,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/914",
+      "verified": true
+    },
+    "DEBT#492": {
+      "action": "created",
+      "issue": 915,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/915",
+      "verified": true
+    },
+    "DEBT#493": {
+      "action": "created",
+      "issue": 916,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/916",
+      "verified": true
+    },
+    "DEBT#494": {
+      "action": "created",
+      "issue": 917,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/917",
+      "verified": true
+    },
+    "DEBT#495": {
+      "action": "created",
+      "issue": 918,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/918",
+      "verified": true
+    },
+    "DEBT#496": {
+      "action": "created",
+      "issue": 691,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/691",
+      "verified": true
+    },
+    "DEBT#497": {
+      "action": "created",
+      "issue": 919,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/919",
+      "verified": true
+    },
+    "DEBT#498": {
+      "action": "created",
+      "issue": 920,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/920",
+      "verified": true
+    },
+    "DEBT#499": {
+      "action": "created",
+      "issue": 921,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/921",
+      "verified": true
+    },
+    "DEBT#500": {
+      "action": "created",
+      "issue": 922,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/922",
+      "verified": true
+    },
+    "DEBT#501": {
+      "action": "created",
+      "issue": 923,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/923",
+      "verified": true
+    },
+    "DEBT#502": {
+      "action": "created",
+      "issue": 924,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/924",
+      "verified": true
+    },
+    "DEBT#503": {
+      "action": "created",
+      "issue": 925,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/925",
+      "verified": true
+    },
+    "DEBT#504": {
+      "action": "created",
+      "issue": 926,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/926",
+      "verified": true
+    },
+    "DEBT#505": {
+      "action": "created",
+      "issue": 927,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/927",
+      "verified": true
+    },
+    "DEBT#506": {
+      "action": "created",
+      "issue": 928,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/928",
+      "verified": true
+    },
+    "DEBT#507": {
+      "action": "created",
+      "issue": 929,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/929",
+      "verified": true
+    },
+    "DEBT#508": {
+      "action": "created",
+      "issue": 930,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/930",
+      "verified": true
+    },
+    "DEBT#509": {
+      "action": "created",
+      "issue": 692,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/692",
+      "verified": true
+    },
+    "DEBT#510": {
+      "action": "created",
+      "issue": 931,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/931",
+      "verified": true
+    },
+    "DEBT#511": {
+      "action": "created",
+      "issue": 932,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/932",
+      "verified": true
+    },
+    "DEBT#512": {
+      "action": "created",
+      "issue": 933,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/933",
+      "verified": true
+    },
+    "DEBT#513": {
+      "action": "created",
+      "issue": 934,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/934",
+      "verified": true
+    },
+    "DEBT#514": {
+      "action": "created",
+      "issue": 935,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/935",
+      "verified": true
+    },
+    "DEBT#515": {
+      "action": "created",
+      "issue": 936,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/936",
+      "verified": true
+    },
+    "DEBT#516": {
+      "action": "created",
+      "issue": 937,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/937",
+      "verified": true
+    },
+    "DEBT#517": {
+      "action": "created",
+      "issue": 938,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/938",
+      "verified": true
+    },
+    "DEBT#518": {
+      "action": "created",
+      "issue": 939,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/939",
+      "verified": true
+    },
+    "DEBT#519": {
+      "action": "created",
+      "issue": 940,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/940",
+      "verified": true
+    },
+    "DEBT#520": {
+      "action": "created",
+      "issue": 941,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/941",
+      "verified": true
+    },
+    "DEBT#521": {
+      "action": "created",
+      "issue": 942,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/942",
+      "verified": true
+    },
+    "DEBT#522": {
+      "action": "created",
+      "issue": 943,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/943",
+      "verified": true
+    },
+    "DEBT#523": {
+      "action": "created",
+      "issue": 944,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/944",
+      "verified": true
+    },
+    "DEBT#524": {
+      "action": "created",
+      "issue": 945,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/945",
+      "verified": true
+    },
+    "DEBT#525": {
+      "action": "created",
+      "issue": 946,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/946",
+      "verified": true
+    },
+    "DEBT#526": {
+      "action": "created",
+      "issue": 947,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/947",
+      "verified": true
+    },
+    "DEBT#527": {
+      "action": "created",
+      "issue": 948,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/948",
+      "verified": true
+    },
+    "DEBT#528": {
+      "action": "created",
+      "issue": 949,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/949",
+      "verified": true
+    },
+    "DEBT#529": {
+      "action": "created",
+      "issue": 693,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/693",
+      "verified": true
+    },
+    "DEBT#530": {
+      "action": "created",
+      "issue": 950,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/950",
+      "verified": true
+    },
+    "DEBT#531": {
+      "action": "created",
+      "issue": 951,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/951",
+      "verified": true
+    },
+    "DEBT#532": {
+      "action": "created",
+      "issue": 952,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/952",
+      "verified": true
+    },
+    "DEBT#533": {
+      "action": "created",
+      "issue": 953,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/953",
+      "verified": true
+    },
+    "DEBT#534": {
+      "action": "created",
+      "issue": 954,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/954",
+      "verified": true
+    },
+    "DEBT#535": {
+      "action": "created",
+      "issue": 955,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/955",
+      "verified": true
+    },
+    "DEBT#536": {
+      "action": "created",
+      "issue": 956,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/956",
+      "verified": true
+    },
+    "DEBT#537": {
+      "action": "created",
+      "issue": 957,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/957",
+      "verified": true
+    },
+    "DEBT#538": {
+      "action": "created",
+      "issue": 958,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/958",
+      "verified": true
+    },
+    "DEBT#539": {
+      "action": "created",
+      "issue": 959,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/959",
+      "verified": true
+    },
+    "DEBT#540": {
+      "action": "created",
+      "issue": 694,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/694",
+      "verified": true
+    },
+    "DEBT#541": {
+      "action": "created",
+      "issue": 695,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/695",
+      "verified": true
+    },
+    "DEBT#542": {
+      "action": "created",
+      "issue": 960,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/960",
+      "verified": true
+    },
+    "DEBT#543": {
+      "action": "created",
+      "issue": 961,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/961",
+      "verified": true
+    },
+    "DEBT#544": {
+      "action": "created",
+      "issue": 962,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/962",
+      "verified": true
+    },
+    "DEBT#545": {
+      "action": "created",
+      "issue": 963,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/963",
+      "verified": true
+    },
+    "DEBT#546": {
+      "action": "created",
+      "issue": 964,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/964",
+      "verified": true
+    },
+    "DEBT#547": {
+      "action": "created",
+      "issue": 696,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/696",
+      "verified": true
+    },
+    "DEBT#548": {
+      "action": "created",
+      "issue": 697,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/697",
+      "verified": true
+    },
+    "DEBT#549": {
+      "action": "created",
+      "issue": 698,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/698",
+      "verified": true
+    },
+    "DEBT#550": {
+      "action": "created",
+      "issue": 965,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/965",
+      "verified": true
+    },
+    "DEBT#551": {
+      "action": "created",
+      "issue": 966,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/966",
+      "verified": true
+    },
+    "DEBT#552": {
+      "action": "created",
+      "issue": 967,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/967",
+      "verified": true
+    },
+    "DEBT#553": {
+      "action": "created",
+      "issue": 968,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/968",
+      "verified": true
+    },
+    "DEBT#554": {
+      "action": "collision_reconciled",
+      "issue": 384,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/384",
+      "verified": true
+    },
+    "DEBT#555": {
+      "action": "created",
+      "issue": 969,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/969",
+      "verified": true
+    },
+    "DEBT#556": {
+      "action": "created",
+      "issue": 699,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/699",
+      "verified": true
+    },
+    "DEBT#557": {
+      "action": "collision_reconciled",
+      "issue": 385,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/385",
+      "verified": true
+    },
+    "DEBT#558": {
+      "action": "created",
+      "issue": 970,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/970",
+      "verified": true
+    },
+    "DEBT#559": {
+      "action": "created",
+      "issue": 971,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/971",
+      "verified": true
+    },
+    "DEBT#560": {
+      "action": "created",
+      "issue": 700,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/700",
+      "verified": true
+    },
+    "DEBT#561": {
+      "action": "created",
+      "issue": 972,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/972",
+      "verified": true
+    },
+    "DEBT#563": {
+      "action": "created",
+      "issue": 701,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/701",
+      "verified": true
+    },
+    "DEBT#564": {
+      "action": "collision_reconciled",
+      "issue": 347,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/347",
+      "verified": true
+    },
+    "DEBT#565": {
+      "action": "created",
+      "issue": 973,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/973",
+      "verified": true
+    },
+    "DEBT#566": {
+      "action": "created",
+      "issue": 702,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/702",
+      "verified": true
+    },
+    "DEBT#567": {
+      "action": "created",
+      "issue": 704,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/704",
+      "verified": true
+    },
+    "DEBT#568": {
+      "action": "created",
+      "issue": 705,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/705",
+      "verified": true
+    },
+    "DEBT#569": {
+      "action": "created",
+      "issue": 706,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/706",
+      "verified": true
+    },
+    "DEBT#570": {
+      "action": "created",
+      "issue": 707,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/707",
+      "verified": true
+    },
+    "DEBT#571": {
+      "action": "created",
+      "issue": 708,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/708",
+      "verified": true
+    },
+    "DEBT#572": {
+      "action": "created",
+      "issue": 709,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/709",
+      "verified": true
+    },
+    "DEBT#573": {
+      "action": "created",
+      "issue": 974,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/974",
+      "verified": true
+    },
+    "DEBT#575": {
+      "action": "created",
+      "issue": 975,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/975",
+      "verified": true
+    },
+    "DEBT#576": {
+      "action": "created",
+      "issue": 710,
+      "state": "OPEN",
+      "url": "https://github.com/Archright/Axiom/issues/710",
+      "verified": true
+    },
+    "DEBT-CI#001": {
+      "action": "created",
+      "issue": 711,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/711",
+      "verified": true
+    },
+    "DEBT-CI#002": {
+      "action": "created",
+      "issue": 712,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/712",
+      "verified": true
+    },
+    "DEBT-CI#003": {
+      "action": "created",
+      "issue": 713,
+      "state": "CLOSED",
+      "url": "https://github.com/Archright/Axiom/issues/713",
+      "verified": true
+    }
+  },
+  "mode": "live",
+  "owned_files": [
+    "C:\\Users\\wintr\\.paseo\\worktrees\\21aidiro\\soggy-catfish\\docs\\evidence\\debt_issue_migration_state.json",
+    "C:\\Users\\wintr\\.paseo\\worktrees\\21aidiro\\soggy-catfish\\docs\\evidence\\debt_issue_migration_manifest_2026-12-03.json"
+  ],
+  "rate_pauses": [
+    {
+      "at": "2026-12-03T01:50:21Z",
+      "slept": 1801
+    },
+    {
+      "at": "2026-12-03T02:21:07Z",
+      "slept": 101
+    },
+    {
+      "at": "2026-12-03T02:22:53Z",
+      "slept": 38
+    },
+    {
+      "at": "2026-12-03T02:23:56Z",
+      "slept": 11
+    },
+    {
+      "at": "2026-12-03T02:24:44Z",
+      "slept": 11
+    },
+    {
+      "at": "2026-12-03T02:25:49Z",
+      "slept": 12
+    }
+  ],
+  "reconciled_anchors": [
+    {
+      "debt": "DEBT#554",
+      "issue": 384
+    },
+    {
+      "debt": "DEBT#557",
+      "issue": 385
+    },
+    {
+      "debt": "DEBT#564",
+      "issue": 347
+    }
+  ],
+  "registry_version": "3",
+  "remaining_entries": [],
+  "repo": "Archright/Axiom",
+  "resume_command": null,
+  "total_entries": 305,
+  "verification_failed": {}
+}
