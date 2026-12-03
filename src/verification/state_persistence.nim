@@ -3,10 +3,12 @@ axiomLayer "infrastructure"
 {.push raises: [].}
 # axiomIoBoundary
 
+import std/algorithm
 import std/os
 import std/options
 import std/json
 import std/strutils
+import std/tables
 import core/types/asi_types
 import core/utils/io_utils
 import core/json/json_utils
@@ -33,120 +35,123 @@ proc atomicWriteProofState*(path: string; content: string): bool {.raises: [], a
 ## Reconstruct Proof State From Certificates.
 ## Self-healing fallback: when ax_proof_state.json is missing or corrupt,
 ## scan the certificate directory and build a minimal valid state object.
-## DEBT#429: Verified-count projection fragmented across 5 independent counting paths; single canonical invariant absent.
+## Evidence-only degraded projection (contract G2 / DEBT#429): the canonical
+## authority for summary.verified is node outcomes (see
+## verification/state_manager). This fallback deduplicates verified certificates
+## per modulePath::functionName and marks the result as not VKD-eligible.
+
+type
+  ReconstructCounts = object
+    verified: int
+    pseudoVerified: int
+    vacuous: int
+    timeout: int
+    counterExample: int
+
+proc appendRejectedCertificateEntry(node: JsonNode; label: string;
+                                    entries: JsonNode;
+                                    counts: var ReconstructCounts): int =
+  let modulePath = node.getOrDefault("modulePath").getStr("")
+  let functionName = node.getOrDefault("functionName").getStr("")
+  let status = node.getOrDefault("status").getStr("")
+  let reason = node.getOrDefault("reason").getStr("").toLowerAscii()
+  var projectedStatus = ""
+  if status == "certPseudoVerified":
+    inc counts.pseudoVerified
+    projectedStatus = "pseudo_verified"
+  elif status == "certRed" or status == "red" or status == "failed":
+    if reason.contains("counter"):
+      inc counts.counterExample
+      projectedStatus = "counter_example_found"
+    elif reason.contains("vacuous"):
+      inc counts.vacuous
+      projectedStatus = "vacuous_contradiction"
+    elif reason.contains("timeout"):
+      inc counts.timeout
+      projectedStatus = "timed_out"
+  if projectedStatus.len == 0:
+    return 0
+  entries.add(%*{
+    "nodeId": label,
+    "modulePath": modulePath,
+    "functionName": functionName,
+    "status": projectedStatus,
+    "attempted": true,
+    "attemptCount": 0
+  })
+  result = 1
+
+proc collectCertificateEntries(paths: seq[string]; entries: JsonNode;
+                               counts: var ReconstructCounts): int {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  var seenVerified = initTable[string, bool]()
+  for path in paths:
+    let contentRes = readFileOpt(path)
+    if contentRes.isErr: continue
+    let parsedOpt = parseJsonOpt(contentRes.get())
+    if parsedOpt.isNone: continue
+    let node = parsedOpt.get()
+    if node.kind != JObject: continue
+    let modulePath = node.getOrDefault("modulePath").getStr("")
+    let functionName = node.getOrDefault("functionName").getStr("")
+    if modulePath.len == 0 or functionName.len == 0: continue
+    let label = modulePath & "::" & functionName
+    if appendRejectedCertificateEntry(node, label, entries, counts) != 0: continue
+    let status = node.getOrDefault("status").getStr("")
+    let solverMeta = node.getOrDefault("solverMeta")
+    let leanVerified = (not solverMeta.isNil and solverMeta.kind == JObject and
+                        solverMeta.getOrDefault("leanCompilerVerified").getBool(false))
+    let verifiedClass = status == "certGreen" or status == "certVerifiedAxiom" or
+                        status == "certLeanVerified" or status == "certDualVerified"
+    if not (verifiedClass and leanVerified): continue
+    if seenVerified.hasKey(label): continue
+    seenVerified[label] = true
+    inc counts.verified
+    entries.add(%*{
+      "nodeId": label,
+      "modulePath": modulePath,
+      "functionName": functionName,
+      "status": certificateStatusToProofStateStatus(status),
+      "attempted": true,
+      "attemptCount": 0
+    })
+  result = entries.len
+
 proc reconstructProofStateFromCertificates*(certDir: string; totalSourceFunctions: int): JsonNode {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDebt: "DEBT#429".} =
-  ## Scans ``certDir/*.json`` and counts certificates with:
-  ##   - status in ["certGreen", "certVerifiedAxiom"]
-  ##   - solverMeta.leanCompilerVerified == true
-  ## Builds a minimal proof-state JsonNode the pipeline can consume.
-  var verifiedCount = 0
-  var pseudoVerifiedCount = 0
-  var vacuousCount = 0
-  var timeoutCount = 0
-  var counterExampleCount = 0
+  ## Scans ``certDir/*.json`` and counts genuine lean-verified certificates.
+  ## Evidence-only and degraded: deduplicated per modulePath::functionName.
+  var counts: ReconstructCounts
   var entries = newJArray()
-  let pattern = joinPath(certDir, "*.json")
+  var paths: seq[string] = @[]
   try:
-    for path in walkPattern(pattern):
-      let contentRes = readFileOpt(path)
-      if contentRes.isErr: continue
-      let parsedOpt = parseJsonOpt(contentRes.get())
-      if parsedOpt.isNone: continue
-      let node = parsedOpt.get()
-      if node.kind != JObject: continue
-      let modulePath = node.getOrDefault("modulePath").getStr("")
-      let functionName = node.getOrDefault("functionName").getStr("")
-      if modulePath.len == 0 or functionName.len == 0: continue
-      let status = node.getOrDefault("status").getStr("")
-      let reason = node.getOrDefault("reason").getStr("").toLowerAscii()
-      # Pseudo-verified
-      if status == "certPseudoVerified":
-        inc pseudoVerifiedCount
-        entries.add(%*{
-          "nodeId": modulePath & "::" & functionName,
-          "modulePath": modulePath,
-          "functionName": functionName,
-          "status": "pseudo_verified",
-          "attempted": true,
-          "attemptCount": 0
-        })
-        continue
-      if status == "certRed" or status == "red" or status == "failed":
-        if reason.contains("counter"):
-          inc counterExampleCount
-          entries.add(%*{
-            "nodeId": modulePath & "::" & functionName,
-            "modulePath": modulePath,
-            "functionName": functionName,
-            "status": "counter_example_found",
-            "attempted": true,
-            "attemptCount": 0
-          })
-          continue
-        if reason.contains("vacuous"):
-          inc vacuousCount
-          entries.add(%*{
-            "nodeId": modulePath & "::" & functionName,
-            "modulePath": modulePath,
-            "functionName": functionName,
-            "status": "vacuous_contradiction",
-            "attempted": true,
-            "attemptCount": 0
-          })
-          continue
-        if reason.contains("timeout"):
-          inc timeoutCount
-          entries.add(%*{
-            "nodeId": modulePath & "::" & functionName,
-            "modulePath": modulePath,
-            "functionName": functionName,
-            "status": "timed_out",
-            "attempted": true,
-            "attemptCount": 0
-          })
-          continue
-      # Standard verified — all genuine lean-verified evidence classes
-      # (certGreen, certVerifiedAxiom, certLeanVerified, certDualVerified)
-      # that passed the leanCompilerVerified gate below are counted.
-      if status != "certGreen" and status != "certVerifiedAxiom" and
-         status != "certLeanVerified" and status != "certDualVerified": continue
-      let solverMeta = node.getOrDefault("solverMeta")
-      let leanVerified = (not solverMeta.isNil and solverMeta.kind == JObject and
-                          solverMeta.getOrDefault("leanCompilerVerified").getBool(false))
-      if not leanVerified: continue
-      inc verifiedCount
-      entries.add(%*{
-        "nodeId": modulePath & "::" & functionName,
-        "modulePath": modulePath,
-        "functionName": functionName,
-        "status": certificateStatusToProofStateStatus(status),
-        "attempted": true,
-        "attemptCount": 0
-      })
+    for path in walkPattern(joinPath(certDir, "*.json")):
+      paths.add(path)
+    paths.sort()
+    discard collectCertificateEntries(paths, entries, counts)
   except CatchableError:
     discard  # axiom:best-effort(ioboundary catch)
   let effectiveTotal = max(totalSourceFunctions, 1)
-  let asiRatio = initAsiRatio(verifiedCount.float / effectiveTotal.float).get(defaultAsiRatio())
+  let asiRatio = initAsiRatio(counts.verified.float / effectiveTotal.float).get(defaultAsiRatio())
   let asiVal = asString(metrics.exportAsiFixed4(asiRatio))
-  let explicitCertCount = verifiedCount + pseudoVerifiedCount + vacuousCount + timeoutCount
-  result = %*{
+  %*{
     "summary": {
       "totalNodes": entries.len,
-      "attemptedNodes": verifiedCount + pseudoVerifiedCount + vacuousCount + timeoutCount,
-      "verified": verifiedCount,
-      "counterExamples": counterExampleCount,
-      "vacuousContradictions": vacuousCount,
-      "timedOut": timeoutCount,
+      "attemptedNodes": entries.len,
+      "verified": counts.verified,
+      "counterExamples": counts.counterExample,
+      "vacuousContradictions": counts.vacuous,
+      "timedOut": counts.timeout,
       "failedCount": 0,
       "unverifiable": 0,
-      "pseudoVerified": pseudoVerifiedCount,
+      "pseudoVerified": counts.pseudoVerified,
       "certifiedExempt": 0,
-      "unattempted": entries.len - explicitCertCount,
+      "unattempted": 0,
       "engineAsiFixed4": asiVal,
       "totalSourceFunctions": totalSourceFunctions
     },
     "entries": entries,
-    "reconstructedFromCertificates": true
+    "reconstructedFromCertificates": true,
+    "verifiedProjection": evidenceOnlyProjection,
+    "vkdEligible": false
   }
 
 {.pop.}
