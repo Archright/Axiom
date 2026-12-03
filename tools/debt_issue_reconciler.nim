@@ -11,10 +11,12 @@
 ## touches the network.
 ##
 ## Reports:
-##   (a) marker ids with no matching issue anchor
+##   (a) markers that resolve to no issue (legacy `DEBT#<n>` via title anchor,
+##       canonical `#<n>` / issue URL via GitHub issue number)
 ##   (b) open debt issues with no marker
 ##   (c) state mismatches (a marker still points at a closed issue) and alias
-##       mismatches (a marker still uses the legacy DEBT#<n> form)
+##       mismatches (a marker still uses the legacy DEBT#<n> form, whose
+##       canonical replacement is the issue-number form `#<n>`)
 ##
 ## Exit codes:
 ##   0 ??in sync
@@ -78,8 +80,10 @@ func parseAnchorNumber(s: string): int {.raises: [].} =
   if n < 1: -1 else: n
 
 func extractAnchor*(title: string): int {.raises: [].} =
-  ## Extract the `DEBT#<n>` title anchor; fall back to a bare `#<n>` token.
+  ## Extract the `DEBT#<n>` title anchor (contract section 2).
   ## Returns 0 when the title carries no anchor (an unrelated issue).
+  ## A bare `#<n>` is a marker form (contract section 6), not a debt title
+  ## anchor: text such as "landed in PR #366" must not bind a debt id.
   var i = title.find("DEBT#")
   while i >= 0:
     var k = i + "DEBT#".len
@@ -88,14 +92,6 @@ func extractAnchor*(title: string): int {.raises: [].} =
       let n = parseAnchorNumber(title[i + "DEBT#".len ..< k])
       if n > 0: return n
     i = title.find("DEBT#", i + 1)
-  var p = title.find('#')
-  while p >= 0:
-    var k = p + 1
-    while k < title.len and title[k] in {'0'..'9'}: inc k
-    if k > p + 1:
-      let n = parseAnchorNumber(title[p + 1 ..< k])
-      if n > 0: return n
-    p = title.find('#', p + 1)
   0
 
 func isClosed(state: string): bool {.raises: [].} =
@@ -127,8 +123,11 @@ func reconcile*(markers: seq[Marker], issues: seq[Issue];
   var sortedIssues = issues
   sortedIssues.sort(cmpIssue)
 
+  var issueByNumber = initTable[int, Issue]()
   var issueByAnchor = initTable[int, Issue]()
   for iss in sortedIssues:
+    if not issueByNumber.hasKey(iss.number):
+      issueByNumber[iss.number] = iss
     let anchor = extractAnchor(iss.title)
     if anchor <= 0: continue
     inc result.debtIssueCount
@@ -147,24 +146,34 @@ func reconcile*(markers: seq[Marker], issues: seq[Issue];
         detail: m.file & ":" & $m.line & ": invalid axiomDebt '" & m.id &
           "' (no issue number)"))
       continue
-    markerSeen[m.issue] = true
-    if not issueByAnchor.hasKey(m.issue):
+    let legacy = m.form == LegacyForm
+    var resolved: Issue
+    var found = false
+    if legacy:
+      if issueByAnchor.hasKey(m.issue):
+        resolved = issueByAnchor.getOrDefault(m.issue)
+        found = true
+    elif issueByNumber.hasKey(m.issue):
+      resolved = issueByNumber.getOrDefault(m.issue)
+      found = true
+    if not found:
       result.drifts.add(Drift(kind: dkMarkerWithoutIssue, issue: m.issue,
-        detail: "marker for #" & $m.issue & " at " & m.file & ":" & $m.line &
-          " ('" & m.id & "') has no issue anchor"))
+        detail: "marker for " & (if legacy: "DEBT#" else: "#") & $m.issue &
+          " at " & m.file & ":" & $m.line & " ('" & m.id &
+          "') resolves to no issue"))
       continue
-    let iss = issueByAnchor.getOrDefault(m.issue)
-    if isClosed(iss.state):
+    markerSeen[resolved.number] = true
+    if isClosed(resolved.state):
       result.drifts.add(Drift(kind: dkStateMismatch, issue: m.issue,
         detail: "marker at " & m.file & ":" & $m.line &
-          " references closed issue #" & $iss.number))
-    if m.form == LegacyForm:
+          " references closed issue #" & $resolved.number))
+    if legacy:
       result.drifts.add(Drift(kind: dkAliasMismatch, issue: m.issue,
         detail: "marker at " & m.file & ":" & $m.line &
-          " uses legacy DEBT# alias; canonical form is #" & $m.issue))
+          " uses legacy DEBT# alias; canonical form is #" & $resolved.number))
 
   for anchor, iss in issueByAnchor:
-    if not isClosed(iss.state) and not markerSeen.hasKey(anchor):
+    if not isClosed(iss.state) and not markerSeen.hasKey(iss.number):
       result.drifts.add(Drift(kind: dkIssueWithoutMarker, issue: anchor,
         detail: "open issue #" & $iss.number & " (anchor DEBT#" & $anchor &
           ") has no {.axiomDebt.} marker"))
@@ -188,7 +197,8 @@ proc loadIssuesFromJson*(content: string):
   if root.kind != JArray:
     result.error = "issues JSON must be an array (gh issue list --json ...)"
     return
-  for i, node in root:
+  for i in 0 ..< root.len:
+    let node = root[i]
     if node.kind != JObject:
       result.error = "issue[" & $i & "] is not an object"
       return
@@ -228,7 +238,8 @@ proc loadMarkersFromJson*(content: string):
   if isNil(findingsNode) or findingsNode.kind != JArray:
     result.error = "markers JSON missing findings array"
     return
-  for i, node in findingsNode:
+  for i in 0 ..< findingsNode.len:
+    let node = findingsNode[i]
     if node.kind != JObject:
       result.error = "finding[" & $i & "] is not an object"
       return
