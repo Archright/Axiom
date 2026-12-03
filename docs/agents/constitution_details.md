@@ -147,9 +147,12 @@ Extracted from AGENTS.md §0 to keep the root file under the 18,000-char context
 
 ## §0.5c Structured Debt & Quirk Marker Policy (HARD RULE)
 
-### Debt Tracking Pragma Specification
+### Debt Annotation Pragma (marker = code state)
 
-The `{.axiomDebt.}` pragma is the single source of truth for debt annotation in source code.
+The `{.axiomDebt.}` pragma is the single source of truth for a debt/quirk
+annotation in source code. Debt **intent and lifecycle** live in GitHub Issues
+(ADR-0052); the pragma is the in-tree code-state projection and MUST resolve to
+an Issue.
 
 **Syntax**:
 ```nim
@@ -158,12 +161,15 @@ proc myProc() {.axiomDebt: "DEBT#243", kind: "quirk", category: "compiler", impa
 ```
 
 **Parameters**:
-- `id`: `string` — DEBT#xxx identifier (mandatory)
+- `id`: `string` — `DEBT#xxx` (legacy debt id) or `#<issue-number>` (canonical
+  marker form; contract §6). Both forms are valid; new markers SHOULD use
+  `#<int>` once the issue number is known.
 - `kind`: `string` — `"debt"` (default) | `"quirk"` | `"theater"` | `"fixme"`
 - `category`: `string` — free-form category (e.g., "compiler", "structural")
 - `impact`: `string` — `"Critical"` | `"High"` | `"Medium"` | `"Low"`
 
-**Enum-backed validation**: `src/core/types/debt_types.nim` defines `DebtKind` enum. The `parseDebtKind()` function converts strings to `DebtKind` at runtime.
+**Enum-backed validation**: `src/core/types/debt_types.nim` defines `DebtKind`.
+The `parseDebtKind()` function converts strings to `DebtKind` at runtime.
 
 ### QUIRK(DEBT#xxx) Comment Marker Convention
 
@@ -173,21 +179,35 @@ Structured quirk markers in comments MUST follow this pattern:
 ```
 
 **Rules**:
-1. **No standalone euphemisms**: Bare `quirk`, `hack`, `workaround` in comments are blocked by `architecture_invariants.nim` compile-time scan.
-2. **Structured exemption only**: `axiom:quirk(DEBT#xxx)` pattern is allowed (exempt from euphemism ban).
-3. **DEBT#xxx must exist**: The ID must correspond to an entry in `data/debt_registry.json` (validated by `debt_integrity_gate.nim` at runtime).
-4. **DEBT# prefix**: Use `DEBT#` (hash), not `DEBT-` (dash), to match existing convention.
+1. **No standalone euphemisms**: bare `quirk`, `hack`, `workaround` in comments
+   are blocked by the `architecture_invariants.nim` compile-time scan.
+2. **Structured exemption only**: `axiom:quirk(DEBT#xxx)` is exempt.
+3. **DEBT#xxx MUST resolve**: the id must correspond to a GitHub Issue whose
+   title carries the `DEBT#xxx` anchor (ADR-0052, contract §2). The retired
+   `data/debt_registry.json` is NOT consulted.
+4. **DEBT# prefix**: use `DEBT#` (hash), not `DEBT-` (dash), in the comment and
+   in the issue title anchor.
 
 **Enforcement**:
-- **Compile-time**: `architecture_invariants.nim` → `executeAntiSlackingScan` macro (line-by-line, with exemption)
-- **Runtime**: `debt_integrity_gate.nim` → bidirectional binding check (code marker ↔ registry entry)
+- **Compile-time**: `architecture_invariants.nim` → `executeAntiSlackingScan`
+  (euphemism scan with the structured exemption).
+- **Offline static**: `debt_marker_gate.nim` validates the marker grammar
+  (`#<int>` canonical, `DEBT#<int>` legacy alias, issue URL) without network
+  access (`make check-debt-markers`).
+- **Scheduled observation (non-required)**: the `debt-issue-reconciler` job in
+  `.github/workflows/drift-signal.yml` compares `debt_marker_gate --json` with a
+  read-only `gh issue list` snapshot and reports drift (marker-without-issue,
+  issue-without-marker, state-mismatch, alias-mismatch, duplicate-anchor,
+  malformed-marker). It is fail-open with respect to merge admission: its red
+  state is signal, never a merge block (contract §8).
 
 ### Migration Path
 
-Existing euphemism markers (`# hack`, `# workaround`) should be migrated:
-1. Create a debt registry entry in `data/debt_registry.json`
-2. Add `{.axiomDebt: "DEBT#xxx", kind: "quirk".}` pragma to the proc/type
-3. Update the comment to `# axiom:quirk(DEBT#xxx) — description`
+Existing euphemism markers (`# hack`, `# workaround`) must be migrated:
+1. Create/confirm the GitHub Issue (debt Issue Form; `DEBT#xxx` title anchor;
+   required severity/lifecycle labels) — the Issue is the authority.
+2. Add the `{.axiomDebt.}` pragma to the proc/type.
+3. Update the comment to `# axiom:quirk(DEBT#xxx) — description`.
 
 ### Quirk Evaluation Protocol (Decision Tree for Agents)
 
@@ -199,16 +219,15 @@ When discovering a potential language/compiler/stdlib quirk, follow this exact s
   ├─→ [ Is it standalone? (no DEBT#xxx ID) ]
   │        │
   │       YES ──→ ❌ THEATER VIOLATION (AGENTS.md §0.9)
-  │                Remove or add DEBT#xxx ID
+  │                Remove or add a DEBT#xxx ID
   │
   └─→ [ Has DEBT#xxx ID? ]
            │
           YES
            │
-           ├─→ [ Does DEBT#xxx exist in data/debt_registry.json? ]
+           ├─→ [ Does a GitHub Issue with the DEBT#xxx title anchor exist? ]
            │        │
-           │       NO ──→ Create registry entry first
-           │                (category: "Quirk/<topic>")
+           │       NO ──→ Create the debt Issue first (never a JSON registry)
            │
            └─→ [ Has {.axiomDebt.} pragma? ]
                     │
@@ -216,19 +235,22 @@ When discovering a potential language/compiler/stdlib quirk, follow this exact s
                    │
                   YES
                    │
-                   └─→ ✅ VALID SPEC (do NOT modify/remove)
+                   └─→ ✅ VALID SPEC (do NOT modify/remove a tracked Issue)
                          Update comment to # axiom:quirk(DEBT#xxx) — description
 ```
 
-**0-Token Skip Rule**: Before investigating, check `data/debt_registry.json`. If `DEBT#xxx` entry exists with `resolution: "FALSE_POSITIVE"` or `resolution: "FIXED"`, skip investigation (per §0.9a).
+**Re-investigation Rule**: Before investigating, check the debt Issue. If it is
+closed (resolution recorded in the Issue body/lifecycle labels), cite it and do
+not re-investigate; open a new debt with a new id only when the condition
+recurs. The retired registry's `resolution` field (FALSE_POSITIVE/FIXED) has no
+successor field — the Issue state/labels are the record.
 
 **Example Workflow**:
 1. Agent finds `result = parseEnum[DebtKind](s)` in `debt_types.nim`
-2. Checks `data/debt_registry.json` for `DEBT#390` → not found
-3. Creates `DEBT#390` entry (category: `Quirk/NimParseEnum`)
-4. Quirk 규격에 따라 문법을 기록 (§0.5b의 정식 `QUIRK(DEBT#xxx)` 마커 — 비정식 `// quirk`/`// hack` 주석 금지)
-5. Adds pragma: `{.axiomDebt: "DEBT#390", kind: "quirk".}`
-6. Updates comment: `# axiom:quirk(DEBT#390) — parseEnum not compile-time`
+2. Searches Issues for a `DEBT#390` title anchor → not found
+3. Creates the debt Issue from the form (severity, category `Quirk/NimParseEnum`, source)
+4. Adds `{.axiomDebt: "DEBT#390", kind: "quirk".}` and the `QUIRK(DEBT#390)` comment
+5. Runs `debt_marker_gate` (grammar) — drift is later observed by the scheduled reconciler
 
 ---
 

@@ -1,11 +1,11 @@
 # ADR-0052: GitHub Issues as the Debt Intent/Lifecycle SSOT
 
-- **Status**: Accepted (2026-12-03) — architect-approved; pending merge.
+- **Status**: Accepted (2026-12-03) — architect-approved; landed (epoch N+14).
 - **Decision owner**: human architect.
 - **Supersedes**: ADR-0029 (`docs/adr/0029-debt-projection-writer-authority.md`).
 - **Related contract**: `docs/spec/debt_issue_registry_contract.md`
 - **Migration runbook**: `docs/evidence/debt_issue_migration_runbook_2026-12-03.md`
-- **Proposed constitutional amendment (not applied)**: `docs/evidence/agents_debt_amendment_proposed.patch`
+- **Constitutional amendment**: applied to AGENTS.md §0.5c/§0.9/§0.9a/§5 (patch preserved at `docs/evidence/agents_debt_amendment_proposed.patch`).
 
 > **Numbering note**: this ADR is `0052` because `0051` is already occupied by
 > `docs/adr/0051-rust-lane-scope-out-disposition.md`. ADR numbers are unique;
@@ -50,11 +50,13 @@ authority and retires the registry artifact that conflated them.
   `config/repository_surface.json`, `tools/surface_guard.nim`,
   `tests/unit/test_surface_guard.nim`, `docs/spec/repository_surface_contract.md`.
   AGENTS.md cannot self-amend. The amendment in
-  `docs/evidence/agents_debt_amendment_proposed.patch` is therefore **proposed** and
-  requires the architect's explicit break-glass epoch; it is not applied by this ADR.
-- `docs/agents/constitution_details.md:178` states the current runtime rule:
-  `DEBT#xxx must exist` in `data/debt_registry.json`, validated by
-  `debt_integrity_gate.nim`. That rule is part of what this ADR replaces.
+  `docs/evidence/agents_debt_amendment_proposed.patch` was applied through the
+  architect-authorized epoch transition (N+14 break-glass); the patch remains as the
+  historical proposal record.
+- `docs/agents/constitution_details.md:178` stated the pre-ADR runtime rule
+  (at proposal time): `DEBT#xxx must exist` in `data/debt_registry.json`,
+  validated by `debt_integrity_gate.nim`. That rule is part of what this ADR
+  replaced.
 - `docs/spec/debt_projection_contract.md:181` fixes the offline invariant:
   `No side effects (no network calls, no random number generation, no clock reads)
   are permitted in the projection computation.`

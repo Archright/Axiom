@@ -140,7 +140,7 @@ Error: 'makeMockOracle' is not GC-safe as it accesses 'reply' which is a global 
 
 ### Q-008: Const-Context `currentSourcePath()` / `LogicalPath` Wrapping Deferral (DEBT#453)
 
-**Registered claim** (`src/core/trusted/layer_enforcement.nim:28-32` marker, `:39` site; `docs/DEBT_REGISTRY.md` DEBT#453, Low/Open): const-context `currentSourcePath()` returns `string`; wrapping it in `LogicalPath` is recorded as breaking const evaluation / macro expansion, with cascade into widely-imported public APIs (`enforceLayerImports`, `enforceLayer`).
+**Registered claim** (`src/core/trusted/layer_enforcement.nim:28-32` marker, `:39` site; debt Issue #883 (`DEBT#453`, Low/Open)): const-context `currentSourcePath()` returns `string`; wrapping it in `LogicalPath` is recorded as breaking const evaluation / macro expansion, with cascade into widely-imported public APIs (`enforceLayerImports`, `enforceLayer`).
 
 **Measured evidence** (2026-10-07, Nim 2.2.10 pinned `[Linux: amd64]`, compiled 2026-04-24; minimal repros `nim c -p:src` in worktree `tmp/quirk453/` — not committed):
 
@@ -170,11 +170,11 @@ Error: 'makeMockOracle' is not GC-safe as it accesses 'reply' which is a global 
 
 Net: official docs neither mandate nor prohibit the wrap; the observed rejections (t6/t7b) are documented, intended distinct-type semantics, and the strict "const evaluation breaks" phrasing is unsupported by both the official docs and measurement. No observation contradicts official documentation.
 
-**Resolution**: the deferral stands (docs-only entry; the QUIRK marker and `data/debt_registry.json` are untouched per AGENTS.md §0.5c). Const-context sites remain `string`-typed (PhysicalPath-leak per `docs/spec/artifact_determinism.md` §2.4-2.5) until a runtime refactor converts them. When a wrapped value must feed a compile-time `string` API, unwrap explicitly at the call site (`staticRead(string(lp))`) or keep the wrap internal to the module so the `LogicalPath` symbol never reaches consumer scopes.
+**Resolution**: the deferral stands (docs-only entry; the QUIRK marker and its debt Issue (#883) are untouched per AGENTS.md §0.5c). Const-context sites remain `string`-typed (PhysicalPath-leak per `docs/spec/artifact_determinism.md` §2.4-2.5) until a runtime refactor converts them. When a wrapped value must feed a compile-time `string` API, unwrap explicitly at the call site (`staticRead(string(lp))`) or keep the wrap internal to the module so the `LogicalPath` symbol never reaches consumer scopes.
 
 **Upstream issue status**: none warranted — the behavior follows documented distinct-type conversion rules and the `staticRead` string contract, so it is not a compiler defect; no upstream Nim issue was filed or located for const-context distinct wrapping of `currentSourcePath`.
 
-**Affected files** (registered sites): `src/core/trusted/layer_enforcement.nim:28-32` (marker), `:39` (`const srcPath = currentSourcePath()`); registry row `docs/DEBT_REGISTRY.md` DEBT#453 (Open); deferral ledger `docs/spec/artifact_determinism.md` §2.4-2.5.
+**Affected files** (registered sites): the enforcement marker and the use site inside the trusted layer enforcement module (`src/core/trusted/layer_enforcement.nim:28-32` marker, `:39` site); the open debt ticket is GitHub issue #883, whose legacy label is `DEBT#453`; the deferral ledger is the artifact determinism specification (`docs/spec/artifact_determinism.md`) sections 2.4 and 2.5.
 
 ---
 
@@ -370,17 +370,17 @@ Error: cannot infer the type of the sequence
 ## Cross-Reference to AGENTS.md
 
 - §0.5b: Quirk Documentation Mandate — this file is the SSOT
-- §0.5c: Tracked QUIRK markers — see Q-008 (DEBT#453); markers must stay in sync with `data/debt_registry.json`
+- §0.5c: this file tracks every QUIRK marker, for example Q-008 with legacy label `DEBT#453`, and each marker must point to a GitHub issue whose title contains the `DEBT#NNN` anchor. The requirement comes from ADR-0052.
 - §0.6: Static First — see Q-002 (func→proc justification)
 - §0.6a: Concurrent Code — `times.getMonoTime` is preferred over `getTime` for benchmarking
-- §2.6: Incremental Principle — quirk discovered → register in DEBT_REGISTRY → document here
+- §2.6: Incremental Principle — quirk discovered → create/confirm the debt Issue → document here
 
 ## Update Procedure
 
 1. **Discovery**: nim check / compile produces unexpected error
 2. **Quirk ID**: assign next available `Q-NNN` (see top of this file)
 3. **Document**: add new section with Symptom / Root cause / Resolution / Affected files
-4. **Register DEBT**: add row to `docs/DEBT_REGISTRY.md` (closed iff fix applied)
+4. **Register DEBT**: create/confirm the debt GitHub Issue (`DEBT#NNN` anchor + required labels; closed iff fix applied)
 5. **Reference**: add entry to `AGENTS.md` §0.5b pointer (if SSOT-level)
 
 ## Verification Command

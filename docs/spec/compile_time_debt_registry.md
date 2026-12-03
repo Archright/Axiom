@@ -1,10 +1,10 @@
 # Compile-Time Debt Registry Self-Injection
 
-> **Status**: Design spec — NOT implemented (as of 2026-08-02). The macro
-> self-injection approach below was not adopted. The active debt pipeline remains
-> `tools/debt_registry_gen.nim` (external `{.axiomDebt.}` pragma scanner, see
-> Migration Path below) + `tools/debt_engine.nim --codegen` →
-> `src/generated/debt_constants.nim`.
+> **Status**: HISTORICAL / RETIRED (2026-12-03). The macro self-injection
+> approach below was never adopted. The debt-registry toolchain
+> (`tools/debt_registry_gen.nim`, `tools/debt_engine.nim --codegen`,
+> `src/generated/debt_constants.nim`) was purged when debt intent/lifecycle
+> moved to GitHub Issues (ADR-0052). Kept only as a historical design record.
 > **Date**: 2026-07-07
 
 ---
