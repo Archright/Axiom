@@ -9,7 +9,7 @@
     - **3b. Context Injection Pipeline**: REMOVED 2026-08-07 — `.axiom/context.ir` auto-load via `bin/axiom-agent` was dead (no agent runtime implements the wrapper); AGENTS.md is the sole project context channel.
 4. **Guardian First**: Before any code change, verify compliance with GUARDIAN.
 5. **Pre-flight Baseline Discovery (HARD RULE)**: Before proposing any architectural plan or structural refactor, the agent **MUST** execute a deterministic static analysis of the current codebase state and cross-check against natural-language debt/issue logs.
-   - **Skepticism Rule**: All `DEBT_REGISTRY.md` entries and issue descriptions are *hypotheses* that may be stale, partially resolved, or inaccurately scoped. The codebase is the ground truth; the document is a map.
+   - **Skepticism Rule**: All debt Issue descriptions and titles are *hypotheses* that may be stale, partially resolved, or inaccurately scoped. The codebase is the ground truth; the Issue is a map.
    - **Mandatory Measurement**: Run the appropriate gate or scanner (e.g., the DAG/import cycle analysis in `src/gate/gate_dag.nim` and `src/core/topology/import_graph.nim`, or `make check-debt-markers` for the offline {.axiomDebt.} marker scan) and inject the concrete numeric output (cycle count, stub count, coverage percentage) into the planning context.
    - **Hypothesis-First Validation**: If the plan assumes a problem (e.g., "circular dependency", "stub files"), the agent must first run a one-line verification command that proves the problem exists in the current HEAD. No plan may be built on unverified assumptions.
 
@@ -160,7 +160,7 @@ bin/build_all_gates --release
 ```
 
 - 이것이 stale/missing 바이너리의 **유일한 처방**이다 — 실제로 FAIL을 내는 `.githooks/pre-commit`와 `.githooks/pre-push`가 출력하는 문구와 동일하다. `bin/build_all_gates`는 추적 대상이 아니므로 fresh clone에서는 `nim c -o:bin/build_all_gates tools/build_all_gates.nim`으로 먼저 만든다.
-- **accepted-dead honest-skip**: 소스가 `data/debt_registry.json`에서 closed WONT_FIX "Theater/Dead Gate" 판정을 받았고(예: DEBT#491/492 — 영구 uncompilable, 소비자 0) 파일 sha256이 판정의 contentHash와 일치하는 게이트 러너는 FAIL이 아니라 `[SKIPPED] <gate> — accepted dead (<id>): <title>` 사유 표기로 건너뛴다(§0.9 — 판정 불가의 정직한 표기이며 PASS 아님). skip은 content 바인딩이라 소스 편집·삭제 즉시 소멸하고 정상 판정으로 복귀하며, registry 부재·불손 시 skip 없이 전량 정상 판정(fail-closed)이다. 빌더는 `tools/build_all_gates.nim`의 `registryBoundDeadSkips`가 유일한 authority고 레지스트리 판정을 읽기만 한다.
+- **accepted-dead honest-skip (RETIRED)**: `data/debt_registry.json` was retired with ADR-0052, so registry-bound skips no longer exist (the reader in `tools/build_all_gates.nim` is fail-closed: an absent registry yields zero skips). Every discovered runner is built and judged; a known-broken runner surfaces as a plain FAIL until it is fixed or removed. Re-homing accepted-dead dispositions is a follow-up.
 - **"병렬 실행 금지" 처방은 존재하지 않는다.** `tools/build_all_gates.nim`은 `tools/process_pool.nim`의 `runPool`로 병렬 빌드하지만 모듈마다 `--nimcache:build/nimcache_pool/mod<i>`가 분리되어 공유 nimcache 경합이 없다. 게이트가 요구하는 것은 게이트 바이너리(`bin/`)의 최신성이지 직렬성이 아니다.
 - hook 실행 모드(`allowJit=false`)는 CAS miss에서 즉시 실패하므로, hook 게이트를 함께 돌릴 때는 `bin/precompile_gates`를 **추가로** 실행한다. 이는 gate 바이너리 갱신의 대체 경로가 아니라 hook 실행용 AOT CAS 준비이며 산출물은 `bin/`이 아니라 `.axiom/cache/gates/<casKey>/binary`이다([docs/spec/aot_pipeline.md](../spec/aot_pipeline.md) §4).
 - **Root cause**: Gate memo cache keys include `repoRoot` (SHA-256 of the workspace path), so cache invalidation is correct. But the binary itself is a compiled artifact — it does NOT auto-invalidate when source changes elsewhere.
@@ -264,7 +264,6 @@ When renaming, removing, or modifying a symbol's signature:
 CI=0 cutover(2026-09-20)로 원격 CI 파이프라인과 CI 헬스 폴러, 파이프라인 헬스 게이트는 더 이상 유효한 경로가 아니다 — 검증 표면이 전부 로컬이므로 원격 헬스 증거 개념이 소멸했다. 관련 폴러 도구·게이트 러너·게이트 매니페스트 entry는 cutover에서 삭제되었다(역사 기록: ADR, docs/evidence).
 
 - `docs/evidence/ci/` — Evidence directory (보존)
-- `data/debt_registry.json` — Debt registry (CI/Pipeline Health category, 보존)
 
 ---
 

@@ -302,6 +302,27 @@ The migration is accepted only when all of the following hold:
 - Rate-limit pauses: 6 (rolling-hour cap; total wait ~33 min)
 - Independent re-audit: `docs/evidence/debt_issue_migration_verification_2026-12-03.json`
 
+## 10.2 Post-execution follow-up (2026-12-04)
+
+- The scheduled observer is live as the `debt-issue-reconciler` job in
+  `.github/workflows/drift-signal.yml` (CONTROLLED surface). Cadence is inherited
+  from the daily `admission-ssot-drift` workflow_run plus `workflow_dispatch`; the
+  job is non-required, `contents: read` + `issues: read`, and never mutates issues.
+  A dedicated new workflow file is FROZEN ADD=FAIL in `config/repository_surface.json`.
+- Before scheduling, three tool defects were fixed and pinned by tests: JSON array
+  loaders aborted on `pairs()`; canonical `#<n>` markers were matched against debt
+  anchors instead of issue numbers; a bare `#<n>` in a title ("landed in PR #366")
+  was treated as a debt anchor (3 false duplicate anchors).
+- `tests/unit/test_debt_issue_reconciler.nim` was unregistered (never ran); it is
+  now in `TESTS_FAST_UNIT`.
+- Live snapshot baseline (2026-12-04): 24 markers, 302 debt issues; 0
+  marker-without-issue, 0 duplicate-anchor, 0 malformed. Remaining drift signal:
+  30 open issues without a code marker, 17 markers referencing closed issues, and
+  24 legacy `DEBT#<n>` markers (alias drift; contract §6 keeps legacy valid — the
+  optional rewrite remains deferred).
+- Still open after this change: budget/ledger retirement (needs an epoch N+15
+  break-glass) and the optional legacy-marker rewrite.
+
 ## 11. Abort conditions
 
 Stop immediately and report if:

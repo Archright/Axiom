@@ -174,6 +174,10 @@ The reconciler is scheduled, non-required, fail-open, and logged.
 3. It MUST NOT close, reopen, create, or relabel issues by itself; mutations are a
    human/agent follow-up.
 4. It MUST NOT block any merge.
+5. The scheduled job is `debt-issue-reconciler` in
+   `.github/workflows/drift-signal.yml` (daily cadence inherited from the
+   `admission-ssot-drift` workflow_run plus manual dispatch). Its red state is
+   drift signal, never merge authority.
 5. An API error, rate limit, or search-index lag is logged and treated as
    **unobservable**, never as success and never as failure of merge.
 
