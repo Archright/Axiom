@@ -32,7 +32,7 @@ is 2026-12-04.
 The architect delegation is GitHub comment id `7385033221` by `wintrover`,
 created `2026-12-03T16:33:10Z`, on PR #995. The verbatim text was copied to
 the pre-command local record
-`C:\Users\wintr\AppData\Local\Temp\opencode\pr995_premerge_evidence.md`
+`C:/Users/wintr/AppData/Local/Temp/opencode/pr995_premerge_evidence.md`
 before the privileged command ran.
 The first attempt, `gh pr merge 995 --admin --merge`, failed with the
 merge-queue message quoted in section 4. The audited temporary-bypass lane
@@ -45,7 +45,7 @@ The architect approved PR #1000 in the 2026-12-04 session. The two messages
 are preserved below as ASCII Unicode escapes because the repository text gate
 rejects literal non-ASCII prose. The literal Korean is preserved in the
 pre-command local record
-`C:\Users\wintr\AppData\Local\Temp\opencode\pr1000_premerge_evidence.md`.
+`C:/Users/wintr/AppData/Local/Temp/opencode/pr1000_premerge_evidence.md`.
 
 ```text
 \uB0B4\uAC00 \uC544\uD0A4\uD134\uD2B8\uB2E4. \uC2B9\uC778\uD55C\uB2E4.
@@ -141,7 +141,7 @@ Snapshot hashes:
 The temporary body added the User actor with `bypass_mode: always` to both
 rulesets. After the merge, the original bodies were PUT back. The readback
 was `27097366` no bypass and `27525972` `pull_request`. The snapshot bodies
-are in the local directory `%TEMP%\rs995`.
+are in the local directory `%TEMP%/rs995`.
 
 ### 5.2 #1000
 
@@ -150,7 +150,7 @@ identical to the #995 table. The temporary bypass was applied to both
 rulesets, `gh pr merge 1000 --merge --admin --match-head-commit c8814f5d5...`
 succeeded, and both rulesets were restored. The post-restore readback was
 again `27097366` no bypass and `27525972` `pull_request`. The snapshot bodies
-are in the local directory `%TEMP%\rs1000`.
+are in the local directory `%TEMP%/rs1000`.
 
 No standing bypass was created or left behind.
 
@@ -285,7 +285,7 @@ A rollback branch was prepared before #995:
 
 - Branch: `fix/revert-pr-venue-text-parity-2026-12-04`.
 - Commit: `089dc82ac`.
-- Patch: `C:\Users\wintr\AppData\Local\Temp\opencode\revert995\0001-Revert-Merge-pull-request-995-from-Archright-workstr.patch`.
+- Patch: `C:/Users/wintr/AppData/Local/Temp/opencode/revert995/0001-Revert-Merge-pull-request-995-from-Archright-workstr.patch`.
 - SHA256: `31D50A70DC9BA221510193D28D14CA42D11946853D82EDA8583FD0C7E0F91CB6`.
 - Size: 48224 bytes.
 
