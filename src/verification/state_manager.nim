@@ -114,10 +114,54 @@ const
   healAttemptCircuitThreshold* = 10
   healAttemptCircuitReason* = "attempt-circuit-reset"
 
+## Canonical verified-count projection (contract G2 / DEBT#429).
+## `summary.verified` is a projection of distinct node outcomes, not of evidence
+## rows. Evidence-only reconstruction is degraded and must never feed `metrics.vkd`.
+const
+  evidenceOnlyProjection* = "evidence-only-degraded"
+  ## `verified` is the normalized proof-state status; the cert* classes are legacy
+  ## projection statuses with identical genuine lean-verified meaning.
+  canonicalVerifiedStatuses* = [
+    verifiedKey, "certVerifiedAxiom", "certIntrinsic",
+    "certLeanVerified", "certDualVerified"
+  ]
+
+func canonicalVerifiedNodeCount*(entries: JsonNode): int {.raises: [].} =
+  ## Count DISTINCT node identities with a canonical verified status.
+  ## Fail-closed: an entry with no node/symbol identity is not counted, because
+  ## it cannot participate in the dedupe invariant.
+  if entries.isNil or entries.kind != JArray:
+    return 0
+  var seen = initTable[string, bool]()
+  for entry in entries:
+    if entry.isNil or entry.kind != JObject:
+      continue
+    let statusValue = entry.getOrDefault(statusKey)
+    if statusValue.isNil or statusValue.kind != JString:
+      continue
+    if statusValue.getStr() notin canonicalVerifiedStatuses:
+      continue
+    let nodeIdValue = entry.getOrDefault("nodeId")
+    var identity = ""
+    if not nodeIdValue.isNil and nodeIdValue.kind == JString:
+      identity = nodeIdValue.getStr()
+    if identity.len == 0:
+      let moduleValue = entry.getOrDefault("modulePath")
+      let functionValue = entry.getOrDefault("functionName")
+      if not moduleValue.isNil and moduleValue.kind == JString and
+         not functionValue.isNil and functionValue.kind == JString:
+        let modulePath = moduleValue.getStr()
+        let functionName = functionValue.getStr()
+        if modulePath.len > 0 and functionName.len > 0:
+          identity = modulePath & "::" & functionName
+    if identity.len == 0 or seen.hasKey(identity):
+      continue
+    seen[identity] = true
+    inc result
+
 # @axiom-hint: lean="status.length ≥ 0" smt="(assert (and (>= (str.len status) 0)))"
 func isProofStateVerifiedStatus(status: string): bool {.raises: [].} =
-  status == "verified" or status == "certVerifiedAxiom" or status == "certIntrinsic" or
-    status == "certLeanVerified" or status == "certDualVerified"
+  status in canonicalVerifiedStatuses
 
 # @axiom-hint: lean="threshold ≥ -9223372036854775808 ∧ threshold ≤ 9223372036854775807" smt="(assert (and (and (>= threshold -9223372036854775808) (<= threshold 9223372036854775807))))"
 # @axiom-hint: lean="attempts ≤ threshold ∧ false ∧ attempts ≤ threshold → result = false" smt="(assert (and (<= attempts threshold) false (=> (<= attempts threshold) (= result false))))"
@@ -236,7 +280,7 @@ func recomputeProofStateSummary*(state: JsonNode): Result[void, string] {.raises
     summary = newJObject()
     state["summary"] = summary
   let total = entries.len
-  let verifiedCount = countProofStateStatus(entries, verifiedKey)
+  let verifiedCount = canonicalVerifiedNodeCount(entries)
   let counterCount = countProofStateStatus(entries, "counter_example_found")
   let vacuousCount = countProofStateStatus(entries, "vacuous_contradiction")
   let timeoutCount = countProofStateStatus(entries, "timed_out")
