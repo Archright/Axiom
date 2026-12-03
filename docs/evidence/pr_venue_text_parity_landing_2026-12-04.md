@@ -225,12 +225,9 @@ Final PR checks all passed:
   `144464109194`, script-scan job `144464109581`, secret-scan job
   `144464109798`, and aggregator job `144464617776`.
 - The static-gates check passed under run `47165436407`.
-- The readiness-payload check passed under run `47165436407` and job
-  `144465478319`.
-- The readiness-verdict check passed under run `47165436407` and job
-  `144467489230`.
-- The admission-check passed under run `47165436397`, with attest job
-  `144465260847`, verdict job `144466327999`, and final job `144467077319`.
+- The readiness-payload check passed under run `47165436407` and job `144465478319`.
+- The readiness-verdict check passed under run `47165436407` and job `144467489230`.
+- The admission-check passed under run `47165436397`, with attest job `144465260847`, verdict job `144466327999`, and final job `144467077319`.
 
 ### 8.3 Merge queue
 
