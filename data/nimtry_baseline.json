@@ -1,10 +1,10 @@
 {
   "version": 2,
-  "created": "2026-12-03T02:45:03+09:00",
-  "total_violations": 4385,
+  "created": "2026-12-04T00:29:24+09:00",
+  "total_violations": 4151,
   "by_severity": {
-    "warning": 4015,
-    "error": 370
+    "warning": 3802,
+    "error": 349
   },
   "violations": [
     {
@@ -15,10 +15,10 @@
       "severity": "error"
     },
     {
-      "id": "c122a19718085989df5d58bc8d8436a72fd29e0e8716f9bcec97ec243ae328e0",
+      "id": "4a5be75524d2bc5adb1fc4bdaa5202aa86decffe670e13b23db98daa67df1233",
       "rule": "SoC",
       "file": "src/cli/action_interpreter_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_interpreter_cli.nim has 42 imports (layer cli max 30)",
+      "detail": "[soc-surface-area] src/cli/action_interpreter_cli.nim has 41 imports (layer cli max 30)",
       "severity": "warning"
     },
     {
@@ -29,17 +29,17 @@
       "severity": "warning"
     },
     {
-      "id": "6c576f5225d937474ee772edc5188dae2fc894b416fb61c688936e12047f6f9f",
+      "id": "ec4f5486d94cb3f33b360b62c5df2a29d670444b279ca8c0c8faf96f3f5448f5",
       "rule": "SOLID",
       "file": "src/cli/action_plan_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:204 function parseAxSubcommandKind spans 72 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:204 function parseAxSubcommandKind spans 70 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "d930f001d22c38b094ca7357792879a2647e994e52d3692fa88fdae2293b300f",
+      "id": "80fa13eb8eaabe4b74eac52b3f346130e28f731c32861f534c2814447306b136",
       "rule": "SOLID",
       "file": "src/cli/action_plan_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:326 function planAxActions spans 133 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:324 function planAxActions spans 130 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -288,83 +288,6 @@
       "severity": "warning"
     },
     {
-      "id": "82de8cf6558962c2181f3e80e55576ceea5e762cdbe2192a1323320a081b9d22",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim has 30 exported functions (layer cli max 20)",
-      "severity": "warning"
-    },
-    {
-      "id": "7d595da70664ca64f90f507c6bc135c1c228d1381ba00dfefc7c625a3a6a7920",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:182 function cmdDebtAudit spans 94 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "c39d822d191c1425953b7e37c4cb3177a8e50857f71aa19eea58067c893aca19",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:359 function cmdDebtUniverse spans 102 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "7d0e46320ed902c21978a630e53124b5221a34e8da113cbbddfda1c5f713b508",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:631 function cmdDebtCheck spans 62 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "3968335fd24e04f145434e69ebb0b187026965ff9da609e43109000e34c17ba1",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:782 function cmdDebtObserve spans 71 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "0e162b3b622e75df9bbc9e1faac784652e791a883f2eb7ee040d435582a6bb76",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:869 function cmdEvolve spans 158 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "02b246edc14c5f27b32219732834e70a5d0c314c3ebeaa784f7849bc16337076",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:1048 function cmdDrift spans 78 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "2fb7ca4eed771ca13e896efa5be8ee3d473d62fac2cd6369019ab0c9ffd9b990",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:1154 function cmdDebtAuditRun spans 84 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "a5ec5f2e25c2264b90c953e21c20925babd33f2fbb0de39f1777c9f3657bb91b",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:1322 function cmdDebtReconstruct spans 53 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "14c32c16d1411f992284732a439f8dcb1b74aebb2e5ea20d3cc8b03cfd2ddd4d",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:1387 function cmdDebtExplain spans 54 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "951c7eeee30e53044dbb9bb79bbb64b0df23d74a0137f8f967ae1d9cc270288e",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[soc-surface-area] src/cli/debt_cli.nim:1468 function runDebtCli spans 61 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
       "id": "251f4f234019c230a39c2a539abd239031167ac6522bf69f3a2aac5fe7a79f71",
       "rule": "SOLID",
       "file": "src/cli/evidence_bundle_cli.nim",
@@ -438,42 +361,42 @@
       "id": "0c5bf0464591dbe046b25799753a927e2c6b130f5841328d5abdf26868ab40d5",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1448 function buildDryRunJson spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1478 function buildDryRunJson spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "e4ca3c0702acfc4e086b07baad788b133afe066c0882276d46c772b8fd255db1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1559 function MergeAdmissible spans 183 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1589 function MergeAdmissible spans 183 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "17ddc9a5787b9a8f7467d02a0e5097abf0ce6ae7f20a5c0ce93bdca7c0172f45",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2343 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2373 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a51bd1f888fc80a57efdf5f6eb2338e222aad1602a5a98a598e6880404590b1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3144 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3174 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f1ec63db9241e7af6e8acf7ab2d98a05046ab93ae78ccfbf5e77430b1dd8f8e1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3269 function runMergeCli spans 78 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3299 function runMergeCli spans 78 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0eac8ea82b2c013eb3b9d5cdb18ae05f4a44bcfea2025c38a9819a5e3d9e9195",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3421 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3451 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -782,48 +705,6 @@
       "rule": "SOLID",
       "file": "src/core/contracts/z3_extraction.nim",
       "detail": "[soc-surface-area] src/core/contracts/z3_extraction.nim:804 function extractAndVerifyContracts spans 130 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "ed6438537631f9d5030cecf73bd75c15f4a85805a47533853279b2e798508f69",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_correlation.nim",
-      "detail": "[soc-surface-area] src/core/debt/debt_correlation.nim:72 function findBrokenChains spans 70 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "afa56d404ce23569cdf40483ccff4828dddfef04efba795173f81cf37861a343",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[soc-surface-area] src/core/debt/debt_events.nim:294 function validateClosure spans 53 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "1618043cf1b6159cfd00b0a202053dda4fb10c88dd68bbe10cd541f2d82d5429",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[soc-surface-area] src/core/debt/debt_events.nim:350 function walkLines spans 130 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "e7483dc130ad491bc0ece54f66bffaf88f87a8e41a0f36c1de536907a7912c28",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[soc-surface-area] src/core/debt/debt_events.nim:564 function writeAuditLog spans 57 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "87b3d62bd520695f0c7fc0890e0cd3fa03154d2f77ad8de4b8a61ab58f03b839",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[soc-surface-area] src/core/debt/debt_integrity.nim:101 function stripNimComments spans 84 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "4eac19b08a668a4d27a831e69c7bc390e4c417eddbf401ac2e9630de33c86add",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_projection.nim",
-      "detail": "[soc-surface-area] src/core/debt/debt_projection.nim:154 function projectAtCommit spans 84 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -2167,7 +2048,7 @@
       "id": "b9d919a636661eb64ac6018ae4927e8536d1023e0129a48512be311d1347f117",
       "rule": "SOLID",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[soc-surface-area] src/gate/in_process_gates.nim:151 function scanFileContent spans 82 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/gate/in_process_gates.nim:134 function scanFileContent spans 82 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -2405,21 +2286,21 @@
       "id": "d81f472957c3c14088d78982c0a6e2f72d4abcdb03a05268d8230c4abe0decaa",
       "rule": "SOLID",
       "file": "src/gate/pipeline_orchestrator.nim",
-      "detail": "[soc-surface-area] src/gate/pipeline_orchestrator.nim:200 function hermeticGateRunnerCallback spans 125 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/gate/pipeline_orchestrator.nim:195 function hermeticGateRunnerCallback spans 125 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0d054ddba4b02561df64c377c4ae00cddd632a9e1d6ece4d26a5acff07f3584a",
       "rule": "SOLID",
       "file": "src/gate/pipeline_orchestrator.nim",
-      "detail": "[soc-surface-area] src/gate/pipeline_orchestrator.nim:410 function runPipeline spans 67 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/gate/pipeline_orchestrator.nim:405 function runPipeline spans 67 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4d031d652b6f989e2444dcfbbe1719aff7988bd4087dbd0594731ff9a2edc124",
       "rule": "SOLID",
       "file": "src/gate/pipeline_orchestrator.nim",
-      "detail": "[soc-surface-area] src/gate/pipeline_orchestrator.nim:508 function runHermeticPipeline spans 87 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/gate/pipeline_orchestrator.nim:503 function runHermeticPipeline spans 87 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -2437,13 +2318,6 @@
       "severity": "warning"
     },
     {
-      "id": "0e5dfb024fcd99c0b091b39ac51b26c6f5368353c550229b5e6c11ef596299f6",
-      "rule": "SOLID",
-      "file": "src/gate/runners/architecture_config_gate.nim",
-      "detail": "[soc-surface-area] src/gate/runners/architecture_config_gate.nim:188 function checkLayerIsolation spans 52 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
       "id": "19915e61f449762a662173f22fa9068c129b89a1a8862aa928a89dd588ed7f75",
       "rule": "SOLID",
       "file": "src/gate/runners/canonical_hub_lint_runner.nim",
@@ -2455,13 +2329,6 @@
       "rule": "SOLID",
       "file": "src/gate/runners/coverage_ratchet_gate.nim",
       "detail": "[soc-surface-area] src/gate/runners/coverage_ratchet_gate.nim:398 function runCoverageRatchet spans 107 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "913cf7016febd51b1db9048781715233400db2a8256dfe07187e6abe46726e93",
-      "rule": "SOLID",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[soc-surface-area] src/gate/runners/debt_integrity_gate.nim:476 function run spans 119 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -2766,13 +2633,6 @@
       "severity": "warning"
     },
     {
-      "id": "c3c96b019ab84dbc2cf6af91559c95100c88b8ef178106d315f39a01b6d21c43",
-      "rule": "SOLID",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[soc-surface-area] src/gate/utils/inprocess_dispatch.nim:187 function validateDebtLedgerImpl spans 91 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
       "id": "ea86475ef22247b497c3bb13553c61eed39def43391e384db85c357885ea04a7",
       "rule": "SOLID",
       "file": "src/gate/utils/shell_ast_analyzer.nim",
@@ -2791,69 +2651,6 @@
       "rule": "SOLID",
       "file": "src/infrastructure/cas_index.nim",
       "detail": "[soc-surface-area] src/infrastructure/cas_index.nim has 32 exported functions (layer  max 15)",
-      "severity": "warning"
-    },
-    {
-      "id": "7914c9da9ccf0c943bdc17f01c0f8d12e0e2aab4f7dd9ef0b61133258ec3afa1",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_observations.nim",
-      "detail": "[soc-surface-area] src/infrastructure/debt_audit/audit_observations.nim has 23 exported functions (layer  max 15)",
-      "severity": "warning"
-    },
-    {
-      "id": "461d87974de744ccbc1bca5b7fd4cb8f1524bb02c352530237f2a2655e913070",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_observations.nim",
-      "detail": "[soc-surface-area] src/infrastructure/debt_audit/audit_observations.nim:324 function extractObservations spans 102 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "26b26703dc834c3e351a0dfec02c30a500dd662f90d7c52535e62e1839527422",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_projection.nim",
-      "detail": "[soc-surface-area] src/infrastructure/debt_audit/audit_projection.nim:26 function renderDirectoryReport spans 106 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "1221aaf56d56d6a59e5c97f09fa1b6e851b9fb6b063c2557572ae4b161e809dc",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_projection.nim",
-      "detail": "[soc-surface-area] src/infrastructure/debt_audit/audit_projection.nim:145 function renderDocumentationReport spans 63 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "21a648c1a10e5282d151a558da54f2c3ccd25e9c0ac66425ec912eee2f1ca14c",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[soc-surface-area] src/infrastructure/debt_audit/audit_rules.nim has 30 exported functions (layer  max 15)",
-      "severity": "warning"
-    },
-    {
-      "id": "1f489b0ee4b402b16367dbd5ea9f8ece8ba3c831fa812d08550fdfcab8affb82",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[soc-surface-area] src/infrastructure/debt_audit/audit_rules.nim:556 function parseLinkDestination spans 73 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "4e935d472dc49cd9f2d5256e663c8c4330bb413ebb52ea9412bcf2754575bfae",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[soc-surface-area] src/infrastructure/debt_audit/audit_rules.nim:649 function evalDocLink001 spans 72 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "59217ab31d3428f72061d16484e0bb416ccdb5efbf50b3ecc6d91086f4015d4f",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[soc-surface-area] src/infrastructure/debt_audit/audit_snapshot.nim has 19 exported functions (layer  max 15)",
-      "severity": "warning"
-    },
-    {
-      "id": "427643530fce0f14ed5626b44134dc32608e98200eca030ac04fc8395a7ae184",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[soc-surface-area] src/infrastructure/debt_audit/audit_snapshot.nim:319 function freezeAuditBundle spans 171 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3238,28 +3035,28 @@
       "id": "4415781794f713ae8adc44c0700a5846f30f153e8a5440b5b37f13b5d3671b6a",
       "rule": "SOLID",
       "file": "src/verification/cert_export.nim",
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:223 function exportToDir spans 228 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:224 function exportToDir spans 228 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "666dc90b6cf12fe6e1ea9e7726c46290f9493805a65ceb6f67c2240a60e69038",
       "rule": "SOLID",
       "file": "src/verification/cert_export.nim",
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:573 function verifyBundle spans 265 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:574 function verifyBundle spans 265 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "535607d4aa4ee94843e47f3657ca4ca7fcc86a181946f207da73c30ff98e7dc4",
       "rule": "SOLID",
       "file": "src/verification/cert_export.nim",
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:898 function runCertExportCli spans 54 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:899 function runCertExportCli spans 54 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "63e8f8f4847a459da00d8baf31c5ec6bf8b42b23624f88c0b3dfc17c685125c0",
       "rule": "SOLID",
       "file": "src/verification/cert_export.nim",
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:955 function runCertVerifyExportCli spans 61 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:956 function runCertVerifyExportCli spans 61 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4712,13 +4509,6 @@
       "severity": "warning"
     },
     {
-      "id": "14a72439cbdffcc8a7143b0acb86bc50febd5b861725cd6de569d95c4d828cba",
-      "rule": "SOLID",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[solid-ocp] src/cli/debt_cli.nim has 46 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
       "id": "6a338a31f76df3937227447bfd25516469da359740d0562ed379fc988ca320f6",
       "rule": "SOLID",
       "file": "src/cli/evidence_bundle_cli.nim",
@@ -4922,52 +4712,10 @@
       "severity": "warning"
     },
     {
-      "id": "35d8374cb9cc7f99017888193b0000ea5ae69cbf851da246d881a8398d7ba804",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_classifier.nim",
-      "detail": "[solid-ocp] src/core/debt/debt_classifier.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "6ea115ebf22594bf638414c1b1dad4086353b55759cda705eaaf70156d5acd3c",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[solid-ocp] src/core/debt/debt_events.nim has 26 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "d761f8cc9740c83aed7d85829c6e772d9d7ab0c4d031dcaf2c199ee5f8284a41",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[solid-ocp] src/core/debt/debt_integrity.nim has 12 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
       "id": "f9127e90c1b60f27507fab2c150432997b2efd548f3c0dd80c250f8c43c83cc1",
       "rule": "SOLID",
       "file": "src/core/debt/debt_observation.nim",
       "detail": "[solid-ocp] src/core/debt/debt_observation.nim has 14 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "b921dbbed166095403fcb4778d6ac3b8746cd034544261c4dfbe9232dee5446f",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_projection.nim",
-      "detail": "[solid-ocp] src/core/debt/debt_projection.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "c7a307509cfda2fc210f5e96a02cd31c0c2bcc9cbc262bff701faccaefc57df8",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_registry_projection.nim",
-      "detail": "[solid-ocp] src/core/debt/debt_registry_projection.nim has 16 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "210c01e3fde7c6c74ca3bcac7187be3ac5bcc2fec9baa69c3a01a0eef01058e5",
-      "rule": "SOLID",
-      "file": "src/core/debt/integrity_patterns.nim",
-      "detail": "[solid-ocp] src/core/debt/integrity_patterns.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -5650,24 +5398,10 @@
       "severity": "warning"
     },
     {
-      "id": "b1427af70ce52f4298c7fd51e39fb9cf97bcfbe3704677c8cf8b772529119ad8",
+      "id": "835c847f589ac6f4256fa9a36f310fca397d0a975a521f15567a032e27566b1a",
       "rule": "SOLID",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[solid-ocp] src/gate/utils/inprocess_dispatch.nim has 10 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "7f120ed393d9e4b9dc0871a338333626e9f5a2c06faee4e2e207a3e4aa48a843",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_correlate.nim",
-      "detail": "[solid-ocp] src/infrastructure/debt_audit/audit_correlate.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "1e0d1078d68a653e9785810ed58d6cdc04bf20fd88f7c3b9a0b993227a5da2ec",
-      "rule": "SOLID",
-      "file": "src/infrastructure/debt_audit/audit_observations.nim",
-      "detail": "[solid-ocp] src/infrastructure/debt_audit/audit_observations.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
+      "detail": "[solid-ocp] src/gate/utils/inprocess_dispatch.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -5902,10 +5636,10 @@
       "severity": "warning"
     },
     {
-      "id": "3b48445cc8956554240efe18e77afcdb52b1b7cda72987d32a1e07d97af79e2c",
+      "id": "6556a3c616872559049ef0efbb3dbed09d15abc57cb32116d17057566fa1db04",
       "rule": "SOLID",
       "file": "src/verification/semantic_set_derivation.nim",
-      "detail": "[solid-ocp] src/verification/semantic_set_derivation.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
+      "detail": "[solid-ocp] src/verification/semantic_set_derivation.nim has 7 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -6434,13 +6168,6 @@
       "severity": "warning"
     },
     {
-      "id": "c12d86ade656e668107b4e81bc653a3b395a458b65687c580910c1673595bc5a",
-      "rule": "SSOT-type-duplication",
-      "file": "src/core/debt/debt_pipeline.nim",
-      "detail": "[ssot-type-duplication] Type 'AuditResult' defined in 2 files: src/core/debt/debt_pipeline.nim, src/core/types/hubs/audit_hub.nim",
-      "severity": "warning"
-    },
-    {
       "id": "02bd0509805e12d4a4a6011f814eae96baadb9d1f2a9102442d8543b7fb821cf",
       "rule": "SSOT-type-duplication",
       "file": "src/core/ir/ir_types.nim",
@@ -6536,13 +6263,6 @@
       "rule": "SSOT-type-duplication",
       "file": "src/gate/utils/process_sandbox.nim",
       "detail": "[ssot-type-duplication] Type 'SandboxResult' defined in 2 files: src/gate/utils/process_sandbox.nim, src/verification/lean_build_sandbox.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "0f947ed0608848c82ec785c4295ccef52ecaf7776649c70701623ac510d926bf",
-      "rule": "SSOT-type-duplication",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[ssot-type-duplication] Type 'RuleResult' defined in 2 files: src/infrastructure/debt_audit/audit_rules.nim, src/sieve/sieve_types.nim",
       "severity": "warning"
     },
     {
@@ -6676,13 +6396,6 @@
       "rule": "SSOT-type-duplication",
       "file": "src/verification/accounting/run_accounting.nim",
       "detail": "[ssot-type-duplication] Type 'VerificationOutcome' defined in 2 files: src/verification/accounting/run_accounting.nim, src/verification/pipeline_state_types.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "492f83ec770270767590d94b15936d2b74722ff616cbb2f76c09938032719185",
-      "rule": "SSOT-type-duplication",
-      "file": "src/core/types/request_derivation_types.nim",
-      "detail": "[ssot-type-duplication] Type 'Disposition' defined in 2 files: src/core/types/request_derivation_types.nim, src/infrastructure/debt_audit/audit_correlate.nim",
       "severity": "warning"
     },
     {
@@ -6896,10 +6609,10 @@
       "severity": "warning"
     },
     {
-      "id": "6f0fb1ae1ed8d78c49ace1e69167bbc2377ad88257ed09bfbb9182765e4bedd3",
+      "id": "b6f572c94dd98f67bb5496ee484996f32a01d477a82f502915bc70d2f9410088",
       "rule": "SSOT-type-duplication",
       "file": "src/cli/external_subject_registry.nim",
-      "detail": "[ssot-type-duplication] Type 'RegistryEntry' defined in 3 files: src/cli/external_subject_registry.nim, src/core/registry_macro.nim, src/gate/runners/debt_integrity_gate.nim",
+      "detail": "[ssot-type-duplication] Type 'RegistryEntry' defined in 2 files: src/cli/external_subject_registry.nim, src/core/registry_macro.nim",
       "severity": "warning"
     },
     {
@@ -6931,10 +6644,10 @@
       "severity": "warning"
     },
     {
-      "id": "926431e6215c2fee6925fab8b0cc81ce6228d03f69d07627e2bc328acc5461ce",
+      "id": "7d7aa085019ba2b4a805f277771c4dcb22a0045f5fac99cd159c21ce01191dbe",
       "rule": "SSOT-type-duplication",
       "file": "src/core/types/hubs/topology_hub.nim",
-      "detail": "[ssot-type-duplication] Type 'Violation' defined in 9 files: src/core/types/hubs/topology_hub.nim, src/gate/runners/anti_theater_gate.nim, src/gate/runners/architecture_config_gate.nim, src/gate/runners/core_invariant_gate.nim, src/gate/runners/layer_enforcement_gate.nim, src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim, src/verification/projections/effect_contract_projection.nim",
+      "detail": "[ssot-type-duplication] Type 'Violation' defined in 8 files: src/core/types/hubs/topology_hub.nim, src/gate/runners/anti_theater_gate.nim, src/gate/runners/core_invariant_gate.nim, src/gate/runners/layer_enforcement_gate.nim, src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim, src/verification/projections/effect_contract_projection.nim",
       "severity": "warning"
     },
     {
@@ -7197,20 +6910,6 @@
       "severity": "error"
     },
     {
-      "id": "e106a3f07d878723fe5d2cf3fa24a9b52793e793c074ff92887a71e11ddfa84c",
-      "rule": "SAFETY-no-try-in-no-raise",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[safety-forbidden-patterns] src/core/debt/debt_events.nim:559 try without except in {.raises: [].} function. Add except handler or use discard/gripOr. See docs/spec/nim_effect_system_quirks.md §6.",
-      "severity": "error"
-    },
-    {
-      "id": "e106a3f07d878723fe5d2cf3fa24a9b52793e793c074ff92887a71e11ddfa84c",
-      "rule": "SAFETY-no-try-in-no-raise",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[safety-forbidden-patterns] src/core/debt/debt_events.nim:617 try without except in {.raises: [].} function. Add except handler or use discard/gripOr. See docs/spec/nim_effect_system_quirks.md §6.",
-      "severity": "error"
-    },
-    {
       "id": "42dd33ef1ef14c9fa92b0f9ca3e9cc909f3207f8fafb07189e0a897302f133a5",
       "rule": "SAFETY-bare-except",
       "file": "src/core/interfaces/git_ops_hub.nim",
@@ -7460,41 +7159,6 @@
       "rule": "SAFETY-no-main-module-in-src",
       "file": "src/gate/utils/git_wrapper.nim",
       "detail": "[safety-forbidden-patterns] src/gate/utils/git_wrapper.nim:243 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule.",
-      "severity": "error"
-    },
-    {
-      "id": "01772abc21fcbc3e19c6aafc683dadc98e074e12f64227935a3d8c57e4016352",
-      "rule": "SAFETY-unsafe-parse",
-      "file": "src/infrastructure/debt_audit/audit_correlate.nim",
-      "detail": "[safety-forbidden-patterns] src/infrastructure/debt_audit/audit_correlate.nim:197 Direct parseInt() usage. Use safeParseInt() from src/core/safe_parsers.nim.",
-      "severity": "error"
-    },
-    {
-      "id": "42aa78f8c60629d8ed9f7d3abd602d5e44e830217eea8f0873d74af394245d38",
-      "rule": "SAFETY-bare-except",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[safety-forbidden-patterns] src/infrastructure/debt_audit/audit_snapshot.nim:259 bare 'except:' without exception type. Use 'except CatchableError: ' or specific type.",
-      "severity": "error"
-    },
-    {
-      "id": "42aa78f8c60629d8ed9f7d3abd602d5e44e830217eea8f0873d74af394245d38",
-      "rule": "SAFETY-bare-except",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[safety-forbidden-patterns] src/infrastructure/debt_audit/audit_snapshot.nim:409 bare 'except:' without exception type. Use 'except CatchableError: ' or specific type.",
-      "severity": "error"
-    },
-    {
-      "id": "42aa78f8c60629d8ed9f7d3abd602d5e44e830217eea8f0873d74af394245d38",
-      "rule": "SAFETY-bare-except",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[safety-forbidden-patterns] src/infrastructure/debt_audit/audit_snapshot.nim:435 bare 'except:' without exception type. Use 'except CatchableError: ' or specific type.",
-      "severity": "error"
-    },
-    {
-      "id": "42aa78f8c60629d8ed9f7d3abd602d5e44e830217eea8f0873d74af394245d38",
-      "rule": "SAFETY-bare-except",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[safety-forbidden-patterns] src/infrastructure/debt_audit/audit_snapshot.nim:459 bare 'except:' without exception type. Use 'except CatchableError: ' or specific type.",
       "severity": "error"
     },
     {
@@ -8125,27 +7789,6 @@
       "rule": "SAFETY-proc-purity",
       "file": "src/core/contracts/z3_extraction.nim",
       "detail": "[safety-proc-purity] proofStatusToVerificationStatus (src/core/contracts/z3_extraction.nim:502) is proc but has no transitive I/O calls. Convert to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "0a887ac8286983c0c11c7602f4dac9af9978424163ed1660dc3e93d2bbfecc62",
-      "rule": "SAFETY-proc-purity",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[safety-proc-purity] eventToJson (src/core/debt/debt_events.nim:153) is proc but has no transitive I/O calls. Convert to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "1476598a6741587f8d104056537748545de2e2ea094c0a46fa36da84fe4d5142",
-      "rule": "SAFETY-proc-purity",
-      "file": "src/core/debt/debt_provenance.nim",
-      "detail": "[safety-proc-purity] appendNode (src/core/debt/debt_provenance.nim:25) is proc but has no transitive I/O calls. Convert to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "8394c16f8dd802e27db2e705b56a528c0b0f73553dd8b010aa1b330fdb4fa64e",
-      "rule": "SAFETY-proc-purity",
-      "file": "src/core/debt/debt_provenance.nim",
-      "detail": "[safety-proc-purity] appendEdge (src/core/debt/debt_provenance.nim:33) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -9608,14 +9251,7 @@
       "id": "d65912d9ef75edd478ef2ea05e5ffa8a3ed0ee988dff46a1ed0591c64b292743",
       "rule": "SAFETY-proc-purity",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[safety-proc-purity] readFileAt (src/gate/utils/inprocess_dispatch.nim:84) is proc but has no transitive I/O calls. Convert to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "822ace7d5b3b25fb0b34bf76caa73200dc3b0785bf29c668be4eb39c5df812fa",
-      "rule": "SAFETY-proc-purity",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[safety-proc-purity] allAsciiDigit (src/gate/utils/inprocess_dispatch.nim:108) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] readFileAt (src/gate/utils/inprocess_dispatch.nim:80) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -10907,20 +10543,6 @@
       "severity": "warning"
     },
     {
-      "id": "c692625a8699f028fb974ec48e1e1aa7fea2fae52c539d1eee4ac3c1a802a1c3",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/audit/theater_skip.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/audit/theater_skip.nim:72 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "c692625a8699f028fb974ec48e1e1aa7fea2fae52c539d1eee4ac3c1a802a1c3",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/audit/theater_skip.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/audit/theater_skip.nim:75 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
       "id": "fb0509241010dea24db18dabc20d65834fdf4e74a4d022754eea2806c9145759",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/core/bmc/fsm_invariant_prover.nim",
@@ -11222,195 +10844,6 @@
       "severity": "warning"
     },
     {
-      "id": "b334f17f80cb102580a38251f318138cb144ce2d005c7342960e31313a22054a",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_audit.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_audit.nim:124 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "b334f17f80cb102580a38251f318138cb144ce2d005c7342960e31313a22054a",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_audit.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_audit.nim:145 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "b334f17f80cb102580a38251f318138cb144ce2d005c7342960e31313a22054a",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_audit.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_audit.nim:169 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:62 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:84 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:131 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:142 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:153 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:171 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:180 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:189 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:216 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:226 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:241 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:263 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:294 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:350 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:484 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:504 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:523 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:537 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:554 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "ff67a1c780fd0c2ff238f51602efda1a1c663ebee82c3fde9d597c8bcff5f913",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_events.nim:564 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4896048fa0f76ac6f7a05dd6fbc8a524d7c4bf101bb0f7a0a585899eaa009cd3",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_integrity.nim:212 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4896048fa0f76ac6f7a05dd6fbc8a524d7c4bf101bb0f7a0a585899eaa009cd3",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_integrity.nim:228 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4896048fa0f76ac6f7a05dd6fbc8a524d7c4bf101bb0f7a0a585899eaa009cd3",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_integrity.nim:272 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4896048fa0f76ac6f7a05dd6fbc8a524d7c4bf101bb0f7a0a585899eaa009cd3",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_integrity.nim:318 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
       "id": "78579f02adf74a026a4166319eda2e466096b2a6914289d61e4a21085b59816f",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/core/debt/debt_observation.nim",
@@ -11450,48 +10883,6 @@
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/core/debt/debt_observation.nim",
       "detail": "[purity-new-code-must-be-func] src/core/debt/debt_observation.nim:252 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "3d9bd1118b3b5c60c46fa606e6326deb0880f42b0fb0f521216eaa3d063d241c",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_pipeline.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_pipeline.nim:40 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "3d9bd1118b3b5c60c46fa606e6326deb0880f42b0fb0f521216eaa3d063d241c",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_pipeline.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_pipeline.nim:80 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "7c5d25b5adef6bca3a31b528051defbddeba7a53d01924a5e14e48e63604438d",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_projection.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_projection.nim:54 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "7c5d25b5adef6bca3a31b528051defbddeba7a53d01924a5e14e48e63604438d",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_projection.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_projection.nim:138 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "23f92c0c74859c8b5f516ba41293d73cb376ae2496fa5204243db4cf2893f7ea",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_provenance.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_provenance.nim:25 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "23f92c0c74859c8b5f516ba41293d73cb376ae2496fa5204243db4cf2893f7ea",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/debt/debt_provenance.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/debt/debt_provenance.nim:33 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -13920,35 +13311,7 @@
       "id": "b5c5e32756fbda05de61112f462782efca16964cbd18a4dc677b409eea38c0b7",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/core/trusted/env_types.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/trusted/env_types.nim:141 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "b5c5e32756fbda05de61112f462782efca16964cbd18a4dc677b409eea38c0b7",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/trusted/env_types.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/trusted/env_types.nim:147 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "b5c5e32756fbda05de61112f462782efca16964cbd18a4dc677b409eea38c0b7",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/trusted/env_types.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/trusted/env_types.nim:153 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "b5c5e32756fbda05de61112f462782efca16964cbd18a4dc677b409eea38c0b7",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/trusted/env_types.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/trusted/env_types.nim:159 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "b5c5e32756fbda05de61112f462782efca16964cbd18a4dc677b409eea38c0b7",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/core/trusted/env_types.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/trusted/env_types.nim:164 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/core/trusted/env_types.nim:174 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -14648,42 +14011,42 @@
       "id": "1ba5991a2042dca57194caf9cfcdcb460e3425ef54b5eaa60b26215adb6a6621",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/bootstrap_verifier.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:78 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:75 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "1ba5991a2042dca57194caf9cfcdcb460e3425ef54b5eaa60b26215adb6a6621",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/bootstrap_verifier.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:101 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:98 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "1ba5991a2042dca57194caf9cfcdcb460e3425ef54b5eaa60b26215adb6a6621",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/bootstrap_verifier.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:115 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:112 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "1ba5991a2042dca57194caf9cfcdcb460e3425ef54b5eaa60b26215adb6a6621",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/bootstrap_verifier.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:137 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:134 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "1ba5991a2042dca57194caf9cfcdcb460e3425ef54b5eaa60b26215adb6a6621",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/bootstrap_verifier.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:148 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:145 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "1ba5991a2042dca57194caf9cfcdcb460e3425ef54b5eaa60b26215adb6a6621",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/bootstrap_verifier.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:165 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/bootstrap_verifier.nim:162 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -16111,77 +15474,70 @@
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:36 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:19 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:50 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:33 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:83 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:66 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:115 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:98 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:151 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:134 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:235 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:218 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:262 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:247 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:295 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:277 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:325 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:349 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:397 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "2ba9ed92cdc06d417a5aee00c14aa3013a4ead803d36278f693b4c1f98daa31d",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/in_process_gates.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:412 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/in_process_gates.nim:364 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -17469,140 +16825,77 @@
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:84 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:80 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:90 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:86 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:95 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:91 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:100 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:96 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:108 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:105 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:116 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:117 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:152 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:161 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:187 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:192 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:283 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:204 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:293 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:232 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:317 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:326 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:362 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:410 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:422 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:466 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:499 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:511 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:539 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "bc79594a892eced11eb7a3548886117e30f39e5b5373a8ff269b5de25ae9fc55",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:548 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/utils/inprocess_dispatch.nim:241 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -17722,356 +17015,6 @@
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/infrastructure/certificate_attestation.nim",
       "detail": "[purity-new-code-must-be-func] src/infrastructure/certificate_attestation.nim:254 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "016f003027c0fc42babe740a80bc82fcf47e8b12f4c33893658fa9fd206b0bef",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_correlate.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_correlate.nim:108 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "016f003027c0fc42babe740a80bc82fcf47e8b12f4c33893658fa9fd206b0bef",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_correlate.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_correlate.nim:136 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "016f003027c0fc42babe740a80bc82fcf47e8b12f4c33893658fa9fd206b0bef",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_correlate.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_correlate.nim:207 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "016f003027c0fc42babe740a80bc82fcf47e8b12f4c33893658fa9fd206b0bef",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_correlate.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_correlate.nim:269 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "7af2741b5b477770950d0cc45af48c312f24131dc9229e0a882aec378b1a8476",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_observations.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_observations.nim:84 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "7af2741b5b477770950d0cc45af48c312f24131dc9229e0a882aec378b1a8476",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_observations.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_observations.nim:140 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "7af2741b5b477770950d0cc45af48c312f24131dc9229e0a882aec378b1a8476",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_observations.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_observations.nim:324 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "a3d7e3a19a4f070c200ce61b21b300173871d7d6f343c32f29620edb38d9d8c2",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_projection.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_projection.nim:26 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "a3d7e3a19a4f070c200ce61b21b300173871d7d6f343c32f29620edb38d9d8c2",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_projection.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_projection.nim:145 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "a3d7e3a19a4f070c200ce61b21b300173871d7d6f343c32f29620edb38d9d8c2",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_projection.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_projection.nim:218 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:51 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:139 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:162 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:203 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:242 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:270 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:301 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:377 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:413 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:450 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:486 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:649 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:728 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:769 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:772 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:776 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:780 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:784 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:788 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:822 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:862 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:890 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:926 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:949 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:975 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:1010 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:1037 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:1070 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4e9d1571cdf7bad97b9ecee18729e4dcbd202f72e658bb41375767bfbabb4148",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_rules.nim:1080 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:64 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:79 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:94 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:100 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:166 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:206 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:216 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:220 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:236 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:279 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "08e9d47ec560b066bcd361e877bbd4c9ab2773aff594132e69d53cefc2951054",
-      "rule": "PURITY-new-code-must-be-func",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[purity-new-code-must-be-func] src/infrastructure/debt_audit/audit_snapshot.nim:319 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -19457,70 +18400,70 @@
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:161 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:162 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:197 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:198 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:223 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:224 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:484 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:485 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:526 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:527 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:547 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:548 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:573 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:574 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:866 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:867 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:898 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:899 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "de671d65cbe7dcb039a1f4cd6032666a3145a0f624066d599d086a7490d962f9",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_export.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:955 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_export.nim:956 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -21799,13 +20742,6 @@
       "severity": "warning"
     },
     {
-      "id": "f2ba6f407518abe8dd85db8a74229d3755718bccab057a299ba8f609814f0fa1",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_debt_correlation.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_debt_correlation.nim:131 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
       "id": "1204b97f68a4c3b25c757480ad5f648e8e6359b2ca8bad5580fb8e50efa766cb",
       "rule": "HYGIENE-when-isMainModule-in-test",
       "file": "tests/unit/test_proximity_score_canonical_spike.nim",
@@ -22030,13 +20966,6 @@
       "severity": "warning"
     },
     {
-      "id": "9bae6acdb0293be16bb771b70d7cb5cd7036f513e43080c689cfc8564935f4c3",
-      "rule": "FEATURE-missing-runner",
-      "file": "",
-      "detail": "[feature-cardinality] tests/features/architecture_config.feature has no matching tests/gateway/architecture_config_feature_test.nim (nor tests/gateway_coverage/architecture_config_feature_test.nim). Add a test runner or tag the feature @manual.",
-      "severity": "warning"
-    },
-    {
       "id": "ef2bd515f2b51e707a17742535fe8ef90936b88fa2d69c2c358f47ed0b77d8e8",
       "rule": "FEATURE-missing-runner",
       "file": "",
@@ -22181,13 +21110,6 @@
       "rule": "FEATURE-missing-runner",
       "file": "",
       "detail": "[feature-cardinality] tests/features/content_store.feature has no matching tests/gateway/content_store_feature_test.nim (nor tests/gateway_coverage/content_store_feature_test.nim). Add a test runner or tag the feature @manual.",
-      "severity": "warning"
-    },
-    {
-      "id": "77606a40114f3a079bef36034680ebe928c98ea1f198776c99c05bebc47abb43",
-      "rule": "FEATURE-missing-runner",
-      "file": "",
-      "detail": "[feature-cardinality] tests/features/debt_integrity_gate.feature has no matching tests/gateway/debt_integrity_gate_feature_test.nim (nor tests/gateway_coverage/debt_integrity_gate_feature_test.nim). Add a test runner or tag the feature @manual.",
       "severity": "warning"
     },
     {
@@ -23150,13 +22072,6 @@
       "severity": "error"
     },
     {
-      "id": "e564aa1e5a065d7c679fc2abf9f15f4a833ba578ec8b2a825209c19ab5aec07c",
-      "rule": "EFFECT-pragma-consistency",
-      "file": "src/infrastructure/debt_audit/audit_correlate.nim",
-      "detail": "[effect-pragma-consistency] writeCandidates has unrecognized axiomEffect value: IoEffect",
-      "severity": "error"
-    },
-    {
       "id": "0ba3d5d01b7f997511d94bd3e8d8213b068c4233232a92cce2be670855c691eb",
       "rule": "EFFECT-pragma-consistency",
       "file": "src/verification/obligation/metrics_materializer.nim",
@@ -23406,41 +22321,6 @@
       "rule": "EFFECT-transitive-io",
       "file": "src/cli/dag_cli.nim",
       "detail": "[effect-transitive-io] runDagCli transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "4a34f978986072b2052fad7bfadcd5d5a4a372eb39e7d3470a37bec6cd443c5e",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[effect-transitive-io] loadJsonFile transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "d75a0bbe4396074cca52038e7872992c6cbcbb2f194744b6bbd9e10874aa8ef4",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[effect-transitive-io] loadLedgerCurrentByMetric transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "2a13d1b9bd727144bca60d978005d4c0008d842606bb0525153ff6f6281fe8f7",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[effect-transitive-io] classifyEntry transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "2cb42c5e99f8505660adac5d394b87429dc4b1112fc5117b3ac484c7acf98eac",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[effect-transitive-io] computeEvidenceRoot transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "3738974698c7c4e589b1662b44c28fb5ebff77e489d5d06e90cbf2a8ddb9481b",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/cli/debt_cli.nim",
-      "detail": "[effect-transitive-io] runDebtCli transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
     {
@@ -23759,13 +22639,6 @@
       "severity": "warning"
     },
     {
-      "id": "1b16af4651695bd2e362dfd356278dbbe8e1b4c774c64654fcc54ad2ed9d5881",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/audit/theater_skip.nim",
-      "detail": "[effect-transitive-io] shouldSkipTheaterAudit transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
       "id": "0b21f44fe91877da30566cc8fb127e5cdfe56b585896a4b33cd93c10ce3f271c",
       "rule": "EFFECT-transitive-io",
       "file": "src/core/bmc/fsm_invariant_prover.nim",
@@ -23868,83 +22741,6 @@
       "rule": "EFFECT-transitive-io",
       "file": "src/core/contracts/z3_extraction.nim",
       "detail": "[effect-transitive-io] extractAndVerifyContractsWithBlocking transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "cdf4f00f4ac328ea0b6e7d1d7bfe7ff3ce0ef9c870033ca0854313a08f662e0f",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[effect-transitive-io] readCommitHistory transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "cc778f950b3680b80a3ec943c0f58f7144bce0af2464afd5be36236f27dedadc",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[effect-transitive-io] readCommitHistoryForensic transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "f4ee575e3950ed7e741a67077931ee956570428a2c51aae185a7f81465231708",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[effect-transitive-io] readTransactions transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "d2b5b16fef117122e7665383949f774135eeb23d3f52c890e1dd1a7f91654ff5",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[effect-transitive-io] lastValidCommitFrom transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "ed25baf19ff2b412f0f6ba27cf5fadfbadfd67d25d32d616d8bf8a339b8c6691",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[effect-transitive-io] writeAuditLog transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "2e99efe1109bb36ac31178d6453eb8b5601fc651e2d986f059414314a71867b1",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[effect-transitive-io] computeCanonicalSyntaxHash transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "f0c4aac9683dc9e6a59de6896a4a173c96c63329524d2bdac1218c89fb9777a7",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[effect-transitive-io] debtTargets transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "247bd5a09731cd47485ca2b91c73f8b8a0cfb48d110859cdf8bafebf043e8459",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[effect-transitive-io] parseArchitectureDebt transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "b3aa04434786d5584e20fdfbce2a5028cbce380cf83da265c15275af73af9bfd",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_integrity.nim",
-      "detail": "[effect-transitive-io] getExpectedHashes transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "3e91e01d99b232b4ee31abba6f1506fdf36623ca38a33178eb782c47defecd01",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_pipeline.nim",
-      "detail": "[effect-transitive-io] runAudit transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "317cabbc6896c0ce9b7800756190c76657001fa3d3dca6ce9bd463f7bc26dc9f",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/core/debt/debt_pipeline.nim",
-      "detail": "[effect-transitive-io] replayAuditRun transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
     {
@@ -25530,34 +24326,6 @@
       "severity": "warning"
     },
     {
-      "id": "7c4591914922f1ada41dd96be2760be8deebca1852b85e4dcd75361078632589",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/architecture_config_gate.nim",
-      "detail": "[effect-transitive-io] run transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "4332f46c8919ee59837aa3fc9bd9f15b13be4e13a708d577ff9c79a0eedf64d7",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/architecture_config_gate.nim",
-      "detail": "[effect-transitive-io] checkLayerIsolation transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "06908b2b727189209dd208d82b6d61ded5ab9226636a08612a0cdb11ca2c002b",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/architecture_config_gate.nim",
-      "detail": "[effect-transitive-io] checkSsotMutation transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "acda92600d14de62ebe9297c67f587c836a54d41106083ebcd4ec04ee48fe946",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/architecture_config_gate.nim",
-      "detail": "[effect-transitive-io] main transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
       "id": "53dc31303bfbf81af0ee5411086541bd047eb06a1a10027a71b3ee8c802442a5",
       "rule": "EFFECT-transitive-io",
       "file": "src/gate/runners/asset_hygiene_gate.nim",
@@ -25670,121 +24438,16 @@
       "severity": "warning"
     },
     {
-      "id": "78dcc632ad5cfff0e3060170b50b7ca1a6c8caa896d7e979768b1779fabaefbd",
+      "id": "066bbecab97e5f41cc098da91e66eac869f6fbc68d4434ee109f5aee61d02352",
       "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] validateArchitectureDebtImpl transitively reaches I/O but lacks {.raises: [].}",
+      "file": "src/gate/runners/debt_marker_gate.nim",
+      "detail": "[effect-transitive-io] scanTree transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
     {
-      "id": "21f2aefb97da14432121411d223a4a3ddcfaaf91c192ecdfa516edb66dc5696c",
+      "id": "026d93b3abde0e68fec31206a0aa53316917e5a223d614000031603982d6178a",
       "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] countForwardingStubs transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "7002a4f4d1a3b91c4daade2fb0db4966d1ce804c2b82c8473ec735adc2196f72",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] countIsMainModuleInCore transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "c8a796b3c4ce07d0846ccc7a0d6b887388a6e4330fec6649a1a25d702d858e48",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] countStaleGeneratedPbt transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "8283ee1db004eead0e6574e0938bae320c1a8cfa3b70eb9dd8fbf1ce09c4ad09",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] countNimtryViolations transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "4932ba2d036e5436628f8c6d261b9e2d21e1c4517875795146a9a0c279347903",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] countNimtryActiveViolations transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "429fa548292f4ee45437f8a4243a4173653cf340c815c343bbc1de9797630dc1",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] scanDebtMetrics transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "b19225eefc3ae6e3acd1c8d42cabcc2d93752e694b258a732dece54b78b07f32",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] loadBaselineMetrics transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "816b71a00b14194085fc6c9bf6e62e9f77b93777a2e776f44305aadd81fe97c7",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] saveBaselineMetrics transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "d80597845fcef72fb1c1d6939519032462dc05f088b14cb4c275cbd1e47718a8",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] parseRegistry transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "c83ffb09da4774fc11dc78d22fbee3743e62726eaf51f8abaffedc21cfa54c97",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] loadCanonicalStatuses transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "a0cd55b9acb7f322612935779583a11e39c3c519a031262240101bf9108fdb05",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_integrity_gate.nim",
-      "detail": "[effect-transitive-io] run transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "ab3184723b0662019482e74f22955fb11fddbb59823e8433ab003cf82ecc2cc7",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_scan_gate.nim",
-      "detail": "[effect-transitive-io] countOpenDebtEntries transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "05b8298bdd5143cf5211404e0590b84fd7d58e855451b6d7c4be546e8388cb92",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_scan_gate.nim",
-      "detail": "[effect-transitive-io] scanFileForDebt transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "a75217e91401e91e2f06b7075fcdbc9ab13d9088433ee0fd3d9c72f5336f5a42",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_scan_gate.nim",
-      "detail": "[effect-transitive-io] runDebtScan transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "e736182d42aaba8a91fe55984f22414937e6001cd408af0c1144b60e01686e69",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_scan_gate.nim",
-      "detail": "[effect-transitive-io] run transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "162797dbc3304f3ebc4de68bf7ba91b2a9283d6a6acf2234298e242120c80496",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/runners/debt_scan_gate.nim",
+      "file": "src/gate/runners/debt_marker_gate.nim",
       "detail": "[effect-transitive-io] main transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
@@ -26342,6 +25005,69 @@
       "severity": "warning"
     },
     {
+      "id": "5803b07f2fad698d37a14b8d50d1474347b742dba550cf9dab737d5a8b4badf4",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/gate/runners/quality_ratchet_gate.nim",
+      "detail": "[effect-transitive-io] countForwardingStubs transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "91aa7e8d5fd4ac1718a3e39ec27d23cda21af9d922e6a487eb9d215d8c099544",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/gate/runners/quality_ratchet_gate.nim",
+      "detail": "[effect-transitive-io] countIsMainModuleInCore transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "7d5b5066ad232e16d27fe0e814af206e57dc2885fd3a40f59fd4ffcc1e96eb44",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/gate/runners/quality_ratchet_gate.nim",
+      "detail": "[effect-transitive-io] countStaleGeneratedPbt transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "42c36d61285ff7ae5bf33b400a951e134e8b42691cea3605b9dac17894f5e80a",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/gate/runners/quality_ratchet_gate.nim",
+      "detail": "[effect-transitive-io] countNimtryViolations transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "e90b1b9186d8cd025421c8438278573ffd66b3e99eb7dacb9178365ce5172a94",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/gate/runners/quality_ratchet_gate.nim",
+      "detail": "[effect-transitive-io] countNimtryActiveViolations transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "9e2f738df6689430fd3b8189e6d3673be8deda3fc0ff32d11cec2cd232b8e314",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/gate/runners/quality_ratchet_gate.nim",
+      "detail": "[effect-transitive-io] scanDebtMetrics transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "5d1c93b363b39905c194a25227c33537a9f629decfdc88c351d6355df5b977a0",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/gate/runners/quality_ratchet_gate.nim",
+      "detail": "[effect-transitive-io] loadBaselineMetrics transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "f2137cbb2f5c3b351b4ae881b684c4cd8ed3d2ef6e2b90deff5ce88199b7c92b",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/gate/runners/quality_ratchet_gate.nim",
+      "detail": "[effect-transitive-io] run transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "4363c4a2f20c3de634c7052e19bcd87c9a2f29ddab3588749761e3aea03eaca2",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/gate/runners/quality_ratchet_gate.nim",
+      "detail": "[effect-transitive-io] main transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
       "id": "611017f62ab5a5b1f088924aba44dcfd2e9162d33fe2e9912a8c83ba70b103f4",
       "rule": "EFFECT-transitive-io",
       "file": "src/gate/runners/readiness_start_gate.nim",
@@ -26685,13 +25411,6 @@
       "severity": "warning"
     },
     {
-      "id": "0d6b0c99be4b8a1fa38308ef654fa647de945fe8f6ec5dcf54ac3757440c9cf6",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/gate/utils/inprocess_dispatch.nim",
-      "detail": "[effect-transitive-io] runDebtCtGateInProcess transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
       "id": "0759566202a5494d6a573e8914b1ad6c6c5cef20ca50a776811f93fdf0bcacc6",
       "rule": "EFFECT-transitive-io",
       "file": "src/gate/utils/inprocess_dispatch.nim",
@@ -26794,209 +25513,6 @@
       "rule": "EFFECT-transitive-io",
       "file": "src/gate/utils/process_sandbox.nim",
       "detail": "[effect-transitive-io] canSandbox transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "9b76cf3a91b807e0a54b2a36f3a8aa46fe4c45f41c852e707d6f3da5f9bd9cf7",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_correlate.nim",
-      "detail": "[effect-transitive-io] writeCandidates transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "ccc59418ea1411154b94b94f5767801ea73ec9482973970f2686d7d66f070fcd",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_observations.nim",
-      "detail": "[effect-transitive-io] loadFiles transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "cf59ac1af9c0803326b81241be751051d0c5d8c8fd6c16ed885661f3bb41a26c",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_observations.nim",
-      "detail": "[effect-transitive-io] extractObservations transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "6547c46ef0218ac959aef6af9e5b110996954e386737dd420c33682ddf9da4ba",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] globFiles transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "f3ca0746c43547ee63e73ce4632e4c36f9267252b93c5f9517d88548536fb299",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalDirBin001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "ec9e16d4ea895801f7a0951fc55be6402d6b0f5cc30150220d29f68487aa33a9",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalDirBin002 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "5dda5961fa4dc16c978be1cc683dc866eda764883068a6ab0bdef6f2410bb3e0",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalDirBin003 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "8516bcb6c2a1822efa8242947cba2447e74aceed493caba69a8b96f121b6b698",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalDirArt001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "7be38154f475959d53fc3a52c340a43398d73a45fd54b3987d88da018260a1e7",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalData001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "dd35df4fc128c7bc4e5439312136acbc5e209efe97c1b2e1775195fff8f340c2",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalTool001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "0c2e955cf84119f9c9a0fefd6c277fd0e51813d9f860d3a201fb2d4a283af24d",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalTest001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "85f1da45fff6d9a42fe2273ce864afd6967dabd2fe29de33abcf69470ec309a2",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalDocLink001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "9c605f405611d8af9e09f773b163822533dc9b55d5e8d329fd18ca1155569c06",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalDocCla001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "90f6921ae1a998b16530c96063718dceae11f13e018e6bcb9229f8ec1f8a4fc4",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalQuirk001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "72c9d5444c9d188bf43d31879c6337127ac60c2b42093507d3d996284c98b5c2",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalQuirk002 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "5553b831f09723cb5a33690d58b34832e834c9ca0584b0932922895c6f769a36",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalQuirk003 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "dba7c584ebd6f3c69da9d3bf43990531fbd96e05a643809734a7fee5d85b783e",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalQuirk004 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "21def410976ba3a2989acfae36d6db8296af255c4f0dd6a1dcce6e97e960a94f",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalQuirkBase transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "0d6ada720dc18982ba45ee6a651b91025efb1ce21baae70e0ad7feb46f31fd63",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalTc001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "275c0fba6bd85b3aa42f42b1f75141ed7c4dacc041139a6e31298cca4e13d59d",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalLog001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "618a93fda2e0753070c17055580eab2ef50a4162996c4fdb66fedb7c8a289a92",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalLog002 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "044f7eef58b3b7bf318a3f16737aa1bbf976dc9f0dae92a5d46d2e33eaa548dd",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalLog003 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "8293f704c31003fd302b50f1f4043c376240eba91ca9620018485e9730966c93",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalAud001 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "addeb39a03f7cd49f39b83d58aa1a60d3644da126648e57c39efcccf5c7eac45",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalAud002 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "9e32d151f7d6a74b80dafd61f41c351d395f32843b2b4b4976aeacb620dfe795",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalAud003 transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "b0186a3fbc73036181269c785f5c81225a7d99aef68ac9148d324fc6c650d8f6",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalRule transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "69e89c47df77e8018a545b0397c530ebd4c88e8902c1ed4968a4080b433fab54",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] evalAll transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "d93882b07efb141fdb302cbc723b8752ccf7694ea4509dfe58dda355aa7492f1",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-transitive-io] debugSample transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "d5a6e64bee73b8ba8f5f3f146e6674d42c436164163b9c6eb3b0d72a959dc32e",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[effect-transitive-io] probeToolBinarySha256 transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
     {
@@ -28708,62 +27224,6 @@
       "severity": "error"
     },
     {
-      "id": "3bab031a63a5c7b0d3e88f25f9b6168dd024a9f06293b09e17539f6d579c91e4",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[enforce-proc-purity] frameTagFromStr is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "e5f65791f3b380f6efa8ce908f4da0a1310da6dd341ef3d92fb08bf0bf85d7fd",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[enforce-proc-purity] verdictFromStr is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "053d7ca4df0038ccb72cf34a4d0036a51db370f68462a23bd41705d5b80f15df",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[enforce-proc-purity] beginFrameToJson is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "abf7b3fc1cddcf0cf998a3497c6495fb524e56698745dd29c9512d2ccaa37bb8",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[enforce-proc-purity] decisionToJson is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "e3f53c33dcef3e3c1c41a36633638d9aa0946f7b14d4670d41738a40c512c46b",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[enforce-proc-purity] eventToJson is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "502917dacafeec6be8b07eaf4e7f9f99ea60f45087d3058c505fab981f0d8b31",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[enforce-proc-purity] provenanceRootOf is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "4140f4c9b791d9cb9dbbf14438ac1f8f10feb7e4f4b0dd448cad3d4eaff96cc3",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[enforce-proc-purity] commitClosureCanonical is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "9d7bfd7c13cd968504f0b8d5e89e32b90513237af990b864367039144521543d",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_events.nim",
-      "detail": "[enforce-proc-purity] commitToJson is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
       "id": "c294a0a07b550dd01bdc069ad173604b958afbc66a3694e85434f2d7ea805843",
       "rule": "EFFECT-enforce-proc-purity",
       "file": "src/core/debt/debt_observation.nim",
@@ -28775,34 +27235,6 @@
       "rule": "EFFECT-enforce-proc-purity",
       "file": "src/core/debt/debt_observation.nim",
       "detail": "[enforce-proc-purity] parseObservationLine is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "83925a4f4866183b9acceff36655dc31a2ea4d8063dd5d0a0710f4c26fd37521",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_projection.nim",
-      "detail": "[enforce-proc-purity] cmpOrderedEventKey is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "d5da7640cc180ee4add258ff037e036ad940a73d0129606a8231aa8127bc0fa6",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_projection.nim",
-      "detail": "[enforce-proc-purity] cmpCandidateId is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "bd5428911e9122f0996a63fcd4034f20fe92987f3ebee9fa150d2283a601694f",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_provenance.nim",
-      "detail": "[enforce-proc-purity] appendNode is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
-      "id": "0ed60e66181239b16c06ed1b67ec5993f5543a9c00b455a908109ffbd7424a17",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/debt/debt_provenance.nim",
-      "detail": "[enforce-proc-purity] appendEdge is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
       "severity": "error"
     },
     {
@@ -29471,13 +27903,6 @@
       "severity": "error"
     },
     {
-      "id": "c459cba9677605eabb4c9719d1705a8a45918e65c1ace0897bbd3d41709b7f44",
-      "rule": "EFFECT-enforce-proc-purity",
-      "file": "src/core/trusted/env_types.nim",
-      "detail": "[enforce-proc-purity] envName is proc but not in impure_procedures_whitelist and not marked {.raises: [].}",
-      "severity": "error"
-    },
-    {
       "id": "ac4454f418a90515e0df8ac497f1044bc0dd9dfe314546842b4126189faadd82",
       "rule": "EFFECT-enforce-proc-purity",
       "file": "src/core/trusted/io_token.nim",
@@ -29636,27 +28061,6 @@
       "rule": "EFFECT-triple-annotation",
       "file": "src/cli/wf_render.nim",
       "detail": "[effect-triple-annotation] dispatchRefactorReport has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "c9efee10d61d9763adb54c0c68dd659ce0040882a70146f6bee36b0b93841d05",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/core/debt/debt_audit.nim",
-      "detail": "[effect-triple-annotation] readAuditRuns has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "ff1bf6b4e6c0d693042b59e4aea81cd0db57312b20e1b4ccee857f884a47a756",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/core/debt/debt_audit.nim",
-      "detail": "[effect-triple-annotation] recordAuditRun has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "56d0a188fedd385d626bedd0388ee80ab153cf8c94bebadaef355917cac9eb54",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/core/debt/debt_audit.nim",
-      "detail": "[effect-triple-annotation] replayExact has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
       "severity": "warning"
     },
     {
@@ -29916,13 +28320,6 @@
       "rule": "EFFECT-triple-annotation",
       "file": "src/gate/in_process_gates.nim",
       "detail": "[effect-triple-annotation] runLoggingPolicyInProcess has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "da653fd7ee9475b9783dca24fdb17b706425236d923f97fe94ee64e606fe481e",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/gate/in_process_gates.nim",
-      "detail": "[effect-triple-annotation] runDebtReductionInProcess has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
       "severity": "warning"
     },
     {
@@ -30455,41 +28852,6 @@
       "rule": "EFFECT-triple-annotation",
       "file": "src/infrastructure/cache_gc.nim",
       "detail": "[effect-triple-annotation] cleanupOrphanTrash has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "f7335913462e88b5ff68682091f85d47079b652d0c10662e9bf3f13895cd5ad5",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/infrastructure/debt_audit/audit_projection.nim",
-      "detail": "[effect-triple-annotation] writeReports has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "100802cc06778228b99eca87d3af03694bfea59cc8052f1dcf80211486995263",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/infrastructure/debt_audit/audit_rules.nim",
-      "detail": "[effect-triple-annotation] loadCatalog has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "7f69c3d152fd172bc66c8e5e02733e54b5c5a6f434eb23f0b617b4b908069576",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[effect-triple-annotation] probeToolchain has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "0ca2c51d80f88de7c3c7cf86fed5607b8c72dc06fe2571964a7444a459206158",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[effect-triple-annotation] writePreSnapshot has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "ba96edcf8737b0b82865bcbafc5654e5aa7d7d7261f6f010e14139c3c84cc891",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/infrastructure/debt_audit/audit_snapshot.nim",
-      "detail": "[effect-triple-annotation] freezeAuditBundle has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
       "severity": "warning"
     },
     {
