@@ -1,12 +1,12 @@
-# Landing Script-Scan Quirk (Unicode Script allowlist over the landing diff)
+# Script-Scan at Preflight and Landing (Unicode Script allowlist over the diff)
 
-> The landing-only `script-scan` dimension fails any landing diff that ADDS a Unicode code point outside {ASCII, Latin, Greek, Common, Inherited}, so Korean (Hangul) prose added under any scanned path can block `publication-integrity` even when the same file already contains Korean lines on the base.
+> The `script-scan` dimension runs at both the PR preflight and the landing venue. It fails any diff that ADDS a Unicode code point outside {ASCII, Latin, Greek, Common, Inherited}, so Korean (Hangul) prose added under any scanned path can block `publication-integrity` even when the same file already contains Korean lines on the base.
 
 ## Scope
 
 - Job: `script-scan` in `.github/workflows/publication-integrity.yml`.
-- Venue: `merge_group`, `schedule`, and `workflow_dispatch` only. The `pull_request` venue is preflight and runs `{secret-scan}` only, so a branch can look green before landing and still fail here.
-- Base: `github.event.merge_group.base_sha` on `merge_group`; otherwise `HEAD~1`. Head: `github.sha`.
+- Venue: `pull_request`, `merge_group`, `schedule`, and `workflow_dispatch`. The `pull_request` preflight requires `{secret-scan, nlid, script-scan}`; the landing venue remains the canonical verdict.
+- Base: `github.event.merge_group.base_sha` on `merge_group`; `github.event.pull_request.base.sha` on `pull_request`; otherwise `HEAD~1`. Head: `github.sha`.
 - Mechanics: the job compiles `tools/ci/publication_script_eval.nim` (with the lockfile-pinned `checksums` package) and evaluates `compliance/policy/script-scan-policy.yml`.
 - Verdict set: PASS / FAIL / UNKNOWN (exit 0 / 1 / 2). UNKNOWN is blocking, never a pass.
 
