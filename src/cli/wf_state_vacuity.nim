@@ -6,6 +6,7 @@ import core/json/std_redirect
 import core/judge/tautology_checker
 import core/telemetry/metrics
 import core/types/asi_types
+import verification/state_manager
 import cli/vacuity_classifier
 import std/options
 import std/sequtils
@@ -151,7 +152,7 @@ proc recomputeAxProofStateSummary*(reportNode: var JsonNode) =
   reportNode["summary"][totalNodesKey] = %entries.len
   reportNode["summary"][attemptedNodesKey] =
     %entries.countIt(it.hasKey("attempted") and it["attempted"].kind == JBool and it["attempted"].getBool())
-  reportNode["summary"][verifiedKey] = %countAxProofStatuses(entries, verifiedKey)
+  reportNode["summary"][verifiedKey] = %canonicalVerifiedNodeCount(reportNode[entriesKey])
   reportNode["summary"][counterExamplesKey] = %countAxProofStatuses(entries, "counter_example_found")
   reportNode["summary"][vacuousContradictionsKey] = %countAxProofStatuses(entries, "vacuous_contradiction")
   reportNode["summary"][timedOutKey] = %countAxProofStatuses(entries, "timed_out")
@@ -162,11 +163,19 @@ proc recomputeAxProofStateSummary*(reportNode: var JsonNode) =
   let totalSrcFuncs = reportNode["summary"].getOrDefault("totalSourceFunctions").getInt(0)
   if totalSrcFuncs < metrics.KernelDomainThreshold:
     quit(1)
-  let verified = countAxProofStatuses(entries, verifiedKey)
+  let verified = canonicalVerifiedNodeCount(reportNode[entriesKey])
   reportNode["summary"]["totalSourceFunctions"] = %totalSrcFuncs
-  let asiFixed4 = initAsiRatio(verified.float / max(1, totalSrcFuncs).float).get(defaultAsiRatio())
-  # Canonical VKD (verified/total) — not information-weighted ASI.
-  reportNode["summary"][vkdFixed4Key] = %asString(metrics.exportAsiFixed4(asiFixed4))
+  let degradedState =
+    reportNode.getOrDefault("reconstructedFromCertificates").getBool(false) or
+    reportNode.getOrDefault("verifiedProjection").getStr("") == evidenceOnlyProjection
+  if degradedState:
+    # Evidence-only reconstruction must never feed metrics.vkd.
+    reportNode["summary"]["vkdEligible"] = %false
+    reportNode["summary"]["vkdWithheldReason"] = %evidenceOnlyProjection
+  else:
+    let asiFixed4 = initAsiRatio(verified.float / max(1, totalSrcFuncs).float).get(defaultAsiRatio())
+    # Canonical VKD (verified/total) -- not information-weighted ASI.
+    reportNode["summary"][vkdFixed4Key] = %asString(metrics.exportAsiFixed4(asiFixed4))
 
 # @axiom-hint: lean="0 ∧ (entry ≥ 0)" smt="(assert (and 0 (>= entry 0)))"
 func applyProofStateAntiVacuityGate*(state: var JsonNode): int =

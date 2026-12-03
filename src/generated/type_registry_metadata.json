@@ -143606,6 +143606,17 @@
       "typeCategory": "result"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/verification/state_manager.nim",
+      "name": "canonicalVerifiedNodeCount",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "Int",
@@ -143812,6 +143823,17 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Int",
+      "module": "src/verification/state_persistence.nim",
+      "name": "appendRejectedCertificateEntry",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/state_persistence.nim",
       "name": "atomicWriteProofState",
@@ -143823,6 +143845,17 @@
       "returnType": "bool",
       "smtSort": "Bool",
       "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/verification/state_persistence.nim",
+      "name": "collectCertificateEntries",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
     },
     {
       "hasAxiomHint": false,
