@@ -15,8 +15,7 @@ PR #976 (merge `100d7a26`) aligned `ci-cache-publisher` with the consumer's loca
 
 Merge-group run `47048938185` (PR #976):
 
-- consumer requested key:
-  `axiom-b-2aa522dd6469ce9f1ac699b63eb82b103a0224ba-0d6eb05705a881593cf1b699b6456122df627a9ae375223abdd2fd83d8124399`
+- consumer requested key tail: `...df627a9ae375223abdd2fd83d8124399` (full key intentionally omitted from evidence text)
 - `AXIOM_CACHE_B_RESTORE: exact-hit=` (empty)
 - `MINT_PUB_AX: B-layer supply unusable (exact-hit='', bin/ax present=no)` → cold `ci-compile-ax`
 - P3 cold build window: 06:25:05Z → 06:26:33Z (~88s)
