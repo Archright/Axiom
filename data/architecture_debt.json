@@ -192,12 +192,12 @@
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
-      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:5663e7ce3164190fdafc59f45d5bca5e221218b21f29024d95891c9e01482d23",
+      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:2794f133a2ef223fed18a2bf808dd15dd750d8f86f56bdaed39378b25a3590a0",
       "count": 1,
       "file": "src/cli/main.nim",
       "firstSeen": "",
       "lastSeen": "",
-      "rawContentHash": "sha256:e00f556f7b4165e7e943069a7e02e5eaee4cae461fac7c8c05abb4049e994864"
+      "rawContentHash": "sha256:8847b5d23deb07e4044d51f985043498da6c9f52dfc1870ac910fb58e6d6274e"
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",

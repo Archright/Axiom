@@ -86,6 +86,7 @@ proc checkAndSelfBootstrap*(repoRoot: string) {.axiomEffect: IOEffect, tags: [Ax
 
 proc runMain*(args: seq[string]) {.raises: [Exception, IOEffect], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], refines: "src/cli/main_shadow.nim".} =
   ## Exported entry point for unified binary.
+  bootstrapAxiomRuntime()
   if args.len > 0 and args[0] == ProvenanceSelfCheckFlag:
     # B-layer cache provenance probe contract: a strict self-check verdict
     # (no canonical-path early return — see verifyProvenanceOrFatal) that must
