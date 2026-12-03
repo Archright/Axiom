@@ -4,8 +4,9 @@
 # policy SSOT: config/policy/merge_admission.json (machine-readable canonical source) --
 #   expected set = requiredValidations[].job U requiredWorkflowDetection.verdictJob.
 #
-# This workflow is **not a required check** -- the required set stays at 3
-# (admission-check / bsec-integrity / debt-registry-gate). It does not block merging and
+# This workflow is **not a required check** -- the required set is the six current
+# contexts (admission-check / bsec-integrity / generation-acceptance /
+# axiom-operational-slice / publication-integrity / readiness-verdict). It does not block merging and
 # it changes no GitHub state (GET-only observation — subject to the monitor purity gate;
 # leg 4 likewise issues only GETs of rule-suites, commits/<sha>/pulls, and check-runs).
 # if there is drift this job itself fails RED loudly (observation signal).
