@@ -18,3 +18,14 @@ This revision replaces the Hangul line with English text. The required
 exactly one `merge_group` run. The queue result and the post-merge main run
 are recorded in
 `docs/evidence/pr_venue_text_parity_landing_2026-12-04.md`.
+
+## Landing repair before the final queue run
+
+The first fix revision (`d53741b71a9cc9d83c9d3812db305a0e25595dfc`) passed
+`publication-integrity` and `script-scan` at the PR venue, but
+`admission-check` failed because PR #994 left a stale rotation pin and an
+unapproved core-purity baseline. The audited repair PR #1000 landed the pin
+re-anchor and the baseline approval as
+`339c5f45bf43f89cdd34cf351ba6457a147b890c`. This revision adds no fixture
+content change; it reruns the acceptance checks against the repaired main so
+the merge queue result is measured on a healthy base.
