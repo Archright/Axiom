@@ -3676,7 +3676,7 @@
       "title": "journal write-time reverse index for buildClaimBuckets",
       "impact": "high",
       "severity": "high",
-      "description": "journal write-time reverse index — buildClaimBuckets가 read-time O(J) 인덱스인데 write-time reverse index로 제거 가능. 현재 reconcile이 journal을 read-time에 스캔하여 O(J) 비용이 발생하며, write-time에 reverse index를 구축하면 lookup 비용을 절감할 수 있다.",
+      "description": "journal write-time reverse index -- buildClaimBuckets can remove read-time O(J) indexing via a write-time reverse index. Currently reconcile scans the journal at read time, incurring O(J) cost; building a reverse index at write time would substantially reduce lookup cost.",
       "symbol": "buildClaimBuckets",
       "contentHash": "sha256:4f6f73a44a2868b7fdd6efdbb03e373b568cc21455f19efe7c57534427817142",
       "lineRange": "src/verification/cert_reconcile.nim; src/verification/cert_builder.nim",
