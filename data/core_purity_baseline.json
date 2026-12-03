@@ -3,12 +3,12 @@
   "rule_version": 1,
   "gate": "core_purity",
   "scanned_root": "src/core",
-  "total_violations": 254,
-  "unique_fingerprints": 133,
+  "total_violations": 248,
+  "unique_fingerprints": 130,
   "by_rule": {
     "forbidden_effect": 36,
-    "io_primitive": 202,
-    "escape_hatch": 11,
+    "io_primitive": 193,
+    "escape_hatch": 14,
     "importc_bypass": 5
   },
   "fingerprints": [
@@ -47,10 +47,6 @@
     {
       "fingerprint": "0efc7d6d66713f20850f55512b783dbf45781c9841cd4809f48c767257c8df0e",
       "count": 1
-    },
-    {
-      "fingerprint": "0f336997702d2993907d617597b1d60eda4285c4e59add8757d8b71b497af09b",
-      "count": 3
     },
     {
       "fingerprint": "10e36c7a987a5b9b9c609bc8b74c904d13951c74ba28d3b53fff63a27952694e",
@@ -93,10 +89,6 @@
       "count": 1
     },
     {
-      "fingerprint": "2bb228c37330635cd7b8ab6d83913e48eb994f5f5232984200c9178076b42707",
-      "count": 3
-    },
-    {
       "fingerprint": "2d083e99542e0032fe7bb063e7718e587de7f0defc07858fab9ccbe2d1b451cf",
       "count": 1
     },
@@ -131,6 +123,10 @@
     {
       "fingerprint": "3c9b0656b8f0d294199f1cb8b1c89e3d6ddf310d3e268d2efbb8668ce73bbbea",
       "count": 1
+    },
+    {
+      "fingerprint": "3d87f10839fedb4e8bfb357c275f176c4b44fb54d1eba6af5d6b87b03c4abf5b",
+      "count": 3
     },
     {
       "fingerprint": "420f96c4c9dae756762ca0f175de8bad19c9597541a3959f75a2dd52c4efaa5c",
@@ -170,7 +166,7 @@
     },
     {
       "fingerprint": "507741863ee6067551b13dd4e7550c077e9ce72c5a65832ca8aee7a109eddf75",
-      "count": 8
+      "count": 7
     },
     {
       "fingerprint": "54a9753466811c288ee66ec857725e0a7dd586bdd122813cf6301ee79aa38c5a",
@@ -215,10 +211,6 @@
     {
       "fingerprint": "687a8cf11cf994c6cb314d590c2171cfca149fb76618f1f54d451cb82c35f1c8",
       "count": 3
-    },
-    {
-      "fingerprint": "6a24be1fb6a9b00417e6b12974f9f8984d980b4b4ff375c23cd901e1ec3debeb",
-      "count": 1
     },
     {
       "fingerprint": "6a3d426c19106c9eddb413c46aa921d5ff257bc205c84b8fbeb57da55d88330c",
@@ -354,10 +346,6 @@
     },
     {
       "fingerprint": "a1bb9cb3149efd6d86406ed047733e9c3dcc340351ec951efe19809c0657e890",
-      "count": 1
-    },
-    {
-      "fingerprint": "a522ed7d225a91ed466ce4c63d88d260b53268383dea9a268d4ca17c14e7fe2d",
       "count": 1
     },
     {
