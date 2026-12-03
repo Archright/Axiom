@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "total_count": 769,
-  "generated_count": 423,
-  "hand_written_count": 346,
-  "source_hash": "2f8cd8480ca7c61015fa0ca7cbf97eadea45129e552d084fff2feeab38840a2c",
+  "total_count": 765,
+  "generated_count": 422,
+  "hand_written_count": 343,
+  "source_hash": "fcc42b6ddb83faf1459ecd708ce5bdde53b49886e65adc394fd2bb21de880ce9",
   "features": [
     {
       "name": "action_cache",
@@ -95,16 +95,6 @@
     {
       "name": "apply",
       "path": "apply.feature",
-      "tags": [],
-      "domain": "",
-      "source_module": "",
-      "priority": "",
-      "runner": "",
-      "origin": "hand-written"
-    },
-    {
-      "name": "architecture_config",
-      "path": "architecture_config.feature",
       "tags": [],
       "domain": "",
       "source_module": "",
@@ -994,26 +984,6 @@
       "source_module": "",
       "priority": "",
       "runner": "debt_collector_feature_test.nim",
-      "origin": "hand-written"
-    },
-    {
-      "name": "debt_integrity_gate",
-      "path": "debt_integrity_gate.feature",
-      "tags": [],
-      "domain": "",
-      "source_module": "",
-      "priority": "",
-      "runner": "",
-      "origin": "hand-written"
-    },
-    {
-      "name": "debt_scan_gate",
-      "path": "debt_scan_gate.feature",
-      "tags": [],
-      "domain": "gate",
-      "source_module": "src/gate/runners/debt_scan_gate.nim",
-      "priority": "high",
-      "runner": "debt_scan_gate_feature_test.nim",
       "origin": "hand-written"
     },
     {
@@ -2967,19 +2937,6 @@
       "source_module": "src/gate/runners/debt_blocker_gate.nim",
       "priority": "high",
       "runner": "",
-      "origin": "generated"
-    },
-    {
-      "name": "debt_scan_gate",
-      "path": "generated/debt_scan_gate.feature",
-      "tags": [
-        "@generated",
-        "@high"
-      ],
-      "domain": "gate",
-      "source_module": "src/gate/runners/debt_scan_gate.nim",
-      "priority": "high",
-      "runner": "debt_scan_gate_feature_test.nim",
       "origin": "generated"
     },
     {
@@ -8756,7 +8713,7 @@
         "@high"
       ],
       "domain": "gate",
-      "source_module": "src/gate/runners/architecture_config_gate.nim",
+      "source_module": "src/gate/runners/documentation_first_gate.nim",
       "priority": "high",
       "runner": "",
       "origin": "hand-written"

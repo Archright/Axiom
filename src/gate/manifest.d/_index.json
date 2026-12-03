@@ -7,7 +7,6 @@ cli-build
 conflict-marker-gate
 core-invariant-gate
 coverage-ratchet-gate
-debt-integrity-gate
 decision-binding-gate
 delegation-enforcer
 discarded-write-audit-gate

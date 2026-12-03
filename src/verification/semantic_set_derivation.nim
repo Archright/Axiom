@@ -120,7 +120,7 @@ const NoEffectExtensionRules*: array[16, NoEffectRule] = [
   NoEffectRule(pattern: ".md",
     ground: "prose documents — EXCEPT the normative faces and computed " &
       "staticRead targets carved out below (docs/spec, docs/agents, " &
-      "config/templates, AGENTS.md, docs/DEBT_REGISTRY.md): non-normative " &
+      "config/templates, AGENTS.md): non-normative " &
       "documentation bytes cannot change a compiled binary or a test " &
       "execution (absorbed: proof_unit_catalog.CertifiedNoEffectExtensions)"),
   NoEffectRule(pattern: ".png",
@@ -189,9 +189,8 @@ const NormativePrefixes*: array[4, string] = [
   "config/policy/",
   "config/templates/"]
 
-const NormativeExactPaths*: array[3, string] = [
+const NormativeExactPaths*: array[2, string] = [
   "AGENTS.md",
-  "docs/DEBT_REGISTRY.md",
   "nimble.lock"]
 
 func normativeGround*(path: string): string {.raises: [].} =
@@ -221,9 +220,6 @@ func normativeGround*(path: string): string {.raises: [].} =
         of "AGENTS.md":
           "constitution SSOT — embedded at compile time via " &
           "src/policy/embedded_agents_docs.nim: 배제 금지"
-        of "docs/DEBT_REGISTRY.md":
-          "W1 edge — make check-debt reads it (impact_closure_selector " &
-          "isCertifiedNoEffect carve-out 흡수): 배제 금지"
         of "nimble.lock":
           "judgment recipe member ⑦ — the .lock exclusion class must not " &
           "swallow a known input (W∩N=∅): 배제 금지"
@@ -239,7 +235,7 @@ func isCertifiedNoEffectPath*(path: string): bool {.raises: [].} =
   ## The single N-table predicate — absorbed from
   ## src/gate/proof_unit_catalog.nim (CertifiedNoEffectPrefixes/Extensions/
   ## RootNames) + the impact_closure_selector.isCertifiedNoEffect carve-outs
-  ## (docs/DEBT_REGISTRY.md, docs/agents/**), with the normative faces
+  ## (docs/agents/**), with the normative faces
   ## forced-semantic FIRST (배제 금지). One table, one authority — this module.
   if isNormativePath(path):
     return false
@@ -258,7 +254,7 @@ func isCertifiedNoEffectPath*(path: string): bool {.raises: [].} =
 # Computed staticRead declarations — the k12 blind-spot closure (T6 guard)
 # ---------------------------------------------------------------------------
 
-const ComputedStaticReadTargets*: array[29, string] = [
+const ComputedStaticReadTargets*: array[28, string] = [
   "AGENTS.md",
   "axiom.nimble",
   "config/gates.manifest.toml",
@@ -277,7 +273,6 @@ const ComputedStaticReadTargets*: array[29, string] = [
   "data/feature_manifest.json",
   "data/policy_manifest.json",
   "data/stateless_whitelist.json",
-  "docs/DEBT_REGISTRY.md",
   "docs/agents/architecture.md",
   "docs/agents/rules_workflow.md",
   "docs/spec/spec_registry.json",

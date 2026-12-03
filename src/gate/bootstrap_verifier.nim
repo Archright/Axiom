@@ -63,12 +63,9 @@ type BootstrapResult* = object
 # ── Whitelist-Based Source Copy ──────────────────────────────────────
 func isBlacklisted*(relPath: string): bool =
   ## Check if a relative path matches any blacklist prefix.
-  ## debt_sync_guard.nim is include'd by config/integrity.nims at compile time but
-  ## is a static stub (not actually regenerated during sandbox builds) — copy it.
   ## build_metadata.json is read by self_ref_detect.nim at compile time and is not
-  ## regenerated inside the sandbox — copy it.
-  if relPath == "src/generated/debt_sync_guard.nim" or
-     relPath == "src/generated/build_metadata.json":
+  ## regenerated inside the sandbox ??copy it.
+  if relPath == "src/generated/build_metadata.json":
     return false
   for prefix in BootstrapBlacklistPrefixes:
     if relPath.startsWith(prefix) or relPath == prefix:

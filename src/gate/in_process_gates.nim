@@ -14,23 +14,6 @@ import core/trusted/axiom_pragmas
 import gate/gate_consts
 import infrastructure/logging_facade
 
-func containsDebtMarker(line: string): bool {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Detect TODO/FIXME/HACK/XXX as whole words only (not substrings like NOT_TODO).
-  ## Case-insensitive. Returns true when a standalone debt marker is found.
-  let lower = line.toLowerAscii()
-  for keyword in ["todo", "fixme", "hack", "xxx"]:
-    var pos = 0
-    while true:
-      let idx = lower.find(keyword, pos)
-      if idx < 0: break
-      let beforeOk = idx == 0 or not (lower[idx-1].isAlphaNumeric or lower[idx-1] == '_')
-      let afterPos = idx + keyword.len
-      let afterOk = afterPos >= lower.len or not (lower[afterPos].isAlphaNumeric or lower[afterPos] == '_')
-      if beforeOk and afterOk:
-        return true
-      pos = idx + 1
-  return false
-
 # ─── Import Encapsulation Gate (In-Process) ────────────────────────────────
 
 proc isExempted(filepath: string; internal: string): bool {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -257,38 +240,7 @@ proc runLoggingPolicyInProcess*(pm: ProjectMap; repoRoot: string): bool {.axiomE
 
   result = totalErrors == 0
 
-# ─── Debt Reduction Gate (In-Process) ──────────────────────────────────────
 
-proc runDebtReductionInProcess*(pm: ProjectMap; repoRoot: string): bool {.axiomEffect: IOEffect.} =
-  ## In-process debt reduction check using ProjectMap.
-  ## Compares current debt count against baseline.
-  let baselinePath = repoRoot / "data" / "debt_reduction_baseline.json"
-  if not fileExists(baselinePath): return false  # Baseline SSOT missing = fail closed
-
-  var baselineTotal = 0
-  try:
-    let j = parseJson(readFile(baselinePath))
-    baselineTotal = j{"total"}.getInt(0)
-  except CatchableError:
-    logError("debt-reduction-gate", "Corrupt debt_reduction_baseline.json = FAIL")
-    return false
-
-  var currentDebt = 0
-  for relPath in pm.sortedPaths:
-    if not relPath.endsWith(".nim"): continue
-    let entry = pm.files.getOrDefault(relPath)
-    if entry.content.len == 0: continue
-    # Count debt markers: TODO, FIXME, HACK, XXX — only in comments with word-boundary matching
-    # axiom:theater-fix — was counting substrings in any context (false positives on NOT_TODO, variable names)
-    for line in entry.content.splitLines():
-      let stripped = line.strip()
-      if not (stripped.startsWith("#") or stripped.startsWith("//")):
-        continue
-      if containsDebtMarker(stripped):
-        inc currentDebt
-
-  # Pass if current debt ≤ baseline (monotonic non-increase)
-  result = currentDebt <= baselineTotal
 
 # ─── Monotonic Whitelist Gate (In-Process) ─────────────────────────────────
 

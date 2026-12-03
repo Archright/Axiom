@@ -60,9 +60,9 @@ func canonicalExecutionContractForRun*(repoRoot: string): ExecutionContract {.ra
     platform = hostPlatformId,
     workdir = contractWorkdirRole,
     allowedEnv = @[
-      EnvVarSpec(name: "AXIOM_LEAN_CMD", canonicalValue: canonicalizeEnvValue("AXIOM_LEAN_CMD", getEnv("AXIOM_LEAN_CMD", ""), repoRoot)),
-      EnvVarSpec(name: "PATH", canonicalValue: canonicalizeEnvValue("PATH", getEnv("PATH", ""), repoRoot)),
-      EnvVarSpec(name: "TMPDIR", canonicalValue: canonicalizeEnvValue("TMPDIR", getEnv("TMPDIR", ""), repoRoot))
+      EnvVarSpec(name: "AXIOM_LEAN_CMD", canonicalValue: canonicalizeEnvValue("AXIOM_LEAN_CMD", getAxiomEnv(evLeanCmd, ""), repoRoot)),
+      EnvVarSpec(name: "PATH", canonicalValue: canonicalizeEnvValue("PATH", getAxiomEnv(evPath, ""), repoRoot)),
+      EnvVarSpec(name: "TMPDIR", canonicalValue: canonicalizeEnvValue("TMPDIR", getAxiomEnv(evTmpDir, ""), repoRoot))
     ],
     fsBoundary = contractFsBoundaryRole,
     networkPolicy = contractNetworkPolicy,

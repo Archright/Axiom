@@ -132,9 +132,6 @@ forbidden_edges = [{from = "src/core/orchestration/*", to = "src/verification/*"
 [time_bounded_debt_500line]
 # Time-bounded 500-line lock: entries here are LOCK-DEBT, not FAIL-DEBT,
 # until their expires date. Expired entries revert to normal debt.
-# SSOT for debt_scan_gate: see src/gate/runners/debt_scan_gate.nim
-
-"src/gate/runners/architecture_config_gate.nim" = { lines = 548, reason = "New config-as-code gate migrated from skill SSOT; split scheduled after stabilization", expires = "2026-12-17" }
 "src/gate/runners/documentation_first_gate.nim" = { lines = 552, reason = "New config-as-code gate migrated from skill SSOT; split scheduled after stabilization", expires = "2026-12-17" }
 "src/verification/orchestrator/healing_orchestrator.nim" = { lines = 624, reason = "New orchestrator module migrated from skill SSOT; split scheduled after stabilization", expires = "2026-12-17" }
 

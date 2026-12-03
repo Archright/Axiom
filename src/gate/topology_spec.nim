@@ -143,19 +143,6 @@ const TopologySpec* = [
     executionMode = emInterpreted
   ),
   initTopologyEntry(
-    id = "debt-integrity-gate",
-    name = "Axiom debt integrity gate",
-    layer = lkFunctional,
-    entry = "src/gate/runners/debt_integrity_gate",
-    stages = @[skManual],
-    filesPattern = "src/",
-    passFilenames = true,
-    weight = wkMedium,
-    category = ckRule,
-    argsTemplate = @["$repoRoot", "$mode", "$maxJobs"],
-    severity = svError
-  ),
-  initTopologyEntry(
     id = "delegation-enforcer",
     name = "Axiom delegation enforcer",
     layer = lkFunctional,

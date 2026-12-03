@@ -405,7 +405,7 @@ func laneLedgerRepo*(): string {.raises: [].} =
   ## Mirror of cert_cli.ledgerRepo() (the side-ref ledger repo projection):
   ## AXIOM_REPO env override, else the DefaultLedgerRepo constant — imported
   ## from cli/cert_cli so the default lives in exactly one place.
-  let r = getEnv("AXIOM_REPO", "")
+  let r = getAxiomEnv(evAxiomRepo, "")
   if r.len > 0: r else: DefaultLedgerRepo
 
 proc laneVaultDir(): string {.raises: [CatchableError],

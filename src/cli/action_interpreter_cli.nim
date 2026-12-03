@@ -35,7 +35,6 @@ import cli/shape_cli
 import cli/version_cli
 import cli/vkd_sync_cli
 import cli/verify_cli
-import cli/debt_cli
 import cli/merge_cli
 import cli/admission_cli
 import cli/landing_cli
@@ -175,10 +174,6 @@ let interpretCliActions* = proc (actions: seq[CliAction]) {.raises: [CatchableEr
           logInfo("budget_cli", line)
         if budgetRes.exitCode != 0:
           quit(budgetRes.exitCode)
-      of cliCommandDebt:
-        let exitCode = runDebtCli(action.args)
-        if exitCode != 0:
-          quit(exitCode)
       of cliCommandMerge:
         let exitCode = mergeCli(action.args)
         if exitCode != 0:

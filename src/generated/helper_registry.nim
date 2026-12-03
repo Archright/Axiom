@@ -4,10 +4,8 @@ axiomLayer "generated"
 
 const HelperRegistry*: seq[string] = @[
   "agent_preflight.nim",
-  "architecture_config_gate.nim",
   "axiom_codemod.nim",
   "canonical_hub_lint_runner.nim",
-  "debt_scan_gate.nim",
   "documentation_first_gate_selftest.nim",
   "documentation_first_gate_types.nim",
   "example_gate_pre_check.nim",

@@ -193,7 +193,7 @@ const
       category: dcSafety,
       title: "Theater Prohibition",
       rationale: "Patterns emerged that created the appearance of rigor without actual guarantees. Formalize the theater prohibition policy — any code claiming a guarantee while guaranteeing nothing is theater.",
-      files: @["AGENTS.md", "data/debt_registry.json"],
+      files: @["AGENTS.md"],
       dependsOn: @["ADR-0005"],
       status: dsAccepted,
       date: "2026-05-15"

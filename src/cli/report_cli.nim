@@ -299,7 +299,7 @@ proc cleanResilienceLogs*(dumpDir: string  = "logs/evidence";
 # Certificate vault scanner helper
 # ---------------------------------------------------------------------------
 
-proc scanCertLookup*(certDir: string): Table[string, JsonNode] {.raises: [].} =
+proc scanCertLookup*(certDir: string): Table[string, JsonNode] {.raises: [CatchableError].} =
   ## Scans a certificate directory and builds a canonical-key lookup table.
   ## Canonical key = `<modulePath>::<functionName>` so that `moduleA::foo` and
   ## `moduleB::foo` never collide (Phase 4 — canonical symbol identity).

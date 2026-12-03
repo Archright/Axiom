@@ -52,11 +52,6 @@ file = "src/gate/runners/coverage_ratchet_gate.nim"
 type = "quality"
 
 [[gates]]
-id = "debt-integrity-gate"
-file = "src/gate/runners/debt_integrity_gate.nim"
-type = "quality"
-
-[[gates]]
 id = "delegation-enforcer"
 file = "src/gate/runners/delegation_enforcer.nim"
 type = "security"

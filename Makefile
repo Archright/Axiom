@@ -37,7 +37,7 @@ IS_CI := $(shell if [ "$$CI" = "true" ]; then echo "true"; else echo "false"; fi
 CHECK_THEATER_TARGETS := check-nim-theater check-lean-vacuity check-vacuity-simple doc-path-validator
 # ── Gate taxonomy (verification contract, not runtime) ─────────────────────
 # F = fast local sanity   S = structural/invariant   R = full/release
-GATES_FAST    := check-determinism env-check check-imports check-debt check-nim-theater \
+GATES_FAST    := check-determinism env-check check-imports check-debt-markers check-nim-theater \
                  check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction \
                  validate-root-layout check-type-registry-drift
 GATES_STATIC  := check-arch check-mcp doc-path-validator check-decision-binding \
@@ -107,8 +107,7 @@ GATES_FULL    := check-lean-vacuity check-vacuity-simple
 PUSH_ADMISSIBILITY_GATES := doc-path-validator check-determinism check-proof-unit-reconcile check-git-access check-monitor-purity check-epoch-transaction check-merge-admission-cert-mirror check-layer-enforcement check-layer-negative
 # ── Test suite (별도 축 — gate taxonomy와 미혼합) ─────────────────────────────────
 TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/ir_to_lean_test.nim \
-                  tests/unit/test_debt_events.nim tests/unit/test_debt_pipeline.nim \
-                  tests/unit/test_debt_projection.nim tests/unit/smt_sort_test.nim \
+                  tests/unit/smt_sort_test.nim \
                   tests/unit/contract_synthesis_test.nim \
                   tests/unit/safe_parsers_test.nim \
                   tests/unit/ast_to_ir_test.nim tests/unit/feature_manifest_determinism_test.nim \
@@ -116,8 +115,6 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/ir_to_lean_test.nim \
                   tests/test_axiom_ir.nim tests/test_best_effort_pragma.nim \
                   tests/test_gate_macro.nim tests/test_profiler.nim tests/test_state_ledger.nim \
                   tests/unit/test_debt_budget_sync.nim \
-                  tests/unit/test_debt_engine_sync_budget.nim \
-                  tests/unit/test_debt_projection_determinism.nim \
                   tests/unit/test_debt_status_vocabulary.nim \
                   tests/unit/test_nimtry_sidecar_consistency.nim \
                   tests/unit/test_nimtry_repo_root.nim \
@@ -222,7 +219,7 @@ env-check: ## CI 환경 변수 검증 (pre-flight)
 	@echo "✅ Environment variables OK"
 	@echo ""
 
-local-ci: env-check check-imports check-mcp check-arch check-debt build test test-vc-pipeline ## 전체 로컬 CI 파이프라인 실행
+local-ci: env-check check-imports check-mcp check-arch check-debt-markers build test test-vc-pipeline ## 전체 로컬 CI 파이프라인 실행
 	@echo ""
 	@echo "✅ local-ci PASSED (dependency subset above; not the full verify suite)"
 
@@ -232,10 +229,6 @@ verify-all: env-check ## AGENTS.md 메타 스펙 동기화 검증
 	$(MAKE) check-arch || exit 1
 	$(NIM) check --hints:off tools/meta_spec_gate.nim
 	$(NIM) c --hints:off -r tools/meta_spec_gate.nim
-
-.PHONY: registry-check
-registry-check:
-	$(MAKE) -C tools debt_cli check
 
 check-imports: bin/check_imports_ast ## Import boundary scan (AST-based, parseStmt + nnkImportStmt)
 	@echo "=== Import boundary scan ==="
@@ -326,15 +319,26 @@ nimtry-measure: bin/nimtry nimtry-baseline-check ## Produce the measured nimtry 
 	fi; \
 	echo "[nimtry-measure] sidecar produced; the count is reported by the gate that consumes it"
 
+bin/debt_marker_gate: src/gate/runners/debt_marker_gate.nim src/gate/lib/debt_scanner.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
+bin/quality_ratchet_gate: src/gate/runners/quality_ratchet_gate.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -d:release -o:$@ $<
+
+.PHONY: check-debt-markers
+check-debt-markers: bin/debt_marker_gate ## Offline {.axiomDebt.} marker grammar check
+	@./bin/debt_marker_gate
+
+.PHONY: quality-ratchet
+quality-ratchet: bin/quality_ratchet_gate nimtry-measure ## Quality ratchet (nimtry + reduction baseline, fail-closed)
+	@./bin/quality_ratchet_gate
+
 bin/purity_check: tools/local_purity_check.nim
 	$(NIM) c --hints:off -o:$@ $<
 
 # Mirrors the engine's audit_engine_inputs.manifest source set (config/audit_rules.json
 # is data, not a compile dep); Nim lacks --depfile (verified), so transitive imports
 # outside those directories are an accepted untracked gap.
-DEBT_AUDIT_SRCS := tools/debt_engine.nim $(wildcard src/core/debt/*.nim) \
-                   $(wildcard src/infrastructure/debt_audit/*.nim)
-
 # Over-approximate dependency closures for gate/tool binary file rules.
 #
 # Nim has no --depfile (verified), so make cannot derive the real import closure.
@@ -389,13 +393,7 @@ bin/cert_integrity_gate: tools/cert_integrity_gate.nim
 # evaluator already guards by deleting the sidecar before measuring.
 # CI checks out `bin/` empty (.gitignore:29 `bin/*`), so a fresh job builds both;
 # locally this costs one recompile of debt_engine when the instrument changes.
-bin/debt_engine: $(DEBT_AUDIT_SRCS) bin/nimtry
-	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
-
 bin/check_imports_ast: tools/check_imports_ast.nim
-	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
-
-bin/check_debt_sync: tools/check_debt_sync.nim
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
 
 # -d:release is mandatory: in dev builds the reduction ratchet downgrades a
@@ -405,11 +403,6 @@ bin/check_debt_sync: tools/check_debt_sync.nim
 # Order-only: `nimtry-measure` must have produced data/nimtry_live_count.json
 # before the gate reads it (the gate fails closed when it is absent), but the
 # sidecar is not a build input, so touching it must not force a recompile.
-bin/debt_integrity_gate: src/gate/runners/debt_integrity_gate.nim \
-                         src/core/debt/debt_integrity.nim \
-                         src/gate/lib/debt_scanner.nim | nimtry-measure
-	$(NIM) c $(NIM_TOOL_FLAGS) -d:release -o:$@ $<
-
 # Single local entrypoint for the debt registry↔code verdict, mirroring the CI
 # `debt-registry-gate` sequence (measure → build → judge). The measure step is
 # transitive: `bin/debt_integrity_gate` carries `nimtry-measure` as an order-only
@@ -421,10 +414,6 @@ bin/debt_integrity_gate: src/gate/runners/debt_integrity_gate.nim \
 # the pass/fail belongs to bin/debt_integrity_gate, which fails closed on an
 # absent sidecar. A make-level failure here therefore means the judge failed or
 # the measurement never happened — never that make decided something.
-.PHONY: debt-check
-debt-check: bin/debt_integrity_gate ## Measure nimtry, build the debt binding gate, and run it (single local verdict entrypoint)
-	@./bin/debt_integrity_gate
-
 bin/layer_enforcement_gate: src/gate/runners/layer_enforcement_gate.nim \
                             src/core/trusted/layer_rules.nim \
                             src/core/trusted/layer_enforcement.nim \
@@ -493,13 +482,6 @@ check-arch: bin/nimtry nimtry-baseline-check ## Architecture violation check (ni
 
 check-mcp: ## MCP module compile check
 	$(NIM) check --hints:off src/mcp/tools.nim
-
-check-debt: bin/debt_engine bin/layer_enforcement_gate bin/effect_contract_projection ## Debt synchronization validator
-	@echo "=== Debt synchronization validator ==="
-	@bin/debt_engine --validate
-
-audit-dir-doc: bin/debt_engine ## Directory/documentation debt audit (deterministic)
-	@bin/debt_engine --audit-dir-doc
 
 # ── Verify-static parity gates ────────────────────────────────────────────────
 # Shared 3-pin core of the two toolchain gates — single definition point.
@@ -771,9 +753,6 @@ check-toolchain-pin:
 # (bin/effect_contract_projection, bin/nimtry) for the removed RUN path; the
 # recipe no longer invokes it. It is kept as an explicit manual entrypoint so
 # the staging recipe is not lost — no recipe line depends on it.
-push-admissibility-debt-prereqs: bin/effect_contract_projection bin/nimtry nimtry-baseline-check ## Evaluator staging for the manual debt path (no longer invoked by push-admissibility)
-	@echo "push-admissibility-debt-prereqs: debt evaluators staged (snapshot closure)"
-
 push-admissibility: ## pre-push push-target OID static admissibility (snapshot CWD)
 	@echo "=== push-admissibility: snapshot OID gates ==="
 	@$(MAKE) --no-print-directory check-push-admissibility-integrity
@@ -1611,7 +1590,7 @@ gate-runners: $(GATE_RUNNERS) ## Gate runner binaries 빌드
 # 판정하므로, make 의존성 시맨틱(prereq가 bin보다 최신이면 재빌드)과 1:1로
 # 정합한다 — 이 타깃이 성공하면 push-admissibility의 liveness precondition이
 # 결정적으로 통과한다.
-GATE_LIVENESS_BINS := bin/debt_engine bin/check_nim_theater bin/doc_path_validator \
+GATE_LIVENESS_BINS := bin/quality_ratchet_gate bin/check_nim_theater bin/doc_path_validator \
                       bin/proof_unit_consistency_gate bin/proof_reconcile_gate bin/epoch_transaction_gate
 
 # bin/layer_enforcement_gate — pre-push Part 3는 부재/스테일(src -nt bin) 시 재빌드한다.
@@ -1929,7 +1908,6 @@ test-prelude: ## prelude.lean integration tests (NimInt mapping, Int.natCast_non
 
 audit: nimtry-baseline-check ## 4-dimension quality audit + nimtry + stub check (local run)
 	$(NIM) c -r src/gate/runners/quality_gate_runner.nim
-	$(NIM) c -r src/gate/runners/debt_scan_gate.nim
 	$(NIM) c -r src/core/audit/governance_engine.nim
 	$(NIM) c --mm:orc -r tools/ci/verify_stubs.nim
 	@if [ -f bin/nimtry ]; then bin/nimtry src/; else echo "❌ bin/nimtry not found — architecture check REQUIRED"; exit 1; fi
@@ -2002,14 +1980,11 @@ pre-commit: ## [Axiom v5.1] Compile-time overhead zero — all tools pre-built, 
 	@echo "==> 1/5: Hermetic static analysis toolchain pre-build (release optimized)"
 	@$(NIM) c -d:release $(NIM_TOOL_FLAGS) -o:bin/hermetic_build tools/hermetic_build.nim
 	@$(NIM) c -d:release $(NIM_TOOL_FLAGS) -o:bin/check_imports_ast tools/check_imports_ast.nim
-	@$(NIM) c -d:release $(NIM_TOOL_FLAGS) -o:bin/debt_engine tools/debt_engine.nim
 	@$(NIM) c -d:release $(NIM_TOOL_FLAGS) -o:bin/feature_manifest_generator tools/feature_manifest_generator.nim
 	@echo "==> 2/5: Generate manifest and BDD assets from fixed binaries"
 	@./bin/feature_manifest_generator
 	@echo "==> 3/5: Static consistency verification"
 	@./bin/check_imports_ast
-	@echo "==> 4/5: Debt synchronization verification"
-	@./bin/debt_engine --validate
 	@echo "==> 5/5: Git staging of generated data assets"
 	@git add tests/features/*.feature data/architecture_debt.json data/feature_manifest.json
 	@echo "✅ [Axiom v5.1] Pre-commit integrity fixed. Safe to git commit."

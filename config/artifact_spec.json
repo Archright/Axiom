@@ -67,15 +67,13 @@
       "id": "INV-001",
       "description": "ephemeral artifacts must never be tracked in git",
       "condition": "class == 'C' && tracked == true",
-      "severity": "hard-fail",
-      "enforcedBy": "debt_engine --validate"
+      "severity": "hard-fail"
     },
     {
       "id": "INV-002",
       "description": "canonical artifacts must always be tracked in git",
       "condition": "class == 'A' && tracked == false",
-      "severity": "hard-fail",
-      "enforcedBy": "debt_engine --validate"
+      "severity": "hard-fail"
     }
   ]
 }

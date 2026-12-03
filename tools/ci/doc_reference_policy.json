@@ -3,11 +3,6 @@
     "policy": "HISTORICAL_ALLOWED",
     "comment": "Superseded historical audit result; authoritative decision is tracked CONDITIONAL-GO_2026-08-17.md. Absence in fresh clone is expected (INVARIANT-DRP-3)."
   },
-  "docs/audit/report_counts.json": {
-    "policy": "GENERATED_ALLOWED",
-    "reproducerTarget": "make audit-dir-doc",
-    "comment": "Deterministically regenerated debt report produced by tools/debt_engine.nim via make audit-dir-doc. Absence allowed only because the canonical reproducer target exists and is confirmed by the validator (INVARIANT-DRP-4/4a)."
-  },
   "docs/spec/self_hosted_ci_migration.md": {
     "policy": "HISTORICAL_ALLOWED",
     "comment": "Deleted in the CI=0 cutover (2026-09-20, evidence: data/reports/ci0-cutover-20260920/). AGENTS.md (kept unchanged per architect decision) still cites it as the historical self-hosted CI migration rationale; absence is expected and the reference documents deleted history, not a live dependency (INVARIANT-DRP-3)."

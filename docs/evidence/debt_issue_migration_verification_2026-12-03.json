@@ -1,0 +1,55 @@
+{
+  "generated_at": "2026-12-03",
+  "repo": "Archright/Axiom",
+  "source_snapshot": "docs/evidence/debt_registry_snapshot_2026-12-03.json",
+  "source_snapshot_sha256": "sha256:9552a9432d2c5763cf590e3acadf959a202a59af1d19c40dc932697dc5f8d157",
+  "registry_entries": 305,
+  "registry_numeric_ids": 302,
+  "registry_legacy_ci_ids": [
+    "DEBT-CI#001",
+    "DEBT-CI#002",
+    "DEBT-CI#003"
+  ],
+  "issues_total": 399,
+  "numeric_anchor_issues": 302,
+  "unique_numeric_anchors": 302,
+  "numeric_anchor_states": {
+    "CLOSED": 261,
+    "OPEN": 41
+  },
+  "legacy_ci_issues": [
+    {
+      "number": 713,
+      "state": "CLOSED",
+      "title": "debt(ci): actions/upload-artifact@v4 artifacts are immutable and name-unique per run: without overwrite: true, an upload whose... (DEBT-CI#003)"
+    },
+    {
+      "number": 712,
+      "state": "CLOSED",
+      "title": "debt(ci): 5 consecutive CI pipeline failures (all commits 9d9a0e6e..2ad19b28) (DEBT-CI#002)"
+    },
+    {
+      "number": 711,
+      "state": "CLOSED",
+      "title": "debt(ci): path-filtering orb base-revision circular reference on main push (DEBT-CI#001)"
+    }
+  ],
+  "missing_numeric_ids": [],
+  "duplicate_anchors": {},
+  "collisions": {
+    "384": {
+      "anchor": "DEBT#554",
+      "state": "OPEN"
+    },
+    "385": {
+      "anchor": "DEBT#557",
+      "state": "OPEN"
+    },
+    "347": {
+      "anchor": "DEBT#564",
+      "state": "OPEN"
+    }
+  },
+  "verification_failed": 0,
+  "verdict": "PASS: 305/305 represented; zero duplicate anchors; zero missing"
+}

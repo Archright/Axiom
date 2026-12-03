@@ -2801,15 +2801,6 @@
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
-      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:8a21f1249c8345495dff2577f5e19e9155d692c407fb2f96ca34fc851f437684",
-      "count": 1,
-      "file": "src/gate/runners/debt_scan_gate.nim",
-      "firstSeen": "",
-      "lastSeen": "",
-      "rawContentHash": "sha256:cbb1f4ede2f43b3be3b581b90450efbf6a1dc48ad53c77f9c3916dbbc3173ca8"
-    },
-    {
-      "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
       "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:ef0488da7c78131df83bb1a643fa58306c9937baf17d4576ece87bb19a84211e",
       "count": 6,
       "file": "src/gate/runners/doc_completeness_gate.nim",

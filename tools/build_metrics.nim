@@ -90,7 +90,7 @@ type
 
 # ── CI environment detection ───────────────────────────────────────────────────
 
-func isCiEnvironment*: bool =
+proc isCiEnvironment*: bool =
   ## Detect if running inside a CI environment.
   ## Checks CIRCLECI, GITHUB_ACTIONS, GITLAB_CI, JENKINS_URL, etc.
   const CiEnvVars = ["CIRCLECI", "GITHUB_ACTIONS", "GITLAB_CI", "JENKINS_URL",

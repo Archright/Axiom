@@ -1,0 +1,92 @@
+diff --git a/.github/workflows/debt-registry-gate.yml b/.github/workflows/debt-registry-gate.yml
+deleted file mode 100644
+index 490a408..0000000
+--- a/.github/workflows/debt-registry-gate.yml
++++ /dev/null
+@@ -1,86 +0,0 @@
+-name: debt-registry-gate
+-
+-on:
+-  pull_request:
+-  merge_group:
+-    types:
+-      - checks_requested
+-
+-permissions:
+-  contents: read
+-
+-concurrency:
+-  group: debt-registry-gate-${{ github.event.pull_request.number || github.run_id }}
+-  cancel-in-progress: true
+-
+-jobs:
+-  debt-registry-gate:
+-    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
+-    timeout-minutes: 20
+-    steps:
+-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+-      - uses: ./.github/actions/setup-axiom-toolchain
+-        with:
+-          # nim scope — this job's toolchain uses are `make bin/debt_engine`
+-          # + `bin/debt_engine --validate`, `make check-nim-theater`
+-          # (`bin/check_nim_theater`), and `make bin/debt_integrity_gate` +
+-          # `bin/debt_integrity_gate` (bidirectional debt registry↔code
+-          # binding, VS-2). The gate is compiled -d:release so the reduction
+-          # ratchet cannot downgrade to WARN.
+-          #
+-          # This job DOES run bin/nimtry. `make bin/debt_integrity_gate` carries
+-          # `nimtry-measure` as an order-only prerequisite (Makefile:333-335),
+-          # and that target runs `nimtry-baseline-check` and then
+-          # `bin/nimtry src/` (built -d:release, Makefile:242-243) to write
+-          # data/nimtry_live_count.json. That sidecar is the gate's Active
+-          # Violations input; when it is absent the gate exits 1 (DEBT#563), so
+-          # "unmeasured" is a failure here, never a silent pass.
+-          # Makefile:14-22 compiles these with
+-          # --skipParentCfg --skipProjCfg and none invokes lean/lake.
+-          # ~/.elan is the only path this scope drops and it dominates the
+-          # 1.16GB full payload. The nimble package closure stays in the
+-          # payload because debt_engine imports checksums/sha2 transitively.
+-          provision-scope: nim
+-          cache-build-source: ${{ github.sha }}
+-      - name: Ensure Draft 2020-12 validator
+-        # PEP 668: Ubuntu 24.04 marks the system interpreter EXTERNALLY-MANAGED,
+-        # which refuses --user installs. On an ephemeral runner the guard protects
+-        # nothing we keep, so it is disabled via env (ignored by pip < 23, unlike
+-        # the CLI flag) and the --user target stays as-is.
+-        run: PIP_BREAK_SYSTEM_PACKAGES=1 python3 -m pip install --user 'jsonschema==4.26.0'
+-      - name: Build canonical debt validator
+-        run: make bin/debt_engine
+-      - name: Enforce Theater registry contract (unconditional)
+-        run: bin/debt_engine --validate
+-      - name: Theater five-field negative fixture
+-        run: python3 tests/ci/test_debt_schema_theater_rule.py
+-      - name: Enforce Nim theater static scan (unconditional)
+-        run: make check-nim-theater
+-      - name: Build bidirectional debt binding gate
+-        run: make bin/debt_integrity_gate
+-      - name: Enforce bidirectional debt registry↔code binding (unconditional)
+-        run: bin/debt_integrity_gate
+-      - name: Build decision-binding ratchet
+-        run: make bin/decision_binding_checker
+-      - name: Enforce decision-binding ratchet (unconditional)
+-        run: bin/decision_binding_checker
+-      - name: Decision-binding ratchet contract tests
+-        run: |
+-          nim c -r --hints:off --skipParentCfg --skipProjCfg \
+-            --path:$HOME/.choosenim/toolchains/nim-2.2.10 \
+-            --path:. --path:src --path:tools \
+-            --nimcache:build/nimcache/test_decision_binding_ratchet \
+-            -o:build/test_decision_binding_ratchet \
+-            tests/unit/test_decision_binding_ratchet.nim
+-      - name: Build proof-unit and writer-set consistency gate
+-        run: make bin/proof_unit_consistency_gate
+-      - name: Enforce closed-world writer-set consistency (unconditional)
+-        run: bin/proof_unit_consistency_gate
+-      - name: Enforce writer-set discovery AST oracle and mutation harness
+-        run: |
+-          nim c -r --hints:off --skipParentCfg --skipProjCfg \
+-            --path:$HOME/.choosenim/toolchains/nim-2.2.10 \
+-            --path:. --path:src --path:tools \
+-            --nimcache:build/nimcache/test_ws_mut \
+-            -o:build/test_writer_set_discovery_mutation \
+-            tests/ci/test_writer_set_discovery_mutation.nim

@@ -900,7 +900,7 @@ func evidenceStrictModeActive*(): bool {.raises: [].} =
   ## AXIOM_EVIDENCE_STRICT=1: legacy-generation claims (no strict marker) are
   ## excluded from VKD admission entirely. The env only tightens (excludes
   ## legacy); it can never relax the strict-contract requirements.
-  getEnv("AXIOM_EVIDENCE_STRICT", "") == "1"
+  getAxiomEnv(evAxiomEvidenceStrict, "") == "1"
 
 type StrictCompletenessContext* = object
   ## The CURRENT admission context a strict binding must match (measured, not

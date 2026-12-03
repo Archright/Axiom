@@ -156,11 +156,6 @@
       "type": "blob",
       "sha": "af1ddfb88c8f6b70c9881f0ed351d233b7341593"
     },
-    "src/cli/debt_cli.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "ee53818c9dd039dd830a927938f4aa61504450f7"
-    },
     "src/cli/evidence_cli.nim": {
       "mode": "100644",
       "type": "blob",
@@ -3120,11 +3115,6 @@
       "mode": "100644",
       "type": "blob",
       "sha": "e435000bb14b33b66bc8175acdf0abce777d2bfb"
-    },
-    "src/gate/runners/debt_integrity_gate.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "ae91ff4ecd72e94daeafeab503f8208150f53752"
     },
     "src/gate/runners/decision_binding_gate.nim": {
       "mode": "100644",

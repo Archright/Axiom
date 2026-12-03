@@ -10,7 +10,6 @@ const ManifestRegistry* = [
   ("conflict-marker-gate", "src/gate/runners/conflict_marker_gate"),
   ("core-invariant-gate", "src/gate/runners/core_invariant_gate.nim"),
   ("coverage-ratchet-gate", "src/gate/runners/coverage_ratchet_gate"),
-  ("debt-integrity-gate", "src/gate/runners/debt_integrity_gate"),
   ("delegation-enforcer", "src/gate/runners/delegation_enforcer.nim"),
   ("discarded-write-audit-gate", "src/gate/runners/discarded_write_audit_gate"),
   ("doc-completeness-gate", "src/gate/runners/doc_completeness_gate.nim"),

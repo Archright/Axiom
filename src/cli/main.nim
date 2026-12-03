@@ -16,7 +16,6 @@ import cli/action_interpreter_cli
 import cli/cli_outcome
 import cli/ax_workflow_cli
 import cli/vkd_sync_cli
-import cli/debt_cli
 import cli/budget_cli
 import cli/lifecycle
 import cli/version
@@ -33,7 +32,6 @@ export action_plan_cli
 export action_interpreter_cli
 export ax_workflow_cli
 export vkd_sync_cli
-export debt_cli
 export budget_cli
 
 addExitProc(proc() = deinitZ3Pool())

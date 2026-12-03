@@ -97,11 +97,6 @@ proc registerDefaultInProcessGates*() {.axiomEffect: IOEffect.} =
     proc(pm: ProjectMap; repoRoot: string;
          cf: seq[string]): bool {.nimcall, raises: [].} =
       runImportEncapsulationInProcess(pm, repoRoot))
-  # Debt reduction: baseline comparison on ProjectMap content
-  registerInProcessGate("debt-reduction-gate",
-    proc(pm: ProjectMap; repoRoot: string;
-         cf: seq[string]): bool {.nimcall, raises: [].} =
-      runDebtReductionInProcess(pm, repoRoot))
   # Monotonic whitelist: architecture policy lock file check
   registerInProcessGate("monotonic-whitelist-gate",
     proc(pm: ProjectMap; repoRoot: string;

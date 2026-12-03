@@ -655,20 +655,19 @@ if seedReady:
       # the detector fires on case-variant normative spellings …
       let demo = normativeSpellingViolation(@[
         "DOCS/agents/core_rules.md", "docs/Spec/contract.md", "agents.md",
-        "docs/debt_registry.md", "nimble.LOCK"])
+        "nimble.LOCK"])
       expect(demo.len > 0 and demo.contains("case-matches"),
         "the guard FIRES on synthetic case-variant normative spellings — " &
         demo)
       expect(demo.contains("DOCS/agents/core_rules.md") and
         demo.contains("docs/Spec/contract.md") and
         demo.contains("agents.md") and
-        demo.contains("docs/debt_registry.md") and
         demo.contains("nimble.LOCK"),
         "each synthetic case-variant (prefix and exact faces) is detected")
       # … and stays silent on canonical spellings + ordinary N-class paths
       expect(normativeSpellingViolation(@[
         "docs/spec/c.md", "docs/agents/r.md", "config/policy/p.json",
-        "config/templates/t.md", "AGENTS.md", "docs/DEBT_REGISTRY.md",
+        "config/templates/t.md", "AGENTS.md",
         "nimble.lock", "docs/evidence/e.md", "README.md"]) == "",
         "canonical spellings and ordinary paths raise no violation")
 

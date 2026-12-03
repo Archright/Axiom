@@ -16,7 +16,6 @@
     "conflict-marker-gate": {"enabled": true},
     "core-invariant-gate": {"enabled": true},
     "coverage-ratchet-gate": {"enabled": true},
-    "debt-integrity-gate": {"enabled": true},
     "delegation-enforcer": {"enabled": true},
     "discarded-write-audit-gate": {"enabled": true},
     "doc-completeness-gate": {"enabled": true},
