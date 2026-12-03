@@ -143,6 +143,30 @@ const TopologySpec* = [
     executionMode = emInterpreted
   ),
   initTopologyEntry(
+    id = "debt-marker-gate",
+    name = "Axiom debt marker gate",
+    layer = lkFunctional,
+    entry = "src/gate/runners/debt_marker_gate",
+    stages = @[skManual],
+    filesPattern = "src/",
+    passFilenames = false,
+    weight = wkMedium,
+    category = ckRule,
+    severity = svError
+  ),
+  initTopologyEntry(
+    id = "quality-ratchet-gate",
+    name = "Axiom quality ratchet gate",
+    layer = lkFunctional,
+    entry = "src/gate/runners/quality_ratchet_gate",
+    stages = @[skManual],
+    filesPattern = "src/",
+    passFilenames = false,
+    weight = wkMedium,
+    category = ckRule,
+    severity = svError
+  ),
+  initTopologyEntry(
     id = "delegation-enforcer",
     name = "Axiom delegation enforcer",
     layer = lkFunctional,
