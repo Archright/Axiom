@@ -24,7 +24,7 @@
     "src/cli/action_interpreter_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d7254d04637aaa1b17cd4335388adbbd8e15d015"
+      "sha": "bf23512389164f985aab7a05f5f39050174930fe"
     },
     "src/cli/action_invariants_sync.nim": {
       "mode": "100644",
@@ -39,7 +39,7 @@
     "src/cli/action_plan_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "52add1e61ca55a3e38cf4f171cfd9f2578b52e50"
+      "sha": "19d5b09290e0af684db2dc8437ec72517c8e411b"
     },
     "src/cli/admission_cli.nim": {
       "mode": "100644",
@@ -70,11 +70,6 @@
       "mode": "100644",
       "type": "blob",
       "sha": "b5f4b28c96be82cd689c3b6b11cc220c13ad3eb5"
-    },
-    "src/cli/budget_cli.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "316ab7101727ab9a906284353c22c8455ce46906"
     },
     "src/cli/capability_cli.nim": {
       "mode": "100644",
@@ -119,7 +114,7 @@
     "src/cli/cli_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3598c49238351f45e4e96bab5bf3c0f4610bfb89"
+      "sha": "88d9f9c9443d7b746f4426cd58891de60908733c"
     },
     "src/cli/commands/command_registry.nim": {
       "mode": "100644",
@@ -214,7 +209,7 @@
     "src/cli/main.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "069003b543b6488dcb8191f7badd7668e81bbaa9"
+      "sha": "23b712127231358088622fce7448ee61cd93f6fa"
     },
     "src/cli/merge_cli.nim": {
       "mode": "100644",
@@ -2351,11 +2346,6 @@
       "type": "blob",
       "sha": "12cbe3b024f4ec1a3cf7c607c7ff28014ff484e4"
     },
-    "src/core/types/debt_types.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "bd966db8881164fb4143741db8d5f521e8a350d2"
-    },
     "src/core/types/domain_types.nim": {
       "mode": "100644",
       "type": "blob",
@@ -4224,7 +4214,7 @@
     "src/verification/semantic_set_derivation.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "03039bb34b4dca330c5bc48e8114dc42f1316774"
+      "sha": "9c510a271743064dc5182a6be7092ce628bd9286"
     },
     "src/verification/solver/fixedpoint_engine.nim": {
       "mode": "100644",

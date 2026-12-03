@@ -11,6 +11,11 @@
 # pathSetDigest changes; the S0-c epoch triple (this file's blob sha = TWS
 # trustedAdmissionWorkflowSha = epoch_manifest productionExecutionPin) advances
 # in the same commit alongside ciEpochId N+13 -> N+14.
+# epoch N+15 (2026-12-04, ADR-0052): the budget CLI and debt ledger are
+# retired. The derived closure PATH-SET shrinks (879 -> 877), so pathSetDigest
+# changes; the S0-c epoch triple (this file's blob sha = TWS
+# trustedAdmissionWorkflowSha = epoch_manifest productionExecutionPin) advances
+# in the same commit alongside ciEpochId N+14 -> N+15.
 # admission-check — B-pinned check producer (GATE A)  [Phase B draft]
 #
 # GATE A: verifier program is built from BASE; PR tree is data only.

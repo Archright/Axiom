@@ -1,10 +1,10 @@
 {
   "version": 2,
-  "created": "2026-12-04T00:29:24+09:00",
-  "total_violations": 4151,
+  "created": "2026-12-04T05:43:50+09:00",
+  "total_violations": 4147,
   "by_severity": {
-    "warning": 3802,
-    "error": 349
+    "warning": 3799,
+    "error": 348
   },
   "violations": [
     {
@@ -15,31 +15,31 @@
       "severity": "error"
     },
     {
-      "id": "4a5be75524d2bc5adb1fc4bdaa5202aa86decffe670e13b23db98daa67df1233",
+      "id": "da25a703389c77048f1da5e840d07425e7df612a87ac65e872ef7cad87eea489",
       "rule": "SoC",
       "file": "src/cli/action_interpreter_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_interpreter_cli.nim has 41 imports (layer cli max 30)",
+      "detail": "[soc-surface-area] src/cli/action_interpreter_cli.nim has 40 imports (layer cli max 30)",
       "severity": "warning"
     },
     {
-      "id": "bc84d0488534bc7cd0abbe96f6b7be7e8a626440719fa940205122efb5712b20",
+      "id": "96787e379da4d38d18b1ea238581608136b53c3be03e887d1c1f1ed7a45fb69a",
       "rule": "SOLID",
       "file": "src/cli/action_plan_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:21 function axCommandHelpEntries spans 172 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:21 function axCommandHelpEntries spans 162 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "ec4f5486d94cb3f33b360b62c5df2a29d670444b279ca8c0c8faf96f3f5448f5",
+      "id": "fb8879cdef9d7a4cbbd6e78697211ba8c27d9a2d8be27151cbe7e9336a7887f4",
       "rule": "SOLID",
       "file": "src/cli/action_plan_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:204 function parseAxSubcommandKind spans 70 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:194 function parseAxSubcommandKind spans 68 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "80fa13eb8eaabe4b74eac52b3f346130e28f731c32861f534c2814447306b136",
+      "id": "409a522f4730e95bf417f8f564e03b54ebd4447d99d37510a93eecb89e89b34b",
       "rule": "SOLID",
       "file": "src/cli/action_plan_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:324 function planAxActions spans 130 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:312 function planAxActions spans 127 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -361,42 +361,42 @@
       "id": "0c5bf0464591dbe046b25799753a927e2c6b130f5841328d5abdf26868ab40d5",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1478 function buildDryRunJson spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1486 function buildDryRunJson spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "e4ca3c0702acfc4e086b07baad788b133afe066c0882276d46c772b8fd255db1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1589 function MergeAdmissible spans 183 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1597 function MergeAdmissible spans 183 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "17ddc9a5787b9a8f7467d02a0e5097abf0ce6ae7f20a5c0ce93bdca7c0172f45",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2373 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2381 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a51bd1f888fc80a57efdf5f6eb2338e222aad1602a5a98a598e6880404590b1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3174 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3182 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f1ec63db9241e7af6e8acf7ab2d98a05046ab93ae78ccfbf5e77430b1dd8f8e1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3299 function runMergeCli spans 78 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3307 function runMergeCli spans 78 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0eac8ea82b2c013eb3b9d5cdb18ae05f4a44bcfea2025c38a9819a5e3d9e9195",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3451 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3459 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -1884,10 +1884,10 @@
       "severity": "warning"
     },
     {
-      "id": "0a9f9c3d668d25048fcd793db618e10aad76f4d98235802e4082260aaa5d9560",
+      "id": "9cb02eda0fee98290d4f11301291e410907e44c06e8178d698f40f3e4dc4b102",
       "rule": "SOLID",
       "file": "src/core/types/debt_types.nim",
-      "detail": "[soc-surface-area] src/core/types/debt_types.nim has 57 exported functions (layer core max 15)",
+      "detail": "[soc-surface-area] src/core/types/debt_types.nim has 55 exported functions (layer core max 15)",
       "severity": "warning"
     },
     {
@@ -4029,14 +4029,7 @@
       "id": "bcd0b29111fb8a5bbf97eb4d439d9e22e91db8a0798a365bcfdca83fc4a6e876",
       "rule": "SOLID",
       "file": "src/verification/state_manager.nim",
-      "detail": "[soc-surface-area] src/verification/state_manager.nim:269 function appendThoughtTrajectory spans 54 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "d4cc195cfdc33480e77fc2a46226000fb31f405a6b6c585a6d3052f6e07334ea",
-      "rule": "SOLID",
-      "file": "src/verification/state_persistence.nim",
-      "detail": "[soc-surface-area] src/verification/state_persistence.nim:37 function reconstructProofStateFromCertificates spans 111 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/state_manager.nim:313 function appendThoughtTrajectory spans 54 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4135,13 +4128,6 @@
       "rule": "SOLID",
       "file": "src/core/boundary/gateway/gateway_generator.nim",
       "detail": "[solid-srp] src/core/boundary/gateway/gateway_generator.nim: TCC=0.19444444444444445 below threshold 0.3 (low cohesion — SRP violation)",
-      "severity": "error"
-    },
-    {
-      "id": "db9a79f9b89270f94fb4724a3783e59899fff1147237ca63336144510b6a9965",
-      "rule": "SOLID",
-      "file": "src/core/debt/debt_budget.nim",
-      "detail": "[solid-srp] src/core/debt/debt_budget.nim: LCOM=1.0 exceeds threshold 0.6 (low cohesion — SRP violation)",
       "severity": "error"
     },
     {
@@ -4278,10 +4264,10 @@
       "severity": "error"
     },
     {
-      "id": "398b1a517e256fc38a21021b78fc392b6b43a6a16214bb197bc39837d50cf9e3",
+      "id": "1145b64bb465e15a35caa89f59263e195143aebde4e54734c5d5c211eff942f0",
       "rule": "SOLID",
       "file": "src/core/types/debt_types.nim",
-      "detail": "[solid-srp] src/core/types/debt_types.nim: LCOM=0.6635338345864661 exceeds threshold 0.6 (low cohesion — SRP violation)",
+      "detail": "[solid-srp] src/core/types/debt_types.nim: LCOM=0.6444444444444444 exceeds threshold 0.6 (low cohesion — SRP violation)",
       "severity": "error"
     },
     {
@@ -5097,10 +5083,10 @@
       "severity": "warning"
     },
     {
-      "id": "a914c707ae7e479e0567aaa1835492ffb3bd75674893e4cb646295f5c7532def",
+      "id": "e63d9c11239fe45388e140ca7172973ca5da3e7502a3aedc7a49199f2f78177e",
       "rule": "SOLID",
       "file": "src/core/types/debt_types.nim",
-      "detail": "[solid-ocp] src/core/types/debt_types.nim has 24 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
+      "detail": "[solid-ocp] src/core/types/debt_types.nim has 17 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -13311,7 +13297,7 @@
       "id": "b5c5e32756fbda05de61112f462782efca16964cbd18a4dc677b409eea38c0b7",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/core/trusted/env_types.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/trusted/env_types.nim:174 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/core/trusted/env_types.nim:177 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -22153,20 +22139,6 @@
       "rule": "EFFECT-transitive-io",
       "file": "src/cli/baseline_cli.nim",
       "detail": "[effect-transitive-io] runBaselineCli transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "a9f6d8cc600f2faca25d2f9ca8bda79e317cfaf4a1e1f8bb8040da070f787d61",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/cli/budget_cli.nim",
-      "detail": "[effect-transitive-io] loadBudgetMetrics transitively reaches I/O but lacks {.raises: [].}",
-      "severity": "warning"
-    },
-    {
-      "id": "18b740d42fb4de35b542ecbc6a51edb36eebe84972d32493eb26d737ec241204",
-      "rule": "EFFECT-transitive-io",
-      "file": "src/cli/budget_cli.nim",
-      "detail": "[effect-transitive-io] renderBudgetStdoutLines transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
     {

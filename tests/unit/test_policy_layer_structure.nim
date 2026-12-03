@@ -9,7 +9,6 @@ import std/[unittest, json, strutils]
 # ── Static reads (compile-time) ──────────────────────────────────────
 
 const PolicyDispositionsJsonc* = staticRead("config/policy/policy_dispositions.json")
-const BudgetsJsonc*          = staticRead("data/debt_budgets.json")
 const ContractSchemaJsonc*   = staticRead("config/policy/contract_layer.schema.json")
 const PolicySchemaJsonc*     = staticRead("config/policy/policy_layer.schema.json")
 const ExampleBudgetDriftJsonc* = staticRead("config/policy/examples_budget_drift_info.json")
@@ -63,36 +62,20 @@ func stripJsonComments(jsonc: string): string {.raises: [].} =
 
 suite "policy layer structure":
 
-  test "all 6 JSONC artifacts parse successfully":
+  test "all 5 JSONC artifacts parse successfully":
     # Every artifact must yield a non-null JsonNode after stripping // comments.
     let d = parseJson(stripJsonComments(PolicyDispositionsJsonc))
-    let b = parseJson(stripJsonComments(BudgetsJsonc))
     let cs = parseJson(stripJsonComments(ContractSchemaJsonc))
     let ps = parseJson(stripJsonComments(PolicySchemaJsonc))
     let eb = parseJson(stripJsonComments(ExampleBudgetDriftJsonc))
     let ea = parseJson(stripJsonComments(ExampleAllowlistJsonc))
     let ev = parseJson(stripJsonComments(ExampleEvidenceJsonc))
     check d.kind != JNull
-    check b.kind != JNull
     check cs.kind != JNull
     check ps.kind != JNull
     check eb.kind != JNull
     check ea.kind != JNull
     check ev.kind != JNull
-
-  test "policy_dispositions covers every budget metric with no extras":
-    let b = parseJson(stripJsonComments(BudgetsJsonc))
-    let d = parseJson(stripJsonComments(PolicyDispositionsJsonc))
-    # Every budget metric must have a disposition entry; no extra entries.
-    var budgetKeyCount = 0
-    for k, _ in b["metrics"].pairs:
-      inc budgetKeyCount
-      check d["metrics"].hasKey(k)
-    var dispKeyCount = 0
-    for k, _ in d["metrics"].pairs:
-      inc dispKeyCount
-      check b["metrics"].hasKey(k)
-    check budgetKeyCount == dispKeyCount
 
   test "every disposition value is a valid contract disposition (INFO|WARN|ERROR)":
     # ERROR is a contract-valid disposition — escalation to hard-fail works by
