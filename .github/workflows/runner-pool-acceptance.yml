@@ -155,7 +155,7 @@ jobs:
   # (intended lag). The job gate is based on the execution tree — because the
   # epoch of the published tree must determine the verification scope of that tree.
   sl09-scope:
-    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).slim }}" ]
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 10
     outputs:
       scope_sl09: ${{ steps.scope.outputs.scope_sl09 }}
@@ -215,10 +215,10 @@ jobs:
   # documented fail-open: full execution preserves verification coverage).
   select:
     if: ${{ !(inputs.force_full || false) }}
-    # P5/holdout adoption (c*=C3, t_train_protocol §5.1/§7.1): select is LIGHT class —
-    # ubuntu-slim routing. B9/B10: slim hard 15-minute cap → timeout 20→15 (measured 50–94s,
-    # safety margin 8×). The choosenim inline recipe passed demonstration on slim (x64) (P5 §5.1).
-    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).slim }}" ]
+    # P5/holdout adoption (c*=C3, t_train_protocol §5.1/§7.1): select is LIGHT class.
+    # Admission-critical LIGHT nodes run on the standard x64 runner; the ubuntu-slim
+    # hard 15-minute cap is not admissible here (B9/B10, measured 50–94s).
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 15
     outputs:
       mode: ${{ steps.decide.outputs.mode }}
@@ -1328,7 +1328,7 @@ jobs:
   executed-jobs:
     if: ${{ always() }}
     needs: [select, sl09-scope, ci-bootstrap, candidate-build-arm, gateway-shard, gateway-identity-gate, proof-reconcile]
-    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).slim }}" ]
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 5
     outputs:
       executed_jobs: ${{ steps.aggregate.outputs.executed_jobs }}
