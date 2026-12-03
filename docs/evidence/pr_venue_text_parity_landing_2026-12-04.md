@@ -41,16 +41,12 @@ described in section 5.1 then merged head
 
 ### 2.2 #1000
 
-The architect approved PR #1000 in the 2026-12-04 session. The two messages
-are preserved below as ASCII Unicode escapes because the repository text gate
-rejects literal non-ASCII prose. The literal Korean is preserved in the
+The architect approved PR #1000 in the 2026-12-04 session. The repository text
+gate rejects literal non-ASCII prose, so this ASCII-only record gives the
+English translation below. The verbatim Korean messages are preserved in the
 pre-command local record
-`C:/Users/wintr/AppData/Local/Temp/opencode/pr1000_premerge_evidence.md`.
-
-```text
-\uB0B4\uAC00 \uC544\uD0A4\uD134\uD2B8\uB2E4. \uC2B9\uC778\uD55C\uB2E4.
-2\uB97C \uBCF4\uD3B8\uC801\uC778 \uC815\uCC45\uC73C\uB85C \uD574\uC918.
-```
+`C:/Users/wintr/AppData/Local/Temp/opencode/pr1000_premerge_evidence.md` and
+in the session transcript.
 
 English translation: "I am the architect. I approve." and "Make option 2 a
 general policy." The approval was given in response to the request that named
@@ -115,12 +111,15 @@ The audited temporary-bypass procedure was then used. Section 5.1 records it.
 
 Post-merge main runs for `57c0d8e2` all succeeded:
 
-| Run | Workflow | Event | Result |
-|---|---|---|---|
-| `47152381978` | `Push on main` | `dynamic` | success |
-| `47152385589` | `trusted-writer-set` | `push` | success |
-| `47152385449` | `fresh-prove-observation` | `push` | success |
-| `47152385526` | `axiom-operational-slice` | `push` | success (`static-gates`, `readiness-payload`, `readiness-verdict`) |
+- Run `47152381978` was the Push on main workflow on the dynamic event, and it
+  succeeded.
+- Run `47152385589` was the trusted-writer-set workflow on the push event, and
+  it succeeded.
+- Run `47152385449` was the fresh-prove-observation workflow on the push
+  event, and it succeeded.
+- Run `47152385526` was the axiom-operational-slice workflow on the push
+  event, and it succeeded with static-gates, readiness-payload, and
+  readiness-verdict.
 
 ## 5. Ruleset bypass records
 
@@ -173,12 +172,14 @@ No standing bypass was created or left behind.
 
 Post-merge main runs for `339c5f45` all succeeded:
 
-| Run | Workflow | Event | Result |
-|---|---|---|---|
-| `47163458067` | `Push on main` | `dynamic` | success |
-| `47163458708` | `trusted-writer-set` | `push` | success |
-| `47163458589` | `fresh-prove-observation` | `push` | success |
-| `47163458863` | `axiom-operational-slice` | `push` | success |
+- Run `47163458067` was the Push on main workflow on the dynamic event, and it
+  succeeded.
+- Run `47163458708` was the trusted-writer-set workflow on the push event, and
+  it succeeded.
+- Run `47163458589` was the fresh-prove-observation workflow on the push
+  event, and it succeeded.
+- Run `47163458863` was the axiom-operational-slice workflow on the push
+  event, and it succeeded.
 
 PR #999 was an earlier pin-only repair. It was closed as superseded by #1000
 and removed from the queue.
@@ -220,13 +221,16 @@ only repair.
 
 Final PR checks all passed:
 
-| Check | Run | Result |
-|---|---|---|
-| `publication-integrity` | `47165436141` | pass (`nlid` `144464109194`, `script-scan` `144464109581`, `secret-scan` `144464109798`, aggregator `144464617776`) |
-| `static-gates` | `47165436407` | pass |
-| `readiness-payload` | `47165436407` / `144465478319` | pass |
-| `readiness-verdict` | `47165436407` / `144467489230` | pass |
-| `admission-check` | `47165436397` | pass (`attest` `144465260847`, `verdict` `144466327999`, final `144467077319`) |
+- The publication-integrity check passed under run `47165436141`, with nlid job
+  `144464109194`, script-scan job `144464109581`, secret-scan job
+  `144464109798`, and aggregator job `144464617776`.
+- The static-gates check passed under run `47165436407`.
+- The readiness-payload check passed under run `47165436407` and job
+  `144465478319`.
+- The readiness-verdict check passed under run `47165436407` and job
+  `144467489230`.
+- The admission-check passed under run `47165436397`, with attest job
+  `144465260847`, verdict job `144466327999`, and final job `144467077319`.
 
 ### 8.3 Merge queue
 
@@ -259,12 +263,15 @@ The `publication-integrity` merge-group jobs all passed: `nlid`,
 - Queue latency from entry creation to merge: 6 minutes 9 seconds.
 - Post-merge main runs for `40bc86b9` all succeeded:
 
-| Run | Workflow | Event | Result |
-|---|---|---|---|
-| `47168183730` | `Push on main` | `dynamic` | success |
-| `47168184560` | `trusted-writer-set` | `push` | success |
-| `47168184943` | `fresh-prove-observation` | `push` | success |
-| `47168185165` | `axiom-operational-slice` | `push` | success (`static-gates`, `axiom-operational-slice`, `readiness-payload`, `readiness-verdict`) |
+- Run `47168183730` was the Push on main workflow on the dynamic event, and it
+  succeeded.
+- Run `47168184560` was the trusted-writer-set workflow on the push event, and
+  it succeeded.
+- Run `47168184943` was the fresh-prove-observation workflow on the push
+  event, and it succeeded.
+- Run `47168185165` was the axiom-operational-slice workflow on the push
+  event, and it succeeded with static-gates, axiom-operational-slice,
+  readiness-payload, and readiness-verdict.
 
 ## 9. Policy amendment
 
@@ -285,7 +292,8 @@ A rollback branch was prepared before #995:
 
 - Branch: `fix/revert-pr-venue-text-parity-2026-12-04`.
 - Commit: `089dc82ac`.
-- Patch: `C:/Users/wintr/AppData/Local/Temp/opencode/revert995/0001-Revert-Merge-pull-request-995-from-Archright-workstr.patch`.
+- The rollback patch is stored at the local path
+  `C:/Users/wintr/AppData/Local/Temp/opencode/revert995/0001-Revert-Merge-pull-request-995-from-Archright-workstr.patch`.
 - SHA256: `31D50A70DC9BA221510193D28D14CA42D11946853D82EDA8583FD0C7E0F91CB6`.
 - Size: 48224 bytes.
 
