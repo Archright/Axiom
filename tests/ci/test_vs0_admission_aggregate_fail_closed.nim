@@ -42,6 +42,10 @@ const
   ResultValues = ["success", "failure", "cancelled", "skipped"]
   Events = ["pull_request", "merge_group"]
   AdversarialTokens = ["", "Success", "neutral", "timed_out", "unknown"]
+  ExecutedJobsEnv = "EXECUTED_JOBS"
+  ScopeSl09Env = "SCOPE_SL09"
+  ScopeSl09ReasonEnv = "SCOPE_SL09_REASON"
+  ValidExecutedJobs = "candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=success"
 
   # 구조 계약이 고정하는 production run body의 조각들.
   AnchorSuccessCheck = "[ \"$RESULT_ANCHOR_RESOLVE\" = \"success\" ]"
@@ -382,6 +386,9 @@ proc checkContract(workflowPath: string): seq[string] =
   var expectedEnv = @["EVENT_NAME"]
   for job in NeededJobs:
     expectedEnv.add(resultEnvName(job))
+  expectedEnv.add(ExecutedJobsEnv)
+  expectedEnv.add(ScopeSl09Env)
+  expectedEnv.add(ScopeSl09ReasonEnv)
   expectedEnv.sort()
   if sortedEnv != expectedEnv:
     result.add("ENV_KEYS " & $envKeys)
@@ -397,6 +404,13 @@ proc checkContract(workflowPath: string): seq[string] =
       result.add("ENV_RESULT " & key & "='" & actual & "' expected '" & expected & "'")
 
   # run body — shell 계약.
+  if doc.env.getOrDefault(ExecutedJobsEnv, "<missing>") != "${{ needs.gateway.outputs.executed_jobs }}":
+    result.add("ENV_EXECUTED_JOBS '" & doc.env.getOrDefault(ExecutedJobsEnv, "<missing>") & "'")
+  if doc.env.getOrDefault(ScopeSl09Env, "<missing>") != "${{ needs.gateway.outputs.scope_sl09 }}":
+    result.add("ENV_SCOPE_SL09 '" & doc.env.getOrDefault(ScopeSl09Env, "<missing>") & "'")
+  if doc.env.getOrDefault(ScopeSl09ReasonEnv, "<missing>") != "${{ needs.gateway.outputs.scope_sl09_reason }}":
+    result.add("ENV_SCOPE_SL09_REASON '" & doc.env.getOrDefault(ScopeSl09ReasonEnv, "<missing>") & "'")
+
   let run = doc.runBody
   if "set -euo pipefail" notin run:
     result.add("RUN_SHELL set -euo pipefail missing")
@@ -448,6 +462,9 @@ proc successVars(): seq[(string, string)] =
   result = @[]
   for job in NeededJobs:
     result.add((resultEnvName(job), "success"))
+  result.add((ExecutedJobsEnv, ValidExecutedJobs))
+  result.add((ScopeSl09Env, "false"))
+  result.add((ScopeSl09ReasonEnv, "sl09_not_promoted"))
 
 proc withPosition(vars: seq[(string, string)];
                   job, value: string): seq[(string, string)] =
@@ -790,6 +807,33 @@ try:
       check distinctPassed == allowed
       # 전부 success는 위치마다 반복되므로 14 + anchor-skipped MG 1 = 15.
       check passed.len == 15
+
+    test "DEBT#576: executed_jobs contract - silent skip / mismatch / empty deny":
+      let doc = productionDoc()
+      check doc.ok
+      let script = writeScript("aggregate_executed_jobs.sh", doc.runBody)
+      proc varsWith(executed, scope, reason: string): seq[(string, string)] =
+        result = @[]
+        for job in NeededJobs:
+          result.add((resultEnvName(job), "success"))
+        result.add((ExecutedJobsEnv, executed))
+        result.add((ScopeSl09Env, scope))
+        result.add((ScopeSl09ReasonEnv, reason))
+        result.add(("EVENT_NAME", "merge_group"))
+      check runAggregate(script, varsWith(ValidExecutedJobs, "false", "sl09_not_promoted")) == 0
+      check runAggregate(script, varsWith(ValidExecutedJobs, "false", "sl09_not_promoted")) == 0
+      let cbSkip = "candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=skipped,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=success"
+      check runAggregate(script, varsWith(cbSkip, "false", "sl09_not_promoted")) == 0
+      check runAggregate(script, varsWith("", "false", "sl09_not_promoted")) != 0
+      let plainSkip = "candidate-build-arm=skipped,ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=success"
+      check runAggregate(script, varsWith(plainSkip, "false", "sl09_not_promoted")) != 0
+      let missing = "ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=success"
+      check runAggregate(script, varsWith(missing, "false", "sl09_not_promoted")) != 0
+      check runAggregate(script, varsWith(ValidExecutedJobs, "true", "sl09_promoted")) != 0
+      let laneRan = "candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=success,proof-reconcile=skipped(sl09_not_promoted),select=success"
+      check runAggregate(script, varsWith(laneRan, "false", "sl09_not_promoted")) != 0
+      let selFail = "candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=failure"
+      check runAggregate(script, varsWith(selFail, "false", "sl09_not_promoted")) != 0
 
     test "적대 토큰 20조합 (anchor + 비-anchor × 5토큰 × 2event)은 전부 deny":
       let doc = productionDoc()

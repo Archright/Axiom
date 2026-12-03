@@ -765,6 +765,9 @@ jobs:
           RESULT_MINT_PUBLISH: ${{ needs.mint-publish.result }}
           RESULT_VERDICT: ${{ needs.verdict.result }}
           RESULT_GATEWAY: ${{ needs.gateway.result }}
+          EXECUTED_JOBS: ${{ needs.gateway.outputs.executed_jobs }}
+          SCOPE_SL09: ${{ needs.gateway.outputs.scope_sl09 }}
+          SCOPE_SL09_REASON: ${{ needs.gateway.outputs.scope_sl09_reason }}
         run: |
           set -euo pipefail
           fail() { echo "ADMISSION_GATE: FAIL — $1 (fail-closed)" >&2; exit 1; }
@@ -790,4 +793,48 @@ jobs:
             || fail "needed job 'verdict' result='$RESULT_VERDICT' (expected 'success' — skipped/cancelled/failed must block, never green)"
           [ "$RESULT_GATEWAY" = "success" ] \
             || fail "needed job 'gateway' result='$RESULT_GATEWAY' (expected 'success' — skipped/cancelled/failed must block, never green)"
+          # DEBT#576: the gateway callee publishes the executed-job set, and GitHub
+          # reports a skipped job as "Success" even when it is a required check, so the
+          # required context alone cannot tell skipped from verified. The published set
+          # is the authority and MUST be consumed here; an unobserved or unexplained
+          # skip is fail-closed.
+          [ -n "${EXECUTED_JOBS:-}" ] \
+            || fail "gateway published no executed_jobs (skip-set unobserved, fail-closed)"
+          [ -n "${SCOPE_SL09:-}" ] \
+            || fail "gateway published no scope_sl09 (epoch authority unobserved, fail-closed)"
+          case "$SCOPE_SL09" in
+            true) EXPECT_SL09_REASON="sl09_promoted" ;;
+            false) EXPECT_SL09_REASON="sl09_not_promoted" ;;
+            *) fail "gateway scope_sl09='$SCOPE_SL09' is not true|false (fail-closed)" ;;
+          esac
+          [ "${SCOPE_SL09_REASON:-}" = "$EXPECT_SL09_REASON" ] \
+            || fail "gateway scope_sl09_reason='${SCOPE_SL09_REASON:-}' != '$EXPECT_SL09_REASON' (fail-closed)"
+          EXPECTED_EXECUTED_NAMES="candidate-build-arm,ci-bootstrap,gateway-identity-gate,gateway-shard,proof-reconcile,select"
+          OBSERVED_EXECUTED_NAMES="$(printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | cut -d= -f1 | LC_ALL=C sort | paste -sd, -)"
+          [ "$OBSERVED_EXECUTED_NAMES" = "$EXPECTED_EXECUTED_NAMES" ] \
+            || fail "executed_jobs coverage mismatch (expected [$EXPECTED_EXECUTED_NAMES], observed [$OBSERVED_EXECUTED_NAMES])"
+          for EXECUTED_TOKEN in $(printf '%s' "$EXECUTED_JOBS" | tr ',' ' '); do
+            EXECUTED_NAME="${EXECUTED_TOKEN%%=*}"
+            EXECUTED_CONCL="${EXECUTED_TOKEN#*=}"
+            case "$EXECUTED_CONCL" in
+              success) : ;;
+              skipped)
+                [ "$EXECUTED_NAME" = "ci-bootstrap" ] \
+                  || fail "executed_jobs: '$EXECUTED_NAME' skipped without an epoch reason token (silent skip, fail-closed)" ;;
+              "skipped(sl09_not_promoted)")
+                [ "$SCOPE_SL09" = "false" ] \
+                  || fail "executed_jobs: '$EXECUTED_NAME' claims sl09_not_promoted while scope_sl09=true (contradiction, fail-closed)" ;;
+              *)
+                fail "executed_jobs: '$EXECUTED_NAME' has unrecognized conclusion '$EXECUTED_CONCL' (fail-closed)" ;;
+            esac
+          done
+          if [ "$SCOPE_SL09" = "false" ]; then
+            for SL09_LANE in candidate-build-arm gateway-shard gateway-identity-gate proof-reconcile; do
+              printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx "$SL09_LANE=skipped(sl09_not_promoted)" \
+                || fail "executed_jobs: SL-09 lane '$SL09_LANE' is not skipped(sl09_not_promoted) under scope_sl09=false (fail-closed)"
+            done
+          fi
+          printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx 'select=success' \
+            || fail "executed_jobs: 'select' did not succeed on the admission caller path (fail-closed)"
+          echo "[verdict] executed_jobs contract OK (scope_sl09=$SCOPE_SL09 reason=$SCOPE_SL09_REASON): $EXECUTED_JOBS"
           echo "[verdict] OK — anchor-resolve ∧ closure-deriver ∧ attest ∧ mint-prepare ∧ mint-publish ∧ verdict ∧ gateway callee succeeded"
