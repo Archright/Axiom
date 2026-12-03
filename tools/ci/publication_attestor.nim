@@ -50,7 +50,6 @@ const
     "admission-check",
     "axiom-operational-slice",
     "bsec-integrity",
-    "debt-registry-gate",
     "generation-acceptance",
     "publication-integrity",
   ]

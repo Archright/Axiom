@@ -7,7 +7,7 @@ cli-build
 conflict-marker-gate
 core-invariant-gate
 coverage-ratchet-gate
-debt-integrity-gate
+debt-marker-gate
 decision-binding-gate
 delegation-enforcer
 discarded-write-audit-gate
@@ -39,6 +39,7 @@ policy-validator
 procedure-gate
 proof-universe-lock-gate
 quality-gate-runner
+quality-ratchet-gate
 readiness-start-gate
 release-version-gate
 reliability-gate

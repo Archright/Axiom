@@ -46,6 +46,7 @@ type
     evHermeticBuilding = "AXIOM_HERMETIC_BUILDING"
     evStateLedgerPath = "AXIOM_STATE_LEDGER_PATH"
     evStatePath = "AXIOM_STATE_PATH"
+    evStateDir = "AXIOM_STATE_DIR"
     evInProcessDispatch = "AXIOM_INPROCESS_DISPATCH"
     evLowOverhead = "AXIOM_LOW_OVERHEAD"
     evSkipHeavyTests = "AXIOM_SKIP_HEAVY_TESTS"
@@ -71,6 +72,7 @@ type
     evLlmApiUrl = "AXIOM_LLM_API_URL"
     evLlmApiKey = "AXIOM_LLM_API_KEY"
     evLlmModel = "AXIOM_LLM_MODEL"
+    evLlmCmd = "AXIOM_LLM_CMD"
 
     # ── Debt / coverage ──────────────────────────────────────────────────
     evCriticalDebtThreshold = "AXIOM_CRITICAL_DEBT_THRESHOLD"
@@ -101,6 +103,7 @@ type
 
     # ── Root / path ──────────────────────────────────────────────────────
     evAxiomRepoRoot = "AXIOM_REPO_ROOT"
+    evAxiomRepo = "AXIOM_REPO"
     evRoot = "AXIOM_ROOT"
     evLegacyPythonPath = "AXIOM_LEGACY_PYTHON_PATH"
 
@@ -111,9 +114,11 @@ type
     evTmpDir = "TMPDIR"
     evLang = "LANG"
     evLcAll = "LC_ALL"
+    evAppData = "APPDATA"
 
     # ── CI platform ──────────────────────────────────────────────────────
     evCiEvidenceMaxAgeHours = "AXIOM_CI_EVIDENCE_MAX_AGE_HOURS"
+    evAxiomEvidenceStrict = "AXIOM_EVIDENCE_STRICT"
     evCircleciEvent = "CIRCLECI_EVENT"
     evCircleSchedule = "CIRCLE_SCHEDULE"
     evGithubEventName = "GITHUB_EVENT_NAME"
@@ -138,27 +143,32 @@ type
     evAxiomTsLeanParser = "AXIOM_TS_LEAN_PARSER"
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc envName*(key: EnvVar): string {.raises: [].} =
+func envName*(key: EnvVar): string {.raises: [].} =
   ## Convert an EnvVar enum to its environment variable name string.
   ## This is the single conversion point; all procs below use this.
   repr(key)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc getAxiomEnv*(key: EnvVar, default: string = ""): string {.raises: [].} =
+func getAxiomEnv*(key: EnvVar, default: string = ""): string {.raises: [].} =
   ## The ONLY permitted way to read environment variables.
   ## All other modules MUST use this instead of getEnv().
-  getEnv(envName(key), default)
+  ## The guard-ring treats env reads as pure configuration projection; the
+  ## side-effect escape is confined to this single audited boundary.
+  {.cast(noSideEffect).}:
+    getEnv(envName(key), default)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc getAxiomEnvOr*(key: EnvVar, fallback: string): string {.raises: [].} =
+func getAxiomEnvOr*(key: EnvVar, fallback: string): string {.raises: [].} =
   ## Variant that requires an explicit fallback (no silent empty default).
-  let val = getEnv(envName(key), "")
-  if val.len == 0: fallback else: val
+  {.cast(noSideEffect).}:
+    let val = getEnv(envName(key), "")
+    if val.len == 0: fallback else: val
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc hasAxiomEnv*(key: EnvVar): bool {.raises: [].} =
+func hasAxiomEnv*(key: EnvVar): bool {.raises: [].} =
   ## Check if an env var is set without reading its value.
-  existsEnv(envName(key))
+  {.cast(noSideEffect).}:
+    existsEnv(envName(key))
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 proc setAxiomEnv*(key: EnvVar, value: string) {.raises: [OSError].} =

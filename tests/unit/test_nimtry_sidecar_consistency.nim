@@ -16,7 +16,7 @@
 ## prove nothing about fail-closed.
 
 import std/[json, os, unittest]
-import gate/runners/debt_integrity_gate
+import gate/runners/quality_ratchet_gate
 
 const SidecarRel = "data/nimtry_live_count.json"
 const TestHead = "abc1234def5678abc1234def5678abc1234def56"

@@ -68,10 +68,6 @@ proc findInProcessRunner(gateId: string): InProcessGateProc {.raises: [], axiomE
 # ─── Pure helper procs for approved light gates ─────────────────────────────
 
 const
-  DebtArchitecturePath = "data/architecture_debt.json"
-  DebtRegistryPath = "data/debt_registry.json"
-  DebtLedgerPath = "data/debt_ledger.json"
-  DebtDefaultCriticalThreshold = 20
   DocAgmdPath = "AGENTS.md"
   DocRequiredSections = ["§0.", "§1.", "§2.", "§3."]
   DocRequiredDocs = [
@@ -97,7 +93,7 @@ proc jsonInt*(node: JsonNode): int {.gcsafe, raises: [].} =
     return 0
   result = node.getInt(0)
 
-proc jsonField*(node: JsonNode; key: string): JsonNode {.gcsafe, raises: [].} =
+proc jsonField*(node: JsonNode; key: string): JsonNode {.gcsafe, raises: [], axiomDecision(id = "DECISION-0840", reason = "In-process dispatch must reject malformed gate payloads without raising across the gate boundary", adr = "docs/adr/0025-gateway-landing-authority.md", introduced = "v35").} =
   if node == nil or not node.hasKey(key):
     return nil
   try:
@@ -105,307 +101,6 @@ proc jsonField*(node: JsonNode; key: string): JsonNode {.gcsafe, raises: [].} =
   except CatchableError:
     return nil
 
-proc allAsciiDigit*(s: string): bool {.gcsafe, raises: [].} =
-  if s.len == 0:
-    return false
-  for c in s:
-    if c notin {'0'..'9'}:
-      return false
-  true
-
-proc validateDebtArchitectureImpl(content: string; relPath: string; findings: var seq[string]) {.gcsafe, raises: [].} =
-  var json: JsonNode
-  try:
-    json = parseJson(content)
-  except CatchableError:
-    findings.add(relPath & ": Invalid JSON")
-    return
-
-  let versionNode = jsonField(json, "version")
-  if versionNode == nil:
-    findings.add(relPath & ": Missing required key: 'version'")
-  elif versionNode.kind != JInt:
-    findings.add(relPath & ": 'version' must be int")
-
-  let entriesNode = jsonField(json, "entries")
-  if entriesNode == nil:
-    findings.add(relPath & ": Missing required key: 'entries'")
-  elif entriesNode.kind != JArray:
-    findings.add(relPath & ": 'entries' must be array")
-  else:
-    for idx in 0..<entriesNode.len:
-      let entry = entriesNode[idx]
-      if entry.kind != JObject:
-        findings.add(&"{relPath}: entries[{idx}] must be object")
-        continue
-      if jsonString(entry{"file"}).len == 0:
-        findings.add(&"{relPath}: entries[{idx}].file must be non-empty string")
-      if jsonInt(entry{"count"}) <= 0:
-        findings.add(&"{relPath}: entries[{idx}].count must be > 0")
-      if jsonString(entry{"firstSeen"}).len == 0:
-        findings.add(&"{relPath}: entries[{idx}].firstSeen must be string")
-      if jsonString(entry{"lastSeen"}).len == 0:
-        findings.add(&"{relPath}: entries[{idx}].lastSeen must be string")
-      if jsonString(entry{"contentHash"}).len == 0:
-        findings.add(&"{relPath}: entries[{idx}].contentHash must be string")
-
-proc validateDebtRegistryImpl(content: string; relPath: string; findings: var seq[string]) {.gcsafe, raises: [].} =
-  var json: JsonNode
-  try:
-    json = parseJson(content)
-  except CatchableError:
-    findings.add(relPath & ": Invalid JSON")
-    return
-
-  let entriesNode = jsonField(json, "entries")
-  if entriesNode == nil:
-    findings.add(relPath & ": Missing required key: 'entries'")
-    return
-  if entriesNode.kind != JArray:
-    findings.add(relPath & ": 'entries' must be array")
-    return
-
-  for idx in 0..<entriesNode.len:
-    let entry = entriesNode[idx]
-    if entry.kind != JObject:
-      findings.add(&"{relPath}: entries[{idx}] must be object")
-      continue
-    let id = jsonString(entry{"id"})
-    if id.len == 0 or not id.startsWith("DEBT#") or not allAsciiDigit(id[5 .. ^1]):
-      findings.add(&"{relPath}: entries[{idx}].id must be DEBT#digits")
-    let severity = jsonString(entry{"severity"})
-    if severity notin ["critical", "high", "medium", "low"]:
-      findings.add(&"{relPath}: entries[{idx}].severity must be critical|high|medium|low")
-    let status = jsonString(entry{"status"})
-    if status notin ["open", "closed", "deferred", "resolved"]:
-      findings.add(&"{relPath}: entries[{idx}].status must be open|closed|deferred|resolved")
-    if jsonString(entry{"category"}).len == 0:
-      findings.add(&"{relPath}: entries[{idx}].category must be non-empty string")
-    if jsonString(entry{"description"}).len == 0:
-      findings.add(&"{relPath}: entries[{idx}].description must be non-empty string")
-
-proc validateDebtLedgerImpl(content: string; relPath: string; findings: var seq[string]) {.gcsafe, raises: [].} =
-  var json: JsonNode
-  try:
-    json = parseJson(content)
-  except CatchableError:
-    findings.add(relPath & ": Invalid JSON")
-    return
-
-  # Version: must be exactly "1.1.0" — fail-closed
-  let versionNode = jsonField(json, "version")
-  if versionNode == nil or versionNode.kind != JString:
-    findings.add(relPath & ": 'version' must be string")
-    return
-  if versionNode.getStr() != "1.1.0":
-    findings.add(relPath & ": version must be '1.1.0', got '" & versionNode.getStr() & "'")
-    return
-
-  # Records array: required
-  let recordsNode = jsonField(json, "records")
-  if recordsNode == nil or recordsNode.kind != JArray:
-    findings.add(relPath & ": Missing or invalid 'records' array")
-    return
-
-  for idx in 0..<recordsNode.len:
-    let entry = recordsNode[idx]
-    if entry.kind != JObject:
-      findings.add(&"{relPath}: records[{idx}] must be object")
-      continue
-
-    # id: BUDGET#NNN
-    let idStr = jsonString(entry{"id"})
-    if idStr.len == 0:
-      findings.add(&"{relPath}: records[{idx}].id must be non-empty string")
-    elif not idStr.startsWith("BUDGET#") or idStr.len != 10 or not allAsciiDigit(idStr[7 .. ^1]):
-      findings.add(&"{relPath}: records[{idx}].id: invalid format '{idStr}', expected BUDGET#NNN")
-
-    # category: must be "BudgetCategory"
-    let category = jsonString(entry{"category"})
-    if category != "BudgetCategory":
-      findings.add(&"{relPath}: records[{idx}].category must be 'BudgetCategory'")
-
-    # description: non-empty string
-    if jsonString(entry{"description"}).len == 0:
-      findings.add(&"{relPath}: records[{idx}].description must be non-empty string")
-
-    # budgetCategory: enum membership
-    let budgetCategory = jsonString(entry{"budgetCategory"})
-    if budgetCategory notin ["bcImportLint", "bcLayerViolation", "bcEffectViolation",
-                                 "bcNimtryViolation", "bcDebtRegistryOpen", "bcDebtRegistryClosed"]:
-      findings.add(&"{relPath}: records[{idx}].budgetCategory: invalid value '{budgetCategory}'")
-
-    # metric: non-empty string
-    if jsonString(entry{"metric"}).len == 0:
-      findings.add(&"{relPath}: records[{idx}].metric must be non-empty string")
-
-    # baseline: int ≥ 0
-    if entry{"baseline"}.kind != JInt:
-      findings.add(&"{relPath}: records[{idx}].baseline must be int")
-    elif jsonInt(entry{"baseline"}) < 0:
-      findings.add(&"{relPath}: records[{idx}].baseline must be ≥ 0")
-
-    # target: int ≥ 0
-    if entry{"target"}.kind != JInt:
-      findings.add(&"{relPath}: records[{idx}].target must be int")
-    elif jsonInt(entry{"target"}) < 0:
-      findings.add(&"{relPath}: records[{idx}].target must be ≥ 0")
-
-    # current: int ≥ 0
-    if entry{"current"}.kind != JInt:
-      findings.add(&"{relPath}: records[{idx}].current must be int")
-    elif jsonInt(entry{"current"}) < 0:
-      findings.add(&"{relPath}: records[{idx}].current must be ≥ 0")
-
-    # severity: low|medium|high
-    let severity = jsonString(entry{"severity"})
-    if severity notin ["low", "medium", "high"]:
-      findings.add(&"{relPath}: records[{idx}].severity must be low|medium|high")
-
-    # source: non-empty string
-    if jsonString(entry{"source"}).len == 0:
-      findings.add(&"{relPath}: records[{idx}].source must be non-empty string")
-
-    # status: open|closed
-    let status = jsonString(entry{"status"})
-    if status notin ["open", "closed"]:
-      findings.add(&"{relPath}: records[{idx}].status must be open|closed")
-
-    # resolution: WONT_FIX|FIXED
-    let resolution = jsonString(entry{"resolution"})
-    if resolution notin ["WONT_FIX", "FIXED"]:
-      findings.add(&"{relPath}: records[{idx}].resolution must be WONT_FIX|FIXED")
-
-    # lastVerifiedAt: non-empty string
-    if jsonString(entry{"lastVerifiedAt"}).len == 0:
-      findings.add(&"{relPath}: records[{idx}].lastVerifiedAt must be non-empty string")
-
-proc collectArchDebtPaths(registryJson: JsonNode): seq[string] {.gcsafe, raises: [].} =
-  let entriesNode = jsonField(registryJson, "entries")
-  if entriesNode == nil:
-    return
-  for entry in entriesNode:
-    if entry.kind == JObject:
-      let file = jsonString(entry{"file"})
-      if file.len > 0:
-        result.add(file)
-
-proc collectOpenCriticalFiles(registryJson: JsonNode): seq[string] {.gcsafe, raises: [].} =
-  let entriesNode = jsonField(registryJson, "entries")
-  if entriesNode == nil:
-    return
-  for entry in entriesNode:
-    if entry.kind != JObject:
-      continue
-    if jsonString(entry{"status"}) == "open" and jsonString(entry{"severity"}) == "critical":
-      let files = entry{"files"}
-      if files.kind == JArray:
-        for fileNode in files:
-          let raw = jsonString(fileNode)
-          for part in raw.split(","):
-            var p = part.strip()
-            let parenStart = p.find('(')
-            if parenStart >= 0:
-              p = p[0 ..< parenStart].strip()
-            if p.endsWith("."):
-              p = p[0 ..< ^1].strip()
-            if p.len > 0 and not p.endsWith(".nim") and not p.contains('.'):
-              p.add("/")
-            if p.len > 0:
-              result.add(p)
-
-proc fileMatchesDebtRef(archPath, refPath: string): bool {.gcsafe, raises: [].} =
-  if archPath.len == 0 or refPath.len == 0:
-    return false
-  if archPath == refPath:
-    return true
-  if archPath.endsWith(refPath) or refPath.endsWith(archPath):
-    return true
-  archPath.contains(refPath) or refPath.contains(archPath)
-
-proc validateDebtAllImpl(archContent, registryContent, ledgerContent: string;
-                         criticalThreshold: int): seq[string] {.gcsafe, raises: [].} =
-  var findings: seq[string] = @[]
-  validateDebtArchitectureImpl(archContent, DebtArchitecturePath, findings)
-  validateDebtRegistryImpl(registryContent, DebtRegistryPath, findings)
-  validateDebtLedgerImpl(ledgerContent, DebtLedgerPath, findings)
-
-  if findings.len > 0:
-    return findings
-
-  var archJson: JsonNode
-  var registryJson: JsonNode
-  try:
-    archJson = parseJson(archContent)
-    registryJson = parseJson(registryContent)
-  except CatchableError:
-    findings.add("Cross-file debt validation failed to parse JSON")
-    return findings
-
-  let openCriticalFiles = collectOpenCriticalFiles(registryJson)
-  let archFiles = collectArchDebtPaths(registryJson)
-
-  for critRef in openCriticalFiles:
-    var found = false
-    for archPath in archFiles:
-      if fileMatchesDebtRef(archPath, critRef):
-        found = true
-        break
-    if not found:
-      findings.add(&"Open critical registry ref '{critRef}' has no matching file in {DebtArchitecturePath}")
-
-  if openCriticalFiles.len > criticalThreshold:
-    findings.add(&"Open critical count {openCriticalFiles.len} exceeds threshold {criticalThreshold}")
-
-  findings
-
-proc runDebtCtGateInProcess*(ctx: InProcessGateContext): GateResult {.gcsafe, raises: [].} =
-  ## Debt CT validation using the fixed data-file slice.
-  ## No git subprocess, no quit(), no global mutation.
-  result = GateResult(
-    ok: true,
-    name: "debt-ct-gate",
-    stdout: "",
-    duration: initDuration(),
-    failureReason: "")
-
-  var findings: seq[string] = @[]
-  var archContent = ""
-  var registryContent = ""
-  var ledgerContent = ""
-
-  for relPath in [DebtArchitecturePath, DebtRegistryPath, DebtLedgerPath]:
-    let absPath = ctx.repoRoot / relPath
-    if not fileExists(absPath):
-      findings.add("Missing required file: " & relPath)
-      continue
-    let content = readFileAt(ctx.repoRoot, relPath, "debt-ct-gate")
-    if content.len == 0:
-      findings.add("Empty required file: " & relPath)
-      continue
-    case relPath
-    of DebtArchitecturePath: archContent = content
-    of DebtRegistryPath: registryContent = content
-    of DebtLedgerPath: ledgerContent = content
-
-  if findings.len == 0:
-    var criticalThreshold = DebtDefaultCriticalThreshold
-    let envThreshold = getAxiomEnv(evCriticalDebtThreshold, "")
-    if envThreshold.len > 0:
-      let thresholdRes = safeParseInt(envThreshold)
-      if thresholdRes.isOk:
-        criticalThreshold = thresholdRes.get
-
-    let errors = validateDebtAllImpl(archContent, registryContent, ledgerContent, criticalThreshold)
-    for err in errors:
-      findings.add(err)
-
-  if findings.len > 0:
-    result.ok = false
-    result.stdout = findings.join("\n")
-    result.failureReason = "Debt CT validation failed"
-  else:
-    result.stdout = "All debt JSON validation checks passed."
 
 proc hasRecentDocHistory(repoRoot: string): bool {.gcsafe, raises: [].} =
   let historyDir = repoRoot / DocHistoryDir
@@ -466,8 +161,6 @@ proc runDocCompletenessGateInProcess*(ctx: InProcessGateContext): GateResult {.g
 proc runGateInProcess*(ctx: InProcessGateContext): GateResult {.gcsafe, raises: [].} =
   ## Dispatch an allowlisted light gate without spawning a subprocess.
   case ctx.gateId
-  of "debt-ct-gate":
-    return runDebtCtGateInProcess(ctx)
   of "doc-completeness-gate":
     return runDocCompletenessGateInProcess(ctx)
   of "trust-commit-scope":
@@ -545,7 +238,7 @@ proc isLowOverheadMode*(): bool {.raises: [], axiomEffect: IOEffect, tags: [Axio
   except CatchableError:
     return false
 
-proc wrapWithCgroupsIfNeeded*(cmd: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc wrapWithCgroupsIfNeeded*(cmd: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision(id = "DECISION-0840", reason = "Cgroup wrapping must degrade to the original command when the wrapper is unavailable", adr = "docs/adr/0025-gateway-landing-authority.md", introduced = "v35").} =
   ## Conditionally wrap a command with cgroups.
   ## Returns the original command unchanged if low-overhead mode is active
   ## or if systemd-run is unavailable.

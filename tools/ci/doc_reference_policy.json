@@ -3,11 +3,6 @@
     "policy": "HISTORICAL_ALLOWED",
     "comment": "Superseded historical audit result; authoritative decision is tracked CONDITIONAL-GO_2026-08-17.md. Absence in fresh clone is expected (INVARIANT-DRP-3)."
   },
-  "docs/audit/report_counts.json": {
-    "policy": "GENERATED_ALLOWED",
-    "reproducerTarget": "make audit-dir-doc",
-    "comment": "Deterministically regenerated debt report produced by tools/debt_engine.nim via make audit-dir-doc. Absence allowed only because the canonical reproducer target exists and is confirmed by the validator (INVARIANT-DRP-4/4a)."
-  },
   "docs/spec/self_hosted_ci_migration.md": {
     "policy": "HISTORICAL_ALLOWED",
     "comment": "Deleted in the CI=0 cutover (2026-09-20, evidence: data/reports/ci0-cutover-20260920/). AGENTS.md (kept unchanged per architect decision) still cites it as the historical self-hosted CI migration rationale; absence is expected and the reference documents deleted history, not a live dependency (INVARIANT-DRP-3)."
@@ -60,8 +55,7 @@
   "docs/versioning.md": {
     "policy": "EXTERNAL_ALLOWED",
     "comment": "Denotes the CHARON upstream repository doc (the Charon pin consumer contract), never an Axiom repo file — referenced from docs/spec/llbc_quirks.md Q9 (charon 0.1.281 measured 2026-10-12). Unclassified default MUST_EXIST mis-classified the upstream path as a repo-relative target."
-  }
-,
+  },
   "src/rest/data/fpt-2026-03-10/repos.json": {
     "policy": "EXTERNAL_ALLOWED",
     "comment": "Denotes the github/docs upstream repository source snapshot (REST rules schema supplying WorkflowFileReference), never an Axiom repo file — referenced from docs/spec/gh_automerge_merge_queue_quirks.md Q9 (fetched 2026-11-02 via Context7 /github/docs). Unclassified default MUST_EXIST mis-classified the upstream path as a repo-relative target."
@@ -73,8 +67,7 @@
   "src/rest/data/fpt-2026-03-10/checks.json": {
     "policy": "EXTERNAL_ALLOWED",
     "comment": "Denotes the github/docs upstream repository REST checks schema snapshot (commit check-runs endpoint per_page default 30 / max 100), never an Axiom repo file — referenced from docs/spec/gh_run_observation_quirks.md Q19 re-measurement (fetched 2026-11-13 via Context7 /github/docs). Unclassified default MUST_EXIST mis-classified the upstream path as a repo-relative target."
-  }
-,
+  },
   "docs/evidence/resid22_org_repin_closure_2026-11-02.md": {
     "policy": "HISTORICAL_ALLOWED",
     "comment": "Deleted in the publication clean-origin history rewrite (2026-11-08; main 2c48285d→df378f60, rewrite window audited in PR #25 docs/evidence/sal10_publication/E7_laneb_history_rewrite_execution.md). ADR-0040 cites it as the point-in-time repin closure evidence; the reference documents deleted history, not a live dependency (INVARIANT-DRP-3)."
@@ -86,5 +79,93 @@
   "docs/evidence/ci_provider_failover_2026-10-23.md": {
     "policy": "HISTORICAL_ALLOWED",
     "comment": "Deleted in the publication clean-origin history rewrite (2026-11-08; PR #25 E7 audit). docs/spec/ci_provider_failover_quirks.md cites it as the failover observation evidence; historical anchor, not a live dependency (INVARIANT-DRP-3)."
+  },
+  "docs/DEBT_REGISTRY.md": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/cli/debt_cli.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/core/audit/theater_skip.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/core/debt/debt_events.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/core/debt/debt_integrity.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/core/debt/debt_pipeline.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/core/debt/debt_projection.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/gate/runners/architecture_config_gate.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/gate/runners/debt_integrity_gate.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/gate/runners/debt_scan_gate.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/generated/debt_constants.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "src/infrastructure/debt_audit/audit_snapshot.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "tools/check_debt_sync.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "tools/debt_ct_validator.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "tools/debt_engine.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "tools/debt_gc.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "tools/hotspot_ranker.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "tools/ingest_audit_debt.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 (2026-12-03 GitHub-Issues debt-authority cutover). Remaining references in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "tools/debt_codegen.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Debt-registry toolchain path retired with the internal registry (ADR-0052). References in historical specs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "tools/debt_registry_gen.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Debt-registry toolchain path retired with the internal registry (ADR-0052). References in historical specs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "tools/debt_registry_sync.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Debt-registry toolchain path retired with the internal registry (ADR-0052). References in historical specs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
+  },
+  "docs/audit/report_counts.json": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Generated audit report reference; the file is not part of a fresh clone. Absence is expected (INVARIANT-DRP-3)."
   }
 }

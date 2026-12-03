@@ -48,7 +48,7 @@ func buildDefaultRequest*(prompt: string; model: string = DefaultModel;
 func httpLLMBackend*(apiUrl: string; apiKey: string): LLMBackend =
   let _ = apiUrl  # retained for backward compatibility
   let _ = apiKey  # retained for backward compatibility
-  let llmCmd = getEnv("AXIOM_LLM_CMD", "kimi")
+  let llmCmd = getAxiomEnv(evLlmCmd, "kimi")
   result = proc(req: LLMRequest): LLMResponse {.gcsafe, raises: [].} =
     {.cast(raises: []).}:
       try:
@@ -173,7 +173,7 @@ proc resolveDefaultBackend*(): Option[LLMBackend] {.raises: [], axiomEffect: IOE
     opencodePath = ""
   if opencodePath.len == 0:
     when defined(windows):
-      let appData = getEnv("APPDATA")
+      let appData = getAxiomEnv(evAppData)
       if appData.len > 0:
         let candidate = joinPath(appData, "npm", "opencode.cmd")
         try:

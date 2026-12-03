@@ -26,6 +26,7 @@ axiomLayer "infrastructure"
 import std/[algorithm, json, os, strutils, tables, sets]
 
 import core/axiom_pragmas
+import core/trusted/env_access
 import core/crypto/hash_kernel
 import core/types/certificate_types
 import core/types/verification_tier
@@ -891,7 +892,7 @@ proc loadProposalTargets(path: string; targets: var seq[string]): string {.
   ""
 
 func defaultVaultDir(): string {.raises: [].} =
-  let state = getEnv("AXIOM_STATE_DIR", "")
+  let state = getAxiomEnv(evStateDir, "")
   if state.len > 0: state / "build" / "certificates"
   else: "build" / "certificates"
 

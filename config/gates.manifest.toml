@@ -52,8 +52,13 @@ file = "src/gate/runners/coverage_ratchet_gate.nim"
 type = "quality"
 
 [[gates]]
-id = "debt-integrity-gate"
-file = "src/gate/runners/debt_integrity_gate.nim"
+id = "debt-marker-gate"
+file = "src/gate/runners/debt_marker_gate.nim"
+type = "quality"
+
+[[gates]]
+id = "quality-ratchet-gate"
+file = "src/gate/runners/quality_ratchet_gate.nim"
 type = "quality"
 
 [[gates]]

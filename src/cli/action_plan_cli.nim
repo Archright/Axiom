@@ -267,8 +267,6 @@ func parseAxSubcommandKind(token: string): Option[AxSubcommandKind] =
     some(axSubcommandLanding)
   of "evidence":
     some(axSubcommandEvidence)
-  of "debt":
-    some(axSubcommandDebt)
   of "capability":
     some(axSubcommandCapability)
   else:
@@ -436,9 +434,6 @@ func planAxActions*(args: seq[string]): seq[CliAction] =
     return
   of axSubcommandStatus:
     result.add(dispatchCommandAction(cliCommandStatus, subArgs))
-    return
-  of axSubcommandDebt:
-    result.add(dispatchCommandAction(cliCommandDebt, subArgs))
     return
   of axSubcommandBudget:
     result.add(dispatchCommandAction(cliCommandBudget, subArgs))

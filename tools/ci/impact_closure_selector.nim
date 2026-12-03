@@ -505,29 +505,6 @@ proc mapToWorkUnits*(changedFiles: seq[ChangedFile]): seq[AffectedUnit] =
           else:
             affected[unit.id].reason &= "; generated code change propagates"
 
-  # Step 5: data/debt_registry.json changes affect W1 (check-debt reads it)
-  for cf in changedFiles:
-    if cf.path == "data/debt_registry.json":
-      if "W1" notin affected:
-        let w1Idx = units.findIt(it.id == "W1")
-        if w1Idx >= 0:
-          affected["W1"] = AffectedUnit(
-            unit: units[w1Idx],
-            reason: "semantic: tools/debt_engine.nim reads data/debt_registry.json at runtime (line 94)"
-          )
-
-  # Step 5b: docs/DEBT_REGISTRY.md changes affect W1 (check-debt reads the
-  # markdown too — tools/debt_engine.nim MarkdownPath; docs classification fix 2026-09-23).
-  for cf in changedFiles:
-    if cf.path == "docs/DEBT_REGISTRY.md":
-      if "W1" notin affected:
-        let w1Idx = units.findIt(it.id == "W1")
-        if w1Idx >= 0:
-          affected["W1"] = AffectedUnit(
-            unit: units[w1Idx],
-            reason: "semantic: make check-debt → bin/debt_engine --validate reads docs/DEBT_REGISTRY.md (tools/debt_engine.nim MarkdownPath)"
-          )
-
   # Step 6: config/readiness_policy.json changes affect W7
   for cf in changedFiles:
     if cf.path == "config/readiness_policy.json":

@@ -17,9 +17,5 @@
   ".agents/skills/",
   "bin/auto_heal",
   "src/core/pure/README.md",
-  "tools/annotate_certified_exemptions.nim",
-  "tools/debt_cli.nim",
-  "tools/debt_codegen.nim",
-  "tools/debt_registry_gen.nim",
-  "tools/debt_registry_sync.nim"
+  "tools/annotate_certified_exemptions.nim"
 ]

@@ -50,8 +50,6 @@ when defined(axiomStrict):
             const grandfatherExceptions: seq[string] = @[
               "unified_gate_runner.nim",
               "documentation_first_gate.nim",
-              "architecture_config_gate.nim",
-              "debt_scan_gate.nim",
               "logging_policy_gate.nim",
               "codec_codegen.nim",
               "gate_memo.nim",

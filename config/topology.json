@@ -1126,10 +1126,6 @@
         "domain": "gate",
         "subdomain": "root"
       },
-      "src/gate/runners/debt_scan_gate.nim": {
-        "domain": "gate",
-        "subdomain": "root"
-      },
       "src/gate/runners/dependency_rules_gate.nim": {
         "domain": "gate",
         "subdomain": "root"

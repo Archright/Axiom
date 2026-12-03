@@ -65,7 +65,6 @@ const
     "config.nims",
     "config/effects.nims",
     "src/gate/config.nims",
-    "src/gate/runners/debt_integrity_gate.nim",
   ]
   ## PATH에 있다고 보장되는 외부 도구/셸 내장 (레포 코드가 아님 → args 미분석).
   ## 추가는 심사 대상 — 미지의 실행 이름은 UNRESOLVED로 거부된다.

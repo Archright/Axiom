@@ -360,7 +360,3 @@ when not defined(AXIOM_GATE_BOND):
           echo "  - ", dirPath / m
         echo "[Axiom] Run: bin/build_metadata_generator && nim c -r tools/regen_index.nim"
         quit(1)
-
-# Compile-time debt sync guard
-when not defined(nimcheck):
-  include "../src/generated/debt_sync_guard"

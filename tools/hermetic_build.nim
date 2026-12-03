@@ -1399,23 +1399,6 @@ proc main() =
       else:
         allPassed = false
 
-  # 8. Debt codegen (idempotent, non-blocking) — single writer is bin/debt_engine
-  if getEnv("AXIOM_FAST_BUILD") == "1":
-    echo "[hermetic] AXIOM_FAST_BUILD=1 — skipping debt codegen"
-  elif fileExists(projectRoot / "data/architecture_debt.json"):
-    let debtEngineBin = projectRoot / "bin/debt_engine"
-    if not fileExists(debtEngineBin):
-      echo "[hermetic] bin/debt_engine not built — skipping debt codegen (build it: make bin/debt_engine)"
-    else:
-      let debtResult = execCmdEx("bin/debt_engine --codegen")
-      if debtResult.exitCode != 0:
-        echo "WARNING: debt_engine --codegen failed: " & debtResult.output
-        allPassed = false
-      else:
-        if debtResult.output.strip().len > 0:
-          echo "[hermetic] " & debtResult.output.strip()
-
-  # 9. Debt marker scan (TODO/FIXME/HACK — informational only, never fails build)
   if getEnv("AXIOM_FAST_BUILD") == "1":
     echo "[hermetic] AXIOM_FAST_BUILD=1 — skipping debt marker scan"
   else:

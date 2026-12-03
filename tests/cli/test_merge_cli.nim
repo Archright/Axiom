@@ -1084,9 +1084,6 @@ suite "adjudicateRotation — Amendment A11 rotation companion (cert semantic bi
     "src/verification/evidence_bundle/bundle_verify.nim",
     "src/verification/evidence_bundle/lean_replay.nim",
     "docs/spec/cert_lifecycle_contracts.md",
-    "data/debt_registry.json",
-    "docs/DEBT_REGISTRY.md",
-    "src/generated/debt_constants.nim",
     "config/trusted_checker_closure.json",
     "src/verification/kernel_reexecution.nim",
     "src/cli/cert_cli.nim",
@@ -1205,8 +1202,6 @@ suite "adjudicateRotation — Amendment A12 rotation companion (cert claim resol
   let a12Delta = @[
     "config/trusted_checker_closure.json",
     "data/architecture_debt.json",
-    "data/debt_registry.json",
-    "docs/DEBT_REGISTRY.md",
     "docs/spec/cert_lifecycle_contracts.md",
     "src/cli/cert_cli.nim",
     "src/generated/type_registry_metadata.json",
@@ -2574,9 +2569,9 @@ suite "adjudicateRotation — split pathSetDigest (ADR-0042)":
     check closureDocSchemaOk(parseJson("{\"schemaVersion\":\"v0\"}")).isErr
     check closureDocSchemaOk(parseJson("{}")).isErr
 
-suite "adjudicateRotation - #456 debt_integrity_gate closure membership (mutation proof)":
+suite "adjudicateRotation - #456 gate closure membership (mutation proof)":
   test "PRE-#456 model: editing a NON-member debt gate is closure-invisible -> NORMAL (the gap)":
-    # Before #456 seeded src/gate/runners/debt_integrity_gate.nim into
+    # Before #456 seeded a gate path into
     # SeedMembers it was NOT a closure member: a PR weakening it changed zero
     # members of the derived closure, so the candidate delta classified NORMAL
     # and the weakening landed without rotation authorization. This models that
@@ -2585,7 +2580,7 @@ suite "adjudicateRotation - #456 debt_integrity_gate closure membership (mutatio
                     "100644 blob b2\ttools/ci/derive_checker_closure.nim")
     let pinB = some(b)
     let adj = adjudicateRotation(b, b, b, pinB, some(b),
-      @["src/gate/runners/debt_integrity_gate.nim"])
+      @["src/gate/runners/decision_binding_gate.nim"])
     check adj.qualification == rqNormal
     check not adj.check.closureChange
     check adj.check.allowlistOk
@@ -2600,14 +2595,14 @@ suite "adjudicateRotation - #456 debt_integrity_gate closure membership (mutatio
     # the path is an existing member the rotation allowlist accepts it.
     let b = lineSet("100644 blob a1\tci/checker.mk",
                     "100644 blob b2\ttools/ci/derive_checker_closure.nim",
-                    "100644 blob d1\tsrc/gate/runners/debt_integrity_gate.nim")
+                    "100644 blob d1\tsrc/gate/runners/decision_binding_gate.nim")
     let m = lineSet("100644 blob a1\tci/checker.mk",
                     "100644 blob b2\ttools/ci/derive_checker_closure.nim",
-                    "100644 blob d2\tsrc/gate/runners/debt_integrity_gate.nim")
+                    "100644 blob d2\tsrc/gate/runners/decision_binding_gate.nim")
     let pinB = some(b)
     let pinH = some(m)
     let adj = adjudicateRotation(m, b, m, pinB, pinH,
-      @["src/gate/runners/debt_integrity_gate.nim"])
+      @["src/gate/runners/decision_binding_gate.nim"])
     check adj.qualification == rqRotation
     check adj.check.closureChange
     check adj.check.allowlistOk

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "fingerprint": "27eac9c4492b033a0f30cf9f72a8d4dd59ea68f3c7810ab6c1b7f37f7fe3d183",
+  "fingerprint": "ba0498271c30d81371eeed7f6d0d171889244084f8019b1ba13d411f015863b1",
   "generatedBy": "tools/sync_decisions.nim",
   "nodes": [
     {
@@ -103,8 +103,7 @@
       "title": "Theater Prohibition",
       "rationale": "Patterns emerged that created the appearance of rigor without actual guarantees. Formalize the theater prohibition policy — any code claiming a guarantee while guaranteeing nothing is theater.",
       "files": [
-        "AGENTS.md",
-        "data/debt_registry.json"
+        "AGENTS.md"
       ],
       "dependsOn": [
         "ADR-0005"
@@ -1181,108 +1180,12 @@
       "date": "v33"
     },
     {
-      "id": "DECISION-0645",
-      "category": "architecture",
-      "title": "Parse FrameTag enum from its single-character wire representation for journal frame dispatch",
-      "rationale": "Parse FrameTag enum from its single-character wire representation for journal frame dispatch",
-      "files": [
-        "src/core/debt/debt_events.nim"
-      ],
-      "dependsOn": [],
-      "status": "accepted",
-      "date": "v33"
-    },
-    {
-      "id": "DECISION-0648",
-      "category": "architecture",
-      "title": "Parse a single journal frame line into its tag and JSON payload; fail-closed on malformed JSON",
-      "rationale": "Parse a single journal frame line into its tag and JSON payload; fail-closed on malformed JSON",
-      "files": [
-        "src/core/debt/debt_events.nim"
-      ],
-      "dependsOn": [],
-      "status": "accepted",
-      "date": "v33"
-    },
-    {
-      "id": "DECISION-0649",
-      "category": "architecture",
-      "title": "Parse a DECISION frame JSON node into a PolicyDecision; fail-closed on unknown verdict",
-      "rationale": "Parse a DECISION frame JSON node into a PolicyDecision; fail-closed on unknown verdict",
-      "files": [
-        "src/core/debt/debt_events.nim"
-      ],
-      "dependsOn": [],
-      "status": "accepted",
-      "date": "v33"
-    },
-    {
-      "id": "DECISION-0650",
-      "category": "architecture",
-      "title": "Parse an EVENT frame JSON node into a ClassificationEvent; fail-closed on unknown class",
-      "rationale": "Parse an EVENT frame JSON node into a ClassificationEvent; fail-closed on unknown class",
-      "files": [
-        "src/core/debt/debt_events.nim"
-      ],
-      "dependsOn": [],
-      "status": "accepted",
-      "date": "v33"
-    },
-    {
-      "id": "DECISION-0651",
-      "category": "architecture",
-      "title": "Parse a COMMIT frame JSON node into its closure tuple; fail-closed on missing fields",
-      "rationale": "Parse a COMMIT frame JSON node into its closure tuple; fail-closed on missing fields",
-      "files": [
-        "src/core/debt/debt_events.nim"
-      ],
-      "dependsOn": [],
-      "status": "accepted",
-      "date": "v33"
-    },
-    {
-      "id": "DECISION-0654",
-      "category": "architecture",
-      "title": "Map a stripped source line to an ObservedIntegrityPattern via the centralized keyword table",
-      "rationale": "Map a stripped source line to an ObservedIntegrityPattern via the centralized keyword table",
-      "files": [
-        "src/core/debt/integrity_patterns.nim"
-      ],
-      "dependsOn": [],
-      "status": "accepted",
-      "date": "v33"
-    },
-    {
       "id": "DECISION-0656",
       "category": "architecture",
       "title": "Parse a journal line as either canonical JSON or legacy pipe-delimited form into a DebtObservation",
       "rationale": "Parse a journal line as either canonical JSON or legacy pipe-delimited form into a DebtObservation",
       "files": [
         "src/core/debt/debt_observation.nim"
-      ],
-      "dependsOn": [],
-      "status": "accepted",
-      "date": "v33"
-    },
-    {
-      "id": "DECISION-0658",
-      "category": "architecture",
-      "title": "Look up a ProvenanceNode by its nodeId in the graph; none if absent",
-      "rationale": "Look up a ProvenanceNode by its nodeId in the graph; none if absent",
-      "files": [
-        "src/core/debt/debt_provenance.nim"
-      ],
-      "dependsOn": [],
-      "status": "accepted",
-      "date": "v33"
-    },
-    {
-      "id": "DECISION-0659",
-      "category": "architecture",
-      "title": "Find the shortest path between two nodes in the provenance DAG via BFS; empty seq if unreachable",
-      "rationale": "Find the shortest path between two nodes in the provenance DAG via BFS; empty seq if unreachable",
-      "files": [
-        "src/core/debt/debt_provenance.nim"
       ],
       "dependsOn": [],
       "status": "accepted",

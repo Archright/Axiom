@@ -99,8 +99,6 @@ solely through the explicit edges below (docs classification fix 2026-09-23):
 - Non-normative (`docs/reports/`, `docs/audit/`, `docs/history/`) → **no**
   unit selected, 100% reusable.
 - Normative (`docs/spec/`) → conservatively affects W4, W7 (G4).
-- `docs/DEBT_REGISTRY.md` → affects **W1** (explicit edge; `make check-debt` →
-  `bin/debt_engine --validate` reads it, `tools/debt_engine.nim` MarkdownPath).
 - `docs/agents/**` → **conservative UNCERTAIN** (build input:
   `src/policy/embedded_agents_docs.nim` staticReads these at compile time).
 
@@ -135,6 +133,5 @@ the changed set, so identical semantic inputs yield identical fingerprints
 
 | Change set | Selected units | Affected cost | Notes |
 |------------|----------------|---------------|-------|
-| `docs/DEBT_REGISTRY.md` only | W1 | 16.0 m | explicit edge (debt engine reads it) |
 | single `tests/gateway/*` test file | W1, W4, W7, W8 | 47.9 m | narrow closure |
 | `src/core/*` (+clients, generated) | W1–W6, W8, W10, W11 | 73.7 m (≈full) | ~98% impact, matches P1 |

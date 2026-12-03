@@ -1,16 +1,13 @@
 ## Gate Negative Test Matrix
 ##
-## Verifies that anti-theater, decision-binding, and debt-integrity gates
-## correctly detect theater signatures, missing pragmas, and stale debts.
-## All three suites use string injection — no temp files for suites 1 & 2.
-## Suite 3 uses temp dir fixture following debt_scan_gate_feature_test.nim pattern.
+## Verifies that anti-theater and decision-binding gates correctly detect
+## theater signatures and missing pragmas. The suites use string injection.
 ##
 ## Run with: nim c -r --hints:off tests/unit/gate_negative_test.nim
 
 import std/[os, strutils, json, times, sets]
 import std/unittest
 import gate/runners/decision_binding_gate
-import gate/lib/debt_scanner
 
 # ── Inline anti-theater helpers (imported from anti_theater_gate.nim) ──
 
@@ -166,27 +163,6 @@ func runAllChecks*(files: seq[DiffFile]): seq[Violation] =
   result.add(checkRuleB(files))
   result.add(checkRuleC(files))
 
-# ── Inline debt integrity helpers (imported from debt_integrity_gate.nim) ──
-
-type
-  RegistryEntry* = object
-    id: string
-    status: string
-
-proc isOpenStatus*(status: string): bool =
-  status == "open"
-
-proc parseRegistry*(jsonPath: string): seq[RegistryEntry] =
-  let content = readFile(jsonPath)
-  let root = parseJson(content)
-  let entriesNode = root{"entries"}
-  if entriesNode.isNil or entriesNode.kind != JArray: return
-  for node in entriesNode:
-    let id = node{"id"}.getStr("")
-    let status = node{"status"}.getStr("")
-    if id.len > 0: result.add(RegistryEntry(id: id, status: status))
-
-# ──────────────────────────────────────────────────────────────────────────────
 # Suite 1: anti_theater_gate — string injection via DiffFile
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -368,112 +344,3 @@ suite "decision_binding_gate":
     check reasons.len > 0
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Suite 3: debt_integrity — temp dir fixture (registry + code marker binding)
-# ──────────────────────────────────────────────────────────────────────────────
-
-suite "debt_integrity (binding checks)":
-
-  setup:
-    let tmpDir = getTempDir() / "axiom_debt_binding_test_" & $epochTime().int
-    createDir(tmpDir / "src")
-    createDir(tmpDir / "data")
-
-  teardown:
-    removeDir(tmpDir)
-
-  test "open debt in registry without code marker reports stale failure":
-    writeFile(tmpDir / "data" / "debt_registry.json",
-      """{"entries": [{"id": "DEBT#999", "status": "open", "severity": "high", "category": "test"}]}""")
-    writeFile(tmpDir / "src" / "clean.nim", "echo \"no debt here\"\n")
-
-    let entries = parseRegistry(tmpDir / "data" / "debt_registry.json")
-    check entries.len == 1
-    check entries[0].id == "DEBT#999"
-    check entries[0].status == "open"
-
-    let scanned = scanDebtPragmas(tmpDir / "src")
-    var codeIds: HashSet[string]
-    for s in scanned: codeIds.incl(s.id)
-
-    check "DEBT#999" notin codeIds
-
-  test "open debt in registry WITH matching code marker passes binding":
-    writeFile(tmpDir / "data" / "debt_registry.json",
-      """{"entries": [{"id": "DEBT#100", "status": "open", "severity": "medium", "category": "test"}]}""")
-    writeFile(tmpDir / "src" / "marked.nim", """
-# LEGACY-0000
-{.axiomDebt: "DEBT#100", kind: "quirk".}
-proc markedFunc() = discard
-""")
-
-    let scanned = scanDebtPragmas(tmpDir / "src")
-    var codeIds: HashSet[string]
-    for s in scanned: codeIds.incl(s.id)
-
-    check "DEBT#100" in codeIds
-
-  test "closed debt in registry does NOT cause stale failure":
-    writeFile(tmpDir / "data" / "debt_registry.json",
-      """{"entries": [{"id": "DEBT#200", "status": "closed", "severity": "low", "category": "test"}]}""")
-    writeFile(tmpDir / "src" / "clean.nim", "echo done\n")
-
-    let entries = parseRegistry(tmpDir / "data" / "debt_registry.json")
-    check entries.len == 1
-    check entries[0].status == "closed"
-
-    let scanned = scanDebtPragmas(tmpDir / "src")
-    var codeIds: HashSet[string]
-    for s in scanned: codeIds.incl(s.id)
-
-    var openIds: seq[string]
-    for e in entries:
-      if e.status == "open": openIds.add(e.id)
-    check openIds.len == 0
-
-  test "accepted debt without marker produces orphan warning (not failure)":
-    writeFile(tmpDir / "data" / "debt_registry.json",
-      """{"entries": [{"id": "DEBT#300", "status": "accepted", "severity": "low", "category": "test"}]}""")
-    writeFile(tmpDir / "src" / "clean.nim", "echo nothing\n")
-
-    let entries = parseRegistry(tmpDir / "data" / "debt_registry.json")
-    var acceptedIds: seq[string]
-    for e in entries:
-      if e.status == "accepted" or e.status == "exempted": acceptedIds.add(e.id)
-    check acceptedIds.len == 1
-
-    let scanned = scanDebtPragmas(tmpDir / "src")
-    var codeIds: HashSet[string]
-    for s in scanned: codeIds.incl(s.id)
-
-    check "DEBT#300" notin codeIds
-
-  test "code marker without registry entry is orphan-code warning":
-    writeFile(tmpDir / "data" / "debt_registry.json",
-      """{"entries": []}""")
-    writeFile(tmpDir / "src" / "dangling.nim", """
-{.axiomDebt: "DEBT#777", kind: "fixme".}
-proc dangling() = discard
-""")
-
-    let entries = parseRegistry(tmpDir / "data" / "debt_registry.json")
-    check entries.len == 0
-
-    let scanned = scanDebtPragmas(tmpDir / "src")
-    check scanned.len > 0
-    check scanned[0].id == "DEBT#777"
-
-    var allRegistryIds: HashSet[string]
-    for e in entries: allRegistryIds.incl(e.id)
-    check "DEBT#777" notin allRegistryIds
-
-  test "parseRegistry handles empty entries array":
-    writeFile(tmpDir / "data" / "debt_registry.json",
-      """{"entries": []}""")
-    let entries = parseRegistry(tmpDir / "data" / "debt_registry.json")
-    check entries.len == 0
-
-  test "scanDebtPragmas on empty src directory returns empty":
-    let emptySrc = tmpDir / "empty_src"
-    createDir(emptySrc)
-    let scanned = scanDebtPragmas(emptySrc)
-    check scanned.len == 0

@@ -24,7 +24,7 @@
     "src/cli/action_interpreter_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0a1b44d1f9313bcccf0bb6b3bc78eb9966f80905"
+      "sha": "d7254d04637aaa1b17cd4335388adbbd8e15d015"
     },
     "src/cli/action_invariants_sync.nim": {
       "mode": "100644",
@@ -39,7 +39,7 @@
     "src/cli/action_plan_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d704c3571bf96761d9a7859284f3f0e64f13fcb3"
+      "sha": "52add1e61ca55a3e38cf4f171cfd9f2578b52e50"
     },
     "src/cli/admission_cli.nim": {
       "mode": "100644",
@@ -119,7 +119,7 @@
     "src/cli/cli_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5dc926e965a6965e81c6500e7d9a262fcbea6d02"
+      "sha": "3598c49238351f45e4e96bab5bf3c0f4610bfb89"
     },
     "src/cli/commands/command_registry.nim": {
       "mode": "100644",
@@ -155,11 +155,6 @@
       "mode": "100644",
       "type": "blob",
       "sha": "af1ddfb88c8f6b70c9881f0ed351d233b7341593"
-    },
-    "src/cli/debt_cli.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "ee53818c9dd039dd830a927938f4aa61504450f7"
     },
     "src/cli/evidence_cli.nim": {
       "mode": "100644",
@@ -219,12 +214,12 @@
     "src/cli/main.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "df308b4a8acdc5f1e73b70dac34bb7080b2f6dca"
+      "sha": "069003b543b6488dcb8191f7badd7668e81bbaa9"
     },
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0fbb810f50abae4a14198728b9e0b8d5eb912050"
+      "sha": "0c4869066bf2d2124e912848802cfb5b3555353c"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -259,7 +254,7 @@
     "src/cli/report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b98728a4a2b81b6d7863ad3a603990c9c365fedf"
+      "sha": "de26c7cb9aebb29a9a4a8ded33d6522d68a55144"
     },
     "src/cli/report_format.nim": {
       "mode": "100644",
@@ -274,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d68ab534f1987859d6016012dad29ec0aa480b26"
+      "sha": "d6353f7e2f9e2cf1d945670b36993374442d5797"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -755,61 +750,6 @@
       "mode": "100644",
       "type": "blob",
       "sha": "1b82009496d98c98f4848d0325efdcf016cf4e97"
-    },
-    "src/core/debt/debt_audit.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "ad231f13ec9dbf1dad2b2a3bd4c7d64ee6e75877"
-    },
-    "src/core/debt/debt_budget.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "1fe3b24d40b0259a3b1fa0b4c112ecf475115169"
-    },
-    "src/core/debt/debt_claim.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "02f6a19b84f53f288e8787fa57c2235407b4edbb"
-    },
-    "src/core/debt/debt_classifier.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "975c62e1ecead3d3bf6c4d8c858e5c4410000ebc"
-    },
-    "src/core/debt/debt_events.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "28d1b52aee39a355843e7f60d934b97909700b59"
-    },
-    "src/core/debt/debt_identity.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "bd737d2c212d532cb7650343261a07d838919d83"
-    },
-    "src/core/debt/debt_observation.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "ee1e239603e565b9a3b3cc5a921bcedd2a0e7389"
-    },
-    "src/core/debt/debt_pipeline.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "78804952957b6d117d6079779e3dd961a88710a3"
-    },
-    "src/core/debt/debt_projection.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "bee19b610f9677a46182402f9720065b2df51d58"
-    },
-    "src/core/debt/debt_provenance.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "dedcd16be54310c1161e9a0c08d2bbcdb6f4df84"
-    },
-    "src/core/debt/integrity_patterns.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "aba0c90ba0825fd71a30dd59b7f495e344781ca0"
     },
     "src/core/deterministic_cas_key.nim": {
       "mode": "100644",
@@ -2144,7 +2084,7 @@
     "src/core/trusted/env_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d3458f8768514e53582466471bbb22dc1220c0a7"
+      "sha": "a052bcfc3254c05b9460e4c114c33ae8609da42d"
     },
     "src/core/trusted/evidence_calculus.nim": {
       "mode": "100644",
@@ -3121,11 +3061,6 @@
       "type": "blob",
       "sha": "e435000bb14b33b66bc8175acdf0abce777d2bfb"
     },
-    "src/gate/runners/debt_integrity_gate.nim": {
-      "mode": "100644",
-      "type": "blob",
-      "sha": "ae91ff4ecd72e94daeafeab503f8208150f53752"
-    },
     "src/gate/runners/decision_binding_gate.nim": {
       "mode": "100644",
       "type": "blob",
@@ -3179,7 +3114,7 @@
     "src/gate/topology_spec.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9ec142e601b8d0efcbac705dbb8388fd9aa7ab85"
+      "sha": "1c27b9a69614697326beb52888ff4c4cd8ffd083"
     },
     "src/gate/types.nim": {
       "mode": "100644",
@@ -3214,7 +3149,7 @@
     "src/gate/utils/inprocess_dispatch.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ea935ee4afe2780fd4a27cedeca168281e4ec6a8"
+      "sha": "84543bf613d988b354c7424916d9fc5d9456eb27"
     },
     "src/gate/utils/macro_dispatcher.nim": {
       "mode": "100644",
@@ -3234,7 +3169,7 @@
     "src/generated/gate_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fcc5e60a2002854c6065ccd32be5ba663ad07d8f"
+      "sha": "cc19b768259a984b4bb589744583bce68f6c55f5"
     },
     "src/generated/import_rules_static.nim": {
       "mode": "100644",
@@ -3484,7 +3419,7 @@
     "src/verification/accounting/execution_context.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9e6c9acc15c898772a5271a262b0850b4ed002db"
+      "sha": "a116133aaf4f00ef8ab154d60e6048b6c082f381"
     },
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
@@ -3634,7 +3569,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5175b365db630284f69e20f36dbf1a0b570bacea"
+      "sha": "35f5c2bafa9ba2965cf2359605dff4980cd7e86a"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
@@ -3644,7 +3579,7 @@
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "092a628360c5cb5cc35443163299278b7bcf1b3f"
+      "sha": "5e7c835ab39f54dcc4259c04f8258e46333376ef"
     },
     "src/verification/cert_vault_role.nim": {
       "mode": "100644",
@@ -3904,7 +3839,7 @@
     "src/verification/llm_backend.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "150fdd0ecaf2ba13442642e0a9aefebd2538aeab"
+      "sha": "f5db20e2ff3e48c7c6cd6878f393f05fc95fc4df"
     },
     "src/verification/loop_invariant_synthesis.nim": {
       "mode": "100644",
@@ -4289,7 +4224,7 @@
     "src/verification/semantic_set_derivation.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cbec49ea17a7c1ce18b9529dd8ba6cb319deb46c"
+      "sha": "03039bb34b4dca330c5bc48e8114dc42f1316774"
     },
     "src/verification/solver/fixedpoint_engine.nim": {
       "mode": "100644",
@@ -4429,12 +4364,12 @@
     "tools/ci/derive_checker_closure.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1b805843fed07cb099572e602e19d74d6593424d"
+      "sha": "428dacd93718424f5898f6b448c3f98bf8f0f1c0"
     },
     "tools/ci/impact_closure_selector.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "441ec79780e70facc812c5f528dbbd89d8c0e346"
+      "sha": "5c3b78be93550b4b70712c2cb0ddfd438b875036"
     },
     "tools/ci/proof_reconcile_gate.nim": {
       "mode": "100644",
@@ -4444,7 +4379,7 @@
     "tools/hermetic_build.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "536e859fe39d008b572eefa90dfe83e49562a824"
+      "sha": "83c7dc2852cb658989195f16198f5a8e92a10244"
     },
     "tools/safe_move.nim": {
       "mode": "100644",
