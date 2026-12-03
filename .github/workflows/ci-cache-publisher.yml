@@ -215,6 +215,12 @@ jobs:
     # The default for the low-trust trigger (workflow_run) is read-only — declare write explicitly
     # only for the single minimal publisher (official warning and mitigation: file header + residuals R3).
     cache-mode: write
+    env:
+      # Trusted toolchain-action revision. The pinned body must be byte-identical
+      # to the target tree's action.yml, because the consumer (local action at the
+      # base/build tree) derives its key from that body. A stale pin silently
+      # produces a different b-key.
+      TOOLCHAIN_PIN: 842ebd6311d28ba9a15d29d46a9d668c27577596
     steps:
       - name: "Guard: run identity + fork (path gate) / lane artifact presence (lane gate) — fail-closed → skip"
         id: guard
@@ -239,6 +245,29 @@ jobs:
           elif [ "${RUN_FORK:-false}" != "false" ]; then
             echo "[publish-skip] fork-triggered run — default-branch cache write withheld (residuals R4)"
           else
+            # Static pin guard — the workflow file that defines this job MUST use
+            # exactly one toolchain revision in every setup-axiom-toolchain call.
+            # This is a maintenance guard (not a candidate-code execution): it
+            # reads the workflow blob from GitHub at the workflow commit, and
+            # fails closed on any second/different pin. The body guard below then
+            # compares that pin's action.yml body with the actual build/base tree.
+            printf '%s' "${GITHUB_WORKFLOW_SHA:-}" | grep -qE '^[0-9a-f]{40}$' \
+              || { echo "[publish-skip] GITHUB_WORKFLOW_SHA unavailable"; echo "proceed=false" >> "$GITHUB_OUTPUT"; echo "proceed_path=false" >> "$GITHUB_OUTPUT"; exit 0; }
+            if ! WF_JSON="$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/.github/workflows/ci-cache-publisher.yml?ref=$GITHUB_WORKFLOW_SHA")"; then
+              echo "[publish-skip] cannot read workflow blob at $GITHUB_WORKFLOW_SHA"
+              echo "proceed=false" >> "$GITHUB_OUTPUT"
+              echo "proceed_path=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            WF_BODY="$(jq -r '.content // empty' <<<"$WF_JSON" | base64 -d 2>/dev/null || true)"
+            PINS="$(grep -oE 'setup-axiom-toolchain@[0-9a-f]{40}' <<<"$WF_BODY" | sort -u || true)"
+            if [ "$PINS" != "setup-axiom-toolchain@$TOOLCHAIN_PIN" ]; then
+              echo "[publish-skip] toolchain pin drift: expected setup-axiom-toolchain@$TOOLCHAIN_PIN got '${PINS:-<none>}'"
+              echo "proceed=false" >> "$GITHUB_OUTPUT"
+              echo "proceed_path=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             # path gate — artifact-independent. Even a mode=none cycle (no ci-bootstrap),
             # since base (admission-check-base-artifacts) is built by gate job1, the base
             # seed proceeds with this output alone (the lane path stays on proceed — it keeps
@@ -347,6 +376,18 @@ jobs:
           [ -f manifest.txt ] || skip "manifest.txt missing after download"
           BUILD_SHA="$(sed -n 's/^build_sha = //p' manifest.txt | head -n1)"
           printf '%s' "$BUILD_SHA" | grep -qE '^[0-9a-f]{40}$' || skip "manifest build_sha malformed: '$BUILD_SHA'"
+          # L1 body guard — the consumer is the LOCAL action at the target tree, so
+          # the pinned body must equal the target tree's action.yml body. If not,
+          # the keygen would emit a different b-key and the save would be dead.
+          printf '%s' "$TOOLCHAIN_PIN" | grep -qE '^[0-9a-f]{40}$' || skip "TOOLCHAIN_PIN malformed: '$TOOLCHAIN_PIN'"
+          action_body_sha() {
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/.github/actions/setup-axiom-toolchain/action.yml?ref=$1" \
+              | jq -r '.content' | base64 -d | sha256sum | cut -d' ' -f1
+          }
+          PIN_BODY="$(action_body_sha "$TOOLCHAIN_PIN")" || skip "cannot read pinned action body ($TOOLCHAIN_PIN)"
+          BUILD_BODY="$(action_body_sha "$BUILD_SHA")" || skip "cannot read build action body ($BUILD_SHA)"
+          [ "$PIN_BODY" = "$BUILD_BODY" ] || skip "pinned action body drift: pin=${PIN_BODY:0:16} target=${BUILD_BODY:0:16} (b-key would diverge)"
           COMMIT_JSON="$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/git/commits/$BUILD_SHA")"
           TREE_BUILD="$(jq -r '.tree.sha // empty' <<<"$COMMIT_JSON")"
@@ -412,7 +453,7 @@ jobs:
         # This step writes only $GITHUB_OUTPUT, so no payload can be poisoned by
         # body/key divergence.
         # Maintenance: a PR that edits action.yml bumps this pin in the same PR.
-        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@d6cf8a6123fea5459a0f52fe699730213b24c2f8
+        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@842ebd6311d28ba9a15d29d46a9d668c27577596
         with:
           keygen-only: 'true'
           cache-build-source: ${{ steps.verify.outputs.build_sha }}
@@ -583,6 +624,16 @@ jobs:
             skip "unhandled trigger event '$EVENT' — base anchor undefinable (fail-closed)"
           fi
           [ "$BASE_SHA" = "$BUILD_SHA" ] || skip "base anchor mismatch: platform base.sha=$BASE_SHA != manifest build_sha=$BUILD_SHA (cross-tree content withheld — residuals R9)"
+          # L1 body guard — base consumers use the local action at the base tree.
+          printf '%s' "$TOOLCHAIN_PIN" | grep -qE '^[0-9a-f]{40}$' || skip "TOOLCHAIN_PIN malformed: '$TOOLCHAIN_PIN'"
+          action_body_sha() {
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/.github/actions/setup-axiom-toolchain/action.yml?ref=$1" \
+              | jq -r '.content' | base64 -d | sha256sum | cut -d' ' -f1
+          }
+          PIN_BODY="$(action_body_sha "$TOOLCHAIN_PIN")" || skip "cannot read pinned action body ($TOOLCHAIN_PIN)"
+          BASE_BODY="$(action_body_sha "$BASE_SHA")" || skip "cannot read base action body ($BASE_SHA)"
+          [ "$PIN_BODY" = "$BASE_BODY" ] || skip "pinned action body drift: pin=${PIN_BODY:0:16} base=${BASE_BODY:0:16} (b-key would diverge)"
           for f in bin/ax bin/install_ax_cas proofs/.lake/build/bin/ircheck \
                    bin/gate_hook bin/precompile_gates; do
             expect="$(awk -v f="$f" '$2 == f {print $1}' manifest.txt)"
@@ -614,7 +665,7 @@ jobs:
         # Pinned-revision body (same rationale as the lane keygen above). The key
         # derives from the base tree's workspace hashes, so it stays
         # byte-identical to what base consumers request.
-        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@d6cf8a6123fea5459a0f52fe699730213b24c2f8
+        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@842ebd6311d28ba9a15d29d46a9d668c27577596
         with:
           keygen-only: 'true'
           cache-build-source: ${{ steps.verify-base.outputs.base_sha }}
