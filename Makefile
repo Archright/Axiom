@@ -224,7 +224,7 @@ env-check: ## CI 환경 변수 검증 (pre-flight)
 
 local-ci: env-check check-imports check-mcp check-arch check-debt build test test-vc-pipeline ## 전체 로컬 CI 파이프라인 실행
 	@echo ""
-	@echo "✅ local-ci PASSED — all checks green"
+	@echo "✅ local-ci PASSED (dependency subset above; not the full verify suite)"
 
 verify-all: env-check ## AGENTS.md 메타 스펙 동기화 검증
 	@echo "=== [Φ2] Running theater/vacuity/doc-sync checks ==="

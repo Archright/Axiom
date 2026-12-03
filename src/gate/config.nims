@@ -17,8 +17,3 @@ static:
     echo "[Security Guard] Quality gate runners cannot be compiled without the core infrastructure."
     echo "Run: nimble build"
     quit(1)
-
-# Git hooks verification (read-only)
-block:
-  if not fileExists(projectRoot / ".git" / "hooks" / "pre-commit"):
-    echo "WARNING: Git hooks not configured. Run: nimble hooks"
