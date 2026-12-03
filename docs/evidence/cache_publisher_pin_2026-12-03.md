@@ -27,10 +27,10 @@ acceptance observation.
 
 ## Local verification of #976
 
-- `make check-workflow-shell-syntax` → PASS (292 run blocks, 0 failures)
-- `make build` → PASS
-- `make check-determinism` → PASS
-- `make test-fast-one T=tests/ci/test_s5_build_skip.nim` → PASS
+- Workflow shell syntax: PASS (292 run blocks, 0 failures).
+- Build: PASS.
+- Determinism check: PASS.
+- Targeted S5 build-skip test: PASS.
 
 ## Post-fix acceptance
 
