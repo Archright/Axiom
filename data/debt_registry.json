@@ -3680,15 +3680,18 @@
       "symbol": "buildClaimBuckets",
       "contentHash": "sha256:4f6f73a44a2868b7fdd6efdbb03e373b568cc21455f19efe7c57534427817142",
       "lineRange": "src/verification/cert_reconcile.nim; src/verification/cert_builder.nim",
-      "resolution": "OPEN",
-      "lastVerifiedAt": "2026-08-29T00:00:00Z",
+      "resolution": "WONT_FIX",
+      "lastVerifiedAt": "2026-12-03T07:30:58Z",
       "files": [
         "src/verification/cert_reconcile.nim",
         "src/verification/cert_builder.nim"
       ],
       "source": "WP4-g.2",
       "productTruthImpact": "NON_PRODUCT",
-      "status": "open"
+      "status": "closed",
+      "resolvedAt": "2026-12-03",
+      "resolvedBy": "wintrover",
+      "resolutionNote": "DECISION-0669 (src/verification/cert_reconcile.nim:192) already replaced per-cert journal rescans with a single-pass O(J) claim-identity index and O(1) per-cert lookup. A persisted write-time reverse index would duplicate journal-derived state (AGENTS §1 no-duplicated-semantic-state) and require crash-consistency/rebuild semantics for no verdict change; the single-pass read index is the accepted design. Closing as WONT_FIX (design tradeoff), not FIXED."
     },
     {
       "id": "DEBT#449",
@@ -6232,10 +6235,15 @@
       ],
       "severity": "high",
       "source": "supply_chain_audit",
-      "status": "open",
+      "status": "closed",
       "productTruthImpact": "NON_PRODUCT",
       "binding": "registry_disposition",
-      "bindingRationale": "Non-Nim medium (.github/workflows/publication-integrity.yml): workflow YAML cannot carry a Nim {.axiomDebt.} pragma, so the registry entry is the binding medium. Trace: source=supply_chain_audit 2026-11-24 at origin/main 4311749e; the install is the venv pip call at :219-220, checkout precedes it at :212 so a requirements file is readable from the workspace. The prepared lock lives on branch ci/scancode-hash-pinned-supply @ 7c0a5a8d (211 lines, 80 distributions, 90 --hash entries, every distribution hash-bearing); it is not on main, which is why this entry names only the workflow file in `files`."
+      "bindingRationale": "Non-Nim medium (.github/workflows/publication-integrity.yml): workflow YAML cannot carry a Nim {.axiomDebt.} pragma, so the registry entry is the binding medium. Trace: source=supply_chain_audit 2026-11-24 at origin/main 4311749e; the install is the venv pip call at :219-220, checkout precedes it at :212 so a requirements file is readable from the workspace. The prepared lock lives on branch ci/scancode-hash-pinned-supply @ 7c0a5a8d (211 lines, 80 distributions, 90 --hash entries, every distribution hash-bearing); it is not on main, which is why this entry names only the workflow file in `files`.",
+      "resolution": "FIXED",
+      "resolvedAt": "2026-12-03",
+      "resolvedBy": "wintrover",
+      "resolutionNote": "Verified on origin/main: tools/ci/requirements-scancode.txt (165 lines, 85 distributions, 80 sha256 hashes) is consumed by .github/workflows/publication-integrity.yml:381-382 via 'pip install --require-hashes -r tools/ci/requirements-scancode.txt'. The version-only install the entry described is gone.",
+      "lastVerifiedAt": "2026-12-03T07:28:16Z"
     },
     {
       "id": "DEBT#568",
@@ -6314,15 +6322,18 @@
       ],
       "severity": "high",
       "source": "theater_audit",
-      "status": "open",
+      "status": "closed",
       "productTruthImpact": "PRODUCT_TRUTH",
-      "resolution": "UNRESOLVED",
-      "lastVerifiedAt": "2026-11-25T11:30:00Z",
+      "resolution": "FIXED",
+      "lastVerifiedAt": "2026-12-03T07:28:39Z",
       "binding": "registry_disposition",
       "bindingRationale": "Closes by binding the claim to a fresh kernel observation rather than by adding another gate. The predicate lives once, in the pinned kernel_reexecution module, and both verifier surfaces consume it.",
       "symbol": "theoremIdentityBindingError",
       "lineRange": "src/verification/kernel_reexecution.nim:762-785",
-      "contentHash": "sha256:75562ecd404b56f639615113f256195eaa27bc9d431dadd74e83c5cad31b6e24"
+      "contentHash": "sha256:89b873d09334f11f16a18379ea73b4600d20fa04e181b976684bd159918935f2",
+      "resolvedAt": "2026-12-03",
+      "resolvedBy": "wintrover",
+      "resolutionNote": "Verified on origin/main 3b366577: claimedTheoremIdentity + theoremIdentityBindingError bind the claim on every certificate carrier (KAA receipt, observation.lean.theoremName, legacy flat theoremName) and both kernel verify legs consume the same predicate. Fresh evidence this run: tests/verification/test_kernel_reexecution.nim => 128 checks 0 skipped PASS; tests/cli/test_evidence_bundle_v2.nim => PASS (incl. P13 decoy forgery rejection). elan default lean4:v4.33.0 set so the real-Lean paths executed, not skipped."
     },
     {
       "id": "DEBT#573",
