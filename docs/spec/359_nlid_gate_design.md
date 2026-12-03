@@ -480,10 +480,12 @@ There are two independent definitions, and they matter differently (`tools/ci/tr
   **out of repo** by the independent App (`axiom-admission-verifier`, id 5795152) against
   `B_mg`. Any byte change -> App denies `admission-check` -> the PR cannot merge without the
   audited break-glass lane (MUST-T2) and an explicit epoch rotation
-  (`docs/agents/ci_epoch_cutover.md`; AGENTS.md §2.5). Historical measurement:
-  `paths.Count == 17` (`trust_surface_manifest.json:6-24`). Current policy at
-  2026-12-04: 16 manifest paths, 37 `trustSurface` entries, 6 required contexts
-  (ADR-0052 cut 7 -> 6 on 2026-12-03).
+  (`docs/agents/ci_epoch_cutover.md`; AGENTS.md §2.5). When this section was
+  first written, the trust surface manifest held seventeen paths. The current
+  policy on 2026-12-04 has sixteen manifest paths and thirty-seven trust
+  surface entries, and the required context count is six after the ADR-0052
+  change on 2026-12-03. Read the manifest files for the live values; this note
+  only keeps the history straight.
 - **"surface-38"** = `config/policy/merge_admission.json` `trustSurface` — **38 entries**,
   denied by the in-repo `ax merge` predicate (`TRUST_SURFACE_MODIFIED`) -> auto-merge is
   denied -> MUST-T2 manual merge. A manual merge still **transits the merge queue**

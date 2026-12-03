@@ -78,12 +78,14 @@ Ruleset `27525972` (`main-admission`):
 
 | Field | Pre-change value |
 |---|---|
-| required contexts (1) | admission-check |
-| `bypass_actors` | one User actor `53123826`, bypass mode `pull_request` |
+| required context count | one: admission-check is the only required context |
+| `bypass_actors` | one User actor `53123826` with bypass mode `pull_request` |
 
-The standing `pull_request` bypass on both rulesets is the pre-existing
-MUST-T2 lane. A gate merge uses it only after the human delegation comment is
-recorded; the ruleset definitions are not mutated for the merge.
+Both rulesets already give the operator a bypass for pull requests, and that
+bypass is the old MUST-T2 lane. The agent uses it only after a human writes
+the delegation comment on the pull request. The ruleset files are not changed
+for this merge, and no one else gets a new bypass. This keeps the merge
+honest and easy to check later.
 
 ### 2.4 Baseline observation before the change
 
