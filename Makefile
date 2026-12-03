@@ -148,7 +148,6 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/ir_to_lean_test.nim \
                   tests/verification/test_cert_source_path_resolution.nim \
                   tests/unit/test_build_provenance_field.nim \
                   tests/unit/test_counterexample_replay.nim \
-                  tests/unit/test_bug_verdict_projection.nim \
                   tests/unit/test_canonical_projection_paths.nim \
                   tests/unit/test_scope_lock_rust.nim \
                   tests/unit/test_scope_lock_signature_binding.nim \
@@ -179,8 +178,23 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/ir_to_lean_test.nim \
                   tests/unit/test_surface_guard.nim \
                   tests/unit/test_rule_suite_bypass_ledger.nim
 
+# Real-Lean kernel unit: it shells out to the 119 MB `ircheck` binary built by
+# `(cd proofs && lake build ircheck)`. A fresh checkout does not have it, so
+# unconditionally listing it in TESTS_FAST_UNIT turned the L1 lane into a
+# guaranteed red (4 FAILED assertions in test_bug_verdict_projection) that had
+# nothing to do with the edited source. Include it only when the prerequisite
+# is present; `test-fast-kernel` is the explicit fail-closed entry point.
+KERNEL_UNIT_DEP := proofs/.lake/build/bin/ircheck
+TESTS_KERNEL_UNIT := tests/unit/test_bug_verdict_projection.nim
+ifneq ($(wildcard $(KERNEL_UNIT_DEP)),)
+TESTS_FAST_UNIT += $(TESTS_KERNEL_UNIT)
+KERNEL_UNIT_READY := 1
+else
+KERNEL_UNIT_READY := 0
+endif
 
-.PHONY: check-push-admissibility-integrity test perf-check bench-cost-probe verify-all meta-gate registry-check env-check doc-path-validator check-determinism check-mutation-harness check-decision-binding check-topology-drift check-decision-graph-drift check-git-purity check-manifest-consistency check-scope-consistency check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction check-merge-admission-cert-mirror sloc-verify check-quality-gate local-verify-static local-verify-static-full local-verify-static-ci check-toolchain-pin check-build-state-coherence check-binary-liveness local-verify-contract-exact check-mcp check-cert-integrity check-cert-integrity-fast check-readiness-start readiness-collect check-workflow-shell-syntax promote-assets promote-assets-apply test-fast test-fast-one test-panics-exit-contract perf-baseline clean-cache clean-test-cache clean-release-cache build verify-contract verify-contract-unit verify-contract-release-e2e ci-compile ci-bootstrap-cheap test-gateway-identity-gate gate-binaries validate-root-layout
+
+.PHONY: check-push-admissibility-integrity test perf-check bench-cost-probe verify-all meta-gate registry-check env-check doc-path-validator check-determinism check-mutation-harness check-decision-binding check-topology-drift check-decision-graph-drift check-git-purity check-manifest-consistency check-scope-consistency check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction check-merge-admission-cert-mirror sloc-verify check-quality-gate local-verify-static local-verify-static-full local-verify-static-ci check-toolchain-pin check-build-state-coherence check-binary-liveness local-verify-contract-exact check-mcp check-cert-integrity check-cert-integrity-fast check-readiness-start readiness-collect check-workflow-shell-syntax promote-assets promote-assets-apply test-fast test-fast-one test-fast-kernel check-docs-text test-panics-exit-contract perf-baseline clean-cache clean-test-cache clean-release-cache build verify-contract verify-contract-unit verify-contract-release-e2e ci-compile ci-bootstrap-cheap test-gateway-identity-gate gate-binaries validate-root-layout
 
 # ── Φ1: Build Metadata Prerequisite ──────────────────────────────────────────
 # build_metadata.json must exist before config.nims can staticRead it.
@@ -197,8 +211,10 @@ $(METADATA): bin/build_metadata_generator config.nims axiom.nimble
 	@echo "✅ build_metadata.json generated"
 
 help: ## 도움말 표시
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
-		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+	@# -h suppresses the `file:line:` prefix; without it every target name
+	@# became "Makefile" (or "ci/checker.mk") because MAKEFILE_LIST has 3 files.
+	@grep -hE '^[a-zA-Z0-9_.-]+:.*?## .*$$' $(MAKEFILE_LIST) | LC_ALL=C sort | \
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
 
 env-check: ## CI 환경 변수 검증 (pre-flight)
 	@echo "=== [Φ0] Environment Variable Check ==="
@@ -1679,6 +1695,12 @@ bench-cost-probe:
 # gitignored build/ tree; /tmp cleanup remains only for stale pre-cutover dirs.
 test-fast: ## L1: 빠른 증분 developer verify (캐시 보존, no LTO, 병렬 유닛, fast gates)
 	@echo "=== [L1] test-fast: incremental developer verification (no release/LTO) ==="
+	@if [ "$(KERNEL_UNIT_READY)" != "1" ]; then \
+	  echo "⚠️  test-fast: SKIP $(TESTS_KERNEL_UNIT)"; \
+	  echo "   reason: $(KERNEL_UNIT_DEP) missing (fresh checkout)"; \
+	  echo "   provision: (cd proofs && lake build ircheck)"; \
+	  echo "   then run: make test-fast-kernel"; \
+	fi
 	@$(MAKE) $(GATES_FAST) || exit 1
 	@CACHE=build/nimcache/test-fast; OUT=build/test-fast-out; \
 	mkdir -p "$$CACHE" "$$OUT"; \
@@ -1716,6 +1738,17 @@ test-fast: ## L1: 빠른 증분 developer verify (캐시 보존, no LTO, 병렬 
 	echo "✅ test-fast PASSED — $$i cheap deterministic unit tests green (incremental, no LTO)"; \
 	echo "  slowest 10 units (ms  unit):"; \
 	sort -k1,1nr "$$OUT"/timings.txt | head -10 | while IFS=$$'\t' read -r ms idx path; do echo "  $$ms  $$path"; done
+
+test-fast-kernel: ## L1-kernel: real Lean kernel unit (requires proofs/.lake/build/bin/ircheck)
+	@if [ ! -x "$(KERNEL_UNIT_DEP)" ]; then \
+	  echo "❌ test-fast-kernel: $(KERNEL_UNIT_DEP) missing"; \
+	  echo "   provision: (cd proofs && lake build ircheck)"; \
+	  exit 1; \
+	fi
+	@$(MAKE) test-fast-one T=$(TESTS_KERNEL_UNIT)
+
+check-docs-text: ## docs diff preflight: full synthetic hex + nlid low-prose risk
+	@python3 tools/ci/docs_text_preflight.py $(if $(BASE),--base $(BASE),)
 
 # ── 명시적 단일 테스트 타겟 (자동 affected-test selection 대신 수동 선택) ──────
 # 출력 슬롯: 비-CI 호출은 호출별 private mktemp 디렉토리를 쓰고 EXIT trap으로
