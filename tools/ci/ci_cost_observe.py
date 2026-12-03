@@ -145,12 +145,12 @@ FALLBACK_LABEL_RATE = None  # Ubicloud rates are provider-private: estimate via
 
 # Required merge-admission checks (branch protection). Check context == job
 # name: admission-check.yml:103, bsec-integrity.yml:76 (bare job id),
-# debt-registry-gate.yml:1, generation-acceptance.yml:49,
-# axiom-operational-slice.yml:12; dependabot-auto-merge.yml:9 lists all five.
+# generation-acceptance.yml:49, axiom-operational-slice.yml:12;
+# dependabot-auto-merge.yml lists all of them.
 # These consume required verification on the main landing path — waste-table
 # rows that provide one are NON-TARGETS for waste reduction (change risk high).
 REQUIRED_CHECK_CONTEXTS = frozenset((
-    "admission-check", "bsec-integrity", "debt-registry-gate",
+    "admission-check", "bsec-integrity",
     "generation-acceptance", "axiom-operational-slice"))
 LANDING_CONTRIBUTION_RISK = {
     "required_check": "high",
@@ -1506,8 +1506,8 @@ def render_waste_md(agg):
             for w in req_rows)
     else:
         prov = "(이 표 범위 내 required_check 제공 워크플로 없음)"
-    lines.append("- **필수 5 checks 비대상 각주**: admission-check · bsec-integrity · "
-                 "debt-registry-gate · generation-acceptance · "
+    lines.append("- **필수 4 checks 비대상 각주**: admission-check · bsec-integrity · "
+                 "generation-acceptance · "
                  "axiom-operational-slice는 병합 보증(merge admission)의 필수 검증을 "
                  "소비한다 — 이 컨텍스트를 제공하는 워크플로(착지 기여도 `required_check`, "
                  "변경 위험 `high` 행)는 낭비 최적화 **비대상**이다. 현재 표의 해당 "

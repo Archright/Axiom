@@ -46,7 +46,7 @@
 ##   - required_status_checks     EXACTLY the policy-derived context set —
 ##                                (ADR-0035 recorded the LIVE three,
 ##                                2026-10-21; the 2026-11-17 ruleset
-##                                27097366 carries 7 contexts — the set is
+##                                27097366 carries 6 contexts — the set is
 ##                                policy-derived, never hardcoded here):
 ##                                  "admission-check"     = merge eligibility
 ##                                    / trust-boundary verdict (produced by
@@ -60,10 +60,7 @@
 ##                                  "bsec-integrity"      = record integrity
 ##                                    of the D2 verdict protocol
 ##                                    (derived == recorded == ledger heads)
-##                                    ONLY — never a verdict GO;
-##                                  "debt-registry-gate"  = the debt registry
-##                                    contract gate (repo-native producer,
-##                                    workflow_id 389486255).
+##                                    ONLY — never a verdict GO.
 ##                                The expected set is DERIVED from the policy
 ##                                SSOT (requiredValidations[].job UNION
 ##                                requiredWorkflowDetection.verdictJob) — never

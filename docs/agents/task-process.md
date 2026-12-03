@@ -5,7 +5,7 @@
 Agents must apply the specified technical skills for each task step.
 
 - **3-Step Integrity SOP Operation**: Enforce Context Alignment -> Gherkin Scenario Writing -> TDD Implementation sequence.
-- **Design and Architecture**: `src/gate/configs/architecture_rules.json` + `src/gate/runners/architecture_config_gate.nim` (migrated from `architecture-principles` skill; see `docs/agents/plugin-migration.md`)
+- **Design and Architecture**: `src/gate/configs/architecture_rules.json` (migrated from `architecture-principles` skill; see `docs/agents/plugin-migration.md`)
 - **Code Quality and Verification**: pre-commit/pre-push gate pipeline in [docs/agents/quality-gates.md](quality-gates.md) (migrated from `prek-quality-gate` skill)
 - **Git Operations**: Git rules in [docs/agents/rules_workflow.md](rules_workflow.md) §2.8 (migrated from `git-atomic-commit` skill)
 - **GPA 승격 절차**: 실행 표면·세대 변경 PR은 GPA acceptance 경로를 따른다 — 결정·판정 근거는 [docs/adr/0036-generation-promotion-acceptance.md](../adr/0036-generation-promotion-acceptance.md) (PR #1024 착지 완료 — 4-check required 활성 + manifest: data/promotions/)

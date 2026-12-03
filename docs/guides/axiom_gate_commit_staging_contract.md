@@ -6,17 +6,16 @@
 
 **실측 예시:**
 
-```$ bin/axiom-gate commit --message "fix: something" docs/DEBT_REGISTRY.md src/cli/main.nim```
+```$ bin/axiom-gate commit --message "fix: something" docs/spec/debt_issue_registry_contract.md src/cli/main.nim```
 
 위 명령으로 3개 파일만 지정했음에도 커밋에는 아래 6개 파일이 포함되었다:
 
 | 포함 파일 | 리스트 명시 여부 |
 |---|---|
-| `docs/DEBT_REGISTRY.md` | ✅ 명시 |
+| `docs/spec/debt_issue_registry_contract.md` | ✅ 명시 |
 |  | ✅ 명시 |
 | `src/cli/main.nim` | ✅ 명시 |
-| `docs/DEBT_REGISTRY.md` | ❌ 미지정 — dirty working-tree에서 자동 stage |
-| `src/generated/debt_constants.nim` | ❌ 미지정 — dirty working-tree에서 자동 stage |
+| `docs/spec/debt_issue_registry_contract.md` | ❌ 미지정 — dirty working-tree에서 자동 stage |
 | `src/generated/type_registry_metadata.json` | ❌ 미지정 — dirty working-tree에서 자동 stage |
 
 즉, 명시적 파일 리스트는 "추가 stage 대상"일 뿐, "유일한 stage 대상"이 아니다.
@@ -74,7 +73,7 @@ proc stageFiles(files: seq[string]): bool =
 
 ### 3.2 안전한 사용을 위한 의미
 
-- 보호 대상 파일(`docs/DEBT_REGISTRY.md`, `src/generated/debt_constants.nim`, `src/generated/type_registry_metadata.json` 등)이 worktree에서 dirty 상태로 존재하는 동안에는, `bin/axiom-gate commit`을 파일 리스트와 함께 사용해도 해당 파일이 커밋에 포함될 수 있다.
+- 보호 대상 파일(`docs/spec/debt_issue_registry_contract.md`, `src/generated/type_registry_metadata.json` 등)이 worktree에서 dirty 상태로 존재하는 동안에는, `bin/axiom-gate commit`을 파일 리스트와 함께 사용해도 해당 파일이 커밋에 포함될 수 있다.
 - 파일 리스트를 전달하는 것은 "이 파일들도 반드시 포함시켜라"는 보장일 뿐, "오직 이 파일만 포함시켜라"는 제한이 아니다.
 - P0-only 커밋(특정 파일만 커밋)을 구성하려면, wrapper의 이 동작을 우회하거나, 커밋 전에 보호 파일의 dirty 상태를 해소해야 한다.
 

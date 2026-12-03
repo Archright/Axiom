@@ -56,9 +56,9 @@ func checkRun(id: int; name, start, done: string; app = ActionsId): JsonNode =
 func jobRow(checkRunId: int): JsonNode =
   %*{"check_run_url": "https://api.github.com/repos/o/r/check-runs/" & $checkRunId}
 
-# The seven required contexts exactly as config/policy/merge_admission.json
-# declares them: six Actions jobs plus the App-published verdict.
-const RequiredJobs = ["bsec-integrity", "debt-registry-gate",
+# The six required contexts exactly as config/policy/merge_admission.json
+# declares them: five Actions jobs plus the App-published verdict.
+const RequiredJobs = ["bsec-integrity",
                       "generation-acceptance", "axiom-operational-slice",
                       "publication-integrity", "readiness-verdict"]
 
@@ -144,7 +144,6 @@ suite "phase partition":
     # context decides T_verify, and the App verdict lands 3s after it.
     result = @[
       chk("bsec-integrity", "2026-11-23T13:52:04Z", "2026-11-23T13:55:10Z"),
-      chk("debt-registry-gate", "2026-11-23T13:52:06Z", "2026-11-23T13:54:40Z"),
       chk("generation-acceptance", "2026-11-23T13:52:00Z", "2026-11-23T13:58:02Z"),
       chk("axiom-operational-slice", "2026-11-23T13:52:02Z", "2026-11-23T13:56:30Z"),
       chk("publication-integrity", "2026-11-23T13:52:05Z", TLastGeneral),
@@ -410,13 +409,13 @@ suite "authority":
 # ---------------------------------------------------------------------------
 
 suite "policy":
-  test "the declared set is six validations plus the verdict job":
+  test "the declared set is five validations plus the verdict job":
     let (ctxs, err) = expectedContextsFromPolicy(policyNode())
     check err.len == 0
-    check ctxs.len == 7
+    check ctxs.len == 6
     check expectedContextNames(ctxs) == @[
       "admission-check", "axiom-operational-slice", "bsec-integrity",
-      "debt-registry-gate", "generation-acceptance", "publication-integrity",
+      "generation-acceptance", "publication-integrity",
       "readiness-verdict"]
 
   test "producers come from requiredCheckSources, default and byContext":
@@ -434,7 +433,7 @@ suite "policy":
     var node = policyNode()
     node["requiredValidations"].add %*{"job": "bsec-integrity"}
     let (ctxs, _) = expectedContextsFromPolicy(node)
-    check ctxs.len == 7
+    check ctxs.len == 6
     var n = 0
     for c in ctxs:
       if c.job == "bsec-integrity":
@@ -455,7 +454,7 @@ suite "policy":
     node.delete("requiredCheckSources")
     let (ctxs, err) = expectedContextsFromPolicy(node)
     check err.len == 0
-    check ctxs.len == 6
+    check ctxs.len == 5
     for c in ctxs:
       check c.appId == ActionsId
       check not c.isAppVerdict
@@ -469,7 +468,7 @@ suite "policy":
     node["requiredWorkflowDetection"]["verdictCheckSource"] = %*{"appId": AppId}
     let (ctxs2, err2) = expectedContextsFromPolicy(node)
     check err2.len == 0
-    check ctxs2.len == 7
+    check ctxs2.len == 6
 
   test "two different verdict producers are a contradiction, not a preference":
     var node = policyNode()
@@ -499,7 +498,7 @@ suite "policy":
     let (ctxs, _) = expectedContextsFromPolicy(policyNode())
     check sameContextSet(expectedContextNames(ctxs),
                          @["readiness-verdict", "publication-integrity",
-                           "generation-acceptance", "debt-registry-gate",
+                           "generation-acceptance",
                            "bsec-integrity", "axiom-operational-slice",
                            "admission-check"])
 

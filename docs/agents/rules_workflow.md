@@ -10,7 +10,7 @@
 4. **Guardian First**: Before any code change, verify compliance with GUARDIAN.
 5. **Pre-flight Baseline Discovery (HARD RULE)**: Before proposing any architectural plan or structural refactor, the agent **MUST** execute a deterministic static analysis of the current codebase state and cross-check against natural-language debt/issue logs.
    - **Skepticism Rule**: All `DEBT_REGISTRY.md` entries and issue descriptions are *hypotheses* that may be stale, partially resolved, or inaccurately scoped. The codebase is the ground truth; the document is a map.
-   - **Mandatory Measurement**: Run the appropriate gate or scanner (e.g., the DAG/import cycle analysis in `src/gate/gate_dag.nim` and `src/core/topology/import_graph.nim`, or `nim c -r src/gate/runners/debt_scan_gate.nim` for the debt/stub scan) and inject the concrete numeric output (cycle count, stub count, coverage percentage) into the planning context.
+   - **Mandatory Measurement**: Run the appropriate gate or scanner (e.g., the DAG/import cycle analysis in `src/gate/gate_dag.nim` and `src/core/topology/import_graph.nim`, or `make check-debt-markers` for the offline {.axiomDebt.} marker scan) and inject the concrete numeric output (cycle count, stub count, coverage percentage) into the planning context.
    - **Hypothesis-First Validation**: If the plan assumes a problem (e.g., "circular dependency", "stub files"), the agent must first run a one-line verification command that proves the problem exists in the current HEAD. No plan may be built on unverified assumptions.
 
 ### 2.1a Epistemic Grounding / Glossary Pipeline
@@ -86,9 +86,9 @@ Gate implementations receiving `files: seq[string]` MUST NOT append additional f
 
 ### 2.6a Exemption Check (HARD RULE)
 
-There is no per-file exemption mechanism. `data/debt_registry.json` is the canonical debt SSOT; a debt entry's `status` classifies that entry and does NOT exempt a file from the debt scan gate. The former `[Exemption APPROVED]` marker in `docs/DEBT_REGISTRY.md` was never emitted by the projection generator (DEBT#486) and the gate no longer scans for it.
+There is no per-file exemption mechanism. Debt intent/lifecycle authority is GitHub Issues (`docs/spec/debt_issue_registry_contract.md`, ADR-0052); an issue state does NOT exempt a file from the marker gate. The former `[Exemption APPROVED]` marker in the retired internal registry document was never emitted (DEBT#486 = issue #909) and no gate scans for it.
 
-**Enforcement**: `nim c -r src/gate/runners/debt_scan_gate.nim` scans every selected `.nim` file; any detected indicator fails the gate.
+**Enforcement**: `architecture_invariants` + the offline `debt_marker_gate` scan every selected `.nim` file; a malformed or ID-less debt marker fails the gate.
 
 **Violation**: Claiming a file is exempt without a canonical registry mechanism = false negative.
 

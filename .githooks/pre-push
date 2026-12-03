@@ -25,7 +25,6 @@ cd "$(git rev-parse --show-toplevel)"
 # docs/spec/nim_gendepend_quirks.md (§0.5 Quirk Mandate).
 GATE_STAMP_DIR=".cache/axiom/prepush/gates"
 GATE_PAIRS=(
-    "bin/debt_engine:tools/debt_engine.nim"
     "bin/check_nim_theater:tools/ci/check_nim_theater.nim"
     "bin/doc_path_validator:tools/ci/doc_path_validator.nim"
     "bin/proof_unit_consistency_gate:tools/ci/proof_unit_consistency_gate.nim"
@@ -751,7 +750,6 @@ for OID in "${PUSH_OIDS[@]}"; do
         }
     fi
     # Symlink prebuilt binaries into snapshot bin/ (skip if already present).
-    ln -sf "$(pwd)/bin/debt_engine" "$SNAP/bin/debt_engine" 2>/dev/null || true
     ln -sf "$(pwd)/bin/check_nim_theater" "$SNAP/bin/check_nim_theater" 2>/dev/null || true
     ln -sf "$(pwd)/bin/doc_path_validator" "$SNAP/bin/doc_path_validator" 2>/dev/null || true
     ln -sf "$(pwd)/bin/proof_unit_consistency_gate" "$SNAP/bin/proof_unit_consistency_gate" 2>/dev/null || true
