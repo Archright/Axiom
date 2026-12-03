@@ -3,12 +3,12 @@
   "rule_version": 1,
   "gate": "core_purity",
   "scanned_root": "src/core",
-  "total_violations": 248,
-  "unique_fingerprints": 130,
+  "total_violations": 245,
+  "unique_fingerprints": 129,
   "by_rule": {
     "forbidden_effect": 36,
     "io_primitive": 193,
-    "escape_hatch": 14,
+    "escape_hatch": 11,
     "importc_bypass": 5
   },
   "fingerprints": [
@@ -123,10 +123,6 @@
     {
       "fingerprint": "3c9b0656b8f0d294199f1cb8b1c89e3d6ddf310d3e268d2efbb8668ce73bbbea",
       "count": 1
-    },
-    {
-      "fingerprint": "3d87f10839fedb4e8bfb357c275f176c4b44fb54d1eba6af5d6b87b03c4abf5b",
-      "count": 3
     },
     {
       "fingerprint": "420f96c4c9dae756762ca0f175de8bad19c9597541a3959f75a2dd52c4efaa5c",
