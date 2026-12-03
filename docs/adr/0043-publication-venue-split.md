@@ -48,8 +48,8 @@ skip)와 8~9분의 critical path를 점유한다.
 | provenance | `provenance` | landing only |
 | sbom | `sbom` | landing only |
 
-- **preflight** (`pull_request`) = `{secret-scan}`. 1 job.
-- **landing** (`merge_group` · `schedule` · `workflow_dispatch`) = 5 차원 전부. 9 job.
+- **preflight** (`pull_request`) = `{secret-scan, nlid, script-scan}`. 3 jobs.
+- **landing** (`merge_group` · `schedule` · `workflow_dispatch`) = all 7 dimensions. 9 jobs.
 
 **(b) 분기 지점은 job-level `if:`이고, 판정 근거는 `github.event_name`이다.**
 `steps.*.outputs`는 **이미 실행 중인 job 내부**의 값이므로 job-level `if:`에서 쓸 수
@@ -122,6 +122,20 @@ venue 판정에서 증거가 요구 집합 밖이면 **credit을 주지 않는�
   사용이 0건이므로 **정의역 밖**이며, 적용 불가로 기록한다 — 검증 의무의 생략이 아니다.
 - **재검토 조건**: preflight에서 잡히지 않는 landing 결함의 빈도가 유의미해지면 preflight
   집합에 차원을 추가한다 — 이는 본 ADR의 개정이지 집행 완화가 아니다.
+
+## Amendment (2026-12-04) — preflight text-gate parity
+
+The re-open condition above was met by measured landing-only text failures: #979
+required three `merge_group` attempts and #987 required two; #987 merged on
+2026-12-03. The preflight required set is now `{secret-scan, nlid, script-scan}`.
+The landing venue remains all seven dimensions and the sole canonical verdict. The
+required context name, aggregator job id, workflow path, required-check set, App
+identity, and merge authority are unchanged. The PR runner allocation rises from the
+measured ~23 to approximately ~25; this is recorded and measured in the acceptance
+evidence, the 20-job plan cap remains binding, and this amendment does not raise
+`max_entries_to_build`. Rollback is a contract amendment and requires the same audited
+MUST-T2 lane; no `ciEpochId`, `productionExecutionPin`, or trusted-checker-closure
+rotation is introduced by this amendment.
 
 ## References
 
