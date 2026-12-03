@@ -47,18 +47,20 @@ branch can be repaired (Q4).
 
 ## Q2. Why the victim's PR checks do not catch it
 
-The workflow is venue-split (ADR-0043). Landing venues -- `merge_group`,
-`schedule`, `workflow_dispatch` -- require all six dimensions. The
-`pull_request` venue is `preflight` and requires one dimension, `secret-scan`.
+The workflow is venue-split (ADR-0043, amended 2026-12-04). Landing venues --
+`merge_group`, `schedule`, `workflow_dispatch` -- require all seven dimensions.
+The `pull_request` venue is `preflight` and requires three dimensions:
+`secret-scan`, `nlid`, and `script-scan`.
 
 The secret dimension is therefore **not** landing-only: the `secret-scan` job
 carries no job-level `if:`, so it runs at both venues and the preflight lane
 evaluates exactly the same repository-wide history scope that later fails the
-batch. The five other dimension jobs (`license-scan-shards`, `license-scan`,
-`dependency-scan`, `provenance`, `sbom`, `script-scan`) are gated to
+batch. The remaining landing-only jobs (`license-scan-shards`, `license-scan`,
+`dependency-scan`, `provenance`, `sbom`) are gated to
 `github.event_name == 'merge_group' || 'schedule' || 'workflow_dispatch'` and
-never run on `pull_request`. What is landing-only is the six-dimension *sweep*,
-not the secret check.
+never run on `pull_request`; `nlid` and `script-scan` now run at both venues.
+What is landing-only is the four-dimension sweep (license, dependency, origin,
+SBOM) and the canonical seven-dimension verdict, not the secret check.
 
 What the preflight lane cannot do is re-evaluate on somebody else's push. It is
 a point-in-time evaluation of the victim's own ref event. In the observed case
@@ -71,7 +73,7 @@ the ordering makes this explicit:
 - No run of the victim's branch exists between 08:04 and 08:12.
 
 So the first evaluation after the pollution is the landing run, and a full queue
-slot is spent before the failure is knowable. For the five landing-only
+slot is spent before the failure is knowable. For the four landing-only
 dimensions the same statement holds a fortiori: their first evaluation *is* the
 batch.
 

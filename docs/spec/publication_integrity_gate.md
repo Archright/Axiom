@@ -1,6 +1,6 @@
 # publication-integrity 게이트 — 단일 판정 공개 준비성 계약
 
-**Status**: Normative (v1.7, 2026-12-01 — **tree scope + Migration/Strict + the NLID seventh dimension (issue #359 PR-1)**: the evaluator implements `--mode tree` over the provenance-derived in-scope set with a deterministic tree digest, Migration (findings-identity baseline) and Strict adjudication, and a fail-closed mode matrix; images/PDFs/Git-LFS pointers are declared out-of-scope assets; NLID is the seventh dimension behind the existing `--require-nlid` seam. The production workflow invocation remains `--mode diff` and NLID stays inert until PR-2. v1.6, 2026-11-27 — **license-scan 5-shard expansion + the dead duplicate-path check repaired**: `license-scan-shards` runs `[0..4]` (5-way LPT split), the shard-count assertion and the split's `n` are the same constant, and the cross-shard duplicate-path guard now reads the RAW per-shard reports BEFORE the merge dedup — the previous placement (after `group_by(.path) | map(.[0])`) was unreachable and could never fire (§0.9 theater). A zero-report shard directory now prints the count diagnostic instead of dying inside the command substitution. v1.5, 2026-11-21 — **script-scan sixth landing dimension**: the landing venue runs all six dimensions, preflight remains `{secret-scan}`, and any other event is FAIL. [ADR-0044](../adr/0044-unicode-script-allowlist-admission.md) adds a Unicode Script allowlist over added diff lines without a new required check, App, workflow file, or permanent ruleset structure change. v1.4 = venue split (ADR-0043): `pull_request`=preflight `{secret-scan}` / `merge_group|schedule|workflow_dispatch`=landing, all dimensions / any other event=FAIL; ADR-0043 extended ADR-0032 (a)(b) to this workflow's job layer and amended (e); v1.3 = license-scan shard 3-leg expansion (VS-PI-3) + self-heal local audit scope alignment; v1.2 = staging single-root scan restructuring; v1.1 = 2-shard structuring)
+**Status**: Normative (v1.8, 2026-12-04 — **preflight text-gate parity**: the `pull_request` venue requires `{secret-scan, nlid, script-scan}`; the landing venue remains canonical with all 7 dimensions; v1.7, 2026-12-01 — **tree scope + Migration/Strict + the NLID seventh dimension (issue #359 PR-1)**: the evaluator implements `--mode tree` over the provenance-derived in-scope set with a deterministic tree digest, Migration (findings-identity baseline) and Strict adjudication, and a fail-closed mode matrix; images/PDFs/Git-LFS pointers are declared out-of-scope assets; NLID is the seventh dimension behind the existing `--require-nlid` seam. The production workflow invocation remains `--mode diff` and NLID stays inert until PR-2. v1.6, 2026-11-27 — **license-scan 5-shard expansion + the dead duplicate-path check repaired**: `license-scan-shards` runs `[0..4]` (5-way LPT split), the shard-count assertion and the split's `n` are the same constant, and the cross-shard duplicate-path guard now reads the RAW per-shard reports BEFORE the merge dedup — the previous placement (after `group_by(.path) | map(.[0])`) was unreachable and could never fire (§0.9 theater). A zero-report shard directory now prints the count diagnostic instead of dying inside the command substitution. v1.5, 2026-11-21 — **script-scan sixth landing dimension**: the landing venue runs all six dimensions, preflight remains `{secret-scan}`, and any other event is FAIL. [ADR-0044](../adr/0044-unicode-script-allowlist-admission.md) adds a Unicode Script allowlist over added diff lines without a new required check, App, workflow file, or permanent ruleset structure change. v1.4 = venue split (ADR-0043): `pull_request`=preflight `{secret-scan}` / `merge_group|schedule|workflow_dispatch`=landing, all dimensions / any other event=FAIL; ADR-0043 extended ADR-0032 (a)(b) to this workflow's job layer and amended (e); v1.3 = license-scan shard 3-leg expansion (VS-PI-3) + self-heal local audit scope alignment; v1.2 = staging single-root scan restructuring; v1.1 = 2-shard structuring)
 **워크플로**: `.github/workflows/publication-integrity.yml` (required context `publication-integrity`)
 **정책 SSOT**:
 - `compliance/policy/license-policy.yml` — 허용 라이선스 allowlist + 거부 가족
@@ -30,18 +30,17 @@ trustSurface에 등록되어 있다 (v1.20.0) — 정책 약화 PR은 자동 병
 4. **기원**: 트랙된 모든 파일이 정확히 하나의 기원 클래스로 선언되고, THIRD_PARTY는
    출처+허용 라이선스를, ORIGINAL은 자가 라이선스를 만족한다. 미선언·불일치 = FAIL.
 5. **SBOM**: SPDX-2.3 산출물이 비공허(≥1 package/file)로 생성·검증되고 sha256이 기록된다.
-6. **Script allowlist (landing diff, added lines only)**: the landing diff adds no
-   Unicode code point whose Unicode Script property is outside `{ASCII range, Latin,
-   Greek, Common, Inherited}`, except exact-path product i18n exemptions
-   (`data/i18n/ko.json`). Unlike items 1–5, this claim is scoped to the diff, not to
-   the whole repository surface; it is a Script allowlist, not an "English-only"
-   check, and its declared limitations are carried in every report (§3.6).
+6. **Script allowlist (preflight + landing diff, added lines only)**: the PR
+   preflight and the landing diff add no Unicode code point whose Unicode Script
+   property is outside `{ASCII range, Latin, Greek, Common, Inherited}`, except
+   exact-path product i18n exemptions (`data/i18n/ko.json`). The landing venue
+   remains the sole canonical verdict.
 7. **NLID (seventh dimension; issue #359)**: over the declared in-scope text, prose
    units are classified by a pinned NLID detector (franc-min) and adjudicated by
-   `tools/ci/publication_nlid_classify`; a confident non-English unit FAILs. It is
-   activated only by the aggregator's `--require-nlid` seam, so the default six-dimension
-   landing verdict is unchanged until the workflow job is added (PR-2). Like item 6 it is
-   a classification over the declared scope, not an "English-only proof".
+   `tools/ci/publication_nlid_classify`; a confident non-English unit FAILs. NLID
+   runs at both the PR preflight and the landing venue; the landing verdict remains
+   canonical. This is a classification over the declared scope, not an
+   "English-only proof".
 
 본 게이트는 **침해 부재의 증명**이 아니다 (rightsVerificationLimit — 자동 분석 통과는
 권리 검증이 아니다). 계약은 "정책 SSOT와의 기계적 일치"이며, 정책 SSOT 자체는
@@ -53,8 +52,8 @@ trustSurface에 등록되어 있다 (v1.20.0) — 정책 약화 PR은 자동 병
 ```
 venue = github.event_name   (job-level if — the `steps` context does not exist yet)
 
-pull_request                                → preflight {secret-scan}
-merge_group | schedule | workflow_dispatch  → landing   all 6 dimensions (+ nlid via --require-nlid)
+pull_request                                → preflight {secret-scan, nlid, script-scan}
+merge_group | schedule | workflow_dispatch  → landing   all 6 dimensions + nlid
 anything else                               → FAIL (no venue → no verdict)
 
 secret-scan ──────┐  gitleaks 8.30.1 (release pin + sha256 verify)
@@ -94,7 +93,7 @@ nlid ─────────────┘  franc-min 6.2.0 → publication
 
 | 요소 | preflight (`pull_request`) | landing (`merge_group`/`schedule`/`workflow_dispatch`) |
 |---|---|---|
-| Required dimensions | `{secret-scan}` | all 6 dimensions (+ `nlid` when `--require-nlid`; §3.7) |
+| Required dimensions | `{secret-scan, nlid, script-scan}` | all 6 dimensions + `nlid` (§3.7) |
 | 판정 권위 | **착지 자격 아님** (early-warning) | **착지 자격의 유일 정본** |
 | PASS 문구 | `PREFLIGHT PASS — full publication verification is the merge_group venue` | `publication_report: PASS (venue=landing, canonical)` |
 | context 이름 | `publication-integrity` (불변) | `publication-integrity` (불변) |
@@ -118,19 +117,27 @@ nlid ─────────────┘  franc-min 6.2.0 → publication
 
 ### 2.2 Why this split is not a weakening of verification
 
-The landing venue runs all six dimensions unchanged (NLID is the seventh behind the
-`--require-nlid` seam) — the meaning, evidence, and issuer of the landing credential are
-all invariant. The split **reduces early warning in PRs**; it does not reduce the final
-guarantee. Defects not caught in a PR (license, dependency, origin, SBOM, script
-allowlist, NLID) first surface at landing, and **that gap is explicitly accepted** (the
-same principle as ADR-0032 (b); ADR-0043 (e') limits the scope of "no job skip" to the
-admission legs and the required-context aggregator).
+The landing venue runs all seven dimensions unchanged — the meaning, evidence, and
+issuer of the landing credential are all invariant. The PR preflight now runs the same
+three deterministic text detectors (`secret-scan`, `nlid`, `script-scan`) so a text
+defect is visible before enqueue. The remaining four dimensions (license, dependency,
+origin, SBOM) stay landing-only; that gap is explicitly accepted (ADR-0032 (b);
+ADR-0043 (e') limits the scope of "no job skip" to the admission legs and the
+required-context aggregator). The preflight is still an early-warning lane, not a
+landing credential.
 
-The preflight set is `{secret-scan}` because of **irreversibility**, not run time: on a
-public repository a PR branch push is exposed immediately and cannot be undone. The
-other five dimensions do not gate a deployable artifact before merge, so early
-blocking buys nothing. Changing this rationale requires an amendment of this section
-(no local edits).
+### 2.3 Preflight text-gate parity (v1.8 amendment)
+
+The re-open condition in ADR-0043 was met by measured landing-only text failures:
+#979 required three `merge_group` attempts and #987 required two; both were eventually
+fixed by content changes. The `pull_request` required set is therefore
+`{secret-scan, nlid, script-scan}`. The landing venue remains all seven dimensions and
+the sole canonical verdict. The required context name (`publication-integrity`), the
+aggregator job id, the workflow path, the required-check set, the App identity, and the
+merge authority are unchanged. The PR runner allocation rises and is measured in the
+acceptance record; the 20-job plan cap remains binding and this amendment does not raise
+`max_entries_to_build`. Rollback is a contract amendment and requires the same audited
+MUST-T2 lane; no `ciEpochId` bump is introduced by this amendment.
 
 ## 3. 차원별 판정 시맨틱
 
@@ -266,16 +273,17 @@ blocking buys nothing. Changing this rationale requires an amendment of this sec
   same four points as every other dimension — `needs.script-scan.result` (a skipped or
   cancelled result is UNKNOWN), `--job script-scan=<result>`, `--report
   script-scan=<report.json>`, and `--policy-file
-  compliance/policy/script-scan-policy.yml`. The job shares the landing venue
-  condition; a `success` result for a dimension the venue does not require is a
-  BLOCKER (§2.1 invariant 4), so the job must not run at preflight. The required
-  context name, job id, and workflow path are unchanged (ADR-0044).
+  compliance/policy/script-scan-policy.yml`. The job runs at both the preflight and
+  landing venues; a `success` result for a dimension the venue does not require is a
+  BLOCKER (§2.1 invariant 4). The required context name, job id, and workflow path
+  are unchanged (ADR-0044).
 - **Baseline and base selection**: `baselineCommit
   db0e977f6219d33dcfc91be1f9e238a72f2dd53b` is the evaluator's default base and the
   measurement origin that freezes the pre-existing corpus — never a permanent
   exemption list. The workflow passes an explicit base per venue (the merge-queue base
-  on `merge_group`; `HEAD~1` on `schedule`/`workflow_dispatch`), so a landing run
-  judges that landing's change set. The report binds `baseSha`, `headSha`,
+  on `merge_group`; the PR base on `pull_request`; `HEAD~1` on
+  `schedule`/`workflow_dispatch`), so a preflight run judges that PR's change set and
+  a landing run judges that landing's change set. The report binds `baseSha`, `headSha`,
   `mergeBaseSha`, the policy `baselineCommit`, and a sha256 of the diff text; the
   aggregator rejects a `script-scan` report that lacks a bound commit (UNKNOWN) or
   binds a commit other than the gate head (BLOCKER).
@@ -290,8 +298,9 @@ blocking buys nothing. Changing this rationale requires an amendment of this sec
   **blocking under Strict** (`docs/spec/english_only_policy.md` §10; decision 1). The
   criterion counters (`nonEnglish`, `unknown`, `belowConfidenceFloor`, `disallowedScript`,
   `koreanLocaleAssets`) are reported separately and never summed.
-- The dimension is activated only by the aggregator's `--require-nlid` seam, so it does
-  not change the default landing verdict until the workflow adds the sub-job (PR-2). Its
+- The dimension is activated by the aggregator's `--require-nlid` seam, which the
+  workflow passes on every venue; preflight requires `nlid` and the landing verdict is
+  the seven-dimension judgment. Its
   report commit binding is enforced exactly like `script-scan`'s; a tree-mode NLID report
   additionally binds `treeSha`/`treeDigestSha256`.
 

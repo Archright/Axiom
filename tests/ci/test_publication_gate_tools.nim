@@ -599,52 +599,58 @@ suite "report — venue gate, skipped is UNKNOWN, failure is FAIL, missing repor
     check run(bins[5], base & jobs6 &
       @["--report", "nlid=" & (d / "nlid.json")]).code == 2
 
-  test "preflight venue requires exactly {secret-scan}":
+  test "preflight venue requires exactly {secret-scan, nlid, script-scan}":
     let d = fixtureDir("rep_preflight")
     writeDimensions(d)
-    let preJobs = @["--job=secret-scan=success", "--job=license-scan=skipped",
+    writeFile(d / "nlid.json",
+      $(%*{"dimension": "nlid", "verdict": "PASS", "binding": {"headSha": TestHead}}))
+    let preJobs = @["--job=secret-scan=success", "--job=nlid=success",
+                    "--job=script-scan=success", "--job=license-scan=skipped",
                     "--job=dependency-scan=skipped", "--job=provenance=skipped",
-                    "--job=sbom=skipped", "--job=script-scan=skipped"]
-    let preBase = @["--venue", "pull_request",
+                    "--job=sbom=skipped"]
+    let preBase = @["--require-nlid", "--venue", "pull_request",
                  "--out", d / "gate.json",
                  "--head-sha", TestHead,
                  "--tree-sha", "0000ffff0000ffff0000ffff0000ffff0000ffff",
                  "--policy-file", RepoRoot / "compliance/policy/license-policy.yml",
                  "--policy-file", ScriptPolicy,
-                 "--report", "secret-scan=" & (d / "secret-scan.json")]
+                 "--report", "secret-scan=" & (d / "secret-scan.json"),
+                 "--report", "nlid=" & (d / "nlid.json"),
+                 "--report", "script-scan=" & (d / "script-scan.json")]
     # 1) the declared preflight set, all success → PASS
     check run(bins[5], preBase & preJobs).code == 0
-    # 2) required dimension skipped → UNKNOWN
+    # 2) a required dimension skipped → UNKNOWN
     check run(bins[5], preBase & preJobs.mapIt(
-      if it.endsWith("secret-scan=success"): "--job=secret-scan=skipped" else: it)).code == 2
+      if it.endsWith("nlid=success"): "--job=nlid=skipped" else: it)).code == 2
     # 3) a NON-required dimension reporting success may never contribute credit → FAIL
     check run(bins[5], preBase & preJobs.mapIt(
       if it.endsWith("license-scan=skipped"): "--job=license-scan=success" else: it)).code == 1
     # 4) an out-of-venue report that was ACTUALLY PRODUCED is gating drift →
     #    UNKNOWN, never silently ignored. The signal is the file existing: the
-    #    workflow passes all six --report paths as one static list on every
-    #    venue, so argument presence alone is not drift (measured run
-    #    44857335107 job 136702863663).
+    #    workflow passes all report paths as one static list on every venue.
     check run(bins[5], preBase & preJobs &
       @["--report", "license-scan=" & (d / "license-scan.json")]).code == 2
     # 5) the SAME argument pointing at a path that was never produced (a
-    #    skipped dimension uploads no artifact) is NOT drift → PASS. This is
-    #    the measured live shape of a correctly gated preflight.
+    #    skipped dimension uploads no artifact) is NOT drift → PASS.
     let absent = d / "never-produced"
     check fileExists(absent / "license-scan.json") == false
     check fileExists(absent / "dependency-scan.json") == false
     check fileExists(absent / "provenance.json") == false
     check fileExists(absent / "sbom.json") == false
-    check fileExists(absent / "script-scan.json") == false
     check run(bins[5], preBase & preJobs &
       @["--report", "license-scan=" & (absent / "license-scan.json"),
         "--report", "dependency-scan=" & (absent / "dependency-scan.json"),
         "--report", "provenance=" & (absent / "provenance.json"),
-        "--report", "sbom=" & (absent / "sbom.json"),
-        "--report", "script-scan=" & (absent / "script-scan.json")]).code == 0
-    # 6) script-scan is NOT in the preflight set either
-    check run(bins[5], preBase & preJobs.mapIt(
-      if it.endsWith("script-scan=skipped"): "--job=script-scan=success" else: it)).code == 1
+        "--report", "sbom=" & (absent / "sbom.json")]).code == 0
+    # 6) nlid is commit-bound at preflight too: a report for another commit is
+    #    a BLOCKER, and a report with no binding is UNKNOWN.
+    writeFile(d / "nlid.json",
+      $(%*{"dimension": "nlid", "verdict": "PASS",
+           "binding": {"headSha": "0000000000000000000000000000000000000000"}}))
+    check run(bins[5], preBase & preJobs).code == 1
+    writeFile(d / "nlid.json",
+      $(%*{"dimension": "nlid", "verdict": "PASS"}))
+    check run(bins[5], preBase & preJobs).code == 2
 
   test "venue is required and closed":
     let d = fixtureDir("rep_venue")

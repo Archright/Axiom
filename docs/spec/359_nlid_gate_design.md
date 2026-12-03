@@ -295,10 +295,11 @@ plus `postDecode`.
 - NEG-SKIP-01 is structural: a skipped `nlid` sub-job yields `result=skipped` -> UNKNOWN
   (`:176-181`); a missing `--job nlid` -> "result NOT REPORTED" -> UNKNOWN (`:182-183`). The
   aggregator itself never skips (`workflow:759-766`).
-- Out-of-venue: `nlid` is not in the preflight set, so a present `nlid` report at
-  `pull_request` is gating drift -> UNKNOWN (`:249-252`). The workflow must gate the `nlid`
-  job to landing venues only, the same `if:` as the other five dimensions
-  (`workflow:685`).
+- Preflight parity (2026-12-04 amendment): `nlid` is now in the preflight required set
+  (`{secret-scan, nlid, script-scan}`), so the workflow runs the `nlid` job at
+  `pull_request` with the PR base. The landing verdict remains canonical. A report
+  bound to another commit is a BLOCKER and a missing binding is UNKNOWN at both
+  venues.
 - The aggregator report schemaVersion bumps 2 -> 3 and the seventh entry appears in
   `dimensions` (`publication_report.nim:267-293`). `venueSemantics`,
   `canonicalLandingVerdict`, and the PASS/FAIL/UNKNOWN fold (`:263-266`) are unchanged.
@@ -479,8 +480,10 @@ There are two independent definitions, and they matter differently (`tools/ci/tr
   **out of repo** by the independent App (`axiom-admission-verifier`, id 5795152) against
   `B_mg`. Any byte change -> App denies `admission-check` -> the PR cannot merge without the
   audited break-glass lane (MUST-T2) and an explicit epoch rotation
-  (`docs/agents/ci_epoch_cutover.md`; AGENTS.md §2.5). Measured: `paths.Count == 17`
-  (`trust_surface_manifest.json:6-24`).
+  (`docs/agents/ci_epoch_cutover.md`; AGENTS.md §2.5). Historical measurement:
+  `paths.Count == 17` (`trust_surface_manifest.json:6-24`). Current policy at
+  2026-12-04: 16 manifest paths, 37 `trustSurface` entries, 6 required contexts
+  (ADR-0052 cut 7 -> 6 on 2026-12-03).
 - **"surface-38"** = `config/policy/merge_admission.json` `trustSurface` — **38 entries**,
   denied by the in-repo `ax merge` predicate (`TRUST_SURFACE_MODIFIED`) -> auto-merge is
   denied -> MUST-T2 manual merge. A manual merge still **transits the merge queue**
@@ -555,13 +558,15 @@ before the break-glass switch.
   changes, so no epoch is needed. Tests (NEG-SKIP-01, NEG-LATIN-01, NEG-ESCAPE-01, clean
   canary, UNKNOWN>FAIL) land here.
 - **Stage B — App-17 break-glass + epoch rotation (the activation).** One PR touching only the
-  workflow: add the `nlid` sub-job (gated to landing venues, same `if:` at `:685`), pass
-  `--job nlid`, `--report nlid`, `--require-nlid`, and pin the NLID runner/model/entities
-  tarballs by sha256 (mirroring `:699-708`). Because this edits the App-17 workflow, the App
-  denies `admission-check`; it lands through the audited MUST-T2 break-glass lane **and** an
-  explicit CI Epoch Cutover (`docs/agents/ci_epoch_cutover.md` steps 1-10). The switch
-  (`--require-nlid`) lands in the *same* App-17 PR as the job, so the required-set and job-set
-  flip together — atomic, no deadlock, coherent generation.
+  workflow: add the `nlid` sub-job (now at preflight and landing; the preflight required
+  set contains `nlid`), pass the nlid job and report arguments together with the
+  activation flag `--require-nlid`, and pin the NLID runner/model/entities tarballs by
+  sha256 (mirroring `:699-708`). Because this edits the App-17 workflow, the App denies
+  `admission-check`; it lands through the audited MUST-T2 break-glass lane **and** an
+  explicit CI Epoch Cutover
+  (`docs/agents/ci_epoch_cutover.md` steps 1-10). The switch (`--require-nlid`) lands in
+  the *same* App-17 PR as the job, so the required-set and job-set flip together —
+  atomic, no deadlock, coherent generation.
 - **Stage C — optional hardening.** Register `data/english_only/nlid_baseline.json` in
   `trustSurface` (and the App manifest) so the verdict-input baseline is not silently editable
   — an App-17 + epoch act of its own (deferred; declared a residual until done).

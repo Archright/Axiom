@@ -12,8 +12,8 @@
 ##
 ## VENUE CONTRACT (ADR-0032 (a),(b) extended to the job layer):
 ##
-##   pull_request                              → preflight → {secret-scan}
-##   merge_group | schedule | workflow_dispatch → landing   → all 6 dimensions
+##   pull_request                              → preflight → {secret-scan, nlid, script-scan}
+##   merge_group | schedule | workflow_dispatch → landing   → all 6 dimensions + nlid
 ##   anything else                             → FAIL (no venue → no verdict)
 ##
 ## The landing venue is the SOLE canonical verdict. The preflight venue is an
@@ -62,7 +62,7 @@ const
   ## §3), never a local edit.
   LandingEvents = ["merge_group", "schedule", "workflow_dispatch"]
   PreflightEvents = ["pull_request"]
-  PreflightDimensions = ["secret-scan"]
+  PreflightDimensions = ["secret-scan", "nlid", "script-scan"]
 
 type
   Inputs = object
@@ -73,11 +73,10 @@ type
     jobs: seq[tuple[name, result: string]]
     reports: seq[tuple[dimension, path: string]]
     policyFiles: seq[string]
-    requireNlid: bool   ## issue #359 Stage-A activation seam. Default false:
-                        ## with it off the landing verdict is byte-identical to
-                        ## today's six-dimension judgment (no epoch needed).
-                        ## Stage B's workflow job passes it, flipping the
-                        ## required-set and job-set together (atomic, §5.4).
+    requireNlid: bool   ## issue #359 activation seam. The workflow passes it on
+                        ## every venue; preflight requires nlid and script-scan.
+                        ## With it off the landing verdict is the legacy
+                        ## six-dimension judgment.
 
 proc allDimensions(requireNlid: bool): seq[string] =
   ## The universe of dimensions this process is configured to know about.

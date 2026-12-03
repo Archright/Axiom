@@ -18,7 +18,7 @@ name: publication-integrity
 # what changes is the REQUIRED DIMENSION SET, which is a closed enum keyed by
 # `github.event_name`:
 #
-#   pull_request                      → venue=preflight → {secret-scan}
+#   pull_request                      → venue=preflight → {secret-scan, nlid, script-scan}
 #   merge_group | schedule | workflow_dispatch → venue=landing → all 7
 #   any other event                   → venue undeterminable → FAIL (exit 1)
 #
@@ -70,19 +70,20 @@ jobs:
   # ── dimension: nlid (issue #359 Stage B — the seventh landing dimension) ──
   # Latin-script non-English prose detector. franc-min adjudicates one language
   # per added prose line; tools/ci/publication_nlid_classify turns the answers
-  # into the closed criterion counters. Landing venues only (same gate as the
-  # other dimensions); a skipped job uploads no report, so a preflight venue
-  # never sees it. The aggregator is still the sole required context.
+  # into the closed criterion counters. Runs at preflight and landing venues;
+  # the preflight required set includes nlid (publication_report.nim). A skipped
+  # job uploads no report, which the aggregator treats as a missing required
+  # verdict. The aggregator is still the sole required context.
   nlid:
-    if: ${{ github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 20
     permissions:
       contents: read
     env:
-      # merge_group diffs the queue base; the other landing venues diff the
-      # pushed commit against its parent (HEAD~1, resolved below).
-      NLID_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
+      # merge_group diffs the queue base; pull_request diffs the PR base; the
+      # other landing venues diff the pushed commit against its parent (HEAD~1).
+      NLID_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (repo sha-pin)
         with:
@@ -819,16 +820,17 @@ jobs:
 
   # ── dimension: script-scan ────────────────────────────────────────────
   script-scan:
-    # venue=landing only — see the REQUIRED-CHECK POSTURE block at the top.
-    if: ${{ github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    # Runs at preflight and landing venues; the preflight required set includes
+    # script-scan (publication_report.nim). See the REQUIRED-CHECK POSTURE block.
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 20
     permissions:
       contents: read
     env:
-      # merge_group diffs the merge-queue base; the other landing venues diff
-      # the pushed commit against its parent (HEAD~1, resolved below).
-      SCRIPT_SCAN_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
+      # merge_group diffs the merge-queue base; pull_request diffs the PR base;
+      # the other landing venues diff the pushed commit against its parent (HEAD~1).
+      SCRIPT_SCAN_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (repo sha-pin)
         with:
@@ -866,8 +868,9 @@ jobs:
             --path:. --path:src --path:"$CHECKSUMS_PATH" \
             --nimcache:build/nimcache/vsi_script_eval \
             -o:build/vsi_script_eval tools/ci/publication_script_eval.nim
-          # base: the merge-queue base on merge_group, HEAD~1 on the other
-          # landing venues; head is always the commit under adjudication.
+          # base: the merge-queue base on merge_group, the PR base on
+          # pull_request, HEAD~1 on the other landing venues; head is always
+          # the commit under adjudication.
           BASE="$SCRIPT_SCAN_BASE"
           if [ -z "$BASE" ]; then
             BASE="$(git rev-parse HEAD~1)"

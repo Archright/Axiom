@@ -3,9 +3,9 @@
 ## Status
 
 **Accepted (2026-11-21)** — architecture decision record; the implementation lands
-with it. ADR-0043's venue split is unchanged (preflight `{secret-scan}`, landing = the
-full dimension set, landing = the canonical verdict); its dimension enumeration gains
-the sixth entry through this ADR.
+with it. ADR-0043's venue split is amended (preflight `{secret-scan, nlid,
+script-scan}`, landing = the full dimension set, landing = the canonical verdict);
+its dimension enumeration gains the sixth entry through this ADR.
 
 ## Date
 
@@ -79,9 +79,10 @@ path must still parse as JSON.
 
 **(a) Add a sixth dimension `script-scan` to the landing venue.** The landing set
 becomes `{secret-scan, license-scan, dependency-scan, provenance, sbom, script-scan}`.
-The preflight set stays `{secret-scan}` (ADR-0043). The job shares the landing venue
-condition: a `success` result for a dimension the venue does not require is a
-BLOCKER (spec §2.1 invariant 4), so the job must not run at preflight.
+The preflight set is now `{secret-scan, nlid, script-scan}` (ADR-0043 amendment).
+The job runs at both venues with the same deterministic evaluator; the landing
+venue remains the canonical verdict. A `success` result for a dimension the venue
+does not require is still a BLOCKER (spec §2.1 invariant 4).
 
 **(b) Verdicts are the gate's closed set.** PASS / FAIL / UNKNOWN; exit 0 / 1 / 2.
 UNKNOWN is blocking and never a pass.
@@ -183,6 +184,16 @@ be described as "no ruleset change".
    mathematical notation, and emoji, and it still passes Latin-script non-English
    prose — the wrong claim in both directions. The Script allowlist states exactly what
    is enforced.
+
+## Amendment (2026-12-04) — script-scan at preflight
+
+Decision (a) is amended: `script-scan` now runs at the `pull_request` preflight as a
+required dimension alongside `secret-scan` and `nlid`. The landing set remains all
+seven dimensions and the canonical verdict. The job uses the same deterministic
+evaluator and report binding; no new required check, App, workflow file, or ruleset
+structure is added. The preflight result is early warning, not a landing credential.
+Rollback is a contract amendment and requires the same audited MUST-T2 lane; no
+`ciEpochId` or production pin rotation is introduced.
 
 ## References
 
