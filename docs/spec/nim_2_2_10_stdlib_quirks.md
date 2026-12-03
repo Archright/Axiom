@@ -174,7 +174,7 @@ Net: official docs neither mandate nor prohibit the wrap; the observed rejection
 
 **Upstream issue status**: none warranted — the behavior follows documented distinct-type conversion rules and the `staticRead` string contract, so it is not a compiler defect; no upstream Nim issue was filed or located for const-context distinct wrapping of `currentSourcePath`.
 
-**Affected files** (registered sites): `src/core/trusted/layer_enforcement.nim:28-32` (marker), `:39` (`const srcPath = currentSourcePath()`); debt Issue #883 (`DEBT#453`, Open); deferral ledger `docs/spec/artifact_determinism.md` §2.4-2.5.
+**Affected files** (registered sites): the enforcement marker and the use site inside the trusted layer enforcement module (`src/core/trusted/layer_enforcement.nim:28-32` marker, `:39` site); the open debt ticket is GitHub issue #883, whose legacy label is `DEBT#453`; the deferral ledger is the artifact determinism specification (`docs/spec/artifact_determinism.md`) sections 2.4 and 2.5.
 
 ---
 
@@ -370,7 +370,7 @@ Error: cannot infer the type of the sequence
 ## Cross-Reference to AGENTS.md
 
 - §0.5b: Quirk Documentation Mandate — this file is the SSOT
-- §0.5c: Tracked QUIRK markers — see Q-008 (DEBT#453); markers must resolve to a `DEBT#NNN` GitHub Issue (ADR-0052)
+- §0.5c: this file tracks every QUIRK marker, for example Q-008 with legacy label `DEBT#453`, and each marker must point to a GitHub issue whose title contains the `DEBT#NNN` anchor. The requirement comes from ADR-0052.
 - §0.6: Static First — see Q-002 (func→proc justification)
 - §0.6a: Concurrent Code — `times.getMonoTime` is preferred over `getTime` for benchmarking
 - §2.6: Incremental Principle — quirk discovered → create/confirm the debt Issue → document here
