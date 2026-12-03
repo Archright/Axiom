@@ -38,12 +38,12 @@
   // NOTE: this file carries full-line `//` documentation comments (like
   // config/executor_authority.json) — the verifier strips them before parsing.
   "trustedWriterWorkflow": ".github/workflows/certificate-mint.yml",
-  "trustedAdmissionWorkflowSha": "de92f61c6f3a7d76d1b715ab81cb3821ba301c8f",
+  "trustedAdmissionWorkflowSha": "b8bace9e06c56cd8b36394a926085387586843a5",
   //
   // DEBT#558 / ADR-0042 split layout: the execution closure records live in
   // config/trusted_checker_closure.json (derived, mutable values; NOT an App-
   // protected path). pathSetDigest anchors their PATH SET here. A value re-
   // anchor inside the anchored set keeps this digest unchanged; adding or
   // removing a path is a trust-surface change and requires an epoch rotation.
-  "pathSetDigest": "axiom.trusted-checker-closure.path-set.v1:fda59d185f04b4e893c42034c019e7cf68fbbc3752c4ca2bb39def932caab3af"
+  "pathSetDigest": "axiom.trusted-checker-closure.path-set.v1:3eac53b8f46ff66a940694918b71efefc69a534a11be27f12a90525a03455076"
 }

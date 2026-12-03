@@ -1,6 +1,6 @@
 {
   "generatorVersion": 2,
-  "generatedAt": "2026-12-03T05:27:01Z",
+  "generatedAt": "2026-12-03T20:17:34Z",
   "commitCount": 0,
   "gitHash": "unknown",
   "hooksPath": "",
@@ -23,7 +23,6 @@
     "cli/axiom_engine.nim",
     "cli/axiom_status.nim",
     "cli/baseline_cli.nim",
-    "cli/budget_cli.nim",
     "cli/capability_cli.nim",
     "cli/cert_cli.nim",
     "cli/check_cli.nim",
@@ -190,7 +189,6 @@
     "core/contracts/z3_extraction.nim",
     "core/crypto/hash_consolidation.nim",
     "core/crypto/hash_kernel.nim",
-    "core/debt/debt_budget.nim",
     "core/debt/debt_observation.nim",
     "core/decision_types.nim",
     "core/deterministic_cas_key.nim",
@@ -1330,6 +1328,7 @@
     "conflict-marker-gate.json",
     "core-invariant-gate.json",
     "coverage-ratchet-gate.json",
+    "debt-marker-gate.json",
     "decision-binding-gate.json",
     "delegation-enforcer.json",
     "discarded-write-audit-gate.json",
@@ -1361,6 +1360,7 @@
     "procedure-gate.json",
     "proof-universe-lock-gate.json",
     "quality-gate-runner.json",
+    "quality-ratchet-gate.json",
     "readiness-start-gate.json",
     "release-version-gate.json",
     "reliability-gate.json",
@@ -1452,8 +1452,8 @@
     "validate_runners.nim",
     "verification_auditor_gate.nim"
   ],
-  "featureManifestMtime": 1796274676,
-  "newestFeatureMtime": 1796256946,
+  "featureManifestMtime": 1796306958,
+  "newestFeatureMtime": 1796306958,
   "nimblePackage": "axiom",
   "nimVersion": "Nim Compiler Version 2.2.10 [Linux: amd64]"
 }

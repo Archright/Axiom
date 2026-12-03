@@ -1,5 +1,7 @@
 # Debt Ledger v1.1.0 Schema
 
+**Status**: RETIRED at epoch N+15 (2026-12-04) — `data/debt_ledger.json` and the budget CLI are retired per ADR-0052 §2.4. This document is kept as historical schema evidence only.
+
 **SSOT**: `data/debt_ledger.json` — budget metrics ledger only.  
 **Effective**: This commit retires all legacy proc→func schemas (v1.0.0 `{"records":[{"file","line","function"...}]}` and `"debts"` shape). Any version ≠ 1.1.0 is fail-closed rejected by all consumers. No schema-dispatch.
 

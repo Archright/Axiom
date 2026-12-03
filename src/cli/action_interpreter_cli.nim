@@ -8,7 +8,6 @@ import cli/action_invariants_sync
 import cli/axiom_cache
 import cli/axiom_engine
 import cli/baseline_cli
-import cli/budget_cli
 import cli/capability_cli
 import cli/cert_cli
 import cli/check_cli
@@ -168,12 +167,6 @@ let interpretCliActions* = proc (actions: seq[CliAction]) {.raises: [CatchableEr
         let exitCode = runStatusCli(action.args)
         if exitCode != 0:
           quit(exitCode)
-      of cliCommandBudget:
-        let budgetRes = runBudgetCli(action.args)
-        for line in budgetRes.logLines:
-          logInfo("budget_cli", line)
-        if budgetRes.exitCode != 0:
-          quit(budgetRes.exitCode)
       of cliCommandMerge:
         let exitCode = mergeCli(action.args)
         if exitCode != 0:

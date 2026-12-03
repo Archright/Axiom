@@ -2,7 +2,6 @@
 ##
 ## Provides DebtKind enum and parseDebtKind() for type-safe debt
 ## category extraction from {.axiomDebt.} pragmas.
-## Also provides BudgetCategory enum for budget metric categorization.
 
 import std/[strutils, options, typetraits]
 import checksums/sha2
@@ -14,15 +13,6 @@ type
     dkPerformance  = "performance"
     dkQuirk        = "quirk"
     dkLegacy       = "legacy"
-
-  BudgetCategory* = enum
-    ## Budget metric categories from data/debt_budgets.json.
-    bcImportLint      ## import_lint_violations — tools/ importing src/core/ or src/gate/
-    bcLayerViolation  ## layer_violations — src/core/ importing gate/ directly
-    bcEffectViolation ## effect_violations — procs lacking {.raises: [].}
-    bcNimtryViolation ## nimtry_violations — soc-domain-imports violations
-    bcDebtRegistryOpen ## debt_registry_open — open entries count
-    bcDebtRegistryClosed ## debt_registry_closed — closed entries count
 
 func parseDebtKind*(s: string): Option[DebtKind] {.raises: [].} =
   ## Parse a string into DebtKind at runtime.
@@ -46,29 +36,6 @@ func debtKindToStr*(kind: DebtKind): string {.raises: [].} =
   ## Inverse of parseDebtKind().
   result = $kind  # Nim auto-uses the string value ("architecture", "quirk", etc.)
 
-func parseBudgetCategory*(s: string): Option[BudgetCategory] {.raises: [].} =
-  ## Parse a string into BudgetCategory at runtime.
-  ## Returns none if the string is not a valid BudgetCategory value.
-  ##
-  ## Example:
-  ##   parseBudgetCategory("importLint")     → some(bcImportLint)
-  ##   parseBudgetCategory("effectViolation") → some(bcEffectViolation)
-  ##   parseBudgetCategory("invalid")        → none(BudgetCategory)
-  let normalized = s.strip().toLowerAscii()
-  case normalized
-  of "importlint":      some(bcImportLint)
-  of "layerviolation":  some(bcLayerViolation)
-  of "effectviolation": some(bcEffectViolation)
-  of "nimtryviolation": some(bcNimtryViolation)
-  of "debtregistryopen": some(bcDebtRegistryOpen)
-  of "debtregistryclosed": some(bcDebtRegistryClosed)
-  else:                 none(BudgetCategory)
-
-func budgetCategoryToStr*(cat: BudgetCategory): string {.raises: [].} =
-  ## Convert BudgetCategory to its string representation.
-  ## Inverse of parseBudgetCategory().
-  result = $cat  # Nim auto-uses the enum name ("bcImportLint" → "bcImportLint")
-
 type
   DebtClass* = enum
     dcOpenDebt     ## Entry is open with verifiable evidence on disk
@@ -76,7 +43,6 @@ type
     dcStale        ## Entry references no existing files and status is closed/accepted
     dcResolved     ## Entry is closed with a resolution
     dcQuirk        ## Category contains "quirk"
-    dcBudgetDrift  ## Budget metric where current exceeds baseline
 
 func debtClassToStr*(dc: DebtClass): string {.raises: [].} =
   ## Convert DebtClass to its canonical string label.
@@ -86,7 +52,6 @@ func debtClassToStr*(dc: DebtClass): string {.raises: [].} =
   of dcStale:      "STALE"
   of dcResolved:   "RESOLVED"
   of dcQuirk:      "QUIRK"
-  of dcBudgetDrift: "BUDGET_DRIFT"
 
 # ---------------------------------------------------------------------------
 # Evidence-First 재아키텍처 — 공용 타입 계약 (Phase 0/0b/3/6 기반)

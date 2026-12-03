@@ -4024,62 +4024,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "JsonNode",
-      "module": "src/cli/budget_cli.nim",
-      "name": "budgetMetricToJson",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "JsonNode",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List BudgetMetric",
-      "module": "src/cli/budget_cli.nim",
-      "name": "loadBudgetMetrics",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[BudgetMetric]",
-      "smtSort": "(Seq BudgetMetric)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List string",
-      "module": "src/cli/budget_cli.nim",
-      "name": "renderBudgetStdoutLines",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[string]",
-      "smtSort": "(Seq string)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "BudgetReport",
-      "module": "src/cli/budget_cli.nim",
-      "name": "runBudgetCli",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "BudgetReport",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Int",
       "module": "src/cli/capability_cli.nim",
       "name": "runCapabilityCli",
@@ -21304,35 +21248,6 @@
       "returnType": "uint32",
       "smtSort": "Int",
       "typeCategory": "numeric"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "DriftKind",
-      "module": "src/core/debt/debt_budget.nim",
-      "name": "classifyDrift",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "DriftKind",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/core/debt/debt_budget.nim",
-      "name": "driftIsAutoDebt",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -71755,20 +71670,6 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/core/types/debt_types.nim",
-      "name": "budgetCategoryToStr",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/types/debt_types.nim",
       "name": "canonicalizeManifest",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -71918,21 +71819,6 @@
       "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
       "returnType": "Option[AuditInputId]",
       "smtSort": "(Option AuditInputId)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option BudgetCategory",
-      "module": "src/core/types/debt_types.nim",
-      "name": "parseBudgetCategory",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[BudgetCategory]",
-      "smtSort": "(Option BudgetCategory)",
       "typeCategory": "option"
     },
     {

@@ -167,5 +167,9 @@
   "docs/audit/report_counts.json": {
     "policy": "HISTORICAL_ALLOWED",
     "comment": "Generated audit report reference; the file is not part of a fresh clone. Absence is expected (INVARIANT-DRP-3)."
+  },
+  "tools/sync_budget.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Retired by ADR-0052 N+15 budget/ledger retirement (2026-12-04) with data/debt_budgets.json and data/debt_ledger.json. References in historical specs/ADRs are anchors; absence is expected and not a live dependency (INVARIANT-DRP-3)."
   }
 }

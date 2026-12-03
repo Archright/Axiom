@@ -156,16 +156,6 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
       description: "Show Product State (canonical claim/artifact summary) and gate dashboard status."
     ),
     CommandHelpEntry(
-      name: "ax budget",
-      usage: "<report|status>",
-      description: "Debt budget metrics — report renders the full budget report; status shows each metric's current value against target/baseline (OK, WARNING, or OVER)."
-    ),
-    CommandHelpEntry(
-      name: "ax debt",
-      usage: "<sync|check|budget|ledger> [args...]",
-      description: "Manage architecture debt registry — sync, check, view budgets, or inspect the debt ledger."
-    ),
-    CommandHelpEntry(
       name: "ax merge",
       usage: "<PR-number> [--dry-run] [--apply] [--json]",
       description: "Merge-admission controller: evaluate a PR's CI evidence (Phase B+C); the live landing path is GitHub-native MERGE via the merge queue — the Landing App CAS lane is retired/uninstalled (ADR-0041)."
@@ -257,8 +247,6 @@ func parseAxSubcommandKind(token: string): Option[AxSubcommandKind] =
     some(axSubcommandVerify)
   of "status":
     some(axSubcommandStatus)
-  of "budget":
-    some(axSubcommandBudget)
   of "merge":
     some(axSubcommandMerge)
   of "admission":
@@ -434,9 +422,6 @@ func planAxActions*(args: seq[string]): seq[CliAction] =
     return
   of axSubcommandStatus:
     result.add(dispatchCommandAction(cliCommandStatus, subArgs))
-    return
-  of axSubcommandBudget:
-    result.add(dispatchCommandAction(cliCommandBudget, subArgs))
     return
   of axSubcommandMerge:
     result.add(dispatchCommandAction(cliCommandMerge, subArgs))

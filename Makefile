@@ -114,7 +114,6 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/ir_to_lean_test.nim \
                   tests/test_ir_generator.nim tests/test_ast_hash_whitespace.nim \
                   tests/test_axiom_ir.nim tests/test_best_effort_pragma.nim \
                   tests/test_gate_macro.nim tests/test_profiler.nim tests/test_state_ledger.nim \
-                  tests/unit/test_debt_budget_sync.nim \
                   tests/unit/test_debt_issue_reconciler.nim \
                   tests/unit/test_debt_status_vocabulary.nim \
                   tests/unit/test_nimtry_sidecar_consistency.nim \
