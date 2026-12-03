@@ -115,6 +115,7 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/ir_to_lean_test.nim \
                   tests/test_axiom_ir.nim tests/test_best_effort_pragma.nim \
                   tests/test_gate_macro.nim tests/test_profiler.nim tests/test_state_ledger.nim \
                   tests/unit/test_debt_budget_sync.nim \
+                  tests/unit/test_debt_issue_reconciler.nim \
                   tests/unit/test_debt_status_vocabulary.nim \
                   tests/unit/test_nimtry_sidecar_consistency.nim \
                   tests/unit/test_nimtry_repo_root.nim \
@@ -320,6 +321,9 @@ nimtry-measure: bin/nimtry nimtry-baseline-check ## Produce the measured nimtry 
 	echo "[nimtry-measure] sidecar produced; the count is reported by the gate that consumes it"
 
 bin/debt_marker_gate: src/gate/runners/debt_marker_gate.nim src/gate/lib/debt_scanner.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
+bin/debt_issue_reconciler: tools/debt_issue_reconciler.nim
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
 
 bin/quality_ratchet_gate: src/gate/runners/quality_ratchet_gate.nim

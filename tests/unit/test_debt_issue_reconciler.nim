@@ -1,7 +1,9 @@
 ## Unit tests for tools/debt_issue_reconciler ??offline issue/marker drift.
 ##
 ## Covers in-sync, marker-without-issue, issue-without-marker, legacy alias,
-## state mismatch, malformed markers, and malformed input JSON. The marker side
+## state mismatch, malformed markers, and malformed input JSON. It also pins
+## the identity split from contract 6: legacy `DEBT#<n>` resolves through the
+## issue title anchor, canonical `#<n>` names the GitHub issue number. The marker side
 ## is the `debt_marker_gate --json` projection, so these tests exercise the
 ## transport contract without importing a gate module. Uses temp dirs; no
 ## network and no `gh`.
@@ -98,6 +100,50 @@ suite "reconcile ??drift classification":
       @[issue(7, "chore: release v1.2.3", "OPEN")], loaded.violations, loaded.total)
     check report.inSync
     check report.debtIssueCount == 0
+
+  test "legacy marker resolves through the title anchor when numbers differ":
+    let loaded = loadMarkersFromJson(markerJson("DEBT#554", "DEBT#<int>", 554))
+    check loaded.ok
+    let report = reconcile(loaded.markers,
+      @[issue(384, "leak (DEBT#554)", "OPEN")], loaded.violations, loaded.total)
+    check report.drifts.len == 1
+    check dkAliasMismatch in kindsOf(report)
+
+  test "canonical marker names the issue number, not the debt id":
+    let loaded = loadMarkersFromJson(markerJson("#384", "#<int>", 384))
+    check loaded.ok
+    let report = reconcile(loaded.markers,
+      @[issue(384, "leak (DEBT#554)", "OPEN")], loaded.violations, loaded.total)
+    check report.inSync
+
+  test "canonical marker does not resolve through the debt anchor":
+    let loaded = loadMarkersFromJson(markerJson("#554", "#<int>", 554))
+    check loaded.ok
+    let report = reconcile(loaded.markers,
+      @[issue(384, "leak (DEBT#554)", "OPEN")], loaded.violations, loaded.total)
+    check not report.inSync
+    check dkMarkerWithoutIssue in kindsOf(report)
+    check dkIssueWithoutMarker in kindsOf(report)
+
+  test "bare #<n> text is not a debt title anchor":
+    check extractAnchor("landed in PR #366") == 0
+    let loaded = loadMarkersFromJson(
+      """{"total":0,"findings":[],"violations":[],"warnings":[]}""")
+    check loaded.ok
+    let report = reconcile(loaded.markers,
+      @[issue(375, "[english-only] landed in PR #366", "OPEN")],
+      loaded.violations, loaded.total)
+    check report.inSync
+    check report.debtIssueCount == 0
+
+  test "two issues sharing a real DEBT# anchor are duplicate drift":
+    let loaded = loadMarkersFromJson(
+      """{"total":0,"findings":[],"violations":[],"warnings":[]}""")
+    check loaded.ok
+    let report = reconcile(loaded.markers,
+      @[issue(1, "first (DEBT#318)", "OPEN"),
+        issue(2, "second (DEBT#318)", "OPEN")], loaded.violations, loaded.total)
+    check dkDuplicateAnchor in kindsOf(report)
 
 suite "issues JSON loading":
   test "valid array of issues loads":
