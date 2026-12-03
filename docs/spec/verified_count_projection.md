@@ -1,7 +1,7 @@
 # Verified-count projection (contract G2)
 
-Status: normative. Enforcement owner: `src/verification/state_manager.nim`.
-Debt: `DEBT#429` (contract preservation audit 2026-08-23).
+Status: normative contract. The enforcement owner is `src/verification/state_manager.nim`, and this document defines the rule that code must follow.
+Debt: `DEBT#429` is the contract-preservation audit recorded on 2026-08-23.
 
 ## One-line invariant
 
@@ -9,9 +9,9 @@ A verified count is a projection of node outcomes, not of evidence rows.
 
 ## Authority table
 
-| Projection | Authority | Dedupe unit | Consumers |
+| Projection of the value | Source of truth | Deduplication key | Consumers of the value |
 |---|---|---|---|
-| `summary.verified` | `canonicalVerifiedNodeCount` over proof-state node outcomes | `nodeId` (fallback `modulePath::functionName`) | report, status, `wf_state` |
+| `summary.verified` | the canonical count computed by `canonicalVerifiedNodeCount` over proof-state node outcomes | deduplicated by `nodeId`, or by `modulePath::functionName` when the node id is absent | the report, the status output, and the `wf_state` projection |
 | `summary.netVerifiedFunctions` | orchestration kernel-scope cumulative count | kernel node | `axiom_engine` |
 | `metrics.vkd.verified` | `proof_integrity.isVkdAdmissible` | `modulePath::functionName` plus `identityDigest` | baseline snapshot, VKD |
 
