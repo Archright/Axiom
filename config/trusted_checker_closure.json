@@ -3114,7 +3114,7 @@
     "src/gate/topology_spec.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1c27b9a69614697326beb52888ff4c4cd8ffd083"
+      "sha": "9377544cfdde239313b534e279be0513ed024fc1"
     },
     "src/gate/types.nim": {
       "mode": "100644",
@@ -3169,7 +3169,7 @@
     "src/generated/gate_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cc19b768259a984b4bb589744583bce68f6c55f5"
+      "sha": "6ab80b27f820505b135d6adb5e1b7f6697e331ac"
     },
     "src/generated/import_rules_static.nim": {
       "mode": "100644",
