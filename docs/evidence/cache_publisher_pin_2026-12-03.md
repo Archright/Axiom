@@ -1,0 +1,45 @@
+# Cache publisher toolchain pin — 2026-12-03
+
+## Change
+
+PR #976 (merge `100d7a26`) aligned `ci-cache-publisher` with the consumer's local
+`setup-axiom-toolchain` action body.
+
+- Publisher pin: `d6cf8a6123fea5459a0f52fe699730213b24c2f8` → `842ebd6311d28ba9a15d29d46a9d668c27577596`
+- `action.yml` body at the new pin: `3a277971…`
+- `action.yml` body at the old pin: `bef6a8e0…`
+- Job-level `TOOLCHAIN_PIN` + static all-pins guard + `verify`/`verify-base` action-body guard.
+- No trust-surface file changed.
+
+## Pre-fix observation
+
+Merge-group run `47048938185` (PR #976):
+
+- consumer requested key tail: `df627a9ae`
+- `AXIOM_CACHE_B_RESTORE: exact-hit=` (empty)
+- `MINT_PUB_AX: B-layer supply unusable (exact-hit='', bin/ax present=no)` → cold `ci-compile-ax`
+- P3 cold build window: 06:25:05Z → 06:26:33Z (~88s)
+- `mint-publish / publish` job: 3m18s
+
+This run started before the fix reached the default branch, so the publisher
+workflow still used the old pin. It is the pre-fix control, not the post-fix
+acceptance observation.
+
+## Local verification of #976
+
+- Workflow shell syntax: PASS (292 run blocks, 0 failures).
+- Build: PASS.
+- Determinism check: PASS.
+- Targeted S5 build-skip test: PASS.
+
+## Post-fix acceptance
+
+The first post-fix merge-group is expected to cold-build once because the
+new-key B cache has not been seeded yet. Acceptance is:
+
+1. first post-fix group: publisher saves under the consumer-requested key;
+2. second group within 60 minutes: `AXIOM_CACHE_B_RESTORE: exact-hit=true`,
+   `MINT_PUB_AX: cache-exact-hit(provenance-verified)`, and no cold
+   `ci-compile-ax` in `mint-publish`.
+
+If no second group occurs within 60 minutes, persistence is `UNKNOWN`.
