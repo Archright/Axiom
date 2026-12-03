@@ -123,3 +123,74 @@ MUST-T2 lane:
   successful post-merge run on main.
 - Record `publication-integrity` duration, queue wait, and peak concurrent
   runner occupancy for the acceptance runs.
+
+---
+
+## 5. Post-landing amendment (2026-12-04)
+
+This amendment is append-only and supersedes the affected point-in-time
+statements above. The original text is kept as the freeze-time record.
+
+### 5.1 Epoch, base, and ruleset correction
+
+- The live base at the #995 merge was
+  `89d6777bb4630997f4c3bf8c141824a6b978e244` (#994), not
+  `e269e443a246f883d28d76823484a2d1b5521e28`. #994 merged at
+  `2026-12-03T16:28:01Z` as an N+14 rotation with production execution pin
+  `de92f61c6f3a7d76d1b715ab81cb3821ba301c8f`.
+- The epoch/pin did not change because of this cutover; it changed because
+  #994 landed first. The "N+13" and "no rotation" statements in section 2.2
+  are superseded.
+- At the landing-time snapshot, ruleset `27097366` (`main`) had no bypass
+  actors (`current_user_can_bypass: never`). #994's runbook Phase 4 removed
+  the old standing bypass. Ruleset `27525972` (`main-admission`) still had
+  the `pull_request` bypass. The "both rulesets give the operator a bypass"
+  statement in section 2.3 is superseded.
+- A temporary `always` bypass was applied to both rulesets for the #995 and
+  #1000 audited merges, then restored. Section 2.3's "the ruleset files are
+  not changed" is superseded by that disclosed, temporary mutation.
+
+### 5.2 PR status correction
+
+- #994 merged at `2026-12-03T16:28:01Z`; it was not open at the #995 landing.
+  The #994 checks in section 2.4 are pre-#994 baseline evidence only.
+- #993 remains open at head `24d7aa130c927576fbbac45f7ebb514691e46873`.
+  Its completed checks were not re-evaluated; the new preflight applies on
+  its next push that includes the new main.
+
+### 5.3 Observed post-merge obligations
+
+The section 4 obligations were observed:
+
+- #994 defects: #1000 repaired the stale rotation pins and the core-purity
+  baseline; #998 independently added the structural approval and a re-anchor.
+  The repair merges are `339c5f45bf43f89cdd34cf351ba6457a147b890c` (#1000)
+  and `22c752bbc082cfa5e068e9dae981d543b4ffa0a1` (#998).
+- Acceptance failure: PR #997 head
+  `d19b29220fce21c2d72e6961263d4d600303823c` failed
+  `publication-integrity` run `47153366345` and produced zero
+  `merge_group` entries.
+- Acceptance fix: final head
+  `230dbe6ce79c4a0f743d106c49a51d0bf3f19bb6` passed all required checks,
+  produced exactly one `merge_group` entry
+  (`gh-readonly-queue/main/pr-997-22c752bbc082cfa5e068e9dae981d543b4ffa0a1`),
+  and merged natively as
+  `40bc86b932a85c6e8495c1beeace239402d8a046` at
+  `2026-12-03T17:56:51Z`. The post-merge main runs for `40bc86b9` all
+  succeeded.
+- Measurements: `publication-integrity` PR preflight 23 seconds; merge-group
+  `publication-integrity` 4 minutes 54 seconds; queue entry to merge 6 minutes
+  9 seconds; 48 jobs across seven green merge-group workflows; measured peak
+  14 concurrent jobs for the #997 entry against the 20-job cap.
+
+The full record is in
+`docs/evidence/pr_venue_text_parity_landing_2026-12-04.md`.
+
+### 5.4 Rollback status
+
+The rollback branch `fix/revert-pr-venue-text-parity-2026-12-04` at commit
+`089dc82ac` and patch SHA256
+`31D50A70DC9BA221510193D28D14CA42D11946853D82EDA8583FD0C7E0F91CB6` were
+prepared before #995 and were not landed. The patch targets the #995 merge and
+must be revalidated and synchronized through the approved `ax git sync` path
+if it is ever used after the subsequent merges.
