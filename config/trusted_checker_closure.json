@@ -384,7 +384,7 @@
     "src/cli/wf_state_vacuity.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7441f2508adf0e3a1fc13f3d006bdca228457a47"
+      "sha": "a52acf2d0a9bd585d4e179a670fa0c81a93679dc"
     },
     "src/core/api/axiom_api.nim": {
       "mode": "100644",
@@ -4279,12 +4279,12 @@
     "src/verification/state_manager.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8e1688f5f9a48dc317ef9d4b663c1f80b55a5fe4"
+      "sha": "5b6845465bb3a9b48fa619dfb53f5340faec78d4"
     },
     "src/verification/state_persistence.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d77419e5c8838f2348d41be01c5396f2e423da88"
+      "sha": "89aef72cd1a5116b02d0b98d3ccf63727465756b"
     },
     "src/verification/static_rules.nim": {
       "mode": "100644",
