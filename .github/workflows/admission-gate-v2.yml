@@ -660,7 +660,7 @@ jobs:
     if: ${{ !cancelled() && needs.closure-deriver.result == 'success' }}
     permissions:
       contents: read
-    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@a6805fc4b122a4d8468fca17a68e522eb7bc7409
+    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@80bb11023d1484959fb3050bfe94b9304eb462fb
     with:
       target_sha: ${{ github.sha }}
       force_full: false
