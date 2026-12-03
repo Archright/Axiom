@@ -684,7 +684,49 @@ const
     # docs/adr/0025-gateway-landing-authority.md itself (docs/adr/** is
     # RotationAdrGlob-allowed; a separate docs/evidence/ prereg file would add a
     # second unregistered path to the very rotation it registers).
-    "tests/cli/test_evidence_bundle_v2.nim"]
+    "tests/cli/test_evidence_bundle_v2.nim",
+    # Amendment A13 rotation companions (2026-12-03; measured from the PR #671
+    # merge_group verdict -- ROT_ALLOWLIST, 10 of 26 changed paths outside the
+    # allow set). Rotation subject: the #667-#670 verification-artifact slice --
+    # the in-git ledger transport (#667), the release bundle tool's
+    # proofs-dir/neutral-lock/tree-equality legs (#668), the effective lock
+    # resolution and `scope seed --force` / `check --lock` routing (#669), and
+    # the pub-inclusive lock hashes plus the 11-entry guard (#670). Those
+    # closure-member changes (`src/core/utils/repo_root.nim`,
+    # `src/verification/ledger_side_ref.nim`, the `src/cli/` seed/check paths)
+    # and the v0.6.8 version bump together make the delta a ROTATION.
+    #
+    # AUTHORIZATION EFFECT -- an expansion, stated as one, for the same reason
+    # A9/A10/A11/A12 state it: registering paths here DOES widen the set of
+    # paths a ROTATION candidate delta may carry. A2 (ii) keeps NORMAL-path
+    # classification unchanged -- clause (1) runs only on the ROTATION path. The
+    # bound is proven, not asserted, by the tests in tests/cli/test_merge_cli.nim
+    # ("Amendment A13" suite).
+    #
+    # Ten paths, four classes, none a NEW production `src/` member (the src/
+    # files this rotation touches are already closure members or already
+    # registered):
+    #   (a) release version surface -- the v0.6.8 bump the slice ships:
+    "axiom.nimble",
+    "lakefile.toml",
+    #   (b) release bundle tool and its workflow -- the #668 offline Rust bundle
+    #       certification (proofs-dir, neutral-scope-lock, tree-equality) and
+    #       the release-ship workflow that invokes it:
+    "tools/release/bundle_tool.nim",
+    ".github/workflows/release-ship.yml",
+    #   (c) the #670 evidence-slice contract and its pub-inclusive lock artifact
+    #       the acceptance section binds to:
+    "experiments/serde-json-escape-slice-2026-11/ACCEPTANCE.md",
+    "experiments/serde-json-escape-slice-2026-11/inputs/verification_scope.lock",
+    #   (d) unit contracts of the changed members -- the bundle tool scope lock
+    #       (#668), scope-lock resolution and signature binding (#669), and the
+    #       in-git ledger transport (#667). Without these the rotation would
+    #       carry the slice with no in-tree proof that it behaves (same class as
+    #       the A9/A10/A11/A12 test companions):
+    "tests/unit/test_bundle_tool_scope_lock.nim",
+    "tests/unit/test_scope_lock_resolution.nim",
+    "tests/unit/test_scope_lock_signature_binding.nim",
+    "tests/verification/test_local_git_ledger_transport.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

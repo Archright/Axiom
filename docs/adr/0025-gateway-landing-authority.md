@@ -1179,3 +1179,45 @@ observation)과의 성격 구분은 §11 원문 그대로다 — 착지 후 관�
 5. **Residual fact -- A11's product verdict was not established by A11**: A11 registered the companions of a fix that, on the certificates the vault holds, never executed. `CertKeys` (`src/verification/evidence_bundle/bundle_schema.nim:51`) admits neither a flat `theoremName` nor `observation`, so on every KAA-shaped certificate `strOf(doc, "theoremName")` was `""` and the guard `recordedTheorem.len > 0` was false; the axiom comparison beside it ran unconditionally, which is what made the asymmetry invisible in review. `ax cert verify --kernel` had the same gap behind `node{"observation"}`. This amendment does not claim the product verdict either. It makes the claim resolvable from `canonicalKaa.receiptTheoremIdentity` on both legs through one predicate, and the product verdict remains established only by a canonical `main` build that produces a forged certificate and observes both paths refuse it.
 
 **Approval record (slot)**: Amendment A12 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-11-25. Basis: the session-level explicit authorization recorded by the owner on 2026-11-25 (every part requiring authority is fully approved), plus the measured PR #497 merge_group verdict (`ROT_ALLOWLIST`, 1 of 10 changed paths blocked, run `45671222200`).
+
+## Amendment A13 (2026-12-03)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by ten enumerated paths, covering the #667-#670 verification-artifact slice (PR #671). Decision binding. The main text is not rewritten; this amendment only appends.
+
+> PR #671 merge_group `admission-gate` run `47006008089` (2026-12-03, candidate head `a0ca036c`) -- `ROT_ALLOWLIST`, 26 `rotationCheck.changed` paths, 16 already inside the allow set and exactly 10 outside (measured, not argued: `Makefile`, `config/trusted_checker_closure.json`, `data/*`, `docs/spec/rust_toolchain_quirks.md`, `src/generated/type_registry_metadata.json` and the touched closure/member `src/` files were already allowed). The verdict also recorded `oldAnchorOk: true` and `newAnchorOk: true`.
+> Rotation subject: the #667-#670 slice -- an in-git ledger transport (`src/verification/ledger_side_ref.nim`, #667), the release bundle tool's `--proofs-dir` / neutral-scope-lock / tree-equality legs (`tools/release/bundle_tool.nim`, #668), effective lock resolution with `scope seed --force` / `scope check --lock` routing (`src/core/utils/repo_root.nim`, `src/cli/scope_cli.nim`, #669), and the pub-inclusive lock hashes plus the 11-entry guard (the slice contract and its lock artifact, #670). The touched closure members and the v0.6.8 version bump together make the delta a ROTATION.
+> This follows the principle established by A2 (2026-09-27), A3 (2026-10-12), A4 (2026-10-13), A5 (2026-10-14), A6 (2026-11-19), A7 (2026-11-20), A8 (2026-11-21), A9 (2026-11-23), A10 (2026-11-23), A11 (2026-11-25) and A12 (2026-11-25) -- "if the allowlist excludes a rotation's necessary companions, the rotation itself cannot land" -- and the amendment path style of A2 (iii).
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration of existing classes)**: register the following ten paths in `RotationAllowlistExtra`, in four classes. None is a NEW non-member production `src/` path: the `src/` files this rotation touches are already closure members or already registered.
+
+   **(a) Release version surface** -- the v0.6.8 identity the slice ships:
+
+   - `axiom.nimble`, `lakefile.toml` -- the version bump (`0.6.8`) that `version_derive` reads and that `release-ship` requires equal to the dispatched tag. Unlike A11's `axiom.nimble` (reverted there as unrelated scope contamination), this bump IS the companion of the slice's release contract, so it is registered rather than reverted.
+
+   **(b) Release bundle tool and its workflow** -- the #668 offline Rust bundle certification:
+
+   - `tools/release/bundle_tool.nim` -- the tool that assembles the release bundle; it gains `--proofs-dir`, neutral-scope-lock and tree-equality legs, and consumes the same effective scope lock the rotation's `src/core/utils/repo_root.nim` change introduces. It is a `tools/` tool, not production `src/`.
+   - `.github/workflows/release-ship.yml` -- the release workflow that invokes the tool. It is a trust-surface workflow, registered by explicit enumeration only (no `.github/workflows/**` glob, A4 rule); it is already gated downstream by generation-acceptance and the other required checks before any release dispatch is meaningful.
+
+   **(c) The #670 evidence-slice contract and its lock artifact**:
+
+   - `experiments/serde-json-escape-slice-2026-11/ACCEPTANCE.md` -- the slice acceptance section that binds the pub-inclusive lock hashes.
+   - `experiments/serde-json-escape-slice-2026-11/inputs/verification_scope.lock` -- the lock artifact those hashes are computed over.
+
+   **(d) Unit contracts of the changed members**:
+
+   - `tests/unit/test_bundle_tool_scope_lock.nim` -- the unit contract of the #668 bundle tool legs.
+   - `tests/unit/test_scope_lock_resolution.nim`, `tests/unit/test_scope_lock_signature_binding.nim` -- the unit contracts of the #669 effective-lock resolution and signature binding.
+   - `tests/verification/test_local_git_ledger_transport.nim` -- the unit contract of the #667 in-git ledger transport.
+
+   Without these companions the rotation would carry the slice with no in-tree proof that it behaves (same class as the A9/A10/A11/A12 test companions).
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` outside the enumerated paths remains outside the allowlist, and A13 registers nothing NEW in `src/`. Enumeration only, no globs (A4 rule): there is no prefix expansion of `tests/unit/`, `tests/verification/`, `experiments/`, `tools/`, `.github/workflows/` or the version files.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. That does **not** establish that the ROTATION approval scope is unchanged: registering ten paths in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry, and one of them is a trust-surface workflow. A13 is therefore recorded as an authorization expansion of exactly ten paths, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A13 rotation companion (verification-artifact slice)`): the measured 26-path delta qualifies; an unregistered sibling under `tests/unit/`, `experiments/` and `.github/workflows/` still denies `ROT_ALLOWLIST` (exact string match, not a prefix, so those directories do not ride the registration); A13 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (lands in this same PR -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended `src/cli/merge_cli.nim` (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged.
+
+5. **Residual fact**: this registration restores only the landability of #671. The product verdicts of #667-#670 (an in-git ledger transport, an offline-certifiable bundle, an effective lock that honors a seeded `--force` scope, and the pub-inclusive acceptance hashes) are separate acceptance targets established only by a canonical `main` build and the production acceptance run, not by this landing.
+
+**Approval record (slot)**: Amendment A13 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-03. Basis: the session-level explicit authorization recorded by the owner on 2026-12-03 (the owner approved the A13 amendment of the ten enumerated paths, option "A13 Amendment로 10경로 등재"), plus the measured PR #671 merge_group verdict (`ROT_ALLOWLIST`, 10 of 26 changed paths blocked, run `47006008089`).

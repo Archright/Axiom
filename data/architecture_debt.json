@@ -201,12 +201,12 @@
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
-      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:18d4a412d57e8c24f0f67c6102e14a23c6a7b275f78adebc9925275b50ca24ae",
+      "canonicalSyntaxHash": "sha256:v2:nim-pnode-canonical-v2:6dd7287ffe054d966cad68e0311dc99fe13595ee9e7aabf5e57736a5bbc19329",
       "count": 1,
       "file": "src/cli/merge_cli.nim",
       "firstSeen": "",
       "lastSeen": "",
-      "rawContentHash": "sha256:d4f6634c7c8ef75379cd5c97f261709fd2410e8f45cb272f9e1c58c844ec4128"
+      "rawContentHash": "sha256:a0b77cb5b73e69a5297a1efb29131abd0b2a17fd90294b236a2a76d0ab551cde"
     },
     {
       "canonicalHashAlgorithm": "nim-pnode-canonical-v2",
