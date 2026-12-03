@@ -217,6 +217,8 @@ git --no-pager status
 ### 10.3 의사결정 규칙
 
 - **반복 개발** = `make test-fast` (L1, 6게이트)
+- **L1 kernel unit** = `make test-fast-kernel`. When `proofs/.lake/build/bin/ircheck` is present, `test-fast` includes it automatically; on a fresh checkout `test-fast` reports the unit as SKIPPED with the reason and stays green (fail-fast preflight).
+- **Docs/evidence diff preflight** = `make check-docs-text` (synthetic cache keys that trip `generic-api-key`, and low-prose status lines that trip `nlid`).
 - **로컬 최종** = `make local-verify-static` (L2, GATES_FAST ∪ GATES_STATIC)
 - **푸시·CI** = full (L3, 동일 집합 + GATES_FULL 2 + mutation + purity)
 
