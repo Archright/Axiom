@@ -80,7 +80,7 @@ proc runGit(args: openArray[string]): GitResult =
     try:
       p.close()
     except CatchableError:
-      discard
+      discard  # axiom:best-effort(process already reaped; close only releases the handle)
 
 proc resolveCommit(rev: string): tuple[ok: bool, oid: string, error: string] =
   ## Resolve a revision to a full commit id and prove the object is present.
