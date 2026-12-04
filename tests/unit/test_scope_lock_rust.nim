@@ -75,6 +75,13 @@ proc main() =
   let validTarget2 = targetJson(Commit2, "rs/crate/src/lib.rs", "u8_rem",
                                 SigRem, SpecRef, @["b != 0"])
 
+  proc withFeatures(t: JsonNode; features: seq[string]): JsonNode =
+    result = t.copy()
+    var arr = newJArray()
+    for f in features:
+      arr.add(%f)
+    result["features"] = arr
+
   proc lockJson(targets: JsonNode; vksRust: int): JsonNode =
     result = %*{"schema_version": 3, "kernel_total": 0, "kernel_symbols": [],
                 "vksTotal": 0, "kernel_exempt_symbols": [],
@@ -124,6 +131,45 @@ proc main() =
     assert v.checked, "rust section present must be checked"
     assert v.ok, "expected ok, reason: " & v.reason
     assertEq(v.computedVksRust, 2)
+    assertEq(v.cargoFeatures.len, 0)
+
+  check "uniform cargo feature sets are accepted and exposed canonically":
+    let t1 = withFeatures(validTarget1, @["arbitrary_precision"])
+    let t2 = withFeatures(validTarget2, @["arbitrary_precision"])
+    let v = validateRustScopeSection(lockJson(%[t1, t2], 2))
+    assert v.checked and v.ok, "reason: " & v.reason
+    assertEq(v.cargoFeatures, @["arbitrary_precision"])
+
+  check "feature sets compare as sets (declaration order is not semantic)":
+    let t1 = withFeatures(validTarget1, @["b", "a"])
+    let t2 = withFeatures(validTarget2, @["a", "b"])
+    let v = validateRustScopeSection(lockJson(%[t1, t2], 2))
+    assert v.checked and v.ok, "reason: " & v.reason
+    assertEq(v.cargoFeatures, @["a", "b"])
+
+  check "differing cargo feature sets fail closed (one extraction, one set)":
+    let t1 = withFeatures(validTarget1, @["arbitrary_precision"])
+    let v = validateRustScopeSection(lockJson(%[t1, validTarget2], 2))
+    assert v.checked and (not v.ok)
+    assert "feature sets differ" in v.reason, "reason: " & v.reason
+
+  check "malformed cargo feature declarations fail closed":
+    block duplicate:
+      let t = withFeatures(validTarget1, @["a", "a"])
+      let v = validateRustScopeSection(lockJson(%[t], 1))
+      assert v.checked and (not v.ok)
+      assert "duplicate token" in v.reason, "reason: " & v.reason
+    block whitespaceToken:
+      let t = withFeatures(validTarget1, @["a b"])
+      let v = validateRustScopeSection(lockJson(%[t], 1))
+      assert v.checked and (not v.ok)
+      assert "not a valid cargo feature token" in v.reason, "reason: " & v.reason
+    block notArray:
+      var t = validTarget1.copy()
+      t["features"] = %"arbitrary_precision"
+      let v = validateRustScopeSection(lockJson(%[t], 1))
+      assert v.checked and (not v.ok)
+      assert "features must be an array" in v.reason, "reason: " & v.reason
 
   check "writer regenerates a lock preserving a valid Rust declaration":
     let root = tempRoot("valid")
@@ -145,6 +191,20 @@ proc main() =
     let (ok2, _) = writeScopeLockFromRegistry(root)
     assert ok2
     assertEq(readFile(root / "data" / "verification_scope.lock"), bytes)
+
+  check "writer carries a uniform feature set and canonicalises its order":
+    let root = tempRoot("features")
+    let t1 = withFeatures(validTarget1, @["z", "a"])
+    let t2 = withFeatures(validTarget2, @["a", "z"])
+    writeLock(root, lockJson(%[t1, t2], 2))
+    let (ok, _) = writeScopeLockFromRegistry(root)
+    assert ok, "writer must accept a uniform feature declaration"
+    let regenerated = readLock(root)
+    for i in 0 ..< regenerated["rust_targets"].len:
+      let f = regenerated["rust_targets"][i]["features"]
+      assertEq(f.len, 2)
+      assertEq(f[0].getStr(), "a")
+      assertEq(f[1].getStr(), "z")
 
   # -----------------------------------------------------------------------
   # (b) missing specRef fails closed
@@ -330,6 +390,16 @@ proc main() =
     assert "\"vksRust\":1" in bytes1
     # field order is canonical: commit first, conditions last
     assert bytes1.find("{\"commit\":") < bytes1.find("\"conditions\":[")
+
+  check "default-only declaration omits the optional features key":
+    let bytes = buildRustScopeJson(%[validTarget1], 1)
+    assert "\"features\"" notin bytes
+
+  check "feature emission is sorted and present on every declared target":
+    let t1 = withFeatures(validTarget1, @["z", "a"])
+    let t2 = withFeatures(validTarget2, @["a", "z"])
+    let bytes = buildRustScopeJson(%[t1, t2], 2)
+    assertEq(bytes.count("\"features\":[\"a\",\"z\"]"), 2)
 
   # -----------------------------------------------------------------------
   # Summary
