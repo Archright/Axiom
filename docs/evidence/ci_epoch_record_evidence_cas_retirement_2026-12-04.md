@@ -1,7 +1,8 @@
 # CI Epoch Record - Evidence CAS runtime retirement (N+18, 2026-12-04)
 
-- **Status**: prepared. The landing commit / PR / merge OID are not yet assigned;
-  this record must be completed after the trust-surface PR lands.
+- **Status**: prepared. Landing commit A is `d1f1d76e0816804f786eed62ca71af137bed33ac`;
+  orchestrator pin rotation is commit B; the PR / merge OID are not yet assigned.
+  This record must be completed after the trust-surface PR lands.
 - **Branch**: `workstream/evidence-cas-local-only-purge-v2`
 - **Previous frozen epoch**: `d010e1d8b493de0b9be2d9301a18a8ac37483df7`
   (merge of PR #1013; immutable commit object, not a moving tag).
@@ -21,6 +22,7 @@
 | `config/policy/epoch_manifest.json` | N+18; SL-15/SL-18 moved from implemented to `retiredSlices`; pin moved to `b3a0f0f573a074503b93013ab9f4f5b52616c71a`. |
 | `config/trusted_writer_set.json` | `trustedAdmissionWorkflowSha` moved to `b3a0f0f573a074503b93013ab9f4f5b52616c71a`. |
 | `config/trusted_checker_closure.json` | Values-only refresh for the changed checker-closure members; membership unchanged. |
+| `.github/workflows/admission-gate-v2.yml` | Callee pins (attest, verdict, mint-prepare, mint-publish) rotated to landing commit `d1f1d76e0816804f786eed62ca71af137bed33ac`. |
 | `src/gate/slice_catalog.nim` | Added `retired`/`retiredScopeKeys`; SL-15/SL-18 retired, both authorizing only `sl15`. |
 | `tools/ci/epoch_transaction_gate.nim` | Six-field manifest schema, retired partition, retired scope-key attribution, and pinned/non-pinned engine retirement checks. |
 | `src/verification/attestation_orchestrator.nim` | CAS-only types/functions removed; witness-only path re-executes fresh. |
@@ -35,6 +37,9 @@
   `b3a0f0f573a074503b93013ab9f4f5b52616c71a`
 - `certificate-mint.yml` blob at the prepared head:
   `1cfaf11f423f51a61b7be77a4a80dd473e207b2b`
+- Orchestrator callee pin at commit B:
+  `admission-gate-v2.yml` calls both callees at landing commit
+  `d1f1d76e0816804f786eed62ca71af137bed33ac`.
 - TWS pin, manifest pin and the admission blob are equal at the prepared head.
 - The TWS/closure re-anchor is values-only; no closure member was added or
   removed. Dry-run at the prepared head: `OK no-drift`.
@@ -47,8 +52,9 @@
 | Command | Observation |
 |---|---|
 | `test_epoch_transaction_gate_retirement.nim` | 5/5 OK (catalog retirement, manifest mismatch, active-key removal, named-key authorization, wrong-key rejection). |
-| `epoch_transaction_gate --diff d0f3f6cb <candidate>` | Exit 0; catalog/manifest/engine equality PASS, base and head pin legs PASS; certificate-mint scope conditions 14 -> 11. |
-| `reanchor_pin --ref <candidate>` | Exit 0; `OK no-drift`. |
+| `epoch_transaction_gate --diff d0f3f6cb d1f1d76e` | Exit 0; catalog/manifest/engine equality PASS, base and head pin legs PASS; certificate-mint scope conditions 14 -> 11. |
+| `reanchor_pin --ref d1f1d76e` | Exit 0; `OK no-drift`. |
+| `axiom-gate commit` (landing commit A) | Phase 2c `make test` PASS (native WSL worktree); Phase 2d spec drift PASS; commit created. |
 | `test_ci_acceptance_collect.nim` | Exit 0 (three-prefix surface). |
 | `test_local_git_ledger_transport.nim` | Exit 0 (includes nested default-path creation). |
 | `test_evidence_ledger.nim` | Exit 0 (E1-E12; CAS conflict/tamper cases fail closed). |
@@ -65,9 +71,10 @@
 
 ## §4. Not observed / UNKNOWN
 
-- The `<candidate>` above is a temporary commit object created from the staged
-  index for closure verification; it is not the landed commit. The final commit
-  OID is assigned at landing.
+- Landing commit A is `d1f1d76e0816804f786eed62ca71af137bed33ac`; the
+  predecessor reconstruction used `bc3356af944484cf0f98af67020f1fcc7cde0e47`
+  for the pre-record closure check. Commit A is the commit bound by the
+  orchestrator pin in commit B; the final PR / merge OID remain open.
 - Remote `refs/heads/axiom/evidence-cas` still exists at this point (observed
   tip `5edcd235...`, 2,949 commits); deletion is a post-merge step and the tip
   may advance until the old generation is drained.
