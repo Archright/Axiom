@@ -193,6 +193,16 @@ on:
         required: false
         default: ''
         type: string
+    outputs:
+      baseArtifactId:
+        description: "Producer-observed actions/upload-artifact id for admission-check-base-artifacts."
+        value: ${{ jobs['build-base-artifacts'].outputs.artifact_id }}
+      baseArtifactDigest:
+        description: "Producer-observed actions/upload-artifact digest for admission-check-base-artifacts."
+        value: ${{ jobs['build-base-artifacts'].outputs.artifact_digest }}
+      baseManifestSha256:
+        description: "sha256 of the deterministic manifest.txt emitted alongside the base artifacts."
+        value: ${{ jobs['build-base-artifacts'].outputs.manifest_sha256 }}
 
 # B3 (2026-09-27, 4/4 determinism): the legacy top-level concurrency block in this file
 # causes a deterministic job-kill in the gate (workflow_call) context. Per the official docs
@@ -240,6 +250,10 @@ jobs:
     if: inputs.stage == 'attest'
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.upload-base-artifacts.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload-base-artifacts.outputs.artifact-digest }}
+      manifest_sha256: ${{ steps.base-manifest.outputs.sha256 }}
     steps:
       # ────────────────────────────────────────────────────────────────
       # [venue] Execution-venue split (ADR-0032). FIRST step of every job:
@@ -569,6 +583,7 @@ jobs:
       # publisher base-seed — and `test -x` here blocks any absent/quiet
       # supply from riding the artifact.
       - name: "[build] Emit fail-closed artifact manifest (bind to B)"
+        id: base-manifest
         if: steps.slice-engine.outputs.scope_sl08 == 'true' && steps.venue.outputs.venue == 'landing'
         run: |
           set -euo pipefail
@@ -584,6 +599,8 @@ jobs:
             test -x "$f" || { echo "FAIL: $f missing or not executable"; exit 1; }
             sha256sum "$f" >> manifest.txt
           done
+          manifest_sha="$(sha256sum manifest.txt | awk '{print $1}')"
+          printf 'sha256=%s\n' "$manifest_sha" >> "$GITHUB_OUTPUT"
           cat manifest.txt
 
       - name: "[build] Upload base-built artifacts"

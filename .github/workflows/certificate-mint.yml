@@ -164,6 +164,21 @@ on:
         description: 'PR number -- orchestrator-supplied; re-verified via PR API (base.ref == main)'
         required: true
         type: string
+      baseArtifactId:
+        description: 'Producer-observed admission base artifact id (empty on stages that do not consume it)'
+        required: false
+        default: ''
+        type: string
+      baseArtifactDigest:
+        description: 'Producer-observed admission base artifact digest (sha256:<64-hex>)'
+        required: false
+        default: ''
+        type: string
+      baseManifestSha256:
+        description: 'sha256 of the producer manifest.txt'
+        required: false
+        default: ''
+        type: string
   # Cutover: legacy workflow_run trigger removed -- the sole execution path = admission-gate's
   # workflow_call (stage split -- the job guard below branches).
 
@@ -684,10 +699,20 @@ jobs:
         if: steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_ARTIFACT_ID: ${{ inputs.baseArtifactId }}
+          BASE_ARTIFACT_DIGEST: ${{ inputs.baseArtifactDigest }}
+          BASE_MANIFEST_SHA256: ${{ inputs.baseManifestSha256 }}
+          RUN_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           fail() { echo "MINT_BASEART: FAIL — $1 (fail-closed)" >&2; exit 1; }
           : "${B:?B not set}"
+          : "${BASE_ARTIFACT_ID:?baseArtifactId input not set — producer identity binding required}"
+          : "${BASE_ARTIFACT_DIGEST:?baseArtifactDigest input not set — producer identity binding required}"
+          : "${BASE_MANIFEST_SHA256:?baseManifestSha256 input not set — producer manifest binding required}"
+          printf '%s' "$BASE_ARTIFACT_ID" | grep -qE '^[0-9]+$' || fail "baseArtifactId '$BASE_ARTIFACT_ID' is not numeric"
+          printf '%s' "$BASE_ARTIFACT_DIGEST" | grep -qE '^sha256:[0-9a-f]{64}$' || fail "baseArtifactDigest '$BASE_ARTIFACT_DIGEST' is not sha256:<64-hex>"
+          printf '%s' "$BASE_MANIFEST_SHA256" | grep -qE '^[0-9a-f]{64}$' || fail "baseManifestSha256 '$BASE_MANIFEST_SHA256' is not 64-hex"
           want_name="admission-check-base-artifacts"
           # DEBT#474 — bounded transport retry (P3 FINAL site-group): 4
           # attempts, fixed backoff 5/10/20s; transient = curl transport
@@ -737,7 +762,18 @@ jobs:
           art_id="$(printf '%s' "$arts" | jq --arg n "$want_name" -r '.artifacts[] | select(.name == $n) | .id')"
           art_expired="$(printf '%s' "$arts" | jq --arg n "$want_name" -r '.artifacts[] | select(.name == $n) | .expired')"
           [ "$art_expired" = "false" ] || fail "artifact $art_id ('$want_name') expired=true (fail-closed)"
-          echo "MINT_BASEART: artifact id=$art_id name=$want_name expired=$art_expired"
+          [ "$art_id" = "$BASE_ARTIFACT_ID" ] || fail "run artifact id '$art_id' != producer output baseArtifactId '$BASE_ARTIFACT_ID' (artifact identity mismatch — fail-closed)"
+          obj_f="$RUNNER_TEMP/mint_baseart_object.json"
+          fetch_bounded \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$BASE_ARTIFACT_ID" \
+            "$obj_f" "BASEART artifact object (JSON GET)" \
+            || fail "GET artifacts/$BASE_ARTIFACT_ID failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
+          jq -e --argjson id "$BASE_ARTIFACT_ID" --arg n "$want_name" \
+            --arg d "$BASE_ARTIFACT_DIGEST" --argjson rid "$RUN_ID" --arg h "$RUN_SHA" \
+            '.id == $id and .name == $n and .expired == false and .digest == $d and .workflow_run.id == $rid and .workflow_run.head_sha == $h' \
+            "$obj_f" >/dev/null \
+            || fail "artifact object binding mismatch (id/name/expired/digest/run_id/head_sha — fail-closed)"
+          echo "MINT_BASEART: artifact id=$art_id name=$want_name expired=$art_expired digest=$BASE_ARTIFACT_DIGEST"
           fetch_bounded \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$art_id/zip" \
             "$RUNNER_TEMP/base.zip" "BASEART base-artifacts zip download (artifact)" \
@@ -747,10 +783,37 @@ jobs:
             || fail "artifact zip extraction failed"
           manifest="$RUNNER_TEMP/base-artifacts/manifest.txt"
           [ -f "$manifest" ] || fail "manifest.txt missing inside artifact '$want_name' (SL-08 B-binding absent — fail-closed)"
+          got_manifest_sha="$(sha256sum "$manifest" | awk '{print $1}')"
+          [ "$got_manifest_sha" = "$BASE_MANIFEST_SHA256" ] || fail "manifest.txt sha256 '$got_manifest_sha' != producer output '$BASE_MANIFEST_SHA256' (manifest identity mismatch — fail-closed)"
+          expected_paths="$RUNNER_TEMP/mint_baseart_expected_paths.txt"
+          printf '%s\n' \
+            bin/ax \
+            bin/derive_checker_closure \
+            bin/gate_hook \
+            bin/install_ax_cas \
+            bin/jq \
+            bin/precompile_gates \
+            proofs/.lake/build/bin/ircheck > "$expected_paths"
+          actual_paths="$(awk '/^[0-9a-f]{64}[[:space:]]{2}/{print $2}' "$manifest" | LC_ALL=C sort)"
+          if ! diff -u "$expected_paths" <(printf '%s\n' "$actual_paths"); then
+            fail "manifest path set != expected seven base-artifact members (fail-closed)"
+          fi
+          if find "$RUNNER_TEMP/base-artifacts" -type l -print -quit | grep -q .; then
+            fail "artifact contains a symlink member (fail-closed)"
+          fi
+          actual_files="$(cd "$RUNNER_TEMP/base-artifacts" && find . -type f -printf '%P\n' | LC_ALL=C sort)"
+          expected_files="$({ cat "$expected_paths"; echo manifest.txt; } | LC_ALL=C sort)"
+          if [ "$actual_files" != "$expected_files" ]; then
+            printf 'expected files:\n%s\nactual files:\n%s\n' "$expected_files" "$actual_files" >&2
+            fail "artifact file set != expected eight members (extra/missing member — fail-closed)"
+          fi
           m_build="$(awk -F' = ' '/^build_sha =/{print $2; exit}' "$manifest")"
           [ "$m_build" = "$B" ] || fail "manifest build_sha '${m_build:0:12}' != B '${B:0:12}' (admission lane B-binding mismatch — fail-closed)"
           while read -r want file_rel; do
             [ -n "$want" ] || continue
+            case "$file_rel" in
+              ''|/*|*..*|*\\*) fail "unsafe manifest path '$file_rel' (fail-closed)" ;;
+            esac
             f="$RUNNER_TEMP/base-artifacts/$file_rel"
             [ -f "$f" ] || fail "manifest-listed file '$file_rel' missing in artifact"
             got="$(sha256sum "$f" | awk '{print $1}')"
