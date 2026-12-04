@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "serde_json::number::Number::is_f64": {
+      "post": "result == (self == 2)",
+      "conditions": [
+        "self is the anonymous shared-self tag: Stage 2B admits the measured Deref + Field 0 + Discriminant read only",
+        "default features only (arbitrary_precision absent)",
+        "Stage 2B variant-tag proof; no memory/aliasing claim"
+      ]
+    }
+  }
+}

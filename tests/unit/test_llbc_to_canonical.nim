@@ -1030,6 +1030,64 @@ suite "llbc_to_canonical — inline fixtures (probe-independent positives)":
           check s.rvalue.lhs.ty.widthBits == 8
     check dedupConstSeen
 
+  test "synthetic enum tag — anonymous &self + Deref/Field 0/Discriminant " &
+      "+ integer Switch + UB fallback collapse to one bool-value ite":
+    let path = currentSourcePath().parentDir / ".." / "fixtures" / "rust" /
+      "synth_enum_tag.synthetic.json"
+    let r = llbcFunctionToCanonical(parseJson(readFile(path)), "synth::is_f64")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.params.len == 1
+    check r.canonical.params[0].name == "self"
+    check r.canonical.params[0].ty.kind == rtyInt
+    check r.canonical.params[0].ty.widthBits == 64
+    check r.canonical.retType.kind == rtyBool
+    check r.canonical.body.len == 2
+    check r.canonical.body[0].kind == rskAssign
+    check r.canonical.body[0].rvalue.kind == rrvExpr
+    let e = r.canonical.body[0].rvalue.expr
+    check e.kind == rexIte
+    check e.cond.kind == rexBinaryOp and e.cond.form == rboOr
+    check e.cond.lhs.kind == rexBinaryOp and e.cond.lhs.form == rboEq
+    check e.cond.rhs.kind == rexBinaryOp and e.cond.rhs.form == rboEq
+    check e.cond.lhs.lhs.kind == rexOperand
+    check e.cond.lhs.lhs.operand.place == "self"
+    check e.cond.lhs.rhs.operand.value == 0
+    check e.cond.rhs.lhs.operand.place == "self"
+    check e.cond.rhs.rhs.operand.value == 1
+    check e.thenExpr.kind == rexOperand and
+      e.thenExpr.operand.kind == ropConstant
+    check e.thenExpr.operand.value == 0
+    check e.elseExpr.kind == rexBinaryOp and e.elseExpr.form == rboEq
+    check e.elseExpr.lhs.operand.place == "self"
+    check e.elseExpr.rhs.operand.value == 2
+    let wire = serializeCanonicalWire(r.canonical)
+    check wire.ok
+    let decoded = deserializeCanonicalWire(wire.bytes)
+    check decoded.ok
+    check validateRustCanonical(decoded.canonical) == rceNone
+
+  test "synthetic enum tag — &mut / negative integer patterns fail closed":
+    let path = currentSourcePath().parentDir / ".." / "fixtures" / "rust" /
+      "synth_enum_tag.synthetic.json"
+    let mutDoc = parseJson(readFile(path).replace("\"Shared\"", "\"Mut\""))
+    let mutR = llbcFunctionToCanonical(mutDoc, "synth::is_f64")
+    check not mutR.ok
+    check mutR.error == rceUnsupportedGrammar
+    check mutR.reason.contains("shared &self only")
+
+    var negDoc = parseJson(readFile(path))
+    negDoc["translated"]["fun_decls"][0]["body"]["Structured"]["body"]["statements"][4]["kind"]["Switch"]["data"]["branches"] = %*[
+      [{"Value": [10, [{"Integer": {"Signed": ["Isize", "-1"]}}, nil]]}, 0],
+      [{"Value": [11, [{"Integer": {"Signed": ["Isize", "1"]}}, nil]]}, 0],
+      [{"Value": [12, [{"Integer": {"Signed": ["Isize", "2"]}}, nil]]}, 1]
+    ]
+    let negR = llbcFunctionToCanonical(negDoc, "synth::is_f64")
+    check not negR.ok
+    check negR.error == rceUnsupportedGrammar
+    check negR.reason.contains("negative integer pattern")
+
 # ─── Suite 3: inline fixtures — the rejection matrix (fail-closed) ──────────
 
 proc withStatements(stmts: string): JsonNode =
@@ -1289,16 +1347,31 @@ suite "llbc_to_canonical — impl identity (axiom_impl_probe fixture)":
     check r.canonical.sourceIdentity == "src/m2.rs:12:0-14:1"
     check countAddChecked(r.canonical) == 1
 
-  test "impl method exact name Dog::speak → SELECTED and honestly " &
-      "out-of-subset (borrowed self ⇒ region generic), never NotFound":
+  test "impl method exact name Dog::speak → SELECTED and ADMITTED as the " &
+      "anonymous &self shape (Stage 2B): the shared reference erases to an " &
+      "opaque u64 tag; the body is constant, so no projection is needed":
     let r = llbcFunctionToCanonical(f.root, "axiom_impl_probe::m1::Dog::speak")
-    check not r.ok
-    check r.error == rceUnsupportedGrammar
-    # Measured: an &self method carries an anonymous region generic, so the
-    # monomorphic gate fires BEFORE param decoding names the Ref type — the
-    # reason honestly names the generic parameter (selection is proven by
-    # reaching the decl's own signature gates, not a NotFound/ambiguous).
-    check r.reason.contains("regions")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.funcName == "speak"
+    check r.canonical.modulePath == "axiom_impl_probe::m1"
+    check r.canonical.params.len == 1
+    check r.canonical.params[0].name == "self"
+    check r.canonical.params[0].ty.kind == rtyInt
+    check r.canonical.params[0].ty.widthBits == 64
+    check r.canonical.params[0].ty.signedness == rsgUnsigned
+    check r.canonical.retType.kind == rtyInt
+    check r.canonical.retType.widthBits == 32
+    check r.canonical.body[r.canonical.body.len - 1].kind == rskReturn
+    var constSeen = false
+    for s in r.canonical.body:
+      if s.kind == rskAssign and s.rvalue.kind == rrvUse and
+          s.rvalue.operand.kind == ropConstant:
+        constSeen = true
+        check s.rvalue.operand.value == 1
+        check s.rvalue.operand.ty.widthBits == 32
+    check constSeen
 
   test "bare speak → EXPLICIT Ambiguous across impl owners":
     let r = llbcFunctionToCanonical(f.root, "speak")

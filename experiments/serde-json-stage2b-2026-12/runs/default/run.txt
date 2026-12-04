@@ -1,0 +1,52 @@
+Stage 2B default-feature is_f64 proof run
+
+Subject
+  project: /tmp/axiom-serde-json
+  crate: serde_json 1.0.154
+  commit: f51fa15a7015c7d02817a46d2db44c899a0016e8
+  tree: a428bd2128316e398abdf3eec298a208833adf3c
+  module: src/number.rs
+  symbol: serde_json::number::Number::is_f64
+  cargoFeatures: []
+  signatureHash: b37d4eac6f9f3f0b16584c8277f68294259eef5d66856100b81e3663de3a0c95
+
+Inputs
+  spec: experiments/serde-json-stage2b-2026-12/axiom.specs.json
+  lock: experiments/serde-json-stage2b-2026-12/inputs/verification_scope.isf64.lock
+  spec post: result == (self == 2)
+  lock vksRust: 1
+
+Command
+  AXIOM_STATE_DIR=experiments/serde-json-stage2b-2026-12/state_default
+  AXIOM_PROVE_VAULT_DIR=experiments/serde-json-stage2b-2026-12/vault_default
+  AXIOM_CHARON_BIN=/home/wintr/.local/bin/charon
+  CARGO_NET_OFFLINE=true
+  ./bin/ax prove --project /tmp/axiom-serde-json \
+    --target serde_json::number::Number::is_f64
+
+Result
+  exit: 0
+  verified: 1
+  failed: 0
+  unknown: 0
+  error: 0
+  coverage: total=2134 addressable=1 guardAttempted=0 verified=1 unknown=0
+  certificate: runs/default/cert_is_f64.json
+  irHash: 10de965fc10678a31e22b765dc27739f50f4b88acf7de649ae512ba531428039
+  propositionHash: 3e732ab7aea46a54a520e68d5daa3684936c0379ed885bc64df9f4adcc959a5f
+  identityDigest: 11a163024c8b8f23d5e39566dc6dfd2c051011065769085dcc01993cc3bbc1da
+  leanProposition:
+    forall (self : Int), ((0 <= self) and (self <= 18446744073709551615)) ->
+      ((is_f64 self) = (if (self = 2) then 1 else 0))
+
+Notes
+  The first run exposed an INV-4 mismatch: the Lean reference extractor
+  unconditionally wrapped every bool return in ite(body, 1, 0), while the Nim
+  leg wraps only a Prop-typed body. The is_f64 body is an ite (a bool VALUE),
+  so Lean double-wrapped it. proofs/IR/RustReferenceExtractor.lean now wraps
+  only when the body is a Prop; the rerun above reached IR_Nim == IR_Lean and
+  verified.
+
+  This certificate proves the erased tag projection only: self is the opaque
+  enum discriminant (serde_json N: 0 PosInt, 1 NegInt, 2 Float), not a
+  reference address or payload. See docs/spec/rust_certified_subset.md v1.5.

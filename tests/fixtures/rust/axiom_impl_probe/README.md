@@ -29,10 +29,11 @@ is invented.
   (and `Dog::new` / `Cat::new`) — impl methods whose owner resolves through
   the dedicated `item_names` owner map (Q11 — vid 1 → Adt 1 `Dog`,
   vid 2 → Adt 2 `Cat`; the general intern table conflates trait-space and
-  layout ids, Q12). Their bodies are honestly out-of-subset in v1 — measured
-  order: the `&self` anonymous region generic fails the monomorphic gate
-  FIRST, before param decoding would name the `Ref` input / `Adt` return —
-  so the slice's assertion is SELECTION and IDENTITY, never a verdict.
+  layout ids, Q12). Stage 2B admits the anonymous `&self` constant body (the
+  shared reference erases to an opaque `u64` tag), so these exact-name
+  targets now reach the undeclared guard-attempt path with zero mechanical
+  goals; they are not declared in `vks_rust` and mint no certificate. The
+  slice's assertion remains SELECTION and IDENTITY, never a verdict.
 - `core::num::<impl u8>::wrapping_add` — a scalar-owner impl (type id 0 is
   the primitive u8, not an Adt): UNADDRESSABLE by structured name
   (Q11), and the extraction carries no body (prototype).
