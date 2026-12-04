@@ -1,7 +1,7 @@
 # Tombstone - GitHub evidence-cas runtime generation (2026-12-04)
 
-- **Status**: prepared. Effective at the merge of the N+18 retirement PR; the
-  merge OID is not yet assigned.
+- **Status**: effective. The N+18 retirement merged as PR #1020; merge OID
+  `22ef4da08f04f94696f7c10f5b294f35142c7107`.
 - **Retired generation**: the GitHub-backed Evidence CAS runtime used by
   `admission-check` (evidence HIT/MISS planning and record emission) and
   `certificate-mint` (P7b evidence append, P7c/P7c-x judgment append).
@@ -41,8 +41,10 @@ identity, and GitHub merge authority are unchanged.
 
 ## Remote state
 
-The remote `refs/heads/axiom/evidence-cas` (observed tip at preparation time
-`5edcd2351287c80f6293891b0903edd498dd937b`, 2,949 commits) is NOT deleted by
-this tombstone. Post-merge operation: delete that ref and remove only its
-target from ruleset `27466866`; keep the certificate and attestation targets.
-Physical object purge is UNKNOWN and is not claimed.
+The remote `refs/heads/axiom/evidence-cas` was deleted after the merge queue
+drained. Observed tip at preparation time
+`5edcd2351287c80f6293891b0903edd498dd937b` (2,949 commits); observed tip
+immediately before deletion
+`c054d9ceb808d56c66479e4db0a1aaff5704981b`. Only that ref's target was
+removed from ruleset `27466866`; the certificate and attestation targets
+remain. Physical object purge is UNKNOWN and is not claimed.
