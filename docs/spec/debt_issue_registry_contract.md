@@ -94,6 +94,12 @@ the repository has 93 categories and MUST NOT create one label per category.
 | `status:accepted` | 0 or 1 | Lifecycle is accepted/known-not-fixed. |
 | `product-truth:PRODUCT_TRUTH` etc. | exactly 1 | One of `product-truth:PRODUCT_TRUTH`, `product-truth:PRODUCT_SUPPORT`, `product-truth:NON_PRODUCT`, `product-truth:STALE`, `product-truth:UNKNOWN`. |
 
+Label names in this table are written in uppercase for readability. GitHub label
+matching is case-insensitive; the repository's actual labels are lowercase
+(`product-truth:product-truth`, `severity:high`, and so on). The reconciler MUST
+compare labels case-insensitively and MUST NOT treat label-name case as
+non-compliance.
+
 Rules:
 
 1. A theater entry MUST carry `debt`, `source:theater_audit`, `kind:theater`, exactly

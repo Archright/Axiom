@@ -10,7 +10,7 @@
 ##
 ## Run: nim c --hints:off -r tests/unit/test_debt_issue_reconciler.nim
 
-import std/[json, os, unittest]
+import std/[json, os, strutils, unittest]
 import ../../tools/debt_issue_reconciler
 
 proc freshDir(tag: string): string =
@@ -24,6 +24,20 @@ proc drop(root: string) =
 
 func issue(number: int; title, state: string): Issue =
   Issue(number: number, title: title, state: state)
+
+func formBody(status, severity, pt, resolution: string;
+              category = "Test"; source = "unit_test"): string =
+  "| status | `" & status & "` |\n" &
+  "| severity | `" & severity & "` |\n" &
+  "| category | `" & category & "` |\n" &
+  "| source | `" & source & "` |\n" &
+  "| productTruthImpact | `" & pt & "` |\n\n" &
+  "## Resolution\n\n" & resolution & "\n"
+
+func formIssue(number: int; title, state: string; labels: seq[string];
+               body: string; stateReason = ""): Issue =
+  Issue(number: number, title: title, state: state,
+        stateReason: stateReason, labels: labels, body: body)
 
 proc markerJson(id, form: string; issue: int): string =
   $ %*{
@@ -145,6 +159,110 @@ suite "reconcile ??drift classification":
         issue(2, "second (DEBT#318)", "OPEN")], loaded.violations, loaded.total)
     check dkDuplicateAnchor in kindsOf(report)
 
+suite "issue form classification":
+  test "classified issue form is clean":
+    let iss = formIssue(100, "DEBT#100 leak", "CLOSED",
+      @["debt", "severity:high", "product-truth:non-product"],
+      formBody("closed", "high", "NON_PRODUCT", "FIXED"), "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check report.inSync
+    check report.drifts.len == 0
+    check report.debtLabeledCount == 1
+    check report.classifiedCount == 1
+    check report.unknownCount == 0
+    check report.unclassifiedCount == 0
+
+  test "UNKNOWN is a separate queue, not classified product truth":
+    let iss = formIssue(101, "DEBT#101 leak", "CLOSED",
+      @["debt", "severity:low", "product-truth:unknown"],
+      formBody("closed", "low", "UNKNOWN", "FIXED"), "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check report.inSync
+    check report.unknownCount == 1
+    check report.classifiedCount == 0
+    check report.unknownClassification.len == 1
+    check report.unknownClassification[0].contains("DEBT#101")
+
+  test "missing product-truth label is drift":
+    let iss = formIssue(102, "DEBT#102 leak", "CLOSED",
+      @["debt", "severity:low"],
+      formBody("closed", "low", "_none_", "FIXED"), "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check dkMissingProductTruth in kindsOf(report)
+
+  test "low-medium severity is noncanonical":
+    let iss = formIssue(103, "DEBT#103 leak", "CLOSED",
+      @["debt", "severity:low-medium", "product-truth:non-product"],
+      formBody("closed", "low-medium", "NON_PRODUCT", "FIXED"), "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check dkInvalidSeverity in kindsOf(report)
+
+  test "closed issue with body status open is a state/body conflict":
+    let iss = formIssue(104, "DEBT#104 leak", "CLOSED",
+      @["debt", "severity:low", "product-truth:non-product"],
+      formBody("open", "low", "NON_PRODUCT", "FIXED"), "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check dkStateBodyMismatch in kindsOf(report)
+
+  test "closed issue with UNRESOLVED is a state/resolution conflict":
+    let iss = formIssue(105, "DEBT#105 leak", "CLOSED",
+      @["debt", "severity:low", "product-truth:non-product"],
+      formBody("closed", "low", "NON_PRODUCT", "UNRESOLVED"), "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check dkStateResolutionConflict in kindsOf(report)
+
+  test "open issue with WONT_FIX is a state/resolution conflict":
+    let iss = formIssue(106, "DEBT#106 leak", "OPEN",
+      @["debt", "severity:low", "product-truth:non-product"],
+      formBody("open", "low", "NON_PRODUCT", "WONT_FIX"))
+    let report = reconcile(@[], @[iss])
+    check dkStateResolutionConflict in kindsOf(report)
+
+  test "noncanonical resolution is classified, not unclassified":
+    let iss = formIssue(107, "DEBT#107 leak", "CLOSED",
+      @["debt", "severity:low", "product-truth:non-product"],
+      formBody("closed", "low", "NON_PRODUCT", "OPEN"), "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check dkNoncanonicalResolution in kindsOf(report)
+    check report.unclassifiedCount == 0
+
+  test "theater kind without source is a classified ambiguity":
+    let iss = formIssue(108, "DEBT#108 leak", "CLOSED",
+      @["debt", "severity:low", "kind:theater", "product-truth:non-product"],
+      formBody("closed", "low", "NON_PRODUCT", "FIXED", "Theater/Test"),
+      "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check dkTheaterLabelAmbiguous in kindsOf(report)
+    check report.unclassifiedCount == 0
+
+  test "stateReason must agree with the resolution":
+    let iss = formIssue(109, "DEBT#109 leak", "CLOSED",
+      @["debt", "severity:low", "product-truth:non-product"],
+      formBody("closed", "low", "NON_PRODUCT", "FIXED"), "NOT_PLANNED")
+    let report = reconcile(@[], @[iss])
+    check dkStateReasonMismatch in kindsOf(report)
+
+  test "unknown body status is the unclassified lane":
+    let iss = formIssue(110, "DEBT#110 leak", "OPEN",
+      @["debt", "severity:low", "product-truth:non-product"],
+      formBody("weird", "low", "NON_PRODUCT", "UNRESOLVED"))
+    let report = reconcile(@[], @[iss])
+    check dkUnclassified in kindsOf(report)
+    check report.unclassifiedCount == 1
+
+  test "json report exposes the unknown queue and counts":
+    let iss = formIssue(111, "DEBT#111 leak", "CLOSED",
+      @["debt", "severity:low", "product-truth:unknown"],
+      formBody("closed", "low", "UNKNOWN", "FIXED"), "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    let node = reportToJson(report)
+    check node{"debtLabeledCount"}.getInt == 1
+    check node{"unknownCount"}.getInt == 1
+    check node{"classifiedCount"}.getInt == 0
+    check node{"unclassifiedCount"}.getInt == 0
+    check node{"unknownClassification"}.len == 1
+    check node{"missingProductTruth"}.len == 0
+
 suite "issues JSON loading":
   test "valid array of issues loads":
     let loaded = loadIssuesFromJson("""[
@@ -154,6 +272,25 @@ suite "issues JSON loading":
     check loaded.issues.len == 1
     check loaded.issues[0].number == 123
     check loaded.issues[0].state == "OPEN"
+
+  test "labels, body, and stateReason load":
+    let loaded = loadIssuesFromJson("""[
+      {"number": 123, "title": "DEBT#123 leak", "state": "CLOSED",
+       "stateReason": "COMPLETED",
+       "labels": [{"name": "debt"}, {"name": "severity:low"}],
+       "body": "| status | `closed` |"}
+    ]""")
+    check loaded.ok
+    check loaded.issues.len == 1
+    check loaded.issues[0].labels == @["debt", "severity:low"]
+    check loaded.issues[0].stateReason == "COMPLETED"
+    check loaded.issues[0].body.startsWith("| status |")
+
+  test "labels must be an array of objects with string names":
+    let loaded = loadIssuesFromJson("""[
+      {"number": 1, "title": "x", "state": "OPEN", "labels": ["debt"]}
+    ]""")
+    check not loaded.ok
 
   test "malformed JSON is a usage/IO error":
     let loaded = loadIssuesFromJson("{ not json")
