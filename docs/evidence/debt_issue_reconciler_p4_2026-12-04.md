@@ -69,7 +69,7 @@ debt_issue_reconciler --markers:/tmp/markers.json \
 | `markerCount` | 24 |
 | `debtIssueCount` (numeric `DEBT#` anchors) | 302 |
 | `debtLabeledCount` | 305 |
-| `classifiedCount` (issues whose product truth is a substantive class, excluding UNKNOWN) | 70 |
+| `classifiedCount` | 70 |
 | `unknownCount` (separate UNKNOWN queue) | 235 |
 | `unclassifiedCount` | 0 |
 | `issueWithoutMarker` | 33 |
@@ -84,6 +84,9 @@ debt_issue_reconciler --markers:/tmp/markers.json \
 | `noncanonicalResolution` | 36 |
 | `theaterLabelAmbiguous` | 6 |
 | `unclassified` | 0 |
+
+`classifiedCount` counts issues whose product truth is a substantive class
+other than UNKNOWN, while `unknownCount` counts the separate UNKNOWN queue.
 
 The report is intentionally not "in sync": classified residual marker and
 form drift remains visible as the observer's red signal. The P4 exit criterion
