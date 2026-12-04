@@ -6,7 +6,9 @@ The run used the feature lock experiments/serde-json-contradiction-2026-12/locks
 
 The command was:
 
+```bash
 AXIOM_STATE_DIR=/tmp/c3_arb2/state AXIOM_PROVE_VAULT_DIR=/tmp/c3_arb2/vault AXIOM_CHARON_BIN=/home/wintr/.local/bin/charon CARGO_NET_OFFLINE=true ./bin/ax prove --project /tmp/axiom-serde-json --target serde_json::number::Number::is_f64
+```
 
 The observed process exit was 0. The target status in the report was unknown and the certificate vault was empty. The process exit is not the decision basis; the report reason is.
 

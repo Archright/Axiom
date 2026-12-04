@@ -1,6 +1,8 @@
 Stage 2B default-feature is_f64 proof run
 
-Subject
+The subject identity was measured as follows.
+
+```text
   project: /tmp/axiom-serde-json
   crate: serde_json 1.0.154
   commit: f51fa15a7015c7d02817a46d2db44c899a0016e8
@@ -9,12 +11,16 @@ Subject
   symbol: serde_json::number::Number::is_f64
   cargoFeatures: []
   signatureHash: b37d4eac6f9f3f0b16584c8277f68294259eef5d66856100b81e3663de3a0c95
+```
 
-Inputs
+The proof inputs were the following files.
+
+```text
   spec: experiments/serde-json-stage2b-2026-12/axiom.specs.json
   lock: experiments/serde-json-stage2b-2026-12/inputs/verification_scope.isf64.lock
   spec post: result == (self == 2)
   lock vksRust: 1
+```
 
 Command
   AXIOM_STATE_DIR=experiments/serde-json-stage2b-2026-12/state_default

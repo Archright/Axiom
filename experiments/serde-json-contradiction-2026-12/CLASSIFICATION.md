@@ -1,10 +1,6 @@
 # C3 classification — serde_json `is_f64` feature-scope divergence
 
-- Campaign: `serde-json-contradiction-2026-12`
-- Classified: 2026-12-05
-- Frozen pre-registration: `experiments/serde-json-contradiction-2026-12/PREREGISTRATION.md`, sha256 `8c59c472a3943ff1cadbc8115b84f3298bf8cc837c08bc4f7fb7ed276efb1802`
-- Subject: serde_json 1.0.154, commit `f51fa15a7015c7d02817a46d2db44c899a0016e8`, tree `a428bd2128316e398abdf3eec298a208833adf3c`; `Cargo.lock` sha256 `719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3`
-- Target: `serde_json::number::Number::is_f64` (`src/number.rs`)
+This campaign is `serde-json-contradiction-2026-12`, and the classification date is 2026-12-05. The frozen pre-registration is `experiments/serde-json-contradiction-2026-12/PREREGISTRATION.md` with sha256 `8c59c472a3943ff1cadbc8115b84f3298bf8cc837c08bc4f7fb7ed276efb1802`. The subject is serde_json 1.0.154 at commit `f51fa15a7015c7d02817a46d2db44c899a0016e8` and tree `a428bd2128316e398abdf3eec298a208833adf3c`; its `Cargo.lock` file has sha256 `719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3`. The target is `serde_json::number::Number::is_f64` in `src/number.rs`.
 
 ## Decision
 
