@@ -1,7 +1,7 @@
 # Canonical Current Debt Universe — Deterministic Audit
 
 **생성일**: 2026-08-15
-**상태**: Historical (source CLI retired in N+15; see ADR-0052)
+**Status**: Historical (source CLI retired in N+15; see ADR-0052)
 **소스**: `src/cli/debt_cli.nim`, `src/core/types/debt_types.nim`, `tests/unit/test_debt_universe_determinism.nim`
 **근거**: `docs/history/reports/technical_debt_comprehensive_audit_2026_08_15.md` (baseline report)
 **AGENTS.md 참조**: §0.9 Theater Prohibition, §0.9a Theater Debt Registry Schema, §0.5c Structured QUIRK/Spec
