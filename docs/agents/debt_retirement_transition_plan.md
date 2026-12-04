@@ -74,14 +74,28 @@ The target state is fixed here. A later PR does not get to redefine it silently.
 
 P0 is not a PR. The remaining work is at most six PRs, one mergeable boundary each.
 
-| ID | Workstream | Scope | Must not include |
-|---|---|---|---|
-| **P1** | Plan and authority correction | This plan, pre-flight evidence, and stale debt-authority statements in `docs/spec/change_governance_contract.md` / `docs/spec/trust_revalidation_protocol.md` | `AGENTS.md`, `config/repository_surface.json`, policy data, code |
-| **P2a** | Debt-only baseline cleanup | Remove debt-attributable old keys from `data/quality_gate_baseline.json`; remove the one stale deleted-test entry from `data/nimtry_baseline.json` | Any baseline addition; any source change |
-| **P2b** | Global quality-baseline re-anchor | `data/quality_gate_baseline.json` only, via the canonical writer from the repo root | Source, nimtry, generated fixtures, debt cleanup |
-| **P2c** | Generated-fixture cleanup | Regenerate `tests/specs/algebraic_registry.json` and `tests/auto_generated/batch_manifest.json` with `tools/discover_test_debt.nim` | Baseline files, live code |
-| **P3** | Live-surface cleanup | Rotation allowlist plus test fixture, `gate_sla`, dependabot, ghost feature/DIP exception, active comments and docs that still assert retired authority | FROZEN `src/gate/**`, `config/policy/**`, `AGENTS.md`, policy schema, historical evidence |
-| **P4** | Issue backfill and reconciler hardening | External issue metadata backfill, then workflow/JSON fields and Nim parser/model for labels, body, stateReason; CI epoch cutover | Merge authority or a required check; auto-mutation by the reconciler |
+- **P1 — Plan and authority correction.** Scope: this plan, the pre-flight evidence,
+  and stale debt-authority statements in `docs/spec/change_governance_contract.md` and
+  `docs/spec/trust_revalidation_protocol.md`. Must not include: `AGENTS.md`,
+  `config/repository_surface.json`, policy data, or code.
+- **P2a — Debt-only baseline cleanup.** Scope: remove the debt-attributable old keys
+  from `data/quality_gate_baseline.json` and the one stale deleted-test entry from
+  `data/nimtry_baseline.json`. Must not include: any baseline addition or any source
+  change.
+- **P2b — Global quality-baseline re-anchor.** Scope: `data/quality_gate_baseline.json`
+  only, via the canonical writer from the repository root. Must not include: source,
+  nimtry, generated fixtures, or debt cleanup.
+- **P2c — Generated-fixture cleanup.** Scope: regenerate
+  `tests/specs/algebraic_registry.json` and `tests/auto_generated/batch_manifest.json`
+  with `tools/discover_test_debt.nim`. Must not include: baseline files or live code.
+- **P3 — Live-surface cleanup.** Scope: the rotation allowlist and its test fixture,
+  `gate_sla`, dependabot, the ghost feature/DIP exception, and active comments/docs that
+  still assert retired authority. Must not include: FROZEN `src/gate/**`,
+  `config/policy/**`, `AGENTS.md`, policy schema, or historical evidence.
+- **P4 — Issue backfill and reconciler hardening.** Scope: external issue metadata
+  backfill, then workflow/JSON fields and Nim parser/model support for labels, body, and
+  stateReason, followed by the CI epoch cutover. Must not include: merge authority or a
+  required check, and the reconciler must not mutate issues.
 
 P3's deferred items are deliberate. Removing `policy_schema`, `config_loader`'s retired
 default, `config/policy` debt metrics, or the `repository_surface` comment requires a
