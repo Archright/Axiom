@@ -36,7 +36,7 @@ Then `cd proofs && lake build` completed (21 jobs). The final judged runs below 
 
 ## 2. Command and environment
 
-The complete case runner is [`run.sh`](run.sh). It performs four fresh-state runs and records stdout, stderr, exit code, target, pre/post subject manifests, scope-lock hash, trajectory, identity sidecar, and vault artifacts.
+The complete case runner is [`run.sh`](run.sh). It performs four fresh-state runs and records stdout, stderr, exit code, target, subject-manifest summary (file count, pre/post hash, equality), scope-lock hash, trajectory, identity sidecar, and vault artifacts.
 
 ```bash
 experiments/serde-json-operational-slice-2026-12/run.sh
