@@ -1,0 +1,87 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "number": 144,
+        "merged": true,
+        "mergedAt": "2026-11-17T16:18:51Z",
+        "mergeCommit": {
+          "oid": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6"
+        },
+        "isInMergeQueue": false,
+        "mergeQueueEntry": null,
+        "timelineItems": {
+          "totalCount": 17,
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "__typename": "MentionedEvent"
+            },
+            {
+              "__typename": "MentionedEvent"
+            },
+            {
+              "__typename": "SubscribedEvent"
+            },
+            {
+              "__typename": "PullRequestCommit"
+            },
+            {
+              "__typename": "HeadRefForcePushedEvent"
+            },
+            {
+              "__typename": "PullRequestCommit"
+            },
+            {
+              "__typename": "PullRequestCommit"
+            },
+            {
+              "__typename": "RenamedTitleEvent"
+            },
+            {
+              "__typename": "UnsubscribedEvent"
+            },
+            {
+              "__typename": "MergedEvent"
+            },
+            {
+              "__typename": "ClosedEvent"
+            },
+            {
+              "__typename": "HeadRefDeletedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "ReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

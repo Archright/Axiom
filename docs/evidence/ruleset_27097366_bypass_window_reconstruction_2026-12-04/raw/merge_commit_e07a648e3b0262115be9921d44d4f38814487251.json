@@ -1,0 +1,24 @@
+{
+  "sha": "e07a648e3b0262115be9921d44d4f38814487251",
+  "parents": [
+    "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+    "f207581235519dce6816cc2dc0e79afd458c456e"
+  ],
+  "tree": {
+    "sha": "ccde745f666c29083d69b7ce473a644980d79723",
+    "url": "https://api.github.com/repos/Archright/Axiom/git/trees/ccde745f666c29083d69b7ce473a644980d79723"
+  },
+  "author": {
+    "name": "Suhyok Yoon",
+    "email": "53123826+wintrover@users.noreply.github.com",
+    "date": "2026-11-17T05:20:26Z"
+  },
+  "committer": {
+    "name": "GitHub",
+    "email": "noreply@github.com",
+    "date": "2026-11-17T05:20:26Z"
+  },
+  "message": "Merge pull request #133 from Archright/workstream/surface-amendment-v100\n\npolicy(surface): v100 \u2014 register admission orchestrator + trust manifest",
+  "html_url": "https://github.com/Archright/Axiom/commit/e07a648e3b0262115be9921d44d4f38814487251",
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/{sha}; file patches omitted."
+}

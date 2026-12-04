@@ -1,0 +1,66 @@
+{
+  "id": 5181054915,
+  "actor_id": 53123826,
+  "actor_name": "wintrover",
+  "before_sha": "85a1ac56f304c0d0e3adf11d273a6efc62e87901",
+  "after_sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+  "ref": "refs/heads/main",
+  "repository_id": 1454952493,
+  "repository_name": "Axiom",
+  "pushed_at": "2026-11-18T01:18:51+09:00",
+  "result": "bypass",
+  "rule_evaluations": [
+    {
+      "rule_source": {
+        "type": "ruleset",
+        "id": 27097366,
+        "name": "main"
+      },
+      "enforcement": "active",
+      "result": "fail",
+      "rule_type": "required_status_checks",
+      "details": "7 of 7 required status checks have not succeeded: 2 expected."
+    },
+    {
+      "rule_source": {
+        "type": "ruleset",
+        "id": 27097366,
+        "name": "main"
+      },
+      "enforcement": "active",
+      "result": "fail",
+      "rule_type": "merge_queue",
+      "details": "Changes must be made through the merge queue"
+    },
+    {
+      "rule_source": {
+        "type": "ruleset",
+        "id": 27097366,
+        "name": "main"
+      },
+      "enforcement": "active",
+      "result": "pass",
+      "rule_type": "pull_request"
+    },
+    {
+      "rule_source": {
+        "type": "ruleset",
+        "id": 27097366,
+        "name": "main"
+      },
+      "enforcement": "active",
+      "result": "pass",
+      "rule_type": "non_fast_forward"
+    },
+    {
+      "rule_source": {
+        "type": "ruleset",
+        "id": 27097366,
+        "name": "main"
+      },
+      "enforcement": "active",
+      "result": "pass",
+      "rule_type": "deletion"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+query($n: Int!) {
+  repository(owner: "Archright", name: "Axiom") {
+    pullRequest(number: $n) {
+      number
+      merged
+      mergedAt
+      mergeCommit { oid }
+      isInMergeQueue
+      mergeQueueEntry { state position }
+      timelineItems(first: 100) {
+        totalCount
+        pageInfo { hasNextPage }
+        nodes {
+          __typename
+          ... on AddedToMergeQueueEvent { createdAt actor { login } }
+          ... on RemovedFromMergeQueueEvent { createdAt reason }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "3": {
+    "since_utc": "2026-11-16T19:06:36.394Z",
+    "until_utc": "2026-11-16T19:06:53.673Z",
+    "commits": [
+      {
+        "sha": "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+        "parents": [
+          "aba60b3f60dd9d0866b100a117ed095907595f8a",
+          "d3a82f7cec0418f8795751b05ea969d84d86b316"
+        ],
+        "committer_date": "2026-11-16T19:06:44Z",
+        "author_date": "2026-11-16T19:06:44Z",
+        "message_first_line": "Merge pull request #128 from Archright/feat/readiness-verdict-activation-closure",
+        "html_url": "https://github.com/Archright/Axiom/commit/e88962e3994db2eeb200723fe3ec8e219c0f16e0"
+      }
+    ]
+  },
+  "4": {
+    "since_utc": "2026-11-17T05:20:24.620Z",
+    "until_utc": "2026-11-17T05:20:29.142Z",
+    "commits": [
+      {
+        "sha": "e07a648e3b0262115be9921d44d4f38814487251",
+        "parents": [
+          "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+          "f207581235519dce6816cc2dc0e79afd458c456e"
+        ],
+        "committer_date": "2026-11-17T05:20:26Z",
+        "author_date": "2026-11-17T05:20:26Z",
+        "message_first_line": "Merge pull request #133 from Archright/workstream/surface-amendment-v100",
+        "html_url": "https://github.com/Archright/Axiom/commit/e07a648e3b0262115be9921d44d4f38814487251"
+      }
+    ]
+  },
+  "8": {
+    "since_utc": "2026-11-17T15:14:49.963Z",
+    "until_utc": "2026-11-17T15:15:10.076Z",
+    "commits": [
+      {
+        "sha": "b075690044d8396678a187aebace6c0ed001a745",
+        "parents": [
+          "188dd7118bd1778b468c6a1559deb6907b072e21",
+          "b00edae8e37313486a6b2a8e147485efac63f21b"
+        ],
+        "committer_date": "2026-11-17T15:14:59Z",
+        "author_date": "2026-11-17T15:14:59Z",
+        "message_first_line": "Merge pull request #130 from Archright/workstream/debt-550-repo-root-fail-closed",
+        "html_url": "https://github.com/Archright/Axiom/commit/b075690044d8396678a187aebace6c0ed001a745"
+      }
+    ]
+  },
+  "9": {
+    "since_utc": "2026-11-17T16:18:48.198Z",
+    "until_utc": "2026-11-17T16:18:54.266Z",
+    "commits": [
+      {
+        "sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+        "parents": [
+          "85a1ac56f304c0d0e3adf11d273a6efc62e87901",
+          "d3b13a79594698a2fde517bdd86b6d04e6d458fa"
+        ],
+        "committer_date": "2026-11-17T16:18:51Z",
+        "author_date": "2026-11-17T16:18:51Z",
+        "message_first_line": "Merge pull request #144 from Archright/vs/authority-separation",
+        "html_url": "https://github.com/Archright/Axiom/commit/9b3d87c3a3252286eb15be985c7df6131bd1f1c6"
+      }
+    ]
+  },
+  "10": {
+    "since_utc": "2026-11-17T16:24:27.816Z",
+    "until_utc": "2026-11-17T16:24:33.292Z",
+    "commits": [
+      {
+        "sha": "ed014de81e5494f4203a736eeaf8d7394036c8b4",
+        "parents": [
+          "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+          "a5443496af0d9cfcea9dfd836945a0d2f3bcb63a"
+        ],
+        "committer_date": "2026-11-17T16:24:30Z",
+        "author_date": "2026-11-17T16:24:30Z",
+        "message_first_line": "Merge pull request #146 from Archright/vs/pin-rotation",
+        "html_url": "https://github.com/Archright/Axiom/commit/ed014de81e5494f4203a736eeaf8d7394036c8b4"
+      }
+    ]
+  },
+  "5": {
+    "since_utc": "2026-11-17T07:08:54.615Z",
+    "until_utc": "2026-11-17T07:09:05.219Z",
+    "commits": []
+  }
+}

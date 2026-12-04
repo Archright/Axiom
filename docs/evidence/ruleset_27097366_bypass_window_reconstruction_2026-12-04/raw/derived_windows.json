@@ -1,0 +1,1186 @@
+{
+  "schema": "axiom-700-bypass-window-reconstruction/1",
+  "repo": "Archright/Axiom",
+  "ruleset_id": 27097366,
+  "base_commit": "5051177e9014535f6e29a148d53e63796a21bc12",
+  "captured_at_utc": "2026-12-04T12:19:49.621Z",
+  "history_versions_at_capture": 287,
+  "history_list_omits_bypass_actors": true,
+  "rows": [
+    {
+      "window": 3,
+      "open_version_id": 58053443,
+      "close_version_id": 58053484,
+      "open_utc": "2026-11-16T19:06:36.394Z",
+      "close_utc": "2026-11-16T19:06:53.673Z",
+      "open_kst": "2026-11-17T04:06:36.394+09:00",
+      "close_kst": "2026-11-17T04:06:53.673+09:00",
+      "duration_seconds": 17.279,
+      "version_actor_open": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "version_actor_close": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "ruleset_enforcement": "active",
+      "rules": [
+        "deletion",
+        "merge_queue",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ],
+      "required_status_checks": [
+        {
+          "context": "admission-check",
+          "integration_id": 15368
+        },
+        {
+          "context": "bsec-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "debt-registry-gate",
+          "integration_id": 15368
+        },
+        {
+          "context": "generation-acceptance",
+          "integration_id": 15368
+        },
+        {
+          "context": "axiom-operational-slice",
+          "integration_id": 15368
+        },
+        {
+          "context": "publication-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "readiness-verdict",
+          "integration_id": 15368
+        }
+      ],
+      "state_delta": {
+        "changed_state_keys": [
+          "bypass_actors",
+          "current_user_can_bypass"
+        ],
+        "other_changed_state_keys": [],
+        "bypass_actors_before": [
+          {
+            "actor_id": null,
+            "actor_type": "OrganizationAdmin",
+            "bypass_mode": "pull_request"
+          }
+        ],
+        "bypass_actors_after": [],
+        "current_user_can_bypass_before": "pull_requests_only",
+        "current_user_can_bypass_after": "never",
+        "state_sha256_excluding_bypass_before": "7f513c084b2d20f6c473711691824c9ecaf11921cf81e91e043d793cb009d8a2",
+        "state_sha256_excluding_bypass_after": "7f513c084b2d20f6c473711691824c9ecaf11921cf81e91e043d793cb009d8a2",
+        "state_excluding_bypass_unchanged": true
+      },
+      "merge_group": {
+        "runs_created_inside_window": 0,
+        "run_ids_created_inside_window": [],
+        "pr": 128,
+        "merge_group_runs_for_pr": 0,
+        "merge_group_run_ids_for_pr": []
+      },
+      "commits_in_window": [
+        {
+          "sha": "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+          "parents": [
+            "aba60b3f60dd9d0866b100a117ed095907595f8a",
+            "d3a82f7cec0418f8795751b05ea969d84d86b316"
+          ],
+          "committer_date": "2026-11-16T19:06:44Z",
+          "author_date": "2026-11-16T19:06:44Z",
+          "message_first_line": "Merge pull request #128 from Archright/feat/readiness-verdict-activation-closure",
+          "html_url": "https://github.com/Archright/Axiom/commit/e88962e3994db2eeb200723fe3ec8e219c0f16e0"
+        }
+      ],
+      "pr": {
+        "number": 128,
+        "title": "feat(readiness): close DEBT#537 \u2014 activation manifest + E1\u2013E6 machine-observed evidence",
+        "merged_at_utc": "2026-11-16T19:06:44Z",
+        "merged_at_kst": "2026-11-17T04:06:44.000+09:00",
+        "merged_by": "wintrover",
+        "head_sha": "d3a82f7cec0418f8795751b05ea969d84d86b316",
+        "base_sha": "aba60b3f60dd9d0866b100a117ed095907595f8a",
+        "merge_commit_sha": "e88962e3994db2eeb200723fe3ec8e219c0f16e0"
+      },
+      "merge_commit": {
+        "sha": "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+        "parents": [
+          "aba60b3f60dd9d0866b100a117ed095907595f8a",
+          "d3a82f7cec0418f8795751b05ea969d84d86b316"
+        ],
+        "committer_date": "2026-11-16T19:06:44Z",
+        "message_first_line": "Merge pull request #128 from Archright/feat/readiness-verdict-activation-closure"
+      },
+      "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
+      "queue_timeline_events": {
+        "timeline_total_count": 15,
+        "timeline_has_next_page": false,
+        "timeline_node_count": 15,
+        "timeline_node_types": [
+          "PullRequestCommit",
+          "AutoMergeEnabledEvent",
+          "CrossReferencedEvent",
+          "PullRequestCommit",
+          "AutoMergeDisabledEvent",
+          "MergedEvent",
+          "ClosedEvent",
+          "HeadRefDeletedEvent",
+          "IssueComment",
+          "ReferencedEvent",
+          "ReferencedEvent",
+          "ReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent"
+        ],
+        "added_to_merge_queue": [],
+        "removed_from_merge_queue": [],
+        "is_in_merge_queue_now": false,
+        "merge_queue_entry_now": null
+      },
+      "rule_suite": {
+        "id": 5156387259,
+        "http_status": 200,
+        "result": "bypass",
+        "pushed_at": "2026-11-17T04:06:44+09:00",
+        "before_sha": "aba60b3f60dd9d0866b100a117ed095907595f8a",
+        "after_sha": "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+        "actor_id": 53123826,
+        "actor_name": "wintrover",
+        "ref": "refs/heads/main",
+        "rule_evaluations": [
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "required_status_checks",
+            "details": "Required status check \"admission-check\" is expected."
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "merge_queue",
+            "details": "Changes must be made through the merge queue"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "pull_request"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "non_fast_forward"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "deletion"
+          }
+        ],
+        "merge_queue_evaluation": {
+          "rule_source": {
+            "type": "ruleset",
+            "id": 27097366,
+            "name": "main"
+          },
+          "enforcement": "active",
+          "result": "fail",
+          "rule_type": "merge_queue",
+          "details": "Changes must be made through the merge queue"
+        }
+      }
+    },
+    {
+      "window": 4,
+      "open_version_id": 58121984,
+      "close_version_id": 58121996,
+      "open_utc": "2026-11-17T05:20:24.620Z",
+      "close_utc": "2026-11-17T05:20:29.142Z",
+      "open_kst": "2026-11-17T14:20:24.620+09:00",
+      "close_kst": "2026-11-17T14:20:29.142+09:00",
+      "duration_seconds": 4.522,
+      "version_actor_open": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "version_actor_close": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "ruleset_enforcement": "active",
+      "rules": [
+        "deletion",
+        "merge_queue",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ],
+      "required_status_checks": [
+        {
+          "context": "admission-check",
+          "integration_id": 15368
+        },
+        {
+          "context": "bsec-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "debt-registry-gate",
+          "integration_id": 15368
+        },
+        {
+          "context": "generation-acceptance",
+          "integration_id": 15368
+        },
+        {
+          "context": "axiom-operational-slice",
+          "integration_id": 15368
+        },
+        {
+          "context": "publication-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "readiness-verdict",
+          "integration_id": 15368
+        }
+      ],
+      "state_delta": {
+        "changed_state_keys": [
+          "bypass_actors",
+          "current_user_can_bypass"
+        ],
+        "other_changed_state_keys": [],
+        "bypass_actors_before": [
+          {
+            "actor_id": null,
+            "actor_type": "OrganizationAdmin",
+            "bypass_mode": "always"
+          }
+        ],
+        "bypass_actors_after": [],
+        "current_user_can_bypass_before": "always",
+        "current_user_can_bypass_after": "never",
+        "state_sha256_excluding_bypass_before": "7f513c084b2d20f6c473711691824c9ecaf11921cf81e91e043d793cb009d8a2",
+        "state_sha256_excluding_bypass_after": "7f513c084b2d20f6c473711691824c9ecaf11921cf81e91e043d793cb009d8a2",
+        "state_excluding_bypass_unchanged": true
+      },
+      "merge_group": {
+        "runs_created_inside_window": 0,
+        "run_ids_created_inside_window": [],
+        "pr": 133,
+        "merge_group_runs_for_pr": 0,
+        "merge_group_run_ids_for_pr": []
+      },
+      "commits_in_window": [
+        {
+          "sha": "e07a648e3b0262115be9921d44d4f38814487251",
+          "parents": [
+            "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+            "f207581235519dce6816cc2dc0e79afd458c456e"
+          ],
+          "committer_date": "2026-11-17T05:20:26Z",
+          "author_date": "2026-11-17T05:20:26Z",
+          "message_first_line": "Merge pull request #133 from Archright/workstream/surface-amendment-v100",
+          "html_url": "https://github.com/Archright/Axiom/commit/e07a648e3b0262115be9921d44d4f38814487251"
+        }
+      ],
+      "pr": {
+        "number": 133,
+        "title": "policy(surface): v100 \u2014 register admission orchestrator + trust manifest",
+        "merged_at_utc": "2026-11-17T05:20:26Z",
+        "merged_at_kst": "2026-11-17T14:20:26.000+09:00",
+        "merged_by": "wintrover",
+        "head_sha": "f207581235519dce6816cc2dc0e79afd458c456e",
+        "base_sha": "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+        "merge_commit_sha": "e07a648e3b0262115be9921d44d4f38814487251"
+      },
+      "merge_commit": {
+        "sha": "e07a648e3b0262115be9921d44d4f38814487251",
+        "parents": [
+          "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+          "f207581235519dce6816cc2dc0e79afd458c456e"
+        ],
+        "committer_date": "2026-11-17T05:20:26Z",
+        "message_first_line": "Merge pull request #133 from Archright/workstream/surface-amendment-v100"
+      },
+      "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
+      "queue_timeline_events": {
+        "timeline_total_count": 7,
+        "timeline_has_next_page": false,
+        "timeline_node_count": 7,
+        "timeline_node_types": [
+          "PullRequestCommit",
+          "MergedEvent",
+          "ClosedEvent",
+          "HeadRefDeletedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent"
+        ],
+        "added_to_merge_queue": [],
+        "removed_from_merge_queue": [],
+        "is_in_merge_queue_now": false,
+        "merge_queue_entry_now": null
+      },
+      "rule_suite": {
+        "id": 5167615025,
+        "http_status": 200,
+        "result": "bypass",
+        "pushed_at": "2026-11-17T14:20:26+09:00",
+        "before_sha": "e88962e3994db2eeb200723fe3ec8e219c0f16e0",
+        "after_sha": "e07a648e3b0262115be9921d44d4f38814487251",
+        "actor_id": 53123826,
+        "actor_name": "wintrover",
+        "ref": "refs/heads/main",
+        "rule_evaluations": [
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "required_status_checks",
+            "details": "6 of 7 required status checks have not succeeded: 3 expected."
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "merge_queue",
+            "details": "Changes must be made through the merge queue"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "pull_request"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "non_fast_forward"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "deletion"
+          }
+        ],
+        "merge_queue_evaluation": {
+          "rule_source": {
+            "type": "ruleset",
+            "id": 27097366,
+            "name": "main"
+          },
+          "enforcement": "active",
+          "result": "fail",
+          "rule_type": "merge_queue",
+          "details": "Changes must be made through the merge queue"
+        }
+      }
+    },
+    {
+      "window": 8,
+      "open_version_id": 58200591,
+      "close_version_id": 58200678,
+      "open_utc": "2026-11-17T15:14:49.963Z",
+      "close_utc": "2026-11-17T15:15:10.076Z",
+      "open_kst": "2026-11-18T00:14:49.963+09:00",
+      "close_kst": "2026-11-18T00:15:10.076+09:00",
+      "duration_seconds": 20.113,
+      "version_actor_open": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "version_actor_close": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "ruleset_enforcement": "active",
+      "rules": [
+        "deletion",
+        "merge_queue",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ],
+      "required_status_checks": [
+        {
+          "context": "admission-check",
+          "integration_id": 5795152
+        },
+        {
+          "context": "bsec-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "debt-registry-gate",
+          "integration_id": 15368
+        },
+        {
+          "context": "generation-acceptance",
+          "integration_id": 15368
+        },
+        {
+          "context": "axiom-operational-slice",
+          "integration_id": 15368
+        },
+        {
+          "context": "publication-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "readiness-verdict",
+          "integration_id": 15368
+        }
+      ],
+      "state_delta": {
+        "changed_state_keys": [
+          "bypass_actors",
+          "current_user_can_bypass"
+        ],
+        "other_changed_state_keys": [],
+        "bypass_actors_before": [
+          {
+            "actor_id": null,
+            "actor_type": "OrganizationAdmin",
+            "bypass_mode": "pull_request"
+          }
+        ],
+        "bypass_actors_after": [],
+        "current_user_can_bypass_before": "pull_requests_only",
+        "current_user_can_bypass_after": "never",
+        "state_sha256_excluding_bypass_before": "580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612",
+        "state_sha256_excluding_bypass_after": "580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612",
+        "state_excluding_bypass_unchanged": true
+      },
+      "merge_group": {
+        "runs_created_inside_window": 0,
+        "run_ids_created_inside_window": [],
+        "pr": 130,
+        "merge_group_runs_for_pr": 0,
+        "merge_group_run_ids_for_pr": []
+      },
+      "commits_in_window": [
+        {
+          "sha": "b075690044d8396678a187aebace6c0ed001a745",
+          "parents": [
+            "188dd7118bd1778b468c6a1559deb6907b072e21",
+            "b00edae8e37313486a6b2a8e147485efac63f21b"
+          ],
+          "committer_date": "2026-11-17T15:14:59Z",
+          "author_date": "2026-11-17T15:14:59Z",
+          "message_first_line": "Merge pull request #130 from Archright/workstream/debt-550-repo-root-fail-closed",
+          "html_url": "https://github.com/Archright/Axiom/commit/b075690044d8396678a187aebace6c0ed001a745"
+        }
+      ],
+      "pr": {
+        "number": 130,
+        "title": "fix(core): close DEBT#550 \u2014 findRepoRoot() fail-closed exhaustion, no silent \"\" root",
+        "merged_at_utc": "2026-11-17T15:15:00Z",
+        "merged_at_kst": "2026-11-18T00:15:00.000+09:00",
+        "merged_by": "wintrover",
+        "head_sha": "b00edae8e37313486a6b2a8e147485efac63f21b",
+        "base_sha": "188dd7118bd1778b468c6a1559deb6907b072e21",
+        "merge_commit_sha": "b075690044d8396678a187aebace6c0ed001a745"
+      },
+      "merge_commit": {
+        "sha": "b075690044d8396678a187aebace6c0ed001a745",
+        "parents": [
+          "188dd7118bd1778b468c6a1559deb6907b072e21",
+          "b00edae8e37313486a6b2a8e147485efac63f21b"
+        ],
+        "committer_date": "2026-11-17T15:14:59Z",
+        "message_first_line": "Merge pull request #130 from Archright/workstream/debt-550-repo-root-fail-closed"
+      },
+      "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
+      "queue_timeline_events": {
+        "timeline_total_count": 15,
+        "timeline_has_next_page": false,
+        "timeline_node_count": 14,
+        "timeline_node_types": [
+          "PullRequestCommit",
+          "PullRequestCommit",
+          "PullRequestCommit",
+          "HeadRefForcePushedEvent",
+          "IssueComment",
+          "IssueComment",
+          "MergedEvent",
+          "ClosedEvent",
+          "HeadRefDeletedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent"
+        ],
+        "added_to_merge_queue": [],
+        "removed_from_merge_queue": [],
+        "is_in_merge_queue_now": false,
+        "merge_queue_entry_now": null
+      },
+      "rule_suite": {
+        "id": 5179464368,
+        "http_status": 200,
+        "result": "bypass",
+        "pushed_at": "2026-11-18T00:14:59+09:00",
+        "before_sha": "188dd7118bd1778b468c6a1559deb6907b072e21",
+        "after_sha": "b075690044d8396678a187aebace6c0ed001a745",
+        "actor_id": 53123826,
+        "actor_name": "wintrover",
+        "ref": "refs/heads/main",
+        "rule_evaluations": [
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "required_status_checks",
+            "details": "Required status check \"admission-check\" is failing."
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "merge_queue",
+            "details": "Changes must be made through the merge queue"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "pull_request"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "non_fast_forward"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "deletion"
+          }
+        ],
+        "merge_queue_evaluation": {
+          "rule_source": {
+            "type": "ruleset",
+            "id": 27097366,
+            "name": "main"
+          },
+          "enforcement": "active",
+          "result": "fail",
+          "rule_type": "merge_queue",
+          "details": "Changes must be made through the merge queue"
+        }
+      }
+    },
+    {
+      "window": 9,
+      "open_version_id": 58213324,
+      "close_version_id": 58213340,
+      "open_utc": "2026-11-17T16:18:48.198Z",
+      "close_utc": "2026-11-17T16:18:54.266Z",
+      "open_kst": "2026-11-18T01:18:48.198+09:00",
+      "close_kst": "2026-11-18T01:18:54.266+09:00",
+      "duration_seconds": 6.068,
+      "version_actor_open": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "version_actor_close": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "ruleset_enforcement": "active",
+      "rules": [
+        "deletion",
+        "merge_queue",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ],
+      "required_status_checks": [
+        {
+          "context": "admission-check",
+          "integration_id": 5795152
+        },
+        {
+          "context": "bsec-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "debt-registry-gate",
+          "integration_id": 15368
+        },
+        {
+          "context": "generation-acceptance",
+          "integration_id": 15368
+        },
+        {
+          "context": "axiom-operational-slice",
+          "integration_id": 15368
+        },
+        {
+          "context": "publication-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "readiness-verdict",
+          "integration_id": 15368
+        }
+      ],
+      "state_delta": {
+        "changed_state_keys": [
+          "bypass_actors",
+          "current_user_can_bypass"
+        ],
+        "other_changed_state_keys": [],
+        "bypass_actors_before": [
+          {
+            "actor_id": 53123826,
+            "actor_type": "User",
+            "bypass_mode": "always"
+          }
+        ],
+        "bypass_actors_after": [],
+        "current_user_can_bypass_before": "always",
+        "current_user_can_bypass_after": "never",
+        "state_sha256_excluding_bypass_before": "580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612",
+        "state_sha256_excluding_bypass_after": "580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612",
+        "state_excluding_bypass_unchanged": true
+      },
+      "merge_group": {
+        "runs_created_inside_window": 0,
+        "run_ids_created_inside_window": [],
+        "pr": 144,
+        "merge_group_runs_for_pr": 0,
+        "merge_group_run_ids_for_pr": []
+      },
+      "commits_in_window": [
+        {
+          "sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+          "parents": [
+            "85a1ac56f304c0d0e3adf11d273a6efc62e87901",
+            "d3b13a79594698a2fde517bdd86b6d04e6d458fa"
+          ],
+          "committer_date": "2026-11-17T16:18:51Z",
+          "author_date": "2026-11-17T16:18:51Z",
+          "message_first_line": "Merge pull request #144 from Archright/vs/authority-separation",
+          "html_url": "https://github.com/Archright/Axiom/commit/9b3d87c3a3252286eb15be985c7df6131bd1f1c6"
+        }
+      ],
+      "pr": {
+        "number": 144,
+        "title": "feat(gate): producer closure (SL-21) + artifact execution closure (SL-22)",
+        "merged_at_utc": "2026-11-17T16:18:51Z",
+        "merged_at_kst": "2026-11-18T01:18:51.000+09:00",
+        "merged_by": "wintrover",
+        "head_sha": "d3b13a79594698a2fde517bdd86b6d04e6d458fa",
+        "base_sha": "b075690044d8396678a187aebace6c0ed001a745",
+        "merge_commit_sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6"
+      },
+      "merge_commit": {
+        "sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+        "parents": [
+          "85a1ac56f304c0d0e3adf11d273a6efc62e87901",
+          "d3b13a79594698a2fde517bdd86b6d04e6d458fa"
+        ],
+        "committer_date": "2026-11-17T16:18:51Z",
+        "message_first_line": "Merge pull request #144 from Archright/vs/authority-separation"
+      },
+      "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
+      "queue_timeline_events": {
+        "timeline_total_count": 17,
+        "timeline_has_next_page": false,
+        "timeline_node_count": 21,
+        "timeline_node_types": [
+          "MentionedEvent",
+          "MentionedEvent",
+          "SubscribedEvent",
+          "PullRequestCommit",
+          "HeadRefForcePushedEvent",
+          "PullRequestCommit",
+          "PullRequestCommit",
+          "RenamedTitleEvent",
+          "UnsubscribedEvent",
+          "MergedEvent",
+          "ClosedEvent",
+          "HeadRefDeletedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "ReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent"
+        ],
+        "added_to_merge_queue": [],
+        "removed_from_merge_queue": [],
+        "is_in_merge_queue_now": false,
+        "merge_queue_entry_now": null
+      },
+      "rule_suite": {
+        "id": 5181054915,
+        "http_status": 200,
+        "result": "bypass",
+        "pushed_at": "2026-11-18T01:18:51+09:00",
+        "before_sha": "85a1ac56f304c0d0e3adf11d273a6efc62e87901",
+        "after_sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+        "actor_id": 53123826,
+        "actor_name": "wintrover",
+        "ref": "refs/heads/main",
+        "rule_evaluations": [
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "required_status_checks",
+            "details": "7 of 7 required status checks have not succeeded: 2 expected."
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "merge_queue",
+            "details": "Changes must be made through the merge queue"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "pull_request"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "non_fast_forward"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "deletion"
+          }
+        ],
+        "merge_queue_evaluation": {
+          "rule_source": {
+            "type": "ruleset",
+            "id": 27097366,
+            "name": "main"
+          },
+          "enforcement": "active",
+          "result": "fail",
+          "rule_type": "merge_queue",
+          "details": "Changes must be made through the merge queue"
+        }
+      }
+    },
+    {
+      "window": 10,
+      "open_version_id": 58214455,
+      "close_version_id": 58214470,
+      "open_utc": "2026-11-17T16:24:27.816Z",
+      "close_utc": "2026-11-17T16:24:33.292Z",
+      "open_kst": "2026-11-18T01:24:27.816+09:00",
+      "close_kst": "2026-11-18T01:24:33.292+09:00",
+      "duration_seconds": 5.476,
+      "version_actor_open": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "version_actor_close": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "ruleset_enforcement": "active",
+      "rules": [
+        "deletion",
+        "merge_queue",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ],
+      "required_status_checks": [
+        {
+          "context": "admission-check",
+          "integration_id": 5795152
+        },
+        {
+          "context": "bsec-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "debt-registry-gate",
+          "integration_id": 15368
+        },
+        {
+          "context": "generation-acceptance",
+          "integration_id": 15368
+        },
+        {
+          "context": "axiom-operational-slice",
+          "integration_id": 15368
+        },
+        {
+          "context": "publication-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "readiness-verdict",
+          "integration_id": 15368
+        }
+      ],
+      "state_delta": {
+        "changed_state_keys": [
+          "bypass_actors",
+          "current_user_can_bypass"
+        ],
+        "other_changed_state_keys": [],
+        "bypass_actors_before": [
+          {
+            "actor_id": 53123826,
+            "actor_type": "User",
+            "bypass_mode": "always"
+          }
+        ],
+        "bypass_actors_after": [],
+        "current_user_can_bypass_before": "always",
+        "current_user_can_bypass_after": "never",
+        "state_sha256_excluding_bypass_before": "580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612",
+        "state_sha256_excluding_bypass_after": "580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612",
+        "state_excluding_bypass_unchanged": true
+      },
+      "merge_group": {
+        "runs_created_inside_window": 0,
+        "run_ids_created_inside_window": [],
+        "pr": 146,
+        "merge_group_runs_for_pr": 0,
+        "merge_group_run_ids_for_pr": []
+      },
+      "commits_in_window": [
+        {
+          "sha": "ed014de81e5494f4203a736eeaf8d7394036c8b4",
+          "parents": [
+            "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+            "a5443496af0d9cfcea9dfd836945a0d2f3bcb63a"
+          ],
+          "committer_date": "2026-11-17T16:24:30Z",
+          "author_date": "2026-11-17T16:24:30Z",
+          "message_first_line": "Merge pull request #146 from Archright/vs/pin-rotation",
+          "html_url": "https://github.com/Archright/Axiom/commit/ed014de81e5494f4203a736eeaf8d7394036c8b4"
+        }
+      ],
+      "pr": {
+        "number": 146,
+        "title": "chore(pin): rotate admission-gate callees to 9b3d87c (epoch N+10)",
+        "merged_at_utc": "2026-11-17T16:24:31Z",
+        "merged_at_kst": "2026-11-18T01:24:31.000+09:00",
+        "merged_by": "wintrover",
+        "head_sha": "a5443496af0d9cfcea9dfd836945a0d2f3bcb63a",
+        "base_sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+        "merge_commit_sha": "ed014de81e5494f4203a736eeaf8d7394036c8b4"
+      },
+      "merge_commit": {
+        "sha": "ed014de81e5494f4203a736eeaf8d7394036c8b4",
+        "parents": [
+          "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+          "a5443496af0d9cfcea9dfd836945a0d2f3bcb63a"
+        ],
+        "committer_date": "2026-11-17T16:24:30Z",
+        "message_first_line": "Merge pull request #146 from Archright/vs/pin-rotation"
+      },
+      "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
+      "queue_timeline_events": {
+        "timeline_total_count": 7,
+        "timeline_has_next_page": false,
+        "timeline_node_count": 7,
+        "timeline_node_types": [
+          "PullRequestCommit",
+          "MergedEvent",
+          "ClosedEvent",
+          "HeadRefDeletedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent",
+          "CrossReferencedEvent"
+        ],
+        "added_to_merge_queue": [],
+        "removed_from_merge_queue": [],
+        "is_in_merge_queue_now": false,
+        "merge_queue_entry_now": null
+      },
+      "rule_suite": {
+        "id": 5181198456,
+        "http_status": 200,
+        "result": "bypass",
+        "pushed_at": "2026-11-18T01:24:30+09:00",
+        "before_sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+        "after_sha": "ed014de81e5494f4203a736eeaf8d7394036c8b4",
+        "actor_id": 53123826,
+        "actor_name": "wintrover",
+        "ref": "refs/heads/main",
+        "rule_evaluations": [
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "required_status_checks",
+            "details": "7 of 7 required status checks have not succeeded: 2 expected."
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "fail",
+            "rule_type": "merge_queue",
+            "details": "Changes must be made through the merge queue"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "pull_request"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "non_fast_forward"
+          },
+          {
+            "rule_source": {
+              "type": "ruleset",
+              "id": 27097366,
+              "name": "main"
+            },
+            "enforcement": "active",
+            "result": "pass",
+            "rule_type": "deletion"
+          }
+        ],
+        "merge_queue_evaluation": {
+          "rule_source": {
+            "type": "ruleset",
+            "id": 27097366,
+            "name": "main"
+          },
+          "enforcement": "active",
+          "result": "fail",
+          "rule_type": "merge_queue",
+          "details": "Changes must be made through the merge queue"
+        }
+      }
+    },
+    {
+      "window": 5,
+      "open_version_id": 58130640,
+      "close_version_id": 58130653,
+      "open_utc": "2026-11-17T07:08:54.615Z",
+      "close_utc": "2026-11-17T07:09:05.219Z",
+      "open_kst": "2026-11-17T16:08:54.615+09:00",
+      "close_kst": "2026-11-17T16:09:05.219+09:00",
+      "duration_seconds": 10.604,
+      "version_actor_open": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "version_actor_close": {
+        "id": 53123826,
+        "type": "User"
+      },
+      "ruleset_enforcement": "active",
+      "rules": [
+        "deletion",
+        "merge_queue",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+      ],
+      "required_status_checks": [
+        {
+          "context": "admission-check",
+          "integration_id": 5795152
+        },
+        {
+          "context": "bsec-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "debt-registry-gate",
+          "integration_id": 15368
+        },
+        {
+          "context": "generation-acceptance",
+          "integration_id": 15368
+        },
+        {
+          "context": "axiom-operational-slice",
+          "integration_id": 15368
+        },
+        {
+          "context": "publication-integrity",
+          "integration_id": 15368
+        },
+        {
+          "context": "readiness-verdict",
+          "integration_id": 15368
+        }
+      ],
+      "state_delta": {
+        "changed_state_keys": [
+          "bypass_actors",
+          "current_user_can_bypass"
+        ],
+        "other_changed_state_keys": [],
+        "bypass_actors_before": [
+          {
+            "actor_id": 53123826,
+            "actor_type": "User",
+            "bypass_mode": "always"
+          }
+        ],
+        "bypass_actors_after": [],
+        "current_user_can_bypass_before": "always",
+        "current_user_can_bypass_after": "never",
+        "state_sha256_excluding_bypass_before": "580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612",
+        "state_sha256_excluding_bypass_after": "580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612",
+        "state_excluding_bypass_unchanged": true
+      },
+      "merge_group": {
+        "runs_created_inside_window": 0,
+        "run_ids_created_inside_window": []
+      },
+      "commits_in_window": [],
+      "pr": null,
+      "merge_commit": null,
+      "merge_venue": "n/a (no merge)",
+      "queue_timeline_events": null,
+      "rule_suite": null
+    }
+  ],
+  "gaps": [
+    "The five windows have no repository execution record (activation PUT body, readback, restore request/response, authorization, expected merge SHA, queue occupancy check). Ruleset history proves the state transitions only.",
+    "Historical merge-queue occupancy is not exposed by any GitHub API. isInMergeQueue and mergeQueueEntry are current-state fields; PR timeline queue events and merge_group workflow runs are execution evidence, not proof about other PRs in the queue.",
+    "Merge venue is not a first-class REST field. Native venue is derived from zero merge_group runs, zero queue timeline events, and a bypassed merge_queue rule evaluation.",
+    "For OrganizationAdmin windows the bypass actor id is null (all organization admins). The platform push actor is 53123826, but the bypass actor field alone does not identify the individual admin.",
+    "Window 5 (58130640) has no merge, no PR, no rule-suite record, and no main commit inside its open/close interval. The intent or aborted action is UNKNOWN.",
+    "The rule-suites endpoint is a live time-window surface; snapshots are point-in-time and can expire. The 2026-11-18 audit observed 404 on this endpoint; on 2026-12-04 it returns 200.",
+    "Queue-venue bypass semantics remain UNKNOWN. The issue requires the T2 probe matrix (User/53123826, pull_request and always, failing or unreported check, merged through merge_queue) and architect decisions.",
+    "Issue #700 remains open. Historical reconstruction is partial; it cannot satisfy the future per-window record protocol or close the queue-venue acceptance item."
+  ]
+}

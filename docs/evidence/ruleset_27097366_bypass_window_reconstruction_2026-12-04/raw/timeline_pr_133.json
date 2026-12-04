@@ -1,0 +1,45 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "number": 133,
+        "merged": true,
+        "mergedAt": "2026-11-17T05:20:26Z",
+        "mergeCommit": {
+          "oid": "e07a648e3b0262115be9921d44d4f38814487251"
+        },
+        "isInMergeQueue": false,
+        "mergeQueueEntry": null,
+        "timelineItems": {
+          "totalCount": 7,
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "__typename": "PullRequestCommit"
+            },
+            {
+              "__typename": "MergedEvent"
+            },
+            {
+              "__typename": "ClosedEvent"
+            },
+            {
+              "__typename": "HeadRefDeletedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

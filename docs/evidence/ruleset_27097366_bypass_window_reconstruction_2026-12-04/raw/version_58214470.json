@@ -1,0 +1,103 @@
+{
+  "version_id": 58214470,
+  "updated_at": "2026-11-18T01:24:33.292+09:00",
+  "actor": {
+    "id": 53123826,
+    "type": "User"
+  },
+  "state": {
+    "id": 27097366,
+    "name": "main",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "Archright/Axiom",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "~DEFAULT_BRANCH"
+        ]
+      }
+    },
+    "rules": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
+      },
+      {
+        "type": "pull_request",
+        "parameters": {
+          "required_approving_review_count": 0,
+          "dismiss_stale_reviews_on_push": false,
+          "required_reviewers": [],
+          "require_code_owner_review": false,
+          "dismissal_restriction": {
+            "enabled": false,
+            "allowed_actors": []
+          },
+          "require_last_push_approval": false,
+          "required_review_thread_resolution": false,
+          "require_extra_approval_for_unattributed_changes": true,
+          "allowed_merge_methods": [
+            "merge"
+          ]
+        }
+      },
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "strict_required_status_checks_policy": false,
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            {
+              "context": "admission-check",
+              "integration_id": 5795152
+            },
+            {
+              "context": "bsec-integrity",
+              "integration_id": 15368
+            },
+            {
+              "context": "debt-registry-gate",
+              "integration_id": 15368
+            },
+            {
+              "context": "generation-acceptance",
+              "integration_id": 15368
+            },
+            {
+              "context": "axiom-operational-slice",
+              "integration_id": 15368
+            },
+            {
+              "context": "publication-integrity",
+              "integration_id": 15368
+            },
+            {
+              "context": "readiness-verdict",
+              "integration_id": 15368
+            }
+          ]
+        }
+      },
+      {
+        "type": "merge_queue",
+        "parameters": {
+          "merge_method": "MERGE",
+          "max_entries_to_build": 2,
+          "min_entries_to_merge": 1,
+          "max_entries_to_merge": 1,
+          "min_entries_to_merge_wait_minutes": 0,
+          "grouping_strategy": "ALLGREEN",
+          "check_response_timeout_minutes": 120
+        }
+      }
+    ],
+    "updated_at": null,
+    "bypass_actors": [],
+    "current_user_can_bypass": "never"
+  }
+}

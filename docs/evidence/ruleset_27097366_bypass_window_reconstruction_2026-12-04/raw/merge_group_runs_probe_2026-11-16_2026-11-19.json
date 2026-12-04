@@ -1,0 +1,61 @@
+{
+  "query": "repos/Archright/Axiom/actions/runs?event=merge_group&created=2026-11-16T00:00:00Z..2026-11-19T00:00:00Z&per_page=100",
+  "range_utc": [
+    "2026-11-16T00:00:00Z",
+    "2026-11-19T00:00:00Z"
+  ],
+  "total_count_range": 596,
+  "total_count_all_time": 2500,
+  "sample_runs": [
+    {
+      "id": 44409093557,
+      "name": "admission-gate",
+      "path": ".github/workflows/admission-gate-v2.yml",
+      "event": "merge_group",
+      "head_branch": "gh-readonly-queue/main/pr-191-40f65ae247570ab07e7f01b479761bb45efd6568",
+      "head_sha": "bede885186572d26386c5a7f33740d660fa29b35",
+      "created_at": "2026-11-18T22:11:13Z",
+      "run_started_at": "2026-11-18T22:11:13Z",
+      "updated_at": "2026-11-18T22:23:51Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/Archright/Axiom/actions/runs/44409093557"
+    },
+    {
+      "id": 44409093377,
+      "name": "publication-integrity",
+      "path": ".github/workflows/publication-integrity.yml",
+      "event": "merge_group",
+      "head_branch": "gh-readonly-queue/main/pr-191-40f65ae247570ab07e7f01b479761bb45efd6568",
+      "head_sha": "bede885186572d26386c5a7f33740d660fa29b35",
+      "created_at": "2026-11-18T22:11:13Z",
+      "run_started_at": "2026-11-18T22:11:13Z",
+      "updated_at": "2026-11-18T22:18:25Z",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/Archright/Axiom/actions/runs/44409093377"
+    },
+    {
+      "id": 44409093795,
+      "name": "axiom-operational-slice",
+      "path": ".github/workflows/axiom-operational-slice.yml",
+      "event": "merge_group",
+      "head_branch": "gh-readonly-queue/main/pr-191-40f65ae247570ab07e7f01b479761bb45efd6568",
+      "head_sha": "bede885186572d26386c5a7f33740d660fa29b35",
+      "created_at": "2026-11-18T22:11:13Z",
+      "run_started_at": "2026-11-18T22:11:13Z",
+      "updated_at": "2026-11-18T22:16:53Z",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/Archright/Axiom/actions/runs/44409093795"
+    }
+  ],
+  "per_pr_matches": {
+    "128": [],
+    "133": [],
+    "130": [],
+    "144": [],
+    "146": []
+  },
+  "extract_note": "All retained merge_group runs in the range were fetched; only a schema sample and the per-PR matches are stored."
+}

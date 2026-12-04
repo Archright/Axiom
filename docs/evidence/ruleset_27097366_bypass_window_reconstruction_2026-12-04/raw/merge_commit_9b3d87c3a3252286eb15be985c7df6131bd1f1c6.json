@@ -1,0 +1,24 @@
+{
+  "sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+  "parents": [
+    "85a1ac56f304c0d0e3adf11d273a6efc62e87901",
+    "d3b13a79594698a2fde517bdd86b6d04e6d458fa"
+  ],
+  "tree": {
+    "sha": "08c39f437bc6973e728117b6473af1e27c2cb7dd",
+    "url": "https://api.github.com/repos/Archright/Axiom/git/trees/08c39f437bc6973e728117b6473af1e27c2cb7dd"
+  },
+  "author": {
+    "name": "Suhyok Yoon",
+    "email": "53123826+wintrover@users.noreply.github.com",
+    "date": "2026-11-17T16:18:51Z"
+  },
+  "committer": {
+    "name": "GitHub",
+    "email": "noreply@github.com",
+    "date": "2026-11-17T16:18:51Z"
+  },
+  "message": "Merge pull request #144 from Archright/vs/authority-separation\n\nfeat(gate): producer closure (SL-21) + artifact execution closure (SL-22)",
+  "html_url": "https://github.com/Archright/Axiom/commit/9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/{sha}; file patches omitted."
+}

@@ -1,0 +1,24 @@
+{
+  "sha": "b075690044d8396678a187aebace6c0ed001a745",
+  "parents": [
+    "188dd7118bd1778b468c6a1559deb6907b072e21",
+    "b00edae8e37313486a6b2a8e147485efac63f21b"
+  ],
+  "tree": {
+    "sha": "e6d94bd752a96e5864203222484884ccdda21dc1",
+    "url": "https://api.github.com/repos/Archright/Axiom/git/trees/e6d94bd752a96e5864203222484884ccdda21dc1"
+  },
+  "author": {
+    "name": "Suhyok Yoon",
+    "email": "53123826+wintrover@users.noreply.github.com",
+    "date": "2026-11-17T15:14:59Z"
+  },
+  "committer": {
+    "name": "GitHub",
+    "email": "noreply@github.com",
+    "date": "2026-11-17T15:14:59Z"
+  },
+  "message": "Merge pull request #130 from Archright/workstream/debt-550-repo-root-fail-closed\n\nfix(core): close DEBT#550 \u2014 findRepoRoot() fail-closed exhaustion, no silent \"\" root",
+  "html_url": "https://github.com/Archright/Axiom/commit/b075690044d8396678a187aebace6c0ed001a745",
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/{sha}; file patches omitted."
+}
