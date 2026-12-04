@@ -63,14 +63,12 @@ ruleset matched the pre-change snapshot.
 
 Checks on merge commit `22ef4da08f04f94696f7c10f5b294f35142c7107`:
 
-| Check | Result |
-|---|---|
-| `static-gates` | success |
-| `readiness-verdict` | success |
-| `axiom-operational-slice` | success |
-| `fresh-prove-observation` | success |
-| `trusted-writer-set` | success |
-| `Analyze (actions)` | success |
+- The `static-gates` check succeeded.
+- The `readiness-verdict` check succeeded.
+- The `axiom-operational-slice` check succeeded.
+- The `fresh-prove-observation` check succeeded.
+- The `trusted-writer-set` check succeeded.
+- The `Analyze (actions)` check succeeded.
 
 ## Remote ref deletion
 
