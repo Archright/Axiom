@@ -9,12 +9,12 @@
   "sourceCommit": "51b37593893e594b39872c5c032d32f610b5c7cc",
   "checkerVersion": "2.0.0",
   "policyHash": "f6b34fe05a90e1110d610ac9d3b9c5ae670bc5209e2a0d1b9f72f82e424455e9",
-  "filesWithViolations": 253,
-  "totalReasons": 678,
+  "filesWithViolations": 254,
+  "totalReasons": 679,
   "perReason": [
     {
       "reason": "multiple returns without axiomDecision",
-      "count": 203
+      "count": 204
     },
     {
       "reason": "returns Result/Option without axiomDecision",
