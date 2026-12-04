@@ -21,9 +21,6 @@
     "coverage-ratchet-gate": {
       "timeout_sec": 120
     },
-    "debt-integrity-gate": {
-      "timeout_sec": 120
-    },
     "delegation-enforcer": {
       "timeout_sec": 120
     },

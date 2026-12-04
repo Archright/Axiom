@@ -2,6 +2,10 @@
 
 > Single source of truth for the Axiom structural enforcement system.
 > Created as part of the Structural Enforcement Plan v3.
+>
+> **Historical note (2026-12-04):** The debt-blocker and DebtBudgets sections are
+> retired per ADR-0052. Current debt controls are `debt_marker_gate`,
+> `debt_scanner`, and GitHub Issues.
 
 ---
 
@@ -185,7 +189,7 @@ structural enforcement. They run as part of the CI gate pipeline.
 | Structural Safety | `structural_safety_gate.nim` / `structural_safety_gate_runner.nim` | Wraps `enforceStructuralSafety` macro output into gate report format |
 | NimTry Gate | `nimtry_gate.nim` | Counts bare `try:` without typed except — debt tracking |
 | Validate Effect Hints | `validate_effect_hints_gate.nim` | Ensures `{.axiomEffect.}` pragmas are present on all `proc` definitions |
-| Debt Blocker | `debt_blocker_gate.nim` | Blocks merge when debt budget is exceeded |
+| Debt Blocker (retired) | — | Retired per ADR-0052; no live debt-budget gate |
 | Debt CT | `debt_ct_gate.nim` | Compile-time debt counting |
 | Language Ban | `language_ban_gate.nim` | Enforces Nim-only source policy (no Python/Shell) |
 | Core Invariant | `core_invariant_gate.nim` | Validates core/ invariants |
@@ -248,7 +252,7 @@ Architectural layer enforcement — defines the dependency DAG:
 `core/json/`, and `core/trusted/`. This keeps the gate layer decoupled from domain
 logic.
 
-### 3.3 DebtBudgets (4 metrics)
+### 3.3 DebtBudgets (retired)
 
 Debt reduction targets with weekly decay:
 
@@ -260,8 +264,8 @@ Debt reduction targets with weekly decay:
 | `nimtry_violations` | 704 | 5.0% | 2026-12-01 |
 
 **Total baseline**: 828 violations across 4 categories.
-**Mechanism**: Each week, the allowed count drops by 5%. The `debt_blocker_gate`
-fails CI when actual counts exceed the budget.
+**Mechanism (retired)**: Each week, the allowed count dropped by 5%. The
+retired `debt_blocker_gate` failed CI when actual counts exceeded the budget.
 
 ### 3.4 Legacy Baseline
 

@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "total_count": 765,
-  "generated_count": 422,
+  "total_count": 764,
+  "generated_count": 421,
   "hand_written_count": 343,
-  "source_hash": "fcc42b6ddb83faf1459ecd708ce5bdde53b49886e65adc394fd2bb21de880ce9",
+  "source_hash": "5a19a0a4ab319577d1e3b926577247c265e17710d2d65d5155e9cba2d7ff0a60",
   "features": [
     {
       "name": "action_cache",
@@ -2922,19 +2922,6 @@
       ],
       "domain": "gate",
       "source_module": "src/gate/runners/dag_enforcement_gate.nim",
-      "priority": "high",
-      "runner": "",
-      "origin": "generated"
-    },
-    {
-      "name": "debt_blocker_gate",
-      "path": "generated/debt_blocker_gate.feature",
-      "tags": [
-        "@generated",
-        "@high"
-      ],
-      "domain": "gate",
-      "source_module": "src/gate/runners/debt_blocker_gate.nim",
       "priority": "high",
       "runner": "",
       "origin": "generated"

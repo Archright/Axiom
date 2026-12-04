@@ -102,7 +102,6 @@ suite "Dependency Rules Gate — DIP Exceptions List":
       "src/verification/proof/arithmetic_type_directed_pipeline.nim",
       "src/core/encoding/smt_to_lean_codegen.nim",
       "src/gate/runners/spec_binding_gate.nim",
-      "src/gate/runners/debt_blocker_gate.nim",
       "src/verification/batch_uap/loop_driver.nim",
     ]
     for path in dipExceptions:
@@ -112,7 +111,7 @@ suite "Dependency Rules Gate — DIP Exceptions List":
   test "DIP exceptions count matches expected":
     ## Given the DIP exceptions list
     ## When counted
-    ## Then there are exactly 9 entries
+    ## Then there are exactly 8 entries
     let dipExceptions = [
       "src/core/application/persona_context_init.nim",
       "src/core/orchestration/pipeline_types.nim",
@@ -121,10 +120,9 @@ suite "Dependency Rules Gate — DIP Exceptions List":
       "src/verification/proof/arithmetic_type_directed_pipeline.nim",
       "src/core/encoding/smt_to_lean_codegen.nim",
       "src/gate/runners/spec_binding_gate.nim",
-      "src/gate/runners/debt_blocker_gate.nim",
       "src/verification/batch_uap/loop_driver.nim",
     ]
-    check dipExceptions.len == 9
+    check dipExceptions.len == 8
 
 suite "Dependency Rules Gate — Layer Rule Logic":
 

@@ -577,8 +577,8 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
     # comparison `x > x` and every verdict a green exit 0 - the DEBT#563 defect
     # class (missing evidence read as a valid empty set) one level up from the
     # sidecar. Governed consumers already refuse to invoke this binary in that
-    # state (Makefile `nimtry-baseline-check`, tools/debt_engine.nim); the
-    # producer now agrees with them instead of disagreeing.
+    # state (Makefile `nimtry-baseline-check`); the producer now agrees with
+    # them instead of disagreeing.
     try:
       logError("nimtry_cli", "[nimtry] UNMEASURED - baseline unavailable (" &
         baselinePath & " is absent or carries no v1 limits); refusing to report" &

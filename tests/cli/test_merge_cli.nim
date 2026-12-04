@@ -1088,7 +1088,6 @@ suite "adjudicateRotation — Amendment A11 rotation companion (cert semantic bi
     "src/verification/kernel_reexecution.nim",
     "src/cli/cert_cli.nim",
     "data/architecture_debt.json",
-    "data/debt_ledger.json",
     "src/generated/type_registry_metadata.json"]
 
   test "PR #493's measured candidate delta (13 paths) → ROTATION (allowlist OK)":
@@ -1096,8 +1095,8 @@ suite "adjudicateRotation — Amendment A11 rotation companion (cert semantic bi
     # blocked this delta with ROT_ALLOWLIST on 8 of 15 paths. Five of those
     # eight were already allowed (config/trusted_checker_closure.json,
     # src/verification/kernel_reexecution.nim, src/cli/cert_cli.nim,
-    # data/architecture_debt.json, data/debt_ledger.json,
-    # src/generated/type_registry_metadata.json); axiom.nimble is reverted.
+    # data/architecture_debt.json, src/generated/type_registry_metadata.json);
+    # axiom.nimble is reverted.
     # A11 registers the remaining seven and nothing else.
     let b = a11Pin()
     let h = a11PinH()

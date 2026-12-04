@@ -214,7 +214,7 @@ Forwarding Stub은 최대 2단계까지만 허용된다. 3단계 이상의 깊�
 - **결정 원칙**: 참조 카운트(ref count) = 0 + Eradication(삭제) 의도 → 파일/스텁 삭제 우선.
 - 참조 카운트 > 0 → 마이그레이션 안전성(Stub 유지) 의도 우선.
 - 어떠한 경우에도 `-X theirs` 등 기계적 옵션으로 아키텍처 결정을 뭉개는 행위는 금지합니다.
-- 충돌 해결 후 `debt_blocker_gate`가 결과를 검증합니다. 위반 시 `exit(1)`로 파이프라인을 차단합니다.
+- 충돌 해결 후 `admission-check`가 결과를 검증합니다. 위반 시 `exit(1)`로 파이프라인을 차단합니다.
 
 ### 1.5 Unified nimtry Engine
 
