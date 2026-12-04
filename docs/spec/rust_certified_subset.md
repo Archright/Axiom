@@ -123,7 +123,7 @@ scope SSOT (bidirectional link: issue → this section, and this section → the
 | #226 | No whole-crate/batch verification mode; `--target` accepts exactly one match; multi-candidate runs cannot carry a §6c claim identity. The one-target claim scope is the declared v1 addressing model | §2 "Scope lock — `vks_rust`" (declared targets) and `docs/spec/productization_contract.md:317` (`--target` exactly-one usage) |
 | #228 | Declared-subset coverage of a real crate is intentionally narrow (1 of 2,134 decls for serde_json); the closed subset is the scope choice, not a coverage promise | §1 (`u8`/`u32`/`bool`, straight-line, measured `Switch` only) and §3 `semanticCaveats` |
 | #492 | Inter-declaration propositions (a predicate relating two symbols' values) are unrepresentable in the closed spec grammar; the grammar is per-symbol by design | §1 v1 subset + §2 fail-closed codec boundary (one target ↔ one spec entry) |
-| #494 | Non-default-feature symbols are absent from the pinned extraction set, so a `--target` for them reports `NotFound or Ambiguous`; the extraction feature set is a declared, fixed input, not a name typo | §2 "Status update" (`--features` not passed; extraction set fixed) and §2 target addressing |
+| #494 | Under the default declaration (no `features`) non-default-feature symbols are absent from the pinned extraction set, so a `--target` for them reports `NotFound or Ambiguous`; the extraction feature set is a declared input, not a name typo (feature-bearing declarations are admitted by the §2 `features` extension; body grammar admission is separate) | §2 "Scope lock — `vks_rust`" (`features`, uniform set, `claim.cargoFeatures`) and §2 target addressing |
 
 This table is the reverse link for those five GitHub issues; the decision to hold them as
 v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
@@ -256,11 +256,27 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
    DECLARED in the same lock, additively (schema stays v3 — consumers ignore unknown keys):
    `rust_targets` (array of objects, each with `commit` (40/64-char lowercase hex
    commit-or-tree), `module`, `symbol`, `signatureHash` (sha256 hex), `specRef` (non-empty),
-   `conditions` (non-empty string array)) and `vksRust` (integer). Enforcement
+   `conditions` (non-empty string array), and OPTIONAL `features` (string array; absence =
+   `[]` = default cargo invocation)) and `vksRust` (integer). Enforcement
    (`src/core/trusted/axiom_pragmas_procs.nim` `validateRustScopeSection` /
    `buildRustScopeJson`; `src/cli/scope_cli.nim`):
    - every `rust_targets` entry must be present and well-formed; a missing `specRef`,
      malformed `commit`/`signatureHash`, or a duplicate `(module, symbol)` pair fails closed;
+   - **`features` is the ONE declared extraction feature set (2026-12-04).** Rust extraction
+     is one `charon cargo` invocation per crate, so the feature set is a run-level input, not
+     a per-target claim. A token must be non-empty ASCII with first character
+     `[A-Za-z0-9_]` and remaining characters `[A-Za-z0-9_.+/-]`; duplicate tokens fail
+     closed. Every declared target in a lock MUST carry the same feature set (as a set;
+     declaration order is not semantic) — a differing set fails closed because one extraction
+     cannot honor two sets. The lock builder emits the set sorted (canonical) on every target
+     when any declaration is present, and omits the key when none is declared (a default-only
+     lock regenerates byte-identically). The lane passes the validated set once to
+     `runPinnedCharonCargo` (`charon cargo ... -- --target-dir <dir> --features <csv>`) and
+     records it as `claim.cargoFeatures` in the §6c v3 identity; an empty set means the
+     default invocation with no `--features` flag. Cargo's feature-selection semantics are
+     owned by Cargo, not re-implemented here
+     ([Cargo features](https://doc.rust-lang.org/cargo/reference/features.html),
+     [`cargo build` feature selection](https://doc.rust-lang.org/cargo/commands/cargo-build.html#feature-selection));
    - **`signatureHash` is BOUND, not decorative (issue #223).** Shape validity alone admits
      ANY 64-char lowercase-hex string, so it certifies nothing. The digest is sha256 over
      the target's canonical declaration line (`rustSignatureDigest` /
