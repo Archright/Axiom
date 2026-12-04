@@ -1,9 +1,11 @@
 # Debt Registry Schema
 
 **생성일**: 2026-07-29  
-**상태**: Active schema extension for theater debt entries from `DEBT#357`.  
+**Status**: RETIRED (ADR-0052, N+15, 2026-12-04) — historical schema record; the debt registry and debt schema were retired.
 **소스**: `data/debt_registry.json`, `data/debt_schema.json`, `src/core/audit/theater_skip.nim`  
 **AGENTS.md 참조**: §0.9 Theater Prohibition, §0.9a Theater Debt Registry Schema
+
+> **Retired (N+15, 2026-12-04):** data/debt_registry.json and data/debt_schema.json no longer exist. GitHub Issues is the current debt-disposition authority. Everything below is preserved as historical schema documentation; no command or path in it is operative.
 
 ---
 

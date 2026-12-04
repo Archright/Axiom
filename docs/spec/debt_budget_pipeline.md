@@ -1,9 +1,11 @@
 # Debt Budget Reconciliation Pipeline Contract
 
-> **Status**: Contract (pending implementation)  
+> **Status**: RETIRED (N+15, 2026-12-04) — historical contract; the budget pipeline and ledger were implemented and then retired.
 > **Version**: v1.0.0  
 > **SSOT**: `data/debt_budgets.json` — metric-definition / budget policy authority  
 > **Effective**: This document defines the BUDGET reconciliation pipeline contract. The `--sync-budget` command is not yet implemented in `tools/debt_engine.nim`; all commands below are specified for future implementation.
+
+> **Retired:** data/debt_budgets.json, data/debt_ledger.json, --sync-budget, and the budget CLI no longer exist. This document is historical only; GitHub Issues is the current debt authority.
 
 ---
 

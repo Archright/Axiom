@@ -180,6 +180,7 @@ check 실패이고 merge queue가 병합을 차단한다. 이것이 결정 #20(b
 - **v51**: `data/debt_registry.json`·`data/debt_ledger.json`·`data/architecture_debt.json`·
   `data/feature_manifest.json`는 CONTROLLED(검토 대상, 전 op PASS)이며 부채 원장 변조는
   이 게이트의 범위 밖이다.
+- **N+15 (2026-12-04)**: `data/debt_registry.json` and `data/debt_ledger.json` were retired by ADR-0052/N+15; the v51 CONTROLLED note for them is historical. `data/architecture_debt.json` and `data/feature_manifest.json` remain CONTROLLED.
 - **v51 → v99 폐쇄**: rename은 **양단 모두**를 판정한다 — 새 경로는 자기 클래스의
   ADD로, 이전 경로는 자기 클래스의 DELETE로(`surface_guard.nim` v2, `R100`/`R090`
   status 정규화 포함). 이전 경로가 FROZEN이면 `rules.FROZEN.DELETE`가 그대로 적용된다.
