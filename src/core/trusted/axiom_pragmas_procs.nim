@@ -5,7 +5,7 @@ import core/crypto/hash_kernel
 import core/macros/best_effort
 import core/trusted/scope_version
 
-import std/[json, strutils]
+import std/[algorithm, json]
 
 func isKernelScopeMember*(x: RuntimeAxiomEntry): bool {.axiomDecision(
   id = "DECISION-0410",
@@ -141,6 +141,11 @@ type
       ## computedVksRust == the DECLARED `vksRust` integer — two different
       ## JSON members derived separately, so editing one side without the
       ## other fails closed (a real comparison, not a tautology).
+    cargoFeatures*: seq[string]
+      ## The uniform, canonical (sorted) cargo feature set declared by every
+      ## rust_targets entry (absent = @[] = the default invocation). One
+      ## `charon cargo` extraction serves the whole crate, so a lock with
+      ## differing feature sets is rejected rather than silently collapsed.
 
   RustSignatureBinding* = object
     ## Result of binding the declared `rust_targets[].signatureHash` values to
@@ -190,9 +195,40 @@ func findRustSignatureLine*(source, fnName: string): string {.raises: [].} =
     return line
   ""
 
-func rustTargetFnName*(symbol: string): string {.raises: [].} =
+func rustTargetFnName(symbol: string): string {.raises: [].} =
   let sep = symbol.rfind("::")
   if sep < 0: symbol else: symbol[sep + 2 ..< symbol.len]
+
+const
+  RustFeatureNameStartChars = {'a'..'z', 'A'..'Z', '0'..'9', '_'}
+  RustFeatureNameChars = {'a'..'z', 'A'..'Z', '0'..'9', '_', '-', '.', '+', '/'}
+
+func isRustCargoFeatureToken*(s: string): bool {.raises: [].} =
+  ## The closed v1 cargo feature-token grammar: non-empty ASCII, first
+  ## character alphanumeric/underscore, then alphanumeric plus `-`, `_`,
+  ## `.`, `+`, `/`. Commas and whitespace are excluded because the lane
+  ## joins the set into ONE `--features` argument. Cargo's own feature-value
+  ## semantics are not re-implemented here.
+  if s.len == 0:
+    return false
+  if s[0] notin RustFeatureNameStartChars:
+    return false
+  for c in s:
+    if c notin RustFeatureNameChars:
+      return false
+  true
+
+func rustTargetFeatures(entry: JsonNode): seq[string] {.raises: [].} =
+  ## The entry's declared feature set in canonical (sorted) order. Absent =
+  ## @[] (the default invocation). The caller must have validated the entry
+  ## first: non-string elements are ignored here, duplicates are not deduped.
+  let node = entry.getOrDefault("features")
+  if node.isNil or node.kind != JArray:
+    return @[]
+  for item in node.elems:
+    if item.kind == JString:
+      result.add(item.getStr())
+  result.sort()
 
 func verifyRustSignatureBindingFromSources*(moduleSources: Table[string, string];
     lockData: JsonNode;
@@ -274,6 +310,21 @@ func validateRustTargetEntry(entry: JsonNode; idx: int): string {.raises: [].} =
   for i in 0 ..< conds.len:
     if conds[i].kind != JString or conds[i].getStr().len == 0:
       return "rust_targets[" & $idx & "].conditions[" & $i & "] must be a non-empty string"
+  let features = entry.getOrDefault("features")
+  if not features.isNil:
+    if features.kind != JArray:
+      return "rust_targets[" & $idx & "].features must be an array of cargo feature tokens"
+    var seenFeatures: seq[string] = @[]
+    for i in 0 ..< features.len:
+      if features[i].kind != JString or
+          not isRustCargoFeatureToken(features[i].getStr()):
+        return "rust_targets[" & $idx & "].features[" & $i &
+               "] is not a valid cargo feature token (fail-closed)"
+      let token = features[i].getStr()
+      if token in seenFeatures:
+        return "rust_targets[" & $idx & "].features duplicate token '" &
+               token & "' (fail-closed)"
+      seenFeatures.add(token)
   ""
 
 func validateRustScopeSection*(lockData: JsonNode): RustScopeCheck {.raises: [].} =
@@ -294,6 +345,7 @@ func validateRustScopeSection*(lockData: JsonNode): RustScopeCheck {.raises: [].
     return RustScopeCheck(checked: true, ok: false,
       reason: "rust_targets must be an array")
   var seen: seq[string] = @[]
+  var cargoFeatures: seq[string] = @[]
   for i in 0 ..< targets.len:
     let reason = validateRustTargetEntry(targets[i], i)
     if reason.len > 0:
@@ -304,6 +356,15 @@ func validateRustScopeSection*(lockData: JsonNode): RustScopeCheck {.raises: [].
       return RustScopeCheck(checked: true, ok: false,
         reason: "duplicate rust target: " & key)
     seen.add(key)
+    let features = rustTargetFeatures(targets[i])
+    if i == 0:
+      cargoFeatures = features
+    elif features != cargoFeatures:
+      return RustScopeCheck(checked: true, ok: false,
+        reason: "rust_targets feature sets differ: rust_targets[0] declares [" &
+                cargoFeatures.join(",") & "] but rust_targets[" & $i &
+                "] declares [" & features.join(",") & "] — one extraction " &
+                "run carries ONE feature set (fail-closed)")
   let declared = lockData.getOrDefault("vksRust")
   if declared.kind != JInt or declared.getInt() < 0:
     return RustScopeCheck(checked: true, ok: false, computedVksRust: 0,
@@ -313,13 +374,23 @@ func validateRustScopeSection*(lockData: JsonNode): RustScopeCheck {.raises: [].
     return RustScopeCheck(checked: true, ok: false, computedVksRust: computed,
       reason: "vksRust mismatch: declared " & $declared.getInt() &
               " vs computed " & $computed & " from rust_targets")
-  RustScopeCheck(checked: true, ok: true, computedVksRust: computed)
+  RustScopeCheck(checked: true, ok: true, computedVksRust: computed,
+                 cargoFeatures: cargoFeatures)
 
 func buildRustScopeJson*(targets: JsonNode; vksRust: int): string {.raises: [].} =
   ## Canonical lock members for a VALIDATED rust_targets array: fields are
   ## re-emitted in a fixed order (commit, module, symbol, signatureHash,
-  ## specRef, conditions) so the lock bytes stay deterministic regardless of
-  ## the declaration's key order. Callers must validateRustScopeSection first.
+  ## specRef, conditions, features) so the lock bytes stay deterministic
+  ## regardless of the declaration's key or feature order. The optional
+  ## `features` member is emitted on every target iff ANY target declared it;
+  ## a default-only declaration omits it everywhere (byte-identical
+  ## regeneration of pre-features locks). Callers must validateRustScopeSection
+  ## first.
+  var anyFeatures = false
+  for t in targets.elems:
+    if not t.getOrDefault("features").isNil:
+      anyFeatures = true
+      break
   var arr = "["
   for i in 0 ..< targets.len:
     if i > 0: arr.add(",")
@@ -339,7 +410,15 @@ func buildRustScopeJson*(targets: JsonNode; vksRust: int): string {.raises: [].}
     for j in 0 ..< conds.len:
       if j > 0: arr.add(",")
       arr.add(scopeJsonEscape(conds[j].getStr()))
-    arr.add("]}")
+    arr.add("]")
+    if anyFeatures:
+      let features = rustTargetFeatures(t)
+      arr.add(",\"features\":[")
+      for j in 0 ..< features.len:
+        if j > 0: arr.add(",")
+        arr.add(scopeJsonEscape(features[j]))
+      arr.add("]")
+    arr.add("}")
   arr.add("]")
   "\"rust_targets\":" & arr & ",\"vksRust\":" & $vksRust
 

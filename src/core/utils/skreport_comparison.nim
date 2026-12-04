@@ -8,8 +8,9 @@ axiomLayer "domain"
 ##
 ## Given two rust-lane runs — each an (skReport payload, identity sidecar)
 ## pair produced by the lane at report-production time ("axiom.skreport-
-## identity.v2"), optionally carrying re-measured anchors — this module
-## returns the §6c verdict. v2 replaced the v1 caller-declared bundles with
+## identity.v3", adding the run-level claim.cargoFeatures set to the v2
+## production-bound identity), optionally carrying re-measured anchors — this
+## module returns the §6c verdict. v2 replaced the v1 caller-declared bundles with
 ## PRODUCTION-TIME binding: the lane (the declared bundle production
 ## authority) measures the run's actually-consumed objects and digest-chains
 ## the pair both ways (payload.identityBundleDigest ↔ sidecar.binding.
@@ -110,6 +111,12 @@ const requiredIdentityPaths* = [
   "toolchain.cargoManifestSha256", "toolchain.nim",
 ]
 
+const requiredIdentityArrayPaths* = [
+  ## §6c v3: the run-level extraction feature set. An EMPTY array is a valid
+  ## required value (the default invocation), so presence is not "non-empty".
+  "claim.cargoFeatures",
+]
+
 const identityDigestPaths* = [
   ## Identity keys whose names declare a sha256 digest. Format is validated:
   ## a bundle claiming a "sha256" that is not a real digest shape is malformed.
@@ -157,13 +164,21 @@ func nodeAt(n: JsonNode; dotted: string): JsonNode {.raises: [].} =
     start = dot + 1
 
 func missingIdentityKeys*(id: JsonNode): seq[string] {.raises: [].} =
-  ## The §6c required identity keys absent or empty on `id`.
+  ## The §6c v3 required identity keys absent or empty on `id`. String paths
+  ## require a non-empty string; array paths require a JArray (empty is valid
+  ## for the default cargo feature set).
   result = @[]
   if id.isNil or id.kind != JObject:
-    return @requiredIdentityPaths
+    result = @requiredIdentityPaths
+    result.add(requiredIdentityArrayPaths)
+    return
   for path in requiredIdentityPaths:
     let node = nodeAt(id, path)
     if node.isNil or node.kind != JString or node.getStr().len == 0:
+      result.add(path)
+  for path in requiredIdentityArrayPaths:
+    let node = nodeAt(id, path)
+    if node.isNil or node.kind != JArray:
       result.add(path)
 
 func isSha256Hex(s: string): bool {.raises: [].} =
@@ -177,12 +192,13 @@ func isSha256Hex(s: string): bool {.raises: [].} =
   return true
 
 func identitySchemaViolations*(sidecar: JsonNode): seq[string] {.raises: [].} =
-  ## Mechanical "axiom.skreport-identity.v2" schema violations beyond key
+  ## Mechanical "axiom.skreport-identity.v3" schema violations beyond key
   ## presence (missingIdentityKeys covers those): a sidecar schemaVersion
-  ## that is absent or not the declared constant, and digest-typed identity
-  ## keys whose value is not real sha256 hex. A sidecar that violates the
-  ## schema is malformed — its declarations cannot be interpreted, so it
-  ## fails closed (unknown), never equal.
+  ## that is absent or not the declared constant, digest-typed identity
+  ## keys whose value is not real sha256 hex, and the v3 cargo-feature array
+  ## (non-empty string tokens in strictly ascending order). A sidecar that
+  ## violates the schema is malformed — its declarations cannot be
+  ## interpreted, so it fails closed (unknown), never equal.
   result = @[]
   if sidecar.isNil or sidecar.kind != JObject:
     return
@@ -200,6 +216,25 @@ func identitySchemaViolations*(sidecar: JsonNode): seq[string] {.raises: [].} =
     if not node.isNil and node.kind == JString and
         not isSha256Hex(node.getStr()):
       result.add(path & ": not a 64-char lowercase hex sha256")
+  for path in requiredIdentityArrayPaths:
+    let node = nodeAt(id, path)
+    if node.isNil:
+      continue
+    if node.kind != JArray:
+      result.add(path & ": not an array")
+      continue
+    var prev = ""
+    for i in 0 ..< node.elems.len:
+      let item = node.elems[i]
+      if item.kind != JString or item.getStr().len == 0:
+        result.add(path & "[" & $i & "]: not a non-empty string")
+        break
+      let token = item.getStr()
+      if i > 0 and token <= prev:
+        result.add(path & ": not strictly ascending (duplicate or unsorted token '" &
+                   token & "')")
+        break
+      prev = token
 
 func collectReasonLeaves(n: JsonNode; acc: var seq[string]) {.raises: [].} =
   ## Every JString under a "reason" key, document order — the verbatim reason
@@ -453,7 +488,7 @@ func reasonLeafBindingHolds(left, right: SkReportRun;
   true
 
 func compareSkReports*(left, right: SkReportRun): JsonNode {.raises: [].} =
-  ## §6c verdict record ("axiom.skreport-comparison.v2"). Pure; no I/O; no
+  ## §6c verdict record ("axiom.skreport-comparison.v3"). Pure; no I/O; no
   ## default-equal. The record embeds both identity sections, digests of both
   ## raw payloads, and every raw reason string verbatim (originals are never
   ## rewritten — the caller preserves the payload artifacts themselves).

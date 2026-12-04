@@ -1,5 +1,5 @@
 ## Cross-path skReport reproduction comparison — business gateway feature test
-## for the §6c verdict rules (docs/spec/productization_contract.md, v2).
+## for the §6c verdict rules (docs/spec/productization_contract.md, v3).
 ##
 ## WHAT IS UNDER TEST: `core/utils/skreport_comparison.nim::compareSkReports` —
 ## the single §6c implementation. The scenarios are the §6c proof table:
@@ -85,10 +85,14 @@ proc laneIdentity(commit = "8c535a260ce561eaab4111aafc29038eb9f77ff3";
                   moduleSha = "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073";
                   symbol = "axiom_rust_probe::add_u8";
                   specRef = "axiom.specs.json#axiom_rust_probe::add_u8";
-                  rustc = "rustc-version=rustc 1.95.0 (59807616e 2026-04-14)|rustc-sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|components-sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|channel=stable|profile=default|components=rustc,cargo,rust-std"): JsonNode =
-  ## The §6c v2 identity SECTION (the sidecar's "identity" value — the
+                  rustc = "rustc-version=rustc 1.95.0 (59807616e 2026-04-14)|rustc-sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|components-sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|channel=stable|profile=default|components=rustc,cargo,rust-std";
+                  cargoFeatures: seq[string] = @[]): JsonNode =
+  ## The §6c v3 identity SECTION (the sidecar's "identity" value — the
   ## location-independent production-time measurement set).
-  %*{
+  var feats = newJArray()
+  for f in cargoFeatures:
+    feats.add(%f)
+  result = %*{
     "subject": %*{
       "commit": commit,
       "modulePath": "src/lib.rs",
@@ -111,6 +115,7 @@ proc laneIdentity(commit = "8c535a260ce561eaab4111aafc29038eb9f77ff3";
       "nim": "Nim 2.2.10"
     }
   }
+  result{"claim"}["cargoFeatures"] = feats
 
 proc rejectionSection(reason: string; rawPath: string;
                       contentSha = measuredContentSha;
@@ -163,7 +168,7 @@ proc noSidecarRun(payload: JsonNode): SkReportRun =
   ## carries no identityBundleDigest and there is no sidecar at all.
   SkReportRun(payload: payload.copy(), sidecar: nil, measured: nil)
 
-suite "skReport cross-path reproduction comparison (§6c v2)":
+suite "skReport cross-path reproduction comparison (§6c v3)":
 
   test "v2 RELOCATION POSITIVE — measured d1/d2 displacement with production-time rejection binding is equal":
     ## Scenario: the serde-json-claim-2026-10-31 d1 vs d2 observation — same
@@ -387,6 +392,65 @@ suite "skReport cross-path reproduction comparison (§6c v2)":
     check record{"axes"}{"identity"}.getStr() == "unknown"
     check record{"notes"}.elems[0].getStr().find("subject.moduleSha256") >= 0
 
+  test "v3 — claim.cargoFeatures is required; the empty set is the default and comparable":
+    check laneIdentity(){"claim"}{"cargoFeatures"}.kind == JArray
+    let record = compareSkReports(
+      mkRun(lanePayload(d1Reason), laneIdentity()),
+      mkRun(lanePayload(d1Reason), laneIdentity()))
+    check record{"verdict"}.getStr() == "equal"
+
+  test "v3 — differing cargoFeatures sets are identity not_equal":
+    let record = compareSkReports(
+      mkRun(lanePayload(d1Reason), laneIdentity()),
+      mkRun(lanePayload(d1Reason),
+            laneIdentity(cargoFeatures = @["arbitrary_precision"])))
+    check record{"verdict"}.getStr() == "not_equal"
+    check record{"axes"}{"identity"}.getStr() == "not_equal"
+    check record{"notes"}.elems[0].getStr().find("claim") >= 0
+
+  test "v3 — missing claim.cargoFeatures is unknown":
+    var right = laneIdentity()
+    right{"claim"}.delete("cargoFeatures")
+    let record = compareSkReports(
+      mkRun(lanePayload(d1Reason), laneIdentity()),
+      mkRun(lanePayload(d1Reason), right))
+    check record{"verdict"}.getStr() == "unknown"
+    check record{"axes"}{"identity"}.getStr() == "unknown"
+
+  test "v3 — non-canonical claim.cargoFeatures is malformed (unknown)":
+    block nonArray:
+      var right = laneIdentity()
+      right{"claim"}["cargoFeatures"] = %"arbitrary_precision"
+      let record = compareSkReports(
+        mkRun(lanePayload(d1Reason), right),
+        mkRun(lanePayload(d1Reason), right.copy()))
+      check record{"verdict"}.getStr() == "unknown"
+      check record{"axes"}{"identity"}.getStr() == "unknown"
+    block nonString:
+      var right = laneIdentity()
+      right{"claim"}["cargoFeatures"] = %*[1]
+      let record = compareSkReports(
+        mkRun(lanePayload(d1Reason), right),
+        mkRun(lanePayload(d1Reason), right.copy()))
+      check record{"verdict"}.getStr() == "unknown"
+      check record{"axes"}{"identity"}.getStr() == "unknown"
+    block duplicate:
+      var right = laneIdentity()
+      right{"claim"}["cargoFeatures"] = %*["a", "a"]
+      let record = compareSkReports(
+        mkRun(lanePayload(d1Reason), right),
+        mkRun(lanePayload(d1Reason), right.copy()))
+      check record{"verdict"}.getStr() == "unknown"
+      check record{"axes"}{"identity"}.getStr() == "unknown"
+    block unsorted:
+      var right = laneIdentity()
+      right{"claim"}["cargoFeatures"] = %*["b", "a"]
+      let record = compareSkReports(
+        mkRun(lanePayload(d1Reason), right),
+        mkRun(lanePayload(d1Reason), right.copy()))
+      check record{"verdict"}.getStr() == "unknown"
+      check record{"axes"}{"identity"}.getStr() == "unknown"
+
   test "claim.symbol not binding targets[0].name is unknown":
     let record = compareSkReports(
       mkRun(lanePayload(d1Reason, name = "axiom_rust_probe::add_u8"),
@@ -458,7 +522,7 @@ suite "skReport cross-path reproduction comparison (§6c v2)":
     check record{"axes"}{"reason"}.getStr() == "unknown"
     check record{"axes"}{"structure"}.getStr() == "equal"
 
-  test "malformed sidecar — schemaVersion must be the declared v2":
+  test "malformed sidecar — schemaVersion must be the declared v3":
     block absentVersion:
       let payload = lanePayload(d1Reason)
       var side = %*{"identity": laneIdentity()}
@@ -474,7 +538,7 @@ suite "skReport cross-path reproduction comparison (§6c v2)":
     block unrecognizedVersion:
       let record = compareSkReports(
         mkRun(lanePayload(d1Reason), laneIdentity(),
-              sidecarVersion = "axiom.skreport-identity.v3"),
+              sidecarVersion = "axiom.skreport-identity.v4"),
         mkRun(lanePayload(d1Reason), laneIdentity()))
       check record{"verdict"}.getStr() == "unknown"
       check record{"axes"}{"identity"}.getStr() == "unknown"

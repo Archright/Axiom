@@ -151,17 +151,17 @@ type SpecParseResult = object
 type SpecTypeEnvEntry = tuple[name: string, ty: RustType]
 
 type LaneClaimIdentity = object
-  ## The §6c v2 production-time claim identity of the SINGLE certified-scope
-  ## target, measured from the objects the run actually consumes (the
-  ## scope-lock entry, the spec sidecar via the SAME specEntryFor, the module
-  ## file via the SAME resolution walk). All-or-nothing: `measured == false`
-  ## records the gap reason and NO identity sidecar is produced.
+  ## The §6c v3 production-time claim identity of the SINGLE certified-scope
+  ## target, measured from the objects the run actually consumes. All-or-
+  ## nothing: `measured == false` records the gap reason and NO identity
+  ## sidecar is produced.
   measured*: bool
   gapReason*: string
   symbol*: string
   specRef*: string
   postSha256*: string
   moduleAbs*: string
+  cargoFeatures*: seq[string] ## canonical run-level feature set (@[] = default)
   rejection*: RustFileTableRejection
     ## the structured producer rejection of this target (zero = none) —
     ## populated ONLY from RustSubjectOutcome.rejection (the validator's own
@@ -577,7 +577,7 @@ proc subjectSourceFingerprint*(subjectRoot: string): string {.
   finalizeSourceFingerprint(records)
 
 type LaneIdentityMeasurement = object
-  ## The §6c v2 production-time identity measurement outcome. `gap == ""` iff
+  ## The §6c v3 production-time identity measurement outcome. `gap == ""` iff
   ## the identity document is fully measured (all-or-nothing — a partial
   ## sidecar is never written).
   gap*: string
@@ -588,8 +588,8 @@ proc measureSkReportIdentity*(projectAbs, stateRoot, repoRoot,
                               claim: LaneClaimIdentity): LaneIdentityMeasurement {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
-  ## THE §6c v2 production-time identity measurement (bundle production
-  ## authority: the lane — productization_contract.md §6c v2). Every field
+  ## THE §6c v3 production-time identity measurement (bundle production
+  ## authority: the lane — productization_contract.md §6c v3). Every field
   ## comes from an EXISTING primitive over the objects the run actually
   ## consumed; the first unmeasurable field fails the WHOLE bundle
   ## (all-or-nothing) with a verbatim gap reason — no partial sidecar, no
@@ -602,18 +602,16 @@ proc measureSkReportIdentity*(projectAbs, stateRoot, repoRoot,
   if git.gitRef.len == 0:
     result.gap = "subject git identity unmeasurable (rev-parse failed or not a git repo)"
     return
-  var moduleRel = ""
-  try:
-    moduleRel = relativePath(claim.moduleAbs, projectAbs)
-  except CatchableError:
-    moduleRel = ""
+  let moduleRel = try: relativePath(claim.moduleAbs, projectAbs)
+                  except CatchableError: ""
   if moduleRel.len == 0 or isAbsolute(moduleRel) or moduleRel.startsWith(".."):
     result.gap = "resolved module '" & claim.moduleAbs &
       "' has no subject-relative form (fail-closed)"
     return
   let moduleSha = fileSha256Hex(claim.moduleAbs)
   if moduleSha.isErr:
-    result.gap = "module digest unmeasurable: " & moduleSha.error
+    result.gap = "module digest unmeasurable: " &
+      moduleSha.error
     return
   let srcFp = subjectSourceFingerprint(projectAbs)
   if srcFp.len == 0:
@@ -680,6 +678,9 @@ proc measureSkReportIdentity*(projectAbs, stateRoot, repoRoot,
       "rejection": rejectionNode,
     },
   }
+  # §6c v3 — the run-level extraction feature set (empty = default).
+  let featureArr = %claim.cargoFeatures
+  result.doc{"identity"}{"claim"}["cargoFeatures"] = featureArr
   if claim.embedded.len > 0:
     var embeddedArr: seq[JsonNode] = @[]
     for e in claim.embedded:
@@ -1018,7 +1019,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   # ③ The pinned extraction — the identity gate dominates; the produced LLBC
   # is the ONLY document this lane consumes (never a pre-existing file).
   let workDir = stateRoot / ".axiom" / "rust-lane" / sha256Hex(projectAbs)[0 ..< 16]
-  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe)
+  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, validateRustScopeSection(lockData).cargoFeatures)
   log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
           "' measured='" & run.versionLine & "' ok=" & $run.ok)
 
@@ -1033,7 +1034,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
     }
   }
 
-  # §6c v2 production-time claim identity — declared before `finish` so the
+  # §6c v3 production-time claim identity — declared before `finish` so the
   # report-production closure captures it; MEASURED after the candidate
   # enumeration (below), which is still before any `finish` call.
   var laneClaim = LaneClaimIdentity(
@@ -1042,9 +1043,9 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   proc finish(report: JsonNode): RustLaneCliReport {.
       raises: [CatchableError], axiomEffect: IOEffect,
       tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-    # §6c v2 — the production-time identity sidecar at THE report production
+    # §6c v3 — the production-time identity sidecar at THE report production
     # point (the lane is the bundle production authority,
-    # productization_contract.md §6c v2; all-or-nothing). A measurement gap
+    # productization_contract.md §6c v3; all-or-nothing). A measurement gap
     # writes NOTHING: the payload then carries no identityBundleDigest key
     # and the §6c comparison records identity unknown (fail-closed), with
     # the gap logged verbatim on the existing lane log channel. Local state
@@ -1199,7 +1200,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
       break measureClaim
     laneClaim = LaneClaimIdentity(measured: true, symbol: name,
       specRef: specRefTxt, postSha256: sha256Hex(postTxt),
-      moduleAbs: moduleAbs)
+      moduleAbs: moduleAbs, cargoFeatures: validateRustScopeSection(lockData).cargoFeatures)
 
   # ⑥ Per-target classification + issuance (the EXISTING chain).
   # The provenance transport is process-local: it arms only when a local

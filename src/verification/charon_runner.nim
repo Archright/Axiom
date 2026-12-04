@@ -27,7 +27,7 @@ axiomLayer "infrastructure"
 ##    declared-pin gate pattern shared with rust_replay_adapter /
 ##    verifyExtractionEnvironment).
 ## 2. EXTRACTION: `<charonExe> cargo --dest-file <workDir>/subject.llbc
-##    -- --target-dir <workDir>/charon-target` runs with
+##    -- --target-dir <workDir>/charon-target [--features <csv>]` runs with
 ##    workingDir = subjectRoot (cargo's own crate discovery), bounded by a
 ##    120 s timeout (infrastructure/process_utils.execCmdWithTimeout —
 ##    temp-file output capture, so an undrained pipe cannot deadlock;
@@ -69,6 +69,8 @@ type
                          ## vs pinned identity
     llbcPath*: string    ## absolute path to the produced LLBC file (ok only)
     versionLine*: string ## measured `charon version` output, verbatim
+    features*: seq[string] ## declared cargo feature set passed to the run
+                           ## (canonical order; @[] = default invocation)
 
 const
   CharonCargoTimeoutMs = 120_000
@@ -212,7 +214,29 @@ proc probeCharonVersion*(charonExe: string = "charon"): tuple[ok: bool, versionL
     return (false, measured, verdict.reason)
   (true, measured, "")
 
-proc runPinnedCharonCargo*(subjectRoot: string; workDir: string; charonExe: string = "charon"): CharonRunResult {.
+func invalidFeatureToken(features: seq[string]): string {.raises: [].} =
+  for f in features:
+    if not isRustCargoFeatureToken(f):
+      return f
+  ""
+
+func charonCargoCommand(charonExe, destFile, targetDir: string;
+                        features: seq[string]): string {.raises: [].} =
+  result = "\"" & charonExe & "\" cargo --dest-file \"" & destFile &
+           "\" -- --target-dir \"" & targetDir & "\""
+  if features.len > 0:
+    result.add(" --features \"" & features.join(",") & "\"")
+
+func cargoFailureReason(code: int; output: string): string {.raises: [].} =
+  result = "charon cargo failed (exit " & $code &
+           "; -1 = timed out after " & $CharonCargoTimeoutMs & "ms or unspawnable)"
+  let trimmed = output.strip()
+  if trimmed.len > 0:
+    result.add(": " & excerptOf(trimmed))
+
+proc runPinnedCharonCargo*(subjectRoot: string; workDir: string;
+    charonExe: string = "charon";
+    features: seq[string] = @[]): CharonRunResult {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## The pinned extraction run: identity gate → `charon cargo` → explicit
   ## not-ok on every deviation (see the module docstring for the staged
@@ -221,12 +245,21 @@ proc runPinnedCharonCargo*(subjectRoot: string; workDir: string; charonExe: stri
   ## mode lands in `error` + `reason` and NOTHING is returned as a success
   ## shape. Only workDir is written; the subject tree is untouched
   ## (cargo's build tree is redirected into workDir via `-- --target-dir`).
+  ## `features` is the validated run-level cargo feature set: when non-empty
+  ## it is passed as ONE comma-joined `--features` argument to cargo (after
+  ## `--`); the empty set is the default invocation and omits the flag.
+  result.features = features
   if subjectRoot.len == 0 or not dirExists(subjectRoot):
     return CharonRunResult(ok: false, error: crInternal,
       reason: "subject root is not a directory: '" & subjectRoot & "'")
   if workDir.len == 0:
     return CharonRunResult(ok: false, error: crInternal,
       reason: "work dir is empty — no LLBC destination (fail-closed)")
+  let badFeature = invalidFeatureToken(features)
+  if badFeature.len > 0:
+    return CharonRunResult(ok: false, error: crInternal,
+      reason: "invalid cargo feature token in the extraction request: '" &
+              badFeature & "' (fail-closed)")
 
   # ① The identity gate — a non-matching Charon NEVER reaches cargo.
   let probe = probeCharonVersion(charonExe)
@@ -254,19 +287,13 @@ proc runPinnedCharonCargo*(subjectRoot: string; workDir: string; charonExe: stri
     return
 
   # ③ The bounded extraction run — workingDir = subjectRoot (cargo's own
-  # crate discovery), stderr folded into the captured output.
-  let cmd = "\"" & charonExe & "\" cargo --dest-file \"" & destFile &
-            "\" -- --target-dir \"" & targetDir & "\""
-  let (output, code) = execCmdWithTimeout(cmd, workingDir = subjectRoot,
-                                          timeoutMs = CharonCargoTimeoutMs)
+  # crate discovery), stderr folded into the captured output. The feature
+  # set is one validated comma-joined token list after `--` (cargo options).
+  let cmd = charonCargoCommand(charonExe, destFile, targetDir, features)
+  let (output, code) = execCmdWithTimeout(cmd, workingDir = subjectRoot, timeoutMs = CharonCargoTimeoutMs)
   if code != 0:
     result.error = crRunFailed
-    var diag = "charon cargo failed (exit " & $code &
-               "; -1 = timed out after " & $CharonCargoTimeoutMs & "ms or unspawnable)"
-    let trimmed = output.strip()
-    if trimmed.len > 0:
-      diag.add(": " & excerptOf(trimmed))
-    result.reason = diag
+    result.reason = cargoFailureReason(code, output)
     return
   if not fileExists(destFile):
     result.error = crOutputMissing
