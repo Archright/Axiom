@@ -252,7 +252,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       artifact_id: ${{ steps.upload-base-artifacts.outputs.artifact-id }}
-      artifact_digest: ${{ steps.upload-base-artifacts.outputs.artifact-digest }}
+      artifact_digest: sha256:${{ steps.upload-base-artifacts.outputs.artifact-digest }}
       manifest_sha256: ${{ steps.base-manifest.outputs.sha256 }}
     steps:
       # ────────────────────────────────────────────────────────────────
