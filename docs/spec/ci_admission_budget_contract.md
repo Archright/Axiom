@@ -3,10 +3,11 @@
 > **Status**: Normative (v1, 2026-11-26). Answers one question: *can verification capability keep growing without the merge wall growing with it?* This contract defines **placement and admission rules for new verification**. It introduces no new verdict, gate tool, check, required context, or measurement; R2/R3 are enforced as predicates inside the already-required `validate_workflow_shell.sh` (§9.2), which is form (a) — a step in an already-provisioned job.
 > **Bounded quantity**: `T_admission` (merge-queue entry → merged) over `merge_group` candidates, as defined by the frozen metric contract.
 > **Measurement authority**: [ci_critical_path_metric.md](ci_critical_path_metric.md) (frozen v2, 2026-11-24). This document redefines **none** of its quantities; every term in §2 is inherited verbatim.
-> **Required-context authority**: `config/policy/merge_admission.json` (v1.25.0 — seven required contexts: six `requiredValidations` jobs plus the `admission-check` verdict published through `requiredWorkflowDetection.verdictJob`). This contract does not amend it.
+> **Required-context authority**: `config/policy/merge_admission.json` (v1.27.0 — six required contexts: five `requiredValidations` jobs plus the `admission-check` verdict published through `requiredWorkflowDetection.verdictJob`). This contract does not amend it.
 > **Creates no new verdict** — same discipline as [evidence_capsule_contract.md](evidence_capsule_contract.md) §1.2. Rules here constrain *where* a verification may run; they never decide *whether* a change is admissible.
 > **Protection grade**: this document belongs to neither the trust surface manifest, `trustSurface`, nor the checker closure — a revision requires no trust rotation. R2 (banned trigger filters) and R3 (required-job `if:`) are machine-enforced by `tools/ci/validate_workflow_shell.sh` since §9.2; R1 and R2's allow-list coverage are review-enforced and labelled as such at their rule.
-> **Amendment (v1.1, 2026-11-27)**: closes an asymmetry in R1 -- form (b) required a measured headroom and form (a) required none, while a step added to the pole costs its full duration just the same. Adds R1(a) as a declaration requirement, one measured case to section 1, and one row each to section 6 and section 8. No verdict, gate, check, context, or configuration is added; R5 and the seven required contexts are unchanged; this document remains outside the trust surface, so no rotation is required.
+> **Amendment (v1.1, 2026-11-27)**: closes an asymmetry in R1 -- form (b) required a measured headroom and form (a) required none, while a step added to the pole costs its full duration just the same. Adds R1(a) as a declaration requirement, one measured case to section 1, and one row each to section 6 and section 8. No verdict, gate, check, context, or configuration is added; R5 and the seven required contexts are unchanged (historical — superseded by the 2026-12-04 erratum below: current count is six); this document remains outside the trust surface, so no rotation is required.
+> **Erratum (2026-12-04)**: current required-context count is six — five `requiredValidations` plus `admission-check` (`config/policy/merge_admission.json` v1.27.0). The 7-context references in the v1.1 amendment are historical; the rules, formulas, and budget thresholds are unchanged.
 
 ---
 
@@ -185,8 +186,8 @@ the direction of trust is wrong.)
 (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
 
 **R5 — No second authority.** This contract adds no verdict producer, no check, and no
-required context. The required set stays exactly the 7 contexts declared in
-`config/policy/merge_admission.json` — six `requiredValidations` entries plus the
+required context. The required set stays exactly the 6 contexts declared in
+`config/policy/merge_admission.json` — five `requiredValidations` entries plus the
 `admission-check` verdict job. Per-output authority is unchanged: GitHub owns merge
 admission, and a missing or unverifiable fact is `UNKNOWN`/`FAIL`, never `PASS`
 (`docs/spec/merge_admission_controller.md` §2 "missing ≠ valid empty").

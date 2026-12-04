@@ -7,6 +7,7 @@
 > **Revision basis**: v1 excluded the workflow that actually defines the admission wall from the measured set (§0.1). v2 repairs the cohort, the attribution, and the graph authority, and splits the measured object in two (§3).
 > **Language**: this revision is authored in English per [ADR-0045](../adr/0045-english-only-canonical-main.md). The Korean text of the prior revision remains the historical record in git. This document is not a translation batch and makes no translation-lineage claim.
 > **Protection grade**: this document belongs to neither the trust surface manifest, `trustSurface`, nor the checker closure — a revision requires no trust rotation.
+> **Erratum (2026-12-04)**: current required-context count is 6, not 7 — `config/policy/merge_admission.json` v1.27.0 has five `requiredValidations` plus the `admission-check` verdict context. The current count references in §1.1, §3, and §3.3 are corrected; the metric formulas are unchanged. The prior 7-context wording remains in git history.
 
 ## §0. Purpose
 
@@ -40,7 +41,7 @@ Numbering contract: §4–§6 and §2.x are referenced by existing documents and
 
 Two reasons make the primary target the default, and both are derived from policy.
 
-- **2 of the 7** required contexts declared by `config/policy/merge_admission.json` (`axiom-operational-slice`, `readiness-verdict`) come from this single workflow. The dependency chain is **three-stage**: `readiness-payload: needs: [axiom-operational-slice]` then `readiness-verdict: needs: [readiness-payload, static-gates]` (the `readiness-payload` stage was inserted by an earlier split; `static-gates` is the parallel static-gate lane).
+- **2 of the 6** required contexts declared by `config/policy/merge_admission.json` (`axiom-operational-slice`, `readiness-verdict`) come from this single workflow. The dependency chain is **three-stage**: `readiness-payload: needs: [axiom-operational-slice]` then `readiness-verdict: needs: [readiness-payload, static-gates]` (the `readiness-payload` stage was inserted by an earlier split; `static-gates` is the parallel static-gate lane).
 - Of those, `readiness-verdict` is the **last finisher** in a majority of the observed cycles. The last finisher's completion is the end of the admission wall, so omitting this workflow means the dominant segment of the wall is never measured.
 
 The claim is **not** that the primary target is *always* the last finisher. Some cycles ended with `admission-check`, so the per-candidate last finisher is recorded separately (§3.2). The secondary target expands its 8 top-level jobs into 26 records that mostly run in parallel, and in observation it finished before the primary target — it carries slack, so improving its metric does not move the wall.
@@ -164,7 +165,7 @@ This document measures **two different objects**. They are never merged into one
 | unit | one workflow run attempt | one merge_group candidate (SHA) |
 | interval | first job start to last job completion of that attempt | queue entry to merge |
 | denominator | that workflow's `wallSeconds` | `T_admission` |
-| input | that attempt's job records + the YAML at that SHA | check-runs of the 7 required contexts |
+| input | that attempt's job records + the YAML at that SHA | check-runs of the 6 required contexts |
 | question answered | "what is serial inside this workflow" | "how long did the user wait" |
 | question not answered | this workflow's share of the whole admission | the serial structure inside a workflow |
 
@@ -174,7 +175,7 @@ This document measures **two different objects**. They are never merged into one
 
 ### §3.2 `T_admission`
 
-`T_admission` is the wall until the point where all 7 required contexts have **completed**. The 7 are declared by `config/policy/merge_admission.json` and span different workflows. The dominant segment of `T_admission` is therefore decided by **the context that finishes last among the 7**, and which workflow that context belongs to can differ per cycle.
+`T_admission` is the wall until the point where all 6 required contexts have **completed**. The 6 are declared by `config/policy/merge_admission.json` and span different workflows. The dominant segment of `T_admission` is therefore decided by **the context that finishes last among the 6**, and which workflow that context belongs to can differ per cycle.
 
 - The 4-phase split (`T_queue` / `T_verify` / `T_publication` / `T_merge`) and the `reconcile` identity (**the parts sum to the total**; residuals are never absorbed) keep the v1 contract unchanged. **This revision does not alter them.** The authoritative definition of each phase is a pure function in `tools/ci/ci_admission_observe.nim`, and `docs/evidence/ci_admission_measurement_2026-11-24.md` records the measurement.
 - If any one phase value is unobservable, the whole partition is left empty — a partial partition is never presented as a complete one.
@@ -184,7 +185,7 @@ This document measures **two different objects**. They are never merged into one
 
 | forbidden statement | why it is wrong |
 |---|---|
-| "the slice's `criticalPathShare` is 0.9, so 90% of admission is the slice" | the share's denominator is **that workflow's** wall. The admission wall is the max over 7 contexts, and other workflows run in parallel. |
+| "the slice's `criticalPathShare` is 0.9, so 90% of admission is the slice" | the share's denominator is **that workflow's** wall. The admission wall is the max over 6 contexts, and other workflows run in parallel. |
 | "`criticalPathShare` is 1.0, so there is no room to optimize" | the share speaks only to serialization **inside** the attempt. When the path is a wait chain (§2.5), the serial work is smaller than the share suggests. |
 | "the sum of per-workflow `criticalPathSeconds` equals `T_admission`" | intervals overlap across workflows. The sum double-counts. |
 | "the average of per-workflow `criticalPathShare` values is the admission serialization" | an average of ratios with different denominators is not the ratio of any interval. |

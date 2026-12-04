@@ -21,10 +21,10 @@
 # carries the observation payload; the workflow never publishes an admission
 # check and never claims merge authority.
 #
-# [Self-report boundary] pull_request runs use the workflow file from the PR
-# merge commit (GitHub docs: pull_request event), so a PR can alter what this
-# run reports. The result is therefore PR-code self-report, never independent
-# evidence. Independent evidence verification is the Axiom App + #549.
+# [Self-report boundary] The pull_request trigger was retired on 2026-12-04
+# to remove a heavy, non-authoritative PR observation lane. Push-main and
+# workflow_dispatch runs are retained; neither publishes an admission check.
+# Independent evidence verification remains the Axiom App + #549.
 #
 # [Q4 quirk] No GitHub expression tokens inside run: blocks — event-sourced
 # values stay in env:/with: (docs/spec/gh_run_observation_quirks.md Q4).
@@ -32,7 +32,6 @@
 name: fresh-prove-observation
 
 on:
-  pull_request:
   push:
     branches:
       - main
@@ -42,8 +41,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: fresh-prove-observation-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: fresh-prove-observation-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   # The job id IS the check-run context — no job-level `name:` key
@@ -52,24 +51,23 @@ jobs:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 60
     env:
-      # The exact commit under observation: PR head (not the merge ref), the
-      # pushed main tip, or the dispatched ref SHA.
-      SUBJECT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      # The exact commit under observation: the pushed main tip or the
+      # dispatched ref SHA.
+      SUBJECT_SHA: ${{ github.sha }}
       # Determinism: one worker (AXIOM_PROVE_WORKERS=1 is the current
       # determinism policy; lifting it is a J4 decision, not this workflow's).
       AXIOM_PROVE_WORKERS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Fork PRs must be checked out from the head repository; same-repo PRs
-          # and push/dispatch fall back to this repository.
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Push-main and workflow_dispatch both run against this repository.
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           provision-scope: full
-          cache-build-source: ${{ github.event.pull_request.head.sha || github.sha }}
+          cache-build-source: ${{ github.sha }}
       - name: Build the release verifier (ci-compile authority)
         run: make ci-compile -j4
       - name: Build the Lean reference extractor (ircheck)

@@ -101,8 +101,8 @@ TCB로 수용한 뒤 남는 잔여 위협과, `workflow_run` 단일 씨딩 write
   recorded in `data/ci_optimization/merge_queue_concurrency_2026-11-21/summary.json`
   (c100 experiment, `readback.max_entries_to_build: 100`). Item (ii) above
   (2026-11-17, maintaining the value at 2) is therefore a **historical record as of
-  that date**, and the **current state is 100** - this update supersedes that state
-  assertion while the historical text stays verbatim. The 2026-10-11 measurement of
+  that date**, and **as of 2026-11-21 the state was 100** — superseded by the
+  2026-12-04 update below (current value: 1). The historical text stays verbatim. The 2026-10-11 measurement of
   2 is likewise historical. Only the value statement is corrected; the
   classification is unchanged: the table above still marks this parameter **not
   monitored** (an operational performance parameter, not a group-size guarantee),
@@ -110,7 +110,13 @@ TCB로 수용한 뒤 남는 잔여 위협과, `workflow_run` 단일 씨딩 write
   the value. The drift monitor's non-expectation list is unchanged as well
   (`tools/merge_ruleset_drift_monitor.nim` "NOT expectations" - this parameter is
   not monitored).
-  **Caveat on the sibling `bypass_actors` readback (same day)**: the `[]` in that
+  **Update (2026-12-04 — supersedes the 2026-11-21 value assertion)**: a fresh
+  live readback of ruleset `27097366` returns `max_entries_to_build=1`
+  (`min_entries_to_merge=1`, `max_entries_to_merge=1`, `merge_method=MERGE`,
+  `grouping_strategy=ALLGREEN`, `check_response_timeout_minutes=120`,
+  `bypass_actors=[]`). The `100` value was the 2026-11-21 experiment; it is
+  historical, not current. The parameter-role reasoning below is unchanged.
+  **Caveat on the sibling `bypass_actors` readback (2026-11-21)**: the `[]` in that
   readback is a **point-in-time snapshot** (2026-11-21T05:13:00Z), not an
   invariant. Ruleset version `58918694` (2026-11-21T09:36:23Z) carries a non-empty
   `bypass_actors` (one actor); bypass use is directly observed in
@@ -289,9 +295,10 @@ API -- R2).
 > -- docs.github.com, *Managing a merge queue* ("Build concurrency")
 > https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
 
-The live value is **100** (measured 2026-11-21 -- section 2 R2 update). This
-parameter caps how many `merge_group` webhooks the queue dispatches concurrently;
-it is **not a group-size guarantee**. Therefore the 1:1 shape obligation
+The live value is **1** (2026-12-04 readback). The `100` value was the
+2026-11-21 experiment recorded in the section 2 R2 update; it is historical.
+This parameter caps how many `merge_group` webhooks the queue dispatches
+concurrently; it is **not a group-size guarantee**. Therefore the 1:1 shape obligation
 (merge_group parentage and candidate-tree equality) is never attributed to this
 value: the throttle does not substitute for shape enforcement, and shape
 enforcement does not substitute for the throttle (the same boundary as section 2

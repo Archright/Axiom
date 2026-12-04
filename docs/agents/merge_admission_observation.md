@@ -107,6 +107,8 @@ L1·L2·L3·L2-R의 관측값을 한 라운드마다 아래 표 **위에서부�
 
 **주석 (2026-11-15 — ruleset ID 회전)**: 저장소 재생성으로 라이브 main ruleset의 ID가 회전되어 위 행 2·갱신 노트의 `20303214`는 현재 HTTP 404다 — 당시 실측 사실은 역사 기록으로 보존한다. 현행 라이브 `main` ruleset ID는 `27097366`이다(2026-11-15 실측, `enforcement: active`). 정본 조회는 ID 직접 경로가 아니라 `gh api repos/Archright/Axiom/rulesets`에서 `name == "main"` 이름 해석을 사용한다(`config/policy/merge_admission.json` v1.19.0 이후 — ID는 저장소 재생성마다 회전한다).
 
+**Erratum (2026-12-04)**: current live values are 6 required contexts and `max_entries_to_build=1`; the 2026-10-11 note's `max_entries_to_build: 2` is historical.
+
 **`evidence-kind` 속성 (닫힌 집합)** — 관측 기록에 근거의 성격을 명시한다: `OBSERVED_BLOCKER` · `LANDING_IN_FLIGHT` · `RECOMPUTING` · `NO_SIGNAL_YET` · `REASON_UNAVAILABLE` · `STALE_EVIDENCE`. 사유 필드를 못 읽으면(Case B — `mergeStateStatus`는 reason 없는 verdict, rule-suite는 ref-update **시도**만 기록, 사유 노출의 유일 경로는 write-path 에러 — 큐 진입 변이 mutation의 거부 응답 "Pull request Cannot update this protected ref."([증거 E1-b](../evidence/merge_authority_integrity_2026-10-05.md))) `REASON_UNAVAILABLE`이며 blocker 이름은 정하지 않는다 — 위 L2-R의 "결과와 사유를 같은 말로 쓰지 않는다" 불변식(M5)과 동일하다.
 
 **Legacy 매핑** — 레거시 `READY`/`NOT_READY`는 watcher **제어 출력에서 폐기**된다: `READY` → 진행 증거 존재(WAIT 가능), `NOT_READY` → `FAIL`(`OBSERVED_BLOCKER`) 또는 `UNKNOWN`(evidence-kind로 구분), `UNKNOWN` → `UNKNOWN`(FAIL CLOSED). AGENTS.md §2.3의 레거시 문구는 §-1(에이전트 수정 제한)에 따라 **frozen으로 유지**되며, 본 매핑은 그 해석 계층일 뿐 정본을 개정하지 않는다.

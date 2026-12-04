@@ -477,9 +477,17 @@ truncation is covered by Q19 of `docs/spec/gh_run_observation_quirks.md`.
 
 Q2's measurement above (**8 of 18 paths diverge**, manifest 18) is a snapshot of
 v108. It is preserved as history, not as the current state. Current, machine-read
-values: manifest **17** paths, convergent **2**, divergent **15** -- printed by
+values: manifest **16** paths, convergent **2**, divergent **14** -- printed by
 `tools/ci/trust_surface_divergence.nim` and pinned in
 `tests/unit/test_trust_surface_divergence.nim` case (a).
+
+**Current-state note (2026-12-04)**: the **16-path**
+`config/policy/trust_surface_manifest.json` is the surface App `5795152` enforces
+by blob equality; the `trustSurface` list in
+`config/policy/merge_admission.json` has **37 entries** and is broader (the two
+lists are not identical). Residual: only the 16 manifest paths receive the App's
+independent blob-equality check; the 37-entry policy list remains repo-side and
+is **not** App-enforced. The two surfaces are deliberately **not aligned** here.
 
 v111 registers the seven remaining App-manifest paths that were still resolved
 FROZEN as exact CONTROLLED under a new group, `app-trust-mirror`. The reasoning

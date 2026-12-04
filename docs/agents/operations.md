@@ -123,6 +123,8 @@ MCP server selection rules and Allowlist Gate requirements are enforced by `src/
 - **복구 원칙** — head/main 이동 후의 rerun은 최신 attempt를 실패로 확정하므로 복구 수단이 아니다. 복구는 **새 이벤트로 새 run**이다(실측: run `44139760001` on `c822556` attempt 1 success). merge_group venue rerun은 anchor-resolve가 `pull_request` 게이트이고 `PR_NUMBER='0'`이라 이 결함을 타지 않지만, 증거 SHA가 낡으므로 같은 원칙을 적용한다.
 - **merge_group 원장 predicate** — App은 merge_group 이벤트 시점의 ledger tip을 baseline으로 고정하고, 그보다 **새로운** commit에서 `(base_sha, pr_head)`에 결속된 entry를 요구한다(worker `checkLedger`). mint는 `subjectId` 기준 멱등이므로(`certificate-mint.yml:2263`) 같은 `(B, H)`로 큐에 재진입하면 append가 0건이고 predicate가 실패한다. `subjectId`는 `baseSha`·`headSha`·`headTreeDigest`·`policyDigest`·`scopeDigest`·`evidenceDigest` 6필드 wire이며 `createdAt`/run id는 포함하지 않는다(`src/verification/verification_subject.nim:19-26`). 따라서 **동일 head로 재큐잉하지 않는다** — 재큐잉이 필요하면 head를 갱신해 새 subject를 만든다.
 
+**2026-12-04 current-state errata**: 라이브 `main` ruleset `27097366`은 required context **6개**(Actions `15368` 5개 + `admission-check` `5795152` 1개), `bypass_actors: []`, merge queue `max_entries_to_build: 1`, `strict_required_status_checks_policy: false`다. 위 7-context 진술들(2026-11-17 문단 및 2026-11-27 측정 블록의 `ctx:7` 출력)과 `max_entries_to_build: 2` 진술은 **historical**이며 현재 상태가 아니다(이전 날짜 문단은 역사 기록으로 보존).
+
 **Rule (HARD)**: With `intent = merge_to_main`, a branch push MUST be followed by **immediate PR creation/update**. **Merge eligibility remains governed by the repository's current review/check policy** — this protocol fixes PR creation timing only.
 
 **Semantic layers**:
