@@ -516,7 +516,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: Archright/Axiom/.github/workflows/admission-check.yml@0cdad8332e469ca7da4d7773f8f7f86f985b7d6c
+    uses: Archright/Axiom/.github/workflows/admission-check.yml@3bfb0c3bda49598347ddf023284699cc3ebaf85a
     with:
       stage: attest
       baseSha: ${{ needs.anchor-resolve.outputs.B_STAR || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
@@ -568,7 +568,7 @@ jobs:
       contents: write
       actions: read
       pull-requests: read
-    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@57d1926a5b634e6712e2073e82fb2936f1a109bb
+    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@3bfb0c3bda49598347ddf023284699cc3ebaf85a
     with:
       stage: prepare
       runId: ${{ github.run_id }}
@@ -628,7 +628,7 @@ jobs:
       contents: write
       actions: read
       pull-requests: read
-    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@57d1926a5b634e6712e2073e82fb2936f1a109bb
+    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@3bfb0c3bda49598347ddf023284699cc3ebaf85a
     with:
       stage: publish
       runId: ${{ github.run_id }}
@@ -746,7 +746,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: Archright/Axiom/.github/workflows/admission-check.yml@0cdad8332e469ca7da4d7773f8f7f86f985b7d6c
+    uses: Archright/Axiom/.github/workflows/admission-check.yml@3bfb0c3bda49598347ddf023284699cc3ebaf85a
     with:
       stage: verdict
       baseSha: ${{ needs.anchor-resolve.outputs.B_STAR || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
