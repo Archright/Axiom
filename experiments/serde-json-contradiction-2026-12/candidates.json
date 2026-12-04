@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "axiom.campaign.candidates.v1",
+  "campaign": "serde-json-contradiction-2026-12",
+  "frozen": "2026-12-04",
+  "preregistration": {
+    "path": "experiments/serde-json-contradiction-2026-12/PREREGISTRATION.md",
+    "sha256": "8c59c472a3943ff1cadbc8115b84f3298bf8cc837c08bc4f7fb7ed276efb1802"
+  },
+  "subject": {
+    "name": "serde_json",
+    "version": "1.0.154",
+    "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+    "tree": "a428bd2128316e398abdf3eec298a208833adf3c",
+    "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3"
+  },
+  "candidates": [
+    {
+      "id": "C3-F64-WITNESS-001",
+      "kind": "feature-scope-divergence",
+      "source": {
+        "file": "src/number.rs",
+        "line": 113,
+        "symbol": "is_f64",
+        "related": ["is_i64", "is_u64"]
+      },
+      "featureSets": {
+        "default": [],
+        "arbitrary_precision": ["arbitrary_precision"]
+      },
+      "witness": {
+        "jsonText": "18446744073709551616",
+        "decimal": "2^64",
+        "observed": {
+          "default": {"is_f64": true, "is_i64": false, "is_u64": false},
+          "arbitrary_precision": {"is_f64": false, "is_i64": false, "is_u64": false}
+        }
+      },
+      "formalCandidate": {
+        "predicate": "result == variant(self.n, \"Float\")",
+        "grammarStatus": "requires Stage 2B E2 enum/variant support"
+      },
+      "predictedClassification": "AMBIGUOUS_SPEC",
+      "verdictRules": "PREREGISTRATION.md#decision-rule-deterministic-applied-in-order",
+      "prohibitedClassifications": ["REFUTED", "bug"],
+      "evidence": {
+        "witnessScript": "experiments/serde-json-contradiction-2026-12/witness/run.sh",
+        "proofRun": "not yet defined; target address from Stage 2B E1, predicate from E2"
+      }
+    }
+  ]
+}
