@@ -1,0 +1,24 @@
+{
+  "sha": "ed014de81e5494f4203a736eeaf8d7394036c8b4",
+  "parents": [
+    "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+    "a5443496af0d9cfcea9dfd836945a0d2f3bcb63a"
+  ],
+  "tree": {
+    "sha": "7ec74106a597e5e0f10eff001e5d92674cf7ecd0",
+    "url": "https://api.github.com/repos/Archright/Axiom/git/trees/7ec74106a597e5e0f10eff001e5d92674cf7ecd0"
+  },
+  "author": {
+    "name": "Suhyok Yoon",
+    "email": "53123826+wintrover@users.noreply.github.com",
+    "date": "2026-11-17T16:24:30Z"
+  },
+  "committer": {
+    "name": "GitHub",
+    "email": "noreply@github.com",
+    "date": "2026-11-17T16:24:30Z"
+  },
+  "message_sha256": "86f601855209fe3b8587ce5a1af1c2e4daaaf93664562bac3ba97ccc68637301",
+  "html_url": "https://github.com/Archright/Axiom/commit/ed014de81e5494f4203a736eeaf8d7394036c8b4",
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/ed014de81e5494f4203a736eeaf8d7394036c8b4; file patches omitted and the message body replaced by its SHA-256."
+}

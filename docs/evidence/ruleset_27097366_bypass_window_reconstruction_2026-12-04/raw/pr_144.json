@@ -1,0 +1,38 @@
+{
+  "number": 144,
+  "state": "closed",
+  "merged": true,
+  "merged_at": "2026-11-17T16:18:51Z",
+  "merge_commit_sha": "9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
+  "merged_by": {
+    "login": "wintrover",
+    "id": 53123826,
+    "node_id": "MDQ6VXNlcjUzMTIzODI2",
+    "avatar_url": "https://avatars.githubusercontent.com/u/53123826?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/wintrover",
+    "html_url": "https://github.com/wintrover",
+    "followers_url": "https://api.github.com/users/wintrover/followers",
+    "following_url": "https://api.github.com/users/wintrover/following{/other_user}",
+    "gists_url": "https://api.github.com/users/wintrover/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/wintrover/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/wintrover/subscriptions",
+    "organizations_url": "https://api.github.com/users/wintrover/orgs",
+    "repos_url": "https://api.github.com/users/wintrover/repos",
+    "events_url": "https://api.github.com/users/wintrover/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/wintrover/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "head": {
+    "sha": "d3b13a79594698a2fde517bdd86b6d04e6d458fa",
+    "ref": "vs/authority-separation"
+  },
+  "base": {
+    "sha": "b075690044d8396678a187aebace6c0ed001a745",
+    "ref": "main"
+  },
+  "html_url": "https://github.com/Archright/Axiom/pull/144",
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/pulls/144; title and body omitted because they may contain non-ASCII prose."
+}

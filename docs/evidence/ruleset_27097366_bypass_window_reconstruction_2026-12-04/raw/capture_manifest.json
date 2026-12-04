@@ -1,0 +1,182 @@
+{
+  "schema": "axiom-700-capture-manifest/1",
+  "repo": "Archright/Axiom",
+  "ruleset_id": 27097366,
+  "base_commit": "5051177e9014535f6e29a148d53e63796a21bc12",
+  "captured_at_utc": "2026-12-04T12:55:55.436Z",
+  "history_versions_at_capture": 287,
+  "endpoints": [
+    "GET /repos/Archright/Axiom/rulesets/27097366",
+    "GET /repos/Archright/Axiom/rulesets/27097366/history",
+    "GET /repos/Archright/Axiom/rulesets/27097366/history/{version_id}",
+    "GET /repos/Archright/Axiom/pulls/{pull_number}",
+    "GET /repos/Archright/Axiom/commits/{ref}",
+    "GET /repos/Archright/Axiom/rulesets/rule-suites/{rule_suite_id}",
+    "GET /repos/Archright/Axiom/rulesets/rule-suites?time_period=month&rule_suite_result=bypass",
+    "GET /repos/Archright/Axiom/actions/runs?event=merge_group&created=2026-11-16T00:00:00Z..2026-11-19T00:00:00Z",
+    "GET /repos/Archright/Axiom/commits?sha=main&since={since}&until={until}",
+    "POST /graphql (full pull-request timelineItems; queue event nodes derived by __typename)"
+  ],
+  "files": {
+    "commits_in_windows.json": {
+      "bytes": 3359,
+      "sha256": "2368ccfe180d3422c45fa71a800cbc18ea4ac4a8d56be875154968339d97ca3c"
+    },
+    "derived_windows.json": {
+      "bytes": 39448,
+      "sha256": "cb114331170d575d328820d43642c2ea8f0111030a222c59de6a0907866b6785"
+    },
+    "merge_commit_9b3d87c3a3252286eb15be985c7df6131bd1f1c6.json": {
+      "bytes": 981,
+      "sha256": "a98aefbd3e928ed95233760edd5fd3aa86e82fe614d47a7559d20d8245aa390c"
+    },
+    "merge_commit_b075690044d8396678a187aebace6c0ed001a745.json": {
+      "bytes": 981,
+      "sha256": "780427e029755225ed684d8d6c5db4c90cc704538bbfe0618fe1ac917328aabe"
+    },
+    "merge_commit_e07a648e3b0262115be9921d44d4f38814487251.json": {
+      "bytes": 981,
+      "sha256": "45ac11fd4334e0cac409a333c33ec3cb9174a9863a4071bd2dafea7a1955c5f3"
+    },
+    "merge_commit_e88962e3994db2eeb200723fe3ec8e219c0f16e0.json": {
+      "bytes": 981,
+      "sha256": "9042a2b359cd231e40ee78b68d2b1ebcd4bde517c318cff2694e8316731b0b57"
+    },
+    "merge_commit_ed014de81e5494f4203a736eeaf8d7394036c8b4.json": {
+      "bytes": 981,
+      "sha256": "866dbc72ef95420c32c884f306a343ffcf56641176fbd7ffa1854ed1496d18d0"
+    },
+    "merge_group_runs_probe_2026-11-16_2026-11-19.json": {
+      "bytes": 2325,
+      "sha256": "9bfae34f85eceed8addd616eb586f0385eb7ab1ac6ffde7101efdf4992d8e8c8"
+    },
+    "merge_group_runs_summary.json": {
+      "bytes": 1222,
+      "sha256": "8c1bec912df957cc449c35df2bfc5f457c7f64ebd077d0b564ce8e65612f5607"
+    },
+    "platform_capture_headers.txt": {
+      "bytes": 1373,
+      "sha256": "52507d27173a00318a59ddfe392e36d42887894ac680fc55c7ca9cd5fb7aa977"
+    },
+    "pr_128.json": {
+      "bytes": 1666,
+      "sha256": "bdb0ba53fa8171552a9d6bc31be9ef585f121832eb286311da41c973e76299df"
+    },
+    "pr_130.json": {
+      "bytes": 1666,
+      "sha256": "51700733cba1de9e39935825629f0fc724c231e87bd3820e4545ec3573a6382b"
+    },
+    "pr_133.json": {
+      "bytes": 1658,
+      "sha256": "253d58101548107a3af6fcc192920a70efa02794b39dc0cf6935f0629d68d38f"
+    },
+    "pr_144.json": {
+      "bytes": 1648,
+      "sha256": "30c78fb82a09e2bd4bb2cf12c2f45b91ec3bb86528bd7303354a84b765527f39"
+    },
+    "pr_146.json": {
+      "bytes": 1640,
+      "sha256": "c0ca5b8231222432f039374ef621e5f30fc73240ad6b361170527583c57ef64f"
+    },
+    "rule_suite_5156387259.json": {
+      "bytes": 1567,
+      "sha256": "b06ff91a7470fe8e0fbd41e2229ea977d8f98adf3c771e0af3f0c7edf288d28d"
+    },
+    "rule_suite_5167615025.json": {
+      "bytes": 1574,
+      "sha256": "0cd95f114f80c27c7cfeaf44ab44c6bcbb33781deae9bd518dca030a2cafa8d4"
+    },
+    "rule_suite_5179464368.json": {
+      "bytes": 1566,
+      "sha256": "1046d8c548e36ddde3887d3ca38297a471d8952fca63966caba139af936fa7e2"
+    },
+    "rule_suite_5181054915.json": {
+      "bytes": 1574,
+      "sha256": "7d1d43c79884d18b91fbfab3e7c7bf4b3caddb6a2774190b7b382572065b33d9"
+    },
+    "rule_suite_5181198456.json": {
+      "bytes": 1574,
+      "sha256": "01253cb3a013e9fe8a34f1e7c9939a779c1abc55f7ea937058257efdad9d24df"
+    },
+    "rule_suites_bypass_snapshot.json": {
+      "bytes": 27384,
+      "sha256": "e8a77bc296505efe7fc60bf14d1ce1b196e978dd161321b00b7110a93d1c0d48"
+    },
+    "ruleset_27097366_current.json": {
+      "bytes": 2575,
+      "sha256": "d41d33506bb7f4a782f3f7e42b1b189fe1863254c3e85c83a55fc36f297e3bca"
+    },
+    "ruleset_history_list.json": {
+      "bytes": 43627,
+      "sha256": "0f41337639dea3957fc68cc62e3776f17404b877aa27c6cc3a903d0440f0b538"
+    },
+    "timeline_pr_128.json": {
+      "bytes": 1732,
+      "sha256": "368ed37de8a5fd99c7f179bf88c3a2fde6af22f46e1ea940cf8c49172e71ddb8"
+    },
+    "timeline_pr_130.json": {
+      "bytes": 1656,
+      "sha256": "1920f17305eda29d8dfc3cc5144c7dca2e8f0cc9711c90b82726f099cc27dbea"
+    },
+    "timeline_pr_133.json": {
+      "bytes": 1114,
+      "sha256": "7332aad877aca07d0011921c61801f6c33d839685bdf54a2574294d522c7df00"
+    },
+    "timeline_pr_144.json": {
+      "bytes": 2204,
+      "sha256": "67c2674614aca0825d28709d4bfff596447450ac90c362d9b15924de815fd80b"
+    },
+    "timeline_pr_146.json": {
+      "bytes": 1114,
+      "sha256": "0fa78646214bf104c5efdb11789d2419f34b568f8a69f4aa026671aebae3130a"
+    },
+    "version_58053443.json": {
+      "bytes": 2822,
+      "sha256": "0d281a8be1a9c25f82465ea36da76806ff5dae5090f94f7b69fd91e3587b4bef"
+    },
+    "version_58053484.json": {
+      "bytes": 2681,
+      "sha256": "e5f01411212f6397b04cf99abd784f092df13121fe92d4c85e38018d520be279"
+    },
+    "version_58121984.json": {
+      "bytes": 2804,
+      "sha256": "226ec3e53c4e52a303b157e4877e2b0a79fcb5574d8d8b42c9236ab1a61a5e94"
+    },
+    "version_58121996.json": {
+      "bytes": 2681,
+      "sha256": "058a0a43742694dda6321bc6314ab055bd33a5f9bf23c44a957951dbd7a654c2"
+    },
+    "version_58130640.json": {
+      "bytes": 2797,
+      "sha256": "dedbaaae4490e924f4000e5073e3588c0b0a4d9fe5781b485fc8ce3260846a62"
+    },
+    "version_58130653.json": {
+      "bytes": 2683,
+      "sha256": "be14436247d240a15563adf9d14a0b63ae41499ce06b95c0b01e1617b3d68db2"
+    },
+    "version_58200591.json": {
+      "bytes": 2824,
+      "sha256": "040ed423e605b5a4a943632ca6f7b22b1569e909a824a0ddb55fe91d5272dace"
+    },
+    "version_58200678.json": {
+      "bytes": 2683,
+      "sha256": "db3a1c3f73b4dc8d56df69f3f8745c5e85a82620acae6e03628379cbfd956610"
+    },
+    "version_58213324.json": {
+      "bytes": 2797,
+      "sha256": "25740b65979b507a8b20ae9dbeb6f8c89d3a7c344f7bcb536cd035780869dc5e"
+    },
+    "version_58213340.json": {
+      "bytes": 2683,
+      "sha256": "6ae6eb7463aa1f2e9321b09e1d8347a08bc79fe4abdc6cb5934ae1837ae83312"
+    },
+    "version_58214455.json": {
+      "bytes": 2797,
+      "sha256": "d418645596b0935d51a1cc09df4c8fa6a6134bd26716f7c408f20f241128d761"
+    },
+    "version_58214470.json": {
+      "bytes": 2683,
+      "sha256": "f47483018e99ac14ab1424064997efe5f93be01f244145a934e37020f667a571"
+    }
+  }
+}

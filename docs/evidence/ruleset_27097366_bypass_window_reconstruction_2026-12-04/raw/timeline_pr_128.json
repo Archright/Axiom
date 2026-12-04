@@ -1,0 +1,72 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "number": 128,
+        "merged": true,
+        "mergedAt": "2026-11-16T19:06:44Z",
+        "mergeCommit": {
+          "oid": "e88962e3994db2eeb200723fe3ec8e219c0f16e0"
+        },
+        "isInMergeQueue": false,
+        "mergeQueueEntry": null,
+        "timelineItems": {
+          "totalCount": 16,
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "__typename": "PullRequestCommit"
+            },
+            {
+              "__typename": "AutoMergeEnabledEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "PullRequestCommit"
+            },
+            {
+              "__typename": "AutoMergeDisabledEvent"
+            },
+            {
+              "__typename": "MergedEvent"
+            },
+            {
+              "__typename": "ClosedEvent"
+            },
+            {
+              "__typename": "HeadRefDeletedEvent"
+            },
+            {
+              "__typename": "IssueComment"
+            },
+            {
+              "__typename": "ReferencedEvent"
+            },
+            {
+              "__typename": "ReferencedEvent"
+            },
+            {
+              "__typename": "ReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
