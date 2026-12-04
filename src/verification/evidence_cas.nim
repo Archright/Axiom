@@ -4,6 +4,12 @@ axiomLayer "infrastructure"
 
 ## Evidence CAS — content-addressed evidence reuse for the landing flow.
 ##
+## RETIRED LANDING RUNTIME (historical): the remote landing reuse flow
+## described below is retired. Only the digest-helper surface (the
+## policy/scope collectors and related leaf digest helpers) is retained for
+## live consumers; the content-addressed key/record model is historical/test
+## context, not an active landing path.
+##
 ## Axiom's landing flow mints a certificate for the subject
 ## (baseSha, headSha, headTreeDigest, policyDigest, scopeDigest, evidenceDigest).
 ## This module defines the SEMANTIC IDENTITY under which produced evidence may

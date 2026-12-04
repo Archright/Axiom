@@ -8,11 +8,12 @@ import verification/verification_subject
 
 ## Evidence CAS ledger tests (durable side-ref evidence store).
 ##
-## Isolation: the ledger talks to GitHub's REST Git Data API through the
-## injectable LedgerTransport, so these tests run against an in-memory
-## FakeBackend (same approach as the P11 side-ref ledger block in
+## Isolation: the ledger transport is injectable, so these tests run against
+## an in-memory FakeBackend (same approach as the P11 side-ref ledger block in
 ## tests/verification/test_attestation.nim) — no git commands, no network,
-## and the real repository's refs are never touched. The default ledger ref
+## and the real repository's refs are never touched. This is TEST-LOCAL: the
+## fake backend is not a production target — production uses the local-git
+## ledger transport, not a GitHub REST backend. The default ledger ref
 ## (EvidenceCasRefName = refs/heads/axiom/evidence-cas) is likewise never
 ## consulted: every call targets the injected fake via its transport.
 ##

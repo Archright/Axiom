@@ -1,9 +1,20 @@
 # Test-Judgment CAS Contract — GO-critical admission 테스트 판정의 재사용 근거 (§15.3-class)
 
-> **Status**: Phase 0 — NORMATIVE CONTRACT ONLY (no implementation, no CI wiring, no code
-> change). This document defines the vocabulary and the five-condition reuse basis for
-> **test-judgment reuse** (reusing a prior GO-critical admission test execution's judgment)
-> before any implementation slice may wire it.
+> **Retirement notice (epoch N+18, 2026-12-04)**: SL-18 and the judgment-plan/
+> P7c/P7c-x CI branches are retired. This contract remains the historical
+> identity/payload/validator specification for `src/verification/judgment_cas.nim`
+> (M-tree identity and execution-record validation tests still use it), but no
+> admission-check plan or certificate-mint append consumes it. The
+> `GITHUB_TOKEN` references below are historical; the live reusable path uses
+> the process-local ledger only.
+
+> **Status**: Retained identity/payload/validator specification (historical reuse path).
+> The module remains for M-tree identity and execution-record validation tests. The former
+> Phase-0 "no implementation, no CI wiring" status is superseded: implementation landed,
+> and the admission-check/certificate-mint reuse wiring is retired at epoch N+18. This
+> document defines the vocabulary and the five-condition reuse basis for **test-judgment
+> reuse** (reusing a prior GO-critical admission test execution's judgment); the retired
+> admission-plan path is no longer live.
 > **작성일**: 2026-10-08. **최종 개정**: v1.0.6 (2026-11-01 — §4 성분 ⑤ R = 후보 M^{tree} 실측 정정, 스킴 v5 무변경).
 > **계열**: `docs/spec/execution_accounting_contract.md` §15 어휘를 재사용한다 — 새 분류
 > 체계를 만들지 않는다. **freeze 비개정**: `docs/spec/productization_contract_freeze_v1.md`

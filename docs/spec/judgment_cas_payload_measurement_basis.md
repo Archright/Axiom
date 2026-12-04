@@ -5,6 +5,11 @@
 > **상수 SSOT**: `src/verification/judgment_cas.nim` (커밋 `6767884e7` 기준 라인 인용).
 > **작성일**: 2026-10-09. **측정 커밋**: origin/main `6767884e7111c94164a6981e0e5bb4370e984e03` (PR #622 병합).
 > **등록 문서**: 발견·분석 등록은 `docs/evidence/jcas_phase23_registrations_2026-10-09.md` (R1–R4).
+>
+> **Retirement note (epoch N+18, 2026-12-04)**: mint P7c-x (PR #626) was deleted with
+> the SL-18 retirement. The live append wiring described in §3 and the expected first
+> firing at the P7c-x transition described in §4 no longer apply. The measurement basis
+> is retained as historical documentation.
 
 ---
 
@@ -160,8 +165,9 @@ verdict)` 캡처 지점 **12곳** (`:93` · `:105` · `:117` · `:126` · `:136`
   canonical 이름→판정 맵 exact-set ∧ 비canonical 체크포인트 거부.
 - CI 실측: 3subject phase3 증거문서 §1-⑤ (PR-run `37863183512` 22.1s / MG-run
   `37865330190` 계열 39.4s, exit 0 — 12 체크포인트 캡처 관측).
-- 라이브 레코드: 아직 없음 — mint P7c-x(PR #626)가 3주체 ledger append 배선이며
-  세대 전환 전까지 3종은 무장 실험(flush skip)으로만 실행된다 (§R4 상호참조).
+- 라이브 레코드 (**historical — P7c-x는 N+18에서 삭제됨**): 아직 없음 — mint P7c-x(PR #626)가
+   3주체 ledger append 배선이며 세대 전환 전까지 3종은 무장 실험(flush skip)으로만 실행된다
+   (§R4 상호참조). 이 배선과 첫 발화는 더 이상 적용되지 않는다.
 
 ## 4. d2_golden — `D2GoldenKernelRunCount = 14` (커널 14회)
 
@@ -186,7 +192,8 @@ chain ×5, golden summary ×1".
 실행(플러시 skip)에서는 관측 불가하나, **무장(armed) 플러시**(`:455`)는
 `judgmentKernelRunCount == 14`를 단정하므로 13 ≠ 14로 FAIL한다. 지금까지의 CI 실행은
 구세대 핀(s1a-only evidence env)이라 3종이 모두 무장 실행이었으므로 이 결함은
-잠복 상태이며, mint P7c-x(PR #626) 세대 전환에서 첫 발화가 예상된다. 전문·재현:
+잠복 상태이며, mint P7c-x(PR #626) 세대 전환에서 첫 발화가 예상되었다 — P7c-x는 N+18에서
+삭제되어 이 예상 발화는 더 이상 적용되지 않는다 (historical). 전문·재현:
 등록 문서 R4.
 
 **계약 고정 장치**: parse-side fail-closed (`judgment_cas.nim:939-940`:

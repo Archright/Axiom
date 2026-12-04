@@ -5,9 +5,9 @@ axiomLayer "presentation"
 
 ## Evidence CAS CLI — `ax evidence [ledger-append|ledger-lookup]`.
 ##
-## The CI-facing surface for the durable evidence side-ref ledger
-## (`refs/heads/axiom/evidence-cas`), mirroring the admission/cert ledger CLI
-## conventions:
+## The PROCESS-LOCAL CLI surface for the durable evidence side-ref ledger
+## (`refs/heads/axiom/evidence-cas`; local git only, no token, no network),
+## mirroring the admission/cert ledger CLI conventions:
 ##   ledger-append  — append one evidence record JSON file (idempotent per
 ##                    evidenceKey: an already-present key is a no-op success
 ##                    returning the existing entry; never duplicated)
@@ -15,8 +15,9 @@ axiomLayer "presentation"
 ##                    stdout (HIT → payload; missing/mismatch/corrupt →
 ##                    fail-closed non-zero exit)
 ##
-## Real network only via liveLedgerTransport (GITHUB_TOKEN); every failure
-## path exits non-zero (fail-closed), mirroring admission_cli conventions.
+## The ledger is process-local (`AXIOM_LEDGER_LOCAL_GIT_DIR`, else
+## `$AXIOM_STATE_DIR/.axiom/ledger/evidence-cas.git`); no network, no token.
+## Every failure path exits non-zero (fail-closed).
 
 import std/[json, os, strutils]
 import infrastructure/logging_facade
@@ -26,15 +27,15 @@ import verification/evidence_ledger
 import verification/ledger_side_ref
 
 const DefaultEvidenceRepo* = DefaultEvidenceCasRepo
-  ## Side-ref target repo: AXIOM_REPO env overrides; GitHub token = GITHUB_TOKEN.
-  ## The default value lives in evidence_ledger.DefaultEvidenceCasRepo — the
-  ## single definition (no duplicated repo state).
+  ## URL-shape repo identity for the shared LedgerTransport contract. The
+  ## local transport resolves the same shapes against git plumbing; no
+  ## network target is implied.
 
 proc evidenceRepo(): string {.raises: [].} =
   resolveEvidenceCasRepo()
 
-proc evidenceToken(): string {.raises: [].} =
-  getEnv("GITHUB_TOKEN", "")
+proc evidenceLocalDir(): string {.raises: [].} =
+  resolveEvidenceCasLocalDir()
 
 func hasHelpFlag(args: seq[string]): bool {.raises: [].} =
   for arg in args:
@@ -90,9 +91,9 @@ proc runLedgerAppendCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
     logInfo("evidence_cli", "ledger-append: " & parsedRes.error)
     return 1
   let parsed = parsedRes.get
-  let token = evidenceToken()
-  if token.len == 0:
-    logError("evidence_cli", "ledger-append: GITHUB_TOKEN not set (fail-closed)")
+  let localDir = evidenceLocalDir()
+  if localDir.len == 0:
+    logError("evidence_cli", "ledger-append: no local ledger root (set AXIOM_STATE_DIR or AXIOM_LEDGER_LOCAL_GIT_DIR; fail-closed)")
     return 1
   # Read + validate the record once — integrity before any transport.
   var text = ""
@@ -110,7 +111,7 @@ proc runLedgerAppendCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
     logError("evidence_cli", "ledger-append: " & recordOutcome.error)
     return 1
   let record = recordOutcome.get
-  let transport = liveLedgerTransport(token, parsed.refName)
+  let transport = localGitLedgerTransport(localDir, parsed.refName)
   var appendOutcome: Result[EvidenceAppendOutcome, string]
   try:
     appendOutcome = appendEvidence(transport, evidenceRepo(), record, parsed.refName)
@@ -173,13 +174,13 @@ proc runLedgerLookupCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
     logInfo("evidence_cli", "ledger-lookup: " & parsedRes.error)
     return 1
   let parsed = parsedRes.get
-  let token = evidenceToken()
-  if token.len == 0:
-    logError("evidence_cli", "ledger-lookup: GITHUB_TOKEN not set — ledger read refused (fail-closed)")
+  let localDir = evidenceLocalDir()
+  if localDir.len == 0:
+    logError("evidence_cli", "ledger-lookup: no local ledger root (set AXIOM_STATE_DIR or AXIOM_LEDGER_LOCAL_GIT_DIR; fail-closed)")
     return 1
   var lookupOutcome: Result[string, string]
   try:
-    lookupOutcome = lookupEvidence(liveLedgerTransport(token, parsed.refName), evidenceRepo(),
+    lookupOutcome = lookupEvidence(localGitLedgerTransport(localDir, parsed.refName), evidenceRepo(),
       parsed.evidenceKey, parsed.refName)
   except Exception as e:
     lookupOutcome = Result[string, string](ok: false, err: "lookup transport raised: " & e.msg)

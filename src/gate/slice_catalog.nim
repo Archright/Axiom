@@ -62,6 +62,8 @@ type
     inputProducers*: seq[string]     # upstream engine steps/jobs feeding this slice
     executorJobs*: seq[string]       # engine job patterns (verifier job)
     implemented*: bool               # promotion state (epoch manifest equality SSOT)
+    retired*: bool                   # retired slice (scope keys may be removed; never fires)
+    retiredScopeKeys*: seq[string]   # scope_<key> gates this retirement authorizes removing
     note*: string                    # binding rules / undetermined markers / plan references
 
 const
@@ -267,8 +269,10 @@ const
       requiresPolicies: @[],
       inputProducers: @["witness (SL-03)", "admission B-built ax (SL-08)"],
       executorJobs: @["admission-check", "certificate-mint (publish stage)"],
-      implemented: true,
-      note: "feat/admission-identity-reuse promotion: attestation_orchestrator planEvidenceCas/attestWitnessChainCas (HIT = section 15.3 sanctioned skip of stages b+c after full re-verification; MISS = fresh production + record emission) are consumed by admission-check attest and certificate-mint publish. Key-soundness: EvidenceKey excludes verifier artifact digest from identity - tools/hermetic_build.nim stamps BuildEnvGitHash/BuildDate into the binary, so the same tree rebuilt produces different bytes and hashing would cause a false MISS every CI run; artifact digest is stored only as record-level integrity metadata (see evidence_cas.nim)."),
+      implemented: false,
+      retired: true,
+      retiredScopeKeys: @["sl15"],
+      note: "RETIRED at epoch N+18 (2026-12-04): the remote evidence-cas runtime was purged; admission-check emits no evidence record, certificate-mint P7b is gone, and the local evidence transport is not a landed slice. Historical promotion: feat/admission-identity-reuse promotion: attestation_orchestrator planEvidenceCas/attestWitnessChainCas (HIT = section 15.3 sanctioned skip of stages b+c after full re-verification; MISS = fresh production + record emission) are consumed by admission-check attest and certificate-mint publish. Key-soundness: EvidenceKey excludes verifier artifact digest from identity - tools/hermetic_build.nim stamps BuildEnvGitHash/BuildDate into the binary, so the same tree rebuilt produces different bytes and hashing would cause a false MISS every CI run; artifact digest is stored only as record-level integrity metadata (see evidence_cas.nim)."),
     EpochSlice(id: "SL-16", name: "undetermined (plan-defined; engine mapping pending promotion)",
       engineFiles: @[],
       verificationSteps: @[],
@@ -301,8 +305,10 @@ const
                         "witness .semantic.judgment binding (SL-03 attest)",
                         "admission B-built ax (SL-08)"],
       executorJobs: @["admission-check", "certificate-mint (publish stage)"],
-      implemented: true,
-      note: "feat/judgment-cas-s1a promotion: verification/judgment_cas.nim 9-component closure identity (contract docs/spec/test_judgment_cas_contract.md section 4) + section 5 five-condition re-verification + fail-closed EXECUTED regression (section 6) are consumed by the admission-check plan step and certificate-mint P7c exactly-once append. Scope reuses the SL-15 (s1a golden block) gate - SL-18 is the test-judgment reuse mechanism itself (reclassification of judgment, not fresh-execution evidence - contract section 2). Non-pin engine (certificate-mint.yml) change is claimed by this slice promotion (G2b path 1); the pinned engine (admission-check.yml) is in the same transaction as the TWS record + manifest pin (G2a - ba827508f3ff7df4048703c54665532fa02e7394)."),
+      implemented: false,
+      retired: true,
+      retiredScopeKeys: @["sl15"],
+      note: "RETIRED at epoch N+18 (2026-12-04): judgment-plan/P7c/P7c-x are gone; the judgment library remains for M-tree identity/validator tests but is no longer a CI slice. Historical promotion: feat/judgment-cas-s1a promotion: verification/judgment_cas.nim 9-component closure identity (contract docs/spec/test_judgment_cas_contract.md section 4) + section 5 five-condition re-verification + fail-closed EXECUTED regression (section 6) are consumed by the admission-check plan step and certificate-mint P7c exactly-once append. Scope reuses the SL-15 (s1a golden block) gate - SL-18 is the test-judgment reuse mechanism itself (reclassification of judgment, not fresh-execution evidence - contract section 2). Non-pin engine (certificate-mint.yml) change is claimed by this slice promotion (G2b path 1); the pinned engine (admission-check.yml) is in the same transaction as the TWS record + manifest pin (G2a - ba827508f3ff7df4048703c54665532fa02e7394)."),
     EpochSlice(id: "SL-19", name: "third-party action generation cutover (node24 pin rotation)",
       engineFiles: @["admission-check.yml", "certificate-mint.yml", "runner-pool-acceptance.yml"],
       verificationSteps: @[

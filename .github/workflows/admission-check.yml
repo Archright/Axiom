@@ -734,10 +734,10 @@ jobs:
   # every non-success direct need red (fail-closed — prereg §2.4).
   # ───────────────────────────────────────────────────────────────────────
   admission-check:
-    # go-critical-lane is the CONSUMPTION EDGE: the armed attest stage below
-    # reads the per-lane judgment artifacts, so this job must start only
-    # after the lanes have published them (needs-edge ordering, never
-    # polling — the mint-prepare needs-rationale pattern).
+    # go-critical-lane is the VERDICT EDGE: the attest stage below no longer
+    # reads lane artifacts, but the admission verdict must start only after
+    # every lane succeeded or failed (needs-edge ordering, never polling — the
+    # mint-prepare needs-rationale pattern).
     # admission-independents is the PRODUCER EDGE for the identity/D9/
     # register values and evidence files the witness chain below consumes
     # (L3 prereg §2.1–§2.3 — the same needs-edge discipline).
@@ -975,7 +975,6 @@ jobs:
           #   SL-02 closure     → derived-closure load
           #   SL-03 evidence    → D9 staging + subject + witness
           #   SL-05 verdict     → predicate evaluation (dry-run)
-          #   SL-15 cas-reuse   → evidence-record emission + CAS env arming
           #                       (attest stage only)
           #   SL-20 surface     → [SL-20] repository surface admission
           #                       (attest stage only — B-built guard v2,
@@ -986,7 +985,7 @@ jobs:
           # NOTE: id regex allows SL-NN and SL-NNNN — SL-0713 is a SINGLE
           # catalog entry (SL-07 + SL-13 merged); 4-digit ids are valid.
           RPT="[slice-engine] epoch=$EPOCH implemented=$IMPL"
-          for spec in "sl08=SL-08" "sl01=SL-01" "sl02=SL-02" "sl03=SL-03" "sl05=SL-05" "sl15=SL-15" "sl20=SL-20" "sl21=SL-21"; do
+          for spec in "sl08=SL-08" "sl01=SL-01" "sl02=SL-02" "sl03=SL-03" "sl05=SL-05" "sl20=SL-20" "sl21=SL-21"; do
             key="${spec%%=*}"
             slice="${spec##*=}"
             if printf '%s' "$parsed" | jq -e --arg s "$slice" '.implementedSlices | index($s) != null' >/dev/null 2>&1; then
@@ -1662,41 +1661,12 @@ jobs:
       # proof_integrity + d2_golden + d2_persist), NOT in this job. Each
       # lane re-derives the same provisioning this job performs (B
       # checkout, slice engine, toolchain, base-artifact manifest verify),
-      # arms and plans ONLY its own subjects' Judgment CAS (same env/plan
-      # vocabulary the serial step consumed — read-only ledger consult
-      # through the B-built bin/ax), runs `make test-fast-one` per subject,
-      # and publishes (a) its per-subject judgment decision/record/evidence
-      # files and (b) its build/nimcache (test-mode compile supply) as
-      # run-scoped artifacts.
-      # THIS job consumes (a) below: the armed attest stage re-verifies
-      # every subject fail-closed exactly as the serial pipeline did
-      # (basis=REUSED → ledger re-fetch + full re-verification inside the
-      # attest step; basis=EXECUTED → the loop-staged evidence file is
-      # required; an unverifiable reuse can never certify). The decision
-      # files land at the workspace-root default paths the armed attest's
-      # `${AXIOM_JUDGMENT_CAS_*:-…}` fallbacks resolve to — the serial
-      # plan-stage GITHUB_ENV writes are superseded by these downloads, not
-      # re-implemented. (b) folds into the published B-cache carrier (J3
-      # acceleration, §3.1 — cache is acceleration, never evidence).
       # Ordering is the needs edge (go-critical-lane → admission-check),
       # never polling. Lane stderr is GitHub-native per-job logs;
       # fail-fast: false keeps every lane's transcript alive on partial
       # failure (merge_latency_decision_prereg_2026-10-14.md §8 — the
       # single-step lane pattern whose stderr-loss lineage motivated it
       # does not exist in this structure).
-      # ────────────────────────────────────────────────────────────────
-      - name: "[check] Download lane-0 judgment artifacts (s1a — lane handoff, fail-closed on landing)"
-        if: always() && inputs.stage == 'attest' && steps.venue.outputs.venue == 'landing'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: go-judgment-lane-0-${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}-${{ github.run_attempt }}
-          path: .
-      - name: "[check] Download lane-1 judgment artifacts (proof_integrity/d2_golden/d2_persist — lane handoff, fail-closed on landing)"
-        if: always() && inputs.stage == 'attest' && steps.venue.outputs.venue == 'landing'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: go-judgment-lane-1-${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}-${{ github.run_attempt }}
-          path: .
       # ────────────────────────────────────────────────────────────────
       # [independents] L3 file channel (prereg §2.2): the
       # admission-independents job stages draft-assembled.json + the
@@ -1769,152 +1739,25 @@ jobs:
           echo "PREFLIGHT PASS — attest leg: identity re-derivation + TWS pin pairing + policy SSOT contrast (venue=pull_request; preflight success ≠ landing evidence — ADR-0032 (f))"
 
       # ────────────────────────────────────────────────────────────────
-      # B/M execution accounting — the attest-side fail-closed cross-check
-      # of the lanes' execution records against the subjects' decision
-      # files. THIS is where a failed lane is prevented from minting a
-      # reusable PASS record: the mint's record files are staged by the
-      # armed attest branch BELOW, and that branch trusts the decision
-      # file's basis; this step proves the basis against the OBSERVED lane
-      # outcome first (decision basis=EXECUTED ⇒ the lane's exec record
-      # says verdict=PASS; basis=REUSED ⇒ a non-s1a subject with an
-      # UNKNOWN/REUSED row). It also re-derives the tested tree + overlay
-      # manifest digest from the _candidate checkout and exports the
-      # tested-tree identity the armed attest re-derives its closure under
-      # — plan (lane) and attest now see the SAME candidate tree, so a
-      # record minted under any other tree (the pre-split B-only era
-      # included) can never re-verify as THIS computation's fact.
-      # ────────────────────────────────────────────────────────────────
-      - name: "[check] GO execution accounting cross-check (exec records vs decisions, M-tree identity)"
-        if: inputs.stage == 'attest' && steps.venue.outputs.venue == 'landing' && steps.slice-engine.outputs.scope_sl15 == 'true'
-        run: |
-          set -euo pipefail
-          fail() { echo "[go-exec] FAIL — $1 (fail-closed)" >&2; exit 1; }
-          M_SHA="$(git -C "$GITHUB_WORKSPACE/_candidate" rev-parse HEAD)" \
-            || fail "_candidate HEAD unresolvable"
-          # M's tree must be readable by the workspace object store (the
-          # closure derivation shells `git ls-tree` against CWD) — local
-          # fetch from the candidate checkout, no network, no credentials.
-          git -C "$GITHUB_WORKSPACE" fetch --no-tags "$GITHUB_WORKSPACE/_candidate" "$M_SHA" \
-            || fail "cannot fetch M objects into the attest object store"
-          M_TREE="$(git -C "$GITHUB_WORKSPACE" rev-parse "${M_SHA}^{tree}")" \
-            || fail "M^{tree} unresolvable after fetch"
-          B_TREE="$(git -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}')" \
-            || fail "B^{tree} unresolvable"
-          # OVERLAY INPUT RULE — PER SUBJECT. A lane's exec records carry
-          # the digest of THAT lane's overlay inputs (the lane overlays
-          # `src` + `tests/golden` + its own matrix test list), so the
-          # cross-check must recompute the digest over the SAME list the
-          # producing lane overlaid — never over the union of every lane's
-          # inputs (that union matches no record: measured on merge-group
-          # run 39490305583 — lane-0's s1a record = f2600659…, lane-1's
-          # three probe records = a6df97db…). The list lives HERE, never in
-          # the record: a record may not nominate the inputs that are meant
-          # to justify it. lane-0 = s1a solo; lane-1 = the three probe
-          # subjects in ONE overlay (go-critical-lane matrix include).
-          declare -A OVERLAY_INPUTS=(
-            [s1a]="src tests/golden tests/unit/test_s1a_lean_golden.nim"
-            [proof_integrity]="src tests/golden tests/unit/proof_integrity_test.nim tests/unit/test_d2_golden.nim tests/unit/test_d2_persist.nim"
-            [d2_golden]="src tests/golden tests/unit/proof_integrity_test.nim tests/unit/test_d2_golden.nim tests/unit/test_d2_persist.nim"
-            [d2_persist]="src tests/golden tests/unit/proof_integrity_test.nim tests/unit/test_d2_golden.nim tests/unit/test_d2_persist.nim"
-          )
-          EXEC_SCHEMA="axiom.judgment.cas.execution.v2"
-          declare -A DEC_PATH=(
-            [s1a]="judgment-decision.json"
-            [proof_integrity]="judgment-decision-proof-integrity.json"
-            [d2_golden]="judgment-decision-d2-golden.json"
-            [d2_persist]="judgment-decision-d2-persist.json"
-          )
-          declare -A OVERLAY_DIGESTS=()
-          for sub in s1a proof_integrity d2_golden d2_persist; do
-            DEC="$GITHUB_WORKSPACE/${DEC_PATH[$sub]}"
-            EXEC="$GITHUB_WORKSPACE/go-exec-records/$sub.json"
-            [ -f "$EXEC" ] || fail "execution record missing for $sub — the lane's executed accounting is incomplete (fail-closed)"
-            [ -f "$DEC" ] || fail "decision file missing for $sub: $DEC (fail-closed)"
-            # Record shape (fail-closed): schema, subject identity, verdict
-            # and basis vocabularies.
-            [ "$(jq -r '.schemaVersion // ""' "$EXEC")" = "$EXEC_SCHEMA" ] \
-              || fail "exec record[$sub] schemaVersion mismatch (expected $EXEC_SCHEMA)"
-            [ "$(jq -r '.subject // ""' "$EXEC")" = "$sub" ] \
-              || fail "exec record[$sub] subject mismatch"
-            VERDICT="$(jq -r '.verdict // ""' "$EXEC")"
-            BASIS="$(jq -r '.basis // ""' "$EXEC")"
-            case "$VERDICT" in PASS|FAIL|UNKNOWN) ;; *) fail "exec record[$sub] verdict='$VERDICT' outside the vocabulary" ;; esac
-            case "$BASIS" in EXECUTED|REUSED|OFF) ;; *) fail "exec record[$sub] basis='$BASIS' outside the vocabulary" ;; esac
-            # Exact identity set: the record must name THIS run's executor
-            # tree, candidate tree, and overlay manifest digest.
-            [ "$(jq -r '.identities.executorTreeOid // ""' "$EXEC")" = "$B_TREE" ] \
-              || fail "exec record[$sub] executorTreeOid != B^{tree} (the record names another executor, fail-closed)"
-            [ "$(jq -r '.identities.candidateTreeOid // ""' "$EXEC")" = "$M_TREE" ] \
-              || fail "exec record[$sub] candidateTreeOid != M^{tree} (the record names another candidate, fail-closed)"
-            # Overlay manifest digest — recomputed HERE, per subject, over
-            # the SAME `git ls-tree -r --full-tree $M_TREE -- src
-            # tests/golden <lane tests>` composition the producing lane
-            # used (the lane's own overlay inputs).
-            OVERLAY_INPUT="${OVERLAY_INPUTS[$sub]:-}"
-            [ -n "$OVERLAY_INPUT" ] \
-              || fail "no overlay input rule for subject '$sub' — the lane overlay list is undeclared (fail-closed)"
-            # shellcheck disable=SC2086
-            OVERLAY_LIST="$(git -C "$GITHUB_WORKSPACE/_candidate" ls-tree -r --full-tree "$M_TREE" -- $OVERLAY_INPUT | LC_ALL=C sort)" \
-              || fail "overlay manifest list unreadable at attest for subject '$sub'"
-            [ -n "$OVERLAY_LIST" ] \
-              || fail "overlay manifest list empty at attest for subject '$sub'"
-            OVERLAY_DIGEST="$(printf '%s\n' "$OVERLAY_LIST" | sha256sum | awk '{print $1}')"
-            OVERLAY_DIGESTS[$sub]="$OVERLAY_DIGEST"
-            [ "$(jq -r '.identities.overlayManifestDigest // ""' "$EXEC")" = "$OVERLAY_DIGEST" ] \
-              || fail "exec record[$sub] overlayManifestDigest != the digest recomputed over its own lane's overlay inputs (fail-closed)"
-            # Decision↔outcome binding: an EXECUTED decision may only rest
-            # on an observed PASS — a failed lane's flushed evidence can
-            # never mint a reusable PASS record. A REUSED decision is only
-            # representable for a non-s1a probe subject, recorded as an
-            # UNKNOWN/REUSED row (the reuse authorization itself comes from
-            # the ledger record re-verification, never from this row).
-            DEC_BASIS="$(jq -r '.basis // ""' "$DEC")"
-            case "$DEC_BASIS" in
-              EXECUTED)
-                [ "$VERDICT" = "PASS" ] || fail "decision[$sub] basis=EXECUTED but the lane observed verdict=$VERDICT — a failed/unknown execution must never mint a reusable record (fail-closed)"
-                ;;
-              REUSED)
-                [ "$VERDICT" = "UNKNOWN" ] || fail "decision[$sub] basis=REUSED but exec verdict=$VERDICT (expected UNKNOWN — a skip is not an outcome, fail-closed)"
-                [ "$BASIS" = "REUSED" ] || fail "exec record[$sub] basis inconsistent with the REUSED decision (fail-closed)"
-                ;;
-              *)
-                fail "decision[$sub] basis='$DEC_BASIS' — armed-attest decisions must be EXECUTED or REUSED (fail-closed)"
-                ;;
-            esac
-            echo "[go-exec] exec record[$sub] OK — verdict=$VERDICT basis=$BASIS decision=$DEC_BASIS"
-          done
-          {
-            echo "GO_TESTED_TREE_OID=$M_TREE"
-            echo "GO_CANDIDATE_HEAD_SHA=$M_SHA"
-            for sub in s1a proof_integrity d2_golden d2_persist; do
-              echo "GO_OVERLAY_MANIFEST_DIGEST_${sub^^}=${OVERLAY_DIGESTS[$sub]}"
-            done
-          } >> "$GITHUB_ENV"
-          echo "[go-exec] tested tree = M^{tree} $M_TREE (overlay digests — s1a=${OVERLAY_DIGESTS[s1a]} proof_integrity=${OVERLAY_DIGESTS[proof_integrity]} d2_golden=${OVERLAY_DIGESTS[d2_golden]} d2_persist=${OVERLAY_DIGESTS[d2_persist]} — exported for the armed attest closure)" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      # ────────────────────────────────────────────────────────────────
       # Continuity witness — B-built ax runs the kernel chain a-f against the
       # staged evidence (H-derived data). lean/z3/ircheck come from the B
       # checkout + B-built artifact (setup-axiom-toolchain pins + ircheck at
-      # proofs/.lake/build/bin/ircheck, CWD = B workspace root). The SL-15
-      # CAS branch performs one READ-ONLY network consult (evidence ledger
-      # side-ref) when armed, which is why GITHUB_TOKEN is provided here;
-      # without it the ledger read refuses fail-closed and attest fails.
+      # proofs/.lake/build/bin/ircheck, CWD = B workspace root). Evidence
+      # CAS is retired: the witness chain re-executes fresh with no ledger
+      # read, no token, and no evidence/judgment record emission.
       # ────────────────────────────────────────────────────────────────
       - name: "[check] Attest witness-only (B-built ax kernel, H-derived data)"
         if: inputs.stage == 'attest' && steps.slice-engine.outputs.scope_sl08 == 'true' && steps.slice-engine.outputs.scope_sl03 == 'true' && steps.venue.outputs.venue == 'landing'
         env:
           SUBJECT_ID: ${{ env.SUBJECT_ID }}
           PR_NUMBER: ${{ github.event.pull_request.number || '0' }}
-          SCOPE_SL15: ${{ steps.slice-engine.outputs.scope_sl15 }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # Executor identity pin — the judgment closure's environment inputs
-          # (component 6: raw PATH/TMPDIR/AXIOM_*/cwd; component 9: canonical
-          # AXIOM_LEAN_CMD/PATH/TMPDIR) must be a deterministic function of the
-          # subject, never of the runner image generation. The three $HOME dirs
-          # are the ones setup-axiom-toolchain exports; the rest is FHS.
+          # Executor identity pin — the witness/attestation environment inputs
+          # (PATH/TMPDIR/AXIOM_*/cwd and AXIOM_LEAN_CMD/PATH/TMPDIR) must be a
+          # deterministic function of the runner contract, never of an ad-hoc
+          # image generation. The three $HOME dirs are setup-axiom-toolchain's;
+          # the rest is FHS.
           export PATH="$HOME/.local/bin:$HOME/.elan/bin:$HOME/.nimble/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
           export TMPDIR=""
           unset AXIOM_LEAN_CMD AXIOM_IRCHECK_CMD AXIOM_STATE_DIR
@@ -1923,65 +1766,6 @@ jobs:
           : "${SUBJECT_ID:?SUBJECT_ID not set}"
           [ -x "$GITHUB_WORKSPACE/proofs/.lake/build/bin/ircheck" ] \
             || { echo "[check] FAIL-CLOSED: B-built ircheck missing (proofs/.lake/build/bin/ircheck)" >&2; exit 1; }
-          # ── SL-15 admission evidence identity reuse (Evidence CAS) ──────
-          # scope_sl15=true arms the CAS branch of the B-built ax: the kernel
-          # consults the evidence ledger ref (READ-ONLY) and either reuses a
-          # stored evidence record (HIT — the sanctioned §15.3 skip of chain
-          # stages b+c, after full re-verification) or emits the canonical
-          # record file below for the trusted mint's exactly-once append
-          # (MISS). Tree OIDs arrive via env — the orchestrator has no git
-          # access; the stored subject carries only sha256(OID) (irreversible).
-          # NO-FIRE (epoch not implemented / slice absent) = zero behavior
-          # change: no CAS env, no record file, byte-identical legacy ax run.
-          EVIDENCE_CAS_RECORD="$GITHUB_WORKSPACE/evidence-record.json"
-          if [ "${SCOPE_SL15:-false}" = "true" ]; then
-            export AXIOM_EVIDENCE_CAS_ENABLED=1
-            if ! BASE_TREE_OID="$(git -C "$GITHUB_WORKSPACE" rev-parse "$B^{tree}")"; then
-              echo "[check] FAIL-CLOSED: cannot resolve base tree OID from B=${B:0:12}" >&2
-              exit 1
-            fi
-            export AXIOM_EVIDENCE_CAS_BASE_TREE_OID="$BASE_TREE_OID"
-            export AXIOM_EVIDENCE_CAS_HEAD_TREE_OID="${SUBJECT_HEAD_TREE_OID:-$HEAD_TREE_OID}"
-            export AXIOM_EVIDENCE_CAS_MERGE_TREE_OID="$MERGE_TREE_OID"
-            export AXIOM_EVIDENCE_CAS_RECORD_PATH="$EVIDENCE_CAS_RECORD"
-            echo "[check] AXIOM_EVIDENCE_CAS armed (base ${BASE_TREE_OID:0:12}, head ${SUBJECT_HEAD_TREE_OID:-$HEAD_TREE_OID}, merge ${MERGE_TREE_OID:0:12})"
-            # ── Judgment CAS (GO-critical judgment reuse ×4, contract §5 (d)) ──
-            # Same SL-15 scope. Each subject's plan-stage decision file drives
-            # its branch: REUSED → the ledger record is re-fetched and fully
-            # re-verified (a failure here fails the run — the test was
-            # skipped, so an unverifiable reuse can never certify);
-            # EXECUTED → the subject's loop-staged evidence file is required.
-            # The tested tree OID (contract component ⑤) is the SAME
-            # derivation as BASE_TREE_OID above (the workspace root IS the B
-            # checkout). s1a keeps its landed unsuffixed env names; the
-            # extension subjects are suffixed per subject.
-            export AXIOM_JUDGMENT_CAS_ENABLED=1
-            # B/M split: the closure re-derivation here uses the CANDIDATE's
-            # tree — the same value the lane's plan derived (the cross-check
-            # step above re-derived and exported it from _candidate). A
-            # decision file whose probe tree differs fails closed below
-            # (probeTreeOid binding), and a ledger record minted under any
-            # other tested tree can never re-verify as this run's fact.
-            GO_TESTED_TREE_OID="${GO_TESTED_TREE_OID:-}"
-            printf '%s' "$GO_TESTED_TREE_OID" | grep -qE '^[0-9a-f]{40}$' \
-              || { echo "[check] FAIL-CLOSED: GO_TESTED_TREE_OID missing/invalid — the execution-accounting cross-check must run first" >&2; exit 1; }
-            export AXIOM_JUDGMENT_CAS_TESTED_TREE_OID="$GO_TESTED_TREE_OID"
-            export AXIOM_JUDGMENT_CAS_RECORD_PATH="${AXIOM_JUDGMENT_CAS_RECORD_PATH:-$GITHUB_WORKSPACE/judgment-record.json}"
-            export AXIOM_JUDGMENT_CAS_DECISION_PATH="${AXIOM_JUDGMENT_CAS_DECISION_PATH:-$GITHUB_WORKSPACE/judgment-decision.json}"
-            export AXIOM_JUDGMENT_CAS_EVIDENCE_PATH="${AXIOM_JUDGMENT_CAS_EVIDENCE_PATH:-$GITHUB_WORKSPACE/judgment-evidence.json}"
-            export AXIOM_JUDGMENT_CAS_RECORD_PATH_PROOF_INTEGRITY="${AXIOM_JUDGMENT_CAS_RECORD_PATH_PROOF_INTEGRITY:-$GITHUB_WORKSPACE/judgment-record-proof-integrity.json}"
-            export AXIOM_JUDGMENT_CAS_DECISION_PATH_PROOF_INTEGRITY="${AXIOM_JUDGMENT_CAS_DECISION_PATH_PROOF_INTEGRITY:-$GITHUB_WORKSPACE/judgment-decision-proof-integrity.json}"
-            export AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_PROOF_INTEGRITY="${AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_PROOF_INTEGRITY:-$GITHUB_WORKSPACE/judgment-evidence-proof-integrity.json}"
-            export AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_GOLDEN="${AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_GOLDEN:-$GITHUB_WORKSPACE/judgment-record-d2-golden.json}"
-            export AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_GOLDEN="${AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_GOLDEN:-$GITHUB_WORKSPACE/judgment-decision-d2-golden.json}"
-            export AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_GOLDEN="${AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_GOLDEN:-$GITHUB_WORKSPACE/judgment-evidence-d2-golden.json}"
-            export AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_PERSIST="${AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_PERSIST:-$GITHUB_WORKSPACE/judgment-record-d2-persist.json}"
-            export AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_PERSIST="${AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_PERSIST:-$GITHUB_WORKSPACE/judgment-decision-d2-persist.json}"
-            export AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_PERSIST="${AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_PERSIST:-$GITHUB_WORKSPACE/judgment-evidence-d2-persist.json}"
-            echo "[check] AXIOM_JUDGMENT_CAS armed (tested tree ${BASE_TREE_OID:0:12}, subjects: s1a proof_integrity d2_golden d2_persist)"
-          else
-            echo "AXIOM_EVIDENCE_CAS: DISABLED (SL-15 NO-FIRE)"
-          fi
           # ADR-0027 (P1): --pr is omitted when PR_NUMBER=0 (merge_group — no PR
           # context); the CLI then records prNumber=0 in the witness provenance
           # (--pr requires a value > 0 if given).
@@ -2008,134 +1792,10 @@ jobs:
               --out witness.json
           fi
           sha256sum witness.json | awk '{print $1}' > witness.sha256
-          # SL-15 fail-closed: an armed CAS run MUST produce its evidence
-          # record — the trusted mint's append (certificate-mint P7b) refuses
-          # a run without it, so an absent record must die HERE, not move the
-          # failure downstream to a mint that cannot distinguish "no reuse"
-          # from "record lost".
-          if [ "${SCOPE_SL15:-false}" = "true" ]; then
-            [ -f "$EVIDENCE_CAS_RECORD" ] \
-              || { echo "[check] FAIL-CLOSED: AXIOM_EVIDENCE_CAS armed but no evidence record at $EVIDENCE_CAS_RECORD" >&2; exit 1; }
-            echo "[check] evidence record staged: $EVIDENCE_CAS_RECORD"
-            # Judgment CAS fail-closed (contract §6): an armed attest MUST
-            # produce EVERY subject's judgment record — absent = the branch
-            # never ran (inconsistent arming) and dies HERE, not downstream.
-            for judg_rec in \
-              "${AXIOM_JUDGMENT_CAS_RECORD_PATH}" \
-              "${AXIOM_JUDGMENT_CAS_RECORD_PATH_PROOF_INTEGRITY}" \
-              "${AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_GOLDEN}" \
-              "${AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_PERSIST}"; do
-              [ -f "$judg_rec" ] \
-                || { echo "[check] FAIL-CLOSED: AXIOM_JUDGMENT_CAS armed but no judgment record at $judg_rec" >&2; exit 1; }
-              echo "[check] judgment record staged: $judg_rec"
-            done
-            # SSOT subject set-equality (plan §4-2): the B-built ax's
-            # judgment-subjects projection IS the subject SSOT; the
-            # lane-emitted decision files must cover EXACTLY that set — no
-            # missing subject (never planned), no extra/stale decision file.
-            # The s1a decision keeps its landed byte shape (no subject field
-            # → "s1a"); the extension subjects carry their name.
-            SUBJECT_SET_DIR="$(mktemp -d)"
-            "$BIN_AX" cert judgment-subjects | sort -u > "$SUBJECT_SET_DIR/expected"
-            : > "$SUBJECT_SET_DIR/observed"
-            for judg_dec in "$GITHUB_WORKSPACE"/judgment-decision*.json; do
-              [ -f "$judg_dec" ] || continue
-              jq -r '.subject // "s1a"' "$judg_dec" >> "$SUBJECT_SET_DIR/observed"
-            done
-            sort -u "$SUBJECT_SET_DIR/observed" -o "$SUBJECT_SET_DIR/observed"
-            if [ "$(wc -l < "$SUBJECT_SET_DIR/expected")" -ne "$(wc -l < "$SUBJECT_SET_DIR/observed")" ] \
-              || [ -n "$(comm -3 "$SUBJECT_SET_DIR/expected" "$SUBJECT_SET_DIR/observed")" ]; then
-              echo "[check] FAIL-CLOSED: judgment decision subject set != SSOT — missing:[$(comm -23 "$SUBJECT_SET_DIR/expected" "$SUBJECT_SET_DIR/observed" | tr '\n' ' ')] extra:[$(comm -13 "$SUBJECT_SET_DIR/expected" "$SUBJECT_SET_DIR/observed" | tr '\n' ' ')] (plan §4-2)" >&2
-              exit 1
-            fi
-            echo "[check] judgment subject set == SSOT: $(tr '\n' ' ' < "$SUBJECT_SET_DIR/observed")($(wc -l < "$SUBJECT_SET_DIR/observed") subjects)"
-            # merge_group venue (redecision 2026-10-18 —
-            # docs/evidence/mg_reuse_policy_redecision_2026-10-18.md): every
-            # subject's basis is EXECUTED **or eligible REUSED** — REUSED is
-            # accepted ONLY with a valid rootRecord provenance marker
-            # ({evidenceKey 64-hex, payloadSha256 64-hex, executionEpoch
-            # non-empty} naming the same-generation pipeline-minted EXECUTED
-            # root the skip re-adopts). A REUSED without a valid marker — or
-            # any other non-EXECUTED basis — stays fail-closed exit 1.
-            if [ "$GITHUB_EVENT_NAME" = "merge_group" ]; then
-              : > "$SUBJECT_SET_DIR/non-executed"
-              for judg_dec in "$GITHUB_WORKSPACE"/judgment-decision*.json; do
-                [ -f "$judg_dec" ] || continue
-                if grep -q '"basis":"EXECUTED"' "$judg_dec"; then continue; fi
-                if grep -q '"basis":"REUSED"' "$judg_dec" \
-                  && [ "$(jq -r 'if (.rootRecord.evidenceKey // "" | test("^[0-9a-f]{64}$")) and (.rootRecord.payloadSha256 // "" | test("^[0-9a-f]{64}$")) and ((.rootRecord.executionEpoch // "") | length > 0) then "ok" else "bad" end' "$judg_dec")" = "ok" ]; then
-                  echo "[check] $(basename "$judg_dec") basis=REUSED — eligible reuse accepted (rootRecord marker $(jq -r '.rootRecord.evidenceKey' "$judg_dec" | cut -c1-12)…)"
-                else
-                  jq -r '.subject // "s1a"' "$judg_dec" >> "$SUBJECT_SET_DIR/non-executed"
-                fi
-              done
-              if [ -s "$SUBJECT_SET_DIR/non-executed" ]; then
-                echo "[check] FAIL-CLOSED: merge_group venue requires basis=EXECUTED or REUSED-with-valid-rootRecord-marker — rejected: $(tr '\n' ' ' < "$SUBJECT_SET_DIR/non-executed")" \
-                  "(REUSED-on-MG requires root-EXECUTED provenance — redecision 2026-10-18)" >&2
-                exit 1
-              fi
-              echo "[check] merge_group venue: all $(wc -l < "$SUBJECT_SET_DIR/observed") decision file(s) basis=EXECUTED or eligible-REUSED (rootRecord marker present)"
-            else
-              echo "[check] preflight venue: judgment ledger reuse preserved (REUSED basis allowed)"
-            fi
-            rm -rf "$SUBJECT_SET_DIR"
-          fi
           # ADR-0027 α: witness prHeadSha binds the SUBJECT head (H_PR on
           # merge_group); mergeSha/mergeTreeDigest bind the RUN head G.
           echo "[check] attest --witness-only PASS (subject head ${SUBJECT_HEAD:-$H}, subject tree ${SUBJECT_HEAD_TREE_OID:-$HEAD_TREE_OID}, merge tree $MERGE_TREE_OID, B ${B:0:12}, run ${{ github.run_id }}/${{ github.run_attempt }})"
 
-      - name: "[check] Upload evidence record (SL-15 admission identity reuse)"
-        # ATTEST stage, SL-15 scope only. The evidence record is the trusted
-        # mint's (P7b) exactly-once ledger-append input: produced on MISS
-        # (fresh evidence) or rebound on HIT (same key + same payload bytes —
-        # the append is an idempotent no-op). Cross-runner channel, same
-        # conventions as the admission-check artifact above: artifact identity
-        # = evidence-record-<candidate head>-<run_attempt> (the mint's
-        # want_name mirrors the same expression, so upload and lookup stay
-        # equal on BOTH events; the run_attempt suffix keeps re-runs from
-        # colliding under one identity — the mint's exactly-one check fails
-        # closed with found 2). `always()` keeps the record reachable for
-        # post-mortem when the attest chain failed AFTER producing it;
-        # if-no-files-found: warn — an unarmed run (SL-15 NO-FIRE) has no
-        # record by contract, and the armed-but-missing case already failed
-        # closed inside the attest step.
-        if: always() && inputs.stage == 'attest' && steps.slice-engine.outputs.scope_sl15 == 'true' && steps.venue.outputs.venue == 'landing'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: evidence-record-${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}-${{ github.run_attempt }}
-          path: evidence-record.json
-          if-no-files-found: warn
-          retention-days: 30
-
-      - name: "[check] Upload judgment record (s1a judgment CAS reuse)"
-        # ATTEST stage, SL-15 scope only. The judgment record is the trusted
-        # mint's (contract §7 — P7b-shape binding) exactly-once ledger-append
-        # input: produced on EXECUTED (fresh measured judgment) or rebound on
-        # REUSED (same key + same payload bytes — the append is an idempotent
-        # no-op). The decision file rides along (the honest basis record) and
-        # the evidence file (EXECUTED basis). Cross-runner channel, same
-        # artifact-identity conventions as the evidence record above.
-        if: always() && inputs.stage == 'attest' && steps.slice-engine.outputs.scope_sl15 == 'true' && steps.venue.outputs.venue == 'landing'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: judgment-record-${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}-${{ github.run_attempt }}
-          path: |
-            judgment-record.json
-            judgment-decision.json
-            judgment-evidence.json
-            judgment-record-proof-integrity.json
-            judgment-decision-proof-integrity.json
-            judgment-evidence-proof-integrity.json
-            judgment-record-d2-golden.json
-            judgment-decision-d2-golden.json
-            judgment-evidence-d2-golden.json
-            judgment-record-d2-persist.json
-            judgment-decision-d2-persist.json
-            judgment-evidence-d2-persist.json
-          if-no-files-found: warn
-          retention-days: 30
-
-      # ────────────────────────────────────────────────────────────────
       # Admission predicate evaluation — B-built bin/ax runs MergeAdmissible
       # for the PR (collectAdmissionFacts → MergeAdmissible) in DRY-RUN:
       # no server-side merge; the exit contract (dryRunExit — single source)
@@ -3182,12 +2842,11 @@ jobs:
           #   SL-02 closure     → derived-closure load
           #   SL-03 evidence    → D9 staging + subject + witness
           #   SL-05 verdict     → predicate evaluation (dry-run)
-          #   SL-15 cas-reuse   → evidence-record emission + CAS env arming
           #                       (attest stage only)
           # NOTE: id regex allows SL-NN and SL-NNNN — SL-0713 is a SINGLE
           # catalog entry (SL-07 + SL-13 merged); 4-digit ids are valid.
           RPT="[slice-engine] epoch=$EPOCH implemented=$IMPL"
-          for spec in "sl08=SL-08" "sl01=SL-01" "sl02=SL-02" "sl03=SL-03" "sl05=SL-05" "sl15=SL-15"; do
+          for spec in "sl08=SL-08" "sl01=SL-01" "sl02=SL-02" "sl03=SL-03" "sl05=SL-05" ; do
             key="${spec%%=*}"
             slice="${spec##*=}"
             if printf '%s' "$parsed" | jq -e --arg s "$slice" '.implementedSlices | index($s) != null' >/dev/null 2>&1; then
@@ -3889,7 +3548,7 @@ jobs:
       # `if-no-files-found: error` is the honest fail-closed for the
       # vanished-file anomaly. Name follows the ORCHESTRATOR CONTRACT
       # identity form: <role>-<candidate head>-<run_attempt>
-      # (admission-check / go-judgment-lane precedents; run_attempt here
+      # (run_attempt here
       # is the CALLER run's attempt — the same value the remaining job
       # re-derives at consumption).
       # 2026-11-04 subject-store inclusion (docs/evidence/
@@ -3956,23 +3615,6 @@ jobs:
   #     manifest-verified artifact — the B-built bin/ax is exactly what
   #     tests/config.nims' integrity guard requires before any test suite
   #     compiles.
-  #   * JUDGMENT CAS (SL-15) — each lane arms and plans ONLY its own
-  #     subjects, with the same vocabulary the serial step consumed:
-  #     AXIOM_JUDGMENT_CAS_ENABLED/TESTED_TREE_OID exported into GITHUB_ENV,
-  #     per-subject decision/record/evidence path envs,
-  #     read-only ledger consult through the B-built bin/ax (the tested
-  #     tree OID is derived HERE from the checkout — the same B^{tree} the
-  #     SL-15 CAS derives; the key can never rest on an unmeasured tree).
-  #     Fail directions stay asymmetric: every unverifiable state resolves
-  #     to EXECUTED — the plan never invents a reuse. basis=REUSED is the
-  #     sanctioned skip (the ledger record re-verifies AGAIN inside the
-  #     attest job's armed attest — a reuse is never self-certifying);
-  #     EXECUTED/OFF/absent runs the original test. Each lane publishes its
-  #     subjects' decision/record/evidence files; the attest job downloads
-  #     them (consumption needs-edge) and the armed attest re-verifies
-  #     every subject fail-closed — the record fail-closed loop there
-  #     requires EVERY subject's record, so a lane that skipped its upload
-  #     can never green the landing verdict.
   #   * FAILS ACCUMULATION / NON-ZERO PROPAGATION (E3) — per-test failure
   #     → FAILS++ → the lane's fail-closed exit 1 → this job red → callee
   #     workflow red → the caller's `attest` wrapper red → aggregate
@@ -3986,15 +3628,15 @@ jobs:
   #     lane IS a job; its transcript is the job's native log.
   #   * SKIPPED ≠ GREEN (§2-(v)) — on the landing venue a skipped or
   #     cancelled lane matrix is RED via go-critical-rollup (needs.result
-  #     enforcement) and, independently, via the admission-check job's
-  #     lane-artifact downloads (a skipped lane publishes no artifact → the
-  #     fail-closed download reds the attest stage).
+  #     enforcement). The admission-check job no longer downloads lane
+  #     artifacts (the evidence/judgment uploads are retired); rollup keeps
+  #     SKIPPED → RED.
   #   * CACHE ISOLATION (§2-(ii)/(iii), §3-4) — lanes share nothing: each
   #     runs on its own ephemeral runner, restores the read-only B-cache
   #     (publisher remains the sole save authority), and the only
   #     cross-runner channels are run-scoped artifacts of immutable inputs
-  #     (judgment files; nimcache content-addressed compile objects folded
-  #     by the ci-cache-publisher base-seed into the published B-cache
+  #     (candidate identity inputs; nimcache content-addressed compile objects
+  #     folded by the ci-cache-publisher base-seed into the published B-cache
   #     carrier — the J3 contract of the serial pipeline, supply re-sourced,
   #     semantics unchanged).
   # ────────────────────────────────────────────────────────────────
@@ -4095,7 +3737,7 @@ jobs:
       # ────────────────────────────────────────────────────────────────
       # SLICE ENGINE — verbatim copy of the admission-check job's step
       # (same authority + mapping). Manifest @B decides which semantic
-      # stages fire; scope_sl15 arms the lane's Judgment CAS, scope_sl08
+      # stages fire; scope_sl08
       # gates the base-artifact supply.
       # ────────────────────────────────────────────────────────────────
       - name: "[slice-engine] Load epoch manifest implementedSlices (B tree — scope authority)"
@@ -4130,7 +3772,7 @@ jobs:
           echo "epoch_id=$EPOCH" >> "$GITHUB_OUTPUT"
           echo "implemented_slices=$IMPL" >> "$GITHUB_OUTPUT"
           RPT="[slice-engine] epoch=$EPOCH implemented=$IMPL"
-          for spec in "sl08=SL-08" "sl15=SL-15"; do
+          for spec in "sl08=SL-08" ; do
             key="${spec%%=*}"
             slice="${spec##*=}"
             if printf '%s' "$parsed" | jq -e --arg s "$slice" '.implementedSlices | index($s) != null' >/dev/null 2>&1; then
@@ -4214,17 +3856,10 @@ jobs:
       # point where M's tree objects become resolvable in the EXECUTOR's
       # object store.
       #
-      # It runs BEFORE the M overlay, and therefore BEFORE the Judgment
-      # CAS plan, for two reasons that are fail-closed preconditions and
-      # not optimizations:
-      #   * the B-built bin/ax self-checks SourceCoherence against the
-      #     LIVE src/ (src/cli/main.nim) — once M's src/ is overlaid the
-      #     B-built binary refuses to run at all;
-      #   * the armed attest re-derives the judgment closure in a
-      #     B-pristine workspace, so the plan must observe the SAME
-      #     closure — otherwise the two evidence keys differ and the
-      #     attest refuses the decision file.
-      # The M-object fetch lives here for the same reason: the closure's
+      # It runs BEFORE the M overlay because the B-built bin/ax self-checks
+      # SourceCoherence against the LIVE src/ (src/cli/main.nim) — once M's
+      # src/ is overlaid the B-built binary refuses to run at all.
+      # The M-object fetch lives here for the same reason: the semantic-set
       # semantic-set derivation (component 5) shells `git ls-tree -r
       # <tested-tree>` against THIS repository, so M's tree must be
       # resolvable in the executor BEFORE the plan reads it.
@@ -4270,129 +3905,13 @@ jobs:
             echo "overlay_manifest_digest=$OVERLAY_DIGEST"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "AXIOM_JUDGMENT_OVERLAY_MANIFEST_DIGEST=$OVERLAY_DIGEST"
-          } >> "$GITHUB_ENV"
-          {
             echo "[candidate-identity] M(candidate) sha=$M_SHA tree=$M_TREE"
             echo "[candidate-identity] B(executor) tree=$B_TREE"
             echo "[candidate-identity] overlay_manifest_digest=$OVERLAY_DIGEST (src + tests/golden + ${{ matrix.tests }})"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       # ────────────────────────────────────────────────────────────────
-      # Judgment CAS plan — per-lane restriction of the serial step's plan
-      # (docs/spec/test_judgment_cas_contract.md, SL-15 scope): identical
-      # vocabulary, THIS lane's subjects only. Resolves each subject's
-      # reuse decision (read-only ledger consult through the B-built
-      # bin/ax) and writes the per-subject decision file the loop below
-      # consumes (basis=REUSED is the sanctioned skip) and the armed attest
-      # in the admission-check job consumes (basis=EXECUTED means the
-      # subject's evidence file is required there).
-      #
-      # ORDER (fail-closed, not an optimization): the plan runs BEFORE the
-      # M overlay, in a B-clean workspace.
-      #   * the B-built bin/ax self-checks SourceCoherence against the
-      #     LIVE src/ (src/cli/main.nim) — once M's src/ is overlaid the
-      #     B-built binary refuses to run at all;
-      #   * the armed attest re-derives the closure in a B-pristine
-      #     workspace, so the plan must observe the SAME closure — the two
-      #     evidence keys must agree or the attest refuses the decision.
-      # The tested tree stays the CANDIDATE's (M^{tree}) — the closure's
-      # semantic-set probe anchor and the decision provenance bind to the
-      # tree the overlay is cut from, never B's. A record minted under any
-      # other tested tree (the pre-split B-only era, a different candidate)
-      # can never re-derive this closure.
-      # ────────────────────────────────────────────────────────────────
-      - name: "[lane] Judgment CAS plan (subjects: ${{ matrix.subjects }} — SL-15 scope)"
-        if: steps.slice-engine.outputs.scope_sl15 == 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          LANE_SUBJECTS: ${{ matrix.subjects }}
-          # Landing venue MARKER (redecision 2026-10-18) — the callee inherits
-          # the caller event_name; the env only MARKS the landing venue for the
-          # plan (no consult block — eligible REUSED is admissible on the
-          # landing venue with its rootRecord marker). PR preflight keeps
-          # reuse, unchanged.
-          AXIOM_JUDGMENT_CAS_FORCE_EXECUTED: ${{ github.event_name == 'merge_group' && '1' || '' }}
-        run: |
-          set -euo pipefail
-          # Executor identity pin — the judgment closure's environment inputs
-          # (component 6: raw PATH/TMPDIR/AXIOM_*/cwd; component 9: canonical
-          # AXIOM_LEAN_CMD/PATH/TMPDIR) must be a deterministic function of the
-          # subject, never of the runner image generation. The three $HOME dirs
-          # are the ones setup-axiom-toolchain exports; the rest is FHS.
-          export PATH="$HOME/.local/bin:$HOME/.elan/bin:$HOME/.nimble/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-          export TMPDIR=""
-          unset AXIOM_LEAN_CMD AXIOM_IRCHECK_CMD AXIOM_STATE_DIR
-          BIN_AX="$GITHUB_WORKSPACE/bin/ax"
-          [ -x "$BIN_AX" ] || { echo "[lane] bin/ax missing — B build failed" >&2; exit 1; }
-          # B/M split: the TESTED tree is the CANDIDATE's (M^{tree}) — the
-          # closure's semantic-set probe anchor and the decision provenance
-          # bind to the tree the overlay is cut from, never B's.
-          JUDG_TESTED_TREE="${{ steps.candidate-identity.outputs.m_tree }}"
-          printf '%s' "$JUDG_TESTED_TREE" | grep -qE "^[0-9a-f]{40}\$" \
-            || { echo "[lane] FAIL-CLOSED: candidate tree OID missing/invalid — the candidate-identity step must run before the plan" >&2; exit 1; }
-          export AXIOM_JUDGMENT_CAS_ENABLED=1
-          export AXIOM_JUDGMENT_CAS_TESTED_TREE_OID="$JUDG_TESTED_TREE"
-          {
-            echo "AXIOM_JUDGMENT_CAS_ENABLED=1"
-            echo "AXIOM_JUDGMENT_CAS_TESTED_TREE_OID=$JUDG_TESTED_TREE"
-          } >> "$GITHUB_ENV"
-          # Per-subject plan: one decision/record/evidence file triple per
-          # subject (s1a keeps its landed unsuffixed names — byte-identical
-          # wire; the extension subjects are suffixed). The per-subject
-          # judgment-plan consults the SAME ledger read-only under the
-          # subject's own closure key.
-          for s in $LANE_SUBJECTS; do
-            case "$s" in
-              s1a)
-                DEC="$GITHUB_WORKSPACE/judgment-decision.json"
-                REC="$GITHUB_WORKSPACE/judgment-record.json"
-                EV="$GITHUB_WORKSPACE/judgment-evidence.json"
-                DEC_ENV="AXIOM_JUDGMENT_CAS_DECISION_PATH"
-                REC_ENV="AXIOM_JUDGMENT_CAS_RECORD_PATH"
-                EV_ENV="AXIOM_JUDGMENT_CAS_EVIDENCE_PATH"
-                ;;
-              proof_integrity)
-                DEC="$GITHUB_WORKSPACE/judgment-decision-proof-integrity.json"
-                REC="$GITHUB_WORKSPACE/judgment-record-proof-integrity.json"
-                EV="$GITHUB_WORKSPACE/judgment-evidence-proof-integrity.json"
-                DEC_ENV="AXIOM_JUDGMENT_CAS_DECISION_PATH_PROOF_INTEGRITY"
-                REC_ENV="AXIOM_JUDGMENT_CAS_RECORD_PATH_PROOF_INTEGRITY"
-                EV_ENV="AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_PROOF_INTEGRITY"
-                ;;
-              d2_golden)
-                DEC="$GITHUB_WORKSPACE/judgment-decision-d2-golden.json"
-                REC="$GITHUB_WORKSPACE/judgment-record-d2-golden.json"
-                EV="$GITHUB_WORKSPACE/judgment-evidence-d2-golden.json"
-                DEC_ENV="AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_GOLDEN"
-                REC_ENV="AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_GOLDEN"
-                EV_ENV="AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_GOLDEN"
-                ;;
-              d2_persist)
-                DEC="$GITHUB_WORKSPACE/judgment-decision-d2-persist.json"
-                REC="$GITHUB_WORKSPACE/judgment-record-d2-persist.json"
-                EV="$GITHUB_WORKSPACE/judgment-evidence-d2-persist.json"
-                DEC_ENV="AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_PERSIST"
-                REC_ENV="AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_PERSIST"
-                EV_ENV="AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_PERSIST"
-                ;;
-            esac
-            # SourceCoherence belt: the B-built bin/ax hashes the LIVE src/
-            # and refuses to run when it is not B's — so the plan MUST run
-            # before the M overlay. Fail closed if src/ already drifted.
-            git -C "$GITHUB_WORKSPACE" diff --quiet HEAD -- src \
-              || { echo "[lane] FAIL-CLOSED: workspace src/ is not B's — the Judgment CAS plan must run BEFORE the overlay" >&2; exit 1; }
-            env "$DEC_ENV=$DEC" "$REC_ENV=$REC" "$EV_ENV=$EV" \
-              "$BIN_AX" cert judgment-plan --subject "$s" --decision "$DEC"
-            echo "$DEC_ENV=$DEC" >> "$GITHUB_ENV"
-            echo "$REC_ENV=$REC" >> "$GITHUB_ENV"
-            echo "$EV_ENV=$EV" >> "$GITHUB_ENV"
-            [ -f "$DEC" ] \
-              || { echo "[lane] FAIL-CLOSED: judgment plan[$s] produced no decision file" >&2; exit 1; }
-            echo "[lane] judgment plan[$s] decision staged: $DEC"
-          done
-
-      # ────────────────────────────────────────────────────────────────
+      # Lane test scope — per-lane restriction of the GO-critical set
       # B/M OVERLAY — the lane tests the CANDIDATE, executed by B:
       #   * workspace src/ := M's src/ EXACTLY (delete + copy — no stale B
       #     files survive under src/),
@@ -4407,13 +3926,10 @@ jobs:
       # The overlay is content-addressed: overlay_manifest_digest = sha256
       # over the sorted (path, blob sha) list of the overlaid candidate tree
       # paths — derived pre-overlay by the candidate-identity step and
-      # re-derived here as an equality belt — consumed by the execution
-      # records + the attest-stage cross-check, so a record can never
-      # outlive the exact bytes it was minted under.
-      #
-      # ORDER: the overlay runs AFTER the Judgment CAS plan — the plan
-      # executes the B-built bin/ax, whose SourceCoherence self-check hashes
-      # the LIVE src/ and refuses to run once M's src/ is in place.
+      # re-derived here as an equality belt. The overlay runs after the
+      # candidate-identity step and before the lane test execution; the
+      # B-built bin/ax SourceCoherence self-check hashes the LIVE src/ and
+      # refuses to run once M's src/ is in place.
       # ────────────────────────────────────────────────────────────────
       - name: "[lane] Overlay M src/+GO-critical tests onto the B workspace (manifest digest, identity log)"
         id: overlay
@@ -4511,13 +4027,13 @@ jobs:
           mkdir -p /tmp/opencode
           # (a) The checker's own fixture battery (positive legacy + strict,
           # and every rejection class) — B-owned bytes, never overlaid, never
-          # CAS-eligible: it compiles against the OVERLAID src (M's
-          # kernel_acceptance_authority) but carries ITS OWN normative
+          # execution-record eligible: it compiles against the OVERLAID src
+          # (M's kernel_acceptance_authority) but carries ITS OWN normative
           # preimage formula.
           make test-fast-one T=tools/ci/check_evidence_id_contract.nim \
             || fail "evidenceId contract self-check battery failed (tool: tools/ci/check_evidence_id_contract.nim)"
           # The tool's own self-check names the contract version it enforces
-          # (the core SSOT constant) — export it for the execution records.
+          # (the core SSOT constant) — the assertion below pins that name.
           CONTRACT_VERSION="$(/tmp/opencode/ax-one --self-check 2>/dev/null | grep -o 'contract evidence-id-contract\.[a-z0-9.]*' | awk '{print $2}' || true)"
           printf '%s' "$CONTRACT_VERSION" | grep -qE '^evidence-id-contract\.[a-z0-9.]+$' \
             || fail "cannot read the contract version from the checker's self-check output"
@@ -4532,10 +4048,10 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # THE GO-CRITICAL TESTS — this lane's half of the DEBT#432 set, the
-      # serial step's loop vocabulary verbatim (RUN/PASS/FAIL markers,
-      # REUSED skip branch, EXECUTED basis reporting, FAILS accumulation,
-      # fail-closed aggregate exit) plus the parallel-era per-test LANE
-      # duration rows the GO-critical economics extractor consumes
+      # serial step's fresh-execution vocabulary (RUN/PASS/FAIL markers,
+      # EXECUTED reporting, FAILS accumulation, fail-closed aggregate exit)
+      # plus the per-test LANE duration rows the GO-critical economics
+      # extractor consumes
       # (tools/ci/go_critical_parallel_extraction.sh).
       # Non-zero propagation (E3): test failure → `nim c -r` non-zero →
       # make non-zero → FAILS>0 → this step exits 1 → lane job fails →
@@ -4545,10 +4061,9 @@ jobs:
       - name: "[lane] GO-critical admission tests (DEBT#432 — lane ${{ matrix.lane }}, fail-closed)"
         run: |
           set -euo pipefail
-          # Executor identity pin — must match the plan/attest blocks BYTE FOR
-          # BYTE: the evidence executionEpoch (and thus Judgment CAS reuse) is
-          # computed in THIS test process, so a different environment here
-          # would make every record stale against its own plan.
+          # Executor identity pin — every lane test process uses the same
+          # environment as the attest witness step. There is no ledger or
+          # decision reuse anymore; the pin keeps fresh execution reproducible.
           export PATH="$HOME/.local/bin:$HOME/.elan/bin:$HOME/.nimble/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
           export TMPDIR=""
           unset AXIOM_LEAN_CMD AXIOM_IRCHECK_CMD AXIOM_STATE_DIR
@@ -4569,210 +4084,28 @@ jobs:
           FAILS=0
           TOTAL=0
           PASS_N=0
-          REUSED_N=0
-          # Execution-record constants (the wire of the B/M/CAS execution
-          # accounting — schema + validators live in
-          # src/verification/judgment_cas.nim
-          # (JudgmentExecutionRecordSchema); the attest stage cross-checks
-          # these files against the subjects' decision files fail-closed).
-          EXEC_SCHEMA="axiom.judgment.cas.execution.v2"
-          B_TREE="${{ steps.overlay.outputs.b_tree }}"
-          M_SHA="${{ steps.overlay.outputs.m_sha }}"
-          M_TREE="${{ steps.overlay.outputs.m_tree }}"
-          OVERLAY_DIGEST="${{ steps.overlay.outputs.overlay_manifest_digest }}"
-          TOOLCHAIN_DIGEST="${{ steps.overlay.outputs.toolchain_digest }}"
-          CONTRACT_VERSION="${{ env.GO_CONTRACT_VERSION }}"
-          [ -n "$B_TREE" ] && [ -n "$M_TREE" ] && [ -n "$OVERLAY_DIGEST" ] \
-            || fail "overlay identity outputs missing — the overlay step must run first"
-          [ -n "$TOOLCHAIN_DIGEST" ] || fail "toolchain identity digest missing"
-          [ -n "$CONTRACT_VERSION" ] || fail "contract version missing (the contract-check step must run first)"
-          # Judgment identity belt — the tested tree the plan was minted with
-          # and the overlay digest the execution records carry must be the SAME
-          # values. AXIOM_JUDGMENT_CAS_TESTED_TREE_OID is the LIVE process
-          # contract of the plan (the closure's probe anchor);
-          # AXIOM_JUDGMENT_OVERLAY_MANIFEST_DIGEST is a workflow-internal
-          # consistency value (no process reads it). The belt binds only when
-          # the plan actually ran (SL-15 in scope) — a skipped plan carries no
-          # CAS identity to bind.
-          if [ "${AXIOM_JUDGMENT_CAS_ENABLED:-}" = "1" ]; then
-            [ "${AXIOM_JUDGMENT_CAS_TESTED_TREE_OID:-}" = "$M_TREE" ] \
-              || fail "AXIOM_JUDGMENT_CAS_TESTED_TREE_OID != the tested tree $M_TREE carried by the execution record (fail-closed)"
-            [ "${AXIOM_JUDGMENT_OVERLAY_MANIFEST_DIGEST:-}" = "$OVERLAY_DIGEST" ] \
-              || fail "AXIOM_JUDGMENT_OVERLAY_MANIFEST_DIGEST != the overlay manifest digest carried by the execution record (fail-closed)"
-          fi
-          mkdir -p go-exec-records
-          write_exec_record() {
-            local subject="$1" verdict="$2" basis="$3" key="$4" evsha="$5"
-            local ts; ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            jq -n \
-              --arg schema "$EXEC_SCHEMA" --arg subject "$subject" \
-              --arg verdict "$verdict" --arg basis "$basis" \
-              --arg key "$key" --arg evsha "$evsha" \
-              --arg executorTree "$B_TREE" --arg candidateTree "$M_TREE" \
-              --arg candidateHead "$M_SHA" --arg overlay "$OVERLAY_DIGEST" \
-              --arg bundle "$TOOLCHAIN_DIGEST" --arg contract "$CONTRACT_VERSION" \
-              --arg observed "$ts" \
-              '{schemaVersion:$schema, subject:$subject, verdict:$verdict,
-                basis:$basis, evidenceKey:$key, evidenceSha256:$evsha,
-                identities:{schemaVersion:$schema, executorTreeOid:$executorTree,
-                  candidateTreeOid:$candidateTree, candidateHeadSha:$candidateHead,
-                  overlayManifestDigest:$overlay, toolchainBundle:$bundle,
-                  contractVersion:$contract},
-                observedAtUtc:$observed}' > "go-exec-records/$subject.json"
-            echo "[admission-tests] exec-record[$subject] verdict=$verdict basis=$basis evidenceKey=${key:0:12} evidenceSha256=${evsha:0:12}"
-          }
-          subject_of() {
-            case "$1" in
-              tests/unit/test_s1a_lean_golden.nim) echo "s1a" ;;
-              tests/unit/proof_integrity_test.nim) echo "proof_integrity" ;;
-              tests/unit/test_d2_golden.nim) echo "d2_golden" ;;
-              tests/unit/test_d2_persist.nim) echo "d2_persist" ;;
-              *) echo "" ;;
-            esac
-          }
-          decision_of() {
-            case "$1" in
-              tests/unit/test_s1a_lean_golden.nim) echo "${AXIOM_JUDGMENT_CAS_DECISION_PATH:-}" ;;
-              tests/unit/proof_integrity_test.nim) echo "${AXIOM_JUDGMENT_CAS_DECISION_PATH_PROOF_INTEGRITY:-}" ;;
-              tests/unit/test_d2_golden.nim) echo "${AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_GOLDEN:-}" ;;
-              tests/unit/test_d2_persist.nim) echo "${AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_PERSIST:-}" ;;
-            esac
-          }
-          evidence_file_of() {
-            case "$1" in
-              tests/unit/test_s1a_lean_golden.nim) echo "${AXIOM_JUDGMENT_CAS_EVIDENCE_PATH:-}" ;;
-              tests/unit/proof_integrity_test.nim) echo "${AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_PROOF_INTEGRITY:-}" ;;
-              tests/unit/test_d2_golden.nim) echo "${AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_GOLDEN:-}" ;;
-              tests/unit/test_d2_persist.nim) echo "${AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_PERSIST:-}" ;;
-            esac
-          }
           for t in ${{ matrix.tests }}; do
-            SUB="$(subject_of "$t")"
-            [ -n "$SUB" ] || fail "unmapped GO-critical test '$t' — every lane test must have a judgment subject identity"
-            DEC="$(decision_of "$t")"
-            if [ -n "$DEC" ] && [ -f "$DEC" ]; then
-              # Decision-file identity belt: the decision the plan minted must
-              # name the SAME tested tree the execution record carries, and
-              # its basis must be one of the two admissible verdicts.
-              DEC_PROBE_TREE="$(jq -r '.probeTreeOid // ""' "$DEC" 2>/dev/null || true)"
-              [ "$DEC_PROBE_TREE" = "$M_TREE" ] \
-                || fail "decision[$SUB] probeTreeOid='$DEC_PROBE_TREE' != the tested tree $M_TREE (fail-closed)"
-              DEC_BASIS="$(jq -r '.basis // ""' "$DEC" 2>/dev/null || true)"
-              case "$DEC_BASIS" in
-                EXECUTED|REUSED) : ;;
-                *) fail "decision[$SUB] basis='$DEC_BASIS' is neither EXECUTED nor REUSED (fail-closed)" ;;
-              esac
-            fi
-            if [ -n "$DEC" ] && [ -f "$DEC" ] \
-               && grep -q '"basis":"REUSED"' "$DEC" 2>/dev/null; then
-              # The REUSED skip is admissible for EVERY judgment subject —
-              # s1a included (v5: the 2026-10-18 redecision became the
-              # contract). The authorization is never this lane: the stored
-              # record is re-fetched and FULLY re-verified by the armed
-              # attest (the 5 conditions of docs/spec/
-              # test_judgment_cas_contract.md §5), and the exec row records
-              # the skip as UNKNOWN/REUSED (a skip is not an outcome).
-              case "$SUB" in
-                s1a|proof_integrity|d2_golden|d2_persist)
-                  RKEY="$(jq -r '.evidenceKey // ""' "$DEC" 2>/dev/null || true)"
-                  echo "[admission-tests] SKIP — $t (AXIOM_JUDGMENT_CAS basis=REUSED — record re-verified at plan time, re-verified again at attest; rootRecord provenance required)"
-                  write_exec_record "$SUB" "UNKNOWN" "REUSED" "$RKEY" ""
-                  REUSED_N=$((REUSED_N + 1))
-                  continue
-                ;;
-              esac
-            fi
             TOTAL=$((TOTAL + 1))
             echo "[admission-tests] RUN make test-fast-one T=$t"
             t0=$(date +%s%3N)
             if make test-fast-one T="$t"; then
               t1=$(date +%s%3N)
               echo "[admission-tests] LANE lane=${{ matrix.lane }} $(basename "$t" .nim) duration_ms=$((t1 - t0)) — $t"
-              EVF="$(evidence_file_of "$t")"
-              EVSHA=""
-              if [ -n "$EVF" ] && [ -f "$EVF" ]; then
-                EVSHA="$(sha256sum "$EVF" | awk '{print $1}')"
-              fi
-              write_exec_record "$SUB" "PASS" "EXECUTED" \
-                "$(jq -r '.evidenceKey // ""' "$DEC" 2>/dev/null || true)" "$EVSHA"
               PASS_N=$((PASS_N + 1))
-              if [ "${AXIOM_JUDGMENT_CAS_ENABLED:-}" = "1" ]; then
-                echo "[admission-tests] PASS — $t (basis=EXECUTED — fresh judgment measured)"
-              else
-                echo "[admission-tests] PASS — $t"
-              fi
             else
               t1=$(date +%s%3N)
               echo "[admission-tests] LANE lane=${{ matrix.lane }} $(basename "$t" .nim) duration_ms=$((t1 - t0)) result=FAIL — $t"
               echo "[admission-tests] FAIL — $t (make test-fast-one non-zero)"
-              write_exec_record "$SUB" "FAIL" "EXECUTED" \
-                "$(jq -r '.evidenceKey // ""' "$DEC" 2>/dev/null || true)" ""
               FAILS=$((FAILS + 1))
             fi
           done
-          # Outcome-only rejection (v5): a lane must carry at least one
-          # OUTCOME — EXECUTED or verified-REUSED. A zero-outcome lane is
-          # never green (the theater prohibition). An all-REUSED lane IS
-          # admissible for every subject of the v5 generation: each REUSED
-          # row passed the 5 contract conditions at plan time and is fully
-          # re-verified by the armed attest — the lane itself never
-          # authorizes a skip.
-          if [ "$TOTAL" -lt 1 ] && [ "$REUSED_N" -lt 1 ]; then
-            fail "outcome-less lane — 0/$((TOTAL + REUSED_N)) GO-critical judgments carried an outcome (EXECUTED or verified-REUSED); a zero-outcome lane is never green (fail-closed)"
-          fi
-          # The s1a lane must show EXACTLY one GO-critical judgment — the
-          # terminal admission contract's own judgment — and its exec record
-          # must be EITHER the fresh EXECUTED+PASS row OR the UNKNOWN/REUSED
-          # row the reuse path writes (v5: the s1a judgment follows the same
-          # 5-condition machinery as the probe subjects; the attest re-checks
-          # the REUSED leg field-by-field against the re-fetched record).
+          [ "$TOTAL" -gt 0 ] || fail "zero GO-critical tests in lane (fail-closed)"
           if [ "${{ matrix.lane }}" = "0" ]; then
-            [ "$((TOTAL + REUSED_N))" -eq 1 ] || fail "s1a lane executed $((TOTAL + REUSED_N)) test(s) — expected exactly 1 (the 1/1 GO-critical contract)"
+            [ "$TOTAL" -eq 1 ] || fail "s1a lane executed $TOTAL test(s) — expected exactly 1 (the 1/1 GO-critical contract)"
             [ "$FAILS" -eq 0 ] || fail "s1a lane FAILED — the admission verdict cannot rest on an unexecuted/failed judgment"
-            # jq -e, not grep: the record is jq-pretty-printed
-            # ("verdict": "PASS" — with a space), so a byte-grep on the
-            # compact form can never match and the lane would fail after a
-            # PASSING test (measured: run 39480186867, lane-0 job — the
-            # record was written verdict=PASS/basis=EXECUTED and the guard
-            # still failed). jq validates the parsed value, independent of
-            # formatting.
-            [ -f go-exec-records/s1a.json ] \
-              && jq -e '(.verdict == "PASS" and .basis == "EXECUTED") or (.verdict == "UNKNOWN" and .basis == "REUSED")' go-exec-records/s1a.json >/dev/null 2>&1 \
-              || fail "s1a execution record missing or verdict/basis inconsistent — an EXECUTED+PASS row or a REUSED (UNKNOWN) row is required (fail-closed)"
-            echo "[admission-tests] s1a 1/1 — the s1a judgment is EXECUTED+PASS or REUSED (the 5-condition reuse path; the attest re-verifies the REUSED leg)"
           fi
           [ "$FAILS" -eq 0 ] || fail "$FAILS/$TOTAL GO-critical admission test(s) failed — the admission verdict cannot rest on an unsound verifier"
-          echo "[admission-tests] PASS — EXECUTED $PASS_N/$TOTAL, REUSED(skip) $REUSED_N (lane=${{ matrix.lane }}: ${{ matrix.tests }}); every GO-critical judgment carries an outcome (EXECUTED or REUSED — never none)"
-
-      # Judgment files → the attest job's armed attest (consumption
-      # needs-edge; artifact identity mirrors the judgment-record upload
-      # convention: <candidate head>-<run_attempt>). always(): post-mortem
-      # reachability when a lane failed AFTER producing records (the
-      # attest-side fail-closed record loop still decides). s1a's files are
-      # unsuffixed; the extension subjects are suffixed — the union of both
-      # lane artifacts is exactly the 12-file set the serial pipeline
-      # staged in one workspace.
-      - name: "[lane] Upload judgment files (post-mortem reachability — always)"
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: go-judgment-lane-${{ matrix.lane }}-${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}-${{ github.run_attempt }}
-          path: |
-            judgment-decision.json
-            judgment-record.json
-            judgment-evidence.json
-            judgment-decision-proof-integrity.json
-            judgment-record-proof-integrity.json
-            judgment-evidence-proof-integrity.json
-            judgment-decision-d2-golden.json
-            judgment-record-d2-golden.json
-            judgment-evidence-d2-golden.json
-            judgment-decision-d2-persist.json
-            judgment-record-d2-persist.json
-            judgment-evidence-d2-persist.json
-            go-exec-records/
-          if-no-files-found: warn
-          retention-days: 30
+          echo "[admission-tests] PASS — EXECUTED $PASS_N/$TOTAL (lane=${{ matrix.lane }}: ${{ matrix.tests }})"
 
       # Test-mode compile supply → the attest job's J3 fold (union into the
       # published `admission-check-base-nimcache` carrier — the serial

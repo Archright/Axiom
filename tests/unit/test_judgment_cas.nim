@@ -26,7 +26,7 @@ import verification/tested_tree_closure
 ## original verification runs" enforceable.
 ##
 ## Isolation: ledger interactions run through the injectable LedgerTransport
-## (in-memory FakeBackend — the test_attestation_evidence_cas pattern); no
+## (in-memory FakeBackend); no
 ## network call and no real ledger ref is ever touched. The plan and epoch
 ## groups derive the REAL judgment closure over this workspace (transitive
 ## test hash, golden fixtures, recipe, bundle digest, and the semantic set
@@ -663,21 +663,22 @@ block:
           recordNode{"payloadSha256"}.getStr() == sha256Hex(payloadBytes(epoch)),
           "the published record binds key + payload + payloadSha256")
 
-      # (d) REUSED without GITHUB_TOKEN → refused (the decision carries a
-      #     well-shaped rootRecord marker so the shape check passes and the
-      #     token check is the one that fires — G7(g) covers the marker-less
-      #     rejection that now precedes it)
+      # (d) REUSED without a local ledger root — refused (the decision
+      #     carries a well-shaped rootRecord marker so the shape check passes
+      #     and the local-root check is the one that fires — G7(g) covers
+      #     the marker-less rejection that now precedes it)
       writeFile(decisionPath, canonicalJsonString(%*{
         "basis": "REUSED", "evidenceKey": key, "reason": "test",
         "rootRecord": {"evidenceKey": key, "payloadSha256": hex64(971),
                         "executionEpoch": "e-g7d"}}))
       delEnv("AXIOM_JUDGMENT_CAS_EVIDENCE_PATH")
-      delEnv("GITHUB_TOKEN")
-      let noToken = runJudgmentAttestBranch()
-      expectErr("a REUSED basis without GITHUB_TOKEN is refused",
-        (if noToken.isErr: Result[string, string](ok: false, err: noToken.error)
+      delEnv("AXIOM_LEDGER_LOCAL_GIT_DIR")
+      delEnv("AXIOM_STATE_DIR")
+      let noLocalRoot = runJudgmentAttestBranch()
+      expectErr("a REUSED basis without a local ledger root is refused",
+        (if noLocalRoot.isErr: Result[string, string](ok: false, err: noLocalRoot.error)
          else: Result[string, string](ok: true, value: "armed")),
-        "GITHUB_TOKEN")
+        "AXIOM_LEDGER_LOCAL_GIT_DIR")
 
       # (e) an OFF decision under an armed attest → refused
       writeFile(decisionPath, canonicalJsonString(%*{
@@ -704,10 +705,9 @@ block:
       # (g) redecision 2026-10-18 — a REUSED decision WITHOUT the rootRecord
       #     provenance marker is refused at the shape check BEFORE any ledger
       #     IO (the skip's root EXECUTED record is unattributable → fail-
-      #     closed). A dummy token proves the rejection precedes the transport.
+      #     closed). No transport is constructed before the shape check.
       writeFile(decisionPath, canonicalJsonString(%*{
         "basis": "REUSED", "evidenceKey": key, "reason": "test"}))
-      putEnv("GITHUB_TOKEN", "test-token-marker-shape")
       let noMarker = runJudgmentAttestBranch()
       expectErr("a REUSED decision without the rootRecord marker is refused before any ledger IO (fail-closed)",
         (if noMarker.isErr: Result[string, string](ok: false, err: noMarker.error)
@@ -1474,17 +1474,19 @@ block:
         (if noMarker.isErr: Result[string, string](ok: false, err: noMarker.error)
          else: Result[string, string](ok: true, value: "armed")),
         "rootRecord")
-      # (iv-c) a well-marked REUSED without a token is still refused at the
-      #        token check (G7(d) parity)
+      # (iv-c) a well-marked REUSED without a local ledger root is still
+      #        refused at the local-root check (G7(d) parity)
       writeFile(decisionPath, canonicalJsonString(%*{
         "basis": "REUSED", "evidenceKey": key, "reason": "test",
         "rootRecord": {"evidenceKey": key, "payloadSha256": hex64(501),
                         "executionEpoch": epoch}}))
-      let noToken = runJudgmentAttestBranch()
-      expectErr("marker-env attest: well-marked REUSED without GITHUB_TOKEN is still refused (leg unchanged)",
-        (if noToken.isErr: Result[string, string](ok: false, err: noToken.error)
+      delEnv("AXIOM_LEDGER_LOCAL_GIT_DIR")
+      delEnv("AXIOM_STATE_DIR")
+      let noLocalRoot = runJudgmentAttestBranch()
+      expectErr("marker-env attest: well-marked REUSED without a local ledger root is still refused (leg unchanged)",
+        (if noLocalRoot.isErr: Result[string, string](ok: false, err: noLocalRoot.error)
          else: Result[string, string](ok: true, value: "armed")),
-        "GITHUB_TOKEN")
+        "AXIOM_LEDGER_LOCAL_GIT_DIR")
 
       removeDir(tmpDir)
     clearJudgmentEnv()

@@ -4,6 +4,13 @@ axiomLayer "infrastructure"
 
 ## Judgment CAS — content-addressed REUSE of the s1a golden judgment.
 ##
+## RETIRED LANDING PATH (historical): the content-addressed REUSE below was
+## the admission landing path; no live workflow exports/consults the ledger
+## for landing now. The module is RETAINED for the M-tree identity and the
+## validator/unit tests. Its live entry points are LOCAL wrappers only
+## (localGitLedgerTransport — no remote/GitHub ledger runtime). The P7b/P7c
+## mint references below are historical notes about the retired mint path.
+##
 ## Terminal outcome: the computation of an identical verification is reused,
 ## the reuse itself is verifiable, and if anything differs by even a little,
 ## the original verification must run again.
@@ -167,8 +174,10 @@ const
   JudgmentEnabledEnv* = "AXIOM_JUDGMENT_CAS_ENABLED"
   JudgmentRecordPathEnv* = "AXIOM_JUDGMENT_CAS_RECORD_PATH"
   JudgmentDecisionPathEnv* = "AXIOM_JUDGMENT_CAS_DECISION_PATH"
-    ## The plan stage's decision file ({basis, evidenceKey, reason} — written by
-    ## `ax cert judgment-plan --decision <path>`, consumed by the armed attest).
+    ## The plan stage's decision file ({basis, evidenceKey, reason}). The
+    ## former `ax cert judgment-plan --decision <path>` writer is DELETED
+    ## (historical/retired landing path); the file shape remains for the
+    ## local plan/attest wrappers and their tests.
   JudgmentTestedTreeOidEnv* = "AXIOM_JUDGMENT_CAS_TESTED_TREE_OID"
     ## The TESTED tree's git tree OID — the b-probe-tree ANCHOR (contract
     ## component ⑤'s probe, v3): the executor checkout's tree,
@@ -992,8 +1001,9 @@ type
 func judgmentEvidenceWire*(e: JudgmentMeasuredEvidence; completenessKeys: array[4, string];
                            executionEpoch: string): string {.raises: [].} =
   ## The canonical judgment projection — the payload bytes and the witness
-  ## projection source. The verdict field is REQUIRED (P7b-shape binding):
-  ## the projection states the verdict it claims. Pure function of its
+  ## projection source. The verdict field is REQUIRED (historical P7b-shape
+  ## binding — the retired mint path): the projection states the verdict it
+  ## claims. Pure function of its
   ## inputs: every member is closure-scoped (fold + the CLE closure-pure
   ## members + counts + verdict + epoch), so the same closure re-measured by
   ## a later run yields byte-identical payload. Provenance excluded.
@@ -1805,25 +1815,26 @@ proc planJudgmentCasWithTransport*(transport: LedgerTransport): JudgmentPlan {.
 proc planJudgmentCasForSubject*(s: JudgmentSubject): JudgmentPlan {.
   raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Live plan for one subject — GITHUB_TOKEN fail-closed (no token = no
-  ## ledger read = no reuse claim), transport = liveLedgerTransport.
+  ## Live plan for one subject — local-ledger fail-closed (no local root =
+  ## no ledger read = no reuse claim), transport = localGitLedgerTransport.
   let enabled = getEnv(JudgmentEnabledEnv, "")
   if judgmentDisabled(enabled):
     return JudgmentPlan(mode: jOff, reason: JudgmentEnabledEnv & " unset/0 (unarmed)",
       subject: subjectName(s))
-  let token = getEnv("GITHUB_TOKEN", "")
-  if token.len == 0:
+  let localDir = resolveEvidenceCasLocalDir()
+  if localDir.len == 0:
     return JudgmentPlan(mode: jExecuted,
-      reason: "GITHUB_TOKEN not set — ledger read refused, the original " &
+      reason: "local evidence ledger root not configured — ledger read refused, the original " &
         subjectName(s) & " execution runs (fail-closed)",
       subject: subjectName(s))
-  planJudgmentCasForSubjectWithTransport(s, liveLedgerTransport(token, EvidenceCasRefName))
+  planJudgmentCasForSubjectWithTransport(s,
+    localGitLedgerTransport(localDir, EvidenceCasRefName))
 
 proc planJudgmentCas*(): JudgmentPlan {.
   raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Live plan — GITHUB_TOKEN fail-closed (no token = no ledger read = no
-  ## reuse claim), transport = liveLedgerTransport against EvidenceCasRefName.
+  ## Live plan — local-ledger fail-closed (no local root = no ledger read =
+  ## no reuse claim), transport = localGitLedgerTransport against EvidenceCasRefName.
   planJudgmentCasForSubject(jsS1aGolden)
 
 # ---------------------------------------------------------------------------
@@ -1871,9 +1882,10 @@ func judgmentWitnessNode*(basis, evidenceKey, projection: string): JsonNode {.
     raises: [].} =
   ## The `.semantic.judgment` witness node: which basis produced the
   ## projection, the evidence key it belongs to, and the sha256 over the
-  ## EXACT projection bytes — the mint's P7c binds this digest to the ledger
-  ## payload before appending. Absent entirely on the unarmed path (the
-  ## witness bytes stay byte-identical to the pre-judgment-CAS format).
+  ## EXACT projection bytes — the retired mint's P7c (historical) bound this
+  ## digest to the ledger payload before appending. Absent entirely on the
+  ## unarmed path (the witness bytes stay byte-identical to the
+  ## pre-judgment-CAS format).
   %*{
     "basis": basis,
     "evidenceKey": evidenceKey,
@@ -1894,7 +1906,8 @@ func judgmentWitnessNodeFor*(s: JudgmentSubject; basis, evidenceKey,
 func validateJudgmentWitnessNode*(node: JsonNode): string {.raises: [].} =
   ## "" = a well-formed judgment witness binding; otherwise the rejection
   ## reason (fail-closed). Wire-shape validation only — the byte-level
-  ## projection↔ledger-record binding is the mint's P7c step.
+  ## projection↔ledger-record binding was the retired mint's P7c step
+  ## (historical), not this validator's.
   if node.isNil or node.kind != JObject:
     return "witness: judgment binding must be a JSON object (fail-closed)"
   let basis = node{"basis"}
@@ -2259,13 +2272,15 @@ proc runJudgmentAttestBranchForSubject*(s: JudgmentSubject): Result[JudgmentAtte
       return err("judgment_cas: REUSED decision carries no valid rootRecord " &
         "provenance marker — the skip's root EXECUTED record is unattributable " &
         "(fail-closed): " & shape)
-    let token = getEnv("GITHUB_TOKEN", "")
-    if token.len == 0:
-      return err("judgment_cas: REUSED basis requires GITHUB_TOKEN — a skipped " &
+    let localDir = resolveEvidenceCasLocalDir()
+    if localDir.len == 0:
+      return err("judgment_cas: REUSED basis requires a local evidence ledger " &
+        "root (set AXIOM_STATE_DIR or AXIOM_LEDGER_LOCAL_GIT_DIR) — a skipped " &
         subjectTag & " whose record cannot be re-verified fails the run (fail-closed)")
     var record: EvidenceCasRecord
     try:
-      let fetched = fetchEvidenceRecord(liveLedgerTransport(token, EvidenceCasRefName),
+      let fetched = fetchEvidenceRecord(
+        localGitLedgerTransport(localDir, EvidenceCasRefName),
         resolveEvidenceCasRepo(), freshKey, EvidenceCasRefName)
       if fetched.isErr:
         return err("judgment_cas: REUSED record fetch failed — the skipped " &

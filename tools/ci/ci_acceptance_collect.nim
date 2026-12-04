@@ -1740,7 +1740,6 @@ func isTextEvidence(name: string): bool {.raises: [].} =
 
 const
   AllowedArtifactPrefixes* = ["admission-verdict-", "admission-check-",
-                              "judgment-record-", "evidence-record-",
                               "subject-certificate-"]
   AllowedArtifactExact* = ["derived-closure", "ci-select-decision"]
 

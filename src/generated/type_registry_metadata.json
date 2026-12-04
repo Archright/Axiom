@@ -4360,17 +4360,6 @@
       "ignorable": false,
       "leanType": "Int",
       "module": "src/cli/cert_cli.nim",
-      "name": "runJudgmentPlanCli",
-      "resultConstraintTemplate": "(>= result 0)",
-      "returnType": "int",
-      "smtSort": "Int",
-      "typeCategory": "numeric"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Int",
-      "module": "src/cli/cert_cli.nim",
       "name": "runJudgmentSubjectsCli",
       "resultConstraintTemplate": "(>= result 0)",
       "returnType": "int",
@@ -5558,7 +5547,7 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/cli/evidence_cli.nim",
-      "name": "evidenceRepo",
+      "name": "evidenceLocalDir",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -5572,7 +5561,7 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/cli/evidence_cli.nim",
-      "name": "evidenceToken",
+      "name": "evidenceRepo",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -110653,35 +110642,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "AttestationResult",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "attestWitnessChainCas",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "AttestationResult",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[EvidenceCasRecord, string]",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "buildEvidenceCasRecord",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[EvidenceCasRecord, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "JsonNode",
       "module": "src/verification/attestation_orchestrator.nim",
       "name": "chainProvenanceAnchor",
@@ -110724,20 +110684,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "EvidenceCasPlan",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "disabledEvidenceCasPlan",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "EvidenceCasPlan",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/verification/attestation_orchestrator.nim",
       "name": "evidenceBundleDigest",
@@ -110755,35 +110701,6 @@
       "leanType": "String",
       "module": "src/verification/attestation_orchestrator.nim",
       "name": "evidenceBundleWire",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "evidenceCasDisabled",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "evidenceCasReuseLogLine",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -110883,35 +110800,6 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/verification/attestation_orchestrator.nim",
-      "name": "need",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[NormalizedEvidence, string]",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "normalizedEvidenceForRun",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[NormalizedEvidence, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/attestation_orchestrator.nim",
       "name": "opt",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -110953,34 +110841,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "EvidenceCasPlan",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "planEvidenceCas",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "EvidenceCasPlan",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "EvidenceCasPlan",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "planEvidenceCasWithTransport",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "EvidenceCasPlan",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Result[VerificationSubject, string]",
       "module": "src/verification/attestation_orchestrator.nim",
       "name": "reloadStoredSubject",
@@ -110990,36 +110850,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "Result[VerificationSubject, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[ReusedEvidence, string]",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "reuseEvidenceFromPayload",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[ReusedEvidence, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/attestation_orchestrator.nim",
-      "name": "reuseIrHashFromPayload",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
       "smtSort": "Int",
       "typeCategory": "result"
     },
@@ -120298,6 +120128,20 @@
       "returnType": "Result[EvidenceCasRecord, string]",
       "smtSort": "Int",
       "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/evidence_ledger.nim",
+      "name": "resolveEvidenceCasLocalDir",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,

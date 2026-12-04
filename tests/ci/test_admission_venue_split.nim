@@ -324,11 +324,19 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
           if "steps.slice-engine.outputs.scope_" in s.guard and not isException:
             check s.guard.contains(Landing)
 
-  test "landing-gated guard counts are exact (35 admission + 16 mint)":
+  test "landing-gated guard counts are exact (30 admission + 13 mint)":
     ## 정확 카운트: 무분별한 컨정크트 추가도 잡는다 — 새 landing 게드 스텝을
     ## 추가하면 이 카운트와 이 테스트를 함께 개정한다 (계약 핀).
+    ## Evidence-CAS retirement (2026-12-04,
+    ## docs/evidence/ci_epoch_record_evidence_cas_retirement_2026-12-04.md):
+    ## admission 35 → 30 — the five retired landing-gated steps are the two
+    ## lane judgment artifact downloads, the GO execution accounting
+    ## cross-check, and the evidence/judgment record uploads; mint 16 → 13 —
+    ## P7b, P7c and P7c-x were removed. The measured composition is the
+    ## authority; the derivations below are the pre-retirement history.
     ## Retroactive correction (measured 2026-11-27, the sixth instance of the
-    ## b1659ef16 precedent): this pin read 34, the tree measures 35. The cause
+    ## b1659ef16 precedent): this pin read 34 while the pre-retirement tree
+    ## measured 35. The cause
     ## is NOT an added landing-gated step. The last term of the chain above
     ## enumerates 6 landing-gated steps in the admission-independents job; that
     ## job actually carries 7, and the one omitted from the enumeration is
@@ -338,7 +346,8 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
     ## authority).
     ## Evidence: at every commit that touched admission-check.yml, including
     ## 8ec4c9dc (c021c338, 598b8e26, 8ec4c9dc, d949d1db, 1eaede8c, 7f3424cc),
-    ## the three-job measurement is 9 + 19 + 7 = 35 without exception. In
+    ## the pre-retirement three-job measurement was 9 + 19 + 7 = 35 without
+    ## exception. In
     ## particular the SL-20 / SL-21 guards carry no landing conjunct (pinned by
     ## the suite above), so neither contributes to this count - those two
     ## commits are NOT the cause of this pin.
@@ -375,36 +384,43 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
     for job in AdmissionJobs:
       for s in stepsOfJob(admissionPath, job):
         if s.guard.contains(Landing): inc nAdmission
-    check nAdmission == 35
-    ## 16 = 15 (venue split 계약) + 1 (P7c-x judgment CAS ledger append의
-    ## landing venue gate 복원분 — bc22d36b2, 2026-10-09 병합. 게드 추가 시
-    ## 본 핀 동시 개정 규칙이 누락돼 2026-10-10 재측정으로 소급 정합).
+    check nAdmission == 30
+    ## [pre-retirement] 16 = 15 (venue split 계약) + 1 (P7c-x judgment CAS
+    ## ledger append의 landing venue gate 복원분 — bc22d36b2, 2026-10-09 병합).
+    ## Evidence-CAS retirement (2026-12-04): P7b/P7c/P7c-x removed → 13.
     var nMint = 0
     for job in MintJobs:
       for s in stepsOfJob(mintPath, job):
         if s.guard.contains(Landing): inc nMint
-    check nMint == 16
+    check nMint == 13
 
   test "named heavy steps in admission-check are landing-gated":
     ## GO-critical 실행은 G2 세대(0848662fb, 2026-10-16)에서 go-critical-lane
     ## 잡으로 이동했다 — 직렬 실행 스텝 `[check] GO-critical admission tests`는
-    ## 이 잡에 더 이상 존재하지 않고, 본 잡 안의 착지 소비 경계는 레인 핸드오프
-    ## 다운로드 2스텝이다 (레인 잡 자체는 merge_group|workflow_call 한정 —
-    ## 잡 단위 landing-only).
+    ## 이 잡에 더 이상 존재하지 않는다 (레인 잡 자체는
+    ## merge_group|workflow_call 한정 — 잡 단위 landing-only).
+    ## Evidence-CAS retirement (2026-12-04): the lane judgment artifact
+    ## downloads, the GO execution accounting cross-check, and the evidence/
+    ## judgment record uploads are gone — the assertions below pin their
+    ## ABSENCE so a re-introduced landing step cannot hide behind the count.
     ## L3 split (2026-11-04): Core purity gate · Stage D9 evidence · Register
     ## subject가 admission-independents 잡으로 이동했다(아래 별도 스코프) — 본
     ## 잡의 착지 소비 경계는 job2a 핸드오프 다운로드 1스텝과 [guard]
-    ## needs-result 게이트로 늘었다.
+    ## needs-result 게이트다.
     for step in ["[check] Download base-built artifacts",
                  "[check] Verify artifact manifest",
-                 "[check] Download lane-0 judgment artifacts",
-                 "[check] Download lane-1 judgment artifacts",
                  "[check] Download admission-independents evidence",
                  "[guard] Every direct need must be success",
                  "[check] Attest witness-only",
                  "[check] Fetch subject-certificate artifact",
                  "[check] Admission predicate evaluation"]:
       check stepNamed(admissionPath, "admission-check", step).guard.contains(Landing)
+    for step in ["[check] Download lane-0 judgment artifacts",
+                 "[check] Download lane-1 judgment artifacts",
+                 "[check] GO execution accounting cross-check",
+                 "[check] Upload evidence record",
+                 "[check] Upload judgment record"]:
+      check stepsNamed(admissionPath, "admission-check", step).len == 0
     # build job heavy set
     for step in ["[build] Build bin/ax + harness from B",
                  "[build] Upload base-built artifacts",
@@ -440,14 +456,17 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
       check stepNamed(mintPath, "prepare", step).guard.contains(Landing)
     for step in ["(P1) [X]1 artifact identity",
                  "(P2) [X]2 file digest",
-                 "(P3) Bin/ax 준비",
+                 "(P3) Bin/ax supply",
                  "(P4) [X]3 field binding",
                  "(P5) [B2] (b) canonical tree identity",
                  "(P6) [B2] (c) gateway lane conclusion",
-                 "(P7) D6 + FF-CAS 3분기 reconciliation",
-                 "(P7b) [SL-15] evidence record",
-                 "(P7c) [SL-15] judgment record"]:
+                 "(P7) D6 + FF-CAS quarterly reconciliation"]:
       check stepNamed(mintPath, "publish", step).guard.contains(Landing)
+    # Evidence-CAS retirement: P7b/P7c/P7c-x are removed, not merely ungated.
+    for step in ["(P7b) [SL-15] evidence record",
+                 "(P7c) [SL-15] judgment record",
+                 "(P7c-x) [SL-15] extension judgment records"]:
+      check stepsNamed(mintPath, "publish", step).len == 0
 
   test "the publish activation guard (P0) stays venue-UNGATED (deliberate)":
     ## (P0)는 가벼운 API 재검증으로 PR publish preflight의 identity 내용이다 —

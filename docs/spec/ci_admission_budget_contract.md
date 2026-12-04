@@ -165,11 +165,10 @@ by job name, which would false-fail the non-required callee job of the same name
 `admission-check.yml`, and never by workflow, because sub-jobs (`go-critical-rollup`, the attest
 lanes) are legitimately conditional.
 
-Reuse and scoping are still permitted, but only inside an always-running adjudicator that
-emits an **explicit per-unit basis** (`EXECUTED | REUSED`), and a skipped lane MUST fail the
-rollup. This is already the repository's pattern, not a new invention:
-`admission-check.yml` emits `EXECUTED n/N, REUSED(skip) m` and asserts every GO-critical
-judgment carries one of the two, and `go-critical-rollup` fails closed on a skipped or
+Reuse and scoping are still permitted in principle, but only inside an always-running
+adjudicator that emits an **explicit per-unit basis** (`EXECUTED | REUSED`), and a skipped
+lane MUST fail the rollup. The current admission lane does not reuse: it always executes
+fresh and emits `PASS — EXECUTED N/N`, and `go-critical-rollup` fails closed on a skipped or
 cancelled lane. The same prohibition is stated for the publication venue as the
 "skipped-job = success" platform trap.
 
@@ -290,8 +289,9 @@ capability can keep growing off the critical chain immediately.
   automatic affected-test selection as nondeterministic (`Makefile:1515`).
 - Any new hash scheme, evidence CAS, or planner. `docs/spec/verification_dag_contract.md:19`
   lists "building a zero-base planner/CAS anew" as a **non-goal**, and `:125` forbids starting
-  frontier reuse before Phase 4 closure. Existing reuse surfaces (`evidence_cas`,
-  `judgment_cas`, gate memo) are consumed, not re-derived.
+  frontier reuse before Phase 4 closure. Existing reuse surfaces (the process-local
+  evidence ledger, the judgment validator library, gate memo) are consumed, not
+  re-derived.
 - `ciGeneration` (the CI cutover generation number) as an identity input. Existing identity
   wires purge it by contract.
 - Treating a cache hit, a workflow conclusion, or a timing metric as evidence.

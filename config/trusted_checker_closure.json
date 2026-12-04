@@ -39,7 +39,7 @@
     "src/cli/action_plan_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "19d5b09290e0af684db2dc8437ec72517c8e411b"
+      "sha": "09db134db81070f1243e86e4c43171f8ff2fe4f8"
     },
     "src/cli/admission_cli.nim": {
       "mode": "100644",
@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1fc9de8dce547b8ebd7848d6393ec114a54541d9"
+      "sha": "60cc9a3975dbc98c13ca2fa7269ff74ef32c023d"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -154,7 +154,7 @@
     "src/cli/evidence_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e14595ec6f943b0e8585ab69e865795e0e1a819c"
+      "sha": "05dd1331b914b614a058d395e538707c3118b608"
     },
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
@@ -264,7 +264,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d6353f7e2f9e2cf1d945670b36993374442d5797"
+      "sha": "734d6479aeeb1fbea40b186dc73ce1b94772ba7e"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -3444,12 +3444,12 @@
     "src/verification/attestation_orchestrator.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "14fb4482303a678c81cc28b746349ca014535133"
+      "sha": "05704f88a544a7ea4147e604347d896f324ac31b"
     },
     "src/verification/attestation_witness.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4664b7c05c3961a8b8def03631b450659bc824a9"
+      "sha": "adec717f16ee502d4f754ca589d0fc830bda202d"
     },
     "src/verification/ax_classify.nim": {
       "mode": "100644",
@@ -3674,12 +3674,12 @@
     "src/verification/evidence_cas.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b5bcf1fd4f68673f179c52a798f0906935a5b309"
+      "sha": "a84d30e1420a8f2799706f3404a77c364fbcf819"
     },
     "src/verification/evidence_ledger.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "363379a9dc686d34f27303f1cea795b04f49c7b4"
+      "sha": "8e77fc63329242cddc10011172bc82c7507fd56f"
     },
     "src/verification/evidence_validator.nim": {
       "mode": "100644",
@@ -3734,7 +3734,7 @@
     "src/verification/judgment_cas.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e4ce415d0a7366bfff5a7e3edc52a03bfbe019d6"
+      "sha": "56ae566cc6a0f85cc44be1d3b83ace62624283f6"
     },
     "src/verification/kernel_reexecution.nim": {
       "mode": "100644",
@@ -4214,7 +4214,7 @@
     "src/verification/semantic_set_derivation.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9c510a271743064dc5182a6be7092ce628bd9286"
+      "sha": "8f8dcb7036e723150288bbfbac4459d202f9f3d8"
     },
     "src/verification/solver/fixedpoint_engine.nim": {
       "mode": "100644",

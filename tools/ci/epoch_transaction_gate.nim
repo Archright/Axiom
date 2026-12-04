@@ -143,13 +143,14 @@ import core/trusted/axiom_pragmas_lite
 import gate/slice_catalog
 import core/policy/rotation_closure_facts
 import core/results
-import std/[os, osproc, strutils, sequtils, sets, json, parseopt, algorithm, options]
+import std/[os, osproc, strutils, sequtils, sets, tables, json, parseopt, algorithm, options]
 
 {.push raises: [].}
 
 const
-  ManifestSchemaNote = "5-field schema: ciEpochId, implementedSlices[], " &
-                       "notYetImplementedSlices[], productionExecutionPin, mode"
+  ManifestSchemaNote = "6-field schema: ciEpochId, implementedSlices[], " &
+                       "notYetImplementedSlices[], retiredSlices[], " &
+                       "productionExecutionPin, mode"
   ValidModes = ["ci-migration", "normal"]
   ReasonIncomplete = "EPOCH_TRANSACTION_INCOMPLETE"
   ReasonInconsistent = "EPOCH_TRANSACTION_INCONSISTENT"
@@ -224,12 +225,14 @@ proc parseJsoncFile(path: string): tuple[node: JsonNode, ok: bool] =
 
 proc gitShowFile(oid, path: string): tuple[bytes: string, code: int] {.axiomEffect: IoEffect.} =
   ## `git show <oid>:<path>` — file bytes at a git revision (base reads).
-  let r = execGit("show " & oid & ":" & quoteShell(path))
+  let p = path.replace('\\', '/')
+  let r = execGit("show " & oid & ":" & quoteShell(p))
   result = (r.outp, r.code)
 
 proc gitBlobSha(oid, path: string): tuple[sha: string, code: int] {.axiomEffect: IoEffect.} =
   ## `git rev-parse <oid>:<path>` — content-addressed blob sha (TWS pairing).
-  let r = execGit("rev-parse " & oid & ":" & quoteShell(path))
+  let p = path.replace('\\', '/')
+  let r = execGit("rev-parse " & oid & ":" & quoteShell(p))
   result = (r.outp, r.code)
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -243,7 +246,19 @@ func sortedCatalogIds(): seq[string] =
 
 func catalogImplementedIds(): seq[string] =
   for s in SliceCatalog:
-    if s.implemented:
+    if s.implemented and not s.retired:
+      result.add(s.id)
+  result.sort()
+
+func catalogNotYetIds(): seq[string] =
+  for s in SliceCatalog:
+    if not s.implemented and not s.retired:
+      result.add(s.id)
+  result.sort()
+
+func catalogRetiredIds(): seq[string] =
+  for s in SliceCatalog:
+    if s.retired:
       result.add(s.id)
   result.sort()
 
@@ -257,7 +272,7 @@ func catalogIdsUniquenessFailures(): seq[string] =
     seen.incl(s.id)
 
 func symmetricDiff(a, b: seq[string]): seq[string] =
-  ## Sorted symmetric difference — both directions, "양방향 등식".
+  ## Sorted symmetric difference -> both directions, "symmetric differences both empty".
   let sa = a.toHashSet()
   let sb = b.toHashSet()
   for x in a:
@@ -291,7 +306,7 @@ proc engineFires(sl: EpochSlice, engineRoot: string): tuple[found: bool, evidenc
           return (true, f & " :: " & step.stepNamePattern)
   result = (false, "")
 
-proc manifestFailures(headRoot: string): seq[string] {.axiomEffect: IoEffect.} =
+proc manifestFailures*(headRoot: string): seq[string] {.axiomEffect: IoEffect.} =
   ## Layer 2 — full content consistency judgment (working tree = head).
   let manifestPath = headRoot / EpochManifestPath
   let (manifest, parsedOk) = parseJsoncFile(manifestPath)
@@ -300,12 +315,19 @@ proc manifestFailures(headRoot: string): seq[string] {.axiomEffect: IoEffect.} =
                " (" & ManifestSchemaNote & ")")
     return
 
-  # ── schema: 5 fields, valid types/values ──
+  # schema: 6 fields, valid types/values
   let ciEpochId = jsonStr(manifest, "ciEpochId")
   let implemented = jsonStrArray(manifest, "implementedSlices")
   let notYet = jsonStrArray(manifest, "notYetImplementedSlices")
+  let retired = jsonStrArray(manifest, "retiredSlices")
   let pin = jsonStr(manifest, "productionExecutionPin")
   let mode = jsonStr(manifest, "mode")
+  if not manifest.hasKey("implementedSlices"):
+    result.add("manifest implementedSlices missing")
+  if not manifest.hasKey("notYetImplementedSlices"):
+    result.add("manifest notYetImplementedSlices missing")
+  if not manifest.hasKey("retiredSlices"):
+    result.add("manifest retiredSlices missing (" & ManifestSchemaNote & ")")
   if ciEpochId.len == 0:
     result.add("manifest ciEpochId missing/empty")
   if pin.len == 0:
@@ -315,52 +337,70 @@ proc manifestFailures(headRoot: string): seq[string] {.axiomEffect: IoEffect.} =
   if mode notin ValidModes:
     result.add("manifest mode invalid: '" & mode & "' (expected ci-migration|normal)")
 
-  # ── catalog self-invariants ──
+  # catalog self-invariants
   result.add(catalogIdsUniquenessFailures())
   let allIds = sortedCatalogIds()
 
-  # ── coverage: implemented ∪ notYet == catalog, disjoint, all known ──
+  # coverage: implemented + notYet + retired == catalog, disjoint
   let implSet = implemented.toHashSet()
   let notYetSet = notYet.toHashSet()
+  let retiredSet = retired.toHashSet()
   for x in implemented:
     if x notin allIds:
       result.add("manifest implementedSlices unknown slice id: " & x)
   for x in notYet:
     if x notin allIds:
       result.add("manifest notYetImplementedSlices unknown slice id: " & x)
+  for x in retired:
+    if x notin allIds:
+      result.add("manifest retiredSlices unknown slice id: " & x)
   for x in implSet * notYetSet:
     result.add("slice in BOTH implementedSlices and notYetImplementedSlices: " & x)
-  let covered = (implSet + notYetSet)
+  for x in implSet * retiredSet:
+    result.add("slice in BOTH implementedSlices and retiredSlices: " & x)
+  for x in notYetSet * retiredSet:
+    result.add("slice in BOTH notYetImplementedSlices and retiredSlices: " & x)
+  let covered = (implSet + notYetSet + retiredSet)
   for x in allIds:
     if x notin covered:
-      result.add("slice in NEITHER list (catalog coverage gap): " & x)
+      result.add("slice in NEITHER implemented/notYet/retired list (catalog coverage gap): " & x)
 
-  # ── 3-way equality: catalog ↔ manifest ↔ engine firing ──
+  # 3-way equality: catalog <-> manifest <-> engine firing
   let catalogImpl = catalogImplementedIds()
-  let diffCM = symmetricDiff(catalogImpl, implemented)
-  for d in diffCM:
-    result.add("catalog↔manifest implemented mismatch (" & d & ") — " &
+  let catalogNotYet = catalogNotYetIds()
+  let catalogRetired = catalogRetiredIds()
+  for d in symmetricDiff(catalogImpl, implemented):
+    result.add("catalog->manifest implemented mismatch (" & d & ") " &
+               ReasonInconsistent)
+  for d in symmetricDiff(catalogNotYet, notYet):
+    result.add("catalog->manifest notYet mismatch (" & d & ") " &
+               ReasonInconsistent)
+  for d in symmetricDiff(catalogRetired, retired):
+    result.add("catalog->manifest retired mismatch (" & d & ") " &
                ReasonInconsistent)
 
   var firingSet: seq[string]
   for s in SliceCatalog:
+    if s.retired:
+      # A retired slice's historical verificationSteps may share a live step
+      # with an active slice (SL-15 reuses SL-03's witness-only step), so
+      # firing is not a retirement signal. The manifest/catalog retirement
+      # equality plus the scope-key attribution below are the authority.
+      continue
     if not s.implemented:
       continue
     let (found, evidence) = engineFires(s, headRoot)
     if not found:
       result.add("implemented slice " & s.id & " has NO firing step in engine files (" &
-                 s.engineFiles.join(",") & ") — manifest↔engine gap: " &
+                 s.engineFiles.join(",") & ") -> manifest->engine gap: " &
                  ReasonInconsistent)
     else:
       firingSet.add(s.id & "@" & evidence)
   firingSet.sort()
-  # engine firing set == implemented set (양방향 등식 — the gate's third set).
   let firingIds = firingSet.mapIt(it.split("@")[0]).sorted()
-  # firingIds ⊆ implementation; equality holds iff every implemented slice
-  # fired above. Report the symmetric difference explicitly for the audit:
   let diffMF = symmetricDiff(implemented, firingIds)
   for d in diffMF:
-    result.add("manifest↔engine firing mismatch (" & d & ") — " &
+    result.add("manifest->engine firing mismatch (" & d & ") " &
                ReasonInconsistent)
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -422,7 +462,7 @@ proc pinFailures(manifest: JsonNode, baseOid, headOid: string): seq[string] {.ax
     let (bTws, bBlob, bFails) = pinRecordAt(baseOid)
     result.add(bFails)
     if bFails.len == 0 and bTws != bBlob:
-      result.add("base-state engine↔pin gap: git blob sha(" & EngineMappingDir &
+      result.add("base-state engine->pin gap: git blob sha(" & EngineMappingDir &
                  "/admission-check.yml)='" & bBlob & "' != TWS '" & bTws &
                  "' @ " & baseOid & " (base binding broken — TWS ATOMICITY " &
                  "violated): " & ReasonInconsistent)
@@ -432,9 +472,9 @@ proc pinFailures(manifest: JsonNode, baseOid, headOid: string): seq[string] {.ax
     if manifestPin != hTws:
       result.add("pin mismatch: manifest.productionExecutionPin='" & manifestPin &
                  "' != HEAD TWS " & ProductionPinRecordField & "='" & hTws &
-                 "' (manifest↔pin gap): " & ReasonInconsistent)
+                 "' (manifest->pin gap): " & ReasonInconsistent)
     if hTws != hBlob:
-      result.add("engine↔pin gap: git blob sha(" & EngineMappingDir &
+      result.add("engine->pin gap: git blob sha(" & EngineMappingDir &
                  "/admission-check.yml)='" & hBlob & "' != TWS '" & hTws &
                  "' @ " & headOid & " (TWS ATOMICITY violated): " &
                  ReasonInconsistent)
@@ -482,7 +522,8 @@ proc manifestFieldState(base, head: string): tuple[sliceFieldsChanged,
     return (true, true)
   result.sliceFieldsChanged =
     jsonStrArray(bN, "implementedSlices") != jsonStrArray(hN, "implementedSlices") or
-    jsonStrArray(bN, "notYetImplementedSlices") != jsonStrArray(hN, "notYetImplementedSlices")
+    jsonStrArray(bN, "notYetImplementedSlices") != jsonStrArray(hN, "notYetImplementedSlices") or
+    jsonStrArray(bN, "retiredSlices") != jsonStrArray(hN, "retiredSlices")
   result.pinFieldChanged = jsonStr(bN, "productionExecutionPin") != jsonStr(hN, "productionExecutionPin")
 
 func catalogProjectionDiffers(baseManifest: JsonNode): bool =
@@ -494,17 +535,22 @@ func catalogProjectionDiffers(baseManifest: JsonNode): bool =
   ## Fail-closed (true) on a missing/non-object base manifest.
   if baseManifest == nil or baseManifest.kind != JObject:
     return true
-  var headImpl, headNotYet: seq[string]
+  var headImpl, headNotYet, headRetired: seq[string]
   for s in SliceCatalog:
-    if s.implemented:
+    if s.retired:
+      headRetired.add(s.id)
+    elif s.implemented:
       headImpl.add(s.id)
     else:
       headNotYet.add(s.id)
   headImpl.sort()
   headNotYet.sort()
+  headRetired.sort()
   let baseImpl = jsonStrArray(baseManifest, "implementedSlices")
   let baseNotYet = jsonStrArray(baseManifest, "notYetImplementedSlices")
-  result = baseImpl != headImpl or baseNotYet != headNotYet
+  let baseRetired = jsonStrArray(baseManifest, "retiredSlices")
+  result = baseImpl != headImpl or baseNotYet != headNotYet or
+           baseRetired != headRetired
 
 proc catalogSemanticallyChanged(base: string): bool {.axiomEffect: IoEffect.} =
   ## Layer-1 G1 trigger read: the base manifest (git OID) vs the head catalog
@@ -584,7 +630,7 @@ proc twsFieldState(base, head: string): tuple[pinValueChanged,
   ## the writer identity, and the path-set anchor (pathSetDigest) are all
   ## epoch-authority changes; a closure re-anchor with ALL of them unchanged is
   ## a closure re-anchor, not a pin change. The ONE exception is the
-  ## legacy→split layout migration: the digest APPEARS while the pin value,
+  ## legacy->split layout migration: the digest APPEARS while the pin value,
   ## writer identity AND the closure line-set stay identical (the records
   ## merely moved documents) — that is a trust-surface transition judged by the
   ## App/rotation lane, not an engine-pin change. Fail-closed: unreadable,
@@ -611,7 +657,7 @@ proc engineFileClaimedByPromotion(engineFile, base, head: string): bool {.axiomE
   ## G2b — is a NON-pinned engine mapping change claimed by a slice promotion
   ## inside the same PR? Promotion = the manifest's implementedSlices GAINS at
   ## least one slice whose catalog engineFiles contain the changed file (the
-  ## catalog implemented false→true pairing itself is enforced by G1).
+  ## catalog implemented false->true pairing itself is enforced by G1).
   ## Reads both manifests as git OIDs (deterministic); the engineFiles come
   ## from the compiled SliceCatalog (head revision — the gate is built from
   ## the head checkout). Unreadable/unparsable manifest = fail-closed (false).
@@ -637,74 +683,112 @@ proc engineFileClaimedByPromotion(engineFile, base, head: string): bool {.axiomE
         return true
   false
 
-func jobScopeCondsIn(line: string): int =
-  ## Occurrences of a JOB-LEVEL scope gate reference
-  ## (`needs.<job>.outputs.scope_`) inside one line.
-  ##
-  ## Why this counter exists (2026-10-20): the step-level counter
-  ## (`steps.slice-engine.outputs.scope_`) is blind to job-level scope gates.
-  ## In runner-pool-acceptance.yml the SL-09 lane gates are job-level
-  ## (`needs.<job>.outputs.scope_sl09`), so a repair could DROP such a
-  ## conjunct (or replace it with an always-true expression) and the
-  ## step-level surface would stay unchanged — the ratchet would stay green
-  ## while the gate silently disappeared. The job-level surface is the
-  ## dominant one (6 job-level gates vs 5 step-level conditions in that
-  ## engine), so it is counted explicitly.
-  ##
-  ## Only `if:` lines are counted: a *consumer* of a scope output (e.g. an
-  ## env binding in an aggregate job) is not a gate, and counting it would
-  ## make the counter fail on a legitimate consumer removal (false positive
-  ## on non-weakening refactors).
-  var i = 0
-  while true:
-    let idx = line.find("needs.", i)
-    if idx < 0:
-      return result
-    let restStart = idx + "needs.".len
-    let dot = line.find(".", restStart)
-    if dot < 0:
-      return result
-    if dot + 1 < line.len and line[dot + 1 .. ^1].startsWith("outputs.scope_"):
-      inc result
-    i = restStart
+proc manifestArrayAt(oid, field: string): seq[string] {.axiomEffect: IoEffect.} =
+  ## Read a string-array field from the epoch manifest at a git OID.
+  ## Unreadable/unparsable = empty (callers fail closed).
+  let (bytes, code) = gitShowFile(oid, EpochManifestPath)
+  if code != 0:
+    return @[]
+  try:
+    let n = parseJson(bytes)
+    if n == nil or n.kind != JObject:
+      return @[]
+    result = jsonStrArray(n, field)
+  except CatchableError:
+    return @[]
+
+proc newlyRetiredSlices(base, head: string): seq[EpochSlice] {.axiomEffect: IoEffect.} =
+  ## Slices whose manifest retiredSlices membership was added in this diff.
+  let baseRetired = manifestArrayAt(base, "retiredSlices")
+  let headRetired = manifestArrayAt(head, "retiredSlices")
+  for id in headRetired:
+    if id in baseRetired:
+      continue
+    for s in SliceCatalog:
+      if s.id == id:
+        result.add(s)
+
+proc engineFileClaimedByRetirement(engineFile, base, head: string): bool {.axiomEffect: IoEffect.} =
+  ## G2 retirement attribution: the changed engine file belongs to a slice
+  ## retired in this same PR (manifest retiredSlices gained the id).
+  for s in newlyRetiredSlices(base, head):
+    if engineFile in s.engineFiles:
+      return true
+
+proc retiredScopeKeysForEngine(engineFile, base, head: string): HashSet[string] {.axiomEffect: IoEffect.} =
+  ## Scope keys whose removal is authorized by newly retired slices that
+  ## claim this engine file. Empty = no retirement removal is allowed.
+  for s in newlyRetiredSlices(base, head):
+    if engineFile in s.engineFiles:
+      for key in s.retiredScopeKeys:
+        result.incl(key)
 
 func scopeGateCounts(fileBytes: string): tuple[scopeConds: int, engineSteps: int, jobScopeConds: int] {.raises: [].} =
-  ## Path-2 condition (b): the `scope_` gate surface of a non-pinned engine
-  ## file. scopeConds = occurrences of `steps.slice-engine.outputs.scope_`
-  ## (the gate-consuming `if:` conditions); engineSteps = occurrences of the
-  ## `[slice-engine]` step declarations; jobScopeConds = occurrences of
-  ## JOB-LEVEL scope gate references (`needs.<job>.outputs.scope_`) on `if:`
-  ## lines. Deterministic, comment-proof (step-name lines + gate-consumption
-  ## lines only).
+  ## Mechanical surface counters preserved from path-2 repair: step-level
+  ## scope conditions, [slice-engine] declarations, and job-level gates.
   for line in fileBytes.splitLines():
     if line.contains("steps.slice-engine.outputs.scope_"):
       inc result.scopeConds
     if line.strip().startsWith("- name:") and line.contains("[slice-engine]"):
       inc result.engineSteps
-    if line.strip().startsWith("if:"):
-      result.jobScopeConds += jobScopeCondsIn(line)
+    if line.strip().startsWith("if:") and line.contains("needs."):
+      inc result.jobScopeConds
 
-proc engineRepairScopeCounts(engineFile, base, head: string): tuple[ok: bool, detail: string] {.axiomEffect: IoEffect.} =
-  ## Path-2 condition (b) — mechanical non-decreasing check over the changed
-  ## non-pinned engine file at both revisions (git OIDs, deterministic).
-  ## A repair must never shrink the gate surface (gate removal/weakening is
-  ## blocked); unreadable file at either revision = fail-closed.
+func scopeKeyCounts(fileBytes: string): CountTable[string] {.raises: [].} =
+  ## Count gate-consumed `scope_<key>` occurrences (step-level condition
+  ## lines + job-level `if:` gates) so retirement can authorize exactly the
+  ## named keys instead of weakening the non-decreasing ratchet globally.
+  for line in fileBytes.splitLines():
+    let stripped = line.strip()
+    let relevant = line.contains("steps.slice-engine.outputs.scope_") or
+                   (stripped.startsWith("if:") and line.contains("needs."))
+    if not relevant:
+      continue
+    var pos = 0
+    while true:
+      let idx = line.find("outputs.scope_", pos)
+      if idx < 0:
+        break
+      var j = idx + "outputs.scope_".len
+      var key = ""
+      while j < line.len and (line[j] in {'a' .. 'z', 'A' .. 'Z', '0' .. '9', '_'}):
+        key.add(line[j])
+        inc j
+      if key.len > 0:
+        result.inc(key)
+      pos = j
+
+proc engineRepairScopeCounts*(engineFile, base, head: string,
+                             allowedKeys: HashSet[string] = initHashSet[string]()):
+                             tuple[ok: bool, detail: string] {.axiomEffect: IoEffect.} =
+  ## Mechanical non-decreasing check over the changed engine file at both
+  ## revisions. `allowedKeys` is non-empty only for a slice retired in this
+  ## PR; every removed scope_<key> must be named there. Gate removal outside
+  ## retirement attribution is blocked.
   let (bBytes, bCode) = gitShowFile(base, EngineMappingDir / engineFile)
   let (hBytes, hCode) = gitShowFile(head, EngineMappingDir / engineFile)
   if bCode != 0 or hCode != 0:
     return (false, engineFile & " unreadable at base/head (fail-closed)")
   let b = scopeGateCounts(bBytes)
   let h = scopeGateCounts(hBytes)
-  if h.scopeConds < b.scopeConds or h.engineSteps < b.engineSteps or
-     h.jobScopeConds < b.jobScopeConds:
-    return (false, engineFile & " scope-gate surface DECREASED (scope_conds " &
-      $b.scopeConds & "→" & $h.scopeConds & ", [slice-engine] steps " &
-      $b.engineSteps & "→" & $h.engineSteps & ", job-level scope_conds " &
-      $b.jobScopeConds & "→" & $h.jobScopeConds & ") — gate removal/weakening blocked")
-  result = (true, engineFile & " scope-gate surface non-decreasing (scope_conds " &
-    $b.scopeConds & "→" & $h.scopeConds & ", [slice-engine] steps " &
-    $b.engineSteps & "→" & $h.engineSteps & ", job-level scope_conds " &
-    $b.jobScopeConds & "→" & $h.jobScopeConds & ")")
+  let bKeys = scopeKeyCounts(bBytes)
+  let hKeys = scopeKeyCounts(hBytes)
+  var removed: seq[string]
+  for key, before in bKeys.pairs:
+    let after = hKeys.getOrDefault(key, 0)
+    if after < before:
+      if key notin allowedKeys:
+        removed.add("scope_" & key & " " & $before & "->" & $after)
+  if removed.len > 0:
+    return (false, engineFile & " removed scope-gate keys without retirement " &
+      "authorization (" & removed.join(", ") & ")")
+  if h.engineSteps < b.engineSteps:
+    return (false, engineFile & " [slice-engine] step surface DECREASED (" &
+      $b.engineSteps & "->" & $h.engineSteps & ")")
+  result = (true, engineFile & " scope-gate surface valid (scope_conds " &
+    $b.scopeConds & "->" & $h.scopeConds & ", [slice-engine] steps " &
+    $b.engineSteps & "->" & $h.engineSteps & ", retired keys " &
+    $allowedKeys.len & ")")
 
 proc diffFailures(base, head: string): seq[string] {.axiomEffect: IoEffect.} =
   ## Layer 1. Closure-group rule (see header). G1 = {SliceCatalog, Manifest
@@ -807,11 +891,30 @@ proc diffFailures(base, head: string): seq[string] {.axiomEffect: IoEffect.} =
       if not pinFieldChanged:
         result.add("epoch binding partial update: manifest productionExecutionPin " &
                    "unchanged while engine mapping/pin record changed: " & ReasonIncomplete)
+      let allowed = retiredScopeKeysForEngine("admission-check.yml", base, head)
+      let (repairOk, repairDetail) =
+        engineRepairScopeCounts("admission-check.yml", base, head, allowed)
+      if not repairOk:
+        result.add("epoch binding partial update: pinned engine admission-check.yml " &
+                   "removed active scope-gate surface outside retirement attribution (" &
+                   repairDetail & "): " & ReasonIncomplete)
     for engineFile in EngineMappingFiles:
       if engineFile == "admission-check.yml":
         continue
+      let claimedByRetirement = engineFileClaimedByRetirement(engineFile, base, head)
+      if (EngineMappingDir / engineFile) in changed and claimedByRetirement:
+        let allowed = retiredScopeKeysForEngine(engineFile, base, head)
+        let (retireOk, retireDetail) =
+          engineRepairScopeCounts(engineFile, base, head, allowed)
+        if retireOk:
+          echo "  NOTE  (diff) " & engineFile & " changed ->slice retirement (" &
+               retireDetail & ")"
+        else:
+          result.add("epoch binding partial update: " & engineFile & " retirement " &
+                     "scope check failed (" & retireDetail & "): " & ReasonIncomplete)
       if (EngineMappingDir / engineFile) in changed and
-          not engineFileClaimedByPromotion(engineFile, base, head):
+          not engineFileClaimedByPromotion(engineFile, base, head) and
+          not claimedByRetirement:
         # G2b path 2 (implemented-scope repair — 2026-09-29, epoch N+5 복구
         # B): a NON-promotion engine change is legal iff (i) the epoch
         # DEFINITION is untouched — catalog slice fields · manifest slice
@@ -838,7 +941,7 @@ proc diffFailures(base, head: string): seq[string] {.axiomEffect: IoEffect.} =
         if epochDefTouched:
           result.add("epoch binding partial update: " & engineFile & " changed outside " &
                      "promotion scope — no slice promoted inside this PR (catalog " &
-                     "false→true + manifest notYet→implemented) lists " & engineFile &
+                     "false->true + manifest notYet->implemented) lists " & engineFile &
                      " in its engineFiles, AND the epoch definition (catalog/manifest " &
                      "slice fields/TWS/pin) is touched: " & ReasonIncomplete)
         else:
@@ -865,7 +968,7 @@ proc printHelp() =
   echo "  no args             static self-check only (layers 2+3 vs current tree,"
   echo "                      layer 1 not applicable — GATES_FAST / pre-push)"
   echo "  --diff <base> <head>  full 3-layer PR-time judgment (base ="
-  echo "                      merge-base(origin/main, HEAD), head = HEAD —"
+  echo "                      merge-base(origin/main, HEAD), head = HEAD"
   echo "                      check-repository-surface pattern)"
   echo ""
   echo "Binding targets (single authority: src/gate/slice_catalog.nim):"
@@ -922,9 +1025,9 @@ proc main() {.axiomEffect: IoEffect.} =
     quit(2)
 
   echo ""
-  echo "════════════════════════════════════════════════════════════"
+  echo "═══════════════════════════════════════════════════════════════════════════"
   echo "  EPOCH TRANSACTION GATE (SliceCatalog+Manifest+Engine+Pin)"
-  echo "════════════════════════════════════════════════════════════"
+  echo "═══════════════════════════════════════════════════════════════════════════"
 
   var fails: seq[string]
   if base.len > 0:
@@ -962,7 +1065,7 @@ proc main() {.axiomEffect: IoEffect.} =
     fails.add(pinFailures(manifest, base, head))
 
   if fails.len == 0:
-    echo "  PASS  catalog↔manifest↔engine 3-way equality (양방향 등식)"
+    echo "  PASS  catalog <-> manifest <-> engine 3-way equality (both directions)"
     echo "  PASS  pin consistency — base leg @base + new-state 3-way equality @HEAD"
     echo ""
     echo "  EXIT 0: epoch promotion transaction binding consistent — fail-closed PASS."

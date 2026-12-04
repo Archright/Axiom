@@ -41,10 +41,12 @@ axiomLayer "infrastructure"
 ## the 64-hex key string, so it composes with any producer (e.g.
 ## verification/evidence_cas.nim).
 ##
-## Transport is injectable — the same `LedgerTransport` as
-## verification/ledger_side_ref.nim (live builder: liveLedgerTransport).
-## The schema is canonical RFC 8785 JSON (deterministic blob bytes →
-## regeneration on retry is idempotent).
+## Transport is injectable — the same LedgerTransport as
+## verification/ledger_side_ref.nim. The evidence-cas runtime uses ONLY
+## localGitLedgerTransport (process-local bare git; no token, no network);
+## liveLedgerTransport remains the certificate-ledger transport, not an
+## evidence fallback. The schema is canonical RFC 8785 JSON (deterministic
+## blob bytes → regeneration on retry is idempotent).
 
 import std/[algorithm, json, os, strutils]
 import core/axiom_pragmas
@@ -68,6 +70,9 @@ const
     ## The ledger's default target repo — the ONE definition; every consumer
     ## (evidence CLI, attestation orchestrator) resolves through
     ## resolveEvidenceCasRepo so the AXIOM_REPO override cannot fork.
+  EvidenceCasLocalSubdir* = ".axiom/ledger/evidence-cas.git"
+    ## Process-local durable store. The runtime never writes the GitHub
+    ## evidence-cas ref anymore; this is the only active evidence ledger.
   EvidenceCasSchemaVersion* = "axiom.evidence.cas.v1"
     ## Record schema version — a record carrying any other value is corrupt
     ## (fail-closed on read).
@@ -117,6 +122,19 @@ proc resolveEvidenceCasRepo*(): string {.raises: [].} =
   ## DefaultEvidenceCasRepo (the single default definition).
   let overridden = getEnv("AXIOM_REPO", "")
   if overridden.len > 0: overridden else: DefaultEvidenceCasRepo
+
+proc resolveEvidenceCasLocalDir*(): string {.raises: [].} =
+  ## Root of the process-local bare evidence ledger. Explicit override wins;
+  ## otherwise the ledger lives under the required AXIOM_STATE_DIR. Empty =
+  ## no local state root configured (callers fail closed, never fall back to
+  ## the network).
+  let overridden = getEnv("AXIOM_LEDGER_LOCAL_GIT_DIR", "").strip()
+  if overridden.len > 0:
+    return overridden
+  let stateDir = getEnv("AXIOM_STATE_DIR", "").strip()
+  if stateDir.len == 0:
+    return ""
+  stateDir / EvidenceCasLocalSubdir
 
 func validateVerifierArtifactDigests(node: JsonNode): string {.raises: [].} =
   ## The digests object must be a JSON object with string values (digests are

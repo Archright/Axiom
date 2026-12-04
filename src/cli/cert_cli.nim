@@ -15,7 +15,7 @@ axiomLayer "presentation"
 ##   attest / subject-register / ledger-append / ledger-list — trusted attestation chain + side-ref ledger (certification-continuity Phase 4)
 ##   continuity --main <sha> --cert <path> — cheap post-merge continuity check (Phase 5b, §4.4 I-2)
 ##
-## Usage: ax cert [show|verify|export|reissue-reference|reconcile|attest|ledger-append|ledger-list|ledger-verify|continuity] [args...]
+## Usage: ax cert [show|verify|export|reissue-reference|reconcile|attest|ledger-append|ledger-list|ledger-verify|continuity|judgment-subjects] [args...]
 
 import std/[os, strutils, json, osproc, tables]
 import infrastructure/certificate_attestation
@@ -30,8 +30,6 @@ import verification/certificate_verifier
 import verification/cert_promotion
 import verification/cert_reconcile
 import verification/cert_vault_role
-import verification/evidence_cas
-import verification/evidence_ledger
 import verification/kernel_reexecution
 import verification/attestation_orchestrator
 import verification/attestation_witness
@@ -891,69 +889,25 @@ proc runWitnessOnlyCli(parsed: AttestCliArgs): int {.raises: [CatchableError], a
   ## Fail-closed: any chain verdict other than atPassed exits non-zero; the
   ## subject store reload is the same trusted source the full path uses.
   ##
-  ## Evidence CAS branch (AXIOM_EVIDENCE_CAS_ENABLED=1 — SL-15): the chain is
-  ## attestWitnessChainCas — on a verified ledger HIT the kernel chain
-  ## (b)+(c) is the sanctioned §15.3 skip and the stored evidence payload is
-  ## reused; on a MISS the fresh outcome produces the canonical evidence
-  ## record file for the trusted mint to append (idempotent). Env unset =
-  ## zero behavior change: no new reads, no new files, no log lines. Any
-  ## enabled-but-unverifiable CAS state (or a record-write failure) is
-  ## fail-closed — the run never continues without its evidence record.
+  ## Evidence CAS is retired: the chain always re-executes fresh and emits
+  ## only the unsigned witness bundle. No ledger read, no evidence-record
+  ## file, no judgment branch.
   let loadedRes = loadAttestInputs(parsed)
   if loadedRes.isErr:
     logError("cert_cli", "attest --witness-only: " & loadedRes.error)
     return 1
   let loaded = loadedRes.get
-  # The plan itself never aborts the CLI: any raise is folded into a casError
-  # plan, which attestWitnessChainCas fail-closes to atInternalError — an
-  # enabled-but-unverifiable CAS state never degrades into a chain PASS.
-  var cas: EvidenceCasPlan
-  try:
-    cas = planEvidenceCas("")
-  except Exception as e:
-    cas = EvidenceCasPlan(mode: casError,
-      reason: "evidence CAS plan raised: " & e.msg & " (fail-closed)")
-  var reusedIrHash = ""
   var agreement: ExtractionAgreementResult
   var attestOutcome: AttestationResult
   try:
-    attestOutcome = attestWitnessChainCas(loaded.subject, loaded.evidence,
-      defaultAttestationOptions(), agreement, cas, reusedIrHash)
+    attestOutcome = attestChain(loaded.subject, loaded.evidence,
+      defaultAttestationOptions(), agreement)
   except Exception as e:
     attestOutcome = AttestationResult(verdict: atInternalError,
       reason: "attest chain raised: " & e.msg)
   if attestOutcome.verdict != atPassed:
     logError("cert_cli", "attest --witness-only: FAILED — " & $attestOutcome.verdict & ": " & attestOutcome.reason)
     return 1
-  # Evidence CAS record — written BEFORE any witness lands (fail-closed: the
-  # store path must complete or the run dies here). MISS = the fresh outcome's
-  # canonical record for the trusted mint's append; HIT = the re-verified
-  # stored record rebound to this run (same identity bytes → the mint's
-  # append is an idempotent no-op — exactly-once preserved).
-  if cas.mode != casOff:
-    var payload = cas.payload
-    if cas.mode == casMiss:
-      let neRes = normalizedEvidenceForRun(loaded.evidence, agreement,
-        attestOutcome.observation)
-      if neRes.isErr:
-        logError("cert_cli", "attest --witness-only: evidence CAS record: " & neRes.error)
-        return 1
-      payload = normalizedEvidenceWire(neRes.get)
-    var recordRes = Result[EvidenceCasRecord, string](ok: false, err: "")
-    try:
-      recordRes = buildEvidenceCasRecord(cas, payload, loaded.evidence)
-    except Exception as e:
-      recordRes = Result[EvidenceCasRecord, string](ok: false,
-        err: "record build raised: " & e.msg)
-    if recordRes.isErr:
-      logError("cert_cli", "attest --witness-only: evidence CAS record: " & recordRes.error)
-      return 1
-    try:
-      writeFile(cas.recordPath, evidenceRecordToCanonicalJson(recordRes.get))
-    except CatchableError as e:
-      logError("cert_cli", "attest --witness-only: evidence CAS record write failed (fail-closed): " & e.msg)
-      return 1
-    echo evidenceCasReuseLogLine(cas)
   let b = if parsed.toolCommit.len > 0: parsed.toolCommit else: BuildEnvGitHash
   let provenance = WitnessProvenance(
     mergeSha: parsed.mergeSha,
@@ -964,55 +918,12 @@ proc runWitnessOnlyCli(parsed: AttestCliArgs): int {.raises: [CatchableError], a
     runId: parsed.runId,
     runAttempt: parsed.runAttempt,
     artifact: "witness-" & parsed.runAttempt)
-  # Judgment CAS branch (AXIOM_JUDGMENT_CAS_ENABLED — SL-15): consume the plan
-  # stage's decision, bind the judgment projection into the witness, and
-  # publish the record file the trusted mint appends. Unarmed = zero behavior
-  # change (legacy witness bytes, no journal line). An armed-but-unverifiable
-  # state fails the run — a certificate never rides on a judgment it cannot
-  # re-verify (REUSED) or show (EXECUTED). The branch runs once PER SUBJECT
-  # (s1a + the three extension subjects): s1a keeps its landed `.semantic.
-  # judgment` node; the extension subjects land in `.semantic.judgments[]`.
-  var judgmentNode: JsonNode = nil
-  var judgmentsNode: JsonNode = newJArray()
-  try:
-    for subject in allJudgmentSubjects():
-      let judgmentRes = runJudgmentAttestBranchForSubject(subject)
-      if judgmentRes.isErr:
-        logError("cert_cli", "attest --witness-only: judgment CAS[" &
-          subjectName(subject) & "]: " & judgmentRes.error)
-        return 1
-      if judgmentRes.get.armed:
-        if subject == jsS1aGolden:
-          judgmentNode = judgmentRes.get.node
-        else:
-          judgmentsNode.add(judgmentRes.get.node)
-        let record = %*{
-          "stage": "judgment-cas",
-          "timestamp": currentUtcTimestamp(),
-          "basis": judgmentRes.get.basis,
-          "evidenceKey": judgmentRes.get.evidenceKey,
-          "reason": judgmentRes.get.reason,
-          "recordPath": judgmentRes.get.recordPath,
-          "subject": subjectName(subject),
-          "prHeadSha": loaded.subject.headSha
-        }
-        if not journalCertStage("judgment-cas", record):
-          logError("cert_cli", "attest --witness-only: journal write failed (judgment-cas)")
-          return 1
-        echo "[cert] Judgment CAS[" & subjectName(subject) & "]: " &
-          judgmentRes.get.basis & " — key " &
-          judgmentRes.get.evidenceKey[0 ..< 12] & " (" & judgmentRes.get.reason & ")"
-  except Exception as e:
-    logError("cert_cli", "attest --witness-only: judgment CAS raised: " & e.msg)
-    return 1
-  let irHash = if cas.mode == casHit: reusedIrHash
-    elif agreement.nimDigest.len > 0: agreement.nimDigest
+  let irHash = if agreement.nimDigest.len > 0: agreement.nimDigest
     else: evidenceBundleDigest(loaded.evidence)
   var bundle: WitnessBundle
   try:
     let bundleRes = createWitnessBundle(loaded.subject, loaded.evidence, irHash,
-      currentUtcTimestamp(), provenance, judgment = judgmentNode,
-      judgments = (if judgmentsNode.len > 0: judgmentsNode else: nil),
+      currentUtcTimestamp(), provenance,
       observation = kernelObservationJson(attestOutcome.observation))
     if bundleRes.isErr:
       logError("cert_cli", "attest --witness-only: " & bundleRes.error)
@@ -1445,52 +1356,6 @@ proc runContinuityCli(args: seq[string]): int {.raises: [CatchableError], axiomE
     " — fail-visible (ccPassed required for exit 0)")
   return 1
 
-proc runJudgmentPlanCli(args: seq[string]): int {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## usage: ax cert judgment-plan [--subject <name>] --decision <path>
-  ## The plan stage of the Judgment CAS: resolve the reuse decision for ONE
-  ## subject (default s1a — the landed wire) via a read-only ledger consult
-  ## with fail-closed closure collection, and write the decision file the
-  ## armed attest consumes. The decision is never wrong-directional: every
-  ## unverifiable state resolves to EXECUTED (the subject's test runs)
-  ## except unarmed OFF; only an internal error exits non-zero.
-  var decisionPath = ""
-  var subjectNameArg = "s1a"
-  var i = 0
-  while i < args.len:
-    if args[i] == "--decision" and i + 1 < args.len:
-      decisionPath = args[i + 1]
-      inc i
-    elif args[i] == "--subject" and i + 1 < args.len:
-      subjectNameArg = args[i + 1]
-      inc i
-    else:
-      logInfo("cert_cli", "Usage: ax cert judgment-plan [--subject <name>] --decision <path>")
-      return 1
-    inc i
-  if decisionPath.len == 0:
-    logInfo("cert_cli", "Usage: ax cert judgment-plan [--subject <name>] --decision <path>")
-    return 1
-  let subject = parseJudgmentSubject(subjectNameArg)
-  if subject.isErr:
-    logError("cert_cli", "judgment-plan: " & subject.error)
-    return 1
-  var plan: JudgmentPlan
-  try:
-    plan = planJudgmentCasForSubject(subject.get)
-  except Exception as e:
-    logError("cert_cli", "judgment-plan: plan raised: " & e.msg)
-    return 1
-  if plan.mode != jOff:
-    let written =
-      try: writeJudgmentDecisionFile(plan, decisionPath)
-      except Exception as e:
-        Result[string, string](ok: false, err: "decision write raised: " & e.msg)
-    if written.isErr:
-      logError("cert_cli", "judgment-plan: " & written.error)
-      return 1
-  echo planLogLine(plan)
-  return 0
-
 proc runJudgmentSubjectsCli(args: seq[string]): int {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## usage: ax cert judgment-subjects [--json]
   ## The read-only projection of the judgment subject SSOT: every subject
@@ -1516,7 +1381,7 @@ proc runJudgmentSubjectsCli(args: seq[string]): int {.raises: [CatchableError], 
 proc runAttestationSubCli(cmd: string; args: seq[string]): int {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Node for the certification-continuity subcommands; keeps runCertCli's
   ## case dispatch small (attest / subject-register / ledger-append /
-  ## ledger-list / continuity / judgment-plan / judgment-subjects).
+  ## ledger-list / continuity / judgment-subjects).
   ## if/elif (not a case) so the file's case-branch OCP surface stays at its baseline.
   if cmd == "attest":
     runAttestCli(args)
@@ -1528,8 +1393,6 @@ proc runAttestationSubCli(cmd: string; args: seq[string]): int {.raises: [Catcha
     runLedgerVerifyCli(args)
   elif cmd == "continuity":
     runContinuityCli(args)
-  elif cmd == "judgment-plan":
-    runJudgmentPlanCli(args)
   elif cmd == "judgment-subjects":
     runJudgmentSubjectsCli(args)
   else:
@@ -1562,7 +1425,7 @@ func parseCertVerifyArgs(args: seq[string]): tuple[certPath, projectRoot: string
 proc runCertCli*(args: seq[string]): int =
   if args.len == 0:
     logInfo("cert_cli", "Usage: ax cert <command> [args]")
-    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity")
+    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
     return 1
 
   let cmd = args[0]
@@ -1574,7 +1437,7 @@ proc runCertCli*(args: seq[string]): int =
     return exportCerts(args[1 .. ^1])
   # Certification-continuity subcommands live OUTSIDE the case dispatch
   # (if/elif) so the case-branch OCP surface stays at its anchored baseline.
-  if cmd == "attest" or cmd == "subject-register" or cmd == "ledger-append" or cmd == "ledger-list" or cmd == "ledger-verify" or cmd == "continuity" or cmd == "judgment-plan" or cmd == "judgment-subjects":
+  if cmd == "attest" or cmd == "subject-register" or cmd == "ledger-append" or cmd == "ledger-list" or cmd == "ledger-verify" or cmd == "continuity" or cmd == "judgment-subjects":
     return runAttestationSubCli(cmd, args[1 .. ^1])
   case cmd
   of "show":
@@ -1609,6 +1472,6 @@ proc runCertCli*(args: seq[string]): int =
     return reconcileCerts(args[1 .. ^1])
   else:
     logInfo("cert_cli", "Unknown cert subcommand: " & cmd)
-    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity")
+    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
     return 1
 {.pop.}
