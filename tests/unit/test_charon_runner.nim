@@ -179,6 +179,67 @@ block:
   expect(not dirExists(workDir), "CR3 the gate precedes any workDir write")
 
 # ---------------------------------------------------------------------------
+# CR3b — declared cargo features reach `cargo` as ONE --features argument
+# ---------------------------------------------------------------------------
+echo "=== CR3b: feature pass-through (fake pinned charon argv proof) ==="
+
+proc fakePinnedCharon(base, marker: string): string =
+  let path = base / "fake-charon-features"
+  let script = "#!/bin/sh\n" &
+    "if [ \"$1\" = \"version\" ]; then\n" &
+    "  echo '" & pinnedCharonIdentity() & "'\n" &
+    "  exit 0\n" &
+    "fi\n" &
+    "printf '%s\\n' \"$@\" > \"" & marker & "\"\n" &
+    "prev=\"\"\n" &
+    "dest=\"\"\n" &
+    "for a in \"$@\"; do\n" &
+    "  if [ \"$prev\" = \"--dest-file\" ]; then dest=\"$a\"; fi\n" &
+    "  prev=\"$a\"\n" &
+    "done\n" &
+    "if [ -n \"$dest\" ]; then\n" &
+    "  mkdir -p \"$(dirname \"$dest\")\"\n" &
+    "  printf '{}' > \"$dest\"\n" &
+    "fi\n" &
+    "exit 0\n"
+  writeFile(path, script)
+  setFilePermissions(path, {fpUserRead, fpUserWrite, fpUserExec,
+                            fpGroupRead, fpGroupExec, fpOthersRead, fpOthersExec})
+  path
+
+block:
+  let base = freshDir("axiom_charon_runner_cr3f")
+  let marker = base / "cargo_args"
+  let fakePath = fakePinnedCharon(base, marker)
+  let subject = freshDir("axiom_charon_runner_cr3f_subject")
+  let workDir = tempBase("axiom_charon_runner_cr3f_wd")
+  if dirExists(workDir):
+    removeDir(workDir)
+  let features = @["arbitrary_precision", "std"]
+  let res = runPinnedCharonCargo(subject, workDir, fakePath, features)
+  expect(res.ok, "CR3b fake pinned charon runs ok")
+  expect(res.features == features, "CR3b the result records the requested features")
+  let argv = readFile(marker)
+  expect(argv.contains("--features"), "CR3b cargo receives --features")
+  expect(argv.contains("arbitrary_precision,std"),
+    "CR3b features are ONE comma-joined argument")
+
+block:
+  let base = freshDir("axiom_charon_runner_cr3f_default")
+  let marker = base / "cargo_args"
+  let fakePath = fakePinnedCharon(base, marker)
+  let subject = freshDir("axiom_charon_runner_cr3f_default_subject")
+  let workDir = tempBase("axiom_charon_runner_cr3f_default_wd")
+  if dirExists(workDir):
+    removeDir(workDir)
+  let res = runPinnedCharonCargo(subject, workDir, fakePath)
+  expect(res.ok, "CR3b default invocation runs ok")
+  expect(res.features.len == 0, "CR3b default records no features")
+  let argv = readFile(marker)
+  expect(not argv.contains("--features"),
+    "CR3b default invocation omits --features")
+
+# ---------------------------------------------------------------------------
 # CR4 — live tests (env-gated: AXIOM_CHARON_BIN)
 # ---------------------------------------------------------------------------
 echo "=== CR4: live pinned binary (env-gated) ==="

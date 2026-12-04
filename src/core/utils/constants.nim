@@ -64,8 +64,8 @@ const
   axiomReportSchemaVersion* = "axiom.report.v1"
   ## Cross-path skReport reproduction comparison (productization_contract.md §6c)
   ## — the versioned comparison record and its declared per-side identity bundle.
-  axiomSkReportComparisonSchemaVersion* = "axiom.skreport-comparison.v2"
-  axiomSkReportIdentitySchemaVersion* = "axiom.skreport-identity.v2"
+  axiomSkReportComparisonSchemaVersion* = "axiom.skreport-comparison.v3"
+  axiomSkReportIdentitySchemaVersion* = "axiom.skreport-identity.v3"
   ## §6c v2 rejection skeleton marker: the lane hashes the rejection reason
   ## with the recorded offending path replaced by THIS constant, and the
   ## §6c comparison recomputes the same substitution — the only mechanical
