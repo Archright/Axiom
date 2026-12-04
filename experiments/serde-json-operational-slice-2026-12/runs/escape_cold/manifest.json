@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "entries": [
+    {
+      "modulePath": "/tmp/axiom-serde-json/src/read.rs",
+      "functionName": "serde_json::read::is_escape",
+      "status": "certLeanVerified",
+      "solverMethod": "smLean",
+      "lastVerifiedAt": "2026-12-04T11:38:58Z",
+      "irHash": "39dacdaedb5f19cd96fdcd989256bb00878bf6f5ba3eb25d5e78f136ebdb0f7c"
+    }
+  ]
+}
