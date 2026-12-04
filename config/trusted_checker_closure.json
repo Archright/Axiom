@@ -264,7 +264,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a5585c1f8807029a56cad9d1216e96732e48541a"
+      "sha": "0f5303910ac018d2fc1d164fb0b4695c6164d200"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -1974,7 +1974,7 @@
     "src/core/trusted/axiom_pragmas_procs.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7d28bde5255355534d3e52e3dfcf3b3f5a4db684"
+      "sha": "f1da0add29a4b98b82f81b08fe5cc11a494c4f0d"
     },
     "src/core/trusted/axiom_pragmas_types.nim": {
       "mode": "100644",
@@ -3609,7 +3609,7 @@
     "src/verification/charon_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d77b588f4271ae0aceaa048cbeef03e4625897f7"
+      "sha": "c79a3ddd88e3b7d6847f52ffc67da66ad99191ed"
     },
     "src/verification/cli_bridge.nim": {
       "mode": "100644",
