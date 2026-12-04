@@ -1034,6 +1034,74 @@ func emitAssign(w: var StmtWalker; dest: string; rv: RustRvalue): Err =
   w.c.body.add(RustStmt(kind: rskAssign, dest: dest, rvalue: rv))
   okErr()
 
+func decodeUseAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
+                     dest: string): Err =
+  let payload = jField(rvNode, "Use")
+  if payload.kind != JArray or payload.elems.len != 2:
+    return malformed("malformed Use rvalue payload")
+  let flag = payload.elems[1]
+  if flag.kind != JString or (flag.str != "Yes" and flag.str != "No"):
+    return unsupported("Use flag " & shapeName(flag) &
+      " outside the measured shapes (Yes/No)")
+  # Checked-add collapse: the Field-0 value extraction of the pending
+  # tuple — exactly the statement that closes the pattern.
+  if w.pending.active and w.pending.assertSeen and
+      matchMoveProjField(payload.elems[0], w.pending.tupleLocal, 0):
+    let saved1 = w.pending.op1
+    let saved2 = w.pending.op2
+    w.pending = PendingAdd()
+    return emitAssign(w, dest, RustRvalue(kind: rrvAddChecked,
+                                          addLhs: saved1, addRhs: saved2))
+  if w.pending.active:
+    return malformed("statement between the checked-add tuple assign " &
+      "and its overflow assert/extraction")
+  let (oe, op) = decodeOperand(payload.elems[0], w.localNames, w.interns)
+  if oe.err != rceNone: return oe
+  emitAssign(w, dest, RustRvalue(kind: rrvUse, operand: op))
+
+func decodeBinaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
+                          dest: string): Err =
+  if w.pending.active:
+    return malformed("statement between the checked-add tuple assign " &
+      "and its overflow assert/extraction")
+  let payload = jField(rvNode, "BinaryOp")
+  if payload.kind != JArray or payload.elems.len != 3:
+    return malformed("malformed BinaryOp payload")
+  let form = jStr(payload.elems[0], "")
+  case form
+  of "AddChecked":
+    let (e1, op1) = decodeOperand(payload.elems[1], w.localNames, w.interns)
+    if e1.err != rceNone: return e1
+    let (e2, op2) = decodeOperand(payload.elems[2], w.localNames, w.interns)
+    if e2.err != rceNone: return e2
+    # The tuple local never becomes a canonical place; its Field-0
+    # extraction destination is what gets emitted (with the Assert).
+    let tupleIdx = jIdx(jField(jField(destNode, "kind"), "Local"))
+    w.pending = PendingAdd(active: true, assertSeen: false,
+                           tupleLocal: tupleIdx, op1: op1, op2: op2)
+    okErr()
+  of "Eq":
+    let (e1, op1) = decodeOperand(payload.elems[1], w.localNames, w.interns)
+    if e1.err != rceNone: return e1
+    let (e2, op2) = decodeOperand(payload.elems[2], w.localNames, w.interns)
+    if e2.err != rceNone: return e2
+    emitAssign(w, dest, RustRvalue(kind: rrvBinaryOp, form: rboEq,
+                                   lhs: op1, rhs: op2))
+  else:
+    unsupported("BinaryOp form '" & form &
+      "' outside the closed v1 grammar (AddChecked and Eq only)")
+
+func decodeDiscriminantAssign(w: var StmtWalker; rvNode: JsonNode;
+                              dest: string): Err =
+  if w.pending.active:
+    return malformed("statement between the checked-add tuple assign " &
+      "and its overflow assert/extraction")
+  let (de, tagPlace) = decodeTagPlace(jField(rvNode, "Discriminant"),
+                                      w.localNames)
+  if de.err != rceNone: return de
+  emitAssign(w, dest, RustRvalue(kind: rrvUse,
+    operand: RustOperand(kind: ropCopy, place: tagPlace)))
+
 func decodeAssign(w: var StmtWalker; destNode, rvNode: JsonNode): Err =
   let (de, dest) = plainPlace(destNode, w.localNames)
   if de.err != rceNone: return de
@@ -1042,67 +1110,11 @@ func decodeAssign(w: var StmtWalker; destNode, rvNode: JsonNode): Err =
   let rvKey = soleKey(rvNode)
   case rvKey
   of "Use":
-    let payload = jField(rvNode, "Use")
-    if payload.kind != JArray or payload.elems.len != 2:
-      return malformed("malformed Use rvalue payload")
-    let flag = payload.elems[1]
-    if flag.kind != JString or (flag.str != "Yes" and flag.str != "No"):
-      return unsupported("Use flag " & shapeName(flag) &
-        " outside the measured shapes (Yes/No)")
-    # Checked-add collapse: the Field-0 value extraction of the pending
-    # tuple — exactly the statement that closes the pattern.
-    if w.pending.active and w.pending.assertSeen and
-        matchMoveProjField(payload.elems[0], w.pending.tupleLocal, 0):
-      let saved1 = w.pending.op1
-      let saved2 = w.pending.op2
-      w.pending = PendingAdd()
-      return emitAssign(w, dest, RustRvalue(kind: rrvAddChecked,
-                                            addLhs: saved1, addRhs: saved2))
-    if w.pending.active:
-      return malformed("statement between the checked-add tuple assign " &
-        "and its overflow assert/extraction")
-    let (oe, op) = decodeOperand(payload.elems[0], w.localNames, w.interns)
-    if oe.err != rceNone: return oe
-    emitAssign(w, dest, RustRvalue(kind: rrvUse, operand: op))
+    decodeUseAssign(w, destNode, rvNode, dest)
   of "BinaryOp":
-    if w.pending.active:
-      return malformed("statement between the checked-add tuple assign " &
-        "and its overflow assert/extraction")
-    let payload = jField(rvNode, "BinaryOp")
-    if payload.kind != JArray or payload.elems.len != 3:
-      return malformed("malformed BinaryOp payload")
-    let form = jStr(payload.elems[0], "")
-    case form
-    of "AddChecked":
-      let (e1, op1) = decodeOperand(payload.elems[1], w.localNames, w.interns)
-      if e1.err != rceNone: return e1
-      let (e2, op2) = decodeOperand(payload.elems[2], w.localNames, w.interns)
-      if e2.err != rceNone: return e2
-      # The tuple local never becomes a canonical place; its Field-0
-      # extraction destination is what gets emitted (with the Assert).
-      let tupleIdx = jIdx(jField(jField(destNode, "kind"), "Local"))
-      w.pending = PendingAdd(active: true, assertSeen: false,
-                             tupleLocal: tupleIdx, op1: op1, op2: op2)
-      okErr()
-    of "Eq":
-      let (e1, op1) = decodeOperand(payload.elems[1], w.localNames, w.interns)
-      if e1.err != rceNone: return e1
-      let (e2, op2) = decodeOperand(payload.elems[2], w.localNames, w.interns)
-      if e2.err != rceNone: return e2
-      emitAssign(w, dest, RustRvalue(kind: rrvBinaryOp, form: rboEq,
-                                     lhs: op1, rhs: op2))
-    else:
-      unsupported("BinaryOp form '" & form &
-        "' outside the closed v1 grammar (AddChecked and Eq only)")
+    decodeBinaryOpAssign(w, destNode, rvNode, dest)
   of "Discriminant":
-    if w.pending.active:
-      return malformed("statement between the checked-add tuple assign " &
-        "and its overflow assert/extraction")
-    let (de, tagPlace) = decodeTagPlace(jField(rvNode, "Discriminant"),
-                                        w.localNames)
-    if de.err != rceNone: return de
-    emitAssign(w, dest, RustRvalue(kind: rrvUse,
-      operand: RustOperand(kind: ropCopy, place: tagPlace)))
+    decodeDiscriminantAssign(w, rvNode, dest)
   else:
     unsupported("rvalue kind '" & rvKey &
       "' outside the closed v1 grammar (Use/BinaryOp/Discriminant only)")
@@ -1368,64 +1380,78 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
     (unsupported("rvalue kind '" & key &
       "' outside the boolean Switch collapse (Use/BinaryOp/Discriminant)"), nil)
 
-func decodeSwitchPattern(pat: JsonNode; interns: LlbcInternTables):
-    tuple[e: Err, op: RustOperand] =
+func switchPatternKindExpr(pat: JsonNode; interns: LlbcInternTables):
+    tuple[e: Err, kindExpr: JsonNode] =
   ## Switch patterns arrive as {"Deduplicated": id} into the const intern
-  ## table. The v1.3 bool row admits Bool; Stage 2B adds non-negative integer
-  ## discriminants (the measured enum shape: Isize 0/1/2). Negative
-  ## discriminants stay out-of-subset (the canonical value domain has no
-  ## signed discriminant).
-  let bad = RustOperand(kind: ropConstant, value: 0, ty: rustU64Type())
+  ## table; a direct {"Value": …} shape is also accepted.
   if pat.isNil or pat.kind != JObject or pat.fields.len != 1:
-    return (malformed("malformed Switch pattern " & shapeName(pat)), bad)
-  var kindExpr: JsonNode
+    return (malformed("malformed Switch pattern " & shapeName(pat)), nil)
   if pat.fields.hasKey("Deduplicated"):
     let id = jIdx(jField(pat, "Deduplicated"))
     if id < 0:
-      return (malformed("malformed Deduplicated pattern id"), bad)
+      return (malformed("malformed Deduplicated pattern id"), nil)
     let entry = interns.consts.getOrDefault(id)
     if entry.kind.isNil:
-      return (malformed("unresolved interned pattern id " & $id), bad)
-    kindExpr = entry.kind
-  elif pat.fields.hasKey("Value"):
+      return (malformed("unresolved interned pattern id " & $id), nil)
+    return (okErr(), entry.kind)
+  if pat.fields.hasKey("Value"):
     let v = jField(pat, "Value")
     if v.kind != JArray or v.elems.len != 2 or
         v.elems[1].kind != JArray or v.elems[1].elems.len != 2:
-      return (malformed("malformed Switch pattern payload"), bad)
-    kindExpr = v.elems[1].elems[0]
-  else:
-    return (malformed("Switch pattern shape " & shapeName(pat)), bad)
+      return (malformed("malformed Switch pattern payload"), nil)
+    return (okErr(), v.elems[1].elems[0])
+  (malformed("Switch pattern shape " & shapeName(pat)), nil)
+
+func decodeBoolSwitchPattern(b: JsonNode; bad: RustOperand):
+    tuple[e: Err, op: RustOperand] =
+  if not isBool(b, true) and not isBool(b, false):
+    return (malformed("bool pattern shape " & shapeName(b)), bad)
+  let value: int64 = if b.bval: 1 else: 0
+  (okErr(), RustOperand(kind: ropConstant, value: value,
+                        ty: rustBoolType()))
+
+func decodeIntegerSwitchPattern(integer: JsonNode; bad: RustOperand):
+    tuple[e: Err, op: RustOperand] =
+  ## Stage 2B adds non-negative integer discriminants (the measured enum
+  ## shape: Isize 0/1/2). Negative discriminants stay out-of-subset.
+  let signed = jField(integer, "Signed")
+  if signed.isNil or signed.kind != JArray or signed.elems.len != 2:
+    return (unsupported("integer pattern " & shapeName(integer) &
+      " outside the measured shape"), bad)
+  let tyTag = jStr(signed.elems[0], "")
+  let text = jStr(signed.elems[1], "")
+  if tyTag != "Isize" and tyTag != "I8" and tyTag != "I16" and
+      tyTag != "I32" and tyTag != "I64":
+    return (unsupported("integer pattern type '" & tyTag &
+      "' outside the discriminant set"), bad)
+  if text.len == 0 or text[0] == '-':
+    return (unsupported("negative integer pattern '" & text &
+      "' outside the discriminant domain"), bad)
+  let parsed = parseUintText(text)
+  if parsed.isErr:
+    return (malformed("pattern literal: " & parsed.error), bad)
+  let value = parsed.get
+  if value >= u64DomainLow:
+    return (okErr(), RustOperand(kind: ropConstant, valueU64: value,
+                                 ty: rustU64Type()))
+  (okErr(), RustOperand(kind: ropConstant,
+    value: cast[int64](value), ty: rustU64Type()))
+
+func decodeSwitchPattern(pat: JsonNode; interns: LlbcInternTables):
+    tuple[e: Err, op: RustOperand] =
+  ## The v1.3 bool row admits Bool; Stage 2B adds non-negative integer
+  ## discriminants. Negative discriminants stay out-of-subset (the canonical
+  ## value domain has no signed discriminant).
+  let bad = RustOperand(kind: ropConstant, value: 0, ty: rustU64Type())
+  let (ke, kindExpr) = switchPatternKindExpr(pat, interns)
+  if ke.err != rceNone:
+    return (ke, bad)
   let b = jField(kindExpr, "Bool")
   if not b.isNil:
-    if not isBool(b, true) and not isBool(b, false):
-      return (malformed("bool pattern shape " & shapeName(b)), bad)
-    let value: int64 = if b.bval: 1 else: 0
-    return (okErr(), RustOperand(kind: ropConstant, value: value,
-                                 ty: rustBoolType()))
+    return decodeBoolSwitchPattern(b, bad)
   let integer = jField(kindExpr, "Integer")
   if not integer.isNil:
-    let signed = jField(integer, "Signed")
-    if signed.isNil or signed.kind != JArray or signed.elems.len != 2:
-      return (unsupported("integer pattern " & shapeName(integer) &
-        " outside the measured shape"), bad)
-    let tyTag = jStr(signed.elems[0], "")
-    let text = jStr(signed.elems[1], "")
-    if tyTag != "Isize" and tyTag != "I8" and tyTag != "I16" and
-        tyTag != "I32" and tyTag != "I64":
-      return (unsupported("integer pattern type '" & tyTag &
-        "' outside the discriminant set"), bad)
-    if text.len == 0 or text[0] == '-':
-      return (unsupported("negative integer pattern '" & text &
-        "' outside the discriminant domain"), bad)
-    let parsed = parseUintText(text)
-    if parsed.isErr:
-      return (malformed("pattern literal: " & parsed.error), bad)
-    let value = parsed.get
-    if value >= u64DomainLow:
-      return (okErr(), RustOperand(kind: ropConstant, valueU64: value,
-                                   ty: rustU64Type()))
-    return (okErr(), RustOperand(kind: ropConstant,
-      value: cast[int64](value), ty: rustU64Type()))
+    return decodeIntegerSwitchPattern(integer, bad)
   (unsupported("Switch pattern kind " & shapeName(kindExpr) &
     " outside the bool/integer pattern set"), bad)
 
@@ -1433,100 +1459,89 @@ func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
                        env: seq[CollapseEnvEntry]; cont: RustExpr;
                        err: var Err): RustExpr
 
-func evalCollapseSwitch(ctx: CollapseCtx; sw: JsonNode;
-                        env: seq[CollapseEnvEntry]; cont: RustExpr;
-                        err: var Err): RustExpr =
-  let data = jField(sw, "data")
-  let branchBlocks = jField(sw, "branches")
-  if data.isNil or data.kind != JObject or branchBlocks.isNil or
-      branchBlocks.kind != JArray or branchBlocks.elems.len == 0:
-    err = malformed("Switch without data/branches")
-    return nil
+func collapseSwitchScrutinee(ctx: CollapseCtx; data: JsonNode;
+                            env: seq[CollapseEnvEntry]):
+    tuple[e: Err, expr: RustExpr] =
   let scrutNode = jField(data, "scrutinee")
   let operandNode = jField(scrutNode, "Value")
   if operandNode.isNil:
-    err = unsupported("Switch scrutinee form " & shapeName(scrutNode) &
-      " (measured Value only)")
-    return nil
+    return (unsupported("Switch scrutinee form " & shapeName(scrutNode) &
+      " (measured Value only)"), nil)
   let (oe, op) = decodeOperand(operandNode, ctx.localNames, ctx.interns)
   if oe.err != rceNone:
-    err = oe
-    return nil
-  let (se, scrExpr) = collapseOperandToExpr(ctx, op, env)
-  if se.err != rceNone:
-    err = se
-    return nil
-  let pairSeq = jField(data, "branches")
-  if pairSeq.isNil or pairSeq.kind != JArray or pairSeq.elems.len == 0:
-    err = malformed("Switch without branch patterns")
-    return nil
-  # Boolean short-circuit Switch: preserve the v1.3 collapse shape (`and` /
-  # `or` / bare cond) instead of re-encoding it as an equality test. The
-  # measured shape has ONE bool pattern; two-or-more bool patterns fall
-  # through to the generic equality chain below.
-  if pairSeq.elems.len == 1:
-    let pair = pairSeq.elems[0]
-    if pair.kind != JArray or pair.elems.len != 2:
-      err = malformed("malformed Switch branch pair")
-      return nil
-    let (pe, patOp) = decodeSwitchPattern(pair.elems[0], ctx.interns)
-    if pe.err != rceNone:
-      err = pe
-      return nil
-    if patOp.ty.kind == rtyBool:
-      let targetIdx = jIdx(pair.elems[1])
-      let fallbackIdx = jIdx(jField(data, "fallback"))
-      if targetIdx < 0 or fallbackIdx < 0 or
-          targetIdx >= branchBlocks.elems.len or
-          fallbackIdx >= branchBlocks.elems.len:
-        err = malformed("Switch target/fallback index out of range")
-        return nil
-      let targetStmts = jField(branchBlocks.elems[targetIdx], "statements")
-      let fallbackStmts = jField(branchBlocks.elems[fallbackIdx], "statements")
-      if targetStmts.isNil or targetStmts.kind != JArray or
-          fallbackStmts.isNil or fallbackStmts.kind != JArray:
-        err = malformed("Switch branch block without statements array")
-        return nil
-      let targetExpr = evalCollapseBlock(ctx, targetStmts, 0, env, cont, err)
-      if err.err != rceNone: return nil
-      let fallbackExpr = evalCollapseBlock(ctx, fallbackStmts, 0, env, cont, err)
-      if err.err != rceNone: return nil
-      if targetExpr == nil and fallbackExpr == nil:
-        return nil
-      if targetExpr == nil or fallbackExpr == nil:
-        err = malformed("Switch branch falls through to an unset return place")
-        return nil
-      let thenE = if patOp.value != 0: targetExpr else: fallbackExpr
-      let elseE = if patOp.value != 0: fallbackExpr else: targetExpr
-      let r = iteNormalize(scrExpr, thenE, elseE)
-      if r == nil:
-        err = unsupported("Switch collapse would need `not` " &
-          "(outside the closed subset)")
-        return nil
-      return r
+    return (oe, nil)
+  collapseOperandToExpr(ctx, op, env)
+
+func evalBoolSwitchBranch(ctx: CollapseCtx; data, pairSeq, branchBlocks: JsonNode;
+                          scrExpr: RustExpr; env: seq[CollapseEnvEntry];
+                          cont: RustExpr; err: var Err):
+    tuple[handled: bool, expr: RustExpr] =
+  ## Boolean short-circuit Switch: preserve the v1.3 collapse shape (`and` /
+  ## `or` / bare cond) instead of re-encoding it as an equality test. The
+  ## measured shape has ONE bool pattern; two-or-more bool patterns fall
+  ## through to the generic equality chain below.
+  if pairSeq.elems.len != 1:
+    return
+  let pair = pairSeq.elems[0]
+  result.handled = true
+  if pair.kind != JArray or pair.elems.len != 2:
+    err = malformed("malformed Switch branch pair")
+    return
+  let (pe, patOp) = decodeSwitchPattern(pair.elems[0], ctx.interns)
+  if pe.err != rceNone:
+    err = pe
+    return
+  if patOp.ty.kind != rtyBool:
+    result.handled = false
+    return
+  let targetIdx = jIdx(pair.elems[1])
   let fallbackIdx = jIdx(jField(data, "fallback"))
-  if fallbackIdx < 0 or fallbackIdx >= branchBlocks.elems.len:
-    err = malformed("Switch fallback index out of range")
-    return nil
-  # Group patterns by target block (first-occurrence order), then evaluate
-  # each DISTINCT target once. A target's value is the branch block's one
-  # expression; the fallback contributes the else. UB fallbacks (the measured
-  # enum shape: Borrowck + UndefinedBehavior) are bottom, totalized to the
-  # continuation because any value is a sound refinement of UB.
+  if targetIdx < 0 or fallbackIdx < 0 or
+      targetIdx >= branchBlocks.elems.len or
+      fallbackIdx >= branchBlocks.elems.len:
+    err = malformed("Switch target/fallback index out of range")
+    return
+  let targetStmts = jField(branchBlocks.elems[targetIdx], "statements")
+  let fallbackStmts = jField(branchBlocks.elems[fallbackIdx], "statements")
+  if targetStmts.isNil or targetStmts.kind != JArray or
+      fallbackStmts.isNil or fallbackStmts.kind != JArray:
+    err = malformed("Switch branch block without statements array")
+    return
+  let targetExpr = evalCollapseBlock(ctx, targetStmts, 0, env, cont, err)
+  if err.err != rceNone: return
+  let fallbackExpr = evalCollapseBlock(ctx, fallbackStmts, 0, env, cont, err)
+  if err.err != rceNone: return
+  if targetExpr == nil and fallbackExpr == nil:
+    return
+  if targetExpr == nil or fallbackExpr == nil:
+    err = malformed("Switch branch falls through to an unset return place")
+    return
+  let thenE = if patOp.value != 0: targetExpr else: fallbackExpr
+  let elseE = if patOp.value != 0: fallbackExpr else: targetExpr
+  let r = iteNormalize(scrExpr, thenE, elseE)
+  if r == nil:
+    err = unsupported("Switch collapse would need `not` " &
+      "(outside the closed subset)")
+    return
+  result.expr = r
+
+func groupSwitchTargets(ctx: CollapseCtx; pairSeq, branchBlocks: JsonNode;
+                        scrExpr: RustExpr):
+    tuple[e: Err, targets: seq[int], conds: seq[seq[RustExpr]]] =
+  ## Group patterns by target block (first-occurrence order), then evaluate
+  ## each DISTINCT target once. A target's value is the branch block's one
+  ## expression; the fallback contributes the else.
   var targets: seq[int] = @[]
   var conds: seq[seq[RustExpr]] = @[]
   for p in pairSeq.elems:
     if p.kind != JArray or p.elems.len != 2:
-      err = malformed("malformed Switch branch pair")
-      return nil
+      return (malformed("malformed Switch branch pair"), @[], @[])
     let targetIdx = jIdx(p.elems[1])
     if targetIdx < 0 or targetIdx >= branchBlocks.elems.len:
-      err = malformed("Switch target index out of range")
-      return nil
+      return (malformed("Switch target index out of range"), @[], @[])
     let (pe, patOp) = decodeSwitchPattern(p.elems[0], ctx.interns)
     if pe.err != rceNone:
-      err = pe
-      return nil
+      return (pe, @[], @[])
     let cond = mkBinaryExpr(rboEq, scrExpr,
                             RustExpr(kind: rexOperand, operand: patOp))
     var at = -1
@@ -1538,6 +1553,69 @@ func evalCollapseSwitch(ctx: CollapseCtx; sw: JsonNode;
       conds.add(@[cond])
     else:
       conds[at].add(cond)
+  (okErr(), targets, conds)
+
+func evalSwitchTargetExprs(ctx: CollapseCtx; targets: seq[int];
+                           branchBlocks: JsonNode; env: seq[CollapseEnvEntry];
+                           cont: RustExpr; err: var Err): seq[RustExpr] =
+  for t in targets:
+    let stmts = jField(branchBlocks.elems[t], "statements")
+    if stmts.isNil or stmts.kind != JArray:
+      err = malformed("Switch branch block without statements array")
+      return @[]
+    result.add(evalCollapseBlock(ctx, stmts, 0, env, cont, err))
+    if err.err != rceNone: return @[]
+
+func foldSwitchTargets(targets: seq[int]; conds: seq[seq[RustExpr]];
+                       targetExprs: seq[RustExpr]; acc: RustExpr):
+    tuple[e: Err, expr: RustExpr] =
+  var folded = acc
+  for i in countdown(targets.len - 1, 0):
+    if targetExprs[i] == nil:
+      continue  # UB branch — any value is sound; keep the current else
+    var cond = conds[i][0]
+    for j in 1 ..< conds[i].len:
+      cond = mkBinaryExpr(rboOr, cond, conds[i][j])
+    if folded == nil:
+      folded = targetExprs[i]
+    else:
+      folded = iteNormalize(cond, targetExprs[i], folded)
+      if folded == nil:
+        return (unsupported("Switch collapse would need `not` " &
+          "(outside the closed subset)"), nil)
+  (okErr(), folded)
+
+func evalCollapseSwitch(ctx: CollapseCtx; sw: JsonNode;
+                        env: seq[CollapseEnvEntry]; cont: RustExpr;
+                        err: var Err): RustExpr =
+  let data = jField(sw, "data")
+  let branchBlocks = jField(sw, "branches")
+  if data.isNil or data.kind != JObject or branchBlocks.isNil or
+      branchBlocks.kind != JArray or branchBlocks.elems.len == 0:
+    err = malformed("Switch without data/branches")
+    return nil
+  let (se, scrExpr) = collapseSwitchScrutinee(ctx, data, env)
+  if se.err != rceNone:
+    err = se
+    return nil
+  let pairSeq = jField(data, "branches")
+  if pairSeq.isNil or pairSeq.kind != JArray or pairSeq.elems.len == 0:
+    err = malformed("Switch without branch patterns")
+    return nil
+  let boolRes = evalBoolSwitchBranch(ctx, data, pairSeq, branchBlocks,
+                                     scrExpr, env, cont, err)
+  if boolRes.handled:
+    if err.err != rceNone: return nil
+    return boolRes.expr
+  let fallbackIdx = jIdx(jField(data, "fallback"))
+  if fallbackIdx < 0 or fallbackIdx >= branchBlocks.elems.len:
+    err = malformed("Switch fallback index out of range")
+    return nil
+  let (ge, targets, conds) = groupSwitchTargets(ctx, pairSeq, branchBlocks,
+                                                scrExpr)
+  if ge.err != rceNone:
+    err = ge
+    return nil
   let fallbackStmts = jField(branchBlocks.elems[fallbackIdx], "statements")
   if fallbackStmts.isNil or fallbackStmts.kind != JArray:
     err = malformed("Switch fallback block without statements array")
@@ -1546,29 +1624,112 @@ func evalCollapseSwitch(ctx: CollapseCtx; sw: JsonNode;
   if err.err != rceNone: return nil
   if acc == nil:
     acc = cont  # UB fallback totalization (sound refinement)
-  var targetExprs: seq[RustExpr] = @[]
-  for t in targets:
-    let stmts = jField(branchBlocks.elems[t], "statements")
-    if stmts.isNil or stmts.kind != JArray:
-      err = malformed("Switch branch block without statements array")
-      return nil
-    targetExprs.add(evalCollapseBlock(ctx, stmts, 0, env, cont, err))
-    if err.err != rceNone: return nil
-  for i in countdown(targets.len - 1, 0):
-    if targetExprs[i] == nil:
-      continue  # UB branch — any value is sound; keep the current else
-    var cond = conds[i][0]
-    for j in 1 ..< conds[i].len:
-      cond = mkBinaryExpr(rboOr, cond, conds[i][j])
-    if acc == nil:
-      acc = targetExprs[i]
+  let targetExprs = evalSwitchTargetExprs(ctx, targets, branchBlocks, env, cont,
+                                          err)
+  if err.err != rceNone: return nil
+  let (fe, folded) = foldSwitchTargets(targets, conds, targetExprs, acc)
+  if fe.err != rceNone:
+    err = fe
+    return nil
+  folded
+
+type
+  CollapseFlow = enum cfContinue, cfReturn, cfStop
+
+func evalCollapseTerminal(kindNode: JsonNode; ret: RustExpr; retSeen: bool):
+    tuple[flow: CollapseFlow, value: RustExpr, err: Err] =
+  if kindNode.kind != JString:
+    return (cfContinue, nil, okErr())
+  case kindNode.str
+  of "Return":
+    if not retSeen:
+      return (cfStop, nil, okErr())  # poison — only reachable paths matter
+    return (cfReturn, ret, okErr())
+  of "UndefinedBehavior":
+    return (cfStop, nil, okErr())  # bottom — only reachable paths matter
+  of "Panic":
+    return (cfContinue, nil, unsupported("Panic inside the Switch collapse"))
+  else:
+    return (cfContinue, nil, unsupported("statement kind '" & kindNode.str &
+      "' outside the Switch collapse"))
+
+func evalCollapseTagStmt(ctx: CollapseCtx; kindNode: JsonNode; key: string;
+                         err: var Err): bool =
+  case key
+  of "StorageLive", "StorageDead":
+    true
+  of "PlaceMention":
+    let mention = jField(kindNode, "PlaceMention")
+    let (de, _) = decodeTagPlace(mention, ctx.localNames)
+    if de.err != rceNone:
+      err = de
+    true
+  of "Borrowck":
+    let borrowck = jField(kindNode, "Borrowck")
+    let fakeRead = jField(borrowck, "FakeRead")
+    if fakeRead.isNil:
+      err = unsupported("Borrowck without FakeRead outside the measured " &
+        "tag-read shape")
     else:
-      acc = iteNormalize(cond, targetExprs[i], acc)
-      if acc == nil:
-        err = unsupported("Switch collapse would need `not` " &
-          "(outside the closed subset)")
-        return nil
-  acc
+      let (de, _) = decodeTagPlace(fakeRead, ctx.localNames)
+      if de.err != rceNone:
+        err = de
+    true
+  else:
+    false
+
+func evalCollapseAssign(ctx: CollapseCtx; payload: JsonNode;
+                        e: var seq[CollapseEnvEntry]; ret: var RustExpr;
+                        retSeen: var bool): Err =
+  if payload.kind != JArray or payload.elems.len != 2:
+    return malformed("malformed Assign payload")
+  let (de, dest) = plainPlace(payload.elems[0], ctx.localNames)
+  if de.err != rceNone:
+    return de
+  let (re, expr) = decodeCollapseRvalue(ctx, payload.elems[1], e)
+  if re.err != rceNone:
+    return re
+  if dest == ctx.returnPlace:
+    if retSeen:
+      return malformed("re-assignment of return place '" & dest & "'")
+    ret = expr
+    retSeen = true
+  else:
+    var found = false
+    discard collapseEnvFind(e, dest, found)
+    if found:
+      return malformed("re-assignment of place '" & dest & "'")
+    e.add((name: dest, expr: expr))
+  okErr()
+
+func evalCollapseSwitchStmt(ctx: CollapseCtx; stmts: JsonNode; i: int;
+                            swNode: JsonNode; env: seq[CollapseEnvEntry];
+                            cont: RustExpr; retSeen: bool;
+                            err: var Err): RustExpr =
+  if retSeen:
+    err = unsupported("Switch after a return-place assignment in the " &
+      "same block (outside the measured shape)")
+    return nil
+  if swNode.isNil or swNode.kind != JObject:
+    err = malformed("malformed Switch payload")
+    return nil
+  let contExpr = evalCollapseBlock(ctx, stmts, i + 1, env, cont, err)
+  if err.err != rceNone: return nil
+  evalCollapseSwitch(ctx, swNode, env, contExpr, err)
+
+func collapseBlockTail(retSeen: bool; ret, cont: RustExpr;
+                       err: var Err): RustExpr =
+  ## The block assigned the return place and falls through to the parent tail.
+  ## The measured tail is `… Return` (returns the current value), so the branch
+  ## value IS `ret`. A tail that independently produces a value would make the
+  ## fall-through ambiguous → fail closed.
+  if retSeen:
+    if cont != nil:
+      err = malformed("return place assigned and then overwritten by an " &
+        "independent continuation value")
+      return nil
+    return ret
+  cont
 
 func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
                        env: seq[CollapseEnvEntry]; cont: RustExpr;
@@ -1586,86 +1747,30 @@ func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
     if kindNode.isNil:
       err = malformed("statement without 'kind'")
       return nil
-    if kindNode.kind == JString:
-      case kindNode.str
-      of "Return":
-        if not retSeen:
-          return nil  # poison — only an error if a reachable path uses it
-        return ret
-      of "UndefinedBehavior":
-        return nil  # bottom — only reachable paths matter
-      of "Panic":
-        err = unsupported("Panic inside the Switch collapse")
-        return nil
-      else:
-        err = unsupported("statement kind '" & kindNode.str &
-          "' outside the Switch collapse")
-        return nil
+    let term = evalCollapseTerminal(kindNode, ret, retSeen)
+    if term.err.err != rceNone:
+      err = term.err
+      return nil
+    case term.flow
+    of cfReturn: return term.value
+    of cfStop: return nil
+    of cfContinue: discard
     if kindNode.kind != JObject or kindNode.fields.len != 1:
       err = malformed("malformed statement kind " & shapeName(kindNode))
       return nil
     let key = soleKey(kindNode)
-    case key
-    of "StorageLive", "StorageDead":
-      discard
-    of "PlaceMention":
-      let mention = jField(kindNode, "PlaceMention")
-      let (de, _) = decodeTagPlace(mention, ctx.localNames)
-      if de.err != rceNone:
-        err = de
-        return nil
-      discard
-    of "Borrowck":
-      let borrowck = jField(kindNode, "Borrowck")
-      let fakeRead = jField(borrowck, "FakeRead")
-      if fakeRead.isNil:
-        err = unsupported("Borrowck without FakeRead outside the measured " &
-          "tag-read shape")
-        return nil
-      let (de, _) = decodeTagPlace(fakeRead, ctx.localNames)
-      if de.err != rceNone:
-        err = de
-        return nil
-      discard
-    of "Assign":
-      let payload = jField(kindNode, "Assign")
-      if payload.kind != JArray or payload.elems.len != 2:
-        err = malformed("malformed Assign payload")
-        return nil
-      let (de, dest) = plainPlace(payload.elems[0], ctx.localNames)
-      if de.err != rceNone:
-        err = de
-        return nil
-      let (re, expr) = decodeCollapseRvalue(ctx, payload.elems[1], e)
+    if evalCollapseTagStmt(ctx, kindNode, key, err):
+      if err.err != rceNone: return nil
+    elif key == "Assign":
+      let re = evalCollapseAssign(ctx, jField(kindNode, "Assign"), e, ret,
+                                  retSeen)
       if re.err != rceNone:
         err = re
         return nil
-      if dest == ctx.returnPlace:
-        if retSeen:
-          err = malformed("re-assignment of return place '" & dest & "'")
-          return nil
-        ret = expr
-        retSeen = true
-      else:
-        var found = false
-        discard collapseEnvFind(e, dest, found)
-        if found:
-          err = malformed("re-assignment of place '" & dest & "'")
-          return nil
-        e.add((name: dest, expr: expr))
-    of "Switch":
-      if retSeen:
-        err = unsupported("Switch after a return-place assignment in the " &
-          "same block (outside the measured shape)")
-        return nil
-      let sw = jField(kindNode, "Switch")
-      if sw.isNil or sw.kind != JObject:
-        err = malformed("malformed Switch payload")
-        return nil
-      let contExpr = evalCollapseBlock(ctx, stmts, i + 1, e, cont, err)
-      if err.err != rceNone: return nil
-      return evalCollapseSwitch(ctx, sw, e, contExpr, err)
-    of "Assert":
+    elif key == "Switch":
+      return evalCollapseSwitchStmt(ctx, stmts, i, jField(kindNode, "Switch"),
+                                    e, cont, retSeen, err)
+    elif key == "Assert":
       err = unsupported("Assert outside the checked-add pattern " &
         "(boolean Switch collapse)")
       return nil
@@ -1674,17 +1779,7 @@ func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
         "' outside the closed v1 grammar")
       return nil
     inc i
-  if retSeen:
-    # The block assigned the return place and falls through to the parent
-    # tail. The measured tail is `… Return` (returns the current value), so
-    # the branch value IS `ret`. A tail that independently produces a value
-    # would make the fall-through ambiguous → fail closed.
-    if cont != nil:
-      err = malformed("return place assigned and then overwritten by an " &
-        "independent continuation value")
-      return nil
-    return ret
-  cont
+  collapseBlockTail(retSeen, ret, cont, err)
 
 func bodyHasSwitch(stmts: JsonNode): bool =
   ## Top-level scan: a Switch can only appear as a statement, and a nested
