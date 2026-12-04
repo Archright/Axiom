@@ -44,7 +44,6 @@ const
     "src/verification/proof/arithmetic_type_directed_pipeline.nim",
     "src/core/encoding/smt_to_lean_codegen.nim",
     "src/gate/runners/spec_binding_gate.nim",
-    "src/gate/runners/debt_blocker_gate.nim",
     "src/verification/batch_uap/loop_driver.nim",
   ]
 

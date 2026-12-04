@@ -2,6 +2,7 @@
 
 > Addresses DEBT#267 (Registry Hygiene)
 > Durable checklist for Phase-5 registry migrations to ensure SSOT consistency.
+> **Status**: HISTORICAL — superseded by ADR-0052. The debt registry was retired in N+15; GitHub Issues is the current debt-disposition authority. These steps are not operative.
 
 ## Phase 5 — Registry Migration Steps
 

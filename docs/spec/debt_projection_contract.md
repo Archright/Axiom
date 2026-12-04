@@ -1,10 +1,12 @@
 # Debt Projection Contract (P1)
 
-> **Status**: Normative contract — defines the single projection path for the debt registry.
+> **Status**: RETIRED (ADR-0052, N+15, 2026-12-04) — historical contract for the retired debt registry.
 > **SSOT**: `data/debt_registry.json` (see AGENTS.md §5 SSOT locations table).
 > **Generator**: `tools/debt_engine.nim` compiled as `bin/debt_engine`.
 > **Authority**: [ADR-0029](../adr/0029-debt-projection-writer-authority.md) — writer/generator authority, role-sets, and the canonical mutation device.
 > **Related**: DEBT#436 (dependency file drift / CI test-swallow fail-open remediation), DEBT#437 (dedicated `--close` mutation path — implemented as `bin/debt_engine --close`; see §5.1 and §9 Rationale).
+
+> **Retired:** this contract is no longer operative. data/debt_registry.json, data/debt_ledger.json, bin/debt_engine, and the P1/P2 projections were retired by ADR-0052 and N+15. The text below is preserved as history.
 
 ---
 

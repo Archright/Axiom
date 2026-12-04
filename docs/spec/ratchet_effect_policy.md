@@ -3,6 +3,11 @@
 > **SSOT**: This document is the canonical reference for the Ratchet Effect technical debt management strategy.
 > **Created**: 2026-06-12
 > **Authority**: AGENTS.md §2.6 Incremental Principle + SonarQube "Clean as You Code" model
+>
+> **Historical note (2026-12-04):** The `debt_blocker_gate` and
+> `legacy_violations.txt` enforcement chain below is retired per ADR-0052.
+> Current debt intent is tracked in GitHub Issues; the live controls are
+> `debt_marker_gate`, `debt_scanner`, and `quality_ratchet_gate`.
 
 ## Philosophy
 

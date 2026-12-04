@@ -209,7 +209,7 @@
 - `docs/spec/nim_effect_system_quirks.md` §2.1 — Constructor pattern for `noSideEffect` false positives
 - `data/logging_policy_exceptions.json` — Runtime exception list for logging-policy-gate false positives
 - `docs/known-limitations.md` — Symmetric file for items blocked by genuine constraints
-- `docs/DEBT_REGISTRY.md` — Debt registry with additional closed false positive entries
-- `data/debt_registry.json` — Machine-readable debt registry (false positives tagged as category "False Positive" or closed with false-positive rationale)
+- `docs/DEBT_REGISTRY.md` — historical debt registry (retired by ADR-0052/N+15; not operative)
+- GitHub Issues — current debt-disposition authority (replaces `data/debt_registry.json`)
 
 > **Agent instruction**: Before starting any new audit or investigation, read this file first. If you discover a new false positive, append it to this file before the session ends. This prevents deterministic re-investigation waste across stateless agent sessions.

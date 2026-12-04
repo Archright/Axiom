@@ -293,7 +293,7 @@ gh api repos/Archright/Axiom/rulesets/27525972 --jq '{name,bypass:(.bypass_actor
 ```
 
 Both rulesets are `active` with an empty bypass list. Required contexts are
-unchanged: 7 on `main` (admission-check, bsec-integrity, debt-registry-gate,
+unchanged: 6 on `main` (admission-check, bsec-integrity,
 generation-acceptance, axiom-operational-slice, publication-integrity,
 readiness-verdict) and 1 on `main-admission`.
 
@@ -341,7 +341,7 @@ U2 slot lifecycle = 폐기된 구현. 이번 전환에서 호출·확장·의존
 
 ## Cold Start (serial only)
 
-- `make build` → `nim c -d:release -o:bin/axiom-gate src/gate/gateway.nim` → `nim c -d:release -o:bin/gate_hook src/gate/runners/gate_hook.nim` → `make bin/debt_engine` + `make bin/{check_nim_theater,doc_path_validator,proof_unit_consistency_gate,proof_reconcile_gate,epoch_transaction_gate}` — 이 체인은 **CLI 부트스트랩**이며 게이트 바이너리 갱신 처방이 아니다. 게이트 바이너리의 정본 처방은 `bin/build_all_gates --release` 단일이다([rules_workflow.md](rules_workflow.md) §2.8): 모듈별 분리 nimcache(`build/nimcache_pool/mod<i>`)로 병렬 빌드되므로 "병렬 레이스 금지" 제약은 코드에 존재하지 않는다 — hook 모드(AOT, `allowJit=false`) 게이트까지 돌릴 때만 `bin/precompile_gates`를 추가로 실행한다.
+- `make build` → `nim c -d:release -o:bin/axiom-gate src/gate/gateway.nim` → `nim c -d:release -o:bin/gate_hook src/gate/runners/gate_hook.nim` → `make bin/{check_nim_theater,doc_path_validator,proof_unit_consistency_gate,proof_reconcile_gate,epoch_transaction_gate}` — CLI bootstrap chain. The canonical gate-binary update path is `bin/build_all_gates --release` (see `rules_workflow.md` §2.8). The module-per-nimcache build runs in parallel, so there is no "parallel race" constraint. Run `bin/precompile_gates` only for hook-mode (AOT, `allowJit=false`) gates.
 
 ## Minimal Preflight
 

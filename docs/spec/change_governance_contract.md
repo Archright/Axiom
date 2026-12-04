@@ -2,7 +2,12 @@
 
 **Status**: Normative contract declaration (plan-approved 2026-08-18)
 **Created**: 2026-08-18
-**Related**: AGENTS.md §-1, `data/debt_registry.json`, `docs/spec/audit_tooling_contract.md`, `docs/spec/productization_contract.md`
+**Related**: AGENTS.md §-1, `docs/spec/debt_issue_registry_contract.md`, `docs/spec/audit_tooling_contract.md`, `docs/spec/productization_contract.md`
+
+> **Debt-authority note (2026-12-04)**: ADR-0052 retired the in-repo debt registry and
+> budget ledger. References below to `data/debt_registry.json`, `data/debt_ledger.json`,
+> and `tools/debt_engine.nim` are historical unless explicitly marked as current.
+> Debt intent is governed by `docs/spec/debt_issue_registry_contract.md` (GitHub Issues).
 
 ---
 
@@ -13,7 +18,7 @@ This document declares the **normative contract for change classification and ra
 ### What this document does NOT do (SHALL NOT)
 
 - **Implement a governance state machine.** This document is a contract declaration, not an executable specification.
-- **Modify `data/debt_registry.json`.** The registry remains the sole SSOT for debt entries; this document does not alter its schema, content, or update procedures.
+- **Modify the GitHub Issues debt authority.** Debt intent is recorded by GitHub Issues under `docs/spec/debt_issue_registry_contract.md`; this document does not alter the issue schema, content, or update procedures.
 - **Rewrite audit baselines.** `docs/history/audit_baseline_*.json` files are produced by the existing ratification pipeline and are not affected by this contract.
 - **Change CLI or gate semantics.** No existing subcommand (`--audit-dir-doc`, `--ratify`, `--rerun`, `--validate`, etc.) behavior is redefined here.
 - **Define a new product feature.** This document is a **guardrail**, not a product. It exists to protect the productization vertical slice (see below).
@@ -70,8 +75,8 @@ The `CleanupSemantics` dimension is independent of `ChangeClass`. A `CLEANUP` ch
 |---|---|---|
 | `PRODUCT_CONTRACT` | Architect approval | Any change to `docs/spec/productization_contract.md` or the v1 CLI surface (`ax prove`, `ax report` exit codes, JSON schema). |
 | `ARCHITECTURE` | Architect approval | Changes to `src/gate/runners/import_encapsulation_gate.nim`, `config.nims` importEncapsulation block, or `config/decision_binding.waiver.toml`. |
-| `GOVERNANCE` | Architect approval | Changes to this document or the `data/debt_registry.json` schema/semantics. |
-| `DATA_MODEL` | Architect approval | Changes to `data/debt_registry.json` entry structure, `data/debt_ledger.json` schema, or `config/policy/policy_revisions.json` structure. |
+| `GOVERNANCE` | Architect approval | Changes to this document or the GitHub Issues debt contract/semantics. |
+| `DATA_MODEL` | Architect approval | Changes to the GitHub Issues debt entry structure or `config/policy/policy_revisions.json` structure. The retired `data/debt_ledger.json` schema is historical. |
 | `OPERATIONS` | Lead reviewer | Changes to `docs/history/audit_baseline_*.json` generation pipeline, `tmp/` bundle layout, or audit bundle tooling (`tools/debt_engine.nim` non-semantic changes). |
 | `IMPLEMENTATION` | None (standard review) | Routine crash fixes, non-semantic bug fixes in `src/` that do not alter gate meaning or product contract. |
 
@@ -110,7 +115,7 @@ RebaselineRequired :=
 | `canonicalIdentityChanged` | The canonical identity of a tracked entity (e.g., `DEBT#` identifier, `BUDGET#` metric name) has been added, removed, or renamed. |
 | `policyRevisionChanged` | The `config/policy/policy_revisions.json` revision chain has a new patch that materially alters policy semantics. |
 | `contractChanged` | The product contract (`docs/spec/productization_contract.md`) or this governance contract has been amended. |
-| `authoritativeEvidenceChanged` | The authoritative evidence source (`data/debt_registry.json`) has been mutated in a way that changes what is asserted as true. |
+| `authoritativeEvidenceChanged` | The authoritative evidence source (`docs/spec/debt_issue_registry_contract.md` / GitHub Issues for debt intent) has been mutated in a way that changes what is asserted as true. |
 | `scopeChanged` | The set of files, domains, or commands covered by the audit/tracking system has expanded or contracted. |
 
 ---
@@ -119,7 +124,7 @@ RebaselineRequired :=
 
 - A **ratified baseline** (`--ratify` output) is **append-only** — new baselines are added alongside existing ones; no baseline is ever overwritten or deleted.
 - A successor baseline **must carry `parentBaselineId`** (lineage) linking it to its predecessor. The current storage structure (`docs/history/audit_baseline_*.json` as flat files) is unchanged — lineage is a logical attribute, not a storage-schema requirement.
-- This declaration is consistent with the current state: `data/debt_registry.json` remains the SSOT, and baselines are projections of it, not replacements.
+- This declaration is consistent with the current state: GitHub Issues is the debt-intent SSOT under `docs/spec/debt_issue_registry_contract.md`, and baselines are projections, not replacements. The retired `data/debt_registry.json` is historical.
 
 ---
 
@@ -129,9 +134,13 @@ RebaselineRequired :=
 
 `ImpactClosure` is the **canonical** (declarative) definition: the minimum set of formal dependencies that a change corrects within the formal dependency model. This model will be implemented as a static dependency graph in a future phase. **This section defines the term only; no graph structure is asserted yet.**
 
-### 7.2 Current Operational Impact Chain (observed, not formal)
+### 7.2 Historical Operational Impact Chain (retired debt tooling)
 
-> **This chain is what is currently observed in the implementation. It is NOT the formal dependency graph.** The formal dependency graph is a future tool implementation target. Do not treat this observed chain as a static specification of formal dependencies.
+> **Historical (ADR-0052)**: this chain describes the retired in-repo debt engine. It is
+> retained as a historical design record, not as current implementation guidance. The
+> current debt-intent authority is GitHub Issues.
+>
+> **This chain was what was observed in the implementation. It is NOT the formal dependency graph.** The formal dependency graph is a future tool implementation target. Do not treat this observed chain as a static specification of formal dependencies.
 
 The observed chain, verified from current code:
 

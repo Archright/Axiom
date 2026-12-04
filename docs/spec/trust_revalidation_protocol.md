@@ -1,8 +1,13 @@
 # Trust Revalidation Protocol — Historical `tcVerifiedProof` Records
 
-> **Status:** Ratified by ADR-0017 (Trust Claim Authority). This document defines the **protocol** for handling
-> historical trust-journal records whose provenance is unqualified. It does **not** authorize operational reader
-> exclusion or batch re-verification today; those are deferred to a dedicated Debt Work Package (open issues below).
+> **Status:** Based on the ratified decision points of ADR-0017 (Trust Claim Authority); ADR-0017 itself remains
+> Proposed. This document defines the **protocol** for handling historical trust-journal records whose provenance is
+> unqualified. It does **not** authorize operational reader exclusion or batch re-verification today; those are
+> deferred to a dedicated work package (open issues below).
+>
+> **Debt-authority note (2026-12-04):** references below to `data/debt_registry.json`,
+> `data/debt_ledger.json`, and `check-debt` are historical after ADR-0052. Current debt
+> intent is governed by `docs/spec/debt_issue_registry_contract.md` (GitHub Issues).
 >
 > Scope: this WP3-c artifact is **classification + immutable inventory**. Where this document speaks of
 > "quarantine" / "revalidation" / "promotion", it describes the *design* and the *future execution contract*, not
@@ -135,10 +140,9 @@ These consumers may still consume legacy records until the reader-enforcement De
 - Certificate schema.
 - `nim-stew` subject.
 - The Act-1 protected invariants.
-- `check-debt` is red at this commit for **pre-existing** reasons (HEAD baseline already carried `debt_registry_open` and
-  `nimtry_violations` drift, and the WP3-b working-tree edits stale `architecture_debt.json` canonical syntax hashes).
-  DEBT#445 correctly moves the `debt_registry_open` projection from 17 → 18. This protocol does **not** fabricate a
-  green state by silently editing the budget ledger or regenerating architecture hashes.
+- Historical (ADR-0052): the retired `check-debt` surface was red at this commit for pre-existing reasons. The
+  retired budget ledger is not regenerated, and the architecture hashes are not edited here. This protocol does
+  **not** fabricate a green state by silently editing retired data.
 
 ## 10. Open issues (deferred)
 
@@ -146,8 +150,9 @@ These consumers may still consume legacy records until the reader-enforcement De
    This is the next Debt WP, not WP3-c.
 2. **Retention policy** — the historical population is *integrity-pinned* but its retention (permanent archive vs
    lifecycle endpoint) is unresolved.
-3. **Budget-ledger reconciliation** — updating `data/debt_ledger.json` BUDGET#005 `current` (16 → 18) and reconciling
-   `nimtry_violations` / `architecture_debt` drift, deferred; must not be done opportunistically.
+3. **Historical budget-ledger reconciliation** — retired by ADR-0052; the old
+   `data/debt_ledger.json` BUDGET#005 update and its `nimtry_violations` /
+   `architecture_debt` drift reconciliation are historical and must not be done opportunistically.
 
 ## 11. References
 

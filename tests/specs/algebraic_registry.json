@@ -860,108 +860,6 @@
        "verified": {
               }
     },
-     "audit/theater_skip": {
-      "inferred": {
-        "entryContentHash": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "entryHasSymbol": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "entryMatchesFile": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "entryResolution": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "jString": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "jStringArray": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "normalizeEntryPath": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "normalizePathSeparators": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
      "bmc/bmc_artifacts": {
       "inferred": {
         "isEmpty": [
@@ -2391,6 +2289,101 @@
        "verified": {
               }
     },
+     "context/run_context": {
+      "inferred": {
+        "appendLengthPrefixedField": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "collectImportModulePaths": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "computeDependencyFingerprint": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "computeToolchainFingerprint": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "encodeFingerprintRecord": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "finalizeSourceFingerprint": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "parseLeanToolchainPin": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "contract/contract_ast_extractor": {
       "inferred": {
         "scanAstForCertifiedExemptionP": [
@@ -2626,6 +2619,33 @@
        "verified": {
               }
     },
+     "contracts/z3_extraction": {
+      "inferred": {
+        "buildRlimitPrimaryEnvelope": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "proofResultFromSolverStream": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "readSolverStream": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "crypto/hash_consolidation": {
       "inferred": {
         "extractBaseName": [
@@ -2655,7 +2675,28 @@
     },
      "crypto/hash_kernel": {
       "inferred": {
-        "computeContentHash": [
+        "bsig0": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "bsig1": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "ch32": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "computeContentHash": [
           {
             "body": "",
              "confidence": "low",
@@ -2683,7 +2724,35 @@
              "property": "idempotent_candidate"
           }
         ],
+         "hexNibble": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "hexVal": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "isVoid": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "maj32": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "rotr32": [
           {
             "body": "",
              "confidence": "low",
@@ -2697,7 +2766,45 @@
              "property": "idempotent_candidate"
           }
         ],
+         "sha256Compress": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "sha256DigestHex": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "sha256Hex": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "ssig0": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "ssig1": [
           {
             "body": "",
              "confidence": "low",
@@ -2709,367 +2816,6 @@
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_audit": {
-      "inferred": {
-        "auditRunRecordFromJson": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "auditRunRecordToJson": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "buildAuditInput": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "reevaluate": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_budget": {
-      "inferred": {
-        "driftIsAutoDebt": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_claim": {
-      "inferred": {
-        "assessQuirk": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "newClaim": [
-          {
-            "body": "",
-             "confidence": "high",
-             "property": "commutative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "medium",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_classifier": {
-      "inferred": {
-        "currentView": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_correlation": {
-      "inferred": {
-        "declaredVsExecuted": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "findBrokenChains": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "linkExecutionToArtifact": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_events": {
-      "inferred": {
-        "debtClassFromStr": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "decisionCanonical": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "decisionDigestOf": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "eventCanonical": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "eventRootOf": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "sortedDecisions": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "sortedEvents": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_identity": {
-      "inferred": {
-        "computeCandidateId": [
-          {
-            "body": "",
-             "confidence": "high",
-             "property": "commutative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "medium",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "computeUniverseDigest": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "fromObservation": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_integrity": {
-      "inferred": {
-        "computeRawContentHash": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "hashStatusToStr": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "isValidV2CanonicalHash": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "normalizeWhitespace": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "stripBlockComments": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "stripLineComment": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "stripNimComments": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "validateHashBinding": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
           }
         ]
       },
@@ -3118,171 +2864,6 @@
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_projection": {
-      "inferred": {
-        "universeDigestOf": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/debt_provenance": {
-      "inferred": {
-        "buildGraph": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "evidenceChainFor": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "findPath": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "nodeById": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
-     "debt/integrity_patterns": {
-      "inferred": {
-        "detectIntegrityPatterns": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "evaluateIntegrityPolicy": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
-         "keywordForLine": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "staticCollector": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "stripLineComment": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "toDebtObservation": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
           }
         ]
       },
@@ -3506,7 +3087,21 @@
              "property": "idempotent_candidate"
           }
         ],
+         "detectIndexAccess": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "detectIoCalls": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "detectShiftOp": [
           {
             "body": "",
              "confidence": "low",
@@ -3561,7 +3156,28 @@
              "property": "commutative_candidate"
           }
         ],
+         "pgPatternFromRefactoring": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "pgPatternToRefactoring": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "severityFor": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "structuralFacts": [
           {
             "body": "",
              "confidence": "low",
@@ -3631,6 +3247,24 @@
         ],
          "recordSuccess": [
           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "diagnostics/strategy_plan": {
+      "inferred": {
+        "hasStructuralObligation": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "identity_candidate"
+          },
+           {
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
@@ -4566,9 +4200,9 @@
        "verified": {
               }
     },
-     "gate/baseline_manager": {
+     "gate/closure_manifest": {
       "inferred": {
-        "baselinePath": [
+        "parseManifest": [
           {
             "body": "",
              "confidence": "low",
@@ -4855,9 +4489,66 @@
        "verified": {
               }
     },
+     "gate/gate_cas": {
+      "inferred": {
+        "closurePairwiseHash": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isLowercaseHex64": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "reduceClosureHashes": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "gate/gate_cas_gc": {
       "inferred": {
         "newerFirst": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "gate/gate_memo": {
+      "inferred": {
+        "casPath": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "renderMemoFindings": [
           {
             "body": "",
              "confidence": "low",
@@ -5481,11 +5172,81 @@
     },
      "gate/trust_commit_scope_scan": {
       "inferred": {
-        "classifyTargetLine": [
+        "classifyWriteTarget": [
           {
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
+          }
+        ],
+         "commonAncestorDir": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "extractImportedModules": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "extractWriteTarget": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "firstArgAfter": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "identity_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "isAllowedLine": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
           }
         ],
          "isDirectWriteLine": [
@@ -7291,6 +7052,13 @@
           }
         ],
          "extractTheoremName": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isCanonicalAxiom": [
           {
             "body": "",
              "confidence": "low",
@@ -9863,6 +9631,13 @@
              "property": "idempotent_candidate"
           }
         ],
+         "buildFunctionNodeIndexP": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "childElements": [
           {
             "body": "",
@@ -9927,6 +9702,13 @@
             "body": "",
              "confidence": "low",
              "property": "commutative_candidate"
+          }
+        ],
+         "declarationNameP": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
           }
         ],
          "extractAssignmentsP": [
@@ -9995,6 +9777,23 @@
           }
         ],
          "findFunctionNodeP": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "findIndexedFunctionNodeP": [
           {
             "body": "",
              "confidence": "low",
@@ -10176,6 +9975,13 @@
           }
         ],
          "lineStartOffsets": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "newStrLit": [
           {
             "body": "",
              "confidence": "low",
@@ -10457,6 +10263,13 @@
              "confidence": "low",
              "property": "idempotent_candidate"
           }
+        ],
+         "strictParseInt": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
         ]
       },
        "verified": {
@@ -10644,6 +10457,54 @@
        "verified": {
               }
     },
+     "policy/change_graph_facts": {
+      "inferred": {
+        "collectCycleViolations": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "evaluateChangeGraph": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "parseChangeManifestContent": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "parseTomlString": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "parseTomlStringArray": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "stripTomlComment": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "policy/parse_helpers": {
       "inferred": {
         "addDiagnostic": [
@@ -10713,6 +10574,116 @@
           }
         ],
          "sortedStrings": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "policy/rotation_closure_facts": {
+      "inferred": {
+        "closureCompanionPath": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "closureDocSchemaOk": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "closurePathFromLine": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isSplitLayout": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "jv": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "parseDerivedSet": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "pathSetDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "pathSetDigestVerdict": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "pinClosureLineSet": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "resolvePinClosure": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "stripJsoncComments": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validClosurePath": [
           {
             "body": "",
              "confidence": "low",
@@ -11255,6 +11226,19 @@
        "verified": {
               }
     },
+     "proof/proof_witness_checker": {
+      "inferred": {
+        "parseLeanToolchainPinVersion": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "proof/source_fingerprint": {
       "inferred": {
         "computeStableSourceFingerprint": [
@@ -11413,7 +11397,28 @@
              "property": "commutative_candidate"
           }
         ],
+         "extractNimbleVersion": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "maxBump": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "normalizeReleaseTag": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "parseLakeVersion": [
           {
             "body": "",
              "confidence": "low",
@@ -11428,6 +11433,34 @@
           }
         ],
          "splitTypeToken": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateBinaryVersion": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateLakeVersion": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateNimbleVersionString": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateReleaseVersion": [
           {
             "body": "",
              "confidence": "low",
@@ -12989,6 +13022,13 @@
              "confidence": "low",
              "property": "idempotent_candidate"
           }
+        ],
+         "topLevelResponseLines": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
         ]
       },
        "verified": {
@@ -13740,6 +13780,35 @@
             "body": "",
              "confidence": "low",
              "property": "commutative_candidate"
+          }
+        ],
+         "parseDelegatedDigests": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "procNameFromDeclNode": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "identity_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
           }
         ]
       },
@@ -16324,6 +16393,13 @@
              "property": "commutative_candidate"
           }
         ],
+         "digestBits": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "fromVerifiedNodeIds": [
           {
             "body": "",
@@ -17141,6 +17217,16 @@
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
           }
         ],
          "axiomBody": [
@@ -17158,6 +17244,54 @@
           }
         ],
          "buildIRModule": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "canonOperandIsUnsigned": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "canonTypeNodeIsUnsigned": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "checkedBinOp": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "closeGuard": [
           {
             "body": "",
              "confidence": "low",
@@ -17227,6 +17361,27 @@
              "property": "idempotent_candidate"
           }
         ],
+         "convertBracketExprCanon": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "convertCall": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "convertCallCanon": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "convertCaseStmt": [
           {
             "body": "",
@@ -17235,6 +17390,20 @@
           }
         ],
          "convertCaseStmtCanon": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "convertDotExpr": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "convertDotExprCanon": [
           {
             "body": "",
              "confidence": "low",
@@ -17269,6 +17438,13 @@
              "property": "idempotent_candidate"
           }
         ],
+         "convertIdent": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "convertIfExpr": [
           {
             "body": "",
@@ -17284,6 +17460,27 @@
           }
         ],
          "convertIfStmt": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "convertLiteral": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "convertPrefix": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "convertPrefixCanon": [
           {
             "body": "",
              "confidence": "low",
@@ -17346,6 +17543,23 @@
              "property": "idempotent_candidate"
           }
         ],
+         "inferFieldAccessType": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
          "initIrContext": [
           {
             "body": "",
@@ -17367,6 +17581,58 @@
              "property": "idempotent_candidate"
           }
         ],
+         "isLayoutIntrinsic": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "markGuardLoss": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "markLoss": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "markRegionDrop": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "nimOperandIsUnsigned": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "nimTypeNodeIsUnsigned": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "opStrVal": [
           {
             "body": "",
@@ -17374,7 +17640,14 @@
              "property": "idempotent_candidate"
           }
         ],
-         "resolveConstVal": [
+         "openGuard": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "scopedLossEvidence": [
           {
             "body": "",
              "confidence": "low",
@@ -17382,6 +17655,13 @@
           }
         ],
          "stripGensym": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "traversesSubtreeAsExpression": [
           {
             "body": "",
              "confidence": "low",
@@ -17489,7 +17769,14 @@
     },
      "trusted/axiom_ir": {
       "inferred": {
-        "canonicalizeIR": [
+        "abortParse": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "canonicalizeIR": [
           {
             "body": "",
              "confidence": "low",
@@ -17504,6 +17791,13 @@
           }
         ],
          "deserializeIRFuncDef": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "escapeSLITPayload": [
           {
             "body": "",
              "confidence": "low",
@@ -17563,6 +17857,13 @@
           }
         ],
          "isIrBuiltin": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "parseAborted": [
           {
             "body": "",
              "confidence": "low",
@@ -17825,6 +18126,20 @@
              "property": "idempotent_candidate"
           }
         ],
+         "collectLetNames": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "collectLoopVarNames": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "irAdd": [
           {
             "body": "",
@@ -17935,9 +18250,26 @@
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
           }
         ],
          "irLit": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "irLitU64": [
           {
             "body": "",
              "confidence": "low",
@@ -18029,6 +18361,13 @@
           }
         ],
          "unaryOpSymbol": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "walk": [
           {
             "body": "",
              "confidence": "low",
@@ -18129,7 +18468,69 @@
     },
      "trusted/axiom_pragmas_procs": {
       "inferred": {
-        "isKernelScopeMember": [
+        "buildRustScopeJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "canonicalRustSignatureLine": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "findRustSignatureLine": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isKernelScopeMember": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isLowerHexOfLen": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "rustSignatureDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "rustTargetFnName": [
           {
             "body": "",
              "confidence": "low",
@@ -18141,6 +18542,30 @@
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
+          }
+        ],
+         "validateRustScopeSection": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateRustTargetEntry": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
           }
         ]
       },
@@ -18202,6 +18627,355 @@
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "trusted/binding_inventory": {
+      "inferred": {
+        "findFuncDefParamsNim": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "findFuncDefParamsP": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "formalParamsNim": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "formalParamsP": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "identNameNim": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "identity_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "identNameP": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "identity_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "inventoryFromNimNode": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "inventoryFromPNode": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "isTypedescNim": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isTypedescP": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "kindNameOf": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "lineOf": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "observeInstantiations": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "observeNim": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "observeP": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "stripGensymLoc": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "trusted/bug_attribution_grounds": {
+      "inferred": {
+        "computeRecordDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "deepCopySansKey": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "hasUnexpectedKey": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "isLowerHex": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "isNonEmptyString": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isStringArray": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "requireObject": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "validateClaimOwnership": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateGroundsCategories": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateGroundsConfirmation": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateGroundsDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateGroundsEnvelope": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateGroundsFile": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateGroundsSubjectBinding": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateReproduction": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
           }
         ]
       },
@@ -18541,6 +19315,19 @@
        "verified": {
               }
     },
+     "trusted/claim_store_append": {
+      "inferred": {
+        "solverInvocationFromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "trusted/claim_store_persist": {
       "inferred": {
         "claimsSidecarPath": [
@@ -18638,6 +19425,33 @@
        "verified": {
               }
     },
+     "trusted/completeness_binding": {
+      "inferred": {
+        "completenessBindingContentJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "completenessBindingToJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "computeCompletenessBindingDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "trusted/contract_synthesis": {
       "inferred": {
         "collectAssertGuards": [
@@ -18647,7 +19461,28 @@
              "property": "idempotent_candidate"
           }
         ],
+         "collectDivisionGuardSites": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "collectDivisionGuards": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "collectGuardSites": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "collectIndexGuardSites": [
           {
             "body": "",
              "confidence": "low",
@@ -18662,6 +19497,34 @@
           }
         ],
          "collectPostconditions": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "conjoinAll": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "divisionGuard": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "guardFor": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "indexGuard": [
           {
             "body": "",
              "confidence": "low",
@@ -18721,6 +19584,13 @@
           }
         ],
          "walk": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "walkGuardSites": [
           {
             "body": "",
              "confidence": "low",
@@ -18896,6 +19766,40 @@
      "trusted/enforce_structural_safety": {
       "inferred": {
         "hasIoCall": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "trusted/env_types": {
+      "inferred": {
+        "envName": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "getAxiomEnv": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "getAxiomEnvOr": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "hasAxiomEnv": [
           {
             "body": "",
              "confidence": "low",
@@ -19282,6 +20186,13 @@
              "property": "idempotent_candidate"
           }
         ],
+         "collectTheoremImportNames": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "detectNumericDecrement": [
           {
             "body": "",
@@ -19427,6 +20338,27 @@
              "property": "idempotent_candidate"
           }
         ],
+         "leanBvSle": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "leanBvSlt": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "leanBvUlt": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "leanOutputMetadata": [
           {
             "body": "",
@@ -19563,29 +20495,30 @@
        "verified": {
               }
     },
-     "trusted/layer_declaration": {
-      "inferred": {
-        "inferLayerFromPath": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ]
-      },
-       "verified": {
-              }
-    },
      "trusted/layer_enforcement": {
       "inferred": {
-        "inferLayer": [
+        "extractRawTargets": [
           {
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
           }
         ],
-         "isAllowedImport": [
+         "importStmtContinues": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "inferLayer": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "layerRulesAllow": [
           {
             "body": "",
              "confidence": "high",
@@ -19595,6 +20528,35 @@
             "body": "",
              "confidence": "low",
              "property": "idempotent_candidate"
+          }
+        ],
+         "splitTopLevelCommas": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "stripNimComments": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "identity_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
           }
         ],
          "toLayerIdentifier": [
@@ -19610,7 +20572,83 @@
     },
      "trusted/layer_rules": {
       "inferred": {
-        "normalizeImportPath": [
+        "expandImportTargets": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "normalizeImportPath": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "normalizeSourcePath": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "normalizeSourcePathRooted": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "resolveImportTarget": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "trusted/lean_goal": {
+      "inferred": {
+        "goalTheoremName": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "renderEnd": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "renderHeaderImports": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "renderLeanModule": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "renderProof": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "renderTheorem": [
           {
             "body": "",
              "confidence": "low",
@@ -19800,6 +20838,50 @@
        "verified": {
               }
     },
+     "trusted/pnode_to_canon": {
+      "inferred": {
+        "findFuncDefP": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "pnodeKindName": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "pnodeToCanon": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "toCanonKind": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "trusted/private/canonical_chc_compiler": {
       "inferred": {
         "canonicalize": [
@@ -19834,6 +20916,13 @@
           }
         ],
          "toCHCAst": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "unsignedProjection": [
           {
             "body": "",
              "confidence": "low",
@@ -20132,6 +21221,200 @@
           }
         ],
          "toIntSort": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "trusted/private/obligation_smt_lowering": {
+      "inferred": {
+        "bindingAwaitsUnplaced": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "boundLetNames": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "collectFreeVars": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "collectFuncSigs": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "countIrNodes": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "identity_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "declaresArraySort": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "declaresUninterpretedSymbol": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "exprSortType": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "findVarTypeInTree": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "firstRepeatedName": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "funcSigUnsupported": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "inferVarSort": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "logicAdmitsUninterpreted": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "nestUnderBindings": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "sameSmtFuncSig": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "selectLoweringLogic": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "commutative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "medium",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "smtFuncSigFor": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "smtTermFor": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "sortFuncSigs": [
           {
             "body": "",
              "confidence": "low",
@@ -20588,6 +21871,50 @@
        "verified": {
               }
     },
+     "trusted/ratchet_authority": {
+      "inferred": {
+        "formatRatchetFloat": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "hexNibble": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "hexToByteArray": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "verifyRatchetDowngradeSignature": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "trusted/regeneration_conformance": {
       "inferred": {
         "regenConformance": [
@@ -20662,6 +21989,54 @@
           }
         ],
          "verifySmtDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "trusted/rust_canonical": {
+      "inferred": {
+        "isSupportedRustType": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "rustCanonicalErrorReason": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateRustCanonical": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateRustExpr": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateRustOperand": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "validateRustRvalue": [
           {
             "body": "",
              "confidence": "low",
@@ -20944,7 +22319,35 @@
     },
      "trusted/solver_invocation": {
       "inferred": {
-        "irIdentity": [
+        "classifySolverVerdict": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "hasSolverDecision": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "irIdentity": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "matchesPinnedOptions": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "pinnedDeterminismOptions": [
           {
             "body": "",
              "confidence": "low",
@@ -20964,6 +22367,65 @@
              "confidence": "low",
              "property": "idempotent_candidate"
           }
+        ],
+         "solverInvocationSelfDescribing": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "solverOptionDirective": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "solverOptionsDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "solverOptionsPayload": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "solverResponse": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "solverStreamHasErrorResponse": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "solverVerdictOf": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
         ]
       },
        "verified": {
@@ -20971,7 +22433,14 @@
     },
      "trusted/specification_artifact": {
       "inferred": {
-        "isAuthorizedForVerification": [
+        "explicitSpecFromOverlay": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isAuthorizedForVerification": [
           {
             "body": "",
              "confidence": "low",
@@ -21361,23 +22830,6 @@
              "property": "idempotent_candidate"
           }
         ],
-         "parentDirN": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "associative_candidate"
-          },
-           {
-            "body": "",
-             "confidence": "low",
-             "property": "commutative_candidate"
-          }
-        ],
          "placedContains": [
           {
             "body": "",
@@ -21738,6 +23190,109 @@
        "verified": {
               }
     },
+     "types/candidate_identity": {
+      "inferred": {
+        "candidateEvidenceDigestFromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "candidateProvenanceFromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "candidateStateIdentity": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "candidateStateIdentityFromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "changeDescriptorFromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "changeDescriptorHash": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "materializationMatches": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "materializationRecordFromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "materializedCandidateFromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "toJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "verificationContextIdentityFromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "types/canonical_change_set": {
+      "inferred": {
+        "flagsToString": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "toCanonicalJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "types/certificate_types": {
       "inferred": {
         "initNonNegativeDuration": [
@@ -21768,6 +23323,13 @@
              "property": "idempotent_candidate"
           }
         ],
+         "isVerifiedCertificateStatus": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
          "parseCertificateStatus": [
           {
             "body": "",
@@ -21776,6 +23338,20 @@
           }
         ],
          "parseSolverProvenance": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "tierToCertStatus": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "tierToStatusString": [
           {
             "body": "",
              "confidence": "low",
@@ -21812,14 +23388,7 @@
     },
      "types/debt_types": {
       "inferred": {
-        "budgetCategoryToStr": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "canonicalizeManifest": [
+        "canonicalizeManifest": [
           {
             "body": "",
              "confidence": "low",
@@ -21910,13 +23479,6 @@
           }
         ],
          "parseAuditInputId": [
-          {
-            "body": "",
-             "confidence": "low",
-             "property": "idempotent_candidate"
-          }
-        ],
-         "parseBudgetCategory": [
           {
             "body": "",
              "confidence": "low",
@@ -22035,6 +23597,33 @@
           }
         ],
          "qualifiedName": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "types/execution_plan": {
+      "inferred": {
+        "fromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "toCanonicalJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "toJson": [
           {
             "body": "",
              "confidence": "low",
@@ -22231,6 +23820,19 @@
        "verified": {
               }
     },
+     "types/graph_artifact": {
+      "inferred": {
+        "toCanonicalJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "types/ledger_types": {
       "inferred": {
         "emptyLedgerEntry": [
@@ -22401,6 +24003,81 @@
        "verified": {
               }
     },
+     "types/request_id": {
+      "inferred": {
+        "fromJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "makeRequestId": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "toJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "toString": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "types/request_result": {
+      "inferred": {
+        "Reduce": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "fromJsonResult": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "supVertex": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "toJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "toRequestVerdict": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "types/residual_monad": {
       "inferred": {
         "combineEvidence": [
@@ -22432,6 +24109,36 @@
           }
         ],
          "pureResidual": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "types/result_identity": {
+      "inferred": {
+        "projectToSelected": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "toCanonicalJson": [
           {
             "body": "",
              "confidence": "low",
@@ -22562,6 +24269,19 @@
             "body": "",
              "confidence": "low",
              "property": "commutative_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "types/selection_derivation": {
+      "inferred": {
+        "toCanonicalJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
           }
         ]
       },
@@ -22945,6 +24665,86 @@
        "verified": {
               }
     },
+     "utils/build_provenance": {
+      "inferred": {
+        "byRelPathDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "extractBuildEnvField": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "identity_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "fileContentDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isProvenanceSelfCheckRequest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "utils/canonical_projection": {
+      "inferred": {
+        "canonicalProjectionHash": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "identityBindingDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isVolatileKey": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "sortedCanonicalJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "stripVolatile": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
      "utils/constants": {
       "inferred": {
         "computeEngineTopologySalt": [
@@ -23003,6 +24803,68 @@
           }
         ],
          "stripQuotes": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "utils/decision_algebra": {
+      "inferred": {
+        "canonicalJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "canonicalSha256": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "decideState": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "decideStateToken": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "decideTokens": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "invariantStatesJson": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isCurrent": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "projectRunOutcome": [
           {
             "body": "",
              "confidence": "low",
@@ -23114,9 +24976,288 @@
        "verified": {
               }
     },
-     "utils/parallel_utils": {
+     "utils/path_identity": {
       "inferred": {
-        "getSafeParallelismWithCap": [
+        "toLogical": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "utils/repo_root": {
+      "inferred": {
+        "scopeLockCandidates": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "utils/shadow_digests": {
+      "inferred": {
+        "dependencyGraphDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "obligationListDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "plannedQueueDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "projectionDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "solverRunDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "verifiedSetBitsDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "verifiedSetDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ]
+      },
+       "verified": {
+              }
+    },
+     "utils/skreport_comparison": {
+      "inferred": {
+        "axisName": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "claimBindsTarget": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "collectReasonLeaves": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "compareSkReports": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "embeddedDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "firstDifferingSection": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "firstNonStringReasonPath": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "identitySchemaViolations": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "isSha256Hex": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "measuredAnchorCount": [
+          {
+            "body": "",
+             "confidence": "high",
+             "property": "identity_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "measuredDivergences": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "missingIdentityKeys": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "nodeAt": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "payloadDigest": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "reasonLeafPathAt": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "reasonLeaves": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "sidecarIdentity": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "skeletonShaOf": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          }
+        ],
+         "structuralDiff": [
+          {
+            "body": "",
+             "confidence": "low",
+             "property": "idempotent_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "associative_candidate"
+          },
+           {
+            "body": "",
+             "confidence": "low",
+             "property": "commutative_candidate"
+          }
+        ],
+         "terminal": [
           {
             "body": "",
              "confidence": "low",
