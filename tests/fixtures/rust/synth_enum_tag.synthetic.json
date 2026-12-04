@@ -1,0 +1,435 @@
+{
+ "charon_version": "0.1.281",
+ "has_errors": false,
+ "translated": {
+  "crate_name": "synth",
+  "files": [
+   {
+    "id": 0,
+    "name": {
+     "Local": "src/synth.rs"
+    },
+    "crate_name": "synth",
+    "contents": "impl Number { fn is_f64(&self) -> bool { match self.n { N::Float => true, N::PosInt | N::NegInt => false } } }\n"
+   }
+  ],
+  "fun_decls": [
+   {
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "synth",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "is_f64",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 1,
+         "col": 0
+        },
+        "end": {
+         "line": 3,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "has_errors": false
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Value": [
+        1,
+        {
+         "Ref": [
+          null,
+          null,
+          "Shared"
+         ]
+        }
+       ]
+      }
+     ],
+     "output": {
+      "Value": [
+       2,
+       {
+        "Scalar": "Bool"
+       }
+      ]
+     },
+     "generics": {
+      "regions": [],
+      "types": [],
+      "const_generics": [],
+      "trait_clauses": [],
+      "regions_outlive": [],
+      "types_outlive": [],
+      "trait_type_constraints": []
+     }
+    },
+    "generics": {
+     "regions": [
+      {
+       "index": 0,
+       "name": null,
+       "variance": "Covariant",
+       "mutability": "Unknown"
+      }
+     ],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "body": {
+     "Structured": {
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "ty": {
+          "Value": [
+           2,
+           {
+            "Scalar": "Bool"
+           }
+          ]
+         }
+        },
+        {
+         "index": 1,
+         "name": "self",
+         "ty": {
+          "Value": [
+           1,
+           {
+            "Ref": [
+             null,
+             null,
+             "Shared"
+            ]
+           }
+          ]
+         }
+        },
+        {
+         "index": 2,
+         "name": null,
+         "ty": {
+          "Value": [
+           3,
+           {
+            "Scalar": "Bool"
+           }
+          ]
+         }
+        }
+       ]
+      },
+      "body": {
+       "statements": [
+        {
+         "kind": {
+          "StorageLive": 0
+         }
+        },
+        {
+         "kind": {
+          "StorageLive": 2
+         }
+        },
+        {
+         "kind": {
+          "PlaceMention": {
+           "kind": {
+            "Projection": [
+             {
+              "kind": {
+               "Projection": [
+                {
+                 "kind": {
+                  "Local": 1
+                 }
+                },
+                "Deref"
+               ]
+              }
+             },
+             {
+              "Field": [
+               null,
+               0
+              ]
+             }
+            ]
+           }
+          }
+         }
+        },
+        {
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 2
+            }
+           },
+           {
+            "Discriminant": {
+             "kind": {
+              "Projection": [
+               {
+                "kind": {
+                 "Projection": [
+                  {
+                   "kind": {
+                    "Local": 1
+                   }
+                  },
+                  "Deref"
+                 ]
+                }
+               },
+               {
+                "Field": [
+                 null,
+                 0
+                ]
+               }
+              ]
+             }
+            }
+           }
+          ]
+         }
+        },
+        {
+         "kind": {
+          "Switch": {
+           "data": {
+            "scrutinee": {
+             "Value": {
+              "Move": {
+               "kind": {
+                "Local": 2
+               }
+              }
+             }
+            },
+            "branches": [
+             [
+              {
+               "Value": [
+                10,
+                [
+                 {
+                  "Integer": {
+                   "Signed": [
+                    "Isize",
+                    "0"
+                   ]
+                  }
+                 },
+                 null
+                ]
+               ]
+              },
+              0
+             ],
+             [
+              {
+               "Value": [
+                11,
+                [
+                 {
+                  "Integer": {
+                   "Signed": [
+                    "Isize",
+                    "1"
+                   ]
+                  }
+                 },
+                 null
+                ]
+               ]
+              },
+              0
+             ],
+             [
+              {
+               "Value": [
+                12,
+                [
+                 {
+                  "Integer": {
+                   "Signed": [
+                    "Isize",
+                    "2"
+                   ]
+                  }
+                 },
+                 null
+                ]
+               ]
+              },
+              1
+             ]
+            ],
+            "fallback": 2
+           },
+           "branches": [
+            {
+             "statements": []
+            },
+            {
+             "statements": [
+              {
+               "kind": {
+                "Assign": [
+                 {
+                  "kind": {
+                   "Local": 0
+                  }
+                 },
+                 {
+                  "Use": [
+                   {
+                    "Const": {
+                     "Value": [
+                      20,
+                      [
+                       {
+                        "Bool": true
+                       },
+                       {
+                        "Value": [
+                         2,
+                         {
+                          "Scalar": "Bool"
+                         }
+                        ]
+                       }
+                      ]
+                     ]
+                    }
+                   },
+                   "Yes"
+                  ]
+                 }
+                ]
+               }
+              },
+              {
+               "kind": "Return"
+              }
+             ]
+            },
+            {
+             "statements": [
+              {
+               "kind": {
+                "Borrowck": {
+                 "FakeRead": {
+                  "kind": {
+                   "Projection": [
+                    {
+                     "kind": {
+                      "Projection": [
+                       {
+                        "kind": {
+                         "Local": 1
+                        }
+                       },
+                       "Deref"
+                      ]
+                     }
+                    },
+                    {
+                     "Field": [
+                      null,
+                      0
+                     ]
+                    }
+                   ]
+                  }
+                 }
+                }
+               }
+              },
+              {
+               "kind": "UndefinedBehavior"
+              }
+             ]
+            }
+           ]
+          }
+         }
+        },
+        {
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Const": {
+               "Value": [
+                21,
+                [
+                 {
+                  "Bool": false
+                 },
+                 {
+                  "Value": [
+                   2,
+                   {
+                    "Scalar": "Bool"
+                   }
+                  ]
+                 }
+                ]
+               ]
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         }
+        },
+        {
+         "kind": "Return"
+        }
+       ]
+      }
+     }
+    }
+   }
+  ]
+ }
+}

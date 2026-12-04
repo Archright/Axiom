@@ -596,16 +596,27 @@ private partial def convertStmts (returnPlace : String) (env : REnv)
               | none =>
                 convertStmts returnPlace (env ++ [(dest, vt)]) (bindings ++ [(dest, ve)]) bodyO rest
 
+/-- A bool-return body already in Prop form (comparison/combinator) needs
+    the Int 0/1 embedding; a body already in bool-VALUE form (operand, ite,
+    etc.) is left unchanged, mirroring the Nim leg's `typ == irtBool` test. -/
+private def isPropValue : IRExpr → Bool
+  | .binOp op _ _ =>
+      match op with
+      | .eq | .lt | .le | .gt | .ge | .and_ | .or_ | .ltU => true
+      | _ => false
+  | _ => false
+
 /-- Func extraction: params seed the type env; the return place MUST have
     been assigned (no lit-0 default — fail-closed). A bool return whose body
     is a Prop is embedded as the Int 0/1 value `ite(prop, 1, 0)` — the SAME
-    expression the Nim leg derives and the spec post's bool RHS lowers to. -/
+    expression the Nim leg derives and the spec post's bool RHS lowers to.
+    A bool return already in value form is not re-wrapped. -/
 private def extractFunc : RFunc → Option (String × IRExpr)
   | f =>
       match convertStmts f.returnPlace f.params [] none f.body with
       | some (bindings, some body) =>
           let bodyValue :=
-            if f.retType == RType.boolT then
+            if f.retType == RType.boolT && isPropValue body then
               IRExpr.ifThenElse body (IRExpr.lit 1) (IRExpr.lit 0)
             else body
           some (f.funcName, wrapBindings bindings bodyValue)

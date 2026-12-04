@@ -154,10 +154,10 @@ axiom_impl_probe	add_u8	false	rceMalformed	ambiguous target 'add_u8': 2 declarat
 axiom_impl_probe	axiom_impl_probe::m2::add_u8	true	rceNone		f6845832dbd1313836e89ad088641b501aa36bf49e62c7b82852136fa7b62b2d
 axiom_impl_probe	axiom_impl_probe::m1::Dog::new	false	rceUnsupportedGrammar	return type: type shape 'Adt' outside the closed v1 set (u8/u32/u64/bool only)	-
 axiom_impl_probe	new	false	rceMalformed	ambiguous target 'new': 2 declarations share the last name segment (axiom_impl_probe::m1::Dog::new, axiom_impl_probe::m2::Cat::new) — use the structured full name (llbcFunDeclNamePaths); the first document-order match is never taken silently (DEBT#510)	-
-axiom_impl_probe	axiom_impl_probe::m1::Dog::speak	false	rceUnsupportedGrammar	generic parameter 'regions' outside the closed v1 grammar (monomorphic only)	-
+axiom_impl_probe	axiom_impl_probe::m1::Dog::speak	true	rceNone		847065a88e3f29fb97b4298bb7baa2b4a40cfdba096eee3b19b114847d475ef9
 axiom_impl_probe	speak	false	rceMalformed	ambiguous target 'speak': 2 declarations share the last name segment (axiom_impl_probe::m1::Dog::speak, axiom_impl_probe::m2::Cat::speak) — use the structured full name (llbcFunDeclNamePaths); the first document-order match is never taken silently (DEBT#510)	-
 axiom_impl_probe	axiom_impl_probe::m2::Cat::new	false	rceUnsupportedGrammar	return type: type shape 'Adt' outside the closed v1 set (u8/u32/u64/bool only)	-
-axiom_impl_probe	axiom_impl_probe::m2::Cat::speak	false	rceUnsupportedGrammar	generic parameter 'regions' outside the closed v1 grammar (monomorphic only)	-
+axiom_impl_probe	axiom_impl_probe::m2::Cat::speak	true	rceNone		269967c89ecc8321b6cce6e7452aae99500ac427388ab0c1d52deaf08b31684c
 axiom_impl_probe		false	rceMalformed	function '' not found in fun_decls	-
 axiom_impl_probe	no_such_decl_anywhere	false	rceMalformed	function 'no_such_decl_anywhere' not found in fun_decls	-
 axiom_impl_probe	serde_json::lexical::digit::add_digit	false	rceMalformed	function 'serde_json::lexical::digit::add_digit' not found in fun_decls	-
@@ -1120,12 +1120,11 @@ suite "rust lane product-CLI — guard probe: declaration-free attempts (N=3 det
 #                            report document (a resolution refusal never
 #                            reaches finish() — measured: no trajectory file)
 #   m1::Dog::speak (exact) → exit 1, ONE unknown target whose name IS the
-#                            requested structured full name; the honest
-#                            out-of-subset reason (an &self method's
-#                            anonymous region generic fails the monomorphic
-#                            gate before param decoding names the Ref type).
-#                            The target resolves but establishes no claim, so
-#                            the lane exits fail-closed
+#                            requested structured full name; Stage 2B now
+#                            admits the anonymous &self/constant body, so the
+#                            target resolves to the undeclared guard-attempt
+#                            path ("no derivable guard obligation") and
+#                            establishes no claim — the lane exits fail-closed
 #   m2::Cat::speak (exact) → the same shape on m2 — the selection is
 #                            identity-driven, not first-match (Dog and Cat
 #                            are distinct decls with distinct modules)
@@ -1182,8 +1181,8 @@ suite "rust lane product-CLI — impl identity: DEBT#510 ambiguity + structured 
 
     test "(B) exact 'axiom_impl_probe::m1::Dog::speak' → exit 1; ONE unknown " &
         "target whose NAME is the structured full name (the impl method is " &
-        "ADDRESSABLE); honest out-of-subset reason (region generic); zero " &
-        "certificates":
+        "ADDRESSABLE and its anonymous &self body is admitted); undeclared " &
+        "guard-attempt reason; zero certificates":
       check dogSpeak.exitCode == 1
       check dogSpeak.stdOut.len == 0
       check vaultCertCount(dogSpeak.vaultDir) == 0
@@ -1194,8 +1193,8 @@ suite "rust lane product-CLI — impl identity: DEBT#510 ambiguity + structured 
       check entry{"name"}.getStr() == "axiom_impl_probe::m1::Dog::speak"
       check entry{"status"}.getStr() == "unknown"
       let reason = entry{"reason"}.getStr()
-      check reason.startsWith(OutOfSubsetPrefix)
-      check reason.contains("generic parameter 'regions'")
+      check reason == "no derivable guard obligation (attempt ran; " &
+        "zero mechanical goals)"
       check rep{"summary"}{"verified"}.getInt() == 0
       check rep{"summary"}{"statusCounts"}{"unknown"}.getInt() == 1
 
@@ -1212,8 +1211,8 @@ suite "rust lane product-CLI — impl identity: DEBT#510 ambiguity + structured 
       check entry{"name"}.getStr() == "axiom_impl_probe::m2::Cat::speak"
       check entry{"status"}.getStr() == "unknown"
       let reason = entry{"reason"}.getStr()
-      check reason.startsWith(OutOfSubsetPrefix)
-      check reason.contains("generic parameter 'regions'")
+      check reason == "no derivable guard obligation (attempt ran; " &
+        "zero mechanical goals)"
       check rep{"summary"}{"statusCounts"}{"unknown"}.getInt() == 1
 
     test "(E) exact 'axiom_impl_probe::m1::add_u8' → exit 1; the undeclared " &

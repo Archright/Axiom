@@ -720,7 +720,34 @@ const
     # only outside paths measured in the #993 merge_group ROT_ALLOWLIST verdict.
     # Enumeration only; no glob.
     "docs/spec/verified_count_projection.md",
-    "tests/verification/test_verified_count_canonical.nim"]
+    "tests/verification/test_verified_count_canonical.nim",
+    # Amendment A15 (2026-12-05, Stage 2B anonymous &self admission): the
+    # rotation subject is the closure member src/verification/llbc_to_canonical.nim
+    # plus the Lean reference extractor's bool-value parity fix. The 18 paths
+    # below are the measured companions of that rotation -- the default is_f64
+    # certificate and its C3 classification evidence, the Lean extractor, the
+    # synthetic enum-tag fixture, and the unit contract that pins both the
+    # positive and fail-closed shapes. The closure pin, the v1.5 contract, the
+    # generated type registry and the two rust-lane tests are already allowed.
+    # Enumeration only -- no globs (A4 rule). Authority: ADR-0025 A15.
+    "experiments/serde-json-stage2b-2026-12/.gitignore",
+    "experiments/serde-json-stage2b-2026-12/axiom.specs.json",
+    "experiments/serde-json-stage2b-2026-12/inputs/verification_scope.isf64.lock",
+    "experiments/serde-json-stage2b-2026-12/runs/default/cert_is_f64.json",
+    "experiments/serde-json-stage2b-2026-12/runs/default/exit_code.txt",
+    "experiments/serde-json-stage2b-2026-12/runs/default/run.txt",
+    "experiments/serde-json-stage2b-2026-12/runs/default/skreport-identity.json",
+    "experiments/serde-json-stage2b-2026-12/runs/default/stderr.txt",
+    "experiments/serde-json-stage2b-2026-12/runs/default/stdout.txt",
+    "experiments/serde-json-contradiction-2026-12/CLASSIFICATION.md",
+    "experiments/serde-json-contradiction-2026-12/locks/verification_scope.is_f64.arbitrary_precision.lock",
+    "experiments/serde-json-contradiction-2026-12/locks/verification_scope.is_f64.default.lock",
+    "experiments/serde-json-contradiction-2026-12/runs/arbitrary-precision-2026-12-05.txt",
+    "proofs/IR/RustReferenceExtractor.lean",
+    "tests/fixtures/rust/axiom_impl_probe/README.md",
+    "tests/fixtures/rust/synth_enum_tag.README.md",
+    "tests/fixtures/rust/synth_enum_tag.synthetic.json",
+    "tests/unit/test_llbc_to_canonical.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

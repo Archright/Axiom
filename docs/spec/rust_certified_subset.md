@@ -7,7 +7,11 @@
   observation class — evidence-precise `unknown` reasons, no verdict-space change;
   **v1.4** (`feat/rust-escape-slice`) adds the §1 bool-expression subset — `bool`
   parameters/returns, `Eq`/`Lt`/`And`/`Or`, the measured `Switch` collapse, Bool as
-  the Int 0/1 embed `ite(prop,1,0)`, and `rust_ast_wire` version 3).
+  the Int 0/1 embed `ite(prop,1,0)`, and `rust_ast_wire` version 3;
+  **v1.5** (`feat/serde-json-stage2b-grammar`) adds the §1 enum-tag row — anonymous
+  shared `&self` erased to an opaque `u64` tag, the measured `Deref`+`Field 0`+
+  `Discriminant` read, non-negative integer `Switch` discriminants, and the measured
+  `Borrowck`+`UndefinedBehavior` fallback totalized to the continuation).
   Referenced as the Rust scope SSOT by
   `docs/spec/productization_contract.md:11,:15` (§1) and
   `docs/spec/provenance_contract_v3.md:164` (`subjectLanguage: "rust"`).
@@ -22,6 +26,7 @@
 |---|---|
 | `u8`, `u32`, `bool` | allowed **subject to width representation** (Axiom IR is `irtBitVec64` only — see `src/core/trusted/axiom_ir_types.nim:17`; use width-uniform Int-domain specs with range preconditions) |
 | `bool` expressions (**v1.4** — `feat/rust-escape-slice`) | `bool` parameters/returns ADMITTED; binary forms `Eq`, `Lt`, `And`, `Or` (`rwcBinOpEq=1`/`Lt=2`/`And=3`/`Or=4` — `src/verification/rust_ast_wire.nim:128-131`); `if`/`&&`/`||` ADMITTED only through the measured `Switch` collapse (`src/verification/llbc_to_canonical.nim:1066-1100,:1410`); Bool has no IR sort of its own — it is embedded as the Int value `ite(prop,1,0)` (`proofs/IR/RustReferenceExtractor.lean:450-452,:603-610`; `src/cli/rust_lane_cli.nim:177-195`); `rust_ast_wire` version 3 adds tags `rwExpr=0x24`/`rwExprOperand=0x25`/`rwExprBinaryOp=0x26`/`rwExprIte=0x27` (`src/verification/rust_ast_wire.nim:112-116`, version `3` at `:95`). Honest limit: ONLY the measured `Switch` shapes collapse; every other `Switch`/control-flow shape still fails closed (detail below) |
+| enum tag via anonymous `&self` (**v1.5** — `feat/serde-json-stage2b-grammar`) | ADMITTED only as an opaque discriminant read: an anonymous shared-reference parameter (`Ref` with `Shared` mutability; the measured `&self`) is erased to `u64`; the sole admitted projection is `Deref` then `Field 0` (the measured `self.n`), whose value is `Discriminant(self)` and canonicalizes to a copy of the base local. `PlaceMention`/`Borrowck(FakeRead)` validate the same tag place and emit no value. A non-negative integer `Switch` discriminant (`Isize`/`I8`/`I16`/`I32`/`I64`) collapses to equality conditions grouped per target and nested `ite`; the measured `Borrowck`+`UndefinedBehavior` fallback is bottom and totalized to the continuation (sound refinement). Honest limits: no payload, pointer/aliasing, `&mut`, named-lifetime, signed/negative-discriminant, or general memory semantics; the certificate claims only the tag/discriminant property, never the reference address. Bool one-pattern `Switch` keeps the v1.4 `and`/`or`/bare-cond shape. Detail below |
 | `u64` (usize on the pinned x86_64 target) | **v1.2 — boundary + discharged-obligation `+`** (`work/u64-add-2026-11-02`): params/returns/constant values of width 64 are ADMITTED over the FULL domain `[0, 2^64−1]` — the IR literal representation is an explicit TWO-PART form: `IRExpr.litVal: int64` keeps the signed domain `[−2^63, 2^63−1]` (canonical signed reading — `src/core/trusted/axiom_ir.nim:90`) and the `irLit` node gains a separate u64-domain representation for `[2^63, 2^64−1]`; a value ≥ 2^63 lives ONLY in the u64-domain representation, never reinterpreted into `litVal`. Wire: the IR binary codec adds tag `0x0F` = `irLitU64` (8 bytes little-endian, direct) and invalidates the legacy `0x01` tag whenever the value's high bit would be set; `rust_ast_wire` moves version 1→2 with an 8-byte domain code (0=signed, 1=unsigned) — old decoders fail closed on both the Nim and the Lean sides. plain `+` on width-64 operands is ADMITTED where the no-overflow obligation is discharged — stated in the equivalent form `lhs+rhs ≤ 18446744073709551615` (≡ `lhs+rhs < 2^64`), discharged through the same obligation channel as u8/u32 and encoded soundly as the 65-bit zero-extend + unsigned `bvule` comparison of the §4 note (admission clause on the plain `+` row below). The discharge's extraction witness (`AddChecked` + `Assert{Overflow}`) holds under the DEFAULT charon flags and the default dev build profile (`charon cargo` builds like `cargo build` — overflow-checks on); release-profile `+` and `wrapping_*` share the `Add(Wrap)` encoding and are INDISTINGUISHABLE, so neither is admitted (rows below). Overflow-REACHABLE inputs remain out-of-subset per §3 (build-profile discretion — unchanged by this row) |
 | plain `+` | allowed only where the overflow obligation is discharged (`spOverflowObligationDischarged` — see `docs/spec/semantic_profile_verified_semantics.md:54-56`). On width-64 operands ADMITTED under the same discharge requirement (v1.2 — `work/u64-add-2026-11-02`; u8/u32 policy unchanged): the obligation is stated in the equivalent form `lhs+rhs ≤ 18446744073709551615` (≡ `lhs+rhs < 2^64`) and encoded soundly as a 65-bit zero-extend + unsigned `bvule` comparison against width-accurate constants (`src/core/trusted/private/ir_to_smt_chunk3.nim` — §4 note). The honest limit is unchanged — NO sound BV64-native substitute exists (a wrapped `boAdd` cannot witness the mathematical overflow; `boLe(boAdd(l,r),2^64−1)` passes on wrapped sums — unsound); the 65-bit zero-extend encoding IS the sound substitute. Wraparound/checked semantics for u64 (the `boRem` path per below) remain the declared follow-up — IR literal-domain widening has landed in v1.2, removing the int64-domain wall; the producer's named width-64 wall rejection reason (`src/verification/llbc_to_canonical.nim` — "…unrepresentable in the IR literal domain (int64)…") is PRESERVED in the source for regression tracking, but the width-64 path no longer emits it |
 | `wrapping_add` | EXCLUDED from v1 — exclusion reason (v1.2, `work/u64-add-2026-11-02`) is ENCODING INDISTINGUISHABILITY + scope choice, NOT implementability: the extraction witness for checked `+` is `AddChecked` under the DEFAULT charon flags (default dev build profile — overflow-checks on), while release-profile `+` and `wrapping_*` share the `Add(Wrap)` encoding and are INDISTINGUISHABLE — therefore neither is admitted. The `boRem` wraparound path remains feasible (see below — scope choice, not an open impossibility) |
@@ -33,8 +38,8 @@ measured `Switch` shape admits exactly ONE bool pattern per `Switch` (the
 fallback is the other side) and normalizes `ite(cond,true,e) → or(cond,e)`,
 `ite(cond,e,false) → and(cond,e)`, `ite(cond,true,false) → cond`
 (`iteNormalize` — `src/verification/llbc_to_canonical.nim:1132-1143`). The
-`not`-needing shape `ite(cond,false,true)`, integer/enum patterns, a `Switch`
-with more than one pattern, `Panic` or any other statement kind inside a
+`not`-needing shape `ite(cond,false,true)`, integer patterns outside the v1.5
+non-negative discriminant set, `Panic` or any other statement kind inside a
 collapsed branch, a `Switch` after a return-place assignment, and a return
 place assigned before a non-nil continuation all fail closed
 (`src/verification/llbc_to_canonical.nim:1078-1098,:1303-1394`). Measured real
@@ -55,6 +60,41 @@ directly: `∀ (ch : Int) (including_control_characters : Int), ((0 ≤ ch) ∧ 
 ((is_escape ch including_control_characters) = (if (((ch = 34) ∨ (ch = 92)) ∨
 ((including_control_characters = 1) ∧ (ch < 32))) then 1 else 0))`
 (`cert_is_escape.json`).
+
+**v1.5 enum-tag rules and honest limit (`feat/serde-json-stage2b-grammar`).**
+The producer admits an anonymous shared `&self` only as a tag value:
+`requireMonomorphic` accepts a `regions` entry whose `name` is null and rejects
+named lifetimes; `decodeTypePayload` erases a `Ref` with `Shared` mutability to
+`u64` (`&mut` and every other reference payload fail closed); and
+`decodeTagPlace` admits exactly `Projection(Projection(Local, "Deref"),
+Field 0)` — the measured `self.n`. `Discriminant` of that place canonicalizes to
+a copy of the base local, so the canonical carries no pointer, payload, or
+aliasing state. `PlaceMention` and `Borrowck(FakeRead)` validate the same tag
+place and emit no value; any other `PlaceMention`/`Borrowck` is rejected.
+`UndefinedBehavior` is bottom; a non-nil continuation totalizes the measured
+enum fallback because any value refines UB. A non-negative integer `Switch`
+pattern (`Isize`/`I8`/`I16`/`I32`/`I64`, parsed through the full u64 domain)
+becomes an equality condition, patterns sharing a target are grouped with
+`or`, and distinct targets become nested `ite`s. Negative/non-integer patterns,
+`SwitchInt`, `Call`, `Loop`, `Assert`, and `Panic` in a collapsed branch remain
+out-of-subset. The one-bool-pattern collapse keeps the v1.4
+`or`/`and`/bare-cond normalization; the v1.5 integer path does not change it.
+
+This row claims ONLY the discriminant/tag property, never reference identity,
+aliasing, payload layout, or memory access. A certificate for an `&self` method
+is sound for a postcondition over the erased tag; it is not a whole-object
+semantics claim. Measured real subject (serde_json v1.0.154, charon 0.1.281,
+default features): `serde_json::number::Number::is_f64` — source variant read
+`N::Float` at tag 2 and `N::PosInt | N::NegInt` at tags 0/1; canonical body
+`ite(or(eq(self,0), eq(self,1)), false, eq(self,2))` (the Prop else-branch
+lowers to `ite(eq(self,2), 1, 0)` in the Bool-as-Int IR);
+certificate `leanProposition`:
+`∀ (self : Int), ((0 ≤ self) ∧ (self ≤ 18446744073709551615)) →
+((is_f64 self) = (if (self = 2) then 1 else 0))`; `irHash`
+`10de965fc10678a31e22b765dc27739f50f4b88acf7de649ae512ba531428039`;
+`propositionHash`
+`3e732ab7aea46a54a520e68d5daa3684936c0379ed885bc64df9f4adcc959a5f`
+(`experiments/serde-json-stage2b-2026-12/runs/default/cert_is_f64.json`).
 
 **Width precondition — TWO conditions with DIFFERENT sources; do not conflate.**
 Axiom IR has a single machine-integer representation, `irtBitVec64`
@@ -121,7 +161,7 @@ scope SSOT (bidirectional link: issue → this section, and this section → the
 |---|---|---|
 | #224 | Rust trust-boundary rows (`rustc→LLBC`, `LLBC→shared canonical`, `dual IR derivation`) are `exists:false` — RECORDED, not trusted; a declared trust assumption, not a defect to assert away | §2 (status update: `AxiomTrustBoundary` rows at `src/core/trusted/trust_boundary.nim:73-90`, register flip is a human-approval axis) and §3 `semanticCaveats` |
 | #226 | No whole-crate/batch verification mode; `--target` accepts exactly one match; multi-candidate runs cannot carry a §6c claim identity. The one-target claim scope is the declared v1 addressing model | §2 "Scope lock — `vks_rust`" (declared targets) and `docs/spec/productization_contract.md:317` (`--target` exactly-one usage) |
-| #228 | Declared-subset coverage of a real crate is intentionally narrow (1 of 2,134 decls for serde_json); the closed subset is the scope choice, not a coverage promise | §1 (`u8`/`u32`/`bool`, straight-line, measured `Switch` only) and §3 `semanticCaveats` |
+| #228 | Declared-subset coverage of a real crate is intentionally narrow (1 of 2,134 decls for serde_json); the closed subset is the scope choice, not a coverage promise | §1 (`u8`/`u32`/`bool`/enum-tag, straight-line, measured `Switch` only) and §3 `semanticCaveats` |
 | #492 | Inter-declaration propositions (a predicate relating two symbols' values) are unrepresentable in the closed spec grammar; the grammar is per-symbol by design | §1 v1 subset + §2 fail-closed codec boundary (one target ↔ one spec entry) |
 | #494 | Under the default declaration (no `features`) non-default-feature symbols are absent from the pinned extraction set, so a `--target` for them reports `NotFound or Ambiguous`; the extraction feature set is a declared input, not a name typo (feature-bearing declarations are admitted by the §2 `features` extension; body grammar admission is separate) | §2 "Scope lock — `vks_rust`" (`features`, uniform set, `claim.cargoFeatures`) and §2 target addressing |
 
@@ -151,11 +191,13 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
      the middle step of the `AddChecked` collapse performed by the producer
      (`llbc_to_canonical.nim` — tuple assign → assert → Field-0 extraction becomes ONE
      `rrvAddChecked` statement plus the `failureMode` tool-layer fact), NEVER standalone.
-     Every other node kind is REJECTED fail-closed — with the v1.4 exception that
-     `Switch` is collapsed for the measured bool-expression shapes (`is_zero`'s
+     Every other node kind is REJECTED fail-closed — with the v1.4/v1.5 exceptions
+     that `Switch` is collapsed for the measured bool-expression shapes (`is_zero`'s
      `a == 0 && b == 0` becomes `and(eq(a,0), eq(b,0))`; `is_escape`'s disjunction
-     becomes `or(eq(ch,34), or(eq(ch,92), and(inc, lt(ch,32))))`), while every other
-     `Switch`/control-flow shape remains out of subset (§1 v1.4 honest limit);
+     becomes `or(eq(ch,34), or(eq(ch,92), and(inc, lt(ch,32))))`) and for the
+     measured enum-tag shapes (non-negative integer discriminants grouped per
+     target; `is_f64`), while every other `Switch`/control-flow shape remains out
+     of subset (§1 v1.4/v1.5 honest limits);
      measured rejections still include `SwitchInt`, `Call`, `Loop`; so are signed/wider integer types,
      generic/unsafe/variadic/non-Rust-ABI declarations and `has_errors` extractions.
      explicit `widthBits` + `signedness` on integer types (accepted set: int/8/unsigned,
@@ -211,11 +253,12 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
    trait impl blocks (any non-`InherentImplBlock` kind), impl elements
    outside the measured penultimate position, and scalar/primitive owners
    (`core::num::<impl u8>::…` — no nominal path) are UNADDRESSABLE by
-   structured name (enumeration skips them; no invented spelling), and their
-   bodies remain out-of-subset regardless (an `&self` method first fails the
-   monomorphic gate on its anonymous region generic — the first measured
-   honest reason — before param decoding names `Ref`; `Adt`/`Call` rejections
-   unchanged — semantic admission is the ③ follow-up, not this slice).
+   structured name (enumeration skips them; no invented spelling). Body
+   admission is separate: v1.5 retires the earlier anonymous-region rejection
+   ONLY for the measured enum-tag shape (shared `&self` → `Deref`+`Field 0`+
+   `Discriminant`/integer `Switch`, §1 v1.5), while non-tag `&self` bodies,
+   `Adt`, and `Call` remain out-of-subset (`src/verification/
+   llbc_to_canonical.nim` — `decodeTagPlace`/`decodeTypePayload`).
    **Observability update (issue #219, `fix/219-rust-coverage-counters`)** — the
    limit above is COUNTABLE, never widened: the enumeration now exposes its own
    ledger (`llbcFunDeclCoverage` — the document's fun_decl count, the
@@ -334,6 +377,14 @@ input, not a determination of language semantics — which behavior an overflow 
 remains a build-profile choice (above). The out-of-subset status of overflow-reaching
 inputs per this §3 is preserved unchanged; a confirmed observation never widens the
 verified domain and never converts overflow inputs into determined semantics.
+
+**Reference erasure is not pointer semantics (v1.5).** The enum-tag row erases
+a shared `&self` to an opaque `u64` and reads only `Deref`+`Field 0`+
+`Discriminant`; it does not model the reference address, pointee layout,
+aliasing, mutation, or memory access. The `u64` tag is the enum discriminant,
+not the pointer value. A certificate under this row is a claim about the
+discriminant projection only; a body that uses the reference outside the tag
+place fails closed rather than being interpreted as pointer arithmetic.
 
 ## 4. Declaration-free guard-obligation attempts (non-certifying)
 

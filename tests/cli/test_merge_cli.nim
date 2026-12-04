@@ -1434,6 +1434,89 @@ suite "adjudicateRotation -- Amendment A14 rotation companion (verified-count pr
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
 
+suite "adjudicateRotation -- Amendment A15 rotation companion (Stage 2B enum-tag admission)":
+  # The measured delta of PR #1036: the Stage 2B closure member
+  # src/verification/llbc_to_canonical.nim, the Lean extractor parity fix,
+  # the default is_f64 certificate and C3 evidence, the synthetic enum-tag
+  # fixture and its unit contract. A15 registers the 18 outside paths and
+  # nothing else; the other six measured paths were already allowed.
+  func a15Pin(): HashSet[string] {.raises: [].} =
+    lineSet("100644 blob a15b1\tsrc/verification/llbc_to_canonical.nim")
+  func a15PinH(): HashSet[string] {.raises: [].} =
+    lineSet("100644 blob a15h1\tsrc/verification/llbc_to_canonical.nim")
+
+  let a15Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/spec/rust_certified_subset.md",
+    "experiments/serde-json-contradiction-2026-12/CLASSIFICATION.md",
+    "experiments/serde-json-contradiction-2026-12/locks/verification_scope.is_f64.arbitrary_precision.lock",
+    "experiments/serde-json-contradiction-2026-12/locks/verification_scope.is_f64.default.lock",
+    "experiments/serde-json-contradiction-2026-12/runs/arbitrary-precision-2026-12-05.txt",
+    "experiments/serde-json-stage2b-2026-12/.gitignore",
+    "experiments/serde-json-stage2b-2026-12/axiom.specs.json",
+    "experiments/serde-json-stage2b-2026-12/inputs/verification_scope.isf64.lock",
+    "experiments/serde-json-stage2b-2026-12/runs/default/cert_is_f64.json",
+    "experiments/serde-json-stage2b-2026-12/runs/default/exit_code.txt",
+    "experiments/serde-json-stage2b-2026-12/runs/default/run.txt",
+    "experiments/serde-json-stage2b-2026-12/runs/default/skreport-identity.json",
+    "experiments/serde-json-stage2b-2026-12/runs/default/stderr.txt",
+    "experiments/serde-json-stage2b-2026-12/runs/default/stdout.txt",
+    "proofs/IR/RustReferenceExtractor.lean",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/llbc_to_canonical.nim",
+    "tests/fixtures/rust/axiom_impl_probe/README.md",
+    "tests/fixtures/rust/synth_enum_tag.README.md",
+    "tests/fixtures/rust/synth_enum_tag.synthetic.json",
+    "tests/gateway/rust_lane_cli_acceptance_test.nim",
+    "tests/unit/test_llbc_to_canonical.nim",
+    "tests/unit/test_rust_guard_attempt.nim"]
+
+  test "PR #1036's measured candidate delta (24 paths) -> ROTATION (allowlist OK)":
+    let b = a15Pin()
+    let h = a15PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a15Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A15 admits the enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a15Pin()
+    let h = a15PinH()
+    for sibling in @[
+      "experiments/serde-json-stage2b-2026-12/runs/default/other.txt",
+      "proofs/IR/Other.lean",
+      "tests/fixtures/rust/synth_enum_tag_extra.synthetic.json",
+      "tests/unit/test_llbc_to_canonical_extra.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/verification/llbc_to_canonical.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A15 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a15Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["tests/unit/test_llbc_to_canonical.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A15 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a15Pin()
+    let h = a15PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a15Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a15Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
+
 suite "adjudicateRotation — stale old anchor (③ → NOT-ADMIT, single deny point)":
   test "pin@B key present but != derived(B) → NONE (ROT_OLD_PIN)":
     let b = lineSet("100644 blob a1\tci/checker.mk")

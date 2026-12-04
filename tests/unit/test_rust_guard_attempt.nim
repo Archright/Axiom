@@ -729,4 +729,48 @@ suite "lean olean preflight (#221 — source-run readiness)":
     check "lake build" in r.reason
     check "rejected the wire" notin r.reason
 
+suite "INV-4 bool-VALUE return parity (Stage 2B is_f64 shape)":
+  ## Regression anchor for the Lean reference extractor's unconditional
+  ## bool-return wrap. `is_f64` returns an ite (a bool VALUE, Int 0/1), not a
+  ## Prop; only a Prop-shaped body may be wrapped as `ite(body, 1, 0)`. The
+  ## pre-fix Lean leg double-wrapped the ite and the differential reported
+  ## IR_Nim != IR_Lean. This hand-built canonical reproduces the shape without
+  ## the serde_json subject: ite(self == 2, false, self == 2).
+
+  proc boolValueReturnCanonical(): RustCanonical =
+    let selfTag = RustExpr(kind: rexOperand,
+      operand: RustOperand(kind: ropCopy, place: "self"))
+    let eqTwo = RustExpr(kind: rexBinaryOp, form: rboEq,
+      lhs: selfTag,
+      rhs: RustExpr(kind: rexOperand,
+        operand: RustOperand(kind: ropConstant, value: 2, ty: rustU64Type())))
+    let falseValue = RustExpr(kind: rexOperand,
+      operand: RustOperand(kind: ropConstant, value: 0, ty: rustBoolType()))
+    RustCanonical(
+      modulePath: "axiom_stage2b::probe",
+      sourceIdentity: "stage2b-bool-value-return",
+      funcName: "is_f64",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "self", ty: rustU64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIte, cond: eqTwo,
+                                  thenExpr: falseValue, elseExpr: eqTwo))),
+        RustStmt(kind: rskReturn)])
+
+  test "bool-VALUE ite return agrees on BOTH differential legs":
+    if not (lakePresent and leanProjectBuilt):
+      echo "  [SKIP] bool-VALUE return parity (proofs/.lake not built) " &
+        "— environment skip, not a failure"
+    else:
+      let canon = boolValueReturnCanonical()
+      check validateRustCanonical(canon) == rceNone
+      let verdict = runRustExtractionAgreement(canon, projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
+
 echo ""
