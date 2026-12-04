@@ -42,21 +42,24 @@ The complete case runner is [`run.sh`](run.sh). It performs four fresh-state run
 experiments/serde-json-operational-slice-2026-12/run.sh
 ```
 
-Recorded environment (`runs/environment.txt`):
+Recorded environment (`runs/environment.json`):
 
-```text
-subject=/tmp/axiom-serde-json
-subject_head=f51fa15a7015c7d02817a46d2db44c899a0016e8
-subject_tree=a428bd2128316e398abdf3eec298a208833adf3c
-module_read_sha256=523eec008a92c1be499978ee96bce7a8dc7d6ddff9a63b5ed404c19d01fb953a
-module_number_sha256=5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073
-cargo_manifest_sha256=1c5c474736f7bd3064b6ea5aa3096da32149edf73a38831bb5f4ae65728016d5
-cargo_lock_sha256=719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3
-axiom_provenance=AXIOM_PROVENANCE: OK — embedded BuildSourceHash == live src tree (vs1-tree-hash/1:-6003781594417816026)
-nim=Nim Compiler Version 2.2.10 [Linux: amd64]
-lean=Lean (version 4.33.0, x86_64-unknown-linux-gnu, commit d8b18978322de05a8f3dba51ef03cf5461676c17, Release)
-z3=Z3 version 4.13.3 - 64 bit
-charon=0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)
+```json
+{
+  "utc": "2026-12-04T11:38:28Z",
+  "subject": "/tmp/axiom-serde-json",
+  "subject_head": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+  "subject_tree": "a428bd2128316e398abdf3eec298a208833adf3c",
+  "module_read_sha256": "523eec008a92c1be499978ee96bce7a8dc7d6ddff9a63b5ed404c19d01fb953a",
+  "module_number_sha256": "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073",
+  "cargo_manifest_sha256": "1c5c474736f7bd3064b6ea5aa3096da32149edf73a38831bb5f4ae65728016d5",
+  "cargo_lock_sha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3",
+  "axiom_provenance": "AXIOM_PROVENANCE: OK — embedded BuildSourceHash == live src tree (vs1-tree-hash/1:-6003781594417816026)",
+  "nim": "Nim Compiler Version 2.2.10 [Linux: amd64]",
+  "lean": "Lean (version 4.33.0, x86_64-unknown-linux-gnu, commit d8b18978322de05a8f3dba51ef03cf5461676c17, Release)",
+  "z3": "Z3 version 4.13.3 - 64 bit",
+  "charon": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)"
+}
 ```
 
 The script writes the subject `Cargo.lock` from `inputs/Cargo.lock` (sha256 `719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3`) before each case and restores the original file after the case. The subject pre-manifest equals the post-manifest for every case.
@@ -93,7 +96,11 @@ Certificate semantic fields (`runs/escape/cert_semantic.json`):
 
 The certificate also records `sourceHash` `3b46b36d3a8cebc2055f5934e89adb28b37ff45fb3dc635af35f73210f2f38d5`, `fingerprint` `553c7280ca66dfe2d5ca96f858342b12ddf9b5f7d8a42127da1ff40449f012e3`, and `inputHash` `sha256:ee9b434eafb13e58d2560cb78b324134657cb140e094fab95f4fcb8a74fab76d`.
 
-Certificate file sha256: `c18bf7cd467bccc108cadb8a78647a1cde3c7affc6e1c26c6b5fe902d19245f0`. Identity sidecar sha256: `af2b783f11518ce0d7cc728170f6c0efaed5abe00f91690cebc6b67936266f8a`. Trajectory sha256: `dadc6a09afd6ebfa5b766c9b04a5a959dc076e2a12aeb4e1abf1e41c6d524b76`.
+Certificate file sha256 is recorded below: `c18bf7cd467bccc108cadb8a78647a1cde3c7affc6e1c26c6b5fe902d19245f0`.
+
+Identity sidecar sha256 is recorded below: `af2b783f11518ce0d7cc728170f6c0efaed5abe00f91690cebc6b67936266f8a`.
+
+Trajectory sha256 is recorded below: `dadc6a09afd6ebfa5b766c9b04a5a959dc076e2a12aeb4e1abf1e41c6d524b76`.
 
 ### 3.2 `escape_cold` — cold repeat
 
