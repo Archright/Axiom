@@ -69,7 +69,7 @@ debt_issue_reconciler --markers:/tmp/markers.json \
 | `markerCount` | 24 |
 | `debtIssueCount` (numeric `DEBT#` anchors) | 302 |
 | `debtLabeledCount` | 305 |
-| `classifiedCount` (non-UNKNOWN product truth) | 70 |
+| `classifiedCount` (issues whose product truth is a substantive class, excluding UNKNOWN) | 70 |
 | `unknownCount` (separate UNKNOWN queue) | 235 |
 | `unclassifiedCount` | 0 |
 | `issueWithoutMarker` | 33 |
