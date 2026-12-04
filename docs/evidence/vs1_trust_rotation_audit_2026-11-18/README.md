@@ -188,13 +188,13 @@ Mapping rule: `after_sha == the window's merge commit` and `pushed_at` is inside
 exactly one matching record. Window 5 (`58130640`) has no merge and **no rule-suite record**;
 the platform side has no record for it either.
 
-| # | open version | PR | rule_suite id | pushed_at (KST) | before_sha | after_sha | merge commit |
+| # | window | opening version | pull request | rule_suite_id | pushed_at (KST) | before_sha | after_sha | merge commit |
 |---:|---:|---:|---:|---|---|---|---|
 | 1 | `58030608` | #121 | `5153331228` | `2026-11-17T01:50:38+09:00` | `0d924abb435864cd39ac3571d7586f0af47c29fa` | `e3ec8ae1f475b7cb47cc175fb3694a7babc269f5` | `e3ec8ae1f475b7cb47cc175fb3694a7babc269f5` |
 | 2 | `58043542` | #127 | `5155238522` | `2026-11-17T03:16:32+09:00` | `e3ec8ae1f475b7cb47cc175fb3694a7babc269f5` | `aba60b3f60dd9d0866b100a117ed095907595f8a` | `aba60b3f60dd9d0866b100a117ed095907595f8a` |
 | 3 | `58053443` | #128 | `5156387259` | `2026-11-17T04:06:44+09:00` | `aba60b3f60dd9d0866b100a117ed095907595f8a` | `e88962e3994db2eeb200723fe3ec8e219c0f16e0` | `e88962e3994db2eeb200723fe3ec8e219c0f16e0` |
 | 4 | `58121984` | #133 | `5167615025` | `2026-11-17T14:20:26+09:00` | `e88962e3994db2eeb200723fe3ec8e219c0f16e0` | `e07a648e3b0262115be9921d44d4f38814487251` | `e07a648e3b0262115be9921d44d4f38814487251` |
-| 5 | `58130640` | - | - | - | - | - | - (no merge, no record) |
+| 5 | `58130640` | - | - | - | - | - | - |
 | 6 | `58130708` | #136 | `5169350096` | `2026-11-17T16:09:50+09:00` | `c955dfce2cf0b74fd983e58d29b656427ccacbd5` | `916a9bdb7334170bb3d2822b120df7a16f1f229b` | `916a9bdb7334170bb3d2822b120df7a16f1f229b` |
 | 7 | `58144103` | #139 | `5171455062` | `2026-11-17T18:08:12+09:00` | `48501d82a1b58806b51cce2ebfb82b6784528358` | `88406c61e748ce9262925a5c7b5d2d212cfb9535` | `88406c61e748ce9262925a5c7b5d2d212cfb9535` |
 | 8 | `58200591` | #130 | `5179464368` | `2026-11-18T00:14:59+09:00` | `188dd7118bd1778b468c6a1559deb6907b072e21` | `b075690044d8396678a187aebace6c0ed001a745` | `b075690044d8396678a187aebace6c0ed001a745` |
