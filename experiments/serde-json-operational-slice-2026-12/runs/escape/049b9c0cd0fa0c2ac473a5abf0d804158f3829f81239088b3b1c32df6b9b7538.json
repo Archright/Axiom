@@ -1,0 +1,14 @@
+{
+  "kind": "tcVerifiedProof",
+  "evidenceId": "c38bb4860784ecea00f254bcf68bf52e77a5b1f60706c461c7513bd6abc124f8",
+  "claim": "{\"irHash\":\"39dacdaedb5f19cd96fdcd989256bb00878bf6f5ba3eb25d5e78f136ebdb0f7c\",\"kind\":\"z3out\",\"leanCompilerVerified\":true,\"leanProposition\":\"∀ (ch : Int) (including_control_characters : Int), ((0 ≤ ch) ∧ (ch < 256)) → ((0 ≤ including_control_characters) ∧ (including_control_characters < 2)) → ((is_escape ch including_control_characters) = (if (((ch = 34) ∨ (ch = 92)) ∨ ((including_control_characters = 1) ∧ (ch < 32))) then 1 else 0))\",\"negativeTestResult\":false,\"smtlib2\":\"\",\"solverProvenance\":\"spHeuristic\",\"solverStatus\":\"\",\"solverVersion\":\"4.13.3\",\"vacuityChecked\":true,\"vacuityProven\":false,\"z3Executed\":false}",
+  "solverInvocation": "z3out",
+  "attestation": "Z3 solver result payload captured in TrustCommit journal",
+  "certificateDigest": "583d134521e10185d30f634d10ce1af25f89f3ac1cd109ffc0e5a1ceeb676bf4",
+  "scopeDigest": "cc48fb5aaaabc62da4c3c86600e7a8d32535be04133389a17c7aba76209cd2b9",
+  "configDigest": "348a5f68001547bf7785458d08d2cf0bb91e967934ea986728c023b6d36e6e47",
+  "parentCommit": null,
+  "projection": null,
+  "quarantineReason": "",
+  "originalStatus": ""
+}

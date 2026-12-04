@@ -1,0 +1,13 @@
+{
+  "functionName": "serde_json::read::is_escape",
+  "irHash": "39dacdaedb5f19cd96fdcd989256bb00878bf6f5ba3eb25d5e78f136ebdb0f7c",
+  "kernel": true,
+  "leanSourceHash": "a02f54f9198f8cb6fa0a5622ffc60f407913f0e43b1b34a6061baa747352416b",
+  "propositionHash": "b782686f5e472094358f8871338b08a258efa36df316ebe80267cb32c2bf251f",
+  "reason": "uap-lean-verified",
+  "solverResultDigest": "sha256:857da2b8a52a961db5c7b5dbea70194371218efc4c5048e3fbd483d794cd7095",
+  "status": "certLeanVerified",
+  "toolchainFingerprint": "f251e5c70ef4e82a3fdc8bec8107ce6f852bb821a067e26a2b9081de8491c4c2",
+  "trusted": true,
+  "verificationTier": "lean-verified"
+}

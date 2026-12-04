@@ -1,0 +1,1 @@
+serde_json::number::Number::is_f64
