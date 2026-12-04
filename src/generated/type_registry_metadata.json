@@ -60513,20 +60513,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "List string",
-      "module": "src/core/trusted/axiom_pragmas_procs.nim",
-      "name": "uniformRustCargoFeatures",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[string]",
-      "smtSort": "(Seq string)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "RustScopeCheck",
       "module": "src/core/trusted/axiom_pragmas_procs.nim",
       "name": "validateRustScopeSection",
@@ -116477,6 +116463,34 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/charon_runner.nim",
+      "name": "cargoFailureReason",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/charon_runner.nim",
+      "name": "charonCargoCommand",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/charon_runner.nim",
       "name": "charonExeAvailable",
@@ -116523,6 +116537,20 @@
       "leanType": "String",
       "module": "src/verification/charon_runner.nim",
       "name": "firstNonEmptyLine",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/charon_runner.nim",
+      "name": "invalidFeatureToken",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],

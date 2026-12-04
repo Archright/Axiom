@@ -152,20 +152,16 @@ type SpecTypeEnvEntry = tuple[name: string, ty: RustType]
 
 type LaneClaimIdentity = object
   ## The §6c v3 production-time claim identity of the SINGLE certified-scope
-  ## target, measured from the objects the run actually consumes (the
-  ## scope-lock entry, the spec sidecar via the SAME specEntryFor, the module
-  ## file via the SAME resolution walk, the validated run-level cargo feature
-  ## set). All-or-nothing: `measured == false` records the gap reason and NO
-  ## identity sidecar is produced.
+  ## target, measured from the objects the run actually consumes. All-or-
+  ## nothing: `measured == false` records the gap reason and NO identity
+  ## sidecar is produced.
   measured*: bool
   gapReason*: string
   symbol*: string
   specRef*: string
   postSha256*: string
   moduleAbs*: string
-  cargoFeatures*: seq[string]
-    ## canonical sorted feature set actually passed to the extraction (@[] =
-    ## the default invocation); measured from the validated scope lock
+  cargoFeatures*: seq[string] ## canonical run-level feature set (@[] = default)
   rejection*: RustFileTableRejection
     ## the structured producer rejection of this target (zero = none) —
     ## populated ONLY from RustSubjectOutcome.rejection (the validator's own
@@ -606,18 +602,16 @@ proc measureSkReportIdentity*(projectAbs, stateRoot, repoRoot,
   if git.gitRef.len == 0:
     result.gap = "subject git identity unmeasurable (rev-parse failed or not a git repo)"
     return
-  var moduleRel = ""
-  try:
-    moduleRel = relativePath(claim.moduleAbs, projectAbs)
-  except CatchableError:
-    moduleRel = ""
+  let moduleRel = try: relativePath(claim.moduleAbs, projectAbs)
+                  except CatchableError: ""
   if moduleRel.len == 0 or isAbsolute(moduleRel) or moduleRel.startsWith(".."):
     result.gap = "resolved module '" & claim.moduleAbs &
       "' has no subject-relative form (fail-closed)"
     return
   let moduleSha = fileSha256Hex(claim.moduleAbs)
   if moduleSha.isErr:
-    result.gap = "module digest unmeasurable: " & moduleSha.error
+    result.gap = "module digest unmeasurable: " &
+      moduleSha.error
     return
   let srcFp = subjectSourceFingerprint(projectAbs)
   if srcFp.len == 0:
@@ -684,11 +678,8 @@ proc measureSkReportIdentity*(projectAbs, stateRoot, repoRoot,
       "rejection": rejectionNode,
     },
   }
-  # §6c v3 — the run-level extraction feature set, canonical order. An empty
-  # array is the default invocation (a real, measured value — not absent).
-  var featureArr = newJArray()
-  for f in claim.cargoFeatures:
-    featureArr.add(%f)
+  # §6c v3 — the run-level extraction feature set (empty = default).
+  let featureArr = %claim.cargoFeatures
   result.doc{"identity"}{"claim"}["cargoFeatures"] = featureArr
   if claim.embedded.len > 0:
     var embeddedArr: seq[JsonNode] = @[]
@@ -997,9 +988,6 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   if lockRes.isErr:
     return err(lockRes.error)
   let lockData = lockRes.get()
-  # §6c v3 — the validated run-level feature set (uniform across the lock;
-  # @[] means the default invocation). The ONE extraction below carries it.
-  let cargoFeatures = uniformRustCargoFeatures(lockData)
   var declared = initTable[string, JsonNode]()
   for entry in lockData{"rust_targets"}.elems:
     declared[entry{"symbol"}.getStr()] = entry
@@ -1031,12 +1019,9 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   # ③ The pinned extraction — the identity gate dominates; the produced LLBC
   # is the ONLY document this lane consumes (never a pre-existing file).
   let workDir = stateRoot / ".axiom" / "rust-lane" / sha256Hex(projectAbs)[0 ..< 16]
-  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, cargoFeatures)
+  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, validateRustScopeSection(lockData).cargoFeatures)
   log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
           "' measured='" & run.versionLine & "' ok=" & $run.ok)
-  log.add("[AXIOM][rust-lane] cargo features: " &
-          (if cargoFeatures.len == 0: "[] (default invocation)"
-           else: "[" & cargoFeatures.join(",") & "]"))
 
   var report = %*{
     "schemaVersion": %axiomReportSchemaVersion,
@@ -1053,8 +1038,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   # report-production closure captures it; MEASURED after the candidate
   # enumeration (below), which is still before any `finish` call.
   var laneClaim = LaneClaimIdentity(
-    gapReason: "run ended before single-target claim measurement",
-    cargoFeatures: cargoFeatures)
+    gapReason: "run ended before single-target claim measurement")
 
   proc finish(report: JsonNode): RustLaneCliReport {.
       raises: [CatchableError], axiomEffect: IOEffect,
@@ -1216,7 +1200,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
       break measureClaim
     laneClaim = LaneClaimIdentity(measured: true, symbol: name,
       specRef: specRefTxt, postSha256: sha256Hex(postTxt),
-      moduleAbs: moduleAbs, cargoFeatures: cargoFeatures)
+      moduleAbs: moduleAbs, cargoFeatures: validateRustScopeSection(lockData).cargoFeatures)
 
   # ⑥ Per-target classification + issuance (the EXISTING chain).
   # The provenance transport is process-local: it arms only when a local

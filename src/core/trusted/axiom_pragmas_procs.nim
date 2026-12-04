@@ -195,7 +195,7 @@ func findRustSignatureLine*(source, fnName: string): string {.raises: [].} =
     return line
   ""
 
-func rustTargetFnName*(symbol: string): string {.raises: [].} =
+func rustTargetFnName(symbol: string): string {.raises: [].} =
   let sep = symbol.rfind("::")
   if sep < 0: symbol else: symbol[sep + 2 ..< symbol.len]
 
@@ -218,7 +218,7 @@ func isRustCargoFeatureToken*(s: string): bool {.raises: [].} =
       return false
   true
 
-func rustTargetFeatures*(entry: JsonNode): seq[string] {.raises: [].} =
+func rustTargetFeatures(entry: JsonNode): seq[string] {.raises: [].} =
   ## The entry's declared feature set in canonical (sorted) order. Absent =
   ## @[] (the default invocation). The caller must have validated the entry
   ## first: non-string elements are ignored here, duplicates are not deduped.
@@ -376,16 +376,6 @@ func validateRustScopeSection*(lockData: JsonNode): RustScopeCheck {.raises: [].
               " vs computed " & $computed & " from rust_targets")
   RustScopeCheck(checked: true, ok: true, computedVksRust: computed,
                  cargoFeatures: cargoFeatures)
-
-func uniformRustCargoFeatures*(lockData: JsonNode): seq[string] {.raises: [].} =
-  ## The canonical run-level feature set of a lock that has already passed
-  ## validateRustScopeSection. Absent declaration or no targets = @[] (the
-  ## default invocation). Validation guarantees every entry agrees; this
-  ## helper reads the first entry (the extraction is one crate-wide run).
-  let targets = lockData.getOrDefault("rust_targets")
-  if targets.isNil or targets.kind != JArray or targets.len == 0:
-    return @[]
-  rustTargetFeatures(targets[0])
 
 func buildRustScopeJson*(targets: JsonNode; vksRust: int): string {.raises: [].} =
   ## Canonical lock members for a VALIDATED rust_targets array: fields are
