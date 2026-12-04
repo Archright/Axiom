@@ -179,6 +179,11 @@ on:
         required: false
         default: ''
         type: string
+      expectedSignerDigest:
+        description: 'Pinned commit SHA of the admission-check.yml producer (OIDC job_workflow_sha) required to verify the base-artifact attestation'
+        required: false
+        default: ''
+        type: string
   # Cutover: legacy workflow_run trigger removed -- the sole execution path = admission-gate's
   # workflow_call (stage split -- the job guard below branches).
 
@@ -222,6 +227,9 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
+      # Attestation lookup for the base-artifact producer binding (#699).
+      # Read-only; the write scope remains confined to the producer job.
+      attestations: read
     env:
       # Execution facts common to the path -- orchestrator inputs (with the workflow_run trigger removed
       # the event payload path is unreachable; if empty, downstream step format validation
@@ -699,9 +707,11 @@ jobs:
         if: steps.venue.outputs.venue == 'landing'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BASE_ARTIFACT_ID: ${{ inputs.baseArtifactId }}
           BASE_ARTIFACT_DIGEST: ${{ inputs.baseArtifactDigest }}
           BASE_MANIFEST_SHA256: ${{ inputs.baseManifestSha256 }}
+          EXPECTED_SIGNER_DIGEST: ${{ inputs.expectedSignerDigest }}
           RUN_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -713,6 +723,8 @@ jobs:
           printf '%s' "$BASE_ARTIFACT_ID" | grep -qE '^[0-9]+$' || fail "baseArtifactId '$BASE_ARTIFACT_ID' is not numeric"
           printf '%s' "$BASE_ARTIFACT_DIGEST" | grep -qE '^sha256:[0-9a-f]{64}$' || fail "baseArtifactDigest '$BASE_ARTIFACT_DIGEST' is not sha256:<64-hex>"
           printf '%s' "$BASE_MANIFEST_SHA256" | grep -qE '^[0-9a-f]{64}$' || fail "baseManifestSha256 '$BASE_MANIFEST_SHA256' is not 64-hex"
+          : "${EXPECTED_SIGNER_DIGEST:?expectedSignerDigest input not set — producer attestation identity binding required}"
+          printf '%s' "$EXPECTED_SIGNER_DIGEST" | grep -qE '^[0-9a-f]{40}$' || fail "expectedSignerDigest '$EXPECTED_SIGNER_DIGEST' is not 40-hex"
           want_name="admission-check-base-artifacts"
           # DEBT#474 — bounded transport retry (P3 FINAL site-group): 4
           # attempts, fixed backoff 5/10/20s; transient = curl transport
@@ -778,6 +790,25 @@ jobs:
             "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$art_id/zip" \
             "$RUNNER_TEMP/base.zip" "BASEART base-artifacts zip download (artifact)" \
             || fail "artifact zip download failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
+          # Producer-attestation binding (#699 / DEBT#556): verify the exact
+          # zip bytes against the build-provenance attestation created by the
+          # build-base-artifacts job in this run BEFORE any member is parsed,
+          # extracted, or installed. The signer is THIS reusable workflow
+          # (job_workflow_sha == the caller-pinned commit) — not the
+          # orchestrator — and the source digest is the shared caller SHA.
+          got_zip_sha="$(sha256sum "$RUNNER_TEMP/base.zip" | awk '{print $1}')"
+          [ "sha256:$got_zip_sha" = "$BASE_ARTIFACT_DIGEST" ] \
+            || fail "downloaded artifact zip sha256 'sha256:$got_zip_sha' != producer artifact digest '$BASE_ARTIFACT_DIGEST' (artifact bytes mismatch — fail-closed)"
+          verify_json="$RUNNER_TEMP/mint_baseart_attestation.json"
+          gh attestation verify "$RUNNER_TEMP/base.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/admission-check.yml" \
+            --signer-digest "$EXPECTED_SIGNER_DIGEST" \
+            --source-digest "$RUN_SHA" \
+            --format json > "$verify_json" \
+            || fail "gh attestation verify failed for the downloaded base artifact (producer signer/source identity — fail-closed)"
+          [ -s "$verify_json" ] || fail "gh attestation verify returned empty JSON (fail-closed)"
+          echo "MINT_BASEART: attestation OK — signer=$GITHUB_REPOSITORY/.github/workflows/admission-check.yml@$EXPECTED_SIGNER_DIGEST source=$RUN_SHA"
           mkdir -p "$RUNNER_TEMP/base-artifacts"
           (cd "$RUNNER_TEMP/base-artifacts" && unzip -o -q "$RUNNER_TEMP/base.zip") \
             || fail "artifact zip extraction failed"
