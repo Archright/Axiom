@@ -257,3 +257,11 @@ suite "admission-check — stage dispatch is selectable":
     let upload = stepBlock(src, "Upload base-built artifacts")
     check "name: admission-check-base-artifacts" in upload
     check "overwrite: true" in upload
+
+  test "the base-artifact digest is canonical sha256:<64-hex> for the mint":
+    ## `actions/upload-artifact` exposes a bare 64-hex SHA-256, while the
+    ## artifact REST object reports `sha256:<64-hex>`. The mint compares the
+    ## producer output to the REST digest verbatim, so the workflow-call output
+    ## must carry the canonical prefix. A bare output fails the consumer's
+    ## format gate before the artifact identity comparison (run 47270823814).
+    check "\n      artifact_digest: sha256:${{ steps.upload-base-artifacts.outputs.artifact-digest }}\n" in src

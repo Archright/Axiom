@@ -54,3 +54,18 @@ repo's workflows endpoint). Sanctioned: `gh pr checks <N> --watch`, direct
 REST (`gh api -X POST …/runs/{id}/rerun`, `…/rerun-failed-jobs`). Artifact
 deletion uses `DELETE /repos/{owner}/{repo}/actions/artifacts/{artifact_id}`
 — note **no** `runs/{run_id}` segment in that path; the run-scoped path 404s.
+
+## Q4. `upload-artifact` output digest vs REST `digest` prefix
+
+`actions/upload-artifact@v7.0.2` returns `artifact-digest` as a bare 64-hex
+SHA-256. The artifact REST object (`GET /actions/artifacts/{id}`) reports the
+same bytes as `sha256:<64-hex>`. The pinned action README documents the output
+example without a prefix, and the REST API documents the `digest` field with
+the `sha256:` prefix.
+
+Rule: the workflow-call boundary normalizes the producer output to the API
+form (`sha256:<64-hex>`) before passing it to a consumer that compares against
+the REST object. Do not compare the bare action output verbatim to `.digest`:
+the consumer format gate fails before the artifact identity comparison
+(measured run `47270823814`, `MINT_BASEART: FAIL — baseArtifactDigest
+'78f40f...' is not sha256:<64-hex>`).
