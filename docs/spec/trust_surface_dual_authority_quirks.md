@@ -477,9 +477,7 @@ truncation is covered by Q19 of `docs/spec/gh_run_observation_quirks.md`.
 
 Q2's measurement above (**8 of 18 paths diverge**, manifest 18) is a snapshot of
 v108. It is preserved as history, not as the current state. Current, machine-read
-values: manifest **16** paths, convergent **2**, divergent **14** -- printed by
-`tools/ci/trust_surface_divergence.nim` and pinned in
-`tests/unit/test_trust_surface_divergence.nim` case (a).
+The current machine-read values are: manifest **16** paths, convergent **2**, and divergent **14**. The `tools/ci/trust_surface_divergence.nim` tool prints these values, and `tests/unit/test_trust_surface_divergence.nim` case (a) pins them.
 
 **Current-state note (2026-12-04)**: the **16-path**
 `config/policy/trust_surface_manifest.json` is the surface App `5795152` enforces

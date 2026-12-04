@@ -1,6 +1,8 @@
 # Readiness Verdict Check (`readiness-verdict`)
 
-> Status: 이 PR로 도입(DEBT#537 청산). `readiness-verdict` 잡(`.github/workflows/axiom-operational-slice.yml`)은 R1–R8 증거 → evaluator → 판정 → exit 사슬을 **6개 required check 중 하나**로 만드는 병합 허가 검증이다(activation 당시에는 7번째 required check였다 — §7 historical 단계).
+> Status: 이 PR로 도입(DEBT#537 청산). `readiness-verdict` 잡(`.github/workflows/axiom-operational-slice.yml`)은 R1–R8 증거 → evaluator → 판정 → exit 사슬을 **7번째 required check**로 만드는 병합 허가 검증이다.
+
+> **Erratum (2026-12-04)**: `readiness-verdict` is one of the current 6 required checks. The 7th-required-check wording in this document is historical (activation state).
 > 이 문서는 그 잡이 **무엇을 증명하고 무엇을 증명하지 않는지**, identity chain, verdict→exit 매핑, activation 순서의 SSOT다. 판정 대수·증거 envelope·policy의 의미는 [productization_contract.md](productization_contract.md)(§2–§5, §9)가 여전히 SSOT이며, 본 문서는 CI 검증 표면만을 정의한다.
 > **People investigate and interpret evidence; the verdict is decided by a pure function, never by a human.**
 
@@ -126,7 +128,7 @@
 ADR-0037 패턴(operator-PUT-first)을 따른다 — 워크플로 착지와 ruleset 등록은 별개 단계다:
 
 1. **PR-A(본 워크플로) 착지** — `readiness-verdict` 잡이 pull_request/merge_group/push main에서 실행된다(이 시점에는 아직 required가 아니다 — 잡의 자기 실행이 스텝·인터페이스를 검증한다).
-2. **운영자 ruleset PUT (historical — activation 당시 7번째 required check)** — ruleset에 `readiness-verdict` context를 7번째 required check로 추가한다. ruleset 측 context 수의 정본은 PUT 시점의 ruleset이므로, 그 시점에 [config/policy/merge_admission.json](../../config/policy/merge_admission.json) `requiredValidations` + [src/cli/merge_cli.nim](../../src/cli/merge_cli.nim)의 이중 결속을 동반해야 한다(ADR-0037 §6 — 편측 업데이트는 drift monitor leg 1을 red로 만든다).
+2. **운영자 ruleset PUT** — ruleset에 `readiness-verdict` context를 7번째 required check로 추가한다. ruleset 측 context 수의 정본은 PUT 시점의 ruleset이므로, 그 시점에 [config/policy/merge_admission.json](../../config/policy/merge_admission.json) `requiredValidations` + [src/cli/merge_cli.nim](../../src/cli/merge_cli.nim)의 이중 결속을 동반해야 한다(ADR-0037 §6 — 편측 업데이트는 drift monitor leg 1을 red로 만든다).
 3. **드리프트 창 폐쇄** — ruleset과 정책 미러의 드리프트 창을 PUT과 **같은 UTC 일 내**에 닫는다. 폐쇄 기록은 activation manifest(`data/promotions/` 패턴, 예: `data/promotions/axiom-operational-slice-activation/manifest.json`)에 남긴다 — ruleset에만 존재하는 required context는 관측 불가능한 집행이 되고, 미러에만 존재하는 항목은 죽은 선언이 되므로 창이 하루를 넘으면 안 된다.
 
 필요 시 음성 대조(negative control)를 activation 계약의 일부로 수행한다(ADR-0037 §4 선례): 위조 판정 입력이 잡을 red로 만들고 병합을 차단하는지를 한 PR로 측정한다.
