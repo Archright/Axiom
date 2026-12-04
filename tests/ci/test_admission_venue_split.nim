@@ -324,7 +324,7 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
           if "steps.slice-engine.outputs.scope_" in s.guard and not isException:
             check s.guard.contains(Landing)
 
-  test "landing-gated guard counts are exact (30 admission + 13 mint)":
+  test "landing-gated guard counts are exact (31 admission + 13 mint)":
     ## 정확 카운트: 무분별한 컨정크트 추가도 잡는다 — 새 landing 게드 스텝을
     ## 추가하면 이 카운트와 이 테스트를 함께 개정한다 (계약 핀).
     ## Evidence-CAS retirement (2026-12-04,
@@ -380,11 +380,15 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
     ## 16 = 15 (venue split freeze) + 1 (P7c-x judgment ledger append —
     ## bc22d36b2가 gate를 복원하며 본 카운트 핀 개정을 누락했던 것을 2026-10-10
     ## 선존재 red 실측 후 소급 정정).
+    ## Epoch N+19 (#699 / DEBT#556): +1 producer attestation step
+    ## (`[build] Attest base-built artifact`) — the base-artifact payload is
+    ## now signed in the producing job under the same sl08 ∧ landing gate as
+    ## the upload, before the mint consumes it. 30 → 31.
     var nAdmission = 0
     for job in AdmissionJobs:
       for s in stepsOfJob(admissionPath, job):
         if s.guard.contains(Landing): inc nAdmission
-    check nAdmission == 30
+    check nAdmission == 31
     ## [pre-retirement] 16 = 15 (venue split contract) + 1 (P7c-x judgment CAS
     ## ledger append's restored landing venue gate — bc22d36b2, merged 2026-10-09).
     ## Evidence-CAS retirement (2026-12-04): P7b/P7c/P7c-x removed → 13.
@@ -424,6 +428,7 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
     # build job heavy set
     for step in ["[build] Build bin/ax + harness from B",
                  "[build] Upload base-built artifacts",
+                 "[build] Attest base-built artifact (build provenance)",
                  "[build] Upload base-tree nimcache"]:
       check stepNamed(admissionPath, "build-base-artifacts", step).guard.contains(Landing)
     # L3 independents job heavy set (moved steps + producer-edge upload)

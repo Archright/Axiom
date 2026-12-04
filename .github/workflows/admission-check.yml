@@ -117,9 +117,16 @@
 #       on merge_group (queue-path admission = required check verdict; trust
 #       surface covered by member PR-event checks + runner-pool Δ)
 #
-# Token posture: read-only. `permissions: contents: read` (minimal) +
+# Token posture: top-level read-only. `permissions: contents: read` (minimal) +
 # pull-requests: read (PR API as the single trusted identity source for the
-# B/H re-derivation — data comparison, archived pattern). `actions: read`
+# B/H re-derivation — data comparison, archived pattern). The ONE exception is
+# the `build-base-artifacts` producer job: its job-level block adds
+# `id-token: write` + `attestations: write` so `actions/attest-build-provenance`
+# can sign the uploaded artifact zip as THIS reusable workflow (DEBT#556 / #699).
+# Every caller of this workflow must grant those scopes too — the platform
+# validates every job-level permission of the called workflow against the
+# caller before planning (grant < declaration = 0-job startup_failure).
+# `actions: read`
 # (was findRunsForHead → GET /actions/runs; HTTP 403 evidence run
 # 35960687933) and `checks: write` (was the landing-trigger POST) were
 # removed together with their consumers in the P12 delegation deletion — no
@@ -250,6 +257,17 @@ jobs:
     if: inputs.stage == 'attest'
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 30
+    # Producer signing boundary (DEBT#556 / #699): this job builds, uploads,
+    # and attests the base-artifact zip. The OIDC identity is this reusable
+    # workflow's `job_workflow_sha` (the caller-pinned ref), so only this job
+    # carries the signing scopes; the top-level read posture is unchanged.
+    # `pull-requests: read` is repeated because a job-level block REPLACES the
+    # workflow-level default (unnamed scopes become none).
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+      attestations: write
     outputs:
       artifact_id: ${{ steps.upload-base-artifacts.outputs.artifact-id }}
       artifact_digest: sha256:${{ steps.upload-base-artifacts.outputs.artifact-digest }}
@@ -647,6 +665,20 @@ jobs:
           # longer fail that exactly-one check. The witness artifact is
           # the opposite case and stays attempt-scoped (ADR-0027 P2).
           overwrite: true
+
+      - name: "[build] Attest base-built artifact (build provenance)"
+        # Runs iff the upload ran, and BEFORE the history record: the
+        # consumer (certificate-mint MINT_BASEART) verifies the downloaded zip
+        # against this attestation before unzip/install/ax-cert-attest. The
+        # subject digest is the producer-observed upload digest (canonicalized
+        # to sha256:<64-hex>), not a re-hash of the workspace members.
+        if: steps.slice-engine.outputs.scope_sl08 == 'true' && steps.venue.outputs.venue == 'landing'
+        id: attest-base-artifacts
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: admission-check-base-artifacts
+          subject-digest: sha256:${{ steps.upload-base-artifacts.outputs.artifact-digest }}
+          show-summary: true
 
       - name: "[build] Record base-built artifact history (AXIOM_ARTIFACT_RECORD)"
         # Post-expiry history record — GitHub hides expired artifacts from the

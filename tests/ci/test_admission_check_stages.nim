@@ -265,3 +265,28 @@ suite "admission-check — stage dispatch is selectable":
     ## must carry the canonical prefix. A bare output fails the consumer's
     ## format gate before the artifact identity comparison (run 47270823814).
     check "\n      artifact_digest: sha256:${{ steps.upload-base-artifacts.outputs.artifact-digest }}\n" in src
+
+  test "the base-artifact producer attests the uploaded zip with the upload digest":
+    ## #699 / DEBT#556: run-id/name/digest equality is not provenance — the
+    ## producing reusable workflow must sign the exact uploaded zip, and the
+    ## consumer verifies that signer before extraction/install. The subject is
+    ## the producer-observed upload digest, so the attestation covers the same
+    ## bytes the consumer downloads under the artifact identity.
+    let attest = stepBlock(src, "Attest base-built artifact")
+    check "id: attest-base-artifacts" in attest
+    check "uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8" in attest
+    check "subject-name: admission-check-base-artifacts" in attest
+    check "subject-digest: sha256:${{ steps.upload-base-artifacts.outputs.artifact-digest }}" in attest
+    check stepIf(src, "Attest base-built artifact") ==
+      stepIf(src, "Upload base-built artifacts")
+    check src.find("Attest base-built artifact") > src.find("Upload base-built artifacts")
+    check src.find("Attest base-built artifact") <
+      src.find("Record base-built artifact history")
+    ## Job-level permissions are the signing boundary; the top-level block
+    ## stays read-only (the TWS scanner reads that block).
+    let jobStart = src.find("  build-base-artifacts:")
+    let jobEnd = src.find("  admission-check:", jobStart)
+    check jobStart >= 0 and jobEnd > jobStart
+    let job = src[jobStart ..< jobEnd]
+    check "id-token: write" in job
+    check "attestations: write" in job
