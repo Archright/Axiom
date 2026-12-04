@@ -576,6 +576,9 @@ jobs:
       headSha: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
       baseSha: ${{ needs.anchor-resolve.outputs.B_STAR || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
       prNumber: ${{ github.event.pull_request.number || '0' }}
+      baseArtifactId: ${{ needs.attest.outputs.baseArtifactId }}
+      baseArtifactDigest: ${{ needs.attest.outputs.baseArtifactDigest }}
+      baseManifestSha256: ${{ needs.attest.outputs.baseManifestSha256 }}
 
   # ──────────────────────────────────────────────────────────────
   # mint-publish — certificate-mint callee wrapper (SL-04, epoch N+5 promotion).
