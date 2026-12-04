@@ -258,9 +258,8 @@ const
   ## parameter roles, docs/evidence/s1-stale-base-repro-2026-10-12.md), the
   ## depth-1 gate's clause-3 contract (tools/ci/git_access_scan.sh), the
   ## ALLGREEN policy expectation (tools/merge_ruleset_drift_monitor.nim +
-  ## tests/unit/test_merge_ruleset_drift_monitor.nim), and the budget ledger
-  ## reconciliation (data/debt_ledger.json). Each is either a test/contract
-  ## of the rotation machinery or the ledger data the rotation's own gates
+  ## tests/unit/test_merge_ruleset_drift_monitor.nim). Each is either a
+  ## test/contract of the rotation machinery or data the rotation's own gates
   ## read — the same "mandatory companion" class as A2/2026-10-10, not
   ## production source. NON-member production src/ remains outside (A2 (i)).
   ## data/quality_gate_baseline.json (2026-10-14): the Static-First ratchet
@@ -299,7 +298,6 @@ const
     ".github/workflows/admission-check.yml",
     ".github/workflows/certificate-mint.yml",
     "data/architecture_debt.json",
-    "data/debt_ledger.json",
     "data/nimtry_baseline.json",
     "data/quality_gate_baseline.json",
     "docs/evidence/s1-stale-base-repro-2026-10-12.md",
