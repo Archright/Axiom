@@ -53,13 +53,16 @@
 # [ADR-0052 debt observer job]
 # This workflow also hosts the `debt-issue-reconciler` job: a NON-required,
 # read-only observer that compares the GitHub Issues debt set (`DEBT#<n>` title
-# anchors) with the in-tree `{.axiomDebt.}` markers. It inherits this
-# workflow's trigger cadence (workflow_run of the daily admission-ssot-drift
-# run + workflow_dispatch). It has no merge authority, never mutates issues,
-# and its red state is signal only (docs/spec/debt_issue_registry_contract.md
-# section 8). Keeping it as a job in this CONTROLLED workflow avoids an
-# unreviewed new `.github/workflows/*` file (new workflow files are FROZEN
-# ADD=FAIL under config/repository_surface.json).
+# anchors) with the in-tree `{.axiomDebt.}` markers. It also observes the
+# issue-form labels/body/stateReason and emits the UNKNOWN product-truth queue
+# separately from classified drift. An API/snapshot failure is UNOBSERVABLE,
+# never success and never merge failure. It inherits this workflow's trigger
+# cadence (workflow_run of the daily admission-ssot-drift run +
+# workflow_dispatch). It has no merge authority, never mutates issues, and its
+# red state is signal only (docs/spec/debt_issue_registry_contract.md section
+# 8). Keeping it as a job in this CONTROLLED workflow avoids an unreviewed new
+# `.github/workflows/*` file (new workflow files are FROZEN ADD=FAIL under
+# config/repository_surface.json).
 #
 # [Permissions]
 # issues: write -- issue creation/comment (the purpose of this workflow).
@@ -386,8 +389,10 @@ jobs:
       - name: Build marker gate and reconciler
         run: |
           set -euo pipefail
-          nim c --hints:off --warnings:off -o:bin/debt_marker_gate src/gate/runners/debt_marker_gate.nim
-          nim c --hints:off --warnings:off -o:bin/debt_issue_reconciler tools/debt_issue_reconciler.nim
+          # AXIOM_HERMETIC_BUILDING=1 skips the local `nimble build` bin/ax
+          # bootstrap guard; these are standalone tools, not the ax CLI.
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --warnings:off -o:bin/debt_marker_gate src/gate/runners/debt_marker_gate.nim
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --warnings:off -o:bin/debt_issue_reconciler tools/debt_issue_reconciler.nim
 
       - name: Project markers (offline)
         run: |
@@ -399,8 +404,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh issue list --repo "${GITHUB_REPOSITORY}" --state all --limit 5000 \
-            --json number,title,state > "${RUNNER_TEMP}/issues.json"
+          if ! gh issue list --repo "${GITHUB_REPOSITORY}" --state all --limit 5000 \
+            --json number,title,state,stateReason,labels,body > "${RUNNER_TEMP}/issues.json"; then
+            echo "::warning::debt-issue-reconciler: issue snapshot unavailable (GitHub API error or rate limit). Observation is UNOBSERVABLE, not drift and not success."
+            {
+              echo '### debt-issue-reconciler'
+              echo
+              echo 'UNOBSERVABLE: the issue snapshot could not be read (GitHub API error or rate limit). No drift conclusion was produced.'
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 78
+          fi
+          if [ ! -s "${RUNNER_TEMP}/issues.json" ] || \
+             [ "$(tr -d '[:space:]' < "${RUNNER_TEMP}/issues.json")" = "[]" ]; then
+            echo "::warning::debt-issue-reconciler: issue snapshot is empty. Observation is UNOBSERVABLE, not success."
+            {
+              echo '### debt-issue-reconciler'
+              echo
+              echo 'UNOBSERVABLE: the issue snapshot is empty. No drift conclusion was produced.'
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 78
+          fi
 
       - name: Reconcile (drift => red signal)
         run: |

@@ -31,12 +31,20 @@ import std/[algorithm, json, os, strutils, tables]
 const
   Tag = "[debt-issue-reconciler]"
   LegacyForm = "DEBT#<int>"
+  ProductTruthLabels = ["PRODUCT_TRUTH", "PRODUCT_SUPPORT", "NON_PRODUCT",
+                        "STALE", "UNKNOWN"]
+  SeverityLabels = ["critical", "high", "medium", "low"]
+  CanonicalResolutions = ["FIXED", "FALSE_POSITIVE", "WONT_FIX", "ORPHANED",
+                          "UNRESOLVED"]
 
 type
   Issue* = object
     number*: int    ## GitHub issue number
     title*: string
     state*: string  ## "OPEN" / "CLOSED" (case-insensitive)
+    stateReason*: string
+    labels*: seq[string]
+    body*: string
 
   Marker* = object
     id*: string
@@ -52,6 +60,27 @@ type
     dkAliasMismatch = "alias-mismatch"
     dkDuplicateAnchor = "duplicate-anchor"
     dkMalformedMarker = "malformed-marker"
+    dkMissingProductTruth = "missing-product-truth"
+    dkConflictingProductTruth = "conflicting-product-truth"
+    dkInvalidProductTruth = "invalid-product-truth"
+    dkProductTruthBodyMismatch = "product-truth-body-mismatch"
+    dkMissingSeverity = "missing-severity"
+    dkConflictingSeverity = "conflicting-severity"
+    dkInvalidSeverity = "invalid-severity"
+    dkSeverityBodyMismatch = "severity-body-mismatch"
+    dkMissingStatus = "missing-status"
+    dkStateBodyMismatch = "state-body-mismatch"
+    dkMissingResolution = "missing-resolution"
+    dkStateResolutionConflict = "state-resolution-conflict"
+    dkStateReasonMissing = "state-reason-missing"
+    dkStateReasonInvalid = "state-reason-invalid"
+    dkStateReasonMismatch = "state-reason-mismatch"
+    dkNoncanonicalResolution = "noncanonical-resolution"
+    dkTheaterLabelAmbiguous = "theater-label-ambiguous"
+    dkLifecycleLabelConflict = "lifecycle-label-conflict"
+    dkMissingRequiredField = "missing-required-field"
+    dkUnexpectedLabel = "unexpected-label"
+    dkUnclassified = "unclassified"
 
   Drift* = object
     kind*: DriftKind
@@ -60,8 +89,13 @@ type
 
   ReconcileReport* = object
     drifts*: seq[Drift]
+    unknownClassification*: seq[string]
     markerCount*: int
     debtIssueCount*: int
+    debtLabeledCount*: int
+    classifiedCount*: int
+    unknownCount*: int
+    unclassifiedCount*: int
 
 # ?�?� Pure helpers ?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�
 
@@ -97,6 +131,87 @@ func extractAnchor*(title: string): int {.raises: [].} =
 func isClosed(state: string): bool {.raises: [].} =
   state.toLowerAscii == "closed"
 
+func cleanValue(s: string): string {.raises: [].} =
+  result = s.strip(chars = {' ', '\t', '\r', '\n', '`'})
+  if result == "_none_":
+    result = ""
+
+func hasLabel(iss: Issue; label: string): bool {.raises: [].} =
+  let want = label.toLowerAscii
+  for l in iss.labels:
+    if l.toLowerAscii == want:
+      return true
+
+func labelValues(iss: Issue; prefix: string): seq[string] {.raises: [].} =
+  let p = prefix.toLowerAscii
+  for l in iss.labels:
+    let low = l.toLowerAscii
+    if low.startsWith(p):
+      result.add(low[p.len .. ^1].strip())
+
+func normalizeProductTruth(s: string): string {.raises: [].} =
+  cleanValue(s).toUpperAscii.replace("-", "_")
+
+func normalizeSeverity(s: string): string {.raises: [].} =
+  cleanValue(s).toLowerAscii
+
+func parseBodyField(body, name: string): string {.raises: [].} =
+  ## Parse a `| field | value |` row from the issue form. The form is a
+  ## markdown table; values are backticked or `_none_`.
+  var start = 0
+  while start <= body.len:
+    var stop = body.find('\n', start)
+    if stop < 0:
+      stop = body.len
+    let line = body[start ..< stop].strip()
+    if line.len >= 2 and line[0] == '|' and line[^1] == '|':
+      let parts = line.split('|')
+      if parts.len >= 3 and parts[1].strip() == name:
+        return cleanValue(parts[2])
+    if stop == body.len:
+      break
+    start = stop + 1
+
+func parseResolution(body: string): string {.raises: [].} =
+  var start = 0
+  var inSection = false
+  while start <= body.len:
+    var stop = body.find('\n', start)
+    if stop < 0:
+      stop = body.len
+    let line = body[start ..< stop].strip()
+    if inSection:
+      if line.startsWith("## "):
+        break
+      if line.len > 0:
+        return cleanValue(line)
+    elif line == "## Resolution":
+      inSection = true
+    if stop == body.len:
+      break
+    start = stop + 1
+
+func resolutionClass(line: string): string {.raises: [].} =
+  let v = cleanValue(line)
+  var stop = 0
+  while stop < v.len and v[stop] notin {' ', '\t', ':', ',', ';', '(', ')',
+                                         '[', ']', '{', '}'}:
+    inc stop
+  v[0 ..< stop].toUpperAscii
+
+func expectedStateReason(resolution: string): string {.raises: [].} =
+  case resolution
+  of "FIXED": "COMPLETED"
+  of "FALSE_POSITIVE", "WONT_FIX", "ORPHANED": "NOT_PLANNED"
+  else: ""
+
+func bodyStatusMatchesState(bodyStatus, state: string): bool {.raises: [].} =
+  let b = bodyStatus.toLowerAscii
+  if isClosed(state):
+    b == "closed"
+  else:
+    b in ["open", "accepted", "deferred"]
+
 func cmpIssue(a, b: Issue): int {.raises: [].} =
   result = cmp(a.number, b.number)
   if result == 0: result = cmp(a.title, b.title)
@@ -108,6 +223,147 @@ func cmpDrift(a, b: Drift): int {.raises: [].} =
 
 func inSync*(r: ReconcileReport): bool {.raises: [].} =
   r.drifts.len == 0
+
+func classifyIssueForm(iss: Issue):
+    tuple[drifts: seq[Drift], unknown, classified: bool,
+          unclassified: int] {.raises: [].} =
+  ## Classify the issue-form fields/labels. `unknown` means a materialized
+  ## product-truth:UNKNOWN classification; it is not counted as classified
+  ## product truth and is emitted in its own queue. `unclassified` is the
+  ## fail-closed lane for a value outside every known contract class.
+  let n = iss.number
+  let anchor = extractAnchor(iss.title)
+  let idPart = if anchor > 0: " (DEBT#" & $anchor & ")" else: ""
+  template addFinding(fk: DriftKind; msg: string) =
+    result.drifts.add(Drift(kind: fk, issue: n,
+      detail: "issue #" & $n & idPart & ": " & msg))
+    if fk == dkUnclassified:
+      inc result.unclassified
+
+  let ptLabels = labelValues(iss, "product-truth:")
+  let sevLabels = labelValues(iss, "severity:")
+  let bodyPt = parseBodyField(iss.body, "productTruthImpact")
+  let bodySev = parseBodyField(iss.body, "severity")
+  let bodyStatus = parseBodyField(iss.body, "status")
+  let category = parseBodyField(iss.body, "category")
+  let source = parseBodyField(iss.body, "source")
+  let resolution = resolutionClass(parseResolution(iss.body))
+
+  if ptLabels.len == 0:
+    addFinding(dkMissingProductTruth, "no product-truth:* label")
+  elif ptLabels.len > 1:
+    addFinding(dkConflictingProductTruth,
+      "multiple product-truth labels: " & ptLabels.join(", "))
+  else:
+    let labelPt = normalizeProductTruth(ptLabels[0])
+    if not ProductTruthLabels.contains(labelPt):
+      addFinding(dkInvalidProductTruth,
+        "invalid product-truth label: " & ptLabels[0])
+    elif bodyPt == "":
+      addFinding(dkMissingRequiredField,
+        "productTruthImpact body field is missing")
+    elif normalizeProductTruth(bodyPt) != labelPt:
+      addFinding(dkProductTruthBodyMismatch,
+        "label " & labelPt & " != body " & normalizeProductTruth(bodyPt))
+    elif labelPt == "UNKNOWN":
+      result.unknown = true
+    else:
+      result.classified = true
+
+  if sevLabels.len == 0:
+    addFinding(dkMissingSeverity, "no severity:* label")
+  elif sevLabels.len > 1:
+    addFinding(dkConflictingSeverity,
+      "multiple severity labels: " & sevLabels.join(", "))
+  else:
+    let labelSev = normalizeSeverity(sevLabels[0])
+    if not SeverityLabels.contains(labelSev):
+      addFinding(dkInvalidSeverity, "invalid severity label: " & sevLabels[0])
+    elif bodySev == "":
+      addFinding(dkMissingRequiredField, "severity body field is missing")
+    elif normalizeSeverity(bodySev) != labelSev:
+      addFinding(dkSeverityBodyMismatch,
+        "label " & labelSev & " != body " & normalizeSeverity(bodySev))
+
+  if bodyStatus == "":
+    addFinding(dkMissingStatus, "status body field is missing")
+  elif not bodyStatusMatchesState(bodyStatus, iss.state):
+    addFinding(dkStateBodyMismatch,
+      "body status '" & bodyStatus & "' != issue state " & iss.state)
+    if bodyStatus.toLowerAscii notin ["open", "closed", "accepted", "deferred"]:
+      addFinding(dkUnclassified,
+        "body status '" & bodyStatus & "' is outside the known status set")
+
+  if resolution == "":
+    addFinding(dkMissingResolution, "no ## Resolution value")
+  elif not CanonicalResolutions.contains(resolution):
+    addFinding(dkNoncanonicalResolution,
+      "resolution '" & resolution & "' is outside the canonical vocabulary")
+    if resolution == "OPEN" and isClosed(iss.state):
+      addFinding(dkStateResolutionConflict,
+        "closed issue carries resolution OPEN")
+  elif resolution == "UNRESOLVED" and isClosed(iss.state):
+    addFinding(dkStateResolutionConflict,
+      "closed issue carries resolution UNRESOLVED")
+  elif resolution != "UNRESOLVED" and not isClosed(iss.state):
+    addFinding(dkStateResolutionConflict,
+      "open issue carries terminal resolution " & resolution)
+
+  if isClosed(iss.state):
+    let sr = iss.stateReason.toUpperAscii.strip()
+    if sr == "":
+      addFinding(dkStateReasonMissing, "closed issue has no stateReason")
+    elif sr notin ["COMPLETED", "NOT_PLANNED"]:
+      addFinding(dkStateReasonInvalid,
+        "closed issue stateReason '" & sr & "'")
+    else:
+      let expected = expectedStateReason(resolution)
+      if expected != "" and sr != expected:
+        addFinding(dkStateReasonMismatch,
+          "resolution " & resolution & " expects " & expected & ", got " & sr)
+  else:
+    let sr = iss.stateReason.toUpperAscii.strip()
+    if sr != "" and sr != "REOPENED":
+      addFinding(dkStateReasonInvalid,
+        "open issue stateReason '" & sr & "'")
+
+  let kindTheater = hasLabel(iss, "kind:theater")
+  let sourceTheater = hasLabel(iss, "source:theater_audit")
+  if kindTheater and not sourceTheater:
+    addFinding(dkTheaterLabelAmbiguous,
+      "kind:theater without source:theater_audit")
+  elif sourceTheater and not kindTheater and category.startsWith("Theater/"):
+    addFinding(dkTheaterLabelAmbiguous,
+      "Theater category without kind:theater")
+
+  let deferred = hasLabel(iss, "status:deferred")
+  let accepted = hasLabel(iss, "status:accepted")
+  if deferred and accepted:
+    addFinding(dkLifecycleLabelConflict,
+      "status:deferred and status:accepted are mutually exclusive")
+  elif bodyStatus.toLowerAscii == "deferred" and not deferred:
+    addFinding(dkLifecycleLabelConflict,
+      "body status deferred without status:deferred")
+  elif bodyStatus.toLowerAscii == "accepted" and not accepted:
+    addFinding(dkLifecycleLabelConflict,
+      "body status accepted without status:accepted")
+
+  if category == "":
+    addFinding(dkMissingRequiredField, "category body field is missing")
+  if source == "":
+    addFinding(dkMissingRequiredField, "source body field is missing")
+
+  for label in iss.labels:
+    let low = label.toLowerAscii
+    if low == "debt" or low == "source:theater_audit" or
+        low == "kind:theater" or low == "status:deferred" or
+        low == "status:accepted" or low.startsWith("severity:") or
+        low.startsWith("product-truth:"):
+      discard
+    else:
+      addFinding(dkUnexpectedLabel, "unexpected label '" & label & "'")
+      addFinding(dkUnclassified,
+        "label '" & label & "' is outside the closed taxonomy")
 
 func reconcile*(markers: seq[Marker], issues: seq[Issue];
                 violations: seq[string] = @[];
@@ -178,15 +434,31 @@ func reconcile*(markers: seq[Marker], issues: seq[Issue];
         detail: "open issue #" & $iss.number & " (anchor DEBT#" & $anchor &
           ") has no {.axiomDebt.} marker"))
 
+  for iss in sortedIssues:
+    if not hasLabel(iss, "debt"):
+      continue
+    inc result.debtLabeledCount
+    let form = classifyIssueForm(iss)
+    result.drifts.add(form.drifts)
+    inc result.unclassifiedCount, form.unclassified
+    if form.unknown:
+      inc result.unknownCount
+      let anchor = extractAnchor(iss.title)
+      result.unknownClassification.add("issue #" & $iss.number &
+        (if anchor > 0: " (DEBT#" & $anchor & ")" else: ""))
+    if form.classified:
+      inc result.classifiedCount
+
   result.drifts.sort(cmpDrift)
+  result.unknownClassification.sort()
 
 # ?�?� IO boundaries ?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�?�
 
 proc loadIssuesFromJson*(content: string):
     tuple[ok: bool, error: string, issues: seq[Issue]] {.raises: [].} =
-  ## Parse `gh issue list --json number,title,state,labels` output. Labels are
-  ## ignored here; matching is by the title anchor. Structural problems are
-  ## usage errors (caller maps to exit 2), never silent empty input.
+  ## Parse `gh issue list --json number,title,state,stateReason,labels,body`
+  ## output. Structural problems are usage errors (caller maps to exit 2),
+  ## never silent empty input.
   result = (false, "", @[])
   var root: JsonNode
   try:
@@ -208,12 +480,38 @@ proc loadIssuesFromJson*(content: string):
       return
     let titleNode = node{"title"}
     let stateNode = node{"state"}
+    let stateReasonNode = node{"stateReason"}
+    let bodyNode = node{"body"}
+    var labels: seq[string] = @[]
+    let labelsNode = node{"labels"}
+    if not isNil(labelsNode):
+      if labelsNode.kind != JArray:
+        result.error = "issue[" & $i & "].labels must be an array"
+        return
+      for j in 0 ..< labelsNode.len:
+        let labelNode = labelsNode[j]
+        if labelNode.kind != JObject:
+          result.error = "issue[" & $i & "].labels[" & $j &
+            "] must be an object"
+          return
+        let nameNode = labelNode{"name"}
+        if isNil(nameNode) or nameNode.kind != JString:
+          result.error = "issue[" & $i & "].labels[" & $j &
+            "].name must be a string"
+          return
+        labels.add(nameNode.getStr)
     result.issues.add(Issue(
       number: numNode.getInt,
       title: if isNil(titleNode) or titleNode.kind != JString: ""
              else: titleNode.getStr,
       state: if isNil(stateNode) or stateNode.kind != JString: ""
-             else: stateNode.getStr))
+             else: stateNode.getStr,
+      stateReason: if isNil(stateReasonNode) or
+                       stateReasonNode.kind != JString: ""
+                   else: stateReasonNode.getStr,
+      labels: labels,
+      body: if isNil(bodyNode) or bodyNode.kind != JString: ""
+            else: bodyNode.getStr))
   result.ok = true
 
 proc loadMarkersFromJson*(content: string):
@@ -278,22 +576,56 @@ proc reportToJson*(r: ReconcileReport): JsonNode {.raises: [].} =
   result["inSync"] = newJBool(r.inSync)
   result["markerCount"] = newJInt(r.markerCount)
   result["debtIssueCount"] = newJInt(r.debtIssueCount)
+  result["debtLabeledCount"] = newJInt(r.debtLabeledCount)
+  result["classifiedCount"] = newJInt(r.classifiedCount)
+  result["unknownCount"] = newJInt(r.unknownCount)
+  result["unclassifiedCount"] = newJInt(r.unclassifiedCount)
+  var unknown = newJArray()
+  for item in r.unknownClassification:
+    unknown.add(newJString(item))
+  result["unknownClassification"] = unknown
   result["markerWithoutIssue"] = bucket(dkMarkerWithoutIssue)
   result["issueWithoutMarker"] = bucket(dkIssueWithoutMarker)
   result["stateMismatch"] = bucket(dkStateMismatch)
   result["aliasMismatch"] = bucket(dkAliasMismatch)
   result["duplicateAnchor"] = bucket(dkDuplicateAnchor)
   result["malformedMarker"] = bucket(dkMalformedMarker)
+  result["missingProductTruth"] = bucket(dkMissingProductTruth)
+  result["conflictingProductTruth"] = bucket(dkConflictingProductTruth)
+  result["invalidProductTruth"] = bucket(dkInvalidProductTruth)
+  result["productTruthBodyMismatch"] = bucket(dkProductTruthBodyMismatch)
+  result["missingSeverity"] = bucket(dkMissingSeverity)
+  result["conflictingSeverity"] = bucket(dkConflictingSeverity)
+  result["invalidSeverity"] = bucket(dkInvalidSeverity)
+  result["severityBodyMismatch"] = bucket(dkSeverityBodyMismatch)
+  result["missingStatus"] = bucket(dkMissingStatus)
+  result["stateBodyMismatch"] = bucket(dkStateBodyMismatch)
+  result["missingResolution"] = bucket(dkMissingResolution)
+  result["stateResolutionConflict"] = bucket(dkStateResolutionConflict)
+  result["stateReasonMissing"] = bucket(dkStateReasonMissing)
+  result["stateReasonInvalid"] = bucket(dkStateReasonInvalid)
+  result["stateReasonMismatch"] = bucket(dkStateReasonMismatch)
+  result["noncanonicalResolution"] = bucket(dkNoncanonicalResolution)
+  result["theaterLabelAmbiguous"] = bucket(dkTheaterLabelAmbiguous)
+  result["lifecycleLabelConflict"] = bucket(dkLifecycleLabelConflict)
+  result["missingRequiredField"] = bucket(dkMissingRequiredField)
+  result["unexpectedLabel"] = bucket(dkUnexpectedLabel)
+  result["unclassified"] = bucket(dkUnclassified)
 
 proc printHuman(r: ReconcileReport) {.raises: [CatchableError].} =
   stdout.writeLine(Tag & " markers: " & $r.markerCount &
-    ", debt issues: " & $r.debtIssueCount)
+    ", debt issues: " & $r.debtIssueCount &
+    ", debt-labeled: " & $r.debtLabeledCount)
+  stdout.writeLine(Tag & " product truth: classified=" & $r.classifiedCount &
+    ", unknown=" & $r.unknownCount &
+    ", unclassified=" & $r.unclassifiedCount)
   for d in r.drifts:
     stdout.writeLine(Tag & " " & $d.kind & ": " & d.detail)
   if r.inSync:
     stdout.writeLine(Tag & " PASS (in sync)")
   else:
-    stdout.writeLine(Tag & " FAIL: " & $r.drifts.len & " drift(s)")
+    stdout.writeLine(Tag & " FAIL: " & $r.drifts.len & " drift(s), " &
+      $r.unclassifiedCount & " unclassified")
 
 proc run*(markersPath, issuesPath: string,
           jsonMode: bool): int {.raises: [CatchableError].} =
