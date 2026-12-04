@@ -18,7 +18,7 @@
     "email": "noreply@github.com",
     "date": "2026-11-17T15:14:59Z"
   },
-  "message": "Merge pull request #130 from Archright/workstream/debt-550-repo-root-fail-closed\n\nfix(core): close DEBT#550 \u2014 findRepoRoot() fail-closed exhaustion, no silent \"\" root",
+  "message_sha256": "2f4331f8c9cbbcdaa0119dd0f196da6d6c605a4c39111b3318908f775744ddab",
   "html_url": "https://github.com/Archright/Axiom/commit/b075690044d8396678a187aebace6c0ed001a745",
-  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/{sha}; file patches omitted."
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/b075690044d8396678a187aebace6c0ed001a745; file patches omitted and the message body replaced by its SHA-256."
 }

@@ -3,7 +3,7 @@
   "repo": "Archright/Axiom",
   "ruleset_id": 27097366,
   "base_commit": "5051177e9014535f6e29a148d53e63796a21bc12",
-  "captured_at_utc": "2026-12-04T12:19:49.621Z",
+  "captured_at_utc": "2026-12-04T12:55:55.436Z",
   "history_versions_at_capture": 287,
   "history_list_omits_bypass_actors": true,
   "rows": [
@@ -104,7 +104,6 @@
       ],
       "pr": {
         "number": 128,
-        "title": "feat(readiness): close DEBT#537 \u2014 activation manifest + E1\u2013E6 machine-observed evidence",
         "merged_at_utc": "2026-11-16T19:06:44Z",
         "merged_at_kst": "2026-11-17T04:06:44.000+09:00",
         "merged_by": "wintrover",
@@ -123,9 +122,9 @@
       },
       "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
       "queue_timeline_events": {
-        "timeline_total_count": 15,
+        "timeline_total_count": 16,
         "timeline_has_next_page": false,
-        "timeline_node_count": 15,
+        "timeline_node_count": 16,
         "timeline_node_types": [
           "PullRequestCommit",
           "AutoMergeEnabledEvent",
@@ -139,6 +138,7 @@
           "ReferencedEvent",
           "ReferencedEvent",
           "ReferencedEvent",
+          "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent"
@@ -322,7 +322,6 @@
       ],
       "pr": {
         "number": 133,
-        "title": "policy(surface): v100 \u2014 register admission orchestrator + trust manifest",
         "merged_at_utc": "2026-11-17T05:20:26Z",
         "merged_at_kst": "2026-11-17T14:20:26.000+09:00",
         "merged_by": "wintrover",
@@ -341,14 +340,15 @@
       },
       "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
       "queue_timeline_events": {
-        "timeline_total_count": 7,
+        "timeline_total_count": 8,
         "timeline_has_next_page": false,
-        "timeline_node_count": 7,
+        "timeline_node_count": 8,
         "timeline_node_types": [
           "PullRequestCommit",
           "MergedEvent",
           "ClosedEvent",
           "HeadRefDeletedEvent",
+          "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent"
@@ -532,7 +532,6 @@
       ],
       "pr": {
         "number": 130,
-        "title": "fix(core): close DEBT#550 \u2014 findRepoRoot() fail-closed exhaustion, no silent \"\" root",
         "merged_at_utc": "2026-11-17T15:15:00Z",
         "merged_at_kst": "2026-11-18T00:15:00.000+09:00",
         "merged_by": "wintrover",
@@ -551,9 +550,9 @@
       },
       "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
       "queue_timeline_events": {
-        "timeline_total_count": 15,
+        "timeline_total_count": 16,
         "timeline_has_next_page": false,
-        "timeline_node_count": 14,
+        "timeline_node_count": 15,
         "timeline_node_types": [
           "PullRequestCommit",
           "PullRequestCommit",
@@ -564,6 +563,7 @@
           "MergedEvent",
           "ClosedEvent",
           "HeadRefDeletedEvent",
+          "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent",
@@ -749,7 +749,6 @@
       ],
       "pr": {
         "number": 144,
-        "title": "feat(gate): producer closure (SL-21) + artifact execution closure (SL-22)",
         "merged_at_utc": "2026-11-17T16:18:51Z",
         "merged_at_kst": "2026-11-18T01:18:51.000+09:00",
         "merged_by": "wintrover",
@@ -768,9 +767,9 @@
       },
       "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
       "queue_timeline_events": {
-        "timeline_total_count": 17,
+        "timeline_total_count": 18,
         "timeline_has_next_page": false,
-        "timeline_node_count": 21,
+        "timeline_node_count": 22,
         "timeline_node_types": [
           "MentionedEvent",
           "MentionedEvent",
@@ -790,6 +789,7 @@
           "CrossReferencedEvent",
           "CrossReferencedEvent",
           "ReferencedEvent",
+          "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent"
@@ -973,7 +973,6 @@
       ],
       "pr": {
         "number": 146,
-        "title": "chore(pin): rotate admission-gate callees to 9b3d87c (epoch N+10)",
         "merged_at_utc": "2026-11-17T16:24:31Z",
         "merged_at_kst": "2026-11-18T01:24:31.000+09:00",
         "merged_by": "wintrover",
@@ -992,14 +991,15 @@
       },
       "merge_venue": "native (derived: zero merge_group runs for the PR, zero queue timeline events, rule-suite merge_queue evaluation failed and result was bypass)",
       "queue_timeline_events": {
-        "timeline_total_count": 7,
+        "timeline_total_count": 8,
         "timeline_has_next_page": false,
-        "timeline_node_count": 7,
+        "timeline_node_count": 8,
         "timeline_node_types": [
           "PullRequestCommit",
           "MergedEvent",
           "ClosedEvent",
           "HeadRefDeletedEvent",
+          "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent",
           "CrossReferencedEvent"

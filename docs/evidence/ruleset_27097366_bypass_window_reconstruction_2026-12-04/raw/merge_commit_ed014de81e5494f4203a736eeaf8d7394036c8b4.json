@@ -18,7 +18,7 @@
     "email": "noreply@github.com",
     "date": "2026-11-17T16:24:30Z"
   },
-  "message": "Merge pull request #146 from Archright/vs/pin-rotation\n\nchore(pin): rotate admission-gate callees to 9b3d87c (epoch N+10)",
+  "message_sha256": "86f601855209fe3b8587ce5a1af1c2e4daaaf93664562bac3ba97ccc68637301",
   "html_url": "https://github.com/Archright/Axiom/commit/ed014de81e5494f4203a736eeaf8d7394036c8b4",
-  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/{sha}; file patches omitted."
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/ed014de81e5494f4203a736eeaf8d7394036c8b4; file patches omitted and the message body replaced by its SHA-256."
 }

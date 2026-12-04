@@ -11,7 +11,7 @@
         "isInMergeQueue": false,
         "mergeQueueEntry": null,
         "timelineItems": {
-          "totalCount": 15,
+          "totalCount": 16,
           "pageInfo": {
             "hasNextPage": false
           },
@@ -51,6 +51,9 @@
             },
             {
               "__typename": "ReferencedEvent"
+            },
+            {
+              "__typename": "CrossReferencedEvent"
             },
             {
               "__typename": "CrossReferencedEvent"

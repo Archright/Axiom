@@ -18,7 +18,7 @@
     "email": "noreply@github.com",
     "date": "2026-11-17T16:18:51Z"
   },
-  "message": "Merge pull request #144 from Archright/vs/authority-separation\n\nfeat(gate): producer closure (SL-21) + artifact execution closure (SL-22)",
+  "message_sha256": "dc526c60cf313b059ae017640bafb211709bbaf702f3a36e6db59aa2458039d9",
   "html_url": "https://github.com/Archright/Axiom/commit/9b3d87c3a3252286eb15be985c7df6131bd1f1c6",
-  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/{sha}; file patches omitted."
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/9b3d87c3a3252286eb15be985c7df6131bd1f1c6; file patches omitted and the message body replaced by its SHA-256."
 }

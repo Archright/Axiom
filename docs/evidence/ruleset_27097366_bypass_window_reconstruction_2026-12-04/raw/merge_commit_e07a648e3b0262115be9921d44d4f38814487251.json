@@ -18,7 +18,7 @@
     "email": "noreply@github.com",
     "date": "2026-11-17T05:20:26Z"
   },
-  "message": "Merge pull request #133 from Archright/workstream/surface-amendment-v100\n\npolicy(surface): v100 \u2014 register admission orchestrator + trust manifest",
+  "message_sha256": "db84c05896b0aefdd8f2c6cbc656bc14c29bb0e264bdd63eab59015309f2d6f6",
   "html_url": "https://github.com/Archright/Axiom/commit/e07a648e3b0262115be9921d44d4f38814487251",
-  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/{sha}; file patches omitted."
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/e07a648e3b0262115be9921d44d4f38814487251; file patches omitted and the message body replaced by its SHA-256."
 }

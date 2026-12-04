@@ -4,17 +4,21 @@ Status: evidence only. Issue #700 remains **OPEN**. Historical reconstruction is
 This document does not close DEBT#560 and does not modify the ruleset, workflows,
 `data/debt_registry.json`, or issue state.
 
-- Issue: <https://github.com/Archright/Axiom/issues/700>
-- Subject: repository ruleset `27097366` (`main`, branch, `enforcement: active`)
-- Scope: the five bypass windows that issue #700 lists as having no execution record
-  (`58053443/#128`, `58121984/#133`, `58200591/#130`, `58213324/#144`,
-  `58214455/#146`) plus window 5 (`58130640`, no merge).
-- Base commit: `5051177e9014535f6e29a148d53e63796a21bc12` (`origin/main`)
-- Capture time: `2026-12-04T12:19:49.621Z` (`2026-12-04T21:19:49.621+09:00`).
-  The GitHub response header at capture was `Date: Fri, 04 Dec 2026 12:19:49 GMT`.
-- Authority: GitHub REST ruleset history and version details, pull request and commit
-  APIs, rule-suite API records, Actions `merge_group` workflow runs, and the GitHub
-  GraphQL pull-request timeline.
+The tracking issue is #700 at
+<https://github.com/Archright/Axiom/issues/700>.
+The subject is repository ruleset `27097366` on `main`, a branch ruleset with
+`enforcement: active`.
+The scope is the five bypass windows that issue #700 lists as having no execution
+record (`58053443/#128`, `58121984/#133`, `58200591/#130`, `58213324/#144`,
+`58214455/#146`) plus window 5 (`58130640`, no merge).
+The evidence base commit is `5051177e9014535f6e29a148d53e63796a21bc12`
+(`origin/main`).
+The capture time is `2026-12-04T12:55:55.436Z`
+(`2026-12-04T21:55:55.436+09:00`); the GitHub response header at capture was
+`Date: Fri, 04 Dec 2026 12:55:55 GMT`.
+The authority is GitHub REST ruleset history and version details, pull request
+and commit APIs, rule-suite API records, Actions `merge_group` workflow runs, and
+the GitHub GraphQL pull-request timeline.
 - Existing evidence was read but not altered:
   `docs/evidence/vs1_trust_rotation_audit_2026-11-18/README.md` (including section 10)
   and its `raw/` snapshots.
@@ -25,8 +29,10 @@ The ruleset history list endpoint returns only `version_id`, `actor`, and
 `updated_at` per row. It does not return `bypass_actors`, `current_user_can_bypass`,
 or `rules`. The version detail endpoint returns the full `state` object:
 
-- List: <https://docs.github.com/en/rest/repos/rules#get-repository-ruleset-history>
-- Version detail: <https://docs.github.com/en/rest/repos/rules#get-repository-ruleset-version>
+- The ruleset history list endpoint is documented at
+  <https://docs.github.com/en/rest/repos/rules#get-repository-ruleset-history>.
+- The version detail endpoint is documented at
+  <https://docs.github.com/en/rest/repos/rules#get-repository-ruleset-version>.
 
 At capture the history list contained **287 versions**. The 12 versions needed for
 this reconstruction are present in that list, and each was fetched individually.
@@ -39,6 +45,9 @@ authoritative `state`.
 `open UTC` and `close UTC` are the version `updated_at` values converted to UTC.
 KST is UTC+09:00. `dur s` is `close - open` in seconds.
 
+The reconstructed envelope is:
+
+```text
 | # | PR | open ver | open UTC | open KST | close ver | close UTC | close KST | dur s | version actor |
 |---:|---:|---:|---|---|---:|---|---|---:|---|
 | 3 | #128 | 58053443 | 2026-11-16T19:06:36.394Z | 2026-11-17T04:06:36.394+09:00 | 58053484 | 2026-11-16T19:06:53.673Z | 2026-11-17T04:06:53.673+09:00 | 17.279 | User 53123826 |
@@ -46,6 +55,7 @@ KST is UTC+09:00. `dur s` is `close - open` in seconds.
 | 8 | #130 | 58200591 | 2026-11-17T15:14:49.963Z | 2026-11-18T00:14:49.963+09:00 | 58200678 | 2026-11-17T15:15:10.076Z | 2026-11-18T00:15:10.076+09:00 | 20.113 | User 53123826 |
 | 9 | #144 | 58213324 | 2026-11-17T16:18:48.198Z | 2026-11-18T01:18:48.198+09:00 | 58213340 | 2026-11-17T16:18:54.266Z | 2026-11-18T01:18:54.266+09:00 | 6.068 | User 53123826 |
 | 10 | #146 | 58214455 | 2026-11-17T16:24:27.816Z | 2026-11-18T01:24:27.816+09:00 | 58214470 | 2026-11-17T16:24:33.292Z | 2026-11-18T01:24:33.292+09:00 | 5.476 | User 53123826 |
+```
 
 All five opens have a non-empty `bypass_actors` list. All five closes have
 `bypass_actors: []`. The history list contains no version whose timestamp falls
@@ -60,6 +70,9 @@ fields changed. `state hash` is the SHA-256 of the canonical state with
 after proves that `enforcement`, `conditions`, `rules`, required status checks, and
 the merge-queue parameters did not change inside the window.
 
+The reconstructed state delta is:
+
+```text
 | # | bypass before | bypass after | current_user_can_bypass | other state changes | state hash excluding bypass |
 |---:|---|---|---|---|---|
 | 3 | OrganizationAdmin (actor_id null) / pull_request | [] | pull_requests_only -> never | [] | 7f513c084b2d20f6c473711691824c9ecaf11921cf81e91e043d793cb009d8a2 (same) |
@@ -67,6 +80,7 @@ the merge-queue parameters did not change inside the window.
 | 8 | OrganizationAdmin (actor_id null) / pull_request | [] | pull_requests_only -> never | [] | 580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612 (same) |
 | 9 | User 53123826 / always | [] | always -> never | [] | 580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612 (same) |
 | 10 | User 53123826 / always | [] | always -> never | [] | 580c4d14dc19d775957f45c55210b43d95f56979071348a570af30ab91956612 (same) |
+```
 
 The per-window hash differs between windows 3 and 4 (`7f513c...`) and windows
 5, 8, 9, 10 (`580c4d...`). This is not an in-window change: the `admission-check`
@@ -89,6 +103,9 @@ For each merged window, the pull request API reports `merged: true`,
 the second parent equals the pull request head SHA in every row. The commit API
 shows the commit is on `main`.
 
+The reconstructed merge records are:
+
+```text
 | # | PR | merged UTC | merged KST | merge commit | parent 1 | parent 2 | merged_by | MQ runs | queue events | rule suite | suite pushed_at | merge_queue eval |
 |---:|---:|---|---|---|---|---|---|---:|---|---:|---|---|
 | 3 | #128 | 2026-11-16T19:06:44Z | 2026-11-17T04:06:44.000+09:00 | e88962e3994db2eeb200723fe3ec8e219c0f16e0 | aba60b3f60dd9d0866b100a117ed095907595f8a | d3a82f7cec0418f8795751b05ea969d84d86b316 | wintrover | 0 | 0 added / 0 removed | 5156387259 | 2026-11-17T04:06:44+09:00 | fail: Changes must be made through the merge queue |
@@ -96,8 +113,9 @@ shows the commit is on `main`.
 | 8 | #130 | 2026-11-17T15:15:00Z | 2026-11-18T00:15:00.000+09:00 | b075690044d8396678a187aebace6c0ed001a745 | 188dd7118bd1778b468c6a1559deb6907b072e21 | b00edae8e37313486a6b2a8e147485efac63f21b | wintrover | 0 | 0 added / 0 removed | 5179464368 | 2026-11-18T00:14:59+09:00 | fail: Changes must be made through the merge queue |
 | 9 | #144 | 2026-11-17T16:18:51Z | 2026-11-18T01:18:51.000+09:00 | 9b3d87c3a3252286eb15be985c7df6131bd1f1c6 | 85a1ac56f304c0d0e3adf11d273a6efc62e87901 | d3b13a79594698a2fde517bdd86b6d04e6d458fa | wintrover | 0 | 0 added / 0 removed | 5181054915 | 2026-11-18T01:18:51+09:00 | fail: Changes must be made through the merge queue |
 | 10 | #146 | 2026-11-17T16:24:31Z | 2026-11-18T01:24:31.000+09:00 | ed014de81e5494f4203a736eeaf8d7394036c8b4 | 9b3d87c3a3252286eb15be985c7df6131bd1f1c6 | a5443496af0d9cfcea9dfd836945a0d2f3bcb63a | wintrover | 0 | 0 added / 0 removed | 5181198456 | 2026-11-18T01:24:30+09:00 | fail: Changes must be made through the merge queue |
+```
 
-Observations:
+The following observations support the reconstruction:
 
 1. `commits?sha=main&since=<open>&until=<close>` returned exactly one commit for
    each merged window: the merge commit in the table. No other commit landed on
@@ -145,6 +163,9 @@ request, authorization, or queue-occupancy check that issue #700 requires.
 
 ## 4. Window 5 (`58130640`, no merge)
 
+The window 5 record is:
+
+```text
 | field | value |
 |---|---|
 | open version | 58130640 |
@@ -164,6 +185,7 @@ request, authorization, or queue-occupancy check that issue #700 requires.
 | commits on `main` inside interval | 0 |
 | `merge_group` runs created inside interval | 0 |
 | queue timeline events | none (no pull request) |
+```
 
 Window 5 opened and closed without a merge. The reason for the activation, the
 intended pull request, and whether any operation was attempted are **UNKNOWN**.
@@ -250,7 +272,7 @@ Issue #700 remains **OPEN**. This evidence supports the historical part only:
   `raw/capture_manifest.json`. The existing evidence directory and its raw
   snapshots were not modified.
 
-Full closure still needs planning because:
+The following reasons explain why full closure still needs planning:
 
 1. Acceptance item (1), the future per-window record protocol, needs a schema, a
    canonical authority and storage location, and pre-activation/post-restore
@@ -284,7 +306,7 @@ commit and its second parent, the rule-suite mapping, and the window commit coun
 It writes the raw snapshots and `raw/derived_windows.json`, then prints the window
 summary.
 
-Equivalent command list:
+The equivalent command list is:
 
 ```bash
 gh api 'repos/Archright/Axiom/rulesets/27097366/history?per_page=100' --paginate
@@ -306,16 +328,19 @@ table is stable only while the underlying platform records are unchanged.
 
 The complete per-file manifest (byte sizes and SHA-256) is
 `raw/capture_manifest.json` (SHA-256
-`2572c80aa411e7223eb22e0e7faadd165c1aa72e2f027671ba49e6a2960a3d7e`).
-There are 41 raw files, 296074 bytes total; the manifest covers the other 40.
+`89cc873b6ce740823afbc07a87338e24c9fefde6784076652f18b859d65936f8`).
+There are 41 raw files, 190041 bytes total; the manifest covers the other 40.
 
+The raw snapshot groups are:
+
+```text
 | group | files | purpose |
 |---|---|---|
 | ruleset history | `raw/ruleset_history_list.json` | 287 list rows at capture; demonstrates the omitted fields |
 | version details | `raw/version_<id>.json` (12 files) | open/close state for the five windows and window 5 |
 | current ruleset | `raw/ruleset_27097366_current.json` | present-state readback |
-| pull requests | `raw/pr_<n>.json` (5 files) | merge state, merged_at, merge commit, head/base |
-| merge commits | `raw/merge_commit_<sha>.json` (5 files) | selected fields from the commit API; parents and committer time |
+| pull requests | `raw/pr_<n>.json` (5 files) | selected fields; merge state, merged_at, merge commit, head/base, actor; title/body omitted |
+| merge commits | `raw/merge_commit_<sha>.json` (5 files) | selected fields; parents, committer time, message SHA-256 |
 | queue timeline | `raw/timeline_pr_<n>.json` (5 files) | full GraphQL pull-request timeline; zero added/removed merge-queue nodes |
 | rule suites | `raw/rule_suite_<id>.json` (5 files) | rule evaluations and bypass details |
 | rule-suite list | `raw/rule_suites_bypass_snapshot.json` | live bypass snapshot at capture (73 records); may expire |
@@ -323,35 +348,38 @@ There are 41 raw files, 296074 bytes total; the manifest covers the other 40.
 | window commits | `raw/commits_in_windows.json` | main commits inside each open/close interval |
 | derived table | `raw/derived_windows.json` | canonical reconstructed rows and gaps |
 | platform time | `raw/platform_capture_headers.txt` | response Date header used for the capture timestamp |
+```
 
 ## 10. Documentation citations
 
-- Ruleset history:
-  <https://docs.github.com/en/rest/repos/rules#get-repository-ruleset-history>
-- Ruleset version detail (the `state` field):
-  <https://docs.github.com/en/rest/repos/rules#get-repository-ruleset-version>
-- Repository ruleset (bypass actor fields and current state):
-  <https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset>
-- Bypass actor semantics (`OrganizationAdmin` ignores `actor_id`):
-  <https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset>
-- Rule suites list:
-  <https://docs.github.com/en/rest/repos/rule-suites#list-repository-rule-suites>
-- Rule suite detail (`rule_evaluations`):
-  <https://docs.github.com/en/rest/repos/rule-suites#get-a-repository-rule-suite>
-- Pull request:
-  <https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request>
-- Commit:
-  <https://docs.github.com/en/rest/commits/commits#get-a-commit>
-- Workflow runs (merge_group events):
-  <https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository>
-- GraphQL added-to-merge-queue event:
-  <https://docs.github.com/en/graphql/reference/objects#addedtomergequeueevent>
-- GraphQL removed-from-merge-queue event:
-  <https://docs.github.com/en/graphql/reference/objects#removedfrommergequeueevent>
-- Merge queue behavior:
-  <https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue>
-- `merge_group` workflow event:
-  <https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group>
+The ruleset history endpoint is documented at
+<https://docs.github.com/en/rest/repos/rules#get-repository-ruleset-history>.
+The version detail endpoint, which returns the `state` field, is documented at
+<https://docs.github.com/en/rest/repos/rules#get-repository-ruleset-version>.
+The repository ruleset endpoint, which documents bypass actor fields and current
+state, is documented at
+<https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset>.
+Bypass actor semantics, including that `OrganizationAdmin` ignores `actor_id`,
+are documented at
+<https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset>.
+The rule suites list endpoint is documented at
+<https://docs.github.com/en/rest/repos/rule-suites#list-repository-rule-suites>.
+The rule suite detail endpoint, which returns `rule_evaluations`, is documented at
+<https://docs.github.com/en/rest/repos/rule-suites#get-a-repository-rule-suite>.
+The pull request endpoint is documented at
+<https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request>.
+The commit endpoint is documented at
+<https://docs.github.com/en/rest/commits/commits#get-a-commit>.
+Workflow runs for `merge_group` events are documented at
+<https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository>.
+The GraphQL added-to-merge-queue event is documented at
+<https://docs.github.com/en/graphql/reference/objects#addedtomergequeueevent>.
+The GraphQL removed-from-merge-queue event is documented at
+<https://docs.github.com/en/graphql/reference/objects#removedfrommergequeueevent>.
+Merge queue behavior is documented at
+<https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue>.
+The `merge_group` workflow event is documented at
+<https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group>.
 
 ## 11. Scope integrity
 

@@ -18,7 +18,7 @@
     "email": "noreply@github.com",
     "date": "2026-11-16T19:06:44Z"
   },
-  "message": "Merge pull request #128 from Archright/feat/readiness-verdict-activation-closure\n\nfeat(readiness): close DEBT#537 \u2014 activation manifest + E1\u2013E6 machine-observed evidence",
+  "message_sha256": "3fc3a271db82145ceb912225e1e131fbe554ced5fec8995a1153daf17597de30",
   "html_url": "https://github.com/Archright/Axiom/commit/e88962e3994db2eeb200723fe3ec8e219c0f16e0",
-  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/{sha}; file patches omitted."
+  "extract_note": "Selected fields from GET /repos/Archright/Axiom/commits/e88962e3994db2eeb200723fe3ec8e219c0f16e0; file patches omitted and the message body replaced by its SHA-256."
 }
