@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "created": "2026-12-04T05:43:50+09:00",
-  "total_violations": 4147,
+  "created": "2026-12-04T17:20:54+09:00",
+  "total_violations": 4144,
   "by_severity": {
-    "warning": 3799,
+    "warning": 3796,
     "error": 348
   },
   "violations": [
@@ -249,14 +249,14 @@
       "id": "f694b8f3034807a63095224b3d5a2b931a181a5f4682c59a983356a221a7671a",
       "rule": "SOLID",
       "file": "src/cli/cert_cli.nim",
-      "detail": "[soc-surface-area] src/cli/cert_cli.nim:209 function reconcileCerts spans 221 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/cert_cli.nim:207 function reconcileCerts spans 221 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "d263ad673bcb703d125e27175f12774b2c8f89605e6bbbc0a1b03c2401bce8a8",
+      "id": "008ac0c8148a4e5e7d5ffb5d07492497815795d4b73e725d57e56d46abaabd68",
       "rule": "SOLID",
       "file": "src/cli/cert_cli.nim",
-      "detail": "[soc-surface-area] src/cli/cert_cli.nim:887 function runWitnessOnlyCli spans 119 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/cert_cli.nim:885 function runWitnessOnlyCli spans 53 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -456,10 +456,10 @@
       "severity": "warning"
     },
     {
-      "id": "444fcbc5471140c39eecf7cd9b442286e0774bb7cc3dec443cdf5ec90fa2f9c8",
+      "id": "3eb1f5ef13095e62ad7c400b56c019af201261371295988686354c8417a7050a",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:977 function runRustLaneCli spans 436 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:977 function runRustLaneCli spans 429 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -2871,20 +2871,6 @@
       "severity": "warning"
     },
     {
-      "id": "d79c159c7a63238129315b0fdce5baed3e674b782f775ab025f207ff73783c5c",
-      "rule": "SOLID",
-      "file": "src/verification/attestation_orchestrator.nim",
-      "detail": "[soc-surface-area] src/verification/attestation_orchestrator.nim has 26 exported functions (layer verification max 20)",
-      "severity": "warning"
-    },
-    {
-      "id": "44e5044b24ebacf9c71c84e152f73a6af558052858d6dfb23c4d1a1ef22ca927",
-      "rule": "SOLID",
-      "file": "src/verification/attestation_orchestrator.nim",
-      "detail": "[soc-surface-area] src/verification/attestation_orchestrator.nim:494 function planEvidenceCasWithTransport spans 51 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
       "id": "a46655d120c925c2ad2ec8491a1eeeacb0ef5605ee44228620319a12fd108f36",
       "rule": "SOLID",
       "file": "src/verification/attestation_witness.nim",
@@ -3294,7 +3280,7 @@
       "id": "ee188aa7dbbac3cea801e0b588dfe326a9ebc22d0e1f756c1f903d47b191902a",
       "rule": "SOLID",
       "file": "src/verification/evidence_ledger.nim",
-      "detail": "[soc-surface-area] src/verification/evidence_ledger.nim:494 function appendEvidence spans 69 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/evidence_ledger.nim:512 function appendEvidence spans 69 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3336,28 +3322,28 @@
       "id": "0fe030ba78ada84657356f04fd23c819063f72751709cf2772371ecedf8396d3",
       "rule": "SOLID",
       "file": "src/verification/judgment_cas.nim",
-      "detail": "[soc-surface-area] src/verification/judgment_cas.nim:1046 function validateS1aJudgmentPayloadNode spans 100 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/judgment_cas.nim:1056 function validateS1aJudgmentPayloadNode spans 100 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "7e9b0df51aac40d7d44f6655e0c189946b8a8f6259540af332ec250b5fd569ec",
       "rule": "SOLID",
       "file": "src/verification/judgment_cas.nim",
-      "detail": "[soc-surface-area] src/verification/judgment_cas.nim:1224 function validateD2GoldenPayloadNode spans 54 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/judgment_cas.nim:1234 function validateD2GoldenPayloadNode spans 54 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "3c1dc01ec6ce506b6f6449de755cbacbccbf450ba402b6e5d15fdee47e8af4d1",
       "rule": "SOLID",
       "file": "src/verification/judgment_cas.nim",
-      "detail": "[soc-surface-area] src/verification/judgment_cas.nim:1673 function planJudgmentCasForSubjectWithTransport spans 88 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/judgment_cas.nim:1683 function planJudgmentCasForSubjectWithTransport spans 88 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "74c79fda84e5565e413645fd2f4353d9325e4b6eaf3b352be0055a33b47a748a",
+      "id": "05ef2ee6a66332f8cc8bff67af30d140c7eb757f854767c58cc596607dd83374",
       "rule": "SOLID",
       "file": "src/verification/judgment_cas.nim",
-      "detail": "[soc-surface-area] src/verification/judgment_cas.nim:2137 function runJudgmentAttestBranchForSubject spans 144 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/judgment_cas.nim:2150 function runJudgmentAttestBranchForSubject spans 146 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -5444,13 +5430,6 @@
       "rule": "SOLID",
       "file": "src/verification/analyzer/stage_08_reporter.nim",
       "detail": "[solid-ocp] src/verification/analyzer/stage_08_reporter.nim has 16 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "eaaf1341ae18d2dc7afe76799a655b4cad7786c96bbc8be6e8a5efc15e113412",
-      "rule": "SOLID",
-      "file": "src/verification/attestation_orchestrator.nim",
-      "detail": "[solid-ocp] src/verification/attestation_orchestrator.nim has 9 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -9804,7 +9783,7 @@
       "id": "1f2cd2903eda5790fd50b15102863969f66f27cb2307328018df03091d1e74bd",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/evidence_ledger.nim",
-      "detail": "[safety-proc-purity] isRefConflictError (src/verification/evidence_ledger.nim:396) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] isRefConflictError (src/verification/evidence_ledger.nim:414) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -9853,21 +9832,21 @@
       "id": "9b32a69fc3acd8c5844f97a1b600f9860a823a0eb4c11d9834a8a293de94066b",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/judgment_cas.nim",
-      "detail": "[safety-proc-purity] judgmentRecordingPathsExist (src/verification/judgment_cas.nim:641) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] judgmentRecordingPathsExist (src/verification/judgment_cas.nim:650) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "b93481e52f320f588223da1cc0789f7ac37239b02c2f385c49cb2740821fae8c",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/judgment_cas.nim",
-      "detail": "[safety-proc-purity] subjectFixturePaths (src/verification/judgment_cas.nim:644) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] subjectFixturePaths (src/verification/judgment_cas.nim:653) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "92c9b11898b9c3ad52490fd807536dd69df401733166ddbc6dee9def63576d35",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/judgment_cas.nim",
-      "detail": "[safety-proc-purity] judgmentWitnessPaths (src/verification/judgment_cas.nim:817) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] judgmentWitnessPaths (src/verification/judgment_cas.nim:826) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
