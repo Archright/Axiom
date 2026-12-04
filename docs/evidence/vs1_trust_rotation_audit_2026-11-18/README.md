@@ -119,6 +119,8 @@ repo-side evidence가 권위다.
 | `raw/ruleset_history_details.json` | 19482 | `5ea299efe5fdc9723b29e85b769c9defa3bbfe1eb22eb61c8dd4b495be4a0891` |
 | `raw/bypass_windows.json` | 14616 | `fe79847e117b8787dba341db16d0aaf1e5a30074a8fdbd99f3006a121854dcf0` |
 | `raw/window_merges.json` | 8461 | `16baab5543668f58176077cb32ef23aa8742f08df648ec2b73c35d1b4d22d891` |
+| `raw/rule_suites_bypass_2026-12-04.json` | 21637 | `7930bb4126e6588cab001367fa81617dc1711a3fd711f7d3e09cd3fc62d5d555` |
+| `raw/rule_suite_windows_2026-12-04.json` | 5247 | `388f2c5ad281e646585346900783ac987b013f7a0b32a8030584bbc42dc838b0` |
 
 ---
 
@@ -151,3 +153,90 @@ gh api "repos/Archright/Axiom/actions/runs?event=merge_group&per_page=100" --pag
   `docs/evidence/debt545_policy_v102_landing.md`에 기록되어 있으나, bypass 창 8의 상세 실행 기록은 없다.
 
 이 공백은 `DEBT#560`으로 등록한다.
+
+---
+
+## 10. 2026-12-04 correction — platform rule-suite reconstruction
+
+### 10.1 `rule-suites API 404` 정정
+
+§2의 2026-11-18 관측 `rule-suites API → 404 (Free 플랜)`은 **그 시점의 플랫폼 플랜 관측**이다.
+2026-12-04 현재 이 관측은 더 이상 사실이 아니다. 같은 저장소에 대해 `rule-suites` REST API가
+HTTP 200과 bypass record를 반환한다. §2의 2026-11-18 측정값은 역사 기록으로 그대로 보존하며,
+이 절은 §2를 재작성하지 않는다.
+
+- Endpoint: `GET /repos/Archright/Axiom/rulesets/rule-suites`
+  - Query: `time_period=month`, `rule_suite_result=bypass`
+  - Full URL: `https://api.github.com/repos/Archright/Axiom/rulesets/rule-suites?time_period=month&rule_suite_result=bypass`
+  - Command: `gh api 'repos/Archright/Axiom/rulesets/rule-suites?time_period=month&rule_suite_result=bypass' --paginate`
+- Capture time: `2026-12-04T15:12:36+09:00` (`2026-12-04T06:12:36Z`); response header `Date: Fri, 04 Dec 2026 06:13:32 GMT`로 교차 확인
+- Raw snapshot: `raw/rule_suites_bypass_2026-12-04.json` — **70 records**, 전부 `result: "bypass"`
+  - issue comment의 68 records와 캡처 시점 값이 다르다. 이 endpoint는 live time window이므로
+    record 수는 캡처 시점에 따라 달라진다. 12개 historical record는 전량 존재한다.
+- Field note: 이 endpoint의 `id`가 rule suite ID다. 아래 표와 extract에서는 `rule_suite_id`로 표기한다.
+- Official docs: <https://docs.github.com/en/rest/repos/rule-suites>
+  — `time_period`·`rule_suite_result` query parameter와 `id`, `actor_id`, `actor_name`, `before_sha`,
+  `after_sha`, `ref`, `pushed_at`, `result` response field를 정의한다.
+
+### 10.2 12개 merge 창의 platform record
+
+매핑 규칙: `after_sha == 그 창의 merge commit` 그리고 `pushed_at ∈ [open_at, close_at]`.
+12개 merge 창 전부가 두 조건을 만족했고, 각 창에 정확히 1개의 record가 대응됐다.
+window 5(`58130640`)는 merge가 없고 **rule-suite record도 없다** — platform 측에도 기록이 없다.
+
+| # | open version | PR | rule_suite id | pushed_at (KST) | before_sha | after_sha | merge commit |
+|---:|---:|---:|---:|---|---|---|---|
+| 1 | `58030608` | #121 | `5153331228` | `2026-11-17T01:50:38+09:00` | `0d924abb435864cd39ac3571d7586f0af47c29fa` | `e3ec8ae1f475b7cb47cc175fb3694a7babc269f5` | `e3ec8ae1f475b7cb47cc175fb3694a7babc269f5` |
+| 2 | `58043542` | #127 | `5155238522` | `2026-11-17T03:16:32+09:00` | `e3ec8ae1f475b7cb47cc175fb3694a7babc269f5` | `aba60b3f60dd9d0866b100a117ed095907595f8a` | `aba60b3f60dd9d0866b100a117ed095907595f8a` |
+| 3 | `58053443` | #128 | `5156387259` | `2026-11-17T04:06:44+09:00` | `aba60b3f60dd9d0866b100a117ed095907595f8a` | `e88962e3994db2eeb200723fe3ec8e219c0f16e0` | `e88962e3994db2eeb200723fe3ec8e219c0f16e0` |
+| 4 | `58121984` | #133 | `5167615025` | `2026-11-17T14:20:26+09:00` | `e88962e3994db2eeb200723fe3ec8e219c0f16e0` | `e07a648e3b0262115be9921d44d4f38814487251` | `e07a648e3b0262115be9921d44d4f38814487251` |
+| 5 | `58130640` | — | — | — | — | — | — (no merge, no record) |
+| 6 | `58130708` | #136 | `5169350096` | `2026-11-17T16:09:50+09:00` | `c955dfce2cf0b74fd983e58d29b656427ccacbd5` | `916a9bdb7334170bb3d2822b120df7a16f1f229b` | `916a9bdb7334170bb3d2822b120df7a16f1f229b` |
+| 7 | `58144103` | #139 | `5171455062` | `2026-11-17T18:08:12+09:00` | `48501d82a1b58806b51cce2ebfb82b6784528358` | `88406c61e748ce9262925a5c7b5d2d212cfb9535` | `88406c61e748ce9262925a5c7b5d2d212cfb9535` |
+| 8 | `58200591` | #130 | `5179464368` | `2026-11-18T00:14:59+09:00` | `188dd7118bd1778b468c6a1559deb6907b072e21` | `b075690044d8396678a187aebace6c0ed001a745` | `b075690044d8396678a187aebace6c0ed001a745` |
+| 9 | `58213324` | #144 | `5181054915` | `2026-11-18T01:18:51+09:00` | `85a1ac56f304c0d0e3adf11d273a6efc62e87901` | `9b3d87c3a3252286eb15be985c7df6131bd1f1c6` | `9b3d87c3a3252286eb15be985c7df6131bd1f1c6` |
+| 10 | `58214455` | #146 | `5181198456` | `2026-11-18T01:24:30+09:00` | `9b3d87c3a3252286eb15be985c7df6131bd1f1c6` | `ed014de81e5494f4203a736eeaf8d7394036c8b4` | `ed014de81e5494f4203a736eeaf8d7394036c8b4` |
+| 11 | `58294264` | #153 | `5191938513` | `2026-11-18T10:14:25+09:00` | `a2286003eaf0c42be2a74741590ddd3fd8040cdf` | `983e8360f876acb058dd0ff78e6f50c2f0c60ffa` | `983e8360f876acb058dd0ff78e6f50c2f0c60ffa` |
+| 12 | `58299317` | #155 | `5192508249` | `2026-11-18T10:56:44+09:00` | `c0031a280855041c66de7279cc5e0e36fa3d69f2` | `ad96ed2aacda2674543c408573e7687ccf8a7cd9` | `ad96ed2aacda2674543c408573e7687ccf8a7cd9` |
+| 13 | `58302871` | #159 | `5192953775` | `2026-11-18T11:29:12+09:00` | `223339b873e66d40f76663a790b5b4a5020121de` | `b41b56840a1c88683f7264d1de541a1553fb36dd` | `b41b56840a1c88683f7264d1de541a1553fb36dd` |
+
+관측:
+
+- §3의 13-window 표 historical 값과 충돌은 없다. 12개 merge 창 모두 `after_sha`가 §3의 merge commit과
+  일치하고 `pushed_at`이 §3의 `[open, close]` 구간 안에 있다. 따라서 §3 표는 수정하지 않는다.
+- platform record의 `actor_id`는 push actor `53123826`(`wintrover`)다. §3의 `OrganizationAdmin` +
+  `actor_id: null`은 ruleset bypass actor 필드로, push actor와 다른 필드다 — 모순이 아니다.
+- repo-side 기록이 없던 5개 창(#128, #133, #130, #144, #146)이 platform authority로 재구성됐다.
+  #130 `58200591`도 재구성됐다(accepted-gap 불필요).
+- 서술만 있던 #127, #139도 version ID·시각이 있는 platform record로 보강됐다.
+- 2026-11-18 14:31:49 KST record `5195451202`는 13-window 감사 범위 밖(감사 기준 이후)이므로 사용하지 않는다.
+- extract: `raw/rule_suite_windows_2026-12-04.json` — 12 records, window 순.
+
+### 10.3 UNKNOWN으로 남는 것 — queue venue
+
+이 record는 `refs/heads/main` push가 `result: "bypass"`로 평가됐다는 플랫폼 사실을 확정한다.
+그러나 merge가 native였는지 merge_queue였는지, 그리고 bypass가 merge_queue venue에서 어떤 의미를
+갖는지는 이 record로 확정되지 않는다. §4의 2026-11-18 측정(12개 merge 전부 native, merge_group run 0)은
+그대로 유효하며, **queue-venue bypass semantics는 여전히 UNKNOWN**이다. 이 addendum은 그 주장을
+하지 않는다.
+
+Official docs:
+
+- rule suites REST: <https://docs.github.com/en/rest/repos/rule-suites>
+- ruleset history REST: <https://docs.github.com/en/rest/repos/rules> (section "Get repository ruleset history")
+- merge queue: <https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue>
+- `merge_group` event: <https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group>
+
+### 10.4 Issue #700 acceptance 대응
+
+| item | 상태 | 근거 |
+|---|---|---|
+| (2) 5개 historical window 재구성 | **충족** | platform `rule-suites` record 5건(#128, #133, #130, #144, #146), §10.2 |
+| (4) #130 `58200591` 재구성 | **충족** | rule suite `5179464368`, §10.2 |
+| (5) raw digest refresh | **충족 (evidence file 범위)** | §7에 신규 raw 2건의 bytes·sha256 추가 |
+| (1) future per-window protocol | 미해결 | docs-only 변경; 절차·강제 변경 없음 |
+| (3) queue-venue T2 probe | 미해결 | §10.3, 여전히 UNKNOWN |
+
+- (2)의 대안인 human accepted-gap은 필요하지 않다 — 재구성이 성공했다.
+- 이 PR은 #700을 닫지 않는다. #700은 open으로 유지된다.
+- DEBT registry(`data/`)와 issue metadata는 이 PR에서 변경하지 않는다(scope 밖).
