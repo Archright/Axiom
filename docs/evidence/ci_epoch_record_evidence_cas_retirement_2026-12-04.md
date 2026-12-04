@@ -1,8 +1,9 @@
 # CI Epoch Record - Evidence CAS runtime retirement (N+18, 2026-12-04)
 
-- **Status**: prepared. Landing commit A is `d1f1d76e0816804f786eed62ca71af137bed33ac`;
-  orchestrator pin rotation is commit B; the PR / merge OID are not yet assigned.
-  This record must be completed after the trust-surface PR lands.
+- **Status**: landed as PR #1020. Landing commit A is
+  `d1f1d76e0816804f786eed62ca71af137bed33ac`; orchestrator pin rotation is
+  commit B; merge OID is `22ef4da08f04f94696f7c10f5b294f35142c7107`
+  (merged `2026-12-04T09:23:18Z`).
 - **Branch**: `workstream/evidence-cas-local-only-purge-v2`
 - **Previous frozen epoch**: `d010e1d8b493de0b9be2d9301a18a8ac37483df7`
   (merge of PR #1013; immutable commit object, not a moving tag).
@@ -74,13 +75,17 @@
 - Landing commit A is `d1f1d76e0816804f786eed62ca71af137bed33ac`; the
   predecessor reconstruction used `bc3356af944484cf0f98af67020f1fcc7cde0e47`
   for the pre-record closure check. Commit A is the commit bound by the
-  orchestrator pin in commit B; the final PR / merge OID remain open.
-- Remote `refs/heads/axiom/evidence-cas` still exists at this point (observed
-  tip `5edcd235...`, 2,949 commits); deletion is a post-merge step and the tip
-  may advance until the old generation is drained.
+  orchestrator pin in commit B. Landed as PR #1020 at head
+  `19a2dbdf3713c54eb0060cb7afa04433010b3bc1`; merge commit
+  `22ef4da08f04f94696f7c10f5b294f35142c7107`.
+- Remote `refs/heads/axiom/evidence-cas` was deleted after the merge queue
+  drained (observed tip before deletion
+  `c054d9ceb808d56c66479e4db0a1aaff5704981b`); only its target was removed
+  from ruleset `27466866`, then the ruleset was restored.
 - No claim is made about GitHub physical object purge (GC/forks/PR refs).
 - The local `proofs/.lake/build/bin/ircheck` and `IR/AxiomIRExpr.olean` built in
   the preserved worktree were reused via a temporary symlink for this
   verification. The full CI matrix remains the merge-admission authority; local
   targeted tests are supporting evidence only.
-- The break-glass landing record is not written until the merge exists.
+- The break-glass landing record is
+  `docs/evidence/breakglass_trust_surface_landing_2026-12-04_1020.md`.
