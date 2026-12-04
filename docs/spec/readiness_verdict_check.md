@@ -1,6 +1,8 @@
 # Readiness Verdict Check (`readiness-verdict`)
 
 > Status: 이 PR로 도입(DEBT#537 청산). `readiness-verdict` 잡(`.github/workflows/axiom-operational-slice.yml`)은 R1–R8 증거 → evaluator → 판정 → exit 사슬을 **7번째 required check**로 만드는 병합 허가 검증이다.
+
+> **Erratum (2026-12-04)**: `readiness-verdict` is one of the current 6 required checks. The 7th-required-check wording in this document is historical (activation state).
 > 이 문서는 그 잡이 **무엇을 증명하고 무엇을 증명하지 않는지**, identity chain, verdict→exit 매핑, activation 순서의 SSOT다. 판정 대수·증거 envelope·policy의 의미는 [productization_contract.md](productization_contract.md)(§2–§5, §9)가 여전히 SSOT이며, 본 문서는 CI 검증 표면만을 정의한다.
 > **People investigate and interpret evidence; the verdict is decided by a pure function, never by a human.**
 

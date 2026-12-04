@@ -1,6 +1,6 @@
 # Fresh Prove Observation Contract (`axiom.fresh-prove.v1`)
 
-Status: ACTIVE (2026-11-18, `workstream/vs-auth-fresh`).
+Status: ACTIVE (2026-11-18, `workstream/vs-auth-fresh`; 2026-12-04: PR trigger retired — push:main/workflow_dispatch only).
 Judgment SSOT: `tools/ci/fresh_prove_verdict.nim`.
 Observation surface: `.github/workflows/fresh-prove-observation.yml`.
 `--fresh` wiring: `src/cli/axiom_engine.nim` (vault verified-set hydration),
@@ -29,17 +29,18 @@ the separate `#549` epoch.
 
 - **Non-required, non-authoritative.** The workflow publishes no admission check, no
   check run, and no merge verdict. It is a `contents: read` observation surface.
-- **No `merge_group` trigger** (`pull_request`, `push: main`, `workflow_dispatch` only).
+- **No `merge_group` trigger** (`push: main`, `workflow_dispatch` only).
   Decision #20(a) classifies a non-required, `contents:read` observation workflow as not
   an authority surface; v101 closed the DEBT#545 class where a merge_group-triggered
   CONTROLLED exact would nullify the `.github/**` FROZEN glob. Merge-queue binding is a
   `#549` decision, not an implicit consequence of this file.
-- **Self-report on `pull_request`.** GitHub runs the `pull_request` workflow file from the
-  PR merge commit, so a PR can alter what its own run reports. The result is PR-code
-  self-report, never independent evidence. (`workflow_dispatch` checks do not satisfy PR
-  required checks — GitHub platform behavior.)
+- **PR trigger retired (2026-12-04).** The heavy, non-authoritative `pull_request`
+  observation lane was removed to reduce PR runner contention. The historical
+  self-report concern remains relevant only to the retired trigger; push-main and
+  `workflow_dispatch` runs publish no admission check and never satisfy PR required
+  checks (GitHub platform behavior).
 - **No ruleset, App, trust-surface manifest, or required-context change.** The live
-  7-context contract and `config/policy/trust_surface_manifest.json` are untouched.
+  6-context contract and `config/policy/trust_surface_manifest.json` are untouched.
 
 ## 3. `--fresh` semantics
 

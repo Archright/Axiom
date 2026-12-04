@@ -140,7 +140,7 @@ Downstream authority: **partial, and incidental.** `admission-check` runs
 (`.github/workflows/admission-check.yml:445`) as its nimcache soundness probe.
 Its stated purpose is to prove a restored cache is consumable, but mechanically
 it compiles the same entry point with the same compiler, so a broken invariant
-fails it. `admission-check` is one of the seven required checks, so the failure
+fails it. `admission-check` is one of the six required checks, so the failure
 is caught before merge. The coverage is real but load-bearing only by
 coincidence: the probe would be removed without anyone noticing the compile check
 disappeared with it.
@@ -159,7 +159,7 @@ declaration anywhere names it, so (B) cannot dispatch it.
 
 Downstream authority: **yes, on CI.** `.github/workflows/publication-integrity.yml:560-573`
 runs it as the `[adjudicate] publication_provenance_validator` step, and
-`publication-integrity` is one of the seven required checks. A commit that
+`publication-integrity` is one of the six required checks. A commit that
 violates provenance therefore still merges-blocked, though late: the failure
 surfaces as a red check rather than at the commit boundary.
 

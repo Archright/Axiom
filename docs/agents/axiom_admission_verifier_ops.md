@@ -2,6 +2,8 @@
 
 > **정본 경계**: 이 문서는 **운영 계약**만 정의한다 — identity, 판정 입력, 관측 명령, 소유권, 잔여. 병합 권위는 repo ruleset `27097366`이고, 검증 대상 목록의 정본은 `config/policy/trust_surface_manifest.json`, producer 정책의 정본은 `config/policy/merge_admission.json`, 결정 정본은 [docs/adr/0041-free-authority-migration.md](../adr/0041-free-authority-migration.md)다. 이 문서는 그 계약을 재정의하지 않는다.
 
+> **Erratum (2026-12-04)**: current live values are five non-App required contexts (6 total), and the App trust-surface manifest has 16 paths (actions 1, workflows 8, config 5, tests 1, tools 1). The 6-other-context and 18-path statements below are historical and superseded by this erratum. The App does not independently verify vault-certificate continuity; the in-repo `ax merge` predicate enforces it in Pass 2.96b.
+
 ## 1. Identity
 
 | 항목 | 값 |

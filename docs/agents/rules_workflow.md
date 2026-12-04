@@ -231,6 +231,8 @@ for fpath in files:
 
 **(2026-11-17 갱신 — Free)**: 위 "org 필수 워크플로 `admission-gate`(ruleset 24233738)" 서술은 superseded다 — 조직 플랜은 `free`이고 `gh api orgs/Archright/rulesets`는 HTTP 403이다. 현행 원격 PR 판정 경로는 in-repo `.github/workflows/admission-gate-v2.yml` + repo ruleset `27097366`(active, `bypass_actors: []`, 7 contexts) + merge queue이며, PR #140이 정상 경로로 착지했다(`49799837b4bb…`). 로컬 게이트(git hooks + orchestrator_hook)는 원격 경계와 병행하는 로컬 표면이다:
 
+**Erratum (2026-12-04)**: the current repository ruleset has 6 required contexts and merge queue `max_entries_to_build=1`; the 7-context statement above is historical.
+
 | Surface | Rule |
 |------|-------------|
 | pre-commit | `.githooks/pre-commit` — worktree placement/topology assert (fail-closed) → `bin/nim_check_gate incremental` on staged `.nim` → `bin/anti_theater_gate` → `bin/layer_enforcement_gate --strict` → `bin/stale_cert_gate` → `nim check src/cli/main.nim` (staged paths touch `src/`·`config/` only) |

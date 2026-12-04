@@ -74,6 +74,14 @@ ContractRevision of THIS file (§6).
 | **P5** | **CurrentRuntimeArtifactConsistency** — product projections (report/status/verify) read the current runtime artifact consistently |
 | **P6** | **NoLaunchCriticalIntegrityViolation** — no launch-critical integrity violation is present that would void P1–P5 |
 
+> **Erratum (2026-12-04) — launch verdict vs merge-time readiness**: P1–P6 is
+> the frozen launch verdict predicate, but it has **zero code-level
+> enforcement** (already recorded in §5: repo-wide match count = 0). The
+> operational merge-time readiness check is **R1–R8** via the
+> `readiness-verdict` required check; it is a separate predicate, not an
+> implementation of P1–P6. This erratum does not change the frozen P1–P6 set
+> (§2) or E1–E5 (§3).
+
 ### 2.2 P6 is a consistency predicate, not a new 6th axis
 
 > **P6** is the deliberately **open sixth axis** that concentrates the wording
