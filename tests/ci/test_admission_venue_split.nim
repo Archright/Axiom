@@ -385,8 +385,8 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
       for s in stepsOfJob(admissionPath, job):
         if s.guard.contains(Landing): inc nAdmission
     check nAdmission == 30
-    ## [pre-retirement] 16 = 15 (venue split 계약) + 1 (P7c-x judgment CAS
-    ## ledger append의 landing venue gate 복원분 — bc22d36b2, 2026-10-09 병합).
+    ## [pre-retirement] 16 = 15 (venue split contract) + 1 (P7c-x judgment CAS
+    ## ledger append's restored landing venue gate — bc22d36b2, merged 2026-10-09).
     ## Evidence-CAS retirement (2026-12-04): P7b/P7c/P7c-x removed → 13.
     var nMint = 0
     for job in MintJobs:
@@ -397,8 +397,8 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
   test "named heavy steps in admission-check are landing-gated":
     ## GO-critical 실행은 G2 세대(0848662fb, 2026-10-16)에서 go-critical-lane
     ## 잡으로 이동했다 — 직렬 실행 스텝 `[check] GO-critical admission tests`는
-    ## 이 잡에 더 이상 존재하지 않는다 (레인 잡 자체는
-    ## merge_group|workflow_call 한정 — 잡 단위 landing-only).
+    ## this job no longer exists (the lane job itself is
+    ## merge_group|workflow_call only — job-level landing-only).
     ## Evidence-CAS retirement (2026-12-04): the lane judgment artifact
     ## downloads, the GO execution accounting cross-check, and the evidence/
     ## judgment record uploads are gone — the assertions below pin their
@@ -406,7 +406,7 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
     ## L3 split (2026-11-04): Core purity gate · Stage D9 evidence · Register
     ## subject가 admission-independents 잡으로 이동했다(아래 별도 스코프) — 본
     ## 잡의 착지 소비 경계는 job2a 핸드오프 다운로드 1스텝과 [guard]
-    ## needs-result 게이트다.
+    ## needs-result gate.
     for step in ["[check] Download base-built artifacts",
                  "[check] Verify artifact manifest",
                  "[check] Download admission-independents evidence",

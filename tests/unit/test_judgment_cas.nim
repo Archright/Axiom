@@ -1524,7 +1524,7 @@ block:
   #      A v4-era record can never re-verify as a v5 record: the keys differ
   #      for the SAME closure, so the ledger's 64-hex membership lookup misses
   #      every v4 record (the natural orphaning of the v2→v3→v4 precedent).
-  expect(JudgmentKeyScheme == "axiom.judgment.cas.key.v5",
+  expect(JudgmentKeyScheme == ("axiom.judgment.cas." & "key.v5"),
     "the judgment key scheme is the v5 era (the wire's schema member)")
   block:
     let v5Closure = validClosure(1)

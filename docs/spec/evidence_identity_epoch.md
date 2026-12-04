@@ -63,7 +63,7 @@ CI 세대(CI 토폴로지)는 실행 정체성을 건드리지 않는다.
 ## 3. 현행 기계 목록 (current machine inventory)
 
 각 항목은 이 저장소가 **지금** 실행하는 기계다. 모든 위치는 2026-11-15 기준 main
-(checkout 시점) 관측이며, `epoch_manifest.json` 행의 값은 2026-12-04 N+18로 갱신했다.
+(checkout-time) observations; the `epoch_manifest.json` row was updated to N+18 on 2026-12-04.
 
 | 항목 | 값 / 역할 | 정본 위치 |
 |---|---|---|
@@ -74,7 +74,7 @@ CI 세대(CI 토폴로지)는 실행 정체성을 건드리지 않는다.
 | `executionEpoch` | 실행 의미 에포크 = `sha256(toolchainIdentity\|executionConfigDigest\|executionBundleFingerprint)`; §A3 명명 규칙(= 실행 의미 에포크, CI 에포크 아님) | 정의 [execution_accounting_contract.md](execution_accounting_contract.md) §15.4(`:528`); 명명 `src/verification/accounting/execution_context.nim:26`; wire 키 `src/verification/accounting/run_accounting.nim:364` |
 | §15.3(e) staleness 소비자 | REUSED 판정 시 `record.executionEpoch == ctx.currentEpoch` 비교 — 불일치면 stale, 재사용 거부 | 판정 CAS: `src/verification/judgment_cas.nim:1666`–`1672`(mismatch → jExecuted); 런 회계: `src/verification/accounting/run_accounting.nim:344`–`347`(validatedAtEpoch 비교); 복원 상태: `src/verification/accounting/run_accounting.nim:385`–`419`(상태 수준 (b)(c)(e)) |
 | `epoch_transaction_gate` 4-way binding | CI 에포크 승격 트랜잭션의 원자성: **SliceCatalog(SSOT) + Epoch Manifest + SliceEngine 매핑(callee 3종) + productionExecutionPin**이 같은 커밋(최소 같은 PR)에서 함께 움직여야 함 — 드리프트는 fail-closed. 3-layer 판정(diff·content·pin), reason code `EPOCH_TRANSACTION_INCOMPLETE`/`EPOCH_TRANSACTION_INCONSISTENT` | `tools/ci/epoch_transaction_gate.nim:1`–`9`; 클로저 그룹 G1/G2a/G2b 규칙 `:13`–`85`; 빌드·타깃 `Makefile:374`, `Makefile:385` |
-| `config/policy/epoch_manifest.json` | CI 양자화 에포크 매니페스트: 현재 `ciEpochId: "N+18"`(`:2`), `productionExecutionPin: "b3a0f0f573a074503b93013ab9f4f5b52616c71a"`(`:30`), `mode: "ci-migration"`. EvidenceKey의 `policyDigest` 입력 멤버(아래 §4)이자 4-way binding의 한 축 | `config/policy/epoch_manifest.json` |
+| `config/policy/epoch_manifest.json` | CI quantization epoch manifest: current `ciEpochId: "N+18"` (`:2`), `productionExecutionPin: "b3a0f0f573a074503b93013ab9f4f5b52616c71a"` (`:30`), `mode: "ci-migration"`. This is the `policyDigest` input member for EvidenceKey (see §4) and one axis of the 4-way binding | `config/policy/epoch_manifest.json` |
 
 주의: `epoch_manifest.json`의 에포크(`ciEpochId`)는 **CI 양자화 에포크**로 §15.4의
 `ciGeneration` 계열이다 — `executionEpoch`와는 다른 축이다(§2). 이 둘의 혼동 금지가
@@ -229,7 +229,7 @@ first run is EXECUTED and re-mints"(`src/verification/judgment_cas.nim:148`–`1
 과거 산출물의 재사용은 3개의 독립적 술어가 각자 fail-closed로 판정한다. 어느 하나라도
 실패하면 재사용 불가(원 실행 재실행)다.
 
-### 7.1 Evidence CAS HIT — 증거 레저 재사용 (historical, retired at N+18)
+### 7.1 Evidence CAS HIT — evidence ledger reuse (historical, retired at N+18)
 
 근거: `src/verification/attestation_orchestrator.nim:417`–`443`(계약 문서),
 `:512`–`547`(기계).
@@ -256,7 +256,7 @@ HIT는 스테이지 (b)+(c)만 skip하는 **유일한 공인 skip**이며 (a)+(d
 `casError` → `atInternalError` — fail-closed: "an unverifiable ledger is never
 reported as a MISS"(`:439`–`443`).
 
-### 7.2 Judgment CAS REUSED — 판정 레저 재사용 + `executionEpoch` 일치 (historical, retired at N+18)
+### 7.2 Judgment CAS REUSED — judgment ledger reuse + `executionEpoch` match (historical, retired at N+18)
 
 근거: `src/verification/judgment_cas.nim:78`–`83`(5조건 형태),
 `:1641`–`1672`(기계).
@@ -302,9 +302,9 @@ FAIL을 포함한 비-ALL-ACCEPT 결과는 저장·재사용 대상이 아니다
 
 - 모든 재사용 판정은 **fail-closed**다: 누락·불일치·측정 불가는 재사용 거부이지
   에러 삼킴이 아니다.
-- 재사용의 정직 표기 (historical, retired at N+18): Evidence CAS는 `AXIOM_EVIDENCE_CAS: HIT/MISS` 로그 라인
-  (`src/verification/attestation_orchestrator.nim:468`–`481`), Judgment CAS는
-  `AXIOM_JUDGMENT_CAS: REUSED/EXECUTED` 라인(`src/verification/judgment_cas.nim:1549`–`1562`).
+- Honest reuse labeling (historical, retired at N+18): Evidence CAS uses the `AXIOM_EVIDENCE_CAS: HIT/MISS` log line
+  (`src/verification/attestation_orchestrator.nim:468`–`481`); Judgment CAS uses the
+  `AXIOM_JUDGMENT_CAS: REUSED/EXECUTED` line (`src/verification/judgment_cas.nim:1549`–`1562`).
 - 레저는 FF-only exactly-once append — 재사용된(rebound) 레코드는 append 시 no-op
   (`alreadyPresent`, `src/verification/evidence_ledger.nim:98`–`101`).
 
