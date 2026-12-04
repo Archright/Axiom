@@ -310,7 +310,7 @@ MUST-T2 lane; no `ciEpochId` bump is introduced by this amendment.
 |---|---|---|
 | admission-check | 인증 연속성·주체 무결성 (Pass 2.9x) | 0 — 판정 대상이 증거 체인이지 공개 표면 콘텐츠가 아님 |
 | bsec-integrity | 외부 subject 저장소 빌드 무결성 재현 | 0 — 대상이 status-im subject지 본 저장소 트리가 아님 |
-| debt-registry-gate | 극장 레지스트리 계약 (data/debt_registry.json) | 0 — 등록부 스키마 강제, 콘텐츠 라이선스/비밀 무관 |
+| debt-registry-gate (retired N+14) | historical theater-registry check; not a current required check | N/A — retired; no longer in the 6-context ruleset |
 | generation-acceptance | 정책·검증 세대 승격 (GPA L1-L4) | 0 — 세대 적합성이지 게이트 산출물이 아님 |
 | axiom-operational-slice | 제품 수직 슬라이스 종단 (prove + Lean 재생) | 0 — 검증 파이프라인 동작성, 배포 콘텐츠 무결성 아님 |
 | **publication-integrity** | **Publication readiness: secrets, licenses, origin, dependencies, SBOM, Unicode Script allowlist, NLID** | New — an area none of the five checks above judges |

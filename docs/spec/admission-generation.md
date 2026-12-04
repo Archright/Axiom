@@ -206,5 +206,5 @@ Axiom callee 변경이 Axiom main에 착지한 후, 컨트롤러 저장소의 PR
 2. **S4 전환의 실행 자체** — 본 PR 착지 후 별도 수행되며, 실행 증거는 그 시점의 `docs/evidence/` 기록으로 남는다.
 3. **ruleset 쓰기 API의 신규 실측** — [github_ruleset_api_quirks.md](github_ruleset_api_quirks.md)의 관측 기록을 여기서 확장하지 않는다(S4 readback 결과는 quirks 문서 개정으로 반영).
 4. **admission 술어·관측 계약의 개정** — [merge_admission_controller.md](merge_admission_controller.md)·[merge_admission_observation.md](../agents/merge_admission_observation.md) 소관.
-5. **`data/debt_registry.json`의 DEBT#473 status 전환** — 본 문서는 DEBT#473을 **해소하는 정의**(§4)를 제공한다. 레지스트리 status 전환은 projection codegen(`bin/debt_engine --codegen`)·budget ledger 동기화를 수반하는 정본 데이터 mutation으로 **후속 변경**에서 수행된다(본 PR은 docs-only — 레지스트리 폐쇄의 연쇄 변경이 코드 트리(`src/generated/debt_constants.nim`)에 도달하기 때문).
+5. **`data/debt_registry.json` status transition (obsolete)** — ADR-0052/N+15 retired the debt registry; no DEBT#473 status transition remains. This item is historical.
 6. **동결 시점 측정 원문** — [docs/evidence/admission_generation_freeze_2026-10-15.md](../evidence/admission_generation_freeze_2026-10-15.md) 소관. 본 문서는 규범만 담는다.

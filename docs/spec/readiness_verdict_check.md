@@ -15,7 +15,7 @@
 | **Decision Authority** | `Decide` 순수 함수 | `src/core/utils/decision_algebra.nim`의 `func Decide`(`{.raises: [].}`, 시계·파일시스템·환경·네트워크 무결). evaluator `tools/readiness_evaluator.nim`가 관찰→상태 규칙(§2)을 적용해 `Decide`에 후보를 넘긴다. 동일 (candidate, evidence, contract) → 동일 판정. |
 | **Enforcement** | GitHub ruleset / merge queue | 판정의 집행은 required check로서 ruleset이 수행한다(ADR-0037 위임 모델: GitHub enforces, Axiom records identity). 잡은 exit 코드로만 말한다. |
 | **Replay** | 제3자 | §6의 재현 절차 — 동일 증거 + 동일 환경에서 동일 판정·digest. |
-| **Ledger** | debt_engine | DEBT#537 청산 기록(부채 레지스트리 — 스킵=Success 함정으로 NO-GO가 조용히 병합되던 갭의 폐쇄). |
+| **Ledger** | retired (N+15) | The debt ledger/registry was retired by ADR-0052; no ledger is part of the current verdict path. DEBT#537 remains as git history. |
 
 신뢰는 한 주체에 집중되지 않는다: 신원은 GitHub, 증거는 재사용된 운영 산출물, 판정은 순수 함수, 집행은 ruleset, 검증은 제3자 재현 — 각 단계는 직전 단계의 산출물만 소비한다.
 
@@ -141,4 +141,4 @@ ADR-0037 패턴(operator-PUT-first)을 따른다 — 워크플로 착지와 rule
 - 게이트: `src/gate/runners/readiness_start_gate.nim` · 수집기: `tools/ci/readiness_collect_ci.nim` · policy: [config/readiness_policy.json](../../config/readiness_policy.json)
 - 테스트: `tests/readiness/readiness_policy_test.nim`(3^8 + 골든) · `tests/readiness/readiness_r8_sequence_test.nim` · `tests/unit/test_readiness_outcome_test.nim` · `tests/ci/test_readiness_verdict_mapping.nim` · `tests/ci/test_readiness_collect_independence.nim`
 - ADR-0037(required check 착지·activation 패턴) · ADR-0025 Amendment B(B-layer 단일 기록자 — §4 웜/콜드 레인의 근거) · [run_manifest_contract.md](run_manifest_contract.md)
-- 부채: `data/debt_registry.json` DEBT#537
+- 부채: historical DEBT#537 (registry retired by ADR-0052/N+15)
