@@ -3824,7 +3824,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "97d9a14bf46943d045079ee40ecdab38d88de584"
+      "sha": "385a2c38bc3ff5a7a1ed03fbc42dcee8826dc4a7"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
