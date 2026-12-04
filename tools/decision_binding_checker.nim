@@ -21,7 +21,7 @@
 ##       (fail-closed), or a waiver entry references a file absent from the
 ##       repository tree (stale waiver — fail-closed)
 
-import std/[algorithm, json, os, osproc, strutils, times]
+import std/[algorithm, json, os, osproc, streams, strutils, times]
 import decision_binding_judge
 
 # ── Deterministic Root Resolution ────────────────────────────────────────────
@@ -37,6 +37,257 @@ proc findProjectRoot(): string =
   quit("ERROR: .axiom_root not found. Run from Axiom project directory.")
 
 let projectRoot = findProjectRoot()
+
+# ── Git Plumbing (argv only, never a shell string) ───────────────────────────
+
+type
+  GitResult = object
+    ok: bool
+    output: string
+    error: string
+
+  BasePick = object
+    ok: bool
+    found: bool
+    rev: string
+    source: string
+    error: string
+
+proc runGit(args: openArray[string]): GitResult =
+  ## Every git invocation is argv-based. A revision or baseline path is data,
+  ## never a shell fragment, so quoting/metacharacter rules cannot change what
+  ## is run.
+  result = GitResult(ok: false, output: "", error: "")
+  var p: Process
+  try:
+    p = startProcess("git", workingDir = projectRoot, args = args,
+                     options = {poUsePath, poStdErrToStdOut})
+  except CatchableError as e:
+    result.error = "could not start git: " & e.msg
+    return
+  var output = ""
+  try:
+    output = outputStream(p).readAll()
+    let code = p.waitForExit()
+    result.output = output
+    result.ok = code == 0
+    if code != 0:
+      result.error = "git " & args.join(" ") & " failed (exit " & $code & ")" &
+        (if output.strip().len > 0: ": " & output.strip() else: "")
+  except CatchableError as e:
+    result.error = "git execution failed: " & e.msg
+  finally:
+    try:
+      p.close()
+    except CatchableError:
+      discard
+
+proc resolveCommit(rev: string): tuple[ok: bool, oid: string, error: string] =
+  ## Resolve a revision to a full commit id and prove the object is present.
+  ## `--end-of-options` keeps a revision beginning with '-' out of option
+  ## position; the result must be a canonical 40/64 lowercase hex object id.
+  result = (false, "", "")
+  let resolved = runGit(@["rev-parse", "--verify", "--quiet",
+                          "--end-of-options", rev & "^{commit}"])
+  if not resolved.ok:
+    result.error = "cannot resolve '" & rev & "' to a commit" &
+      (if resolved.error.len > 0: " (" & resolved.error & ")" else: "")
+    return
+  let oid = resolved.output.strip()
+  if not isCanonicalCommitOid(oid):
+    result.error = "'" & rev & "' resolved to a non-canonical commit id: " &
+      (if oid.len == 0: "<empty>" else: oid)
+    return
+  let exists = runGit(@["cat-file", "-e", oid & "^{commit}"])
+  if not exists.ok:
+    result.error = "commit object " & oid & " for '" & rev &
+      "' is unavailable (shallow checkout?)"
+    return
+  result = (true, oid, "")
+
+func isZeroOid(s: string): bool {.raises: [].} =
+  if not isCanonicalCommitOid(s):
+    return false
+  for ch in s:
+    if ch != '0':
+      return false
+  true
+
+proc pickEventBase(): BasePick =
+  ## The event payload is the preferred authority in CI. Only the documented
+  ## fields are read: pull_request.base.sha, merge_group.base_sha, push.before.
+  ## A supported event with a missing/malformed field fails closed rather than
+  ## silently degrading to a local convention.
+  result = BasePick(ok: true, found: false, rev: "", source: "", error: "")
+  let eventPath = getEnv("GITHUB_EVENT_PATH")
+  let eventName = getEnv("GITHUB_EVENT_NAME")
+  case eventName
+  of "pull_request", "merge_group", "push":
+    discard
+  else:
+    return
+  if eventPath.len == 0:
+    result = BasePick(ok: false, error: "GITHUB_EVENT_NAME=" & eventName &
+      " but GITHUB_EVENT_PATH is empty")
+    return
+  if not fileExists(eventPath):
+    result = BasePick(ok: false, error: "GITHUB_EVENT_PATH does not exist: " &
+      eventPath)
+    return
+  var root: JsonNode
+  try:
+    root = parseJson(readFile(eventPath))
+  except CatchableError as e:
+    result = BasePick(ok: false, error: "cannot read GITHUB_EVENT_PATH " &
+      eventPath & " (" & e.msg & ")")
+    return
+  if root.kind != JObject:
+    result = BasePick(ok: false, error: "GITHUB_EVENT_PATH is not a JSON object: " &
+      eventPath)
+    return
+
+  case eventName
+  of "pull_request":
+    if not root.hasKey("pull_request") or
+        root["pull_request"].kind != JObject or
+        not root["pull_request"].hasKey("base") or
+        root["pull_request"]["base"].kind != JObject or
+        not root["pull_request"]["base"].hasKey("sha") or
+        root["pull_request"]["base"]["sha"].kind != JString:
+      result = BasePick(ok: false,
+        error: "pull_request event has no pull_request.base.sha string")
+      return
+    let sha = root["pull_request"]["base"]["sha"].getStr()
+    if sha.len == 0:
+      result = BasePick(ok: false,
+        error: "pull_request.base.sha is empty")
+      return
+    result = BasePick(ok: true, found: true, rev: sha,
+                      source: "event pull_request.base.sha " & sha)
+  of "merge_group":
+    if not root.hasKey("merge_group") or
+        root["merge_group"].kind != JObject or
+        not root["merge_group"].hasKey("base_sha") or
+        root["merge_group"]["base_sha"].kind != JString:
+      result = BasePick(ok: false,
+        error: "merge_group event has no merge_group.base_sha string")
+      return
+    let sha = root["merge_group"]["base_sha"].getStr()
+    if sha.len == 0:
+      result = BasePick(ok: false,
+        error: "merge_group.base_sha is empty")
+      return
+    result = BasePick(ok: true, found: true, rev: sha,
+                      source: "event merge_group.base_sha " & sha)
+  of "push":
+    if not root.hasKey("before") or root["before"].kind != JString:
+      result = BasePick(ok: false, error: "push event has no before string")
+      return
+    let sha = root["before"].getStr()
+    if sha.len == 0:
+      result = BasePick(ok: false, error: "push.before is empty")
+      return
+    if isZeroOid(sha):
+      result = BasePick(ok: false,
+        error: "push.before is the zero object; pass an explicit --ratchet-base")
+      return
+    result = BasePick(ok: true, found: true, rev: sha,
+                      source: "event push.before " & sha)
+  else:
+    discard
+
+proc pickLocalBase(): BasePick =
+  ## Strict local convention: HEAD^1, but only after HEAD's parent set is known
+  ## (zero-parent and octopus merges fail closed), HEAD^1 resolves to the first
+  ## parent as a full commit object, the repository is not shallow, and the
+  ## parent is an ancestor of HEAD. A two-parent HEAD deliberately uses parent1
+  ## and says so in the log.
+  result = BasePick(ok: false, found: false, rev: "", source: "", error: "")
+  let shallow = runGit(@["rev-parse", "--is-shallow-repository"])
+  if not shallow.ok:
+    result.error = "strict local fallback cannot determine shallowness: " &
+      shallow.error
+    return
+  if shallow.output.strip() == "true":
+    result.error = "strict local fallback refused: repository is shallow; " &
+      "pass an explicit --ratchet-base <commit> from a full clone"
+    return
+  let head = resolveCommit("HEAD")
+  if not head.ok:
+    result.error = "strict local fallback cannot resolve HEAD: " & head.error
+    return
+  let parentListing = runGit(@["rev-list", "--parents", "-n", "1", head.oid])
+  if not parentListing.ok:
+    result.error = "strict local fallback cannot read HEAD parents: " &
+      parentListing.error
+    return
+  let tokens = parentListing.output.splitWhitespace()
+  if tokens.len == 0 or tokens[0] != head.oid:
+    result.error = "strict local fallback got an ambiguous HEAD parent listing"
+    return
+  var parents: seq[string] = @[]
+  if tokens.len > 1:
+    parents = tokens[1 .. ^1]
+  if parents.len == 0:
+    result.error = "strict local fallback refused: HEAD has no parent commit"
+    return
+  if parents.len > 2:
+    result.error = "strict local fallback refused: HEAD is an octopus merge (" &
+      $parents.len & " parents)"
+    return
+  let parent = resolveCommit("HEAD^1")
+  if not parent.ok:
+    result.error = "strict local fallback cannot resolve HEAD^1: " & parent.error
+    return
+  if parent.oid != parents[0]:
+    result.error = "strict local fallback refused: HEAD^1 does not match the " &
+      "first parent"
+    return
+  let ancestry = runGit(@["merge-base", "--is-ancestor", parent.oid, head.oid])
+  if not ancestry.ok:
+    result.error = "strict local fallback refused: " & parent.oid &
+      " is not an ancestor of HEAD"
+    return
+  result.ok = true
+  result.found = true
+  result.rev = parent.oid
+  if parents.len == 2:
+    result.source = "strict local fallback: HEAD is a merge; using parent1 " &
+      parent.oid & " (local convention)"
+  else:
+    result.source = "strict local fallback: using HEAD^1 " & parent.oid
+
+proc pickRatchetBase(explicitBase: string): BasePick =
+  ## Precedence: explicit flag > environment > GitHub event payload > strict
+  ## local fallback. An authority that is present but unusable is an error, not
+  ## an invitation to try a weaker authority. "auto" means no explicit revision.
+  if explicitBase.len > 0 and explicitBase != "auto":
+    return BasePick(ok: true, found: true, rev: explicitBase,
+                    source: "explicit --ratchet-base " & explicitBase)
+  let envBase = getEnv("DECISION_BINDING_RATCHET_BASE")
+  if envBase.len > 0 and envBase != "auto":
+    return BasePick(ok: true, found: true, rev: envBase,
+                    source: "environment DECISION_BINDING_RATCHET_BASE " & envBase)
+  let eventBase = pickEventBase()
+  if not eventBase.ok:
+    return eventBase
+  if eventBase.found:
+    return eventBase
+  if eventBase.source.len > 0:
+    echo "[decision-binding] " & eventBase.source
+  pickLocalBase()
+
+proc loadBaselineAtCommit(oid, relPath: string):
+    tuple[ok: bool, baseline: RatchetBaseline, error: string] =
+  ## The base baseline is read from the resolved base commit's tree, never from
+  ## the working tree and never synthesized as zero counts.
+  let blob = runGit(@["cat-file", "blob", oid & ":" & relPath])
+  if not blob.ok:
+    return (false, RatchetBaseline(),
+      "base ratchet baseline not found at " & oid & ":" & relPath &
+      " — fail-closed; the base commit must contain the baseline (" &
+      blob.error & ")")
+  result = parseBaselineJson(blob.output, relPath & "@" & oid)
 
 # ── Decision Point Detection (string scanning) ───────────────────────────────
 
@@ -376,39 +627,13 @@ proc loadBaseline(path: string): tuple[ok: bool, baseline: RatchetBaseline,
     result.error = "ratchet baseline not found: " & path &
       " — fail-closed; author it, or re-anchor an existing one with --update-baseline"
     return
-  var root: JsonNode
+  var content: string
   try:
-    root = parseJson(readFile(path))
+    content = readFile(path)
   except CatchableError as e:
-    result.error = "ratchet baseline is not valid JSON: " & path & " (" & e.msg & ")"
+    result.error = "ratchet baseline is unreadable: " & path & " (" & e.msg & ")"
     return
-  if root.kind != JObject:
-    result.error = "ratchet baseline is not a JSON object: " & path
-    return
-  var b = RatchetBaseline()
-  template strField(key: string): string =
-    (if root.hasKey(key) and root[key].kind == JString: root[key].getStr() else: "")
-  template intField(key: string): int =
-    (if root.hasKey(key) and root[key].kind == JInt: root[key].getInt() else: -1)
-  b.baselineVersion = intField("baselineVersion")
-  b.gate = strField("gate")
-  b.scope = strField("scope")
-  b.owner = strField("owner")
-  b.rationale = strField("rationale")
-  b.reviewBy = strField("reviewBy")
-  b.measuredAt = strField("measuredAt")
-  b.sourceCommit = strField("sourceCommit")
-  b.checkerVersion = strField("checkerVersion")
-  b.policyHash = strField("policyHash")
-  b.filesWithViolations = intField("filesWithViolations")
-  b.totalReasons = intField("totalReasons")
-  if root.hasKey("perReason") and root["perReason"].kind == JArray:
-    for item in root["perReason"]:
-      if item.kind == JObject and item.hasKey("reason") and item.hasKey("count") and
-          item["reason"].kind == JString and item["count"].kind == JInt:
-        b.perReason.add(ReasonCount(reason: item["reason"].getStr(),
-                                    count: item["count"].getInt()))
-  result = (true, b, "")
+  result = parseBaselineJson(content, path)
 
 func reasonCategory(reason: string): string =
   ## Committed baselines must be checkout-independent: a violation string is
@@ -443,8 +668,8 @@ proc writeBaseline(path: string, files: int, reasons: seq[string],
   if mayAnchor.len > 0:
     return mayAnchor
   var commit = "unknown"
-  let rev = execCmdEx("git rev-parse HEAD")
-  if rev.exitCode == 0 and rev.output.strip().len == 40:
+  let rev = runGit(@["rev-parse", "HEAD"])
+  if rev.ok and isCanonicalCommitOid(rev.output.strip()):
     commit = rev.output.strip()
   var per = newJArray()
   for rc in reasonHistogram(reasons):
@@ -476,6 +701,7 @@ var stagedOnly = false
 var auditMode = false
 var scopeFile: string = ""
 var baselineRel = "data/decision_binding_baseline.json"
+var ratchetBaseArg = ""
 var updateBaseline = false
 
 var i = 1
@@ -497,6 +723,16 @@ while i <= paramCount():
     else:
       echo "[decision-binding] --baseline requires a path"
       quit(1)
+  of "--ratchet-base":
+    if i + 1 <= paramCount():
+      ratchetBaseArg = paramStr(i + 1)
+      if ratchetBaseArg.len == 0:
+        echo "[decision-binding] --ratchet-base requires a non-empty commit revision"
+        quit(1)
+      i += 1
+    else:
+      echo "[decision-binding] --ratchet-base requires a commit revision"
+      quit(1)
   of "--update-baseline":
     updateBaseline = true
   of "--help", "-h":
@@ -506,6 +742,8 @@ while i <= paramCount():
     echo "  --staged-only              Only check staged files (requires git)"
     echo "  --audit-mode               Warn only, exit 0 even with violations"
     echo "  --baseline <path>          Ratchet baseline (default: data/decision_binding_baseline.json)"
+    echo "  --ratchet-base <rev|auto>  Compare accepted counts against this base commit"
+    echo "                             'auto' = env/event/strict local; omit to disable"
     echo "  --update-baseline          Re-anchor the baseline to the current measurement"
     echo "  --scope <file>             Check a single file"
     echo "  --help, -h                 Show this help"
@@ -514,6 +752,15 @@ while i <= paramCount():
     echo "Unknown option: " & arg
     quit(1)
   i += 1
+
+let ratchetRequested = ratchetBaseArg.len > 0 or
+  getEnv("DECISION_BINDING_RATCHET_BASE").len > 0
+if ratchetRequested and updateBaseline:
+  echo "[decision-binding] FAIL: --ratchet-base cannot be combined with " &
+    "--update-baseline — re-anchoring is a head-baseline write, not a " &
+    "base-vs-head judgment"
+  quit(1)
+let baselinePath = projectRoot / baselineRel
 
 let waiverLoad = loadWaiver(projectRoot)
 if not waiverLoad.loaded:
@@ -533,11 +780,11 @@ if scopeFile.len > 0:
       violations.add(v)
 elif stagedOnly:
   # Staged files mode
-  let (output, exitCode) = execCmdEx("git diff --cached --name-only --diff-filter=ACMR 2>/dev/null")
-  if exitCode != 0:
+  let diff = runGit(@["diff", "--cached", "--name-only", "--diff-filter=ACMR"])
+  if not diff.ok:
     echo "WARNING: git diff failed, skipping staged check"
   else:
-    for line in output.strip().split("\n"):
+    for line in diff.output.strip().split("\n"):
       let f = line.strip()
       if f.len > 0 and f.endsWith(".nim"):
         let fullpath = projectRoot / f
@@ -568,13 +815,54 @@ for v in violations:
   echo "  " & v
 
 if auditMode:
+  echo "[decision-binding] Audit mode — measured-vs-head and base-vs-head " &
+    "ratchets are warn-only"
+  # Audit mode must not silently drop the base ratchet: try it, report the
+  # verdict, and keep exit 0. This is the explicit warn-only contract.
+  if not ratchetRequested:
+    echo "[decision-binding] Audit mode — base ratchet not requested"
+  else:
+    let auditPathProblem = baselinePathProblem(baselineRel)
+    if auditPathProblem.len > 0:
+      echo "[decision-binding] AUDIT WARN: base ratchet skipped: " &
+        auditPathProblem
+    else:
+      let auditHead = loadBaseline(baselinePath)
+      if not auditHead.ok:
+        echo "[decision-binding] AUDIT WARN: base ratchet skipped: head baseline " &
+          "unavailable: " & auditHead.error
+      else:
+        let auditPick = pickRatchetBase(ratchetBaseArg)
+        if not auditPick.ok:
+          echo "[decision-binding] AUDIT WARN: base ratchet skipped: " &
+            auditPick.error
+        else:
+          echo "[decision-binding] base ratchet source: " & auditPick.source
+          let auditResolved = resolveCommit(auditPick.rev)
+          if not auditResolved.ok:
+            echo "[decision-binding] AUDIT WARN: base ratchet skipped: " &
+              auditResolved.error
+          else:
+            let auditBase = loadBaselineAtCommit(auditResolved.oid, baselineRel)
+            if not auditBase.ok:
+              echo "[decision-binding] AUDIT WARN: base ratchet skipped: " &
+                auditBase.error
+            else:
+              let auditVerdict = judgeBaseRatchet(auditBase.baseline,
+                                                  auditHead.baseline)
+              for m in auditVerdict.messages:
+                echo "[decision-binding] AUDIT WARN: " & m
+              if auditVerdict.exitCode != 0:
+                echo "[decision-binding] Audit mode — base ratchet would FAIL; " &
+                  "not enforced (exit 0)"
+              else:
+                echo "[decision-binding] Audit mode — base ratchet PASS (warn-only)"
   echo "[decision-binding] Audit mode — no failures reported"
   quit(0)
 
 let today = utc(now()).format("yyyy-MM-dd")
 let measuredAt = utc(now()).format("yyyy-MM-dd") & "T" &
                  utc(now()).format("HH:mm:ss") & "Z"
-let baselinePath = projectRoot / baselineRel
 
 if updateBaseline:
   let err = writeBaseline(baselinePath, violationCount, violations, measuredAt)
@@ -594,6 +882,40 @@ let verdict = judgeDecisionBinding(violationCount, violations.len,
                                    loaded.baseline, today)
 for m in verdict.messages:
   echo "[decision-binding] " & m
-echo "[decision-binding] " & (if verdict.exitCode == 0: "PASS" else: "FAIL") &
+echo "[decision-binding] measured ratchet " &
+  (if verdict.exitCode == 0: "PASS" else: "FAIL") &
   " (" & stateTag(verdict.state) & ")"
-quit(verdict.exitCode)
+var failed = verdict.exitCode != 0
+
+if ratchetRequested:
+  let pathProblem = baselinePathProblem(baselineRel)
+  if pathProblem.len > 0:
+    echo "[decision-binding] FAIL: " & pathProblem
+    quit(1)
+  let picked = pickRatchetBase(ratchetBaseArg)
+  if not picked.ok:
+    echo "[decision-binding] FAIL: base ratchet unavailable: " & picked.error
+    quit(1)
+  echo "[decision-binding] base ratchet source: " & picked.source
+  let resolved = resolveCommit(picked.rev)
+  if not resolved.ok:
+    echo "[decision-binding] FAIL: base ratchet unavailable: " & resolved.error
+    quit(1)
+  let baseLoaded = loadBaselineAtCommit(resolved.oid, baselineRel)
+  if not baseLoaded.ok:
+    echo "[decision-binding] FAIL: " & baseLoaded.error
+    quit(1)
+  let baseVerdict = judgeBaseRatchet(baseLoaded.baseline, loaded.baseline)
+  for m in baseVerdict.messages:
+    echo "[decision-binding] " & m
+  echo "[decision-binding] base ratchet " &
+    (if baseVerdict.exitCode == 0: "PASS" else: "FAIL") &
+    " (" & stateTag(baseVerdict.state) & ")"
+  if baseVerdict.exitCode != 0:
+    failed = true
+
+if failed:
+  echo "[decision-binding] FAIL: ratchet judgment failed"
+  quit(1)
+echo "[decision-binding] PASS"
+quit(0)

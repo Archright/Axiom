@@ -501,6 +501,19 @@ The escalation states extend the existing grandfathering timeline (§Grandfather
 
 ---
 
+## Count Ratchets: measured-vs-head and base-vs-head
+
+`tools/decision_binding_checker.nim` enforces two independent counts:
+
+1. **measured-vs-head**: the current checkout's violation count must not exceed the committed `data/decision_binding_baseline.json`.
+2. **base-vs-head**: the head baseline's accepted file/reason counts must not exceed the base commit's accepted counts.
+
+The base ratchet is opt-in for the no-argument checker (the build hook keeps only the measured ratchet). The `check-decision-binding` Makefile target passes `--ratchet-base auto`; `auto` resolves the base in this order: explicit `--ratchet-base` > `DECISION_BINDING_RATCHET_BASE` > GitHub event payload (`pull_request.base.sha`, `merge_group.base_sha`, `push.before`) > guarded local `HEAD^1`.
+
+The base baseline is read from the base commit's tree at the same repository-relative path. A missing, shallow, malformed, policy-mismatched, gate-mismatched, or scope-mismatched base fails closed; `push.before` zero, an octopus merge, or a missing parent also fails closed. Local `HEAD^1` is a developer fallback only; CI uses the event payload. Per-reason redistribution is not compared: the accepted file count and total reason count are the compared quantities.
+
+`--update-baseline` may only hold or lower the accepted counts and cannot be combined with `--ratchet-base`. The checker is head-supplied and this is a drift/accident guard; it is not an adversarial proof of the checker itself.
+
 ## Cross-References
 
 - **Rule**: AGENTS.md §0.10 — Decision Binding Framework (HARD RULE)
