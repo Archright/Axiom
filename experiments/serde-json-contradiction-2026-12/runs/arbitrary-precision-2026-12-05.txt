@@ -1,0 +1,26 @@
+This file records the arbitrary_precision grammar-refusal run observed on 2026-12-05. It is the second feature run required by the frozen C3 pre-registration digest 8c59c472a3943ff1cadbc8115b84f3298bf8cc837c08bc4f7fb7ed276efb1802.
+
+The subject is serde_json 1.0.154 at commit f51fa15a7015c7d02817a46d2db44c899a0016e8 and tree a428bd2128316e398abdf3eec298a208833adf3c. The subject Cargo.lock file has sha256 digest 719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3. The charon identity is 0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6).
+
+The run used the feature lock experiments/serde-json-contradiction-2026-12/locks/verification_scope.is_f64.arbitrary_precision.lock, which declares features ["arbitrary_precision"] on the one target. The lock post is the Stage 2B mapped tag predicate and is not a C3 candidate certificate.
+
+The command was:
+
+AXIOM_STATE_DIR=/tmp/c3_arb2/state AXIOM_PROVE_VAULT_DIR=/tmp/c3_arb2/vault AXIOM_CHARON_BIN=/home/wintr/.local/bin/charon CARGO_NET_OFFLINE=true ./bin/ax prove --project /tmp/axiom-serde-json --target serde_json::number::Number::is_f64
+
+The observed process exit was 0. The target status in the report was unknown and the certificate vault was empty. The process exit is not the decision basis; the report reason is.
+
+The observed stderr was:
+
+[AXIOM][rust-lane] charon pinned='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' measured='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' ok=true
+[AXIOM][rust-lane] dep-info /tmp/c3_arb2/state/.axiom/rust-lane/1d3566952b5d872e/charon-target/x86_64-unknown-linux-gnu/debug/libserde_json.d
+[AXIOM][rust-lane] ledger transport armed (local-git '/tmp/c3_arb2/state/.axiom/ledger/evidence-cas.git'); repo=Archright/Axiom
+[AXIOM][rust-lane] coverage: total=2301 addressable=1 guardAttempted=0 verified=0 unknown=1 error=0
+[AXIOM][rust-lane] addressability: named=415 skipped=1886 (no-name-path=277, non-ident-element=4, impl-not-penultimate=137, impl-owner-unaddressable=19, impl-owner-malformed=1449)
+[AXIOM][rust-lane] done: verified=0/1 failed=0 unknown=1 error=0
+
+The observed report entry was:
+
+{"ts":"2026-12-04T16:20:19.850Z","phase":"skReport","nodeId":"","detail":"rust subject lane completed","elapsedMs":0,"status":"ssStarted","extra":{"schemaVersion":"axiom.report.v1","subjectLane":"rust","charon":{"pinned":"0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)","measured":"0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)","ok":true,"reason":""},"targets":[{"name":"serde_json::number::Number::is_f64","status":"unknown","reason":"out-of-subset grammar (fail-closed): out-of-scope subject grammar — fail-closed UNKNOWN (not verified, not an internal error): rvalue kind 'Ref' outside the closed v1 grammar (Use/BinaryOp/Discriminant only)"}],"summary":{"verified":0,"failedCount":0,"timeoutCount":0,"verifiedRatio":0.0,"statusCounts":{"verified":0,"failed":0,"unknown":1,"error":0}},"coverage":{"enumerated":true,"addressable":1,"guardAttempted":0,"verified":0,"failed":0,"unknown":1,"error":0,"total":2301},"identityBundleDigest":"d1b03ff2d22dd53b6ca60633bf3612003027c031541876098fa1e437d32d621d"}}
+
+The reason names a value of kind Ref that the Stage 2B collapse does not represent. The arbitrary_precision body reads self.n as a String and calls chars and parse, so the closed grammar cannot represent this feature run. No C3 certificate is produced and no contradiction is claimed.
