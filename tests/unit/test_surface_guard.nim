@@ -901,6 +901,19 @@ proc mentionsVersion(text: string, v: int): bool =
     inc i
   false
 
+proc recordsVersion(policy: JsonNode, v: int): bool =
+  ## The changelog may be carried by the historical description (legacy
+  ## policy revisions) or by the ASCII-only versionHistory ledger (v114+,
+  ## so a policy edit never re-adds the legacy multilingual description).
+  if mentionsVersion(policy["description"].getStr(), v):
+    return true
+  let history = policy{"versionHistory"}
+  if history != nil and history.kind == JArray:
+    for entry in history.items:
+      if entry.kind == JString and mentionsVersion(entry.getStr(), v):
+        return true
+  false
+
 suite "v3 frozenExceptions (DEBT#545)":
   test "unregistered exact/FROZEN conflict -> POLICY_INVALID":
     let v = classify(v3Clone(), @[ChangeRecord(status: 'M', path: "config/policy.json")])
@@ -1047,10 +1060,10 @@ suite "v3 frozenExceptions (DEBT#545)":
     check classify(policy, @[])["policyVersion"].getInt() == pv.getInt()
     check checkClosure(policy, %*{"schemaVersion": 1, "reachableFiles": []}
     )["policyVersion"].getInt() == pv.getInt()
-    # (c) internal consistency: the description's changelog records the
-    # version being shipped (house style appends one "vN (" paragraph per
-    # revision). A bump without a changelog entry is caught here.
-    check mentionsVersion(policy["description"].getStr(), pv.getInt())
+    # (c) internal consistency: the changelog records the version being
+    # shipped (description for legacy revisions, versionHistory for the
+    # ASCII-only ledger). A bump without a changelog entry is caught here.
+    check recordsVersion(policy, pv.getInt())
     echo "  [v4] policyVersion v", pv.getInt(),
          " is positive, echoed by classify/closure and in the changelog"
 
