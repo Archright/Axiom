@@ -11,8 +11,11 @@ axiomLayer "infrastructure"
 ##   검증(포함-증인): W ⊆ S ∧ W ∩ N = ∅   ← 위반 = 도출 FAIL
 ##   분할 검증: S ∪ N == TreeUniverse (각 경로가 정확히 한쪽에만)
 ##
-## R is the TESTED tree (the probe anchor OID the admission workflow hands
-## over via AXIOM_JUDGMENT_CAS_TESTED_TREE_OID). TreeUniverse(R) is the full
+## R is the TESTED tree (the probe anchor OID). The former admission workflow
+## handed it over via AXIOM_JUDGMENT_CAS_TESTED_TREE_OID; that path is
+## HISTORICAL/RETIRED — no live workflow exports the variable now. The
+## derivation below is unchanged (callers still supply R explicitly).
+## TreeUniverse(R) is the full
 ## recursive git ls-tree of R; N is the single certified no-effect exclusion
 ## table (absorbing src/gate/proof_unit_catalog.nim CertifiedNoEffect
 ## Prefixes/Extensions/RootNames + the impact_closure_selector
@@ -291,7 +294,7 @@ const ComputedStaticReadTargets*: array[27, string] = [
   ## Drift guard: T6 asserts the tree's literal staticRead population never
   ## exceeds this declaration.
 
-const ComputedStaticReadSites*: array[23, string] = [
+const ComputedStaticReadSites*: array[25, string] = [
   "src/cli/merge_cli.nim",
   "src/cli/version.nim",
   "src/core/audit/theater_linter.nim",
@@ -314,6 +317,8 @@ const ComputedStaticReadSites*: array[23, string] = [
   "src/gate/runners/external_cli_smoke.nim",
   "src/gate/static_gate_scanner.nim",
   "src/verification/obligation/canonical_verification.nim",
+  "tests/cli/test_ax_help.nim",
+  "tests/unit/test_const_context_path_type_quirk.nim",
   "tools/refactor/tcb_pbt_generator.nim"]
   ## Files hosting COMPUTED staticRead calls (the target is built from
   ## currentSourcePath()/caller arguments and is not statically

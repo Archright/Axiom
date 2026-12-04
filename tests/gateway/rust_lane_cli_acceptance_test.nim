@@ -22,7 +22,8 @@
 ##     A target-RESOLUTION refusal (suite 3) never reaches finish() and
 ##     therefore leaves NO trajectory and NO report document at all,
 ##   - the certificate vault at $AXIOM_PROVE_VAULT_DIR (top-level *.json,
-##     irHash-keyed; the vault's data/trusted/journal subtree is not certs),
+##     irHash-keyed; the vault's data/trusted/journal subtree and the derived
+##     manifest.json inventory are not certs),
 ##   - the lane's log lines on stderr ([AXIOM][rust-lane] ...).
 ##
 ## CERT DETERMINISM (N=3, measured): raw certificate bytes are NOT
@@ -95,9 +96,7 @@
 ##
 ## Environment gates (explicit skip — echo SKIP + quit(0), repo pattern):
 ##   - bin/ax absent after ensureAxBinary (the suite NEVER builds ax);
-##   - `gh` absent or `gh auth token` fails (without GITHUB_TOKEN the positive
-##     path cannot mint — provenance fails closed — so the whole file skips
-##     honestly);
+##   - the positive path uses the process-local evidence ledger (no token);
 ##   - the pinned charon binary absent (AXIOM_CHARON_BIN env override honored;
 ##     resolution order: env > the historical /tmp probe path > PATH lookup
 ##     of `charon` — the pinned identity is re-verified by the lane's own
@@ -389,29 +388,12 @@ suite "rust lane exit — report self-consistency (issue #404)":
                      laneCoverage(true, 5, 3, 3, 0, 0, 0)) == 0
 
 # ── File-level environment gates ────────────────────────────────────────────
-# Declared before the run helpers (runLane arms GITHUB_TOKEN from GhToken).
+# Declared before the run helpers (runLane arms the process-local ledger).
 
 let Repo = repoRoot()
 let AxBin = ensureAxBinary(Repo) # quits(0) with SKIP when absent — never builds
 
-proc githubTokenViaGh(): string =
-  ## The native credential client is the ONLY discovery path (§2.4): `gh auth
-  ## token`. No filesystem/env/keyring scanning — failure means skip, never a
-  ## substitute source.
-  if findExe("gh").len == 0:
-    return ""
-  let (outp, code) = execCmdEx("gh auth token")
-  if code != 0:
-    return ""
-  outp.strip()
-
-let GhToken = githubTokenViaGh()
-if GhToken.len == 0:
-  echo "SKIP: gh absent or 'gh auth token' failed — without GITHUB_TOKEN the " &
-       "positive path cannot mint (provenance fails closed), so the " &
-       "product-CLI acceptance suite skips the whole file (explicit skip, " &
-       "not a failure)"
-  quit(0)
+# The positive path uses the process-local evidence ledger; no token gate.
 
 ## The mutant's replay-CONFIRMED kernel decline runs the counterexample
 ## replay against the fixture INSIDE this Axiom worktree. Under the seal's
@@ -544,6 +526,7 @@ var laneEnvCounter = 0
 type LaneEnv = object
   stateDir: string
   vaultDir: string
+  ledgerDir: string
 
 proc freshLaneEnv(repo: string): LaneEnv =
   ## Fresh per-run state root carrying the repo's scope lock (the lane
@@ -553,6 +536,7 @@ proc freshLaneEnv(repo: string): LaneEnv =
   let tag = $getCurrentProcessId() & "_" & $laneEnvCounter
   result.stateDir = getTempDir() / "axrustlane_state_" & tag
   result.vaultDir = getTempDir() / "axrustlane_vault_" & tag
+  result.ledgerDir = result.stateDir / ".axiom" / "ledger" / "evidence-cas.git"
   removeDir(result.stateDir)
   removeDir(result.vaultDir)
   createDir(result.stateDir / "data")
@@ -585,12 +569,12 @@ proc runLane(repo, binary: string; extraEnv: seq[(string, string)] = @[];
              extraArgs: seq[string] = @[]; charonBin: string = CharonBin;
              project: string = ProjectArg): LaneRun =
   ## One real `ax prove --project <project>` run against a fresh state root +
-  ## fresh vault, with the pinned charon and the armed ledger transport.
+  ## fresh vault, with the pinned charon and the local evidence ledger.
   let env = freshLaneEnv(repo)
   putEnv("AXIOM_STATE_DIR", env.stateDir)
   putEnv("AXIOM_PROVE_VAULT_DIR", env.vaultDir)
   putEnv(CharonBinEnv, charonBin)
-  putEnv("GITHUB_TOKEN", GhToken)
+  putEnv("AXIOM_LEDGER_LOCAL_GIT_DIR", env.ledgerDir)
   delEnv("AXIOM_REQUIRE_PERFECT_ASI") # the lever is opt-in per scenario
   for (k, v) in extraEnv:
     putEnv(k, v)
@@ -601,9 +585,27 @@ proc runLane(repo, binary: string; extraEnv: seq[(string, string)] = @[];
           stateDir: env.stateDir, vaultDir: env.vaultDir,
           report: laneReport(env.stateDir))
 
+proc isVaultCertificate(path: string): bool =
+  ## The vault also carries manifest.json — the derived {version, entries[]}
+  ## inventory the lane syncs at issuance (#247). Only v3 certificate
+  ## documents are certificate observables; the manifest is not one.
+  if splitFile(path).name == "manifest.json":
+    return false
+  let node = parseFile(path)
+  result = not node.isNil and
+    node{"schemaVersion"}.getStr() == "axiom.certificate.v3"
+
+proc vaultCertificatePaths(vaultDir: string): seq[string] =
+  if dirExists(vaultDir):
+    for kind, path in walkDir(vaultDir):
+      if kind == pcFile and path.endsWith(".json") and isVaultCertificate(path):
+        result.add(path)
+
 proc vaultCertSetDigest(vaultDir: string): string =
   ## Digest over the sorted (fileName, replay-projection digest) list of the
-  ## vault's TOP-LEVEL *.json certificates. The replay projection is the §6
+  ## vault's TOP-LEVEL *.json certificates (manifest.json is the derived
+  ## inventory, not a certificate — see vaultCertificatePaths). The replay
+  ## projection is the §6
   ## discipline (productization_start_vertical_slice_feature_test.nim):
   ## canonical JSON over the cert MINUS the fields that bind it to its run's
   ## LOCAL TrustCommit journal commit — by design these advance per append,
@@ -628,7 +630,8 @@ proc vaultCertSetDigest(vaultDir: string): string =
           att{k} = copy(v)
     doc{"attestation"} = att
     for k in RunBoundCertKeys:
-      doc.delete(k)
+      if doc.hasKey(k):
+        doc.delete(k)
 
     # canonical JSON: recursively sorted object keys
     proc canon(n: JsonNode): string =
@@ -658,11 +661,9 @@ proc vaultCertSetDigest(vaultDir: string): string =
     result = canon(doc)
 
   var pairs: seq[string] = @[]
-  if dirExists(vaultDir):
-    for kind, path in walkDir(vaultDir):
-      if kind == pcFile and path.endsWith(".json"):
-        pairs.add(splitFile(path).name & "=" &
-          sha256Hex(replayProjection(parseFile(path))))
+  for path in vaultCertificatePaths(vaultDir):
+    pairs.add(splitFile(path).name & "=" &
+      sha256Hex(replayProjection(parseFile(path))))
   pairs.sort()
   var h = initSha_256()
   for p in pairs:
@@ -670,10 +671,7 @@ proc vaultCertSetDigest(vaultDir: string): string =
   sha256Hex($h.digest())
 
 proc vaultCertCount(vaultDir: string): int =
-  if dirExists(vaultDir):
-    for kind, path in walkDir(vaultDir):
-      if kind == pcFile and path.endsWith(".json"):
-        inc result
+  vaultCertificatePaths(vaultDir).len
 
 proc targetEntry(report: JsonNode; suffix: string): JsonNode =
   ## Entry lookup by the target's last "::" segment — the producer's match
@@ -744,16 +742,14 @@ suite "rust lane product-CLI — positive: add_u8 verified, cert minted (N=3 det
       let names1: seq[string] =
         block:
           var n: seq[string] = @[]
-          for kind, path in walkDir(r1.vaultDir):
-            if kind == pcFile and path.endsWith(".json"):
-              n.add(splitFile(path).name)
+          for path in vaultCertificatePaths(r1.vaultDir):
+            n.add(splitFile(path).name)
           n.sort()
           n
       for r in @[r2, r3]:
         var n: seq[string] = @[]
-        for kind, path in walkDir(r.vaultDir):
-          if kind == pcFile and path.endsWith(".json"):
-            n.add(splitFile(path).name)
+        for path in vaultCertificatePaths(r.vaultDir):
+          n.add(splitFile(path).name)
         n.sort()
         check n == names1
 

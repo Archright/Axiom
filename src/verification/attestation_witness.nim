@@ -379,7 +379,8 @@ proc decodeWitnessSemantic(semanticNode: JsonNode): Result[WitnessSemanticDecode
   if createdAtRes.isErr: return createdAtRes.error.err
   ## The judgment binding is OPTIONAL (nil = the unarmed legacy wire). When
   ## present it must be a well-formed judgment witness node — the byte-level
-  ## projection↔record binding is the mint's P7c, not the parser's.
+  ## projection↔record binding was the retired mint's P7c (historical), not
+  ## the parser's.
   var judgment: JsonNode = nil
   let judgmentNode = semanticNode{"judgment"}
   if not judgmentNode.isNil:

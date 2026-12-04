@@ -1,5 +1,18 @@
 # CI Acceptance Contract v3 — merge_group admission acceptance
 
+## Evidence CAS / judgment-plan retirement (epoch N+18, 2026-12-04)
+
+The artifact surface no longer carries `judgment-record-*`,
+`judgment-decision.json`, `judgment-evidence.json`, `go-judgment-lane-*`, or
+`evidence-record-*`. `go-judgment-lane` and the lane judgment upload are gone;
+the lane publishes only its nimcache supply artifact. The allowed artifact
+prefixes are exactly `admission-verdict-`, `admission-check-`, and
+`subject-certificate-`; the collector tests pin this three-prefix surface.
+SL-15 and SL-18 are retired slices in `config/policy/epoch_manifest.json`
+(`retiredSlices`), and the epoch gate authorizes removal of only their named
+scope keys. The local evidence ledger is not a CI artifact or acceptance
+authority.
+
 **Status**: pre-registered 2026-11-19 (this document is the contract; the collector
 `tools/ci/ci_acceptance_collect.nim` is its only implementation).
 **Revision 2026-11-19b**: canonical job-span latency with labeled legacy clock,
@@ -231,8 +244,6 @@ are downloaded:
 |---|---|
 | prefix | `admission-verdict-` |
 | prefix | `admission-check-` |
-| prefix | `judgment-record-` |
-| prefix | `evidence-record-` |
 | prefix | `subject-certificate-` |
 | exact | `derived-closure` |
 | exact | `ci-select-decision` |

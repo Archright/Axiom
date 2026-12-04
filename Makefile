@@ -172,7 +172,8 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/ir_to_lean_test.nim \
                   tests/unit/test_rust_lane_manifest_and_cache.nim \
                   tests/unit/pnode_function_index_test.nim \
                   tests/unit/test_surface_guard.nim \
-                  tests/unit/test_rule_suite_bypass_ledger.nim
+                  tests/unit/test_rule_suite_bypass_ledger.nim \
+                  tests/ci/test_epoch_transaction_gate_retirement.nim
 
 # Real-Lean kernel unit: it shells out to the 119 MB `ircheck` binary built by
 # `(cd proofs && lake build ircheck)`. A fresh checkout does not have it, so
@@ -1275,7 +1276,7 @@ verify-rust-lane-live: provision-charon-pinned ## Rust lane runs real pinned-Cha
 	@set -eu; \
 	CHARON="$${AXIOM_CHARON_BIN:-$(abspath $(CHARON_BIN))}"; \
 	BASE="$${TMPDIR:-/tmp}/ax-rust-lane-live"; \
-	STATE="$$BASE/state"; VAULT="$$BASE/vault"; \
+	STATE="$$BASE/state"; VAULT="$$BASE/vault"; LEDGER="$$BASE/ledger.git"; \
 	OUT="$$BASE/stdout.txt"; ERR="$$BASE/stderr.txt"; \
 	fail() { echo "[smoke][FAIL] $$*" >&2; exit 1; }; \
 	dirt() { git status --porcelain | grep -v -F '$(RUST_LANE_BUILD_STAMP)' || true; }; \
@@ -1298,10 +1299,10 @@ verify-rust-lane-live: provision-charon-pinned ## Rust lane runs real pinned-Cha
 	if [ -n "$$PRE" ]; then \
 	  echo "[smoke] pre-existing worktree dirt (not this run's footprint, retained for the pre==post comparison): $$(printf '%s' "$$PRE" | tr '\n' ';')"; \
 	fi; \
-	echo "[smoke] env -u GITHUB_TOKEN -u GH_TOKEN AXIOM_STATE_DIR=$$STATE AXIOM_CHARON_BIN=$$CHARON ./bin/ax prove --project $(RUST_LANE_PROJECT)"; \
+	echo "[smoke] env -u GITHUB_TOKEN -u GH_TOKEN AXIOM_STATE_DIR=$$STATE AXIOM_CHARON_BIN=$$CHARON AXIOM_LEDGER_LOCAL_GIT_DIR=$$LEDGER ./bin/ax prove --project $(RUST_LANE_PROJECT)"; \
 	if env -u GITHUB_TOKEN -u GH_TOKEN \
 	     AXIOM_STATE_DIR="$$STATE" AXIOM_PROVE_VAULT_DIR="$$VAULT" \
-	     AXIOM_CHARON_BIN="$$CHARON" \
+	     AXIOM_CHARON_BIN="$$CHARON" AXIOM_LEDGER_LOCAL_GIT_DIR="$$LEDGER" \
 	     ./bin/ax prove --project $(RUST_LANE_PROJECT) >"$$OUT" 2>"$$ERR"; then \
 	  LANE_RC=0; \
 	else \
@@ -1317,13 +1318,13 @@ verify-rust-lane-live: provision-charon-pinned ## Rust lane runs real pinned-Cha
 	  || fail "coverage funnel mismatch — expected '$(RUST_LANE_COVERAGE)'"; \
 	grep -Fq "[AXIOM][rust-lane] $(RUST_LANE_DONE)" "$$ERR" \
 	  || fail "lane done-line mismatch — expected '$(RUST_LANE_DONE)'"; \
-	grep -Fq "[AXIOM][rust-lane] ledger transport absent — provenance will fail closed" "$$ERR" \
-	  || fail "the ledger transport was not tokenless-absent — a token leaked into the run"; \
+	grep -Fq "[AXIOM][rust-lane] ledger transport armed (local-git" "$$ERR" \
+	  || fail "the process-local ledger transport was not armed"; \
 	[ -f "$$STATE/logs/ax_prove_trajectory.jsonl" ] || \
 	  fail "no trajectory SSOT at $$STATE/logs/ax_prove_trajectory.jsonl"; \
 	CERTS=0; \
 	for f in "$$VAULT"/*.json; do if [ -e "$$f" ]; then CERTS=$$((CERTS + 1)); fi; done; \
-	[ "$$CERTS" -eq 0 ] || fail "$$CERTS certificate(s) minted tokenless — provenance did not fail closed"; \
+	[ "$$CERTS" -eq 0 ] || fail "$$CERTS certificate(s) minted for an unknown-only lane"; \
 	POST="$$(dirt)"; \
 	[ "$$POST" = "$$PRE" ] || \
 	  fail "the run added worktree drift (zero-footprint violation): before='$$PRE' after='$$POST'"; \

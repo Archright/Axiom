@@ -150,11 +150,11 @@ The product CLI additionally requires at runtime: `AXIOM_STATE_DIR`
 which copies the repo/bundle lock to `$AXIOM_STATE_DIR/data` and refuses to
 overwrite without `--force`), and `AXIOM_CHARON_BIN` when the pinned binary is
 not on PATH. Provenance ledger appends are content-addressed and idempotent:
-they use `GITHUB_TOKEN` (GitHub REST) OR, offline and durably,
-`AXIOM_LEDGER_LOCAL_GIT_DIR` (a dedicated local bare git repo at
-`refs/heads/axiom/evidence-cas`; no token, no network). With neither, the
-provenance stage fails closed (the tokenless unknown-only run is the negative
-control). A lane preflight runs before any vault/extraction side effect: a
+they use ONLY the process-local transport (`AXIOM_LEDGER_LOCAL_GIT_DIR`, else
+`$AXIOM_STATE_DIR/.axiom/ledger/evidence-cas.git`; a dedicated local bare git
+repo at `refs/heads/axiom/evidence-cas`; no token, no network). With neither,
+the provenance stage fails closed (the tokenless unknown-only run is the
+negative control). A lane preflight runs before any vault/extraction side effect: a
 declared `rust_targets[].module` that resolves in neither the repo nor the
 subject root fails `INVALID_INPUT`/3 (lock→file), and an `AXIOM_RUSTCHECK_CMD`
 that names no executable also fails 3 (pipeline→extractor); missing

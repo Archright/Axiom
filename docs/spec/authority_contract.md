@@ -1,5 +1,16 @@
 # Authority Contract (authority_contract)
 
+## Evidence CAS authority retirement (epoch N+18, 2026-12-04)
+
+The GitHub evidence-cas ref is no longer a runtime evidence authority. The
+admission witness-only path re-executes the chain fresh and emits no evidence
+record; certificate-mint no longer reads or appends evidence records. The only
+active evidence ledger is process-local (`AXIOM_LEDGER_LOCAL_GIT_DIR`, else
+`$AXIOM_STATE_DIR/.axiom/ledger/evidence-cas.git`). Certificate publication
+authority remains certificate-mint and `refs/heads/axiom/certificates`;
+`refs/heads/axiom/attestations` is unchanged. See
+`docs/evidence/ci_epoch_record_evidence_cas_retirement_2026-12-04.md`.
+
 > **Status**: Normative contract (2026-10-07). PR-A — 이후 정리 시리즈(PR-B~E)가 인용하는 단일 SSOT.
 > **원칙**: authority-per-fact — authority-bearing 사실마다 정확히 하나의 authority가 있다.
 > Adapter·reporter·변환기는 authority가 아니다 (Authority ≠ Adapter).
@@ -88,6 +99,13 @@ solver는 raw evidence만 만들며 verdict를 선언할 권한이 없다(§5.1)
 제2 verdict 생산 경로는 게이트 시점에 적발된다.
 
 ## 3. Evidence authority — Evidence CAS + certificate writer
+
+> **Retirement note (epoch N+18, 2026-12-04)**: the GitHub evidence-cas transport and
+> its evidence authority are retired. `src/verification/evidence_cas.nim` no longer
+> creates or stores runtime evidence; the module remains only for policy/scope-digest
+> helpers. The certificate writer authority (`src/verification/cert_writer.nim`) and
+> the attestation authority (`refs/heads/axiom/attestations`) remain. The historical
+> authority description below is retained for context.
 
 **Authority**: identity-bound 산출물의 창작·저장 경로 —
 `src/verification/evidence_cas.nim`(semantic identity CAS; EvidenceKey

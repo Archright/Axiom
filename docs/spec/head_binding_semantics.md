@@ -16,6 +16,10 @@
 > (FROZEN, E1–E5)도 개정하지 않는다.
 > **작성일**: 2026-10-09. **최종 개정**: v1.0.1 (2026-11-01 — pre-split B^{tree} 서술 정정,
 > 결정·판정·스킴 무변경). 브랜치 `docs/head-binding-semantics`.
+>
+> **N+18 note (2026-12-04)**: `admission-check.yml` no longer exports
+> `AXIOM_JUDGMENT_CAS_TESTED_TREE_OID`; references to that export below are historical.
+> The head-binding contract — component ⑤ and its no-weakening invariant — is unchanged.
 
 ---
 
@@ -28,7 +32,7 @@ Judgment CAS 논의에서 "HEAD"는 세 개의 서로 다른 질문에 답하는
 | 축 | 의미 | 클로저 성분 | identity 참여 |
 |---|---|---|---|
 | ① | **인과 입력** (causal inputs) — 이 판정은 무엇을 읽고 무엇으로 실행되었는가 | 성분 1–4·6–9 (테스트 소스·전이 소스 클로저·픽스처 digest, 툴체인 번들, env 스냅샷, recipe, NimVersion, 실행 구성) | 예 — 매칭은 컨텐츠 digest로만 |
-| ② | **검증자 세대** (verifier generation) — 이 판정을 산출한 검증자는 어느 트리인가 | 성분 ⑤ = **semantic set digest** S = TreeUniverse(R) − N (도출 권위 `src/verification/semantic_set_derivation.nim`; 피험 트리 R = **후보 M^{tree}** — `admission-check.yml` judgment plan이 `AXIOM_JUDGMENT_CAS_TESTED_TREE_OID`로 export). v1.0.0 당시의 "⑤ = B^{tree} — executor/workspace 트리 OID 전체 결속" 서술은 pre-split 기록이며 B/M 분할(f96f37f5d, 2026-10-20)으로 대체됐다 | 예 — **유지·약화 금지 (§1.2)** |
+| ② | **Verifier generation** — which tree produced this judgment? | Component ⑤ = **semantic set digest** S = TreeUniverse(R) − N (derivation authority `src/verification/semantic_set_derivation.nim`; subject tree R = **candidate M^{tree}**; the `admission-check.yml` judgment plan's `AXIOM_JUDGMENT_CAS_TESTED_TREE_OID` export is historical and was removed at N+18). The v1.0.0 description "⑤ = B^{tree} — full executor/workspace tree OID binding" is a pre-split record superseded by the B/M split (f96f37f5d, 2026-10-20) | Yes — **must not weaken (§1.2)** |
 | ③ | **기록 정체성** (record provenance) — 이 실행 기록은 어느 run 소속인가 | 9성분 어디에도 없음 — run HEAD(H·G), `mergeSha`/`mergeTreeDigest`, `github.run_id`/`run_attempt`, `prHeadSha` | **아니오 — provenance 블록 한정** |
 
 ### 1.1 축 ① — 인과 입력 (fixture·검증 소스·툴체인·recipe)
@@ -41,8 +45,9 @@ Judgment CAS 논의에서 "HEAD"는 세 개의 서로 다른 질문에 답하는
 
 성분 ⑤는 **검증자 세대**를 고정한다 — 현행(v3) 도출은 **semantic set digest**
 S = TreeUniverse(R) − N(`src/verification/semantic_set_derivation.nim`)이고, 피험 트리
-R은 **후보 M^{tree}**(베이스 팁 ∪ PR 변경의 merge-queue 후보 머지 커밋 트리 — 워크플로가
-`AXIOM_JUDGMENT_CAS_TESTED_TREE_OID` = M^{tree}를 export)다 — `admission-check.yml:3132`·`:3216`.
+R is the **candidate M^{tree}** (base tip ∪ PR changes merge-queue candidate merge commit tree). At the time,
+the workflow exported `AXIOM_JUDGMENT_CAS_TESTED_TREE_OID` = M^{tree}
+(`admission-check.yml:3132`·`:3216`, historical — the live export was removed at N+18).
 R 자체는 키 밖 probe 앵커다. v1.0.0(2026-10-09) 당시의 "⑤ = B^{tree} — 피험 트리가
 아니라 검증자(실행자) 세대" 전체 결속은 pre-split 기록으로, B/M 분할(f96f37f5d,
 2026-10-20)로 대체됐다(정본: `test_judgment_cas_contract.md` v1.0.6 §4). 이 축의 축소·대체

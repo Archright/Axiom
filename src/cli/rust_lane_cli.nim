@@ -2,7 +2,7 @@ import core/trusted/layer_declaration
 axiomLayer "presentation"
 # axiomIoBoundary — the lane executes the pinned `charon cargo` extraction
 # (subprocess), reads subject/state files and, when armed, appends the
-# extraction provenance record to the GitHub side-ref ledger. Every I/O proc
+# extraction provenance record to the local-git side-ref ledger. Every I/O proc
 # carries an explicit axiomEffect pragma — §0.6 permits proc at the I/O
 # boundary (the charon_runner.nim / rust_rust_pipeline.nim discipline).
 {.push raises: [].}
@@ -46,7 +46,7 @@ axiomLayer "presentation"
 ##            anything else fail-closed) → the EXISTING issuance chain
 ##            (rust_rust_pipeline.rustSubjectIssuance) with extraction
 ##            provenance armed (subjectRoot + produced llbcPath + EvidenceCas
-##            ledger transport when GITHUB_TOKEN is present).
+##            process-local ledger transport when configured).
 ##         e. issuance blocks surface VERBATIM (honest-failure protocol):
 ##            issued → "verified"; kernel decline → counterexample
 ##            confirmation attempted in-pipeline (confirmed → "failed");
@@ -1202,26 +1202,18 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
       moduleAbs: moduleAbs)
 
   # ⑥ Per-target classification + issuance (the EXISTING chain).
-  # The provenance transport arms ONLY on a present GITHUB_TOKEN — without it
-  # issuance blocks at the provenance stage, which IS the honest fail-closed
-  # path and is surfaced verbatim (PENDING), never bypassed. The transport is
-  # constructed against EvidenceCasRefName: the extraction record lands on the
-  # EvidenceCas side ref, and a live transport must never read another ref's
-  # tip (the liveLedgerTransport refName contract — the certificates default
-  # would make every append a non-fast-forward 422).
-  let ledgerToken = getEnv("GITHUB_TOKEN", "")
-  let localLedgerDir = getEnv("AXIOM_LEDGER_LOCAL_GIT_DIR", "").strip()
+  # The provenance transport is process-local: it arms only when a local
+  # ledger root is configured. Without one, issuance blocks at the provenance
+  # stage, which IS the honest fail-closed path and is surfaced verbatim
+  # (PENDING), never bypassed. The transport is constructed against
+  # EvidenceCasRefName so appends land on the evidence side ref, never the
+  # certificates default.
+  let localLedgerDir = resolveEvidenceCasLocalDir()
   var extractionLedger = none(LedgerTransport)
   var ledgerMode = "absent — provenance will fail closed"
   if localLedgerDir.len > 0:
-    # Offline durable ledger (issue #667): a dedicated local bare git repo
-    # replaces the GitHub REST transport — no GITHUB_TOKEN, no network. The
-    # same LedgerTransport URL-dispatch contract, backed by git plumbing.
     extractionLedger = some(localGitLedgerTransport(localLedgerDir, EvidenceCasRefName))
     ledgerMode = "armed (local-git '" & localLedgerDir & "')"
-  elif ledgerToken.len > 0:
-    extractionLedger = some(liveLedgerTransport(ledgerToken, EvidenceCasRefName))
-    ledgerMode = "armed (live)"
   let ledgerRepo = laneLedgerRepo()
   log.add("[AXIOM][rust-lane] ledger transport " & ledgerMode &
           "; repo=" & ledgerRepo)

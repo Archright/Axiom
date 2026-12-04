@@ -16,7 +16,9 @@ addressable in git itself.
 `GET /git/trees/{commit_sha}` normally dereferences a commit SHA to its tree
 (observed live: a non-empty tip commit → 200). But when the commit's tree IS
 the empty tree, the dereference lands on Q1 and the request **404s**. Observed
-failure (Evidence CAS run `37417742964`, 2026-10-06T05:24Z): the freshly rooted
+failure (historical Evidence CAS run `37417742964`, 2026-10-06T05:24Z — the
+evidence-cas ref/transport is retired at N+18, but the quirk remains relevant
+to the certificate/admission remote ledgers): the freshly rooted
 `refs/heads/axiom/evidence-cas` tip (a root commit whose tree is the empty
 tree) failed its exactly-once re-check with
 `GET /git/trees/<root_commit_sha>?recursive=1 → 404 Not Found` — the append

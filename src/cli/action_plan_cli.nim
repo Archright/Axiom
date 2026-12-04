@@ -173,7 +173,7 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
     CommandHelpEntry(
       name: "ax evidence",
       usage: "<ledger-append|ledger-lookup> [args...]",
-      description: "Evidence CAS side-ref ledger — ledger-append stores a record idempotently by evidenceKey; ledger-lookup re-hash-verifies and prints one payload."
+      description: "Local-only Evidence CAS side-ref ledger — ledger-append stores a record idempotently by evidenceKey; ledger-lookup re-hash-verifies and prints one payload."
     ),
     CommandHelpEntry(
       name: "ax capability",

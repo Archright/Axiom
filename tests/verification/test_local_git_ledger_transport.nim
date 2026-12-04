@@ -149,6 +149,21 @@ block:
   removeDir(root)
   echo "Test L1 PASSED: absent tip → root + FF append → fetch round-trip"
 
+# --- L1b: nested default path creates missing parents (no pre-create) ---
+block:
+  let root = makeRoot("nested") / "state" / ".axiom" / "ledger" / "evidence-cas.git"
+  expect(not dirExists(root), "L1b: nested ledger root starts absent")
+  let t = localGitLedgerTransport(root, EvidenceCasRefName)
+  let appended = appendEvidence(t, "owner/repo", recA, EvidenceCasRefName)
+  expect(appended.isOk, "L1b: append creates missing parent directories: " &
+    (if appended.isErr: appended.error else: ""))
+  expect(dirExists(root), "L1b: nested bare repo exists after append")
+  let fetched = fetchEvidenceRecord(t, "owner/repo", keyA, EvidenceCasRefName)
+  expect(fetched.isOk and fetched.get.payload == payloadA,
+    "L1b: nested ledger round-trips")
+  removeDir(root)
+  echo "Test L1b PASSED: nested default ledger path creates parents"
+
 # --- L2: exactly-once per key (no duplicate entry) ---
 block:
   let root = makeRoot("duplicate")
