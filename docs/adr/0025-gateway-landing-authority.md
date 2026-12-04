@@ -1243,3 +1243,50 @@ observation)과의 성격 구분은 §11 원문 그대로다 — 착지 후 관�
 5. **Residual fact**: this registration restores only the landability of #993. The product verdict of DEBT#429 (the verified-count projection reads the canonical ledger and the vacuity check consumes the same count) is a separate acceptance target established only by a canonical `main` build and the production acceptance run, not by this landing.
 
 **Approval record (slot)**: Amendment A14 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-04. Basis: the owner's session-level explicit authorization on 2026-12-04 ("all authority-requiring parts fully approved"), plus the measured PR #993 merge_group verdict (`ROT_ALLOWLIST`, the two non-member companions blocked) and the final seven-path delta.
+
+## Amendment A15 (2026-12-05)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by eighteen enumerated paths, covering the Stage 2B anonymous-`&self` enum-tag admission (PR #1036). Decision binding. The main text is not rewritten; this amendment only appends.
+
+> Basis: the landing measurement of PR #1036 (`feat/serde-json-stage2b-grammar`, head `036a88f0`, base `61f4b1c3`). Its 24-path delta changes the closure member `src/verification/llbc_to_canonical.nim`, so the candidate is a ROTATION. Six paths are already allowed: `config/trusted_checker_closure.json`, `docs/spec/rust_certified_subset.md`, `src/generated/type_registry_metadata.json`, the closure member itself, `tests/gateway/rust_lane_cli_acceptance_test.nim` and `tests/unit/test_rust_guard_attempt.nim`. The merge_group `admission-gate` run `47383824035` (candidate `94e25546e83da3e6193afe8308956719678b2355`) recorded `ROT_ALLOWLIST` on the remaining 18 paths; `oldAnchorOk` and `newAnchorOk` were both true.
+> Rotation subject: Stage 2B admits the measured serde_json anonymous shared `&self` enum-tag shape, records the default-feature `is_f64` certificate, and classifies the `arbitrary_precision` divergence as `UNSUPPORTED`. The Lean reference extractor's bool-VALUE return fix is the parity companion of the same proof producer. The registered paths are the certificate/C3 evidence, the Lean extractor, the synthetic enum-tag fixture and its unit contract -- all companions of the changed closure member, not new production `src/`.
+> This follows the principle established by A2 (2026-09-27), A3 (2026-10-12), A4 (2026-10-13), A5 (2026-10-14), A6 (2026-11-19), A7 (2026-11-20), A8 (2026-11-21), A9 (2026-11-23), A10 (2026-11-23), A11 (2026-11-25), A12 (2026-11-25), A13 (2026-12-03) and A14 (2026-12-04) -- "if the allowlist excludes a rotation's necessary companions, the rotation itself cannot land" -- and the amendment path style of A2 (iii).
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration of existing classes)**: register the following eighteen paths in `RotationAllowlistExtra`, in three classes. None is a new production `src/` path.
+
+   **(a) The recorded proof and C3 evidence** -- the Stage 2B default certificate and the pre-registered contradiction candidate's classification:
+
+   - `experiments/serde-json-stage2b-2026-12/.gitignore`
+   - `experiments/serde-json-stage2b-2026-12/axiom.specs.json`
+   - `experiments/serde-json-stage2b-2026-12/inputs/verification_scope.isf64.lock`
+   - `experiments/serde-json-stage2b-2026-12/runs/default/cert_is_f64.json`
+   - `experiments/serde-json-stage2b-2026-12/runs/default/exit_code.txt`
+   - `experiments/serde-json-stage2b-2026-12/runs/default/run.txt`
+   - `experiments/serde-json-stage2b-2026-12/runs/default/skreport-identity.json`
+   - `experiments/serde-json-stage2b-2026-12/runs/default/stderr.txt`
+   - `experiments/serde-json-stage2b-2026-12/runs/default/stdout.txt`
+   - `experiments/serde-json-contradiction-2026-12/CLASSIFICATION.md`
+   - `experiments/serde-json-contradiction-2026-12/locks/verification_scope.is_f64.arbitrary_precision.lock`
+   - `experiments/serde-json-contradiction-2026-12/locks/verification_scope.is_f64.default.lock`
+   - `experiments/serde-json-contradiction-2026-12/runs/arbitrary-precision-2026-12-05.txt`
+
+   **(b) The Lean parity companion** -- the reference extractor that must agree with the canonical bool-VALUE return, not double-wrap it:
+
+   - `proofs/IR/RustReferenceExtractor.lean`
+
+   **(c) The fixture and its unit contract** -- the synthetic enum-tag shape and the admission/fail-closed controls:
+
+   - `tests/fixtures/rust/axiom_impl_probe/README.md`
+   - `tests/fixtures/rust/synth_enum_tag.README.md`
+   - `tests/fixtures/rust/synth_enum_tag.synthetic.json`
+   - `tests/unit/test_llbc_to_canonical.nim`
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` outside the enumerated paths remains outside the allowlist, and A15 registers nothing in `src/`. Enumeration only, no globs (A4 rule): there is no prefix expansion of `experiments/`, `proofs/`, `tests/fixtures/` or `tests/unit/`.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. That does **not** establish that the ROTATION approval scope is unchanged: registering eighteen paths in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry. A15 is therefore recorded as an authorization expansion of exactly eighteen paths, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A15 rotation companion (Stage 2B enum-tag admission)`): the measured 24-path delta qualifies; unregistered siblings under `experiments/`, `proofs/`, `tests/fixtures/rust/` and `tests/unit/` still deny `ROT_ALLOWLIST` (exact string match, not a prefix); A15 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (lands in this same PR -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended `src/cli/merge_cli.nim` (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged.
+
+5. **Residual fact**: this registration restores only the landability of #1036. The product verdicts -- the default-feature `is_f64` certificate and the C3 `UNSUPPORTED` classification -- are established by the recorded artifacts, not by this landing; the `arbitrary_precision` leg remains outside the closed grammar and no C3 product certificate is claimed.
+
+**Approval record (slot)**: Amendment A15 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-05. Basis: the owner's explicit approval in this session selecting "Approve A15 registration" after the measured PR #1036 merge_group verdict (`ROT_ALLOWLIST`, 18 of 24 changed paths blocked, run `47383824035`); the six already-allowed paths and the measured `oldAnchorOk`/`newAnchorOk` were reported with that approval request.
