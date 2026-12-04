@@ -522,7 +522,7 @@ bin/decision_binding_checker: tools/decision_binding_checker.nim tools/decision_
 
 check-decision-binding: bin/decision_binding_checker ## Decision binding ratchet (count baseline: growth fails, a date never does)
 	@echo "=== [check-decision-binding] decision binding ratchet ==="
-	@bin/decision_binding_checker
+	@bin/decision_binding_checker --ratchet-base "$${DECISION_BINDING_RATCHET_BASE:-auto}"
 
 check-type-registry-drift: ## Type registry must equal the declarations in src/ (not merely contain them)
 	@echo "=== [check-type-registry-drift] registry == source declarations ==="

@@ -33,7 +33,7 @@
 ## be able to stop correct work, and the ratchet already fails on the thing that
 ## matters. An overdue review is reported on every run so it cannot be forgotten.
 
-import std/strutils
+import std/[json, strutils]
 
 const
   JudgeBaselineVersion* = 1
@@ -104,6 +104,36 @@ func isIsoDate*(s: string): bool {.raises: [].} =
       return false
   true
 
+func isCanonicalCommitOid*(s: string): bool {.raises: [].} =
+  ## A resolved base must be a full lowercase object id (SHA-1 40, SHA-256 64).
+  ## Abbreviated, uppercase, or symbolic revs are not identities we may compare.
+  if s.len != 40 and s.len != 64:
+    return false
+  for ch in s:
+    if ch notin {'0'..'9', 'a'..'f'}:
+      return false
+  true
+
+func baselinePathProblem*(path: string): string {.raises: [].} =
+  ## The ratchet baseline is read from a git tree, so its path must be a plain
+  ## repository-relative path: no absolute paths, no backslashes, no drive/URL
+  ## colons, no `..` traversal, and no leading '-' that an argv could read as a
+  ## flag. Returns "" when the path is acceptable.
+  if path.len == 0:
+    return "baseline path is empty"
+  if path[0] == '-':
+    return "baseline path must not start with '-': " & path
+  if path[0] == '/':
+    return "baseline path must be repository-relative, not absolute: " & path
+  if '\\' in path:
+    return "baseline path must use '/' separators: " & path
+  if ':' in path:
+    return "baseline path must not contain ':': " & path
+  for part in path.split('/'):
+    if part == "..":
+      return "baseline path must not contain '..': " & path
+  ""
+
 func reviewContractProblem*(b: RatchetBaseline): string {.raises: [].} =
   ## The part of the baseline a human authors. A measurement may not supply it.
   if b.owner.strip().len == 0:
@@ -133,6 +163,54 @@ func baselineProblem(b: RatchetBaseline): string {.raises: [].} =
     return "policyHash=" & b.policyHash & " but the current judge policy is " &
       JudgePolicyHash & " — re-anchor with --update-baseline after review"
   ""
+
+proc parseBaselineJson*(content, source: string): tuple[ok: bool,
+    baseline: RatchetBaseline, error: string] {.raises: [].} =
+  ## The single baseline parser, used for both the working-tree head baseline
+  ## and the baseline read out of the ratchet base commit. `source` names where
+  ## the text came from and is diagnostic only.
+  result = (false, RatchetBaseline(), "")
+  var root: JsonNode
+  try:
+    root = parseJson(content)
+  except CatchableError as e:
+    result.error = "ratchet baseline is not valid JSON: " & source & " (" & e.msg & ")"
+    return
+  if root.kind != JObject:
+    result.error = "ratchet baseline is not a JSON object: " & source
+    return
+  var b = RatchetBaseline()
+  template strField(key: string): string =
+    block:
+      let v = root.getOrDefault(key)
+      if v != nil and v.kind == JString: v.getStr() else: ""
+  template intField(key: string): int =
+    block:
+      let v = root.getOrDefault(key)
+      if v != nil and v.kind == JInt: v.getInt() else: -1
+  b.baselineVersion = intField("baselineVersion")
+  b.gate = strField("gate")
+  b.scope = strField("scope")
+  b.owner = strField("owner")
+  b.rationale = strField("rationale")
+  b.reviewBy = strField("reviewBy")
+  b.measuredAt = strField("measuredAt")
+  b.sourceCommit = strField("sourceCommit")
+  b.checkerVersion = strField("checkerVersion")
+  b.policyHash = strField("policyHash")
+  b.filesWithViolations = intField("filesWithViolations")
+  b.totalReasons = intField("totalReasons")
+  let perReason = root.getOrDefault("perReason")
+  if perReason != nil and perReason.kind == JArray:
+    for item in perReason:
+      if item.kind == JObject:
+        let reasonNode = item.getOrDefault("reason")
+        let countNode = item.getOrDefault("count")
+        if reasonNode != nil and countNode != nil and
+            reasonNode.kind == JString and countNode.kind == JInt:
+          b.perReason.add(ReasonCount(reason: reasonNode.getStr(),
+                                      count: countNode.getInt()))
+  result = (true, b, "")
 
 func judgeDecisionBinding*(filesWithViolations, totalReasons: int,
                            b: RatchetBaseline,
@@ -179,6 +257,79 @@ func judgeDecisionBinding*(filesWithViolations, totalReasons: int,
   if result.reviewOverdue:
     result.messages.add("baseline review overdue: reviewBy=" & b.reviewBy &
       " owner=" & b.owner & " (build continues; the acceptance is stale)")
+
+  result.state = jsPass
+  result.exitCode = 0
+
+func judgeBaseRatchet*(base, head: RatchetBaseline): Verdict {.raises: [].} =
+  ## Compares the ACCEPTED counts of two committed baselines (base commit vs
+  ## head commit). This is separate from `judgeDecisionBinding`, which compares
+  ## a fresh measurement against the head baseline. Both run; either may fail.
+  ##
+  ## Only the accepted counts are ratcheted. `perReason` describes how a count
+  ## was distributed at measurement time, not how much debt was accepted, so a
+  ## redistribution with equal totals is not growth.
+  result.messages = @[]
+  result.reviewOverdue = false
+  result.exitCode = 0
+  result.state = jsPass
+
+  let baseProblem = baselineProblem(base)
+  if baseProblem.len > 0:
+    result.state = jsInvalidBaseline
+    result.exitCode = 1
+    result.messages.add("base ratchet baseline is invalid: " & baseProblem)
+    return
+  let headProblem = baselineProblem(head)
+  if headProblem.len > 0:
+    result.state = jsInvalidBaseline
+    result.exitCode = 1
+    result.messages.add("head ratchet baseline is invalid: " & headProblem)
+    return
+
+  if base.gate != head.gate:
+    result.state = jsInvalidBaseline
+    result.exitCode = 1
+    result.messages.add("base and head baselines are not comparable: gate " &
+      (if base.gate.len == 0: "<empty>" else: base.gate) & " vs " &
+      (if head.gate.len == 0: "<empty>" else: head.gate))
+    return
+  if base.scope != head.scope:
+    result.state = jsInvalidBaseline
+    result.exitCode = 1
+    result.messages.add("base and head baselines are not comparable: scope " &
+      (if base.scope.len == 0: "<empty>" else: base.scope) & " vs " &
+      (if head.scope.len == 0: "<empty>" else: head.scope))
+    return
+  if base.baselineVersion != head.baselineVersion:
+    result.state = jsInvalidBaseline
+    result.exitCode = 1
+    result.messages.add("base and head baselines are not comparable: " &
+      "baselineVersion " & $base.baselineVersion & " vs " & $head.baselineVersion)
+    return
+  if base.policyHash != head.policyHash:
+    result.state = jsInvalidBaseline
+    result.exitCode = 1
+    result.messages.add("base and head baselines are not comparable: policyHash " &
+      base.policyHash & " vs " & head.policyHash)
+    return
+
+  var grew: seq[string] = @[]
+  if head.filesWithViolations > base.filesWithViolations:
+    grew.add("files carrying violations " & $head.filesWithViolations &
+      " > base " & $base.filesWithViolations)
+  if head.totalReasons > base.totalReasons:
+    grew.add("violation reasons " & $head.totalReasons &
+      " > base " & $base.totalReasons)
+
+  if grew.len > 0:
+    result.state = jsRatchetViolation
+    result.exitCode = 1
+    for g in grew:
+      result.messages.add("base ratchet violation: " & g)
+    result.messages.add("the accepted baseline may only fall between base and " &
+      "head: reduce the new debt, or lower the head baseline")
+    return
 
   result.state = jsPass
   result.exitCode = 0

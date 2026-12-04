@@ -14,7 +14,7 @@
 ## No clock is read here or inside the judge, which is what makes the boundary
 ## dates testable at all.
 
-import std/[strutils, unittest]
+import std/[json, os, osproc, streams, strutils, unittest]
 import ../../tools/decision_binding_judge
 
 proc baseline(files = 253, reasons = 679): RatchetBaseline =
@@ -31,6 +31,44 @@ proc baseline(files = 253, reasons = 679): RatchetBaseline =
     policyHash: JudgePolicyHash,
     filesWithViolations: files,
     totalReasons: reasons)
+
+proc baselineJson(files = 253, reasons = 679, scope = "src",
+                  gate = JudgeGateId, version = JudgeBaselineVersion,
+                  policyHash = JudgePolicyHash): string =
+  $(%*{
+    "baselineVersion": version,
+    "gate": gate,
+    "scope": scope,
+    "owner": "@Archright/architect",
+    "rationale": "test baseline",
+    "reviewBy": "2027-06-30",
+    "measuredAt": "2026-11-15T03:56:05Z",
+    "sourceCommit": "5ae980f447f531e0ee8a63ca635aab8846c2d667",
+    "checkerVersion": JudgeCheckerVersion,
+    "policyHash": policyHash,
+    "filesWithViolations": files,
+    "totalReasons": reasons,
+    "perReason": [{"reason": "test reason", "count": reasons}]
+  })
+
+proc judgeCounts(baseFiles, baseReasons, headFiles, headReasons: int): Verdict =
+  let a = baseline(baseFiles, baseReasons)
+  let b = baseline(headFiles, headReasons)
+  judgeBaseRatchet(a, b)
+
+proc judgeAgainstAccepted(h: RatchetBaseline): Verdict =
+  let a = baseline(253, 679)
+  judgeBaseRatchet(a, h)
+
+proc findRepoRoot(start: string): string =
+  var dir = absolutePath(start)
+  while true:
+    if fileExists(dir / ".axiom_root"):
+      return dir
+    let parent = parentDir(dir)
+    if parent == dir:
+      return ""
+    dir = parent
 
 suite "decision-binding ratchet":
   test "at baseline is PASS and not overdue":
@@ -121,6 +159,167 @@ suite "decision-binding ratchet":
     check a.exitCode == b.exitCode
     check a.reviewOverdue == b.reviewOverdue
     check a.messages == b.messages
+
+suite "base-vs-head accepted-count ratchet":
+  ## The base ratchet compares committed ACCEPTED counts, not a fresh scan.
+  ## Growth in either accepted count fails; equal or lower passes.
+
+  test "equal accepted counts pass":
+    let v = judgeCounts(253, 679, 253, 679)
+    check v.state == jsPass
+    check v.exitCode == 0
+    check v.messages.len == 0
+
+  test "lower files pass":
+    let v = judgeCounts(253, 679, 252, 679)
+    check v.state == jsPass
+    check v.exitCode == 0
+
+  test "lower reasons pass":
+    let v = judgeCounts(253, 679, 253, 678)
+    check v.state == jsPass
+    check v.exitCode == 0
+
+  test "both counts lower pass":
+    let v = judgeCounts(253, 679, 250, 600)
+    check v.state == jsPass
+    check v.exitCode == 0
+
+  test "one more accepted file fails even when reasons fell":
+    let v = judgeCounts(253, 679, 254, 600)
+    check v.state == jsRatchetViolation
+    check v.exitCode == 1
+    check "files carrying violations" in v.messages[0]
+
+  test "one more accepted reason fails even when files fell":
+    let v = judgeCounts(253, 679, 250, 680)
+    check v.state == jsRatchetViolation
+    check v.exitCode == 1
+    check "violation reasons" in v.messages[0]
+
+  test "an invalid base fails closed":
+    var b = baseline()
+    b.owner = ""
+    let v = judgeBaseRatchet(b, baseline())
+    check v.state == jsInvalidBaseline
+    check v.exitCode == 1
+    check "base ratchet baseline is invalid" in v.messages[0]
+
+  test "an invalid head fails closed":
+    var h = baseline()
+    h.rationale = "   "
+    let v = judgeAgainstAccepted(h)
+    check v.state == jsInvalidBaseline
+    check v.exitCode == 1
+    check "head ratchet baseline is invalid" in v.messages[0]
+
+  test "a scope mismatch is not comparable":
+    var h = baseline()
+    h.scope = "src/core"
+    let v = judgeAgainstAccepted(h)
+    check v.state == jsInvalidBaseline
+    check v.exitCode == 1
+    check "scope" in v.messages[0]
+
+  test "a policy mismatch is not comparable":
+    var h = baseline()
+    h.policyHash = "0".repeat(64)
+    let v = judgeAgainstAccepted(h)
+    check v.state == jsInvalidBaseline
+    check v.exitCode == 1
+
+  test "a gate mismatch is not comparable":
+    var h = baseline()
+    h.gate = "core_purity"
+    let v = judgeAgainstAccepted(h)
+    check v.state == jsInvalidBaseline
+    check v.exitCode == 1
+
+  test "a baseline-version mismatch is not comparable":
+    var h = baseline()
+    h.baselineVersion = JudgeBaselineVersion + 1
+    let v = judgeAgainstAccepted(h)
+    check v.state == jsInvalidBaseline
+    check v.exitCode == 1
+    check "baselineVersion" in v.messages[0]
+
+  test "perReason redistribution is not compared":
+    var b = baseline(253, 679)
+    b.perReason = @[ReasonCount(reason: "multiple returns", count: 679)]
+    var h = baseline(253, 679)
+    h.perReason = @[ReasonCount(reason: "returns Result", count: 679)]
+    let v = judgeBaseRatchet(b, h)
+    check v.state == jsPass
+    check v.exitCode == 0
+
+  test "the base verdict is deterministic":
+    let a = judgeCounts(253, 679, 254, 680)
+    let b = judgeCounts(253, 679, 254, 680)
+    check a.state == b.state
+    check a.exitCode == b.exitCode
+    check a.messages == b.messages
+
+suite "baseline parser boundary":
+  test "valid baseline JSON parses with the shared parser":
+    let parsed = parseBaselineJson(baselineJson(), "head")
+    check parsed.ok
+    check parsed.baseline.filesWithViolations == 253
+    check parsed.baseline.totalReasons == 679
+    check parsed.baseline.policyHash == JudgePolicyHash
+
+  test "empty and malformed base text fail closed":
+    check not parseBaselineJson("", "base").ok
+    check not parseBaselineJson("{", "base").ok
+    check not parseBaselineJson("[]", "base").ok
+
+  test "missing counts remain invalid after parsing":
+    let parsed = parseBaselineJson("{}", "base")
+    check parsed.ok
+    check judgeBaseRatchet(parsed.baseline, baseline()).state == jsInvalidBaseline
+
+suite "ratchet baseline path and commit identity validation":
+  test "accepts a repository-relative baseline path":
+    check baselinePathProblem("data/decision_binding_baseline.json") == ""
+    check baselinePathProblem("data/sub/dir/baseline.json") == ""
+
+  test "rejects empty, absolute, traversal, and option-like paths":
+    check baselinePathProblem("").len > 0
+    check baselinePathProblem("/etc/baseline.json").len > 0
+    check baselinePathProblem("../baseline.json").len > 0
+    check baselinePathProblem("data/../baseline.json").len > 0
+    check baselinePathProblem("-baseline.json").len > 0
+
+  test "rejects colon and backslash paths":
+    check baselinePathProblem("C:/baseline.json").len > 0
+    check baselinePathProblem("data\\baseline.json").len > 0
+
+  test "accepts only full lowercase 40/64 hex object ids":
+    check isCanonicalCommitOid("26f63b8d8dae1f5640fb2ee5b45c3c0fba167124")
+    check isCanonicalCommitOid("0".repeat(64))
+    check not isCanonicalCommitOid("26F63B8D8DAE1F5640FB2EE5B45C3C0FBA167124")
+    check not isCanonicalCommitOid("26f63b8d8dae1f5640fb2ee5b45c3c0fba16712")
+    check not isCanonicalCommitOid("26f63b8d8dae1f5640fb2ee5b45c3c0fba16712g")
+    check not isCanonicalCommitOid("HEAD")
+
+suite "checker CLI guards":
+  test "--ratchet-base cannot be combined with --update-baseline":
+    let repoRoot = findRepoRoot(getCurrentDir())
+    let checker = repoRoot / "bin" / "decision_binding_checker"
+    let checkerExe = checker & ".exe"
+    if repoRoot.len == 0 or
+        (not fileExists(checker) and not fileExists(checkerExe)):
+      echo "SKIP: bin/decision_binding_checker is not built"
+    else:
+      let exe = if fileExists(checker): checker else: checkerExe
+      let p = startProcess(exe, workingDir = repoRoot,
+                           args = @["--ratchet-base", "HEAD^1",
+                                    "--update-baseline"],
+                           options = {poUsePath, poStdErrToStdOut})
+      let output = outputStream(p).readAll()
+      let code = p.waitForExit()
+      p.close()
+      check code == 1
+      check "cannot be combined" in output
 
 suite "iso date shape":
   test "accepts the canonical shape":
