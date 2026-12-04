@@ -24,7 +24,7 @@ was written to the PR before the merge command. Conditions (2)-(4) of MUST-T2a w
 
 | Field | Value |
 |---|---|
-| Base main | `b57d164df09832eb9a838e7510b7bd5c3ddf53e8` |
+| Base main commit before landing | `b57d164df09832eb9a838e7510b7bd5c3ddf53e8` |
 | PR head | `2ee3da7e158f8e01236fca62105413d020d70d7b` |
 | Merge commit | `a058d617e111c7df7c4f97e4704cb29ea9fd0364` |
 | Merged at | `2026-12-04T04:41:19Z` |
