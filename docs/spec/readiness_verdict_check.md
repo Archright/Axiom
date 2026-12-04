@@ -141,4 +141,4 @@ ADR-0037 패턴(operator-PUT-first)을 따른다 — 워크플로 착지와 rule
 - 게이트: `src/gate/runners/readiness_start_gate.nim` · 수집기: `tools/ci/readiness_collect_ci.nim` · policy: [config/readiness_policy.json](../../config/readiness_policy.json)
 - 테스트: `tests/readiness/readiness_policy_test.nim`(3^8 + 골든) · `tests/readiness/readiness_r8_sequence_test.nim` · `tests/unit/test_readiness_outcome_test.nim` · `tests/ci/test_readiness_verdict_mapping.nim` · `tests/ci/test_readiness_collect_independence.nim`
 - ADR-0037(required check 착지·activation 패턴) · ADR-0025 Amendment B(B-layer 단일 기록자 — §4 웜/콜드 레인의 근거) · [run_manifest_contract.md](run_manifest_contract.md)
-- 부채: historical DEBT#537 (registry retired by ADR-0052/N+15)
+- Debt: historical DEBT#537 (registry retired by ADR-0052/N+15)
