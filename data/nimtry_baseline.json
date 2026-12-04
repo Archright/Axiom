@@ -1,10 +1,10 @@
 {
   "version": 2,
-  "created": "2026-12-04T05:43:50+09:00",
-  "total_violations": 4147,
+  "created": "2026-12-04T15:26:53+09:00",
+  "total_violations": 4146,
   "by_severity": {
     "warning": 3799,
-    "error": 348
+    "error": 347
   },
   "violations": [
     {
@@ -7383,13 +7383,6 @@
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt",
       "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt has disallowed extension '.txt'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "27e6292a8bb559e2c4e62e4e2bc39aeff3817d5235f1e34cd88a39478057894e",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/ci/test_debt_schema_theater_rule.py",
-      "detail": "[safety-language-ban] tests/ci/test_debt_schema_theater_rule.py has disallowed extension '.py'. Use Nim (.nim) only.",
       "severity": "error"
     },
     {
