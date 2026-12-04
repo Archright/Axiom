@@ -111,7 +111,7 @@ jobs:
   x:
     if: always()
 """)
-    discard commitAll(tmp, "head")
+    discard commitAll(tmp, "head")  # axiom:best-effort(fixture commit: the test owns its temp repo and asserts the gate result, not the commit result)
     let old = getCurrentDir()
     defer: setCurrentDir(old)
     setCurrentDir(tmp)
@@ -141,7 +141,7 @@ jobs:
   x:
     if: always()
 """)
-    discard commitAll(tmp, "head")
+    discard commitAll(tmp, "head")  # axiom:best-effort(fixture commit: the test owns its temp repo and asserts the gate result, not the commit result)
     let old = getCurrentDir()
     defer: setCurrentDir(old)
     setCurrentDir(tmp)
@@ -174,7 +174,7 @@ jobs:
   x:
     if: always()
 """)
-    discard commitAll(tmp, "head")
+    discard commitAll(tmp, "head")  # axiom:best-effort(fixture commit: the test owns its temp repo and asserts the gate result, not the commit result)
     let old = getCurrentDir()
     defer: setCurrentDir(old)
     setCurrentDir(tmp)
