@@ -309,22 +309,43 @@ proc emitSorted*(node: JsonNode): string {.raises: [].} =
   ## Produces multi-line output indented by 2 spaces.
   let compact = emitSortedJson(node)
   # Simple pretty-printer: insert newlines after , { [ and before } ]
+  # Structural characters inside JSON strings must not be treated as delimiters.
   var indent = 0
   var prev = ' '
+  var inString = false
+  var escaping = false
   for c in compact:
-    if c in ['}', ']']:
+    if inString:
+      result.add c
+      if escaping:
+        escaping = false
+      elif c == '\\':
+        escaping = true
+      elif c == '"':
+        inString = false
+      prev = c
+      continue
+    case c
+    of '"':
+      inString = true
+      result.add c
+    of '}', ']':
       indent.dec
       if prev != '{' and prev != '[' and prev != ',':
         result.add '\n'
       for _ in 0 ..< indent: result.add "  "
-    result.add c
-    if c in ['{', '[']:
+      result.add c
+    of '{', '[':
+      result.add c
       indent.inc
       result.add '\n'
       for _ in 0 ..< indent: result.add "  "
-    elif c == ',':
+    of ',':
+      result.add c
       result.add '\n'
       for _ in 0 ..< indent: result.add "  "
+    else:
+      result.add c
     prev = c
   if result.len > 0 and result[^1] != '\n':
     result.add '\n'
