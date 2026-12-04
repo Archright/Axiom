@@ -189,7 +189,7 @@ structural enforcement. They run as part of the CI gate pipeline.
 | Structural Safety | `structural_safety_gate.nim` / `structural_safety_gate_runner.nim` | Wraps `enforceStructuralSafety` macro output into gate report format |
 | NimTry Gate | `nimtry_gate.nim` | Counts bare `try:` without typed except — debt tracking |
 | Validate Effect Hints | `validate_effect_hints_gate.nim` | Ensures `{.axiomEffect.}` pragmas are present on all `proc` definitions |
-| Debt Blocker (retired) | — | Retired per ADR-0052; no live debt-budget gate |
+| Debt Blocker (retired) | — | This gate was retired by ADR-0052 and is not part of the live gate registry |
 | Debt CT | `debt_ct_gate.nim` | Compile-time debt counting |
 | Language Ban | `language_ban_gate.nim` | Enforces Nim-only source policy (no Python/Shell) |
 | Core Invariant | `core_invariant_gate.nim` | Validates core/ invariants |
