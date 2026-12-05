@@ -1,0 +1,45 @@
+{
+  "specId": "SPEC-SERDE-ISF64-AP",
+  "specOrigin": "soExplicit",
+  "ruleId": "serde-isf64-doc-contract",
+  "ruleVersion": "v1",
+  "contract": "docs/spec/external_replay_claim_contract.md",
+  "claimOwnership": {
+    "owner": "software-requirement",
+    "contract": "docs/spec/external_replay_claim_contract.md",
+    "adoptionRef": "docs/spec/external_replay_claim_contract.md",
+    "provenance": "Human architect explicitly adopted P_docs on 2026-12-05 (in-session approval); the adoption record is section 9 of the contract."
+  },
+  "description": "Adopted documentation-contract proposition P_docs for serde_json Number::is_f64 under arbitrary_precision. P_docs is refuted at x0 = 2^64; the pinned docs carry a disclaimer, so the requirement source is recordedDisclaiming and the attribution ceiling is BUG_SUSPECTED, not BUG_FOUND.",
+  "subject": {
+    "repository": "serde-rs/json (unmodified READ-ONLY clone at the pinned commit)",
+    "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+    "module": "src/number.rs",
+    "symbols": ["is_f64"],
+    "sourceLines": "106-113",
+    "blobSha256": "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073"
+  },
+  "canonicalSpecIR": [
+    "(iff (is_f64 n) (and (not (is_i64 n)) (not (is_u64 n))))"
+  ],
+  "featureScope": "arbitrary_precision",
+  "domain": "Number_AP - Number values produced from JSON numeric literals under the arbitrary_precision feature",
+  "exactInput": {
+    "json_number_literal": "18446744073709551616"
+  },
+  "requirementSourceStatus": "recordedDisclaiming",
+  "attributionCeiling": "BUG_SUSPECTED",
+  "semanticCaveats": [
+    "The proposition is the pinned docs sentence at src/number.rs:106-113, not a global correctness claim about Number::is_f64.",
+    "The observation is one exact input (2^64); it does not quantify over all Number_AP values.",
+    "The arbitrary_precision implementation body is outside the closed v1.5 Rust certified grammar; the evidence is an external replay observation, not a solver proof.",
+    "The docs sentence ends with 'this is not a guarantee in the future'; the requirement source status is recordedDisclaiming."
+  ],
+  "nonClaims": [
+    "NOT BUG_FOUND (no recordedBinding and no effective E1).",
+    "NOT a claim that as_f64 is broken (it returns Some(1.8446744073709552e19) at x0).",
+    "NOT a claim that upstream has acknowledged or accepted the proposition.",
+    "NOT a whole-module or all-inputs correctness claim.",
+    "NOT an upstream write; the report terminal is dry-run only."
+  ]
+}

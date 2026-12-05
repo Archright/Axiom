@@ -154,3 +154,20 @@ not binding is a research observation, not a next slice.
 - no upstream write and no claim that the upstream project has accepted E1;
 - no expansion into Kani/CBMC/Miri/Prusti/Creusot without a separate
   license/hermeticity contract.
+
+## 9. Adoption record (2026-12-05)
+
+- **Adopting authority**: human architect (owner), explicit in-session
+  adoption of `P_docs` (2026-12-05).
+- **Adopted proposition**: `P_docs` of §5, universal over `Number_AP`.
+- **Overlay**: `config/claims/serde_isf64_ap.json`
+  (`SPEC-SERDE-ISF64-AP`, `specOrigin: soExplicit`, `canonicalSpecIR` = the
+  declared predicate). The overlay is stored under `config/claims/`, not
+  `config/spec/`: the VS-2 external-subject registry enumerates
+  `config/spec/*.json` and fail-closes on documents that do not name a
+  registered capability. The claim overlay is not a lane dispatch document.
+- **Requirement source**: `recordedDisclaiming` (the pinned docs disclaimer).
+- **Attribution ceiling**: `BUG_SUSPECTED`; `BUG_FOUND` is not claimed.
+- **Grounds record**: `data/bug_attribution/SPEC-SERDE-ISF64-AP.json`.
+- **Report terminal**: `ax report --upstream --dry-run` only; zero upstream
+  writes. `ax prove` remains local/offline.

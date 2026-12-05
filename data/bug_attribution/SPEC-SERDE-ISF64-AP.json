@@ -1,0 +1,59 @@
+{
+  "schema": "bug-attribution-grounds-v1",
+  "specId": "SPEC-SERDE-ISF64-AP",
+  "subjectCommit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+  "moduleSha256": "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073",
+  "requirementSourceStatus": "recordedDisclaiming",
+  "requirementSourceRefs": [
+    "docs/spec/external_replay_claim_contract.md §5 — pinned docs sentence src/number.rs:106-113 carries the disclaimer 'this is not a guarantee in the future'",
+    "docs/evidence/serde_json_isf64_docs_only_classification_2026-12-05.md §2 — pinned docstring recorded as recordedDisclaiming"
+  ],
+  "anomaly": {
+    "observationQuartet": {
+      "exactCommit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "exactInput": {
+        "json_number_literal": "18446744073709551616"
+      },
+      "violationStatement": "At x0 = 18446744073709551616 (2^64), P_docs requires is_f64(x0) = true because is_i64(x0) = false and is_u64(x0) = false; the pinned subject returns is_f64(x0) = false.",
+      "reproduction": {
+        "observedOutput": {
+          "n": "18446744073709551616",
+          "is_i64": false,
+          "is_u64": false,
+          "is_f64": false,
+          "as_f64": "Some(1.8446744073709552e19)",
+          "as_u128": "Some(18446744073709551616)"
+        },
+        "replayCommand": "cd /tmp/serde_probe && CARGO_NET_OFFLINE=true cargo run --release --quiet",
+        "toolchain": "serde_json 1.0.154; rustc 1.100.0-nightly (923c95cdf 2026-09-16); cargo 1.100.0-nightly (495c385d0 2026-09-16)",
+        "hostPlatform": "linux-amd64",
+        "source": "docs/evidence/serde_json_isf64_docs_only_classification_2026-12-05.md §3 — subject-external scratch probe output (C-carried reproduction)"
+      }
+    }
+  },
+  "confirmation": {
+    "grounds": {
+      "E1": {
+        "present": false,
+        "refs": []
+      },
+      "E2": {
+        "present": false,
+        "refs": []
+      },
+      "E3": {
+        "present": false,
+        "refs": []
+      }
+    }
+  },
+  "corroboration": {
+    "machineRef": {
+      "specId": "SPEC-SERDE-ISF64-AP",
+      "verdict": "clDisproved",
+      "replayVerdict": "rvAgree"
+    },
+    "note": "corroboration ONLY — the claim-authority outcome; it can never satisfy the C-carried reproduction requirement (glossary §2.4a; C stands alone)"
+  },
+  "recordDigest": "adf673084420bca0b5a0abd0122235157e6affb7499071a2aba214b646bb92b5"
+}

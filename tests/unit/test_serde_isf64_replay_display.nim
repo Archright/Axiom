@@ -1,18 +1,49 @@
 # Docs-only display projection for the serde is_f64 AP replay claim.
-# The machine/claim half is already decided; this test proves the display
-# layer projects DISPROVED + BUG_SUSPECTED for a recordedDisclaiming source
-# without a BUG_FOUND E1 basis.
+# This test consumes the REAL adoption overlay and grounds record: the
+# machine/claim half is already decided, and the display layer must project
+# DISPROVED + BUG_SUSPECTED for a recordedDisclaiming source without a
+# BUG_FOUND E1 basis.
 
-import std/json
+import std/[json, os, strutils]
 import cli/verdict_display
+import core/crypto/hash_kernel
+import core/trusted/bug_attribution_grounds
+import core/trusted/specification_artifact
+import core/types/results
+import core/utils/repo_root
+
+const
+  OverlayRel = "config/claims/serde_isf64_ap.json"
+  GroundsRel = "data/bug_attribution/SPEC-SERDE-ISF64-AP.json"
+
+proc loadRepoJson(rel: string): JsonNode =
+  parseJson(readFile(repoRootConst() / rel))
 
 proc main() =
-  let ownership = %*{
-    "owner": "software-requirement",
-    "contract": "docs/spec/external_replay_claim_contract.md",
-    "adoptionRef": "experiments/serde-json-contradiction-2026-12/docs-only-classification.md"
-  }
+  let overlay = loadRepoJson(OverlayRel)
+  let grounds = loadRepoJson(GroundsRel)
 
+  # Real-record gate: the adoption overlay's claimOwnership validates against
+  # the closed owner set, and the grounds record validates against the cited
+  # overlay (subject binding, quartet, all-false E-categories, digest).
+  let ownershipRes = validateClaimOwnership(overlay)
+  doAssert ownershipRes.isOk(), ownershipRes.err
+  doAssert ownershipRes.get() == "software-requirement"
+
+  # The overlay is an authorized explicit spec (PR-B consumes this path).
+  let specRes = explicitSpecFromOverlay(overlay)
+  doAssert specRes.isOk(), specRes.err
+  doAssert specRes.get().ruleId == overlay["ruleId"].getStr
+
+  let assessment = assessGrounds(grounds, overlay)
+  doAssert assessment.aValid, assessment.validationReason
+  doAssert assessment.validationReason.len == 0
+  doAssert not assessment.cValid
+  doAssert not assessment.e1Present
+  doAssert not assessment.e1Effective
+  doAssert assessment.requirementSourceStatus == "recordedDisclaiming"
+
+  let reproduction = grounds["anomaly"]["observationQuartet"]["reproduction"]
   let input = BugVerdictDisplayInput(
     machineEstablished: true,
     machineTuple: %*{
@@ -20,34 +51,21 @@ proc main() =
       "claimOutcome": "clDisproved",
       "verificationDecision": ""
     },
-    ruleId: "serde-isf64-doc-contract",
-    ownership: ownership,
-    groundsRefs: @[
-      "serde_json f51fa15 src/number.rs:106-113#recorddigest"
-    ],
-    groundsRawDigest: "recorddigest",
-    assessment: GroundsAssessment(
-      aValid: true,
-      cValid: false,
-      cClaimed: false,
-      cQuartetComplete: false,
-      dualUse: false,
-      e1Present: false,
-      e1Effective: false,
-      e2e3Present: false,
-      requirementSourceStatus: "recordedDisclaiming",
-      validationReason: ""
-    ),
+    ruleId: overlay["ruleId"].getStr,
+    ownership: overlay["claimOwnership"],
+    groundsRefs: groundsRefEntries(grounds),
+    groundsRawDigest: sha256Hex(readFile(repoRootConst() / GroundsRel)),
+    assessment: assessment,
     targetSymbol: "serde_json::number::Number::is_f64",
     rowStatus: "failed",
     scopeStatus: scopeVerifiedMatch,
     claimOutcome: "clDisproved",
-    quartetPayloadDigest: "quartetdigest",
+    quartetPayloadDigest: sha256Hex($reproduction),
     quartetComplete: true,
-    subjectCommit: "f51fa15a7015c7d02817a46d2db44c899a0016e8",
-    subjectBlob: "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073",
-    specId: "SPEC-SERDE-ISF64-AP",
-    specRelPath: "config/spec/serde_isf64_ap.json"
+    subjectCommit: overlay["subject"]["commit"].getStr,
+    subjectBlob: overlay["subject"]["blobSha256"].getStr,
+    specId: overlay["specId"].getStr,
+    specRelPath: OverlayRel
   )
 
   let display = displayBugVerdict(input)
@@ -56,6 +74,9 @@ proc main() =
   doAssert display.requirementSourceStatus == "recordedDisclaiming"
   doAssert "upstream-spec" in display.uncertaintyKinds
   doAssert display.adoptedSpecId == "SPEC-SERDE-ISF64-AP"
-  echo "=== serde is_f64 replay display OK: DISPROVED / BUG_SUSPECTED ==="
+  doAssert display.adoptedSpecRelPath == OverlayRel
+  doAssert "software requirement" in display.ruleJudgment
+  doAssert "unverified" notin display.groundsValidation
+  echo "=== serde is_f64 real-record display OK: DISPROVED / BUG_SUSPECTED ==="
 
 main()
