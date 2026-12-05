@@ -1,0 +1,396 @@
+# #385 / DEBT#557 — TrustedWriterJobs Design
+
+> **Status**: DRAFT — implementation design and operator runbook. This document itself changes no code, gate, contract, workflow, ruleset, or trust surface.
+> **Date**: 2026-12-06
+> **Base**: `origin/main = 07e2bf798a3fc5953e3b74f7ae23d227f86529d8`
+> **Issue**: #385, tracked as `DEBT#557` (reopened 2026-12-03)
+> **Relationship to #710**: independent vertical slice. This slice does not require the SL-09 promotion. The one guard is the reverse direction: #710 must preserve the three effective writer identities, and step 4 re-measures the set at grant time.
+> **Related SSOT**: [`docs/adr/0049-trusted-writer-jobs-field-decision.md`](../adr/0049-trusted-writer-jobs-field-decision.md), [`docs/adr/0042-trust-epoch-closure-split.md`](../adr/0042-trust-epoch-closure-split.md), [`docs/adr/0052-github-issues-debt-authority.md`](../adr/0052-github-issues-debt-authority.md), `config/trusted_writer_set.json`, `tools/ci/trusted_writer_set_gate.nim`, `tools/ci/verify_trusted_writer_set.sh`, `.github/workflows/trusted-writer-set.yml`.
+
+---
+
+## 0. Human Operator Runbook (top)
+
+This runbook is the only execution authority for the human-only steps below. The agent prepares the PRs, fixtures, measurements, and rollback commands. The human architect executes the out-of-tree App change, the two audited break-glass rotations, and the final ruleset PUT.
+
+The program has exactly **three break-glass/epoch rotations plus one App schema approval**:
+
+1. `#385` step 1 — admit `trustedWriterJobs: []` (rotation 1).
+2. `#710` — promote SL-09 with its contract and allowlist extension (rotation 2; separate slice).
+3. `#385` step 4 — grant the measured three jobs (rotation 3).
+4. App `5795152` accepted-schema extension (one out-of-tree approval, before rotation 1).
+
+Steps 3, 5, 6, 7, and the `merge_group` trigger are normal-lane changes and must not be counted as rotations.
+
+### 0.1 Preconditions — stop if any fails
+
+- [ ] `config/trusted_writer_set.json` has no `trustedWriterJobs` field.
+- [ ] The observed effective job-writer set is exactly the three identities in §4.3, or the set is re-measured and the new set is explicitly accepted before step 4.
+- [ ] The App `5795152` accepted schema is extended for `trustedWriterJobs` (array of strings). This is out-of-tree; the owner is not in this repository (ADM-01).
+- [ ] `tools/ci/trusted_writer_set_gate.nim` and `tools/ci/verify_trusted_writer_set.sh` are on current `main`.
+- [ ] Ruleset `27097366` is active with six required contexts and `bypass_actors: []`; ruleset `27525972` is active with one required context and `bypass_actors: []`.
+- [ ] The live tree is green. The shell gate must print a NOTE, not FAIL, while the field is absent and the three grants are not yet declared.
+
+### 0.2 App accepted-schema approval (before rotation 1)
+
+This is an App-owner action, not a repository edit. The owner of App `5795152` (`axiom-admission-verifier`) must extend the accepted schema so a string-array `trustedWriterJobs` is accepted rather than reported as `tws_new_field`.
+
+Probe with a disposable draft PR that changes only `config/trusted_writer_set.json` by adding:
+
+```json
+"trustedWriterJobs": []
+```
+
+Required observation: the App check no longer reports
+
+```text
+tws_new_field:trustedWriterJobs
+```
+
+A trust-surface/blob mismatch is still expected on that probe; it is not proof of schema acceptance. The `tws_new_field` reason must be gone. Close the probe without merging.
+
+Do not land rotation 1 before this observation. Landing the field while the App still rejects it leaves every subsequent trust-surface PR dependent on a bypass.
+
+### 0.3 Rotation 1 — admit the empty expression slot
+
+Prepare a branch from `main` that adds, after `trustedAdmissionWorkflowSha` and before `pathSetDigest`:
+
+```json
+"trustedWriterJobs": [],
+```
+
+The empty array is intentionally indistinguishable from an absent field to the gate verdict: R3 activates only when `writerJobs.len > 0` (`tools/ci/trusted_writer_set_gate.nim:334`). Do not add a named job in this rotation.
+
+Open the PR, then execute the audited window exactly as in the shared break-glass lane:
+
+```bash
+gh api repos/Archright/Axiom/rulesets/27097366 > live-27097366.json
+gh api repos/Archright/Axiom/rulesets/27525972 > live-27525972.json
+
+jq '.bypass_actors = [{"actor_id":53123826,"actor_type":"User","bypass_mode":"always"}]' \
+  live-27097366.json > bypass-27097366.json
+jq '.bypass_actors = [{"actor_id":53123826,"actor_type":"User","bypass_mode":"always"}]' \
+  live-27525972.json > bypass-27525972.json
+gh api --method PUT repos/Archright/Axiom/rulesets/27097366 --input bypass-27097366.json
+gh api --method PUT repos/Archright/Axiom/rulesets/27525972 --input bypass-27525972.json
+
+gh pr merge <ROTATION_1_PR> --merge --admin --match-head-commit <HEAD_SHA>
+
+gh api --method PUT repos/Archright/Axiom/rulesets/27097366 --input live-27097366.json
+gh api --method PUT repos/Archright/Axiom/rulesets/27525972 --input live-27525972.json
+gh api repos/Archright/Axiom/rulesets/27097366 --jq '.bypass_actors | length'
+# Expected: 0
+```
+
+Verify after merge:
+
+```bash
+bash tools/ci/verify_trusted_writer_set.sh
+# Expected: PASS; the job-level grants are a NOTE while the empty field is present.
+```
+
+Do not use a local merge. GitHub's native merge commit is the landing authority.
+
+### 0.4 Normal-lane preparation (no rotation)
+
+These may land in any order after the App schema is accepted; none is a break-glass event:
+
+- **Step 3** — append-only ADR-0042 amendment for the third fact class. Quote the before table verbatim and append the new row; do not rewrite the existing body.
+- **Step 7** — extend `tools/ci/verify_trusted_writer_set.sh` to observe explicit job-level `jobs.<id>.permissions` blocks, with `--require-declared-jobs` for fixtures and automatic closure when `trustedWriterJobs` is non-empty. Keep the live tree green while the field is empty/absent.
+- **Tests** — extend `tests/ci/test_trusted_writer_set_gate.nim` with loader, exact-set, direction-specific, shell-fixture, and live-safety cases.
+- **Step 5** — rebase/re-run #301 as a schema probe, or record it as superseded by step 4. Do not merge a stale PR merely to close it.
+- **`merge_group` trigger** — add `merge_group:` to `.github/workflows/trusted-writer-set.yml` before the ruleset promotion. The required context is the job name `verify-trusted-writer-set`, and a merge-queue required check must run on `merge_group`; a PR-only workflow will not produce that check.
+
+### 0.5 Rotation 2 — grant the measured three jobs
+
+Re-measure immediately before editing. Do not copy the ADR's historical 6+2+1 set: the current tree has three effective job writers.
+
+```bash
+# Build and run the Nim gate, or use the shell gate's observation output.
+nim c --hints:off -d:release \
+  --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath \
+  -o:build/trusted_writer_set_gate tools/ci/trusted_writer_set_gate.nim
+./build/trusted_writer_set_gate --root . --json | jq '.jobWriters'
+```
+
+The current expected set is:
+
+```text
+.github/workflows/admission-gate-v2.yml#mint-prepare
+.github/workflows/admission-gate-v2.yml#mint-publish
+.github/workflows/certificate-mint.yml#publish
+```
+
+Set `trustedWriterJobs` to exactly that sorted set. R3 requires exact equality in both directions: a declared-but-missing job fails `tws_declared_job_not_observed:<id>`; an observed-but-extra job fails `tws_job_not_declared:<id>`.
+
+Open the PR, execute the same ruleset snapshot/bypass/merge/restore window as §0.3, and verify after restore:
+
+```bash
+bash tools/ci/verify_trusted_writer_set.sh
+# Expected: PASS with no NOTE; trustedWriterJobs is non-empty and exact.
+./build/trusted_writer_set_gate --root . --json | jq '{ok,reasons,notes,jobWriters}'
+# Expected: ok=true, reasons=[], notes=[], jobWriters=the three identities.
+```
+
+If #710 has landed first, re-measure here anyway. If #710 changed certificate-mint job permissions or introduced a fourth effective job writer, stop; do not silently expand the set.
+
+### 0.6 Final required-check promotion (human ruleset PUT)
+
+The required context is `verify-trusted-writer-set` (the job name), **not** `trusted-writer-set` (the workflow name). Evidence: `docs/evidence/ci_acceptance_state_2026-11-19.md:188-190`.
+
+Snapshots first:
+
+```bash
+gh api repos/Archright/Axiom/rulesets/27097366 > live-27097366.json
+jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | sort | join(",")' live-27097366.json
+# Expected before promotion: admission-check,axiom-operational-slice,bsec-integrity,generation-acceptance,publication-integrity,readiness-verdict
+```
+
+Add only the one missing context, preserving every other field:
+
+```bash
+jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |= (
+      if any(.[]; .context == "verify-trusted-writer-set")
+      then .
+      else . + [{"context":"verify-trusted-writer-set","integration_id":15368}]
+      end)' live-27097366.json > live-27097366-desired.json
+
+jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[]] | length' live-27097366-desired.json
+# Expected: 7
+jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | sort | join(",")' live-27097366-desired.json
+# Expected: admission-check,axiom-operational-slice,bsec-integrity,generation-acceptance,publication-integrity,readiness-verdict,verify-trusted-writer-set
+```
+
+Then the human admin PUT:
+
+```bash
+gh api --method PUT repos/Archright/Axiom/rulesets/27097366 --input live-27097366-desired.json
+gh api repos/Archright/Axiom/rulesets/27097366 > live-27097366-after.json
+jq -r '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | sort | join(",")' live-27097366-after.json
+jq -r '.bypass_actors | length' live-27097366-after.json
+# Expected: the seven contexts; bypass_actors length 0.
+```
+
+Do not add the context to `27525972`; that ruleset intentionally requires only `admission-check`.
+
+Verify a `merge_group` run produces `verify-trusted-writer-set` and that the job is green. A required context with no merge-group producer is UNKNOWN / NOT READY, not SUCCESS.
+
+### 0.7 Closure
+
+- [ ] App schema probe shows no `tws_new_field`.
+- [ ] Rotation 1 merge commit and restored rulesets are recorded.
+- [ ] Empty field has no R3 effect; gate PASS with NOTE.
+- [ ] Rotation 2 merge commit, exact three-item set, R3 PASS.
+- [ ] Shell gate observes job-level writes and the live tree stays green before step 4.
+- [ ] `verify-trusted-writer-set` is required on `27097366` and runs on `merge_group`.
+- [ ] `#385` is closed with evidence. Do **not** resurrect the historical DEBT registry file (it is absent from the current tree); GitHub Issues is the debt authority under ADR-0052. The old ADR-0049 step 6 reference is historical.
+
+---
+
+## 1. Ultimate Purpose
+
+Close the gap between the declared `TrustedWriterSet` and the jobs that can actually push. The declared set must be able to express per-job writer authority, and an observed job-level writer must be either exactly declared or fail closed. The empty expression slot and the named grant are separate authority decisions.
+
+## 2. Terminal Outcome
+
+After this slice:
+
+1. The App accepted schema accepts `trustedWriterJobs` (array of strings); `tws_new_field:trustedWriterJobs` no longer occurs.
+2. `config/trusted_writer_set.json` contains `trustedWriterJobs` and, after rotation 2, exactly the three measured identities.
+3. R3 is active; an undeclared observed job fails `tws_job_not_declared:<id>`; a declared but unobserved job fails `tws_declared_job_not_observed:<id>`.
+4. An empty array and an absent field remain identical to the gate verdict; an empty array makes no job a writer.
+5. The shell scanner observes explicit `jobs.<id>.permissions` writes, while a job that merely inherits the top-level block is not double-counted.
+6. The live tree is green before step 4 and the shell gate begins enforcing only when the declaration is non-empty.
+7. The required context `verify-trusted-writer-set` is on ruleset `27097366` and is produced on `merge_group`.
+8. Issue #385 is closed with the App probe, both rotation records, and the required-check run.
+
+## 3. Decision
+
+ADR-0049 Option 2 is adopted in stages:
+
+- **Step 1**: admit the field with an empty array. This creates the expression slot with zero authority grants.
+- **Step 2**: extend the out-of-tree App accepted schema. Steps 1 and 2 are a pair; the App is the rejecting party, not the in-tree gate.
+- **Step 3**: append the third fact class to ADR-0042. `trustedWriterJobs` is neither an anchor, nor a path set summarized by `pathSetDigest`, nor a value closure.
+- **Step 4**: grant the measured three jobs. This is a separate authority decision and a separate break-glass rotation.
+- **Step 5**: rebase/re-run #301 as a schema/landing probe, or record it as superseded.
+- **Step 6**: close #385 through GitHub Issues; do not resurrect the retired registry.
+- **Step 7**: extend the shell observation to job level. ADR-0049 called this optional; this slice treats it as closure-required because the original DEBT#557 defect otherwise survives.
+
+Step 1 and step 4 are not bundled. Bundling them would require an architect waiver and would erase the distinction between “mechanism” and “authority grant.”
+
+## 4. Measured facts
+
+### 4.1 The field is absent and R3 is dormant
+
+`config/trusted_writer_set.json` currently carries only `trustedWriterWorkflow`, `trustedAdmissionWorkflowSha`, and `pathSetDigest`. `trustedWriterJobs` is absent. The loader tolerates the field (`tools/ci/trusted_writer_set_gate.nim:370-371`), but R3 activates only when `declared.writerJobs.len > 0` (`:334`).
+
+The App, not the in-tree gate, rejected the field on PR #301:
+
+```text
+trust_surface=FAIL — ... reasons=tws_new_field:trustedWriterJobs
+```
+
+The in-repository measurement is `data/ci_optimization/ancestry_three_state_gate_2026-11-22/measurement.json:35`.
+
+### 4.2 Empty and absent are identical to the gate verdict
+
+This is the mechanical meaning of Option 2. `trustedWriterJobs: []` loads with zero elements and does not enter the R3 branch. The empty array is an expression slot, not enforcement. Do not “fix” this by making an empty array fail or by activating R3 on field presence; that would change the decision.
+
+### 4.3 The current three effective job writers
+
+Measured on the current tree:
+
+```text
+.github/workflows/admission-gate-v2.yml#mint-prepare
+.github/workflows/admission-gate-v2.yml#mint-publish
+.github/workflows/certificate-mint.yml#publish
+```
+
+The historical 6+2+1 record in DEBT#557 is stale. The named set is bound to measurement time, and a copied historical set fails `tws_declared_job_not_observed:`.
+
+The `jobWriterId` format is `<workflow-rel>#<job>` (`tools/ci/trusted_writer_set_gate.nim:286-287`). A job block overrides the workflow block; a job that inherits the top-level write is not a separate job-level writer.
+
+### 4.4 The shell scanner was top-level-only
+
+The original `.sh` parser entered only a column-0 `permissions:` block. It printed PASS while reporting only `certificate-mint.yml`, so the two admission-gate job writers were invisible. That is the original DEBT#557 defect. The repaired scanner in this slice observes explicit job blocks separately and adds a fixture/required-declared mode; the live tree remains green while the field is absent/empty.
+
+### 4.5 The required context name is not the workflow name
+
+The workflow is `trusted-writer-set.yml`, but its job is `verify-trusted-writer-set`. GitHub required status checks use the job/check name. Evidence: `docs/evidence/ci_acceptance_state_2026-11-19.md:188-190` explicitly records the name correction. Adding `trusted-writer-set` to the ruleset would require a check that does not exist.
+
+### 4.6 The workflow needs a `merge_group` producer
+
+`trusted-writer-set.yml` currently triggers on `pull_request` and `push` only. A required check on ruleset `27097366` participates in the merge queue, so the workflow must also run on `merge_group` before the ruleset promotion. The current PR-only trigger is not sufficient. Add `merge_group:` in a normal PR and observe a merge-group run before the ruleset PUT. On `merge_group`, the base-delta checkout is intentionally absent; the absolute R3 set check still applies.
+
+### 4.7 Step 6 is an issue update, not a registry update
+
+ADR-0049's historical step 6 names the old DEBT registry file and JSON. Those are not the current debt authority. ADR-0052 makes GitHub Issues the debt SSOT; the file is absent from the current tree. Close/update #385 through the issue, not by editing a retired registry.
+
+## 5. Contract and reason codes
+
+| Observation | Verdict |
+|---|---|
+| `trustedWriterJobs` absent | R3 dormant; if job-level writes exist, a NOTE; PASS |
+| `trustedWriterJobs: []` | Identical to absent; R3 dormant; PASS with NOTE |
+| `trustedWriterJobs` non-empty, observed set exactly equal | PASS |
+| Declared job has no observed job-level write | FAIL `tws_declared_job_not_observed:<id>` |
+| Observed job-level write is not declared | FAIL `tws_job_not_declared:<id>` |
+| Job gains write relative to base (`--base`) | FAIL `tws_job_level_write_added:<id>` |
+| New workflow with no permissions block | FAIL `tws_unconstrained_workflow:<path>` |
+| Admission blob mismatch (`--admission-blob`) | FAIL `tws_admission_sha_mismatch` |
+
+R3 is exact equality, not a subset/superset heuristic. Do not add a “tolerated extra” path.
+
+## 6. Implementation design
+
+### 6.1 `config/trusted_writer_set.json`
+
+Rotation 1 adds only:
+
+```json
+"trustedWriterJobs": [],
+```
+
+Rotation 2 replaces the empty array with the measured sorted set. Do not change `trustedWriterWorkflow`, `trustedAdmissionWorkflowSha`, or `pathSetDigest` in either rotation. The file carries full-line `//` comments; preserve them.
+
+### 6.2 App schema
+
+The out-of-tree App `5795152` must accept a string array. The repository cannot prove this with a green in-tree gate; the probe is a draft PR whose App check no longer contains `tws_new_field:trustedWriterJobs`. Record the App rule/version, timestamp, and probe PR in the evidence file.
+
+### 6.3 ADR-0042 amendment
+
+Append a third fact class row. The existing two-class table is quoted verbatim as the before state; the new row describes `trustedWriterJobs` as neither anchor, `pathSetDigest`, nor value closure. The amendment is append-only; do not rewrite the decision body.
+
+### 6.4 Shell gate
+
+`tools/ci/verify_trusted_writer_set.sh` must:
+
+- Keep the top-level identity check and the admission-blob identity check unchanged.
+- Parse explicit job-level `jobs.<id>.permissions` blocks and emit `<workflow-rel>#<job>` for `contents: write`.
+- Not count a job that merely inherits the top-level block.
+- Print observed job-level grants as a NOTE when `trustedWriterJobs` is absent/empty.
+- Enforce exact job closure when `trustedWriterJobs` is non-empty (the live step-4 switch) or when `--require-declared-jobs` is passed (fixtures).
+- Reject malformed `trustedWriterJobs` (non-array, non-string, malformed job id) as a configuration error, exit 2.
+- Preserve exit codes: 0 PASS, 1 VIOLATION, 2 configuration/environment error.
+
+### 6.5 Nim gate
+
+`tools/ci/trusted_writer_set_gate.nim` remains the authoritative effective-permission analyzer. The loader may be exported for tests; the judgment logic is unchanged. R1/R2/R3/R4/R5 remain the contract.
+
+### 6.6 Tests
+
+The test suite must cover:
+
+- Loader: absent field and `[]` produce identical judgment and notes.
+- Loader: declared set is read and sorted.
+- R3: the real three-item set passes.
+- R3: missing declared job fails with `tws_declared_job_not_observed:<id>`.
+- R3: extra observed job fails with `tws_job_not_declared:<id>`.
+- R2: a fourth job-level write relative to base fails `tws_job_level_write_added:<id>`.
+- Shell fixture: undeclared job-level write FAILs in required mode.
+- Shell fixture: corrected enumerated tree PASSes.
+- Shell fixture: missing declared job FAILs.
+- Shell fixture: extra undeclared job FAILs.
+- Live safety: absent/empty field without the flag is a NOTE, not a failure.
+- Live switch: non-empty declaration enforces without the flag; exact set PASSes, extra job FAILs.
+
+Tests must use self-contained git fixtures; they must not depend on the host worktree's `.github` files or on `bin/ax`. Use the CI invocation flags when the local bootstrap guard would otherwise require a full build.
+
+### 6.7 Required-check promotion
+
+Before the ruleset PUT:
+
+- Add `merge_group:` to `.github/workflows/trusted-writer-set.yml`.
+- Verify a merge-group run produces the `verify-trusted-writer-set` job.
+- Keep the workflow `contents: read`; the gate is a pure local judgment with no writes.
+- Add only `verify-trusted-writer-set` with integration id `15368` to `27097366`.
+- Do not add it to `27525972`.
+- Read back seven required contexts and `bypass_actors: []`.
+
+## 7. Completion Evidence
+
+Record under `docs/evidence/`:
+
+- App probe PR, App check reason before/after, accepted-schema version/timestamp.
+- Rotation 1 PR/merge commit, ruleset snapshots/restore, post-merge `trusted-writer-set` run.
+- The exact field value after rotation 1 (`[]`) and the gate output (PASS with NOTE).
+- Rotation 2 PR/merge commit, measured `jobWriters` output, exact declared set, R3 PASS output.
+- Shell fixture test output and live pre-step-4 NOTE output.
+- Normal PRs for ADR-0042, shell/tests, and `merge_group`.
+- Ruleset `27097366` readback: seven contexts, `verify-trusted-writer-set` present, `bypass_actors=[]`.
+- A merge-group run with `verify-trusted-writer-set` green.
+- Issue #385 closure with the above evidence.
+
+## 8. Stop-gates
+
+Stop if any of the following is true:
+
+- App schema still reports `tws_new_field:trustedWriterJobs`.
+- The observed job-writer set differs from the declared set at grant time.
+- The shell parser produces a false positive or makes the live tree red before step 4.
+- The field is added with a named set in step 1 instead of `[]`.
+- Step 1 and step 4 are bundled without an explicit architect waiver.
+- The `merge_group` trigger is missing or the required context never appears on a merge-group run.
+- The ruleset PUT changes any context other than adding `verify-trusted-writer-set`, or `bypass_actors` is not empty after the window.
+- A required check is added under the wrong name (`trusted-writer-set` instead of `verify-trusted-writer-set`).
+
+## 9. Out of scope
+
+- SL-09 promotion / #710 contract changes.
+- Adding a new writer workflow or granting a fourth job.
+- Changing the App's trust-surface path list or the epoch pin.
+- Editing the retired DEBT registry or resurrecting it.
+- Making the empty field enforce closure; that would contradict ADR-0049.
+
+## 10. References
+
+- [`docs/adr/0049-trusted-writer-jobs-field-decision.md`](../adr/0049-trusted-writer-jobs-field-decision.md) — Option 2, the seven steps, empty/absent semantics.
+- [`docs/adr/0042-trust-epoch-closure-split.md`](../adr/0042-trust-epoch-closure-split.md) — fact-class table and append-only amendment.
+- [`docs/adr/0052-github-issues-debt-authority.md`](../adr/0052-github-issues-debt-authority.md) — GitHub Issues debt authority.
+- `config/trusted_writer_set.json` — field absence, current anchors, `pathSetDigest`.
+- `tools/ci/trusted_writer_set_gate.nim:26-30` — R3 self-declares break-glass; `:334` — `len > 0`; `:335-340` — reason codes; `:370-371` — loader.
+- `tools/ci/verify_trusted_writer_set.sh:108-116` — original top-level-only parser; repaired scanner in this slice.
+- `tests/ci/test_trusted_writer_set_gate.nim` — loader, R3, and shell-fixture coverage.
+- `.github/workflows/trusted-writer-set.yml` — workflow name `trusted-writer-set`, job `verify-trusted-writer-set`.
+- `docs/evidence/ci_acceptance_state_2026-11-19.md:188-190` — required-check name correction.
+- `docs/evidence/breakglass_trust_surface_landing_2026-12-04_1020.md` — audited bypass actor and native merge pattern.
