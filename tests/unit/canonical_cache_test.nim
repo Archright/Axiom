@@ -352,6 +352,35 @@ proc main() =
       assert getCert.get() == value
 
   echo ""
+  echo "=== Canonical Cache -- WorkUnitFingerprint input-vector sensitivity (#697) ==="
+
+  block:
+    let sourceA = sha256hex("source-closure")
+    let sourceB = sha256hex("source-closure-changed")
+    let toolA = sha256hex("toolchain")
+    let toolB = sha256hex("toolchain-changed")
+    let contractA = sha256hex("contract")
+    let contractB = sha256hex("contract-changed")
+    let execA = sha256hex("exec-config")
+    let execB = sha256hex("exec-config-changed")
+    let baseFp = makeFingerprint(sourceA, toolA, contractA, execA)
+
+    check "same four inputs => identical WorkUnitFingerprint":
+      assert string(baseFp) == string(makeFingerprint(sourceA, toolA, contractA, execA))
+
+    check "(a) source-closure digest change => different WorkUnitFingerprint":
+      assert string(baseFp) != string(makeFingerprint(sourceB, toolA, contractA, execA))
+
+    check "(b) toolchain digest change => different WorkUnitFingerprint":
+      assert string(baseFp) != string(makeFingerprint(sourceA, toolB, contractA, execA))
+
+    check "(c) contract digest change => different WorkUnitFingerprint":
+      assert string(baseFp) != string(makeFingerprint(sourceA, toolA, contractB, execA))
+
+    check "(c') execution-config digest change => different WorkUnitFingerprint":
+      assert string(baseFp) != string(makeFingerprint(sourceA, toolA, contractA, execB))
+
+  echo ""
   echo "=== Results: " & $passed & " passed, " & $failed & " failed ==="
   if failed > 0:
     quit(1)
