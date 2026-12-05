@@ -623,6 +623,19 @@ suite "REUSED basis — 5-condition per-row re-verification":
     check acc.pendingCount == 1
     check "validation epoch mismatch — stale reuse record (e)" in acc.anomalies[0]
 
+  test "#697 invalidation vector: toolchain/contract change rejects reuse; fresh row stays FRESH":
+    let stale = makeReuseRow(UnitA, "failed", SubjectFpA,
+      makeReuseRecord(SubjectFpA, TestBundleFp, TestConfigDigest, TestArtifact,
+                      TestDigest,
+                      toolchain = "nim-2.2.9|lean-4.32.0|z3-4.12.0"))
+    let fresh = makeNodeReport(UnitA, "verified")
+    let acc = reduceRunAccounting(@[makeWave(@[fresh, stale])],
+      makeEligibility([(UnitA, ProofCandidate)]), reuseContext())
+    check acc.satisfiedByFresh == 1
+    check acc.satisfiedByReused == 0
+    check acc.reuseRejectedRowCount == 1
+    check acc.units.filterIt(it.unitId == UnitA)[0].satisfactionSource == ssFresh
+
   test "count-only reuse row (no reuseRecord) → excluded — PENDING + anomaly":
     # The parallel/serial cache-hit rows emitted today carry no reuse record
     # (count-only): they never establish a reuse basis.
