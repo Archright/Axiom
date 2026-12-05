@@ -109,7 +109,7 @@ proc main() =
     try:
       removeFile(statePath)
     except CatchableError:
-      discard
+      discard  # axiom:best-effort(test temp file cleanup — a leftover tmp file is harmless to the verdict)
   let persisted = renderPersist(statePath, carrier.runResult,
     %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
     carrier.display, carrier.findingEvidence)
