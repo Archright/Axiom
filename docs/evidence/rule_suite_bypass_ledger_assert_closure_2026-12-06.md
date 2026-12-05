@@ -46,22 +46,25 @@ The epoch record remains the historical point-in-time record.
   `58 passed, 0 failed`. The target requires `bin/ax`; the prerequisite
   binary was copied from `/home/wintr/axiom-ops-closure/bin/ax` for the run
   and is not part of the change.
-- Direct compile of the same test → `58 passed, 0 failed`.
-- CLI build with Nim 2.2.10 → exit `0`.
+- Direct compilation of the same test reported 58 passed and 0 failed.
+- The CLI build with the pinned Nim 2.2.10 compiler succeeded with exit status 0.
 - `assert --ledger <tracked ledger> --json` → `totalBypassLandings=74`,
   `finding=false`, exit `0`.
 - A one-row ledger with a window covering its `pushed_at` → text `FINDING`,
   JSON `elevationWindowMatches=1`, `finding=true`, exit `1`.
 - `{"windows":[]}` → `empty or malformed windows document`, exit `2`.
-- Malformed windows document → exit `2`.
-- Empty first-parent file → exit `2` (symmetry check).
-- A ledger line with `after_sha` removed → `ledger is unparsable`, exit `2`.
-- A ledger line carrying `evaluation_result` → `ledger is unparsable`, exit
-  `2`.
+- A malformed windows document was rejected with exit status 2.
+- An empty first-parent file was rejected with exit status 2, confirming the
+  symmetry with the empty windows document.
+- Removing the `after_sha` field from a ledger line made the ledger
+  unparsable, with exit status 2.
+- Adding an `evaluation_result` field to a ledger line made the ledger
+  unparsable, with exit status 2.
 - `merge` of a feed row carrying `evaluation_result` → no-op, byte-identical
   output, exit `0`.
-- No arguments → exit `2`.
-- `git diff --check` and the docs-text preflight pass.
+- Running the tool without arguments printed usage and exited with status 2.
+- Both the diff whitespace check and the docs-text preflight completed
+  successfully.
 
 ## Residuals
 
