@@ -47,8 +47,8 @@ the audited break-glass lane with a per-PR human approval (MUST-T2a).
 Section 1 is the original N+19 freeze and stays unchanged as the historical
 record. While PR #1037 was open, live `main` advanced twice:
 
-- `d91779d81de3a8269a449c7fb28459cb4c7a3825` - PR #1038 merge (`N+20`).
-- `02738b632139e5aa61392d70b6caf1a3fe58f639` - PR #1039 merge (docs-only).
+- Live `main` first advanced to `d91779d81de3a8269a449c7fb28459cb4c7a3825`, which is the merge commit of PR #1038 and carries epoch `N+20`.
+- Live `main` then advanced to `02738b632139e5aa61392d70b6caf1a3fe58f639`, which is the merge commit of PR #1039, a documentation-only change.
 
 The PR branch was brought up to date with the GitHub-native server-side merge
 (`gh pr update-branch 1037`): merge commit
