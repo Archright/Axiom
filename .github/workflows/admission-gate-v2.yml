@@ -798,6 +798,8 @@ jobs:
           EXECUTED_JOBS: ${{ needs.gateway.outputs.executed_jobs }}
           SCOPE_SL09: ${{ needs.gateway.outputs.scope_sl09 }}
           SCOPE_SL09_REASON: ${{ needs.gateway.outputs.scope_sl09_reason }}
+          SELECT_MODE: ${{ needs.gateway.outputs.select_mode }}
+          GATEWAY_TEST_SCOPE: ${{ needs.gateway.outputs.gateway_test_scope }}
         run: |
           set -euo pipefail
           fail() { echo "ADMISSION_GATE: FAIL — $1 (fail-closed)" >&2; exit 1; }
@@ -854,6 +856,21 @@ jobs:
               "skipped(sl09_not_promoted)")
                 [ "$SCOPE_SL09" = "false" ] \
                   || fail "executed_jobs: '$EXECUTED_NAME' claims sl09_not_promoted while scope_sl09=true (contradiction, fail-closed)" ;;
+              "skipped(not_selected)")
+                # Post-promotion no-selection skip. Acceptable ONLY for the two gateway
+                # producers and ONLY when the select decision proves no gateway tests were
+                # selected (mode=none, or mode=selected without W8 → gatewayTestScope != ALL).
+                [ "$SCOPE_SL09" = "true" ] \
+                  || fail "executed_jobs: '$EXECUTED_NAME' claims not_selected while scope_sl09=$SCOPE_SL09 (contradiction, fail-closed)"
+                [ "$EXECUTED_NAME" = "candidate-build-arm" ] || [ "$EXECUTED_NAME" = "gateway-shard" ] \
+                  || fail "executed_jobs: '$EXECUTED_NAME' may not carry skipped(not_selected) (only candidate-build-arm/gateway-shard, fail-closed)"
+                if [ "$SELECT_MODE" = "none" ]; then
+                  :
+                elif [ "$SELECT_MODE" = "selected" ] && [ "$GATEWAY_TEST_SCOPE" != "ALL" ]; then
+                  :
+                else
+                  fail "executed_jobs: '$EXECUTED_NAME' claims skipped(not_selected) without a selector justification (select_mode='$SELECT_MODE' gateway_test_scope='$GATEWAY_TEST_SCOPE'; requires mode=none or selected without W8, fail-closed)"
+                fi ;;
               *)
                 fail "executed_jobs: '$EXECUTED_NAME' has unrecognized conclusion '$EXECUTED_CONCL' (fail-closed)" ;;
             esac
@@ -863,6 +880,27 @@ jobs:
               printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx "$SL09_LANE=skipped(sl09_not_promoted)" \
                 || fail "executed_jobs: SL-09 lane '$SL09_LANE' is not skipped(sl09_not_promoted) under scope_sl09=false (fail-closed)"
             done
+          fi
+          if [ "$SCOPE_SL09" = "true" ]; then
+            # On the admission path select runs and succeeds, so proof-reconcile has a
+            # decision and MUST execute. A skipped proof-reconcile is the release-ship L2
+            # (force_full / select-skipped) contract, never an admission-aggregate state.
+            printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx 'proof-reconcile=success' \
+              || fail "executed_jobs: 'proof-reconcile' is not success under scope_sl09=true on the admission path (skipped is L2-only; fail-closed)"
+            NOT_SELECTED=0
+            if [ "$SELECT_MODE" = "none" ]; then
+              NOT_SELECTED=1
+            elif [ "$SELECT_MODE" = "selected" ] && [ "$GATEWAY_TEST_SCOPE" != "ALL" ]; then
+              NOT_SELECTED=1
+            fi
+            if [ "$NOT_SELECTED" = "1" ]; then
+              # The selector proves no gateway tests were selected, so neither gateway
+              # producer may claim success — a contradiction is fail-closed.
+              for NOT_SELECTED_LANE in candidate-build-arm gateway-shard; do
+                printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx "$NOT_SELECTED_LANE=skipped(not_selected)" \
+                  || fail "executed_jobs: selector proves no gateway tests selected but lane '$NOT_SELECTED_LANE' is not skipped(not_selected) (contradiction, fail-closed)"
+              done
+            fi
           fi
           printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx 'select=success' \
             || fail "executed_jobs: 'select' did not succeed on the admission caller path (fail-closed)"

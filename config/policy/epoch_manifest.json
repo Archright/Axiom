@@ -1,7 +1,8 @@
 {
-  "ciEpochId": "N+20",
+  "ciEpochId": "N+21",
   "implementedSlices": [
     "SL-08",
+    "SL-09",
     "SL-01",
     "SL-02",
     "SL-03",
@@ -17,7 +18,6 @@
   ],
   "notYetImplementedSlices": [
     "SL-06",
-    "SL-09",
     "SL-11",
     "SL-14",
     "SL-16",
