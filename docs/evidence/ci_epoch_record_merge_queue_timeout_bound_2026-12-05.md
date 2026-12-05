@@ -54,7 +54,7 @@ the audited break-glass lane with a per-PR human approval (MUST-T2a).
 | `.github/workflows/generation-acceptance.yml` | job 30 -> 15 min; 2 checkout steps bounded at 6 min |
 | `.github/workflows/bsec-integrity.yml` | job stays 10 min; 3 checkout steps bounded at 6 min |
 
-Total: 5 job timeout reductions and 18 checkout step bounds. The change does not
+Total: 8 job timeout reductions and 18 checkout step bounds. The change does not
 touch concurrency keys, `cancel-in-progress`, job DAG edges, required-check
 names, the admission App, artifacts, caches, or the merge-queue configuration.
 
