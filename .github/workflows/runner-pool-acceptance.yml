@@ -74,6 +74,15 @@ on:
       scope_sl09_reason:
         description: "Reason token for the SL-09 scope fact (sl09_promoted | sl09_not_promoted)"
         value: ${{ jobs['sl09-scope'].outputs.scope_sl09_reason }}
+      # Selector facts consumed by the admission aggregate (admission-gate-v2.yml) to
+      # justify an explicit `skipped(not_selected)` token in `executed_jobs`. They are
+      # empty when select itself did not run (force_full / select failure).
+      select_mode:
+        description: "select decision mode (none|full|selected) — skipped(not_selected) justification"
+        value: ${{ jobs['select'].outputs.mode }}
+      gateway_test_scope:
+        description: "select gateway test scope (ALL|EMPTY) — skipped(not_selected) justification"
+        value: ${{ jobs['select'].outputs.gatewayTestScope }}
       epoch_id:
         description: "Epoch id judged from config/policy/epoch_manifest.json"
         value: ${{ jobs['sl09-scope'].outputs.epoch_id }}
@@ -1321,10 +1330,18 @@ jobs:
   # succeed is it 'success'. Since GitHub does not expose the per-leg list,
   # leg granularity remains an unverified residual item (FUTURE).
   #
-  # SL-09 no-fire reason: if a job bound by the SL-09 gate is skipped,
-  # sl09_not_promoted is specified in parentheses — so SKIPPED and SUCCESS are never collapsed.
-  # (This token is not "the exhaustive skip reason for that job" but "the SL-09 scope
-  #  fact" — e.g., proof-reconcile may also be skipped because select did not run.)
+  # Skip reason tokens (SKIPPED and SUCCESS are never collapsed):
+  #   - SL-09 no-fire: a job bound by the SL-09 gate is skipped under scope_sl09=false
+  #     → skipped(sl09_not_promoted). (This token is "the SL-09 scope fact", not the
+  #     exhaustive skip reason — e.g., proof-reconcile may also be skipped because select did not run.)
+  #   - Promoted, not selected: under scope_sl09=true the gateway producers
+  #     (candidate-build-arm · gateway-shard) share the selector's firing condition; when the
+  #     select decision proves no gateway tests were selected (mode=none, or mode=selected
+  #     without W8 → gatewayTestScope != ALL) they legitimately do not fire
+  #     → skipped(not_selected). A bare `skipped` on these lanes is never emitted on a
+  #     justified no-selection path, so the caller can distinguish "not selected" from
+  #     "silently skipped". select/ci-bootstrap/gateway-identity-gate/proof-reconcile
+  #     semantics are unchanged.
   executed-jobs:
     if: ${{ always() }}
     needs: [select, sl09-scope, ci-bootstrap, candidate-build-arm, gateway-shard, gateway-identity-gate, proof-reconcile]
@@ -1343,6 +1360,8 @@ jobs:
           R_GATEWAY_IDENTITY_GATE: ${{ needs.gateway-identity-gate.result }}
           R_PROOF_RECONCILE: ${{ needs.proof-reconcile.result }}
           SCOPE_SL09: ${{ needs.sl09-scope.outputs.scope_sl09 }}
+          SELECT_MODE: ${{ needs.select.outputs.mode }}
+          GATEWAY_TEST_SCOPE: ${{ needs.select.outputs.gatewayTestScope }}
         run: |
           set -euo pipefail
           # The closure deriver resolves every command name statically, so this
@@ -1368,6 +1387,19 @@ jobs:
               if [ "$entry_name" = "candidate-build-arm" ] || [ "$entry_name" = "gateway-shard" ] \
                  || [ "$entry_name" = "gateway-identity-gate" ] || [ "$entry_name" = "proof-reconcile" ]; then
                 entry="$entry_name=skipped(sl09_not_promoted)"
+              fi
+            fi
+            if [ "$entry_res" = "skipped" ] && [ "$SCOPE_SL09" = "true" ]; then
+              if [ "$entry_name" = "candidate-build-arm" ] || [ "$entry_name" = "gateway-shard" ]; then
+                # The two gateway producers fire only when the selector selects gateway
+                # tests (mode=full, or gatewayTestScope=ALL). When the select decision
+                # proves no gateway tests were selected, their skip is expected and must
+                # be distinguishable from a silent skip.
+                if [ "$SELECT_MODE" = "none" ]; then
+                  entry="$entry_name=skipped(not_selected)"
+                elif [ "$SELECT_MODE" = "selected" ] && [ "$GATEWAY_TEST_SCOPE" != "ALL" ]; then
+                  entry="$entry_name=skipped(not_selected)"
+                fi
               fi
             fi
             if [ -z "$entries" ]; then

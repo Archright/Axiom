@@ -391,18 +391,27 @@ jobs:
   # Even if full-l2 is a "call success", *what* executed is a separate verification
   # target — the executed set published by the callee is compared exactly against the expected contract.
   #
-  # Expected contract (epoch N+7 — SL-09 not promoted): build + provenance.
-  #   Authority: config/policy/epoch_manifest.json — SL-09 ∈ notYetImplementedSlices
+  # Expected contract — depends on the callee's SL-09 scope fact (fail-closed both ways):
+  #   scope_sl09=false (epoch N+7 — SL-09 not promoted; build + provenance only):
+  #     Authority: config/policy/epoch_manifest.json — SL-09 ∈ notYetImplementedSlices
   #         → the 4 SL-09-attributed jobs do not run due to gate false.
+  #   scope_sl09=true (SL-09 promoted; build + full gateway suite):
+  #     select is skipped on this L2 path (force_full=true), so the gateway producers run in
+  #         the full-fallback branch (select.result != success) and the identity gate runs.
+  #     proof-reconcile is skipped **on L2 only**: its execution condition requires
+  #         select.result == 'success' (a Decision Record), and force_full skips select.
+  #         Authority: runner-pool-acceptance.yml:1235-1240 (contract note) / :1249 (the
+  #         if: condition) + ADR-0017 Amendment A1.3 (force_full L2) — NOT ADR-0024.
+  #         (On the admission path select succeeds, so proof-reconcile must be success;
+  #          the admission aggregate enforces that — this L2 skip never applies there.)
   #   Shape: the callee's `executed_jobs` canonical string (name=conclusion, sorted, comma
   #         joined). SKIPPED is not collapsed with SUCCESS, and SL-09 not-promoted
-  #         skips specify the reason token (sl09_not_promoted).
-  #   Update rule: an SL-09 promotion PR (epoch change) must update this contract string *together*
-  #         — otherwise this job blocks shipping fail-closed. This is
+  #         skips specify the reason token (sl09_not_promoted). On a promoted L2 the two
+  #         gateway producers do not take the not-selected path, so they are `success`;
+  #         select and proof-reconcile are `skipped` (no Decision Record on L2).
+  #   Update rule: an SL-09 promotion PR (epoch change) flips the expected string with the
+  #         scope fact — otherwise this job blocks shipping fail-closed. This is
   #         intended behavior (a verification-scope change requires an explicit contract).
-  #         (proof-reconcile remains skipped by design on the no-decision path —
-  #          ADR-0024 — so even after promotion the expected proof-reconcile item
-  #          stays skipped.)
   assert-l2-scope:
     needs: [verify-metadata, full-l2]
     if: ${{ always() && needs.verify-metadata.result == 'success' && needs['full-l2'].result == 'success' }}
@@ -418,10 +427,23 @@ jobs:
         run: |
           set -euo pipefail
           fail() { echo "::error::assert-l2-scope: $1"; exit 1; }
-          EXPECTED='candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=skipped'
           OBSERVED="${EXECUTED_JOBS:-}"
           [ -n "$OBSERVED" ] || fail "callee published no executed_jobs output — the callee's executed-job set is unobserved (fail-closed)"
-          [ "$SCOPE_SL09" = "false" ] || fail "callee scope_sl09='$SCOPE_SL09' — the expected contract below is the SL-09-not-promoted epoch (config/policy/epoch_manifest.json notYetImplementedSlices); an SL-09 promotion PR must update this contract in the same change"
+          if [ "$SCOPE_SL09" = "false" ]; then
+            # Pre-promotion L2: SL-09 not in notYetImplementedSlices → the 4 SL-09-attributed
+            # jobs are skipped by the gate and carry the reason token; select/proof-reconcile
+            # skip because force_full skipped select.
+            EXPECTED='candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=skipped'
+          elif [ "$SCOPE_SL09" = "true" ]; then
+            # Promoted L2: select is skipped (force_full), so the gateway producers run in the
+            # full-fallback branch and the identity gate runs. proof-reconcile is skipped
+            # **only because there is no Decision Record on L2** (select.result != success) —
+            # ADR-0017 A1.3, never ADR-0024. The callee emits a bare `skipped` here (no
+            # no_decision token), so the expected item is `proof-reconcile=skipped`.
+            EXPECTED='candidate-build-arm=success,ci-bootstrap=success,gateway-identity-gate=success,gateway-shard=success,proof-reconcile=skipped,select=skipped'
+          else
+            fail "callee scope_sl09='$SCOPE_SL09' — the expected contract is defined only for true|false (config/policy/epoch_manifest.json authority; fail-closed)"
+          fi
           if [ "$OBSERVED" != "$EXPECTED" ]; then
             echo "::error::assert-l2-scope: executed-job set mismatch (fail-closed)"
             echo "expected: $EXPECTED"
