@@ -302,3 +302,104 @@ appended after the audited merge and the observation windows.
 - The five-run decision sample is pending.
 - The twenty-run SLO sample is pending.
 - The bypass ledger entry is pending.
+
+The pending checklist above was reserved at freeze time and is superseded by
+the completed record below, appended after the merge.
+
+### 3.1 Completed landing fields
+
+| Field | Value |
+|---|---|
+| Pull request | #1037 (`https://github.com/Archright/Axiom/pull/1037`) |
+| Final head | `abb0cea52910c6b5c9ad70f85b6fcb405d962d19` (H4, the 1A.6 amendment commit) |
+| Merge base at landing | `9979381f7973657ceb345b53964b4cf6017c7528` (live `main`, the first parent) |
+| Native merge commit | `d98f653b0ac8693174f1f817c7bf0de66a5dc5d1`, parents `9979381f` and `abb0cea5` |
+| Merged at | 2026-12-05T10:31:16Z |
+| Platform actor | `wintrover`; the executor acted under the per-PR delegation recorded in PR comment `7436481787` at 10:29:09Z, before the merge command. The approval is point-in-time and binds the final head. |
+
+The approval comment quotes the operator's verbatim approval and names this
+pull request and head. It is the authoritative copy of that instruction; it is
+not reproduced here because repository files are English-only.
+
+### 3.2 Merge-time conditions (1A.6)
+
+- Frozen-surface equality: the twelve paths of the 1A.1 table were `SAME`
+  between `02738b63` and the live parent at 10:29:36Z and again at 10:30:46Z.
+  The epoch at the landing parent is `N+20` with production pin
+  `81829f829af9ebc09b2d8396a93946f5850a26ef`.
+- Freeze tag at the live parent:
+  `ci-frozen-2026-12-05-merge-queue-timeout-bound-n20-9979381f`, annotated
+  object `e99993e42934da4c6ddc45f4e7f27a3a1c16acfd`, peeled to `9979381f`. It
+  was pushed and verified by 10:30:46Z, before the first ruleset mutation at
+  10:31:09Z. The N+19 tag (`2414bb29`) and the first N+20 tag (`3174a20d`)
+  are unchanged.
+- Predicted landing tree: `git merge-tree --write-tree 9979381f abb0cea5`
+  returned `ef642f8d19f68984075edcf4a23486481748bf87`, changing exactly the
+  five frozen workflows and this record relative to the landing parent, with
+  every blob equal to the head's blob.
+- Merge queue: GraphQL `mergeQueue{entries}` totalCount was 0 at 10:29:32Z,
+  10:31:08Z, and 10:31:11Z.
+
+### 3.3 Break-glass cycle
+
+- The five changed workflows are trust-surface paths, so the App
+  `admission-check` refused the normal path by design: on the final head, 48
+  check runs completed with the five Actions contexts success and only the App
+  check failure.
+- Backups were the raw GET bodies, UTF-8 without BOM: ruleset `27097366`
+  sha256 `4ddf84d21ce99b42a0d6e7b9639247da9115f4a474ff3a8c99946dc1ffef54da`,
+  ruleset `27525972` sha256
+  `c1f61ec4e77cb825601b5ec068562887bcea5210dc99fd6adf29f4a042a1e168`.
+- Bypass was set to one actor (`53123826`, type User, mode `always`) on both
+  rulesets at 10:31:09Z and 10:31:10Z; readback confirmed one actor, mode
+  `always`, and unchanged required contexts (6 and 1).
+- `gh pr merge 1037 --merge --admin --match-head-commit abb0cea5` exited 0 at
+  10:31:17Z.
+- The `finally` path restored both rulesets from the on-disk backup bytes.
+  Readback at 10:31:18Z and 10:31:20Z: bypass 0, `current_user_can_bypass` was
+  `never`, contexts 6 and 1, and the projection over
+  `{name,target,enforcement,conditions,rules,bypass_actors}` equal to the
+  pre-change projection. No restore incident.
+- Independent platform readback: ruleset `27097366` bypass 0, `updated_at`
+  2026-12-05T19:31:17.948+09:00; ruleset `27525972` bypass 0, `updated_at`
+  2026-12-05T19:31:19.285+09:00.
+
+### 3.4 Acceptance observation (n=1)
+
+- `main` equals `d98f653b` (ref readback after the landing).
+- The post-merge `main` push runs on this commit: `axiom-operational-slice`
+  run `47509794659` success (completed 10:36:12Z), `fresh-prove-observation`
+  run `47509794680` success, `trusted-writer-set` run `47509794703` success.
+- Job durations in the slice run: `axiom-operational-slice` 107s,
+  `static-gates` 116s, `readiness-payload` 156s, `readiness-verdict` 3s.
+- In-scope checkout steps: maximum 7s (`static-gates`; the same step held for
+  59m01s in the motivating run `47341373939`), 4s in `readiness-payload`, 3s
+  in `axiom-operational-slice`. Maximum step duration overall in the run:
+  57s.
+- Acceptance holds for n=1: no in-scope checkout above 360s and no in-scope
+  job above its new bound.
+
+### 3.5 Bypass ledger capture
+
+- The platform exposes bypass landings only through a rolling 30-day feed. The
+  feed response captured for this change holds 74 rows and includes this
+  landing: id `5592037995`, `before_sha` `9979381f` (the first parent),
+  `after_sha` `d98f653b` (the merge commit), `pushed_at`
+  2026-12-05T19:31:15+09:00, `result` bypass. It is the platform-side witness
+  of the delegated merge.
+- This change also replaces `raw/bypass_refs_heads_main.json` with that
+  unmodified response and merges it into `ledger.jsonl` with
+  `tools/ci/rule_suite_bypass_ledger.nim merge`: existing rows 49, incoming
+  rows 74, written rows 74. Twenty-five rows are appended and no existing row
+  changes. The merge also captures PR #1038 (id `5589065242`) and the other
+  bypass landings that entered the window after the ledger's previous newest
+  row.
+
+### 3.6 Remaining deferred items
+
+- The six-green smoke is this record's own landing: a docs and data change on
+  the normal merge-queue path, where all six required contexts must be green.
+- The five-run decision sample and the twenty-run SLO sample still need more
+  post-merge observations; they remain deferred.
+- Out of scope (audited, not part of this change): step bounds for
+  `observation.yml` and `probe-merge-queue.yml`.
