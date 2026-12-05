@@ -2325,7 +2325,7 @@ jobs:
 
             decision_mode="$(jq -r '.mode // empty' "$decision_f")"
             decision_scope="$(jq -r '.gatewayTestScope // empty' "$decision_f")"
-            decision_bootstrap="$(jq -r '.ciBootstrap // empty' "$decision_f")"
+            decision_bootstrap="$(jq -r 'if .ciBootstrap == true then "true" elif .ciBootstrap == false then "false" else "" end' "$decision_f")"
             case "$decision_mode" in
               none|selected|full) ;;
               *) fail "decision.json mode '$decision_mode' is not none|selected|full (fail-closed)" ;;
