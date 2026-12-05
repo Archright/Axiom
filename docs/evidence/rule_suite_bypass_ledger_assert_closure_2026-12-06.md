@@ -78,10 +78,8 @@ The epoch record remains the historical point-in-time record.
 
 ## Documentation consulted
 
-- Nim `std/json`: https://nim-lang.github.io/Nim/json.html
-  (Context7 `/nim-lang/nim`).
-- GitHub REST rule suites: https://docs.github.com/en/rest/repos/rule-suites
-  (Context7 `/websites/github_en_rest`).
+The Nim standard library JSON documentation was consulted at https://nim-lang.github.io/Nim/json.html through the Context7 `/nim-lang/nim` source.
+The GitHub REST rule-suite documentation was consulted at https://docs.github.com/en/rest/repos/rule-suites through the Context7 `/websites/github_en_rest` source.
 
 ## Authority
 
