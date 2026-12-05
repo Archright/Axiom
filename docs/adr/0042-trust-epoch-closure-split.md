@@ -134,3 +134,28 @@ changes) are denied by their own authorities.
 - App verifier changes (out-of-tree).
 - Proof-language / IR semantics (#547, #551).
 - New required contexts or a new trust server.
+
+## Amendment A1 — `trustedWriterJobs` third fact class (ADR-0049 step 3)
+
+Append-only amendment. The Decision table above is quoted unchanged as the
+"before" state; the "after" state adds exactly one row for `trustedWriterJobs`.
+No existing body text is rewritten.
+
+Before (verbatim, `:30-33`):
+
+| File | Facts | Change trigger | Enforced by |
+|---|---|---|---|
+| `config/trusted_writer_set.json` | anchors + `pathSetDigest` | epoch rotation only | App 5795152 (blob, 17-path manifest) |
+| `config/trusted_checker_closure.json` | path → {mode,type,sha} | ordinary value re-anchor | base-built `rotation_pin_anchor_check` + `merge_cli` |
+
+After (third fact class appended):
+
+| File | Facts | Change trigger | Enforced by |
+|---|---|---|---|
+| `config/trusted_writer_set.json` | anchors + `pathSetDigest` | epoch rotation only | App 5795152 (blob, 17-path manifest) |
+| `config/trusted_checker_closure.json` | path → {mode,type,sha} | ordinary value re-anchor | base-built `rotation_pin_anchor_check` + `merge_cli` |
+| `config/trusted_writer_set.json` | `trustedWriterJobs` — per-job writer authority; neither an anchor, nor a path set summarized by `pathSetDigest`, nor a value closure | adding the empty field = ADR-0049 step 1; naming jobs = separate break-glass + separate authority decision (ADR-0049 step 4) | R3 exact job-set equality (`tools/ci/trusted_writer_set_gate.nim`) when non-empty; App accepted-schema check (ADR-0049 §2.5) |
+
+- `trustedWriterJobs: []` and an absent field are identical to the R3 verdict
+  (`len > 0` activation, `tools/ci/trusted_writer_set_gate.nim:334`): the
+  empty array is an expression slot, not enforcement (ADR-0049 §2.3, §3.2).

@@ -16,13 +16,76 @@
 ##   * delta mode (base vs head) flags a job that gained write (R2), and a
 ##     declared `trustedWriterJobs` set must match exactly (R3).
 
-import std/[strutils, unittest]
+import std/[json, os, osproc, strutils, unittest]
 
 import ../../tools/ci/trusted_writer_set_gate
 
 const
   WriterPath = ".github/workflows/certificate-mint.yml"
+  AdmissionPath = ".github/workflows/admission-gate-v2.yml"
   AdmissionSha = "13bd4e55e9bf8a531d9d608c13d3fc2657478998"
+
+  ## The 3-item set measured on origin/main (ADR-0049 §2.6), sorted.
+  RealJobs = @[
+    ".github/workflows/admission-gate-v2.yml#mint-prepare",
+    ".github/workflows/admission-gate-v2.yml#mint-publish",
+    ".github/workflows/certificate-mint.yml#publish",
+  ]
+
+  AdmissionTwoWriteJobs =
+    "name: gate\n" &
+    "on: pull_request\n" &
+    "permissions:\n" &
+    "  contents: read\n" &
+    "jobs:\n" &
+    "  mint-prepare:\n" &
+    "    permissions:\n" &
+    "      contents: write\n" &
+    "    runs-on: ubuntu-latest\n" &
+    "  mint-publish:\n" &
+    "    permissions:\n" &
+    "      contents: write\n" &
+    "    runs-on: ubuntu-latest\n"
+
+  AdmissionOneWriteJob =
+    "name: gate\n" &
+    "on: pull_request\n" &
+    "permissions:\n" &
+    "  contents: read\n" &
+    "jobs:\n" &
+    "  mint-prepare:\n" &
+    "    permissions:\n" &
+    "      contents: write\n" &
+    "    runs-on: ubuntu-latest\n"
+
+  AdmissionExtraJob =
+    AdmissionTwoWriteJobs &
+    "  extra-writer:\n" &
+    "    permissions:\n" &
+    "      contents: write\n" &
+    "    runs-on: ubuntu-latest\n"
+
+  FixtureCert =
+    "name: mint\n" &
+    "on: workflow_call\n" &
+    "permissions:\n" &
+    "  contents: write\n" &
+    "jobs:\n" &
+    "  publish:\n" &
+    "    permissions:\n" &
+    "      contents: write\n" &
+    "    runs-on: ubuntu-latest\n" &
+    "    steps:\n" &
+    "      - run: echo\n"
+
+  FixtureAdmissionCheck =
+    "name: admission\n" &
+    "on: workflow_call\n" &
+    "permissions:\n" &
+    "  contents: read\n" &
+    "jobs:\n" &
+    "  check:\n" &
+    "    runs-on: ubuntu-latest\n"
 
   TopWrite =
     "name: mint\n" &
@@ -117,6 +180,60 @@ func declaredSet(jobs: seq[string] = @[]): DeclaredWriterSet =
 func scanOf(path, src: string): WorkflowScan =
   scanWorkflow(path, src)
 
+func realTree(): seq[WorkflowScan] =
+  ## The measured shape (ADR-0049 §2.6): one top-level writer with an
+  ## explicit `publish` job write plus two admission-gate job writes.
+  @[scanOf(WriterPath, TopWrite),
+    scanOf(AdmissionPath, AdmissionTwoWriteJobs)]
+
+proc repoRoot(): string =
+  result = absolutePath(currentSourcePath())
+  for _ in 0 ..< 3:
+    result = result.parentDir()
+
+proc runGit(dir, args: string): string =
+  let (outp, code) = execCmdEx("git -C " & quoteShell(dir) & " " & args)
+  doAssert code == 0, "git " & args & " failed: " & outp
+  result = outp.strip()
+
+proc freshFixture(tag: string): string =
+  result = getTempDir() / ("tws_sh_fixture_" & tag & "_" & $getCurrentProcessId())
+  if dirExists(result):
+    removeDir(result)
+  createDir(result / ".github" / "workflows")
+  createDir(result / "config")
+
+proc writeFixture(root, certSrc, admSrc: string, jobs: seq[string],
+                  includeField: bool) =
+  ## A self-contained repo: one top-level writer + job-level writes + an
+  ## admission-check.yml whose committed blob is the declared sha.
+  writeFile(root / ".github" / "workflows" / "certificate-mint.yml", certSrc)
+  writeFile(root / ".github" / "workflows" / "admission-gate-v2.yml", admSrc)
+  writeFile(root / ".github" / "workflows" / "admission-check.yml",
+            FixtureAdmissionCheck)
+  discard runGit(root, "init -q")
+  discard runGit(root, "config user.email tws-fixture@example.invalid")
+  discard runGit(root, "config user.name tws-fixture")
+  discard runGit(root, "config commit.gpgsign false")
+  let sha = runGit(root, "hash-object .github/workflows/admission-check.yml")
+  var node = %*{
+    "schemaVersion": "axiom.trusted-writer-set.v1",
+    "trustedWriterWorkflow": WriterPath,
+    "trustedAdmissionWorkflowSha": sha,
+  }
+  if includeField:
+    node["trustedWriterJobs"] = %jobs
+  writeFile(root / "config" / "trusted_writer_set.json", node.pretty & "\n")
+  discard runGit(root, "add -A")
+  discard runGit(root, "commit -q -m fixture")
+
+proc runShellGate(root: string, requireDeclared: bool): tuple[output: string, exitCode: int] =
+  let script = repoRoot() / "tools" / "ci" / "verify_trusted_writer_set.sh"
+  var cmd = "bash " & quoteShell(script) & " --main-root " & quoteShell(root)
+  if requireDeclared:
+    cmd.add(" --require-declared-jobs")
+  result = execCmdEx(cmd)
+
 suite "trusted_writer_set_gate — scan semantics":
   test "top-level contents: write marks the workflow writer":
     let s = scanOf(WriterPath, TopWrite)
@@ -210,3 +327,149 @@ suite "trusted_writer_set_gate — judgment":
       if "byo-agent.yml" in note:
         sawKnown = true
     check sawKnown
+
+  test "R3: the real three-item job set matches exactly":
+    let tree = realTree()
+    check jobWriters(tree) == RealJobs
+    let v = judge(tree, declaredSet(RealJobs), @[], false)
+    check v.ok
+    check v.jobWriters == RealJobs
+
+  test "R3: a declared job missing from the tree fails":
+    let tree = @[scanOf(WriterPath, TopWrite),
+                 scanOf(AdmissionPath, AdmissionOneWriteJob)]
+    let v = judge(tree, declaredSet(RealJobs), @[], false)
+    check not v.ok
+    check "tws_declared_job_not_observed:" & AdmissionPath & "#mint-publish" in v.reasons
+    check "tws_job_not_declared:" & AdmissionPath & "#mint-prepare" notin v.reasons
+
+  test "R3: an extra observed job fails":
+    let tree = @[scanOf(WriterPath, TopWrite),
+                 scanOf(AdmissionPath, AdmissionExtraJob)]
+    let v = judge(tree, declaredSet(RealJobs), @[], false)
+    check not v.ok
+    check "tws_job_not_declared:" & AdmissionPath & "#extra-writer" in v.reasons
+
+  test "R2: a fourth job-level write relative to base fails":
+    let base = realTree()
+    let head = @[scanOf(WriterPath, TopWrite),
+                 scanOf(AdmissionPath, AdmissionExtraJob)]
+    let v = judge(head, declaredSet(), base, true)
+    check not v.ok
+    check "tws_job_level_write_added:" & AdmissionPath & "#extra-writer" in v.reasons
+
+  test "R2: the pre-existing real job-level writers pass against base":
+    let tree = realTree()
+    let v = judge(tree, declaredSet(), tree, true)
+    check v.ok
+    check v.jobWriters == RealJobs
+
+proc writeSet(root: string, body: string) =
+  writeFile(root / "config" / "trusted_writer_set.json", body)
+
+const
+  SetHead =
+    "{\n" &
+    "  \"schemaVersion\": \"axiom.trusted-writer-set.v1\",\n" &
+    "  \"trustedWriterWorkflow\": \".github/workflows/certificate-mint.yml\",\n" &
+    "  \"trustedAdmissionWorkflowSha\": \"" & AdmissionSha & "\""
+
+suite "trusted_writer_set_gate — loader":
+  test "absent trustedWriterJobs and [] produce identical judgment":
+    let root = getTempDir() / ("tws_loader_absent_" & $getCurrentProcessId())
+    defer: removeDir(root)
+    createDir(root / "config")
+    writeSet(root, SetHead & "\n}\n")
+    let absent = loadDeclaredSet(root)
+    writeSet(root, SetHead & ",\n  \"trustedWriterJobs\": []\n}\n")
+    let empty = loadDeclaredSet(root)
+    check absent.writerJobs.len == 0
+    check empty.writerJobs.len == 0
+    check absent.writerJobs == empty.writerJobs
+
+    let tree = realTree()
+    let va = judge(tree, absent, @[], false)
+    let ve = judge(tree, empty, @[], false)
+    check va.ok == ve.ok
+    check va.reasons == ve.reasons
+    check va.notes == ve.notes
+
+  test "loader reads and sorts the declared job set":
+    let root = getTempDir() / ("tws_loader_jobs_" & $getCurrentProcessId())
+    defer: removeDir(root)
+    createDir(root / "config")
+    let jobs = "\"" & RealJobs[2] & "\", \"" & RealJobs[0] & "\", \"" &
+               RealJobs[1] & "\""
+    writeSet(root, SetHead & ",\n  \"trustedWriterJobs\": [" & jobs & "]\n}\n")
+    let loaded = loadDeclaredSet(root)
+    check loaded.writerJobs == RealJobs
+
+suite "trusted_writer_set_gate — shell fixture":
+  test "undeclared job-level writer FAILs in required mode":
+    let root = freshFixture("undeclared")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, @[], true)
+    let (outp, code) = runShellGate(root, true)
+    check code == 1
+    check "tws_job_not_declared:" & AdmissionPath & "#mint-prepare" in outp
+    check "FAIL" in outp
+
+  test "fully enumerated job-level tree PASSes in required mode":
+    let root = freshFixture("enumerated")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, RealJobs, true)
+    let (outp, code) = runShellGate(root, true)
+    check code == 0
+    check "PASS" in outp
+
+  test "a declared job missing from the tree FAILs":
+    let root = freshFixture("missing")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionOneWriteJob, RealJobs, true)
+    let (outp, code) = runShellGate(root, true)
+    check code == 1
+    check "tws_declared_job_not_observed:" & AdmissionPath & "#mint-publish" in outp
+
+  test "an extra observed job FAILs":
+    let root = freshFixture("extra")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionExtraJob, RealJobs, true)
+    let (outp, code) = runShellGate(root, true)
+    check code == 1
+    check "tws_job_not_declared:" & AdmissionPath & "#extra-writer" in outp
+
+  test "live safety: absent field without the flag is a note, not a failure":
+    let root = freshFixture("live_absent")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, @[], false)
+    let (outp, code) = runShellGate(root, false)
+    check code == 0
+    check "PASS" in outp
+    check "NOTE" in outp
+    check "tws_job_not_declared:" notin outp
+
+  test "live safety: empty field without the flag is a note, not a failure":
+    let root = freshFixture("live_empty")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, @[], true)
+    let (outp, code) = runShellGate(root, false)
+    check code == 0
+    check "PASS" in outp
+    check "NOTE" in outp
+    check "tws_job_not_declared:" notin outp
+
+  test "a non-empty declaration is the live switch (exact set PASSes)":
+    let root = freshFixture("auto_exact")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, RealJobs, true)
+    let (outp, code) = runShellGate(root, false)
+    check code == 0
+    check "PASS" in outp
+
+  test "a non-empty declaration is the live switch (extra job FAILs)":
+    let root = freshFixture("auto_extra")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionExtraJob, RealJobs, true)
+    let (outp, code) = runShellGate(root, false)
+    check code == 1
+    check "tws_job_not_declared:" & AdmissionPath & "#extra-writer" in outp
