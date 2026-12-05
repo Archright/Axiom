@@ -88,7 +88,8 @@ Three checks, and the distinction between *not run* and *clean* is the whole poi
   `{"windows":[{"label","start","end"}]}`, inclusive at both ends. Without
   `--windows` the check reports `UNKNOWN`. A row **inside** a supplied window
   is a finding (exit `1`); the check is not an allowlist, and an empty
-  `{"windows":[]}` is a performed zero-match check.
+  `{"windows":[]}` is a performed zero-match check. Record the window count: a
+  zero-match result over an empty window set is not authorization coverage.
 - **Freshness** compares the newest recorded `pushed_at` against a
   caller-supplied age limit (`--max-age-days N`) and clock (`--now`). Without
   `--max-age-days` the check reports `UNKNOWN`, never `FRESH`.
@@ -133,7 +134,16 @@ The tool does not call the network. Collect first, then merge:
 ```bash
 gh api --paginate --slurp \
   "repos/Archright/Axiom/rulesets/rule-suites?ref=refs/heads/main&per_page=100&time_period=month&rule_suite_result=bypass" \
-  | jq -c 'add' > raw/bypass_refs_heads_main.json
+  | jq -c 'add' > raw/bypass_refs_heads_main.json.tmp
+
+# Fail closed: merge expects one non-empty array of row objects.
+jq -e 'type == "array" and length > 0 and all(.[]; type == "object")' \
+  raw/bypass_refs_heads_main.json.tmp > /dev/null || {
+  echo "feed shape invalid: expected one non-empty array of row objects" >&2
+  exit 1
+}
+
+mv raw/bypass_refs_heads_main.json.tmp raw/bypass_refs_heads_main.json
 
 ./bin/rule_suite_bypass_ledger merge \
   --raw raw/bypass_refs_heads_main.json \
@@ -146,23 +156,36 @@ collector must paginate: `--slurp` wraps the page arrays and `jq -c 'add'`
 flattens them into the single compact row array the tool reads. With one page
 the result is the response bytes (verified: 74 rows, 22,867 bytes, SHA-256
 `6db318ce...`); with several pages it is the ordered union of the page rows.
+The shape gate is not optional: `merge` refuses empty input, and `--slurp`
+without `add` would hand it an array of page arrays.
 
 ### When to collect (event-bound; no scheduler)
 
 A bypass landing can only be captured while it is inside the 30-day platform
 window. The event that creates the row is the landing itself, so capture is
 bound to that event: immediately after a break-glass landing, before the
-landing is considered complete, run the two commands above, then run `assert`
-and record its text output in the landing record:
+landing is considered complete, collect and merge (commands above), verify the
+landing is present, then run `assert` and record its three status lines
+verbatim in the landing record:
 
 ```bash
+jq -e --arg sha "<merge-after-sha>" 'any(.[]; .after_sha == $sha)' \
+  raw/bypass_refs_heads_main.json > /dev/null || {
+  echo "feed has not caught up with the landing; retry before the 30-day window rolls" >&2
+  exit 1
+}
+
 ./bin/rule_suite_bypass_ledger assert \
   --ledger ledger.jsonl \
   --first-parent <first-parent.txt> \
-  --max-age-days 30 --now <UTC ISO 8601> --json
+  --max-age-days 30 --now <UTC ISO 8601>
 ```
 
-Recording all three statuses is mandatory: `direct-push` is a proxy,
+A missing `after_sha` is feed lag, not a clean result. `--json` is optional and
+emits the same report as a machine-readable projection. Record the input
+identities with the three statuses: the ledger SHA-256, the first-parent
+SHA-256 and commit count, the window count, `--max-age-days`, and `--now` when
+pinned. Recording all three statuses is mandatory: `direct-push` is a proxy,
 `elevation-window` stays `UNKNOWN` unless an authoritative window document is
 supplied, and `freshness` is performed. Exit `0` alone is not an all-clean
 result (see "Assert semantics"). This procedure is the collector's trigger; no
@@ -231,7 +254,7 @@ records a controlled probe establishing that:
 - **Record completeness.** All 26 real entries carry all ten fields, correctly
   typed, no extras, `pushed_at` uniformly 25 chars, ids unique.
 - **`assert` both ways.** With a real first-parent set: `PASS`, exit 0. Without:
-  `UNKNOWN` for both checks, exit 0. With a deliberately starved first-parent
+  `UNKNOWN` for the unsupplied checks, exit 0. With a deliberately starved first-parent
   set: `FINDING`, exit 1 — proving the check discriminates rather than always
   passing.
 - **Elevation windows** match exactly the three 2026-11-21 landings inside the

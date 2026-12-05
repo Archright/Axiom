@@ -417,61 +417,85 @@ decisions and the observed state at closure; it does not rewrite sections 1-3.
   immediately after every break-glass landing, before the landing is considered
   complete. The durable procedure is the ledger README, "When to collect
   (event-bound; no scheduler)".
-- `observation.yml` and `probe-merge-queue.yml` remain out of scope and are
-  removed from this epoch's remaining-items backlog. Section 1A.3 already
-  records the audit: both carry a 10-minute job bound, are neither required nor
-  App-17, and no separate PR is planned. This closes the backlog item; it does
-  not change those workflows.
+- `observation.yml` and `probe-merge-queue.yml` are out of this epoch's scope.
+  Decision (Q3-a): the existing 10-minute job bound is accepted as sufficient
+  for these non-required workflows; no 6-minute step bound, no separate PR, and
+  no tracking item are planned in this epoch. This supersedes section 2.5's
+  "separate normal PR" note; section 1A.3's no-PR note is consistent.
+  `observation.yml` is FROZEN by the `.github/**` glob (modification = FAIL) and
+  `probe-merge-queue.yml` is CONTROLLED with a frozen exception; any future
+  change would require the corresponding repository-surface policy or waiver
+  path, not a normal PR.
 
 ### 4.2 Population clarification (one line for section 2.6)
 
-The n>=5 decision sample and the n>=20 SLO sample in section 2.6 are the
-`merge_group` cohort of `docs/spec/ci_critical_path_metric.md` section 1.2
-(terminal attempt, naturally occurring merge-queue runs). The post-merge `main`
-`push` run remains part of the n=1-2 smoke only. The metric formulas are
-unchanged; this supersedes only the ambiguity in the words "post-merge
-observations".
+Section 2.6's samples use the cohort already defined by
+`docs/spec/ci_critical_path_metric.md` section 1.2: terminal-attempt
+`merge_group` runs only. The post-merge `main` `push` run is a smoke-only
+observation (section 2.6 and 1A.4), never part of that cohort. "Post-merge
+observations" in section 3.6 is temporal (observations after the landing), not
+the `push` event. The metric formulas and the per-workflow unit are unchanged;
+this record does not create a second population definition.
 
 ### 4.3 Observed state at closure
 
-- merge_group cohort: n=15 (3 queue cycles; the union with the four post-merge
-  push runs is n=19). The n>=5 decision trigger is met; report: wall
-  max/median 347/278 s, checkout max/median 8/5 s, job span max/median 249/74 s,
-  queue wait 387/360/369 s. p95 is INCOMPLETE at n<20; no SLO claim is made.
-- Bound check: 19/19 runs pass; maximum in-scope checkout 9 s; maximum in-scope
-  job span 249 s against its 1800 s bound.
+- The merge_group sample is 3 queue cycles (PRs #1042, #1043, #1044). The
+  canonical unit in `docs/spec/ci_critical_path_metric.md` is per workflow, and
+  `wallSeconds` is never max-folded across workflows. Each in-scope workflow
+  therefore has n=3, and queue wait has n=3. n>=5 is not met, so the n>=5
+  decision is not made; p95 is INCOMPLETE at n<20; no SLO claim is made.
+- Descriptive only at n=3 (not a decision or SLO): per-workflow wall
+  max/median (s): slice 310/301, publication 289/278, admission 347/327,
+  generation 22/11, bsec 82/73. Per-workflow maximum in-scope checkout (s):
+  8/8/4/7/7. Per-workflow maximum in-scope job span (s): 168/249/22/22/82.
+  Queue wait: 387/360/369 s (max 387, median 369).
+- Bound check (per run, not a statistical decision): 19/19 runs pass; maximum
+  in-scope checkout 9 s; maximum in-scope job span 249 s against its 1800 s
+  bound.
 - Ledger: 74 rows; the live feed and the ledger are byte-identical (SHA-256
   `6685919590651b2bc59b6405536cef351adb9ee41400dd05d3d61e708d0857b3`);
-  direct-push check PERFORMED and clean over a 495-commit first-parent set;
-  freshness FRESH (0 d / 30 d); elevation-window check UNKNOWN (no authorized
-  window document was supplied, so it is not a clean result).
+  direct-push check PERFORMED with no finding under the supplied 495-commit
+  first-parent set; freshness FRESH (0 d / 30 d); elevation-window check UNKNOWN
+  (no `--windows` document was supplied, so it is not a clean result). Command:
+  `./bin/rule_suite_bypass_ledger assert --ledger ledger.jsonl --first-parent
+  <first-parent.txt> --max-age-days 30 --now <UTC ISO 8601>`.
 - Platform contract: GitHub documents `jobs.<job_id>.steps[*].timeout-minutes`
   as "The maximum number of minutes to run the step before killing the process"
   (maximum 360;
-  https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax),
-  and `jobs.<job_id>.timeout-minutes` as automatic job cancellation. The runner
-  maps the step key for both `run` and `uses` steps, and cancellation ends in a
-  process-tree kill. A readback at `21191eeb` counted 36 timeout keys: 18
-  job-level values (including the eight reduced in this change) and 18
-  step-level checkout bounds. An invalid step key is a hard workflow error, so
-  the green workflow parses also prove the key is accepted.
-- The 18 checkout bounds are therefore enforced at the step level; the job
-  bounds (10-20 min) remain the backstop. No claim narrowing is required for
-  this landing.
+  https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
+  The key is step-scoped (a sibling of `run` and `uses`); ADR-0549 shows it on a
+  `uses:` step, and the runner evaluates it for action steps
+  (`src/Runner.Worker/ActionRunner.cs`). When the timer fires, the runner marks
+  the step failed and cancels its token; the job normally fails.
+  `jobs.<job_id>.timeout-minutes` independently cancels the job. A readback at
+  `21191eeb` counted 36 timeout keys: 18 job-level values (including the eight
+  reduced in this change) and 18 step-level checkout bounds. An invalid step
+  key is a hard workflow error, so the green workflow parses also prove the key
+  is accepted.
+- The 18 checkout bounds are enforced at the step level; the job bounds
+  (10-20 min) remain the backstop. The claim is the narrow one: a normal
+  59-minute checkout cannot complete inside a 10-20 minute job. The bound is not
+  a guarantee that every descendant process or container is reaped: Linux
+  descendant/container termination is not guaranteed, cancellation can take up
+  to five minutes, and `always()`/post steps can still run after cancellation.
+  No claim narrowing is required for the job-completion cap.
 - Fallback, not a current finding: if a future platform change is shown not to
-  honor step-level termination of work inside a `uses:` action, the claim
-  narrows to the job-level bound (10-20 min) and no new epoch or break-glass is
-  opened; the step bounds remain defense-in-depth only.
+  terminate the step process inside a `uses:` action, the claim narrows to the
+  job-level bound (10-20 min) and no new epoch or break-glass is opened; the
+  step bounds remain defense-in-depth only. Descendant/container reaping is an
+  accepted residual risk, not a verified property.
 
 ### 4.4 Residual items
 
-- The n>=20 SLO sample remains deferred until 20 merge_group observations
-  accumulate; p95 stays INCOMPLETE until then.
+- The n>=20 SLO sample remains deferred until the per-workflow merge_group
+  sample reaches 20 observations; p95 stays INCOMPLETE until then.
 - No scheduled collector exists. The event-bound procedure runs at each
   break-glass landing; the owner-only audit-log UI (180-day retention) is a
   manual fallback for a landing that may have been missed outside that lane.
 - The elevation-window check is not an allowlist: a match inside a supplied
   window is a finding, while the tool header says an expected bypass is not a
   defect. That documentation/semantic mismatch is recorded as a follow-up
-  candidate and is not patched here. Direct-push detection is likewise a proxy,
-  not proof.
+  candidate and is not patched here. An empty `{"windows":[]}` is a performed
+  zero-match check, not authorization coverage, and a direct-push row with a
+  missing or non-string `after_sha` is skipped; both are documented limitations,
+  not clean results. Direct-push detection is likewise a proxy, not proof.
