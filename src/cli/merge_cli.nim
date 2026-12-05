@@ -747,7 +747,29 @@ const
     "tests/fixtures/rust/axiom_impl_probe/README.md",
     "tests/fixtures/rust/synth_enum_tag.README.md",
     "tests/fixtures/rust/synth_enum_tag.synthetic.json",
-    "tests/unit/test_llbc_to_canonical.nim"]
+    "tests/unit/test_llbc_to_canonical.nim",
+    # Amendment A16 (2026-12-05, canonical external replay claim): the rotation
+    # subject is the trusted claim-boundary change (claim_authority.nim,
+    # evidence_calculus.nim, assurance_profile.nim) that binds
+    # `psReplayCounterexample` to `clDisproved` only for an adopted universal
+    # documentation proposition at an exact in-domain input. The seven paths
+    # below are the measured PR #1040 merge_group `ROT_ALLOWLIST` companions
+    # (run 47497274483: 13 changed paths, 6 already allowed, exactly 7 outside):
+    # the binding contract, the docs-only classification evidence, the two
+    # boundary/dispatch tests, and the three preflight/probe/acceptance tools.
+    # The remaining companions in this delta are already allowed -- the closure
+    # members themselves, the closure pin, Makefile, the generated type
+    # registry, `src/cli/merge_cli.nim` (closure member), `tests/cli/
+    # test_merge_cli.nim` (A2 companion) and `docs/adr/**` (RotationAdrGlob).
+    # Enumeration only -- no globs (A4 rule); non-member production `src/`
+    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A16.
+    "docs/evidence/serde_json_isf64_docs_only_classification_2026-12-05.md",
+    "docs/spec/external_replay_claim_contract.md",
+    "tests/unit/test_serde_isf64_replay_display.nim",
+    "tests/verification/test_replay_claim_authority.nim",
+    "tools/verification/serde_isf64_acceptance.nim",
+    "tools/verification/serde_isf64_preflight.nim",
+    "tools/verification/serde_isf64_replay_claim.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
