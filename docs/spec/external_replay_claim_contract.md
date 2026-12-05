@@ -135,16 +135,24 @@ read-only and emits a canonical JSON report. A missing or mismatched check is a
 
 ## 7. Next-slice trigger
 
-The next target is selected only by this one criterion:
+The next target is selected only by this frozen rubric; all four checks must
+hold:
 
-> an observed mismatch survives documentation-contract clarification **and** the
-> target has `requirementSourceStatus == "recordedBinding"` with
-> `confirmation.grounds.E1.present == true` — i.e. a real behavior/contract
-> violation that requires a code change.
+| # | Check | Authority |
+|---|---|---|
+| R1 | The mismatch reproduces on the pinned subject (commit + module sha256) and survives the recorded documentation clarification. | probe identity + grounds `anomaly.observationQuartet` |
+| R2 | `requirementSourceStatus == "recordedBinding"`. | grounds |
+| R3 | `confirmation.grounds.E1` is present and not voided (effective), and the C-quartet is complete. | `assessGrounds` |
+| R4 | The claim authority returns `clDisproved` with `solverEvidence=false` and `replayability=true`, in the declared domain, with a minimal code-change hypothesis that does not expand the product contract. | claim projection + review |
 
-A docs-contract mismatch with a recorded disclaimer stays `BUG_SUSPECTED` and
-does not open the next slice. A target whose E1 is absent or whose source is
-not binding is a research observation, not a next slice.
+Failing any check is a research observation, not a next slice. Severity,
+CVE/popularity, "looks wrong", a single failing test, recency, or an open
+upstream issue are **not** criteria. A docs-contract mismatch with a recorded
+disclaimer stays `BUG_SUSPECTED` and opens no next slice.
+
+Current result: `SPEC-SERDE-ISF64-AP` satisfies R1 but fails R2 and R3
+(`recordedDisclaiming`, E1 absent), so it remains `BUG_SUSPECTED` and opens no
+next slice.
 
 ## 8. Non-goals
 
