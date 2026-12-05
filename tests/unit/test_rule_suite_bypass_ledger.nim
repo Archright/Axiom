@@ -236,6 +236,62 @@ proc main() =
   check "parseJsonl: non-object line fails":
     assert not parseJsonl("[1,2,3]\n").ok
 
+  # ── ledger schema enforcement at the parse boundary ─────────────────────
+  echo "=== parseJsonl schema enforcement ==="
+
+  check "parseJsonl: canonical row accepted":
+    let p = parseJsonl(renderJsonl(@[entry(1, "2026-11-21T11:40:45+09:00")]))
+    assert p.ok
+    assert p.rows.len == 1
+    assert p.rows[0].len == 10, "a decoded row is the ten-field canonical entry"
+
+  check "parseJsonl: missing after_sha rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw.delete("after_sha")
+    assert not parseJsonl($raw & "\n").ok,
+      "missing after_sha must not reach findDirectPushes as a skipped row"
+
+  check "parseJsonl: non-string after_sha rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["after_sha"] = %42
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: missing another required field rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw.delete("actor_id")
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: wrong field type rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["repository_id"] = %"1454952493"
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: non-integer id rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["id"] = %"1"
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: unparsable pushed_at rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["pushed_at"] = %"not-a-timestamp"
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: extra field is not canonical and rejects the whole file":
+    # `canonicalEntry` drops extras from the API FEED; the ledger itself is
+    # the fixed-field-set bytes, so an extra field here is a different,
+    # non-canonical schema and must fail closed rather than be projected away.
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["evaluation_result"] = %"bypass"
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: one bad line fails the whole file":
+    let good = $entry(1, "2026-11-21T11:40:45+09:00")
+    var bad = entry(2, "2026-11-22T11:40:45+09:00")
+    bad.delete("after_sha")
+    let p = parseJsonl(good & "\n" & $bad & "\n")
+    assert not p.ok, "a ledger with one non-canonical line is not 'mostly right'"
+    assert p.rows.len == 0, "a failed parse must not leak partial rows"
+
   # ── direct-push detection ────────────────────────────────────────────────
   echo "=== direct-push detection ==="
 
@@ -265,6 +321,9 @@ proc main() =
     let p = parseWindows(doc)
     assert p.ok
     assert p.windows.len == 1
+
+  check "windows: empty array is an error, NOT zero matches":
+    assert not parseWindows(%*{"windows": []}).ok
 
   check "windows: malformed document is an error, NOT 'no windows'":
     let doc = %*{"windows": [{"label": "w1", "start": "nope", "end": "nope"}]}
@@ -320,6 +379,21 @@ proc main() =
     let txt = renderReport(judge(rows, fp, true, @[], false, 0'i64, 0'i64, false))
     assert txt.contains("PASS")
     assert txt.contains("UNKNOWN"), "the unrun check must still be flagged"
+
+  check "judge: window match is a finding (exit 1)":
+    let doc = %*{"windows": [{"label": "w1",
+                              "start": "2026-11-21T00:00:00+09:00",
+                              "end": "2026-11-21T23:59:59+09:00"}]}
+    let p = parseWindows(doc)
+    assert p.ok
+    let rows = @[entry(1, "2026-11-21T11:40:45+09:00")]
+    let r = judge(rows, initHashSet[string](), false, p.windows, true,
+                  0'i64, 0'i64, false)
+    assert r.windowCheckable
+    assert r.windowMatches.len == 1
+    assert r.isFinding, "a window match must be a finding (exit 1)"
+    assert reportJson(r)["finding"].getBool()
+    assert renderReport(r).contains("FINDING")
 
   check "judge: json projection distinguishes PERFORMED from UNKNOWN":
     let rows = @[entry(1, "2026-11-21T11:40:45+09:00", afterSha = "k")]

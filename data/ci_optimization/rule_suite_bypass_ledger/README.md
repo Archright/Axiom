@@ -49,6 +49,10 @@ repository_name, pushed_at, result
 API fields outside this set (notably `evaluation_result`) are **dropped, not
 guessed**. Dropping is what makes a re-fetch of unchanged data a no-op diff; if
 extra fields were carried, every upstream API addition would churn the ledger.
+The drop rule applies to the API feed at `merge` time. The ledger decoder
+(`parseJsonl`) enforces this exact ten-field set: a line missing or mistyping
+a field, or carrying an extra field, fails the whole file with exit `2` — a
+ledger with one non-canonical line is not "mostly right."
 
 Entries are sorted by `(absolute pushed_at instant, id)`. The instant is parsed
 arithmetically from the `±HH:MM` offset rather than through `std/times`, because
@@ -83,13 +87,17 @@ Three checks, and the distinction between *not run* and *clean* is the whole poi
   clause 1 forbids unbounded history walks under the depth-1 CI path. An empty
   first-parent file is an error, not a pass. The check is a proxy, not proof: an
   `after_sha` that remains on the first-parent chain is in the set and is not
-  flagged, and a row with a missing `after_sha` is skipped rather than flagged.
+  flagged. A ledger row missing or carrying a non-string `after_sha` is not a
+  canonical ledger entry: the ledger parse fails closed (exit `2`) rather than
+  skipping the row.
 - **Elevation windows** match `pushed_at` against caller-supplied
   `{"windows":[{"label","start","end"}]}`, inclusive at both ends. Without
   `--windows` the check reports `UNKNOWN`. A row **inside** a supplied window
-  is a finding (exit `1`); the check is not an allowlist, and an empty
-  `{"windows":[]}` is a performed zero-match check. Record the window count: a
-  zero-match result over an empty window set is not authorization coverage.
+  is a finding (exit `1`); the check is not an allowlist. An empty
+  `{"windows":[]}` is an input error (exit `2`), symmetric with an empty
+  first-parent set: a supplied document must declare at least one interval.
+  Record the window count: a zero-match result over a non-empty set is
+  performed, but it is not authorization coverage.
 - **Freshness** compares the newest recorded `pushed_at` against a
   caller-supplied age limit (`--max-age-days N`) and clock (`--now`). Without
   `--max-age-days` the check reports `UNKNOWN`, never `FRESH`.
@@ -181,7 +189,9 @@ jq -e --arg sha "<merge-after-sha>" 'any(.[]; .after_sha == $sha)' \
   --max-age-days 30 --now <UTC ISO 8601>
 ```
 
-A missing `after_sha` is feed lag, not a clean result. `--json` is optional and
+A missing `after_sha` in the raw feed is feed lag, not a clean result: `merge`
+refuses a non-canonical row (exit `2`), so retry before the 30-day window rolls.
+`--json` is optional and
 emits the same report as a machine-readable projection. Record the input
 identities with the three statuses: the ledger SHA-256, the first-parent
 SHA-256 and commit count, the window count, `--max-age-days`, and `--now` when
@@ -253,12 +263,17 @@ records a controlled probe establishing that:
   produce byte-identical output (`diff` clean). This is the tool's core promise.
 - **Record completeness.** All 26 real entries carry all ten fields, correctly
   typed, no extras, `pushed_at` uniformly 25 chars, ids unique.
+- **Ledger schema boundary.** `parseJsonl` rejects the whole file on a missing,
+  mistyped, or extra field, and on an unparsable `pushed_at`; the tracked
+  74-row ledger is accepted unchanged (exit 0). A missing/non-string
+  `after_sha` can no longer be silently skipped into a `PASS`.
 - **`assert` both ways.** With a real first-parent set: `PASS`, exit 0. Without:
   `UNKNOWN` for the unsupplied checks, exit 0. With a deliberately starved first-parent
   set: `FINDING`, exit 1 — proving the check discriminates rather than always
   passing.
 - **Elevation windows** match exactly the three 2026-11-21 landings inside the
-  declared interval, and exit 1.
+  declared interval, and exit 1. An empty `{"windows":[]}` document exits 2,
+  symmetric with an empty first-parent file.
 - **Freshness discriminates.** Against the tracked ledger (newest row
   `2026-11-24T19:58:18+09:00`) with `--max-age-days 2` and the real clock:
   `FRESH (age=0d, limit=2d)`, exit 0. With the newest row mutated backwards five
@@ -268,11 +283,12 @@ records a controlled probe establishing that:
   after the newest row → `FRESH (age=2d, limit=2d)`, exit 0; exactly `N+1` days
   → `STALE (age=3d, limit=2d)`, exit 1; `--now` one hour *before* the newest row
   → `FUTURE`, exit 1.
-- **Nine negative cases** each exit 2: conflicting bytes for one id, empty merge,
-  malformed windows document, empty first-parent file, malformed ledger line,
-  missing argument, no subcommand, non-array raw input. The two fail-closed cases
-  were also checked to write no output file. `--max-age-days 0`, `-1`, `abc`, a
-  bare `--max-age-days`, and a malformed `--now` each exit 2 as well.
+- **Ten negative cases** each exit 2: conflicting bytes for one id, empty merge,
+  empty windows document, malformed windows document, empty first-parent file,
+  malformed ledger line, missing argument, no subcommand, non-array raw input.
+  The two fail-closed cases were also checked to write no output file.
+  `--max-age-days 0`, `-1`, `abc`, a bare `--max-age-days`, and a malformed
+  `--now` each exit 2 as well.
 - **Non-vacuity of the tests.** Two mutations of the tool (disabling conflict
   detection; removing the sort) each make the suite fail. The suite is not
   merely green.

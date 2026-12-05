@@ -27,10 +27,11 @@
 ##      (tools/ci/git_access_scan.sh clause 1), so this tool takes the set
 ##      from the caller and reports UNKNOWN when it is absent rather than
 ##      silently reporting zero findings.
-##   3. elevation-window overlap — a landing that is *expected* to bypass is
-##      not evidence of a defect. The windows are an INPUT (a JSON document
-##      of [start, end] intervals); with no windows document every landing is
-##      UNKNOWN, never "unexplained".
+##   3. elevation-window overlap — a landing inside a caller-supplied window
+##      is a FINDING. The windows are an INPUT, not an allowlist: "expected
+##      to bypass" is not a clean verdict, and the report names the window
+##      that matched. With no windows document every landing is UNKNOWN,
+##      never "unexplained".
 ##   4. freshness — the ledger is only evidence about the window it covers.
 ##      A ledger whose newest row is months old says nothing about the
 ##      bypasses of the last month, so "0 findings" over stale contents is
@@ -73,12 +74,13 @@
 ##         1 = FINDING — a direct push, an elevation-window match, or
 ##             freshness STALE. Any one of them makes the exit non-zero.
 ##         2 = usage/config/parse error, or a judgment that could not be
-##             performed (unparsable ledger, empty first-parent set,
-##             malformed windows document, non-positive --max-age-days).
+##             performed (unparsable ledger, empty first-parent set, empty
+##             or malformed windows document, non-positive --max-age-days).
 ##       A check that was not supplied is reported UNKNOWN in the text AND
 ##       in the JSON; UNKNOWN never exits 1, because "not asked" is not
-##       "found", and never exits 0 as a clean result either — the UNKNOWN
-##       line is the finding-shaped notice, printed unconditionally.
+##       "found". Exit 0 means no finding among the checks that ran; it is
+##       not a statement that all three checks were performed. The UNKNOWN
+##       line is printed unconditionally so that gap is never hidden.
 ##
 ##       `--now` exists so the freshness judgment is reproducible: the
 ##       wall clock is read exactly once, in `runAssert`, and passed in as a
@@ -311,9 +313,17 @@ proc parseJsonl*(text: string): tuple[ok: bool; rows: seq[JsonNode]] {.raises: [
   ## step sits with the other input boundaries and every judgment below
   ## receives already-parsed nodes.
   ##
-  ## Semantics: one JSON object per LF-terminated line. Blank lines are
-  ## tolerated (a trailing newline is not a record); any unparsable line
-  ## fails the whole file — a ledger with one bad line is not "mostly right".
+  ## Semantics: one CANONICAL ledger object per LF-terminated line — exactly
+  ## the ten `LedgerFieldOrder` fields, correctly typed, with an integer `id`
+  ## and a parsable `pushed_at`. Blank lines are tolerated (a trailing newline
+  ## is not a record); any line that is not a canonical entry fails the whole
+  ## file — a ledger with one bad line is not "mostly right".
+  ##
+  ## Extra fields are rejected rather than projected away: `canonicalEntry`
+  ## drops API extras at the merge feed boundary, so a ledger line carrying
+  ## one is not the fixed-field-set bytes `renderJsonl` would emit. Accepting
+  ## it here would make `parseJsonl` a second, looser schema than the one the
+  ## ledger claims.
   var rows: seq[JsonNode] = @[]
   for line in text.splitLines():
     let trimmed = line.strip()
@@ -326,7 +336,14 @@ proc parseJsonl*(text: string): tuple[ok: bool; rows: seq[JsonNode]] {.raises: [
       return (false, @[])
     if node.isNil or node.kind != JObject:
       return (false, @[])
-    rows.add(node)
+    let canon = canonicalEntry(node)
+    if canon.isNil:
+      return (false, @[])
+    if node.len != LedgerFieldOrder.len:
+      return (false, @[])
+    if toEntry(canon).isNone:
+      return (false, @[])
+    rows.add(canon)
   (true, rows)
 
 func renderJsonl*(rows: seq[JsonNode]): string {.raises: [].} =
@@ -386,11 +403,15 @@ func parseWindows*(doc: JsonNode):
     tuple[ok: bool; windows: seq[Window]] {.raises: [].} =
   ## Pure: `{"windows": [{"label", "start", "end"}]}`. Every window must
   ## parse; a malformed elevation document is a configuration error, not
-  ## "no windows" — the two would produce opposite audit conclusions.
+  ## "no windows" — the two would produce opposite audit conclusions. An
+  ## empty array is the same error: a supplied document that declares no
+  ## interval performed no check, so it must not produce a zero-match PASS.
   if doc.isNil or doc.kind != JObject:
     return (false, @[])
   let arr = field(doc, "windows")
   if arr.isNil or arr.kind != JArray:
+    return (false, @[])
+  if arr.len == 0:
     return (false, @[])
   var windows: seq[Window] = @[]
   for w in arr.items:
@@ -554,7 +575,8 @@ func renderReport*(report: LedgerReport): string {.raises: [].} =
   elif report.windowMatches.len == 0:
     result.add("  elevation-window check: no landing inside a declared window\n")
   else:
-    result.add("  elevation-window check: " & $report.windowMatches.len &
+    result.add("  elevation-window check: FINDING — " &
+               $report.windowMatches.len &
                " landing(s) inside declared window(s):\n")
     for m in report.windowMatches:
       result.add("    - " & scalar(m, "id") & " " & scalar(m, "pushed_at") &
@@ -739,7 +761,7 @@ proc runAssert(args: seq[string])
     let doc = readJsonFile(windowsPath)
     let parsedWindows = parseWindows(doc)
     if not parsedWindows.ok:
-      fail("malformed windows document: " & windowsPath)
+      fail("empty or malformed windows document: " & windowsPath)
     windows = parsedWindows.windows
     windowsSupplied = true
 
