@@ -134,6 +134,49 @@ writer set, and the trust-surface manifest are byte-identical to live `main`.
 | stale queue refs | `gh-readonly-queue/main/pr-120-*` and `pr-122-*` exist for PRs #120 and #122, both merged 2026-11-18; they are not queue entries |
 | PR #1037 | open, not draft, `autoMergeRequest: null`, mergeable |
 
+### 1A.6 Base drift before landing (2026-12-05)
+
+While the final head was being verified, live `main` advanced a third time.
+PR #1040 entered the merge queue at 09:03:32Z and merged at 09:09:45Z through
+the ordinary queue path: neither ruleset was modified for it (both still read
+`updated_at` 06:01Z and `bypass_actors: []`). The merge commit of PR #1040 is
+`9979381f7973657ceb345b53964b4cf6017c7528`. Its 16 changed files (the Makefile,
+the trusted checker closure, one ADR, two spec or evidence documents, merge CLI
+and trusted-core sources, a generated registry, three tests, and three
+verification tools) do not include any path of the 1A.1 table.
+
+A mechanical readback compared all twelve frozen-surface paths between the
+re-freeze commit and the new head of `main`: the five workflows,
+`admission-check.yml`, `certificate-mint.yml`, `release-ship.yml`, the epoch
+manifest, the trusted writer set, the merge admission policy, and the
+trust-surface manifest are all byte-identical. The epoch is still `N+20` and
+the production pin is still `81829f829af9ebc09b2d8396a93946f5850a26ef`. The 1A.1
+freeze therefore still pins the exact active CI contents; only the commit
+pointer of live `main` moved.
+
+The test-merge commit that CI evaluated for head `663ba582` has the new head of
+`main` as its first parent and that head as its second parent, so the required
+workflows were exercised on the real landing configuration.
+
+This subsection supersedes one statement of 1A.4: the landing `parent1` is no
+longer required to be `02738b63`. The branch base stays `02738b63` (no further
+`update-branch`), and the landing merge takes `parent1` from live `main`. Let
+`L` be the head of live `main` at merge time. The landing is admissible only
+when every condition below holds. Each one is checked mechanically immediately
+before the first ruleset mutation and recorded in section 3.
+
+1. Every path of the 1A.1 table is byte-identical between `02738b63` and `L`.
+   If any path differs, stop: freeze, record, and final head are repeated at
+   the new base.
+2. When `L` is not `02738b63`, an additional annotated freeze tag
+   `ci-frozen-2026-12-05-merge-queue-timeout-bound-n20-<short L>` is created at
+   `L` and pushed before the mutation. Freeze tags are never moved or deleted.
+3. The six paths this PR changes (five workflows plus this record) have the
+   same blob in the predicted landing tree `merge(L, final head)` as in the
+   final head itself, so the checks that ran on the head validate exactly what
+   lands.
+4. The merge queue has zero entries.
+
 ## 2. RECORD (step 2)
 
 ### 2.1 Change summary
