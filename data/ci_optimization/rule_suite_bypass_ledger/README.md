@@ -191,7 +191,7 @@ supplied, and `freshness` is performed. Exit `0` alone is not an all-clean
 result (see "Assert semantics"). This procedure is the collector's trigger; no
 scheduled workflow, PAT, or second writer is added.
 
-The platform does not offer a license-free API-owned bypass ledger: the
+The platform does not offer a no-cost API-owned bypass ledger: the
 rule-suites endpoint is the only event-time API, the org audit-log API is
 Enterprise-only, and a scheduled Actions collector with `GITHUB_TOKEN` cannot
 read rule suites (missing Administration permission). The JSONL ledger
