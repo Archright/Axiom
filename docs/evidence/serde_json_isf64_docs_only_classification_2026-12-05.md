@@ -21,7 +21,7 @@ result.
 
 ## 2. Pinned documentation
 
-At the pinned commit, `src/number.rs:106-113` says, in relevant part:
+The documentation attached to the pinned subject commit, at `src/number.rs:106-113`, states the following sentence:
 
 > Returns true if the Number can be represented by f64.
 > For any Number on which is_f64 returns true, as_f64 is guaranteed to return
