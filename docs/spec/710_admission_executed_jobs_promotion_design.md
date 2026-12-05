@@ -271,12 +271,7 @@ In the same atomic PR:
 
 - `src/gate/slice_catalog.nim`: set `SL-09.implemented: true`; add `certificate-mint.yml` to `SL-09.engineFiles`; add the `(P6) [B2] (c) gateway lane conclusion` step as the SL-09 consumption point. The existing SL-09 `runner-pool-acceptance.yml` steps remain.
 - `config/policy/epoch_manifest.json`: `ciEpochId: "N+21"`, add `SL-09` to `implementedSlices`, remove it from `notYetImplementedSlices`, leave `productionExecutionPin` unchanged.
-- `src/cli/merge_cli.nim` `RotationAllowlistExtra`: add the changed non-pin paths needed by this rotation, at minimum:
-  - `.github/workflows/runner-pool-acceptance.yml`
-  - `.github/workflows/admission-gate-v2.yml`
-  - `.github/workflows/release-ship.yml`
-  - `tests/ci/test_vs0_admission_aggregate_fail_closed.nim`
-  - any additional changed path measured by `git diff --name-only` that is outside `pin@B` keys and outside `docs/adr/**`.
+- Do **not** add `RotationAllowlistExtra` entries for this PR. Measured classification is **NORMAL**: none of the changed paths is a trusted-checker-closure member (`bin/reanchor_pin --ref HEAD` reports `OK no-drift`). The reason the break-glass lane is required is the **App trust-surface manifest**, which protects `admission-gate-v2.yml`, `certificate-mint.yml`, `runner-pool-acceptance.yml`, `test_vs0_admission_aggregate_fail_closed.nim`, and `epoch_manifest.json`. `release-ship.yml` and `src/gate/slice_catalog.nim` are not in that manifest.
 - Do not change `config/trusted_writer_set.json`. The pin record and `productionExecutionPin` remain the existing values.
 - Do not change `config/policy/trust_surface_manifest.json` unless the path set actually changes; a path-set change would be a separate trust-surface decision.
 
