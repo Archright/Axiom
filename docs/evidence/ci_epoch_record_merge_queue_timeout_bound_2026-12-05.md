@@ -155,14 +155,15 @@ pre-change body in a `finally` path.
 
 ## 3. LANDING RECORD (append-only; to be completed after merge)
 
-| Item | Value |
-|---|---|
-| PR | TBD |
-| PR head | TBD |
-| merge commit | TBD |
-| merge-group run IDs | TBD |
-| post-merge `main` run | TBD |
-| n=1-2 smoke observations | TBD |
-| n>=5 decision sample | TBD |
-| n>=20 SLO sample | TBD |
-| bypass ledger entry | TBD |
+The following fields are intentionally pending at freeze time and will be
+appended after the audited merge and the observation windows.
+
+- The pull request number is pending.
+- The pull request head commit is pending.
+- The native merge commit is pending.
+- The merge-group run identifiers are pending.
+- The post-merge main run is pending.
+- The one-to-two-run smoke observations are pending.
+- The five-run decision sample is pending.
+- The twenty-run SLO sample is pending.
+- The bypass ledger entry is pending.
