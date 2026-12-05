@@ -257,7 +257,7 @@ At `:416-455`:
 At the `[B2] (c)` block (`:2286-2331`), replace “a reason exists” with “the gateway lane job set, including its skipped set, is exactly the set derived from the decision envelope”:
 
 - On the promoted path, load the `ci-select-decision` artifact even when no gateway job was skipped; the full lane identity is checked, not only the skip list.
-- Read `mode`, `ciBootstrap`, and `gatewayTestScope`; validate them against the closed vocabularies and reject inconsistent envelopes (for example `mode=none` with a non-empty scope).
+- Read `mode`, `ciBootstrap`, and `gatewayTestScope`; validate them against the closed vocabularies and reject inconsistent envelopes (for example `mode=none` with a non-empty scope). Read `ciBootstrap` with explicit `true`/`false` branches: jq's `// empty` treats `false` as empty and would fail the valid `mode=none`/no-bootstrap paths (`docs/spec/jq_alternative_false_quirk.md`).
 - `ci-bootstrap` runs iff `mode=full`, or `mode=selected` and `ciBootstrap=true`; it is the only lane allowed to be skipped without the `not_selected` relation.
 - `candidate-build-arm` and `gateway-shard` run iff `mode=full`, or `mode=selected` and `gatewayTestScope=ALL`. When they skip, the jobs API represents the skipped matrix as one `gateway / gateway-shard` entry; when they run, it represents eight `gateway / gateway-shard (0..7)` entries.
 - `select`, `sl09-scope`, `gateway-identity-gate`, `proof-reconcile`, and `executed-jobs` must always be present and successful.
