@@ -1602,6 +1602,79 @@ suite "adjudicateRotation -- Amendment A16 rotation companion (canonical externa
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
 
+suite "adjudicateRotation -- Amendment A17 rotation companion (prove wiring)":
+  # The candidate PR-B delta: the closure members that consume/persist the
+  # canonical external replay claim (axiom_engine, upstream_report_cli,
+  # merge_cli), the rotation pin, the generated type registry, the A2 companion
+  # test, the already-allowed contract/ADR documents, and the two registered
+  # test companions. A17 registers exactly the two test paths and nothing else.
+  func a17Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a17b1\tsrc/cli/axiom_engine.nim",
+      "100644 blob a17b2\tsrc/cli/merge_cli.nim",
+      "100644 blob a17b3\tsrc/cli/upstream_report_cli.nim")
+  func a17PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a17h1\tsrc/cli/axiom_engine.nim",
+      "100644 blob a17h2\tsrc/cli/merge_cli.nim",
+      "100644 blob a17h3\tsrc/cli/upstream_report_cli.nim")
+
+  let a17Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/spec/external_replay_claim_contract.md",
+    "src/cli/axiom_engine.nim",
+    "src/cli/merge_cli.nim",
+    "src/cli/upstream_report_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/test_serde_isf64_replay_state.nim",
+    "tests/unit/test_upstream_report_cli.nim"]
+
+  test "PR-B's post-amendment candidate delta (10 paths) -> ROTATION (allowlist OK)":
+    let b = a17Pin()
+    let h = a17PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a17Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A17 admits the enumerated test paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a17Pin()
+    let h = a17PinH()
+    for sibling in @[
+      "tests/unit/test_serde_isf64_replay_state_extra.nim",
+      "tests/unit/test_upstream_report_other.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/cli/merge_cli.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A17 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a17Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["tests/unit/test_serde_isf64_replay_state.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A17 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a17Pin()
+    let h = a17PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a17Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a17Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
+
 suite "adjudicateRotation — stale old anchor (③ → NOT-ADMIT, single deny point)":
   test "pin@B key present but != derived(B) → NONE (ROT_OLD_PIN)":
     let b = lineSet("100644 blob a1\tci/checker.mk")

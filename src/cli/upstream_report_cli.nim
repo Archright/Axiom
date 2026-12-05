@@ -1386,9 +1386,19 @@ proc systemClock*(): string {.raises: [].} =
 
 proc loadSpecOverlay*(repoRoot: string; specRelPath: string): Result[JsonNode, string] {.axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Resolve the adopted overlay document named by the display's
+  ## `adoptedSpecRef.specRelPath`. Registry overlays name a basename under
+  ## config/spec (historical form); adoption claim overlays name their
+  ## repo-relative config/claims path (external_replay_claim_contract §9/§10).
+  ## Traversal is rejected; the claims form is restricted to the canonical
+  ## config/claims root.
   if not safeSpecRelPath(specRelPath):
     return err("unsafe spec overlay path (fail-closed): " & specRelPath)
-  let path = joinPath(joinPath(repoRoot, "config"), joinPath("spec", specRelPath))
+  let path =
+    if specRelPath.startsWith("config/claims/"):
+      joinPath(repoRoot, specRelPath)
+    else:
+      joinPath(joinPath(repoRoot, "config"), joinPath("spec", specRelPath))
   if not fileExists(path):
     return err("spec overlay not found (fail-closed): " & path)
   try:

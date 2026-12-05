@@ -171,3 +171,47 @@ not binding is a research observation, not a next slice.
 - **Grounds record**: `data/bug_attribution/SPEC-SERDE-ISF64-AP.json`.
 - **Report terminal**: `ax report --upstream --dry-run` only; zero upstream
   writes. `ax prove` remains local/offline.
+
+## 10. x prove display/state wiring (2026-12-05)
+
+The claim projection of §4 is canonical and engine-derived. This section
+defines the ONE consumer path that projects it into the existing x prove
+display/state carrier; it does not create a new outcome authority.
+
+**Input.** <AXIOM_STATE_DIR>/claims/*.json. Only documents whose schema is
+exactly xiom.serde-isf64-replay-claim.v1 are considered. A projection is
+applicable only when all of the following hold:
+
+1. claim.outcome and projection.outcome are clDisproved;
+2. claim.solverEvidence is alse and claim.replayability is 	rue;
+3. observation.expected and observation.observed are booleans and differ;
+4. projection.specificationId equals the specIdentity of an overlay under
+   config/claims/*.json that explicitSpecFromOverlay accepts;
+5. the overlay's pinned subject is verified against the actual subject
+   (probeSubjectIdentity/classifySubjectScope), and the projection's
+   subject.commit/subject.moduleSha256 agree with that pin;
+6. data/bug_attribution/<specId>.json passes ssessGrounds.
+
+**Output.** The existing display v3 + findingEvidence carrier, persisted by
+enderPersist to <AXIOM_STATE_DIR>/logs/ax_proof_state.json. The carrier
+contains one machine-FAIL row for the replay observation, the adopted overlay
+reference (config/claims/<overlay>), the grounds assessment, and the §2.2
+quartet line carrier (eplay.subjectGitRef, eplay.treeMerkle,
+eplay.moduleSha256, input.<key>=<value>, propertyViolated,
+eplay.verdict, and the reproduction fields). The claim outcome is never
+re-derived on this path: claim_authority/evidence_calculus remain its
+authority, and uildBugVerdictDisplayJson/ssessGrounds remain the ONE
+attribution authority.
+
+**Boundary.** x prove stays local/offline: no gh, no upstream write, and
+no new public report field, status, gate, or exit code. A projection that
+matches this subject but violates the interface fails closed (internal error);
+a projection for another subject or an unadopted specification is not
+applicable and leaves behavior unchanged. If several projections match, the
+run fails closed. x report --upstream resolves the doptedSpecRef
+config/claims/... path repo-relatively (the registry basename form under
+config/spec/ is unchanged).
+
+**Residual.** Canonical-main reproducibility evidence for this path is a
+separate follow-up. The docs-contract divergence remains BUG_SUSPECTED; no
+BUG_FOUND is claimed.

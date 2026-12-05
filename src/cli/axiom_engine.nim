@@ -7237,6 +7237,223 @@ proc runProofPipelineWithExit(task: ProofTask; cwdOverride: string;
       json.parseJson(proofReport.outputJson))
     result = ok(proofReport)
 
+const externalReplayClaimSchema* = "axiom.serde-isf64-replay-claim.v1"
+  ## The closed external replay claim projection interface (produced by
+  ## tools/verification/serde_isf64_replay_claim.nim; consumed here, never
+  ## re-derived). A document with this schema in $AXIOM_STATE_DIR/claims is
+  ## an explicit request to project its already-derived clDisproved claim
+  ## into the existing prove display/state carrier.
+
+func replayClaimTextLines(projection, grounds: JsonNode): seq[string] {.raises: [].} =
+  ## The §2.2 quartet line carrier, projected from the canonical observation
+  ## record (claim projection subject + grounds observationQuartet). This is
+  ## a serialization of already-decided evidence, not a new evidence source:
+  ## the claim projection supplies the subject binding, the grounds record
+  ## supplies the exact input / violated conjunct / replay observation.
+  result = @[]
+  let subject = projection{"subject"}
+  let quartet = grounds{"anomaly"}{"observationQuartet"}
+  let commit = subject{"commit"}.getStr("")
+  let tree = subject{"tree"}.getStr("")
+  let moduleSha = subject{"moduleSha256"}.getStr("")
+  if commit.len > 0: result.add("replay.subjectGitRef=" & commit)
+  if tree.len > 0: result.add("replay.treeMerkle=" & tree)
+  if moduleSha.len > 0: result.add("replay.moduleSha256=" & moduleSha)
+  let exactInput = quartet{"exactInput"}
+  if not exactInput.isNil and exactInput.kind == JObject:
+    for key, value in exactInput.fields:
+      if value.kind == JString:
+        result.add("input." & key & "=" & value.getStr(""))
+      else:
+        result.add("input." & key & "=" & $value)
+  let violation = quartet{"violationStatement"}.getStr("")
+  if violation.len > 0: result.add("propertyViolated=" & violation)
+  let replayVerdict = grounds{"corroboration"}{"machineRef"}{"replayVerdict"}.getStr("")
+  if replayVerdict.len > 0: result.add("replay.verdict=" & replayVerdict)
+  let reproduction = quartet{"reproduction"}
+  if not reproduction.isNil and reproduction.kind == JObject:
+    for key in ["replayCommand", "toolchain", "hostPlatform", "source"]:
+      let value = reproduction{key}.getStr("")
+      if value.len > 0: result.add("replay." & key & "=" & value)
+
+proc buildExternalReplayClaimCarrier*(projection, grounds, overlay: JsonNode;
+    probe: BugVerdictSubjectIdentity; specRelPath, specId, unitKey: string):
+    Result[tuple[runResult: CanonicalRunResult; display: JsonNode;
+      findingEvidence: JsonNode], string] {.raises: [CatchableError],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Projection of ONE already-decided replay claim into the existing display
+  ## v3 + findingEvidence carrier shapes. The caller owns the probe and the
+  ## grounds validation; this function only assembles the canonical machine
+  ## row (the replay observation's FAIL), the §2.2 quartet lines, and the one
+  ## governed unit block. The display builder re-reads the committed grounds
+  ## record (the ONE attribution authority) — the claim outcome itself is
+  ## never re-derived here.
+  let lines = replayClaimTextLines(projection, grounds)
+  if lines.len == 0:
+    return err("external replay claim produced no counterexample lines (fail-closed)")
+  let unitEvidence = %*{unitKey: {
+    "claimOutcome": "clDisproved",
+    "counterExample": lines}}
+  let wave = %*{"nodeReports": @[%*{
+    "nodeId": unitKey, "status": "failed",
+    "cacheHit": false, "dependencyDepth": 0}]}
+  let eligibility = %*{unitKey: "elProofCandidate"}
+  var runResult = buildCanonicalRunResult(@[wave], eligibility, @[@[unitKey]])
+  runResult.runOutcome = evaluateRunOutcome(runResult.runAccounting,
+    NoObligationProvenance(universeEnumerated: true,
+      source: "canonical_ogr_eligibility"), false)
+  if runResult.runOutcome.verdict != vrFail:
+    return err("external replay claim machine row did not project to FAIL (fail-closed)")
+  let unitLeg = collectUnitQuartet(runResult, unitEvidence, unitKey)
+  if not unitLeg.quartetComplete:
+    return err("external replay claim counterexample quartet is incomplete (fail-closed)")
+  let unitBlock = buildBugVerdictDisplayJson(runResult, unitEvidence, probe,
+    overlay, specRelPath, specId, unitKey)
+  if unitBlock.isNil:
+    return err("external replay claim display block could not be built (fail-closed)")
+  let findingEvidence = %*{unitKey: {
+    "claimOutcome": "clDisproved",
+    "rowStatus": unitLeg.rowStatus,
+    "machineVerdict": $runResult.runOutcome.verdict,
+    "machineEstablished": machineEstablishedOf(unitLeg),
+    "counterExample": unitLeg.quartetLines,
+    "quartetPayloadDigest": unitLeg.quartetPayloadDigest,
+    "subjectCommit": probe.commit,
+    "subjectBlob": probe.blob}}
+  ok((runResult: runResult, display: displayContainerJson(@[unitBlock]),
+    findingEvidence: findingEvidence))
+
+proc persistExternalReplayClaimDisplay*(stateRoot, sourceRoot: string):
+    Result[bool, string] {.raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Consume the closed external replay claim projection(s) under
+  ## `stateRoot/claims` and persist the existing display v3 + findingEvidence
+  ## carrier for the adopted claim overlay they cite.
+  ##
+  ## The claim outcome is ALREADY derived by claim_authority (the projection
+  ## is canonical); this proc never re-derives it. Its only job is the
+  ## existing display/state projection: one machine-FAIL row for the replay
+  ## observation, the adopted overlay identity, the grounds assessment, and
+  ## the §2.2 quartet line carrier. A projection that matches this subject but
+  ## violates the interface fails closed; a projection for another subject
+  ## (or an unadopted specification) is not applicable and is skipped.
+  ## Returns ok(false) when no claim projection governs this run.
+  let claimsDir = stateRoot / "claims"
+  if not dirExists(claimsDir):
+    return ok(false)
+  let rootRes = findRepoRootStrict()
+  if rootRes.isErr():
+    return ok(false)
+  let repoRoot = rootRes.get()
+  let overlayDir = repoRoot / "config" / "claims"
+  if not dirExists(overlayDir):
+    return ok(false)
+  var overlays: seq[tuple[path, identity: string; raw: JsonNode]] = @[]
+  for path in walkFiles(overlayDir / "*.json"):
+    try:
+      let raw = parseFile(path)
+      let specRes = explicitSpecFromOverlay(raw)
+      if specRes.isOk:
+        overlays.add((path: path, identity: specRes.get().specIdentity, raw: raw))
+    except CatchableError:
+      discard  # not this interface (a non-spec document in config/claims)
+  if overlays.len == 0:
+    return ok(false)
+  var matches: seq[tuple[projection, grounds, overlay: JsonNode;
+    probe: BugVerdictSubjectIdentity; specRelPath, specId, unitKey: string]] = @[]
+  for claimPath in walkFiles(claimsDir / "*.json"):
+    var projection: JsonNode
+    try:
+      projection = parseFile(claimPath)
+    except CatchableError as e:
+      return err("external replay claim unreadable (" & claimPath & "): " & e.msg)
+    if projection.isNil or projection.kind != JObject or
+        projection{"schema"}.getStr("") != externalReplayClaimSchema:
+      continue
+    let claim = projection{"claim"}
+    let proj = projection{"projection"}
+    if claim.isNil or claim.kind != JObject or proj.isNil or proj.kind != JObject:
+      return err("external replay claim '" & claimPath &
+        "' carries no claim/projection object (fail-closed)")
+    if claim{"outcome"}.getStr("") != "clDisproved" or
+        proj{"outcome"}.getStr("") != "clDisproved":
+      return err("external replay claim '" & claimPath &
+        "' is not clDisproved (fail-closed)")
+    if claim{"solverEvidence"}.getBool(true):
+      return err("external replay claim '" & claimPath &
+        "' carries solverEvidence=true (fail-closed)")
+    if not claim{"replayability"}.getBool(false):
+      return err("external replay claim '" & claimPath &
+        "' is not replayable (fail-closed)")
+    let observation = projection{"observation"}
+    if observation.isNil or observation.kind != JObject or
+        observation{"expected"}.kind != JBool or
+        observation{"observed"}.kind != JBool or
+        observation{"expected"}.getBool() == observation{"observed"}.getBool():
+      return err("external replay claim '" & claimPath &
+        "' carries no observed mismatch (fail-closed)")
+    let specIdentity = proj{"specificationId"}.getStr("")
+    if specIdentity.len == 0:
+      return err("external replay claim '" & claimPath &
+        "' carries no specificationId (fail-closed)")
+    var matchedOverlay = -1
+    for i, candidate in overlays:
+      if candidate.identity == specIdentity:
+        matchedOverlay = i
+        break
+    if matchedOverlay < 0:
+      continue  # not an adopted specification — not applicable to this run
+    let overlay = overlays[matchedOverlay].raw
+    let subject = overlay{"subject"}
+    if subject.isNil or subject.kind != JObject:
+      return err("adopted claim overlay has no subject pin (fail-closed)")
+    let pinnedCommit = subject{"commit"}.getStr("")
+    let pinnedBlob = subject{"blobSha256"}.getStr("")
+    let probe = probeSubjectIdentity(sourceRoot, overlay)
+    if classifySubjectScope(pinnedCommit, pinnedBlob, probe) != scopeVerifiedMatch:
+      continue  # this overlay does not govern the run's subject
+    let claimSubject = projection{"subject"}
+    if claimSubject.isNil or claimSubject.kind != JObject or
+        claimSubject{"commit"}.getStr("") != pinnedCommit or
+        claimSubject{"moduleSha256"}.getStr("") != pinnedBlob:
+      return err("external replay claim subject disagrees with the adopted " &
+        "overlay pin (fail-closed)")
+    let specId = overlay{"specId"}.getStr("")
+    if specId.len == 0:
+      return err("adopted claim overlay has no specId (fail-closed)")
+    let groundsPath = repoRoot / "data" / "bug_attribution" / (specId & ".json")
+    if not fileExists(groundsPath):
+      return err("grounds record absent for " & specId & " (fail-closed)")
+    let grounds = parseFile(groundsPath)
+    let assessment = assessGrounds(grounds, overlay)
+    if not assessment.aValid or assessment.validationReason.len > 0:
+      return err("grounds record for " & specId & " is unverified: " &
+        assessment.validationReason)
+    let unitKey = proj{"subjectId"}.getStr("")
+    if unitKey.len == 0:
+      return err("external replay claim '" & claimPath &
+        "' carries no subjectId (fail-closed)")
+    matches.add((projection: projection, grounds: grounds, overlay: overlay,
+      probe: probe,
+      specRelPath: "config/claims/" & lastPathPart(overlays[matchedOverlay].path),
+      specId: specId, unitKey: unitKey))
+  if matches.len == 0:
+    return ok(false)
+  if matches.len > 1:
+    return err("multiple external replay claims govern this subject (fail-closed)")
+  let m = matches[0]
+  let carrierRes = buildExternalReplayClaimCarrier(m.projection, m.grounds,
+    m.overlay, m.probe, m.specRelPath, m.specId, m.unitKey)
+  if carrierRes.isErr():
+    return err(carrierRes.error)
+  let carrier = carrierRes.get()
+  let persisted = renderPersist(stateRoot / "logs" / "ax_proof_state.json",
+    carrier.runResult, %*{"summary": {"totalNodes": 1}},
+    %*{"scopeObservability": {}}, carrier.display, carrier.findingEvidence)
+  if persisted.isErr():
+    return err("external replay claim state persist failed: " & persisted.error)
+  ok(true)
+
 proc runAxiomEngineCli*(
   args: seq[string];
   cwdOverride: string  = "";
@@ -7309,9 +7526,21 @@ proc runAxiomEngineCli*(
       if laneRes.isErr():
         return err(laneRes.error)
       let lane = laneRes.get()
+      # External replay claim wiring (docs/spec/external_replay_claim_contract.md
+      # §10): the claim projection under <state>/claims is canonical and
+      # already derived (claim_authority). Project its DISPROVED claim into
+      # the existing display/state carrier so `ax report --upstream` can
+      # consume it. No projection for this subject ⇒ zero behavior change.
+      let claimState = persistExternalReplayClaimDisplay(stateRoot, projectAbs)
+      if claimState.isErr():
+        return err(CliError(kind: CliOutcome.INTERNAL_ERROR, msg: claimState.error))
+      var laneLogs = lane.logLines
+      if claimState.get():
+        laneLogs.add("[AXIOM][rust-lane] external replay claim state persisted: " &
+          stateRoot / "logs" / "ax_proof_state.json")
       return ok(ProofReport(
         outputJson: lane.outputJson,
-        logLines: lane.logLines,
+        logLines: laneLogs,
         exitCode: lane.exitCode,
         emitJson: not isatty(stdout)))
     let subjRes = buildVerificationSubject(projectAbs)
