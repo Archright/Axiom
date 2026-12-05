@@ -948,17 +948,33 @@ jobs:
 
       - name: "[check] Install libpcre3 (bin/ax dlopen dependency — landing verdict)"
         if: inputs.stage == 'verdict' && steps.venue.outputs.venue == 'landing'
+        env:
+          # #702: the same canonical pin as setup-axiom-toolchain/action.yml.
+          # validate_workflow_shell.sh enforces value equality across every
+          # libpcre install step, so this is a controlled copy, not a second
+          # authority.
+          AXIOM_PCRE_VERSION: "2:8.39-15build1"
+          AXIOM_PCRE_SHA256: 62b2ea8d178a59495df00b777660377e0fb8d716be3fc552439796f77f515d43
+          AXIOM_PCRE_ASSET: https://github.com/Archright/Axiom/releases/download/supply-pins-libpcre3-8.39-15build1/libpcre3_8.39-15build1_amd64.deb
         run: |
           set -euo pipefail
           if ldconfig -p 2>/dev/null | grep -q 'libpcre\.so'; then
             echo "libpcre present — skip install"
-          else
-            # apt fast-path first (action.yml parity); update+install only
-            # when the direct install fails — the || chain keeps the step
-            # fail-closed before the ldconfig assertion below.
-            sudo apt-get install -y -qq libpcre3 \
-              || { sudo apt-get update -qq && sudo apt-get install -y -qq libpcre3; }
+            ldconfig -p | grep 'libpcre\.so\.3'
+            exit 0
           fi
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          # Fetch the immutable release asset and verify BOTH the bytes and
+          # the package identity before installing. No unversioned apt path:
+          # an unavailable asset is a fail-closed external_dependency failure.
+          curl -fsSL --retry 3 --retry-all-errors --max-time 60 \
+            -o "$work/libpcre3.deb" "$AXIOM_PCRE_ASSET"
+          printf '%s  %s\n' "$AXIOM_PCRE_SHA256" "$work/libpcre3.deb" | sha256sum -c -
+          [ "$(dpkg-deb -f "$work/libpcre3.deb" Package)" = "libpcre3" ]
+          [ "$(dpkg-deb -f "$work/libpcre3.deb" Version)" = "$AXIOM_PCRE_VERSION" ]
+          [ "$(dpkg-deb -f "$work/libpcre3.deb" Architecture)" = "amd64" ]
+          sudo dpkg -i "$work/libpcre3.deb"
           ldconfig -p | grep 'libpcre\.so\.3'
 
       # ────────────────────────────────────────────────────────────────

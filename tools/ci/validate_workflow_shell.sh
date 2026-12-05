@@ -37,6 +37,13 @@
 #     exact shell the GitHub runner uses (no `shell:` overrides exist in the
 #     repo's workflows; the default runner shell is bash → no false-positive
 #     class).
+# Canonical libpcre pin drift rule (2026-12-05, #702/#706): every workflow
+# step that installs libpcre3 must carry the exact AXIOM_PCRE_* triple from
+# `.github/actions/setup-axiom-toolchain/action.yml` and must verify the
+# asset sha256 + package identity before dpkg. The action is the authority;
+# workflows carry a reviewed copy because GitHub Actions cannot import YAML
+# or composite-action env.
+#
 #   * `${{ }}` expressions pass `bash -n` (verified empirically: they parse as
 #     parameter-expansion-shaped tokens; bash -n never rejects them), so no
 #     expression sanitization is needed — unlike actionlint, which must strip
@@ -135,9 +142,9 @@
 #      count printed); --self-test: broken snippet caught AND valid snippet
 #      accepted; --max-report: report emitted
 #   1 — bash syntax error(s), parse-poison violation(s), lane-stderr emission
-#      violation(s), publisher exec-boundary violation(s), or required-context
-#      placement violation(s) found (fail-closed;
-#      exact workflow/job/step + reason printed); --self-test: the broken
+#      violation(s), publisher exec-boundary violation(s), required-context
+#      placement violation(s), or libpcre pin drift found (fail-closed; exact
+#      workflow/job/step + reason printed); --self-test: the broken
 #      snippet was NOT caught (gate itself broken)
 #   2 — environment/configuration error (missing scan target directory,
 #      python3 or PyYAML unavailable, unknown argument, extractor produced no
@@ -376,6 +383,84 @@ def load_required_pairs():
               % POLICY_PATH, file=sys.stderr)
         sys.exit(2)
     return pairs
+
+
+# -- Canonical libpcre pin drift rule (2026-12-05, #702/#706) ----------------
+# The trust-surface install in admission-check.yml and the two release-ship
+# installs cannot import action.yml at runtime (GitHub Actions has no YAML
+# include, and composite-action env is step-scoped). They therefore carry a
+# reviewed copy of the canonical triple; this rule makes that copy controlled:
+# every libpcre3 install step must match setup-axiom-toolchain/action.yml
+# exactly and must verify bytes + package identity before dpkg.
+PCRE_ACTION = os.path.join(root, ".github", "actions",
+                           "setup-axiom-toolchain", "action.yml")
+PCRE_ENV_KEYS = ("AXIOM_PCRE_VERSION", "AXIOM_PCRE_SHA256",
+                 "AXIOM_PCRE_ASSET")
+
+
+def load_canonical_pcre():
+    """Canonical (version, sha256, asset) from the trusted setup action."""
+    try:
+        with open(PCRE_ACTION, encoding="utf-8") as fh:
+            act = yaml.safe_load(fh)
+    except (OSError, yaml.YAMLError) as e:
+        print("validate_workflow_shell: canonical libpcre action unreadable "
+              "(%s: %s) - configuration error, fail closed"
+              % (PCRE_ACTION, e), file=sys.stderr)
+        sys.exit(2)
+    steps = ((act or {}).get("runs") or {}).get("steps") or []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        if not str(step.get("name", "")).startswith("Install system deps"):
+            continue
+        env = step.get("env")
+        env = env if isinstance(env, dict) else {}
+        vals = {k: str(env.get(k, "")) for k in PCRE_ENV_KEYS}
+        if all(vals.values()):
+            return vals
+    print("validate_workflow_shell: canonical libpcre env triple missing from "
+          "%s - configuration error, fail closed" % PCRE_ACTION,
+          file=sys.stderr)
+    sys.exit(2)
+
+
+def check_libpcre_pin(doc, rel, canonical):
+    """Violations for any workflow step that installs the libpcre3 package."""
+    out = []
+    if not isinstance(doc, dict) or not isinstance(doc.get("jobs"), dict):
+        return out
+    for jname, sname, step in iter_steps(doc):
+        body = step.get("run")
+        if not isinstance(body, str) or "libpcre3" not in body:
+            continue
+        if "AXIOM_PCRE_ASSET" not in body and "apt-get" not in body \
+                and "dpkg -i" not in body:
+            continue
+        env = step.get("env")
+        env = env if isinstance(env, dict) else {}
+        for key in PCRE_ENV_KEYS:
+            got = str(env.get(key, ""))
+            want = canonical[key]
+            if got != want:
+                out.append("job `%s` step `%s`: %s=%r != canonical %r from %s"
+                           % (jname, sname, key, got, want, PCRE_ACTION))
+        for marker in ("AXIOM_PCRE_ASSET", "AXIOM_PCRE_SHA256",
+                       "sha256sum -c -", "dpkg-deb -f", "sudo dpkg -i"):
+            if marker not in body:
+                out.append("job `%s` step `%s`: missing pin/identity marker %r "
+                           "(install must verify the canonical asset bytes and "
+                           "package identity before dpkg)" % (jname, sname, marker))
+        for line in body.splitlines():
+            st = line.strip()
+            if st.startswith("#"):
+                continue
+            if "apt-get" in st and "libpcre3" in st \
+                    and "$AXIOM_PCRE_VERSION" not in st:
+                out.append("job `%s` step `%s`: unpinned apt libpcre3 install "
+                           "(`%s`) - use the canonical asset or pin the version"
+                           % (jname, sname, st[:160]))
+    return out
 
 
 def policy_key(rel, scan_dir):
@@ -622,7 +707,9 @@ if max_report:
 total = 0
 guard_fails = 0
 policy_fails = 0
+pcre_fails = 0
 REQUIRED_PAIRS = load_required_pairs()
+CANONICAL_PCRE = load_canonical_pcre()
 with tempfile.TemporaryDirectory(prefix="wfshchk-") as td:
     for wf in wfs:
         rel = os.path.relpath(wf, root)
@@ -642,6 +729,10 @@ with tempfile.TemporaryDirectory(prefix="wfshchk-") as td:
         for msg in check_publisher_exec_boundary(doc, rel):
             fails += 1
             print("FAIL:%s:<publisher-exec-boundary>" % rel)
+            print("  " + msg)
+        for msg in check_libpcre_pin(doc, rel, CANONICAL_PCRE):
+            pcre_fails += 1
+            print("FAIL:%s:<libpcre-pin>" % rel)
             print("  " + msg)
         lane_hits = has_lane_pattern(text)
         if lane_hits and not (has_transcript_disclosure(text)
@@ -703,9 +794,9 @@ with tempfile.TemporaryDirectory(prefix="wfshchk-") as td:
             else:
                 print("PASS:%s:%s:%s" % (rel, jname, sname))
 print("SUMMARY: run blocks checked=%d failures=%d lane-guard violations=%d "
-      "required-context violations=%d"
-      % (total, fails, guard_fails, policy_fails))
-sys.exit(1 if (fails or guard_fails or policy_fails) else 0)
+      "required-context violations=%d libpcre-pin violations=%d"
+      % (total, fails, guard_fails, policy_fails, pcre_fails))
+sys.exit(1 if (fails or guard_fails or policy_fails or pcre_fails) else 0)
 PYEOF
 }
 
@@ -716,7 +807,7 @@ PYEOF
 # ---------------------------------------------------------------------------
 self_test() {
   python3 - "$SCRIPT_DIR/validate_workflow_shell.sh" <<'PYEOF'
-import os, subprocess, sys, tempfile
+import json, os, subprocess, sys, tempfile
 cases = [
     ("if true; then", True),      # missing fi → bash EOF syntax error (mint class)
     ("echo ok\n", False),
@@ -896,6 +987,69 @@ for label, fname, body, expect_fail, needles in cases:
             print(out)
             sys.exit(1)
 
+# canonical libpcre pin drift rule round-trip (2026-12-05, #702/#706): a step
+# carrying a stale SHA/version must FAIL with <libpcre-pin>; the same step
+# carrying the action.yml triple must PASS. The fixture reads the canonical
+# values from the trusted action rather than duplicating them here.
+import yaml as _yaml
+_pcre_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(script))))
+_pcre_action = os.path.join(_pcre_root, ".github", "actions",
+                            "setup-axiom-toolchain", "action.yml")
+with open(_pcre_action, encoding="utf-8") as _fh:
+    _pcre_doc = _yaml.safe_load(_fh)
+_pcre_canon = {}
+for _step in ((_pcre_doc or {}).get("runs") or {}).get("steps") or []:
+    if isinstance(_step, dict) and str(_step.get("name", "")).startswith("Install system deps"):
+        _env = _step.get("env") or {}
+        for _k in ("AXIOM_PCRE_VERSION", "AXIOM_PCRE_SHA256", "AXIOM_PCRE_ASSET"):
+            _pcre_canon[_k] = str(_env.get(_k, ""))
+        break
+if not all(_pcre_canon.values()):
+    print("self-test libpcre-pin: canonical action env missing -> BROKEN")
+    sys.exit(1)
+
+def _pcre_fixture(sha):
+    return (
+        "name: pcre-fixture\n"
+        "on:\n"
+        "  pull_request:\n"
+        "jobs:\n"
+        "  probe:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - name: Install libpcre3 (fixture)\n"
+        "        env:\n"
+        "          AXIOM_PCRE_VERSION: %s\n" % json.dumps(_pcre_canon["AXIOM_PCRE_VERSION"])
+        + "          AXIOM_PCRE_SHA256: %s\n" % json.dumps(sha)
+        + "          AXIOM_PCRE_ASSET: %s\n" % json.dumps(_pcre_canon["AXIOM_PCRE_ASSET"])
+        + "        run: |\n"
+        "          set -euo pipefail\n"
+        "          curl -fsSL -o /tmp/libpcre3.deb \"$AXIOM_PCRE_ASSET\"\n"
+        "          printf '%s  %s\\n' \"$AXIOM_PCRE_SHA256\" /tmp/libpcre3.deb | sha256sum -c -\n"
+        "          [ \"$(dpkg-deb -f /tmp/libpcre3.deb Package)\" = libpcre3 ]\n"
+        "          sudo dpkg -i /tmp/libpcre3.deb\n"
+        "          ldconfig -p | grep 'libpcre\\.so\\.3'\n"
+    )
+
+for _label, _sha, _expect_fail in (
+        ("pcre_canonical", _pcre_canon["AXIOM_PCRE_SHA256"], False),
+        ("pcre_stale_sha", "0" * 64, True)):
+    with tempfile.TemporaryDirectory(prefix="wfshchk-selftest-pcre-") as _td:
+        _p = os.path.join(_td, _label + ".yml")
+        with open(_p, "w", encoding="utf-8") as _fh:
+            _fh.write(_pcre_fixture(_sha))
+        _r = subprocess.run(["bash", script, "--scan-dir", _td],
+                            capture_output=True, text=True)
+        _out = _r.stdout + _r.stderr
+        _caught = "<libpcre-pin>" in _out
+        _ok = ((_r.returncode != 0) == _expect_fail) and (_caught == _expect_fail)
+        print("self-test libpcre-pin %-16s expect_fail=%-5s caught=%-5s rc=%d -> %s"
+              % (_label, _expect_fail, _caught, _r.returncode,
+                 "OK" if _ok else "BROKEN"))
+        if not _ok:
+            print(_out)
+            sys.exit(1)
+
 print("self-test: PASS")
 sys.exit(0)
 PYEOF
@@ -904,7 +1058,7 @@ PYEOF
 if [ "$SELF_TEST" -eq 1 ]; then
   echo "== validate_workflow_shell: self-test =="
   if self_test; then
-    echo "validate_workflow_shell: SELF-TEST PASS — broken snippet caught, valid snippet accepted, lane-guard negative FAILs with guard attribution / positive passes, required-context matrix (R2 filters + R3 job-if and needs-without-if) FAILs on violation and PASSes on every admissible form"
+    echo "validate_workflow_shell: SELF-TEST PASS — broken snippet caught, valid snippet accepted, lane-guard negative FAILs with guard attribution / positive passes, required-context matrix (R2 filters + R3 job-if and needs-without-if) FAILs on violation and PASSes on every admissible form, libpcre stale pin FAILs with <libpcre-pin> / canonical pin passes"
     exit 0
   fi
   echo "validate_workflow_shell: SELF-TEST FAIL — gate did not fail closed on broken snippet" >&2

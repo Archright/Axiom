@@ -2371,8 +2371,42 @@ jobs:
           CERT_SHA256="$(sha256sum "$cert" | awk '{print $1}')"
           GW_TREE="$(jq -r '.certTree' "$cert")"
           commit_meta="B=$B H=${SUBJECT_HEAD:-$H} run_id=$RUN_ID run_attempt=$RUN_ATTEMPT pr=$PR_NUMBER artifact=subject-certificate-$RUN_ATTEMPT cert_sha256=$CERT_SHA256 gateway_run=$RUN_ID gateway_headSha=$H gateway_tree=$GW_TREE gateway_conclusion=success field_binding=ok"
+          # #384: ledger-list unreadable must never be interpreted as "not
+          # present" (the old stderr-suppressed grep pipe did exactly that and
+          # then appended). Bounded retry covers transient API/transport faults;
+          # exhaustion is fail-closed. Retry-all is safe here: the call is
+          # read-only, and ax's CLI outcome contract has no transient/permanent
+          # discriminator (so a 429 is retried too, not swallowed).
+          # 4 attempts with 5/10/20s backoff matches the existing fetch_bounded
+          # transport policy (certificate-mint.yml).
+          D6_LEDGER_MAX_ATTEMPTS=4
+          D6_LEDGER_BACKOFF=(5 10 20)
+          ledger_list_bounded() {
+            local out err attempt=1 rc=0
+            out="$(mktemp)"
+            err="$(mktemp)"
+            while [ "$attempt" -le "$D6_LEDGER_MAX_ATTEMPTS" ]; do
+              if ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-list ) >"$out" 2>"$err"; then
+                cat "$out"
+                rm -f "$out" "$err"
+                return 0
+              else
+                rc=$?
+              fi
+              if [ "$attempt" -lt "$D6_LEDGER_MAX_ATTEMPTS" ]; then
+                sleep "${D6_LEDGER_BACKOFF[$((attempt - 1))]}"
+              fi
+              attempt=$((attempt + 1))
+            done
+            echo "MINT_D6: ledger-list failed after $D6_LEDGER_MAX_ATTEMPTS attempt(s) (last rc=$rc)" >&2
+            cat "$err" >&2
+            rm -f "$out" "$err"
+            return "$rc"
+          }
           APPEND_COUNT=0
-          if ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-list 2>/dev/null | grep -qx "$SUBJECT_ID" ); then
+          LEDGER_LIST="$(ledger_list_bounded)" \
+            || fail "ledger-list failed after bounded retry; unreadable != absent (FAIL-CLOSED)"
+          if printf '%s\n' "$LEDGER_LIST" | grep -qx "$SUBJECT_ID"; then
             # (A) idempotent -- record verification (corrupt = fail-closed). No append (exactly-once: 0).
             if ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-verify "$cert" >/dev/null ); then
               echo "MINT_D6: OK — idempotent re-run: ledger record consistent (append exactly-once: 0)"
@@ -2386,8 +2420,12 @@ jobs:
               echo "MINT_PUB: OK — ledger append (first issuance, append 1) with provenance: $commit_meta"
             else
               # CAS three-branch prong-2 -- failure -> re-query -> (A) holds -> PASS(0) / does not hold -> FAIL-CLOSED.
-              if ( cd "$B_CHECKOUT_DIR" && GITHUB_TOKEN="$GITHUB_TOKEN" bin/ax cert ledger-list 2>/dev/null | grep -qx "$SUBJECT_ID" \
-                  && bin/ax cert ledger-verify "$cert" >/dev/null ); then
+              # Re-query uses the same bounded fail-closed reader: an unreadable
+              # ledger after an append failure is never reconciled as success.
+              LEDGER_LIST="$(ledger_list_bounded)" \
+                || fail "FF-CAS append failed and reconciliation ledger-list is unreadable (FAIL-CLOSED)"
+              if printf '%s\n' "$LEDGER_LIST" | grep -qx "$SUBJECT_ID" \
+                  && ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-verify "$cert" >/dev/null ); then
                 echo "MINT_PUB: OK — append raced/failed but reconciliation (A) holds: record consistent (append exactly-once: 0)"
               else
                 fail "FF-CAS append failed and reconciliation does NOT hold (record absent or inconsistent) — FAIL-CLOSED"
