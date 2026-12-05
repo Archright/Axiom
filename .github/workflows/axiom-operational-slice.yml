@@ -45,9 +45,10 @@ jobs:
   # (it would rename the context and break required-check registration).
   axiom-operational-slice:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-axiom-toolchain
@@ -345,11 +346,12 @@ jobs:
   # must come first; it does not need Lean, so no `lake build` here.
   static-gates:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 60
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-axiom-toolchain
@@ -465,11 +467,12 @@ jobs:
     needs: [axiom-operational-slice]
     if: ${{ !cancelled() }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 60
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-axiom-toolchain
@@ -722,7 +725,7 @@ jobs:
     needs: [readiness-payload, static-gates]
     if: ${{ !cancelled() }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 60
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

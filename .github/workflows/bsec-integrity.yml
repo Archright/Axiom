@@ -83,6 +83,7 @@ jobs:
       # ── Step 1: TRUSTED base — the verifier program tree (GATE A) ────────
       - name: "[trusted] checkout BASE — verifier program tree"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (repo sha-pin)
+        timeout-minutes: 6
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           path: trusted
@@ -95,6 +96,7 @@ jobs:
       # cat-file self-assertion step below.
       - name: "[candidate] checkout H — data only, NEVER executed"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (repo sha-pin)
+        timeout-minutes: 6
         with:
           ref: ${{ github.sha }}
           path: candidate
@@ -119,6 +121,7 @@ jobs:
       # snapshot; the same pin replay.sh's subject gates verify against.
       - name: "[subject] checkout nim-toml-serialization @ pinned SHA"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (repo sha-pin)
+        timeout-minutes: 6
         with:
           repository: status-im/nim-toml-serialization
           ref: 4aa8e2223649fc0837c490a4acfca7b8b1e756f9

@@ -70,7 +70,7 @@ jobs:
   # the context to the name). Subject to the pre-registration uniqueness precheck.
   generation-acceptance:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       # RESULTS_DIR is exported via $GITHUB_ENV in the [init] step, not as job-level
       # env -- runner context is not allowed in jobs.<job_id>.env
@@ -92,6 +92,7 @@ jobs:
       # the merge commit, and the workflow file inside it is writable by the candidate.
       - name: "[driver] Checkout the TRUSTED base tree (judgment code + criteria)"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with:
           ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.sha }}
           persist-credentials: false
@@ -100,6 +101,7 @@ jobs:
       # -- Candidate: data only ----------------------------------------
       - name: "[candidate] Checkout the candidate tree (DATA ONLY — never executed)"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
         with:
           ref: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.sha }}
           path: candidate

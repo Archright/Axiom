@@ -255,7 +255,7 @@ jobs:
     needs: [anchor-resolve]
     if: ${{ !cancelled() }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       BASE_SHA: ${{ needs.anchor-resolve.outputs.B_STAR || github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
@@ -266,6 +266,7 @@ jobs:
       # (required-workflow path = Archright/Axiom).
       - name: "[closure] Checkout event repo (full history)"
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 6
         with:
           fetch-depth: 0
 
