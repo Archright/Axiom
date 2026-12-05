@@ -1621,6 +1621,7 @@ suite "adjudicateRotation -- Amendment A17 rotation companion (prove wiring)":
 
   let a17Delta = @[
     "config/trusted_checker_closure.json",
+    "data/nimtry_baseline.json",
     "docs/adr/0025-gateway-landing-authority.md",
     "docs/spec/external_replay_claim_contract.md",
     "src/cli/axiom_engine.nim",
@@ -1631,7 +1632,7 @@ suite "adjudicateRotation -- Amendment A17 rotation companion (prove wiring)":
     "tests/unit/test_serde_isf64_replay_state.nim",
     "tests/unit/test_upstream_report_cli.nim"]
 
-  test "PR-B's post-amendment candidate delta (10 paths) -> ROTATION (allowlist OK)":
+  test "PR-B's post-amendment candidate delta (11 paths) -> ROTATION (allowlist OK)":
     let b = a17Pin()
     let h = a17PinH()
     let adj = adjudicateRotation(h, b, h, some(b), some(h), a17Delta)
