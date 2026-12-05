@@ -42,6 +42,98 @@ App-17 trust surface (`config/policy/trust_surface_manifest.json`), so the
 normal external admission check compares blobs and denies the PR; landing uses
 the audited break-glass lane with a per-PR human approval (MUST-T2a).
 
+## 1A. RE-FREEZE AMENDMENT - base advanced to N+20 (2026-12-05)
+
+Section 1 is the original N+19 freeze and stays unchanged as the historical
+record. While PR #1037 was open, live `main` advanced twice:
+
+- `d91779d81de3a8269a449c7fb28459cb4c7a3825` - PR #1038 merge (`N+20`).
+- `02738b632139e5aa61392d70b6caf1a3fe58f639` - PR #1039 merge (docs-only).
+
+The PR branch was brought up to date with the GitHub-native server-side merge
+(`gh pr update-branch 1037`): merge commit
+`cac886811cb1b2b46b68186ef449c0c4535c0ab5`, parents
+`68883efcabe12fbfb9b58612602660cb64a8d103` (PR head) and
+`02738b632139e5aa61392d70b6caf1a3fe58f639` (live `main`). No local `git merge`
+or rebase was run. The freeze is therefore repeated at the new base (section 2.5
+step 1), and this section supersedes only the statements it names.
+
+### 1A.1 Re-freeze table
+
+| Item | Value |
+|---|---|
+| freeze tag | `ci-frozen-2026-12-05-merge-queue-timeout-bound-n20` - pushed to origin |
+| tag object | `3174a20db664e03afca4519d5a4fc65b0eaba56b` |
+| peeled tag target | `02738b632139e5aa61392d70b6caf1a3fe58f639` |
+| freeze target commit = branch base | `02738b632139e5aa61392d70b6caf1a3fe58f639` |
+| remote readback | tag `3174a20d...`; peeled `02738b63...` (`git ls-remote`) |
+| historical N+19 tag | `ci-frozen-2026-12-05-merge-queue-timeout-bound`, object `2414bb29539e645cd830fcd9054da183bdc12ebe`, peeled `ec48c642...` - retained, not moved |
+| frozen `axiom-operational-slice.yml` blob | `03f3782d959af0b1fab72a49b90db2f934ff2ab8` (same as section 1) |
+| frozen `publication-integrity.yml` blob | `9ab658c692b0addfc657699c18bf459f8c66d99f` (same as section 1) |
+| frozen `admission-gate-v2.yml` blob | `0ab0ab4be849c9d0b02ea62439656babd7cd82b3` (changed by PR #1038) |
+| frozen `generation-acceptance.yml` blob | `6c6ee064ebd5d7f3250a77f8a2494ce549d2a06c` (same as section 1) |
+| frozen `bsec-integrity.yml` blob | `b079841e45598fd03094b121b02bbd315b7274a9` (same as section 1) |
+| frozen `admission-check.yml` blob = production pin | `81829f829af9ebc09b2d8396a93946f5850a26ef` |
+| frozen `epoch_manifest.json` blob | `c5fe977f9d2353d341a66c7234d115f279d02596` |
+| frozen `trusted_writer_set.json` blob | `e718ebe3113a805fb13f0a2c7bc39f02bd7ed4f1` |
+| frozen `merge_admission.json` blob | `c4c647b74577d10f8491994e7b032b5781574f6f` (same as section 1) |
+| rollback basis | the frozen workflow blobs in this table; a rollback restores exactly these contents from the landing parent |
+
+### 1A.2 PR head blobs after the update
+
+| Workflow | Live `main` blob | PR head blob |
+|---|---|---|
+| `axiom-operational-slice.yml` | `03f3782d959af0b1fab72a49b90db2f934ff2ab8` | `6cdc7b19e565fc8973e1a925d967992fcc99230c` |
+| `publication-integrity.yml` | `9ab658c692b0addfc657699c18bf459f8c66d99f` | `41b04888c53bc51f405c519eb0ff40dea9d04463` |
+| `admission-gate-v2.yml` | `0ab0ab4be849c9d0b02ea62439656babd7cd82b3` | `3dde2fc3a6a6e88c074c753fb9a5fd0e84cd72ec` |
+| `generation-acceptance.yml` | `6c6ee064ebd5d7f3250a77f8a2494ce549d2a06c` | `f407f7245ad4eb3cc95cf42a66473258c2aef2ca` |
+| `bsec-integrity.yml` | `b079841e45598fd03094b121b02bbd315b7274a9` | `0d9a598c54b413b83f99d156ac0e9698e571616e` |
+
+The change set against live `main` is still exactly the five workflows (18
+checkout bounds, 8 job timeout values) plus this record. `admission-check.yml`,
+`certificate-mint.yml`, `release-ship.yml`, the epoch manifest, the trusted
+writer set, and the trust-surface manifest are byte-identical to live `main`.
+
+### 1A.3 Statements superseded by this amendment
+
+| Original statement | Superseded by |
+|---|---|
+| 2.2: `ciEpochId` / production pin `N+19` / `29a99e9aa8017e43485082ed5e85384906c1ac58` | The live base is `N+20` / `81829f829af9ebc09b2d8396a93946f5850a26ef`. This PR still does not change them. |
+| 2.3: live `main` = `ec48c642...` | Live base at re-freeze = `02738b632139e5aa61392d70b6caf1a3fe58f639` (`N+20`). |
+| 2.3: temporary `pull_request` bypass | The validated break-glass mode for this repository is `bypass_mode: "always"` on actor `53123826` (`User`), applied to both rulesets `27097366` and `27525972`, as in the PR #1038 landing. |
+| 2.5: `observation.yml` / `probe-merge-queue.yml` bounds are a separate normal PR | A read-only audit found both workflows already carry a 10-minute job bound and are neither required nor App-17. A 6-minute step bound would change behavior only in the 6-10 minute window, so no separate PR is planned. |
+| 2.6: n=1-2 smoke = all six required contexts green | Not reachable on the break-glass lane: the App `admission-check` denies any candidate whose five workflow blobs differ from the base. See 1A.4. The six-green smoke is deferred to the next ordinary landing. |
+| 2.7 step 4: rollback basis = the section 1 frozen blobs | The rollback basis is the 1A.1 table at `02738b63`. Restoring the section 1 blobs would also revert PR #1038. |
+| 3: pull request number pending | PR #1037. |
+| 3: merge-group run identifiers pending | None will exist: a direct break-glass merge does not enter the merge queue. |
+
+### 1A.4 Landing acceptance for the break-glass lane
+
+- Final PR head: `bsec-integrity`, `generation-acceptance`,
+  `axiom-operational-slice`, `publication-integrity`, and `readiness-verdict`
+  are success. The App `admission-check` context (App `5795152`) reports refusal
+  by design for this PR and is satisfied only through the audited break-glass
+  lane.
+- Landing commit: native MERGE with exactly two parents (`parent1` = live base
+  `02738b63`, `parent2` = final PR head).
+- Required observation for this slice: the post-merge `main` push run of
+  `axiom-operational-slice` (n=1), the only one of the five workflows that
+  triggers on `push` to `main`. No in-scope checkout above 360s and no in-scope
+  job above its new bound.
+- Deferred: the six-green n=1-2 smoke (next ordinary landing), the n>=5
+  decision sample, the n>=20 SLO sample, and the bypass ledger entry. Section 3
+  tracks them.
+
+### 1A.5 Live pre-change readback at re-freeze (2026-12-05)
+
+| Item | Value |
+|---|---|
+| ruleset `27097366` (`main`) | active; `bypass_actors: []`; `current_user_can_bypass: never`; the 6 contexts; `MERGE` / `ALLGREEN` / `max_entries_to_build: 1` / `max_entries_to_merge: 1` / `check_response_timeout_minutes: 120` |
+| ruleset `27525972` (`main-admission`) | active; `bypass_actors: []`; `current_user_can_bypass: never`; one required context `admission-check` |
+| merge queue entries | 0 (GraphQL `mergeQueue{entries}`) |
+| stale queue refs | `gh-readonly-queue/main/pr-120-*` and `pr-122-*` exist for PRs #120 and #122, both merged 2026-11-18; they are not queue entries |
+| PR #1037 | open, not draft, `autoMergeRequest: null`, mergeable |
+
 ## 2. RECORD (step 2)
 
 ### 2.1 Change summary
