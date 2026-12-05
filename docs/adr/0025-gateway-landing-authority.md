@@ -1290,3 +1290,39 @@ observation)과의 성격 구분은 §11 원문 그대로다 — 착지 후 관�
 5. **Residual fact**: this registration restores only the landability of #1036. The product verdicts -- the default-feature `is_f64` certificate and the C3 `UNSUPPORTED` classification -- are established by the recorded artifacts, not by this landing; the `arbitrary_precision` leg remains outside the closed grammar and no C3 product certificate is claimed.
 
 **Approval record (slot)**: Amendment A15 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-05. Basis: the owner's explicit approval in this session selecting "Approve A15 registration" after the measured PR #1036 merge_group verdict (`ROT_ALLOWLIST`, 18 of 24 changed paths blocked, run `47383824035`); the six already-allowed paths and the measured `oldAnchorOk`/`newAnchorOk` were reported with that approval request.
+
+## Amendment A16 (2026-12-05)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by seven enumerated paths, covering the canonical external replay claim boundary (PR #1040). Decision binding. The main text is not rewritten; this amendment only appends.
+
+> Basis: the landing measurement of PR #1040 (`feat/serde-isf64-replay-boundary`, head `5b3f4038`, base `02738b63`). Its 13-path delta changes the trusted closure members `src/core/trusted/claim_authority.nim`, `src/core/trusted/evidence_calculus.nim` and `src/core/trusted/assurance_profile.nim`, so the candidate is a ROTATION. Six paths are already allowed: `config/trusted_checker_closure.json`, `Makefile`, `src/generated/type_registry_metadata.json`, and the three closure members themselves. The merge_group `admission-gate` run `47497274483` (candidate `8d9f1c3f861732d36cf99615118e47aa614bacfc`) recorded `ROT_ALLOWLIST` on the remaining seven paths; `oldAnchorOk` and `newAnchorOk` were both true.
+> Rotation subject: bind `ClaimSignal.psReplayCounterexample` to `clDisproved` only when the evidence carries an adopted universal documentation proposition, a declared domain, and an exact in-domain input whose measured boolean contradicts the declared predicate. The same boundary derives `clUnknown` on agreement and `clInvalidEvidence` on malformed evidence; the serde_json `arbitrary_precision` `is_f64` divergence remains docs-only `BUG_SUSPECTED` and is not promoted to `BUG_FOUND`. None of the registered paths is production `src/`.
+> This follows the principle established by A2 (2026-09-27), A3 (2026-10-12), A4 (2026-10-13), A5 (2026-10-14), A6 (2026-11-19), A7 (2026-11-20), A8 (2026-11-21), A9 (2026-11-23), A10 (2026-11-23), A11 (2026-11-25), A12 (2026-11-25), A13 (2026-12-03), A14 (2026-12-04) and A15 (2026-12-05) -- "if the allowlist excludes a rotation's necessary companions, the rotation itself cannot land" -- and the amendment path style of A2 (iii).
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration of existing classes)**: register the following seven paths in `RotationAllowlistExtra`, in three classes. None is a new production `src/` path.
+
+   **(a) The binding contract and its docs-only classification evidence**:
+
+   - `docs/spec/external_replay_claim_contract.md`
+   - `docs/evidence/serde_json_isf64_docs_only_classification_2026-12-05.md`
+
+   **(b) The boundary and dispatch tests** -- the second channel proving the same evidence cannot silently become `clDisproved`, plus the docs-only display test:
+
+   - `tests/verification/test_replay_claim_authority.nim`
+   - `tests/unit/test_serde_isf64_replay_display.nim`
+
+   **(c) The read-only preflight, probe and two-cold-run acceptance tools** -- the evidence producers the contract consumes:
+
+   - `tools/verification/serde_isf64_preflight.nim`
+   - `tools/verification/serde_isf64_replay_claim.nim`
+   - `tools/verification/serde_isf64_acceptance.nim`
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` outside the enumerated paths remains outside the allowlist, and A16 registers nothing in `src/`. Enumeration only, no globs (A4 rule): there is no prefix expansion of `docs/spec/`, `docs/evidence/`, `tests/verification/`, `tests/unit/` or `tools/verification/`.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. That does **not** establish that the ROTATION approval scope is unchanged: registering seven paths in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry. A16 is therefore recorded as an authorization expansion of exactly seven paths, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A16 rotation companion (canonical external replay claim)`): the measured post-amendment 16-path delta qualifies; unregistered siblings under `docs/spec/`, `docs/evidence/`, `tests/verification/`, `tests/unit/` and `tools/verification/` still deny `ROT_ALLOWLIST` (exact string match, not a prefix); A16 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (lands in this same PR -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended `src/cli/merge_cli.nim` (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged.
+
+5. **Residual fact**: this registration restores only the landability of #1040. The claim projection is engine-derived, but wiring it into `ax prove` state/display remains a follow-up; the pinned serde_json `arbitrary_precision` body remains outside the closed v1.5 grammar, so no `ax prove` product verdict is claimed here. The docs-contract divergence remains `BUG_SUSPECTED` with no `recordedBinding`/`E1`, and `BUG_FOUND` is not claimed.
+
+**Approval record (slot)**: Amendment A16 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-05. Basis: the owner's session-level explicit authorization on 2026-12-05 ("full authority ... including PR creation, merge execution, and all required supporting work") plus the measured PR #1040 merge_group verdict (`ROT_ALLOWLIST`, 7 of 13 changed paths blocked, run `47497274483`).

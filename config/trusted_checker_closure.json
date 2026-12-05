@@ -214,7 +214,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8f6f79f205a8e009856002735338dc740ce011d9"
+      "sha": "3c099f32d18095a24c909cd3cdce9e109e773a1f"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -1929,7 +1929,7 @@
     "src/core/trusted/assurance_profile.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f0022ad65121a6ada2622c1c28836f7ac363b6cf"
+      "sha": "ab5a16146abf5f38f5f6d4ab2c4f3637103ec435"
     },
     "src/core/trusted/ast_to_ir.nim": {
       "mode": "100644",
@@ -2024,7 +2024,7 @@
     "src/core/trusted/claim_authority.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f57d92da9a427fac20ad0474563291816c38c374"
+      "sha": "14f4064786cf463e486d0d03ac9e60b642bbda4a"
     },
     "src/core/trusted/claim_projection.nim": {
       "mode": "100644",
@@ -2084,7 +2084,7 @@
     "src/core/trusted/evidence_calculus.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "44b16051e28469351b8f713ecae44cd3507630ea"
+      "sha": "43dfd12890b07cf90569f558fc0a9e29126ed989"
     },
     "src/core/trusted/evidence_capture.nim": {
       "mode": "100644",

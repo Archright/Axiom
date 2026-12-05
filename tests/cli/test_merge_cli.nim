@@ -1517,6 +1517,91 @@ suite "adjudicateRotation -- Amendment A15 rotation companion (Stage 2B enum-tag
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
 
+suite "adjudicateRotation -- Amendment A16 rotation companion (canonical external replay claim)":
+  # The measured PR #1040 delta: the three trusted claim-boundary members, the
+  # closure pin, the generated type registry, Makefile, the binding contract,
+  # the docs-only classification evidence, the two boundary/dispatch tests, the
+  # three evidence tools, the admission amendment itself and its test. A16
+  # registers the seven outside paths and nothing else; the other nine measured
+  # paths are closure members or already allowlisted.
+  func a16Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a16b1\tsrc/cli/merge_cli.nim",
+      "100644 blob a16b2\tsrc/core/trusted/assurance_profile.nim",
+      "100644 blob a16b3\tsrc/core/trusted/claim_authority.nim",
+      "100644 blob a16b4\tsrc/core/trusted/evidence_calculus.nim")
+  func a16PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a16h1\tsrc/cli/merge_cli.nim",
+      "100644 blob a16h2\tsrc/core/trusted/assurance_profile.nim",
+      "100644 blob a16h3\tsrc/core/trusted/claim_authority.nim",
+      "100644 blob a16h4\tsrc/core/trusted/evidence_calculus.nim")
+
+  let a16Delta = @[
+    "Makefile",
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/evidence/serde_json_isf64_docs_only_classification_2026-12-05.md",
+    "docs/spec/external_replay_claim_contract.md",
+    "src/cli/merge_cli.nim",
+    "src/core/trusted/assurance_profile.nim",
+    "src/core/trusted/claim_authority.nim",
+    "src/core/trusted/evidence_calculus.nim",
+    "src/generated/type_registry_metadata.json",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/test_serde_isf64_replay_display.nim",
+    "tests/verification/test_replay_claim_authority.nim",
+    "tools/verification/serde_isf64_acceptance.nim",
+    "tools/verification/serde_isf64_preflight.nim",
+    "tools/verification/serde_isf64_replay_claim.nim"]
+
+  test "PR #1040's post-amendment candidate delta (16 paths) -> ROTATION (allowlist OK)":
+    let b = a16Pin()
+    let h = a16PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a16Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A16 admits the enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a16Pin()
+    let h = a16PinH()
+    for sibling in @[
+      "docs/spec/external_replay_claim_other.md",
+      "docs/evidence/serde_json_isf64_other.md",
+      "tests/unit/test_serde_isf64_replay_display_extra.nim",
+      "tests/verification/test_replay_claim_other.nim",
+      "tools/verification/serde_isf64_other.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/cli/merge_cli.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A16 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a16Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["tools/verification/serde_isf64_preflight.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A16 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a16Pin()
+    let h = a16PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a16Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a16Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
+
 suite "adjudicateRotation — stale old anchor (③ → NOT-ADMIT, single deny point)":
   test "pin@B key present but != derived(B) → NONE (ROT_OLD_PIN)":
     let b = lineSet("100644 blob a1\tci/checker.mk")
