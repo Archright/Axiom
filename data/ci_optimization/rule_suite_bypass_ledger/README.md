@@ -28,7 +28,7 @@ rather than a one-off report.
 | Path | Role |
 |---|---|
 | `ledger.jsonl` | The ledger. One canonical JSON object per line. Append-only in effect: entries are immutable once written. |
-| `raw/bypass_refs_heads_main.json` | The unmodified API response the current entries were derived from. Kept so the ledger can be re-derived and audited without re-querying a window that may have rolled. |
+| `raw/bypass_refs_heads_main.json` | The API row array the current entries were derived from: the response bytes for a single page, or the ordered union of page arrays when the 30-day window exceeds `per_page`. Kept so the ledger can be re-derived and audited without re-querying a window that may have rolled. |
 | `tools/ci/rule_suite_bypass_ledger.nim` | Merge (`collect → ledger`) and assert (`ledger → verdict`) tool. |
 | `tests/unit/test_rule_suite_bypass_ledger.nim` | Unit tests over the pure core, including the freshness boundaries. |
 
@@ -81,16 +81,22 @@ Three checks, and the distinction between *not run* and *clean* is the whole poi
   first-parent commit set. Without `--first-parent` the check reports `UNKNOWN`
   and never `0 findings`. It is not fetched internally: `tools/ci/git_access_scan.sh`
   clause 1 forbids unbounded history walks under the depth-1 CI path. An empty
-  first-parent file is an error, not a pass.
+  first-parent file is an error, not a pass. The check is a proxy, not proof: an
+  `after_sha` that remains on the first-parent chain is in the set and is not
+  flagged, and a row with a missing `after_sha` is skipped rather than flagged.
 - **Elevation windows** match `pushed_at` against caller-supplied
   `{"windows":[{"label","start","end"}]}`, inclusive at both ends. Without
-  `--windows` the check reports `UNKNOWN`.
+  `--windows` the check reports `UNKNOWN`. A row **inside** a supplied window
+  is a finding (exit `1`); the check is not an allowlist, and an empty
+  `{"windows":[]}` is a performed zero-match check.
 - **Freshness** compares the newest recorded `pushed_at` against a
   caller-supplied age limit (`--max-age-days N`) and clock (`--now`). Without
   `--max-age-days` the check reports `UNKNOWN`, never `FRESH`.
 
 All `UNKNOWN` lines are printed unconditionally. A check that did not run must
-never be readable as a check that passed.
+never be readable as a check that passed. Exit `0` means no finding among the
+checks that ran; it is not a statement that all three checks were performed.
+Read the three statuses, not only the exit code.
 
 `--json` emits the same report as a machine-readable projection of the same
 struct, so the text and JSON renderers cannot disagree. `freshness`,
@@ -125,8 +131,9 @@ ledger; this is the read side declining to guess.)
 The tool does not call the network. Collect first, then merge:
 
 ```bash
-gh api "repos/Archright/Axiom/rulesets/rule-suites?ref=refs/heads/main&per_page=100&time_period=month&rule_suite_result=bypass" \
-  > raw/bypass_refs_heads_main.json
+gh api --paginate --slurp \
+  "repos/Archright/Axiom/rulesets/rule-suites?ref=refs/heads/main&per_page=100&time_period=month&rule_suite_result=bypass" \
+  | jq -c 'add' > raw/bypass_refs_heads_main.json
 
 ./bin/rule_suite_bypass_ledger merge \
   --raw raw/bypass_refs_heads_main.json \
@@ -134,6 +141,39 @@ gh api "repos/Archright/Axiom/rulesets/rule-suites?ref=refs/heads/main&per_page=
 ```
 
 `merge` writes in place by default (`--ledger`); `--out` writes elsewhere.
+`per_page` is capped at 100 and a 30-day window can exceed 100 rows, so the
+collector must paginate: `--slurp` wraps the page arrays and `jq -c 'add'`
+flattens them into the single compact row array the tool reads. With one page
+the result is the response bytes (verified: 74 rows, 22,867 bytes, SHA-256
+`6db318ce...`); with several pages it is the ordered union of the page rows.
+
+### When to collect (event-bound; no scheduler)
+
+A bypass landing can only be captured while it is inside the 30-day platform
+window. The event that creates the row is the landing itself, so capture is
+bound to that event: immediately after a break-glass landing, before the
+landing is considered complete, run the two commands above, then run `assert`
+and record its text output in the landing record:
+
+```bash
+./bin/rule_suite_bypass_ledger assert \
+  --ledger ledger.jsonl \
+  --first-parent <first-parent.txt> \
+  --max-age-days 30 --now <UTC ISO 8601> --json
+```
+
+Recording all three statuses is mandatory: `direct-push` is a proxy,
+`elevation-window` stays `UNKNOWN` unless an authoritative window document is
+supplied, and `freshness` is performed. Exit `0` alone is not an all-clean
+result (see "Assert semantics"). This procedure is the collector's trigger; no
+scheduled workflow, PAT, or second writer is added.
+
+The platform does not offer a license-free API-owned bypass ledger: the
+rule-suites endpoint is the only event-time API, the org audit-log API is
+Enterprise-only, and a scheduled Actions collector with `GITHUB_TOKEN` cannot
+read rule suites (missing Administration permission). The JSONL ledger
+therefore remains the durable owner; an owner-only audit-log UI reconciliation
+(180-day retention) is a manual fallback when a landing may have been missed.
 
 ## Staleness is now detectable — collection still is not automatic
 
@@ -151,10 +191,11 @@ was indistinguishable from "no bypasses". That specific fail-open shape
    old *once someone runs `assert`*; it cannot run `merge` for you. Collection
    remains **operator-run**: somebody must still run the two commands above and
    land the result.
-2. **Detection is only as good as its invocation.** Nothing in this repository
-   calls `assert --max-age-days` on a schedule yet — the tool is not wired into
-   a Makefile target or a workflow. Until it is, the check is available but not
-   enforced, and a check nobody runs is still a silent rot.
+2. **Detection is only as good as its invocation.** No scheduled lane calls
+   `assert --max-age-days`; the check is wired into the event-bound break-glass
+   procedure above, not into a Makefile target or a workflow. A check that runs
+   only at landings cannot report rot between them; freshness is reported when
+   assert runs.
 3. **`assert` still cannot see landings outside the API window.** If the ledger
    is stale by more than 30 days, the landings it missed are already destroyed
    by the platform. Freshness tells you that you lost evidence; it cannot
