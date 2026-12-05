@@ -67,9 +67,14 @@ For `X` in `{a, b}`:
        --target serde_json::number::Number::is_f64
    ```
 
-   Rust lane `ok=true`, `done: verified=0/1 failed=0 unknown=1 error=0` (the
-   pinned `arbitrary_precision` body remains outside the closed v1.5 grammar),
-   then `external replay claim state persisted: .../logs/ax_proof_state.json`.
+   ```text
+   ok=true
+   done: verified=0/1 failed=0 unknown=1 error=0
+   external replay claim state persisted
+   ```
+
+   The pinned arbitrary-precision body remains outside the closed v1.5 grammar,
+   and the state was then written to the proof state file.
 
 5. Read the canonical digest:
 
