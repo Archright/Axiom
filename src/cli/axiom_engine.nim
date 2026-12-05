@@ -7323,6 +7323,133 @@ proc buildExternalReplayClaimCarrier*(projection, grounds, overlay: JsonNode;
   ok((runResult: runResult, display: displayContainerJson(@[unitBlock]),
     findingEvidence: findingEvidence))
 
+type
+  ExternalReplayClaimOverlay = tuple[path, identity: string; raw: JsonNode]
+  ExternalReplayClaimMatch = object
+    projection, grounds, overlay: JsonNode
+    probe: BugVerdictSubjectIdentity
+    specRelPath, specId, unitKey: string
+
+proc collectExternalReplayClaimOverlays(overlayDir: string):
+    seq[ExternalReplayClaimOverlay] {.raises: [CatchableError],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Parse the adopted-overlay candidates; a non-spec JSON document in
+  ## config/claims is not this interface and is skipped.
+  result = @[]
+  for path in walkFiles(overlayDir / "*.json"):
+    try:
+      let raw = parseFile(path)
+      let specRes = explicitSpecFromOverlay(raw)
+      if specRes.isOk:
+        result.add((path: path, identity: specRes.get().specIdentity, raw: raw))
+    except CatchableError:
+      discard  # axiom:best-effort(non-spec document in config/claims)
+
+func claimProjectionSchemaMatches(projection: JsonNode): bool {.raises: [].} =
+  not projection.isNil and projection.kind == JObject and
+    projection{"schema"}.getStr("") == externalReplayClaimSchema
+
+func validateExternalReplayClaimCore(claimPath: string; projection: JsonNode):
+    Result[tuple[specIdentity, unitKey: string], string] {.raises: [].} =
+  ## A projection that IS this interface but is malformed fails closed; the
+  ## schema-external documents are filtered by the caller and never reach here.
+  let claim = projection{"claim"}
+  let proj = projection{"projection"}
+  if claim.isNil or claim.kind != JObject or proj.isNil or proj.kind != JObject:
+    return err("external replay claim '" & claimPath &
+      "' carries no claim/projection object (fail-closed)")
+  if claim{"outcome"}.getStr("") != "clDisproved" or
+      proj{"outcome"}.getStr("") != "clDisproved":
+    return err("external replay claim '" & claimPath &
+      "' is not clDisproved (fail-closed)")
+  if claim{"solverEvidence"}.getBool(true):
+    return err("external replay claim '" & claimPath &
+      "' carries solverEvidence=true (fail-closed)")
+  if not claim{"replayability"}.getBool(false):
+    return err("external replay claim '" & claimPath &
+      "' is not replayable (fail-closed)")
+  let observation = projection{"observation"}
+  if observation.isNil or observation.kind != JObject or
+      observation{"expected"}.kind != JBool or
+      observation{"observed"}.kind != JBool or
+      observation{"expected"}.getBool() == observation{"observed"}.getBool():
+    return err("external replay claim '" & claimPath &
+      "' carries no observed mismatch (fail-closed)")
+  let specIdentity = proj{"specificationId"}.getStr("")
+  if specIdentity.len == 0:
+    return err("external replay claim '" & claimPath &
+      "' carries no specificationId (fail-closed)")
+  let unitKey = proj{"subjectId"}.getStr("")
+  if unitKey.len == 0:
+    return err("external replay claim '" & claimPath &
+      "' carries no subjectId (fail-closed)")
+  ok((specIdentity: specIdentity, unitKey: unitKey))
+
+proc resolveExternalReplayClaimMatch(claimPath: string; projection: JsonNode;
+    specIdentity, unitKey: string; overlays: seq[ExternalReplayClaimOverlay];
+    sourceRoot, repoRoot: string):
+    Result[Option[ExternalReplayClaimMatch], string] {.raises: [CatchableError],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## An adopted overlay + verified subject probe + committed grounds are the
+  ## ONLY gate between a projection and the carrier. Not adopted / probe
+  ## mismatch is not applicable (none); a matching-but-invalid record fails
+  ## closed.
+  var matchedOverlay = -1
+  for i, candidate in overlays:
+    if candidate.identity == specIdentity:
+      matchedOverlay = i
+      break
+  if matchedOverlay < 0:
+    return ok(none(ExternalReplayClaimMatch))
+  let overlay = overlays[matchedOverlay].raw
+  let subject = overlay{"subject"}
+  if subject.isNil or subject.kind != JObject:
+    return err("adopted claim overlay has no subject pin (fail-closed)")
+  let pinnedCommit = subject{"commit"}.getStr("")
+  let pinnedBlob = subject{"blobSha256"}.getStr("")
+  let probe = probeSubjectIdentity(sourceRoot, overlay)
+  if classifySubjectScope(pinnedCommit, pinnedBlob, probe) != scopeVerifiedMatch:
+    return ok(none(ExternalReplayClaimMatch))
+  let claimSubject = projection{"subject"}
+  if claimSubject.isNil or claimSubject.kind != JObject or
+      claimSubject{"commit"}.getStr("") != pinnedCommit or
+      claimSubject{"moduleSha256"}.getStr("") != pinnedBlob:
+    return err("external replay claim '" & claimPath &
+      "' subject disagrees with the adopted overlay pin (fail-closed)")
+  let specId = overlay{"specId"}.getStr("")
+  if specId.len == 0:
+    return err("adopted claim overlay has no specId (fail-closed)")
+  let groundsPath = repoRoot / "data" / "bug_attribution" / (specId & ".json")
+  if not fileExists(groundsPath):
+    return err("grounds record absent for " & specId & " (fail-closed)")
+  let grounds = parseFile(groundsPath)
+  let assessment = assessGrounds(grounds, overlay)
+  if not assessment.aValid or assessment.validationReason.len > 0:
+    return err("grounds record for " & specId & " is unverified: " &
+      assessment.validationReason)
+  ok(some(ExternalReplayClaimMatch(
+    projection: projection, grounds: grounds, overlay: overlay, probe: probe,
+    specRelPath: "config/claims/" & lastPathPart(overlays[matchedOverlay].path),
+    specId: specId, unitKey: unitKey)))
+
+proc evaluateExternalReplayClaimProjection(claimPath: string;
+    overlays: seq[ExternalReplayClaimOverlay]; sourceRoot, repoRoot: string):
+    Result[Option[ExternalReplayClaimMatch], string] {.raises: [CatchableError],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  var projection: JsonNode
+  try:
+    projection = parseFile(claimPath)
+  except CatchableError as e:
+    return err("external replay claim unreadable (" & claimPath & "): " & e.msg)
+  if not claimProjectionSchemaMatches(projection):
+    return ok(none(ExternalReplayClaimMatch))
+  let coreRes = validateExternalReplayClaimCore(claimPath, projection)
+  if coreRes.isErr():
+    return err(coreRes.error)
+  let core = coreRes.get()
+  resolveExternalReplayClaimMatch(claimPath, projection, core.specIdentity,
+    core.unitKey, overlays, sourceRoot, repoRoot)
+
 proc persistExternalReplayClaimDisplay*(stateRoot, sourceRoot: string):
     Result[bool, string] {.raises: [CatchableError], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -7331,12 +7458,9 @@ proc persistExternalReplayClaimDisplay*(stateRoot, sourceRoot: string):
   ## carrier for the adopted claim overlay they cite.
   ##
   ## The claim outcome is ALREADY derived by claim_authority (the projection
-  ## is canonical); this proc never re-derives it. Its only job is the
-  ## existing display/state projection: one machine-FAIL row for the replay
-  ## observation, the adopted overlay identity, the grounds assessment, and
-  ## the §2.2 quartet line carrier. A projection that matches this subject but
-  ## violates the interface fails closed; a projection for another subject
-  ## (or an unadopted specification) is not applicable and is skipped.
+  ## is canonical); this proc never re-derives it. A projection that matches
+  ## this subject but violates the interface fails closed; a projection for
+  ## another subject (or an unadopted specification) is skipped.
   ## Returns ok(false) when no claim projection governs this run.
   let claimsDir = stateRoot / "claims"
   if not dirExists(claimsDir):
@@ -7348,95 +7472,18 @@ proc persistExternalReplayClaimDisplay*(stateRoot, sourceRoot: string):
   let overlayDir = repoRoot / "config" / "claims"
   if not dirExists(overlayDir):
     return ok(false)
-  var overlays: seq[tuple[path, identity: string; raw: JsonNode]] = @[]
-  for path in walkFiles(overlayDir / "*.json"):
-    try:
-      let raw = parseFile(path)
-      let specRes = explicitSpecFromOverlay(raw)
-      if specRes.isOk:
-        overlays.add((path: path, identity: specRes.get().specIdentity, raw: raw))
-    except CatchableError:
-      discard  # not this interface (a non-spec document in config/claims)
+  let overlays = collectExternalReplayClaimOverlays(overlayDir)
   if overlays.len == 0:
     return ok(false)
-  var matches: seq[tuple[projection, grounds, overlay: JsonNode;
-    probe: BugVerdictSubjectIdentity; specRelPath, specId, unitKey: string]] = @[]
+  var matches: seq[ExternalReplayClaimMatch] = @[]
   for claimPath in walkFiles(claimsDir / "*.json"):
-    var projection: JsonNode
-    try:
-      projection = parseFile(claimPath)
-    except CatchableError as e:
-      return err("external replay claim unreadable (" & claimPath & "): " & e.msg)
-    if projection.isNil or projection.kind != JObject or
-        projection{"schema"}.getStr("") != externalReplayClaimSchema:
-      continue
-    let claim = projection{"claim"}
-    let proj = projection{"projection"}
-    if claim.isNil or claim.kind != JObject or proj.isNil or proj.kind != JObject:
-      return err("external replay claim '" & claimPath &
-        "' carries no claim/projection object (fail-closed)")
-    if claim{"outcome"}.getStr("") != "clDisproved" or
-        proj{"outcome"}.getStr("") != "clDisproved":
-      return err("external replay claim '" & claimPath &
-        "' is not clDisproved (fail-closed)")
-    if claim{"solverEvidence"}.getBool(true):
-      return err("external replay claim '" & claimPath &
-        "' carries solverEvidence=true (fail-closed)")
-    if not claim{"replayability"}.getBool(false):
-      return err("external replay claim '" & claimPath &
-        "' is not replayable (fail-closed)")
-    let observation = projection{"observation"}
-    if observation.isNil or observation.kind != JObject or
-        observation{"expected"}.kind != JBool or
-        observation{"observed"}.kind != JBool or
-        observation{"expected"}.getBool() == observation{"observed"}.getBool():
-      return err("external replay claim '" & claimPath &
-        "' carries no observed mismatch (fail-closed)")
-    let specIdentity = proj{"specificationId"}.getStr("")
-    if specIdentity.len == 0:
-      return err("external replay claim '" & claimPath &
-        "' carries no specificationId (fail-closed)")
-    var matchedOverlay = -1
-    for i, candidate in overlays:
-      if candidate.identity == specIdentity:
-        matchedOverlay = i
-        break
-    if matchedOverlay < 0:
-      continue  # not an adopted specification — not applicable to this run
-    let overlay = overlays[matchedOverlay].raw
-    let subject = overlay{"subject"}
-    if subject.isNil or subject.kind != JObject:
-      return err("adopted claim overlay has no subject pin (fail-closed)")
-    let pinnedCommit = subject{"commit"}.getStr("")
-    let pinnedBlob = subject{"blobSha256"}.getStr("")
-    let probe = probeSubjectIdentity(sourceRoot, overlay)
-    if classifySubjectScope(pinnedCommit, pinnedBlob, probe) != scopeVerifiedMatch:
-      continue  # this overlay does not govern the run's subject
-    let claimSubject = projection{"subject"}
-    if claimSubject.isNil or claimSubject.kind != JObject or
-        claimSubject{"commit"}.getStr("") != pinnedCommit or
-        claimSubject{"moduleSha256"}.getStr("") != pinnedBlob:
-      return err("external replay claim subject disagrees with the adopted " &
-        "overlay pin (fail-closed)")
-    let specId = overlay{"specId"}.getStr("")
-    if specId.len == 0:
-      return err("adopted claim overlay has no specId (fail-closed)")
-    let groundsPath = repoRoot / "data" / "bug_attribution" / (specId & ".json")
-    if not fileExists(groundsPath):
-      return err("grounds record absent for " & specId & " (fail-closed)")
-    let grounds = parseFile(groundsPath)
-    let assessment = assessGrounds(grounds, overlay)
-    if not assessment.aValid or assessment.validationReason.len > 0:
-      return err("grounds record for " & specId & " is unverified: " &
-        assessment.validationReason)
-    let unitKey = proj{"subjectId"}.getStr("")
-    if unitKey.len == 0:
-      return err("external replay claim '" & claimPath &
-        "' carries no subjectId (fail-closed)")
-    matches.add((projection: projection, grounds: grounds, overlay: overlay,
-      probe: probe,
-      specRelPath: "config/claims/" & lastPathPart(overlays[matchedOverlay].path),
-      specId: specId, unitKey: unitKey))
+    let evalRes = evaluateExternalReplayClaimProjection(claimPath, overlays,
+      sourceRoot, repoRoot)
+    if evalRes.isErr():
+      return err(evalRes.error)
+    let matched = evalRes.get()
+    if matched.isSome:
+      matches.add(matched.get())
   if matches.len == 0:
     return ok(false)
   if matches.len > 1:
