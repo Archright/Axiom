@@ -2037,3 +2037,10 @@ suite "spec overlay loading (I/O, fail-closed)":
     check loadSpecOverlay(dir, "nim_libp2p_bytesview_slice.json").isOk
     check loadSpecOverlay(dir, "../secrets.json").isErr
     check loadSpecOverlay(dir, "missing.json").isErr
+  test "the repo-relative adoption claim overlay resolves from config/claims":
+    let (dir, _) = makeFixture(makeState("BUG_SUSPECTED", "DISPROVED"))
+    createDir(dir / "config" / "claims")
+    writeFile(dir / "config" / "claims" / "serde_isf64_ap.json", "{}")
+    check loadSpecOverlay(dir, "config/claims/serde_isf64_ap.json").isOk
+    check loadSpecOverlay(dir, "config/claims/missing.json").isErr
+    check loadSpecOverlay(dir, "config/claims/../secrets.json").isErr

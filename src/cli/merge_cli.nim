@@ -769,7 +769,22 @@ const
     "tests/verification/test_replay_claim_authority.nim",
     "tools/verification/serde_isf64_acceptance.nim",
     "tools/verification/serde_isf64_preflight.nim",
-    "tools/verification/serde_isf64_replay_claim.nim"]
+    "tools/verification/serde_isf64_replay_claim.nim",
+    # Amendment A17 (2026-12-05, prove display/state wiring of the canonical
+    # external replay claim): the rotation subject is the closure-member
+    # projection wiring (`src/cli/axiom_engine.nim` consumes the already-derived
+    # claim projection under <state>/claims and persists the existing display
+    # v3/findingEvidence carrier; `src/cli/upstream_report_cli.nim` resolves
+    # the adopted overlay from its repo-relative config/claims path). The two
+    # paths below are the unit-test companions: the new carrier/state test and
+    # the reporter overlay-resolution test. Every other path in this delta is
+    # a closure member, the generated type registry, the A2 companion
+    # `tests/cli/test_merge_cli.nim`, the already-allowed contract document,
+    # or `docs/adr/**` (RotationAdrGlob). Enumeration only -- no globs (A4
+    # rule); non-member production src/ remains outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A17.
+    "tests/unit/test_serde_isf64_replay_state.nim",
+    "tests/unit/test_upstream_report_cli.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
