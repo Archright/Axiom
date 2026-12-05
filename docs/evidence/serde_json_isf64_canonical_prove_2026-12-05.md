@@ -27,40 +27,68 @@ after both runs.
 
 For `X` in `{a, b}`:
 
-1. `mkdir -p /tmp/serde_isf64_prc/run_X/state/data`
-2. Copy
-   `experiments/serde-json-contradiction-2026-12/locks/verification_scope.is_f64.arbitrary_precision.lock`
-   to `state/data/verification_scope.lock`.
-3. `bin/serde_isf64_preflight --subject /tmp/axiom-serde-json-clean --state-root .../state --json`
-   → `status: PASS` (commit, tree, module sha256, clean tree, offline env,
-   Charon identity, external scope lock).
-4. `bin/serde_isf64_replay_claim --subject ... --state-root .../state --scratch .../scratch`
-   → writes `state/claims/serde_isf64_replay_claim.json`; run A also wrote
+1. Create the state root and copy the external scope lock:
+
+   ```sh
+   mkdir -p /tmp/serde_isf64_prc/run_X/state/data
+   cp experiments/serde-json-contradiction-2026-12/locks/verification_scope.is_f64.arbitrary_precision.lock \
+     /tmp/serde_isf64_prc/run_X/state/data/verification_scope.lock
+   ```
+
+2. Run the read-only preflight:
+
+   ```sh
+   bin/serde_isf64_preflight --subject /tmp/axiom-serde-json-clean \
+     --state-root /tmp/serde_isf64_prc/run_X/state --json
+   ```
+
+   Result `status: PASS` for commit, tree, module sha256, clean tree, offline
+   env, Charon identity, and external scope lock.
+
+3. Produce the external replay claim:
+
+   ```sh
+   bin/serde_isf64_replay_claim --subject /tmp/axiom-serde-json-clean \
+     --state-root /tmp/serde_isf64_prc/run_X/state \
+     --scratch /tmp/serde_isf64_prc/run_X/scratch
+   ```
+
+   This writes `state/claims/serde_isf64_replay_claim.json`. Run A also wrote
    `claim.json` via `--out`.
-5. `AXIOM_STATE_DIR=.../state AXIOM_ROOT=<repo> AXIOM_CHARON_BIN=<charon>
-   CARGO_NET_OFFLINE=true bin/ax prove --project /tmp/axiom-serde-json-clean
-   --target serde_json::number::Number::is_f64`
-   → Rust lane `ok=true`, `done: verified=0/1 failed=0 unknown=1 error=0`
-   (the pinned `arbitrary_precision` body remains outside the closed v1.5
-   grammar), then
-   `external replay claim state persisted: .../logs/ax_proof_state.json`.
-6. `bin/ax report --canonical-digest --state-file .../logs/ax_proof_state.json`.
+
+4. Run the prove path:
+
+   ```sh
+   AXIOM_STATE_DIR=/tmp/serde_isf64_prc/run_X/state \
+   AXIOM_ROOT=/home/wintr/Axiom-native \
+   AXIOM_CHARON_BIN=/home/wintr/.local/bin/charon \
+   CARGO_NET_OFFLINE=true \
+     bin/ax prove --project /tmp/axiom-serde-json-clean \
+       --target serde_json::number::Number::is_f64
+   ```
+
+   Rust lane `ok=true`, `done: verified=0/1 failed=0 unknown=1 error=0` (the
+   pinned `arbitrary_precision` body remains outside the closed v1.5 grammar),
+   then `external replay claim state persisted: .../logs/ax_proof_state.json`.
+
+5. Read the canonical digest:
+
+   ```sh
+   bin/ax report --canonical-digest \
+     --state-file /tmp/serde_isf64_prc/run_X/state/logs/ax_proof_state.json
+   ```
 
 ## Observations
 
-| item | run A | run B |
-|---|---|---|
-| preflight | PASS | PASS |
-| claim outcome | `clDisproved` | `clDisproved` |
-| `claim.solverEvidence` | `false` | `false` |
-| `claim.replayability` | `true` | `true` |
-| claim sha256 | `31e07fcf…` (with `--out`) | `3bcc6810…` |
-| state sha256 (raw) | `753e61be…` | `753e61be…` |
-| canonical digest | `93e4b814…` | `93e4b814…` |
+Both runs passed preflight (12 checks) and produced the same claim outcome,
+`clDisproved`, with `claim.solverEvidence=false` and
+`claim.replayability=true`. The raw claim files differ only in the
+scratch-path-bearing field (`replayCommand`): run A wrote `claim.json` via
+`--out` (sha256 `31e07fcf…`), while run B used the default path (sha256
+`3bcc6810…`). Neither field participates in the claim identity or the state
+projection.
 
-The two claim files differ only in the scratch-path-bearing field
-(`replayCommand`), which is not part of the claim identity or the state
-projection. The two `ax_proof_state.json` files are **byte-identical**
+The two `ax_proof_state.json` files are **byte-identical**
 (8584 bytes, sha256
 `753e61beded90c46f5ed33ad0ed78a52f4481d425ee9c639c9c8c88c806d0ab6`);
 the official identity equality is the canonical projection digest, equal at
