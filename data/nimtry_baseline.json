@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "created": "2026-12-04T17:35:43+09:00",
-  "total_violations": 4143,
+  "created": "2026-12-06T00:09:57+09:00",
+  "total_violations": 4139,
   "by_severity": {
-    "warning": 3796,
+    "warning": 3792,
     "error": 347
   },
   "violations": [
@@ -57,10 +57,10 @@
       "severity": "warning"
     },
     {
-      "id": "68a092c7bae9926d78353073f7a7923b85b05fb1cd83ea636f408a35c45dc0d9",
+      "id": "d0b110c1b1164215111a5c90d1a530376ade783e52fbbeef70e29f219bf12039",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 71 exported functions (layer cli max 20)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 73 exported functions (layer cli max 20)",
       "severity": "warning"
     },
     {
@@ -218,10 +218,10 @@
       "severity": "warning"
     },
     {
-      "id": "9d157af42d3928f82a3342e6fd864ee86038f11efbd5188344bd60cba2862753",
+      "id": "9996f3a69c86631f70af206516fad13c32ceb3b96a9f441f3ec24c72bf26c8ad",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7240 function runAxiomEngineCli spans 163 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7504 function runAxiomEngineCli spans 175 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -361,42 +361,42 @@
       "id": "0c5bf0464591dbe046b25799753a927e2c6b130f5841328d5abdf26868ab40d5",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1484 function buildDryRunJson spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1548 function buildDryRunJson spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "e4ca3c0702acfc4e086b07baad788b133afe066c0882276d46c772b8fd255db1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1595 function MergeAdmissible spans 183 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1659 function MergeAdmissible spans 183 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "17ddc9a5787b9a8f7467d02a0e5097abf0ce6ae7f20a5c0ce93bdca7c0172f45",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2379 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2443 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a51bd1f888fc80a57efdf5f6eb2338e222aad1602a5a98a598e6880404590b1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3180 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3244 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f1ec63db9241e7af6e8acf7ab2d98a05046ab93ae78ccfbf5e77430b1dd8f8e1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3305 function runMergeCli spans 78 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3369 function runMergeCli spans 78 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0eac8ea82b2c013eb3b9d5cdb18ae05f4a44bcfea2025c38a9819a5e3d9e9195",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3457 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3521 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -459,7 +459,7 @@
       "id": "3eb1f5ef13095e62ad7c400b56c019af201261371295988686354c8417a7050a",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:977 function runRustLaneCli spans 429 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:978 function runRustLaneCli spans 429 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -522,14 +522,14 @@
       "id": "316ab74c0b60e9819f31403ae03105b7b9aa1bce3122e9bd8599ac88d02b7587",
       "rule": "SOLID",
       "file": "src/cli/upstream_report_cli.nim",
-      "detail": "[soc-surface-area] src/cli/upstream_report_cli.nim:1466 function runUpstreamReport spans 604 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/upstream_report_cli.nim:1476 function runUpstreamReport spans 604 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "ce3e85bf59ed1046ffab7e1a2f907cb5650115554e7b3aea10c6c9c1bcc7374b",
       "rule": "SOLID",
       "file": "src/cli/upstream_report_cli.nim",
-      "detail": "[soc-surface-area] src/cli/upstream_report_cli.nim:2099 function runUpstreamReportCli spans 51 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/upstream_report_cli.nim:2109 function runUpstreamReportCli spans 51 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -1600,7 +1600,7 @@
       "id": "a6671251147fd0dbc96874cb2e4f257e054ffb5a9309ccb2efa25f1163fc4350",
       "rule": "SOLID",
       "file": "src/core/trusted/axiom_pragmas_procs.nim",
-      "detail": "[soc-surface-area] src/core/trusted/axiom_pragmas_procs.nim:197 function verifyRustSignatureBindingFromSources spans 54 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/trusted/axiom_pragmas_procs.nim:233 function verifyRustSignatureBindingFromSources spans 54 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -1929,7 +1929,7 @@
       "id": "4ec251aca44c69bbe05d41909d4c44630d1525510f659b5da5612476b8e41bd4",
       "rule": "SOLID",
       "file": "src/core/utils/skreport_comparison.nim",
-      "detail": "[soc-surface-area] src/core/utils/skreport_comparison.nim:455 function compareSkReports spans 192 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/utils/skreport_comparison.nim:490 function compareSkReports spans 192 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3504,56 +3504,35 @@
       "id": "3117e94050f5b53709708679fca46d006ce0e7bb80ce22b0d18e847bdfc6850b",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:483 function decodeConstOperand spans 72 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:498 function decodeConstOperand spans 72 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "065c734b4bb2a69d45e51fbd9376d26154b260a5258328c3f5712ddb415edcb5",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:731 function implOwnerNominalPath spans 53 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "ddd4be0cdd23329ea07382acb0ed12353f8bbf58282d40140e89c79d95dbd90a",
-      "rule": "SOLID",
-      "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:969 function decodeAssign spans 64 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:790 function implOwnerNominalPath spans 53 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "d55b57a1cd4d6516877670fcc8d93af1e2fb066a4f7b263f1f77de97099c9246",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1080 function decodeOne spans 53 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "407c546c42463d4adc03e6745a831a72b7138c052069461ea4053a202709649e",
-      "rule": "SOLID",
-      "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1321 function evalCollapseSwitch spans 68 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "02b82593baaf33c4323e306c4a9ea7b65c4df7b627d58bd1df4560e4fd2f1c8d",
-      "rule": "SOLID",
-      "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1390 function evalCollapseBlock spans 91 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1169 function decodeOne spans 53 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "225e9ad14ed16567a8ba6a5b097a0c302fccbda4f1e2da7bf6da0d7de2ee84a9",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1522 function extractFunDecl spans 99 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1821 function extractFunDecl spans 99 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "836ddda07672e1a38b9d822d24f6f5c6137de377e5f4176cf3e7eef861cfd0a3",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1656 function validateLlbcFileTable spans 130 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1955 function validateLlbcFileTable spans 130 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4989,13 +4968,6 @@
       "rule": "SOLID",
       "file": "src/core/trusted/axiom_pragmas_procs.nim",
       "detail": "[solid-ocp] src/core/trusted/axiom_pragmas_procs.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "d3e45609fc5900704228013316cd080d4f1f70746bebf44d809e8d5dd08c7655",
-      "rule": "SOLID",
-      "file": "src/core/trusted/claim_authority.nim",
-      "detail": "[solid-ocp] src/core/trusted/claim_authority.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -7522,14 +7494,14 @@
       "id": "4833bc0a38357b2c375e1529b4fbb95c948ae46344153eb6ef429015dc499893",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[safety-proc-purity] classifyIssuanceBlock (src/cli/rust_lane_cli.nim:693) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] classifyIssuanceBlock (src/cli/rust_lane_cli.nim:694) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "4b324ccdd1cf25efaab4a59d6dde7a8bfe0bdb0a0968ad12e2af46ee87563578",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[safety-proc-purity] entryFor (src/cli/rust_lane_cli.nim:1087) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] entryFor (src/cli/rust_lane_cli.nim:1088) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -7599,7 +7571,7 @@
       "id": "5b7f951b306baf0731c002de3cc2a9b7232dcd1f1446f95d8163bca5a06e3404",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/upstream_report_cli.nim",
-      "detail": "[safety-proc-purity] attempt (src/cli/upstream_report_cli.nim:1507) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] attempt (src/cli/upstream_report_cli.nim:1517) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -13143,7 +13115,7 @@
       "id": "06e2af2980f8efe8b3c34d99cafaeb041222520f768d9d0b3724c8f6953de036",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/core/trusted/axiom_pragmas_procs.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/trusted/axiom_pragmas_procs.nim:346 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/core/trusted/axiom_pragmas_procs.nim:425 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -19408,42 +19380,42 @@
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:1917 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2216 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:1960 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2259 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2061 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2360 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2100 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2399 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2121 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2420 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2163 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2462 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -20780,7 +20752,7 @@
       "id": "538099c0521570d7a8a5e5ac64a8cd03c6f14de0c99904b027c0d36df1a25016",
       "rule": "HYGIENE-when-isMainModule-in-test",
       "file": "tests/unit/test_scope_lock_rust.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_rust.nim:347 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_rust.nim:417 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
