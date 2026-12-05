@@ -12,9 +12,9 @@ axiomLayer "trusted"
 ## This is a CONTRACT; the pipeline wires to it in Phase 3 (Claim Authority).
 type
   VerificationOutcomeRef* = enum
-    clProved             ## Solver proved the property
-    clDisproved          ## Solver disproved the property
-    clUnknown            ## Solver returned unknown/inconclusive
+    clProved             ## Solver/kernel proved the declared universal property
+    clDisproved          ## Solver or admitted exact-input replay refuted it
+    clUnknown            ## Solver/replay was unknown/inconclusive
     clUnsupported        ## Property is outside the supported subset
     clNoSpecification    ## No authorized specification artifact is present
     clDependencyBlocked  ## A dependency blocks verification

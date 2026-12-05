@@ -55,9 +55,30 @@ type
     checker*: string   ## "" = absent
 
   ReplayEvidence* = object
+    ## P6 replay extension point. A replay observation is admitted only as a
+    ## refutation of an explicitly adopted UNIVERSAL specification at one
+    ## exact in-domain input — never as a solver proof or a whole-module
+    ## correctness claim. The empty default means "absent" and changes no
+    ## existing assurance level.
     checker*: string       ## "" = absent
     artifactDigest*: string## "" = absent
     result*: string        ## "" = absent, "valid" = independently replayed
+    universalSpec*: bool   ## the adopted spec is explicitly ∀x∈D.P(x)
+    domainDeclared*: bool  ## D is explicitly declared and the input is in D
+    featureScope*: string  ## pinned cargo feature/declaration scope
+    exactInput*: string    ## complete concrete input (no default-filled fields)
+    declaredPredicate*: string ## the exact adopted predicate P(x)
+    observedBool*: bool    ## replay observed the subject returning this
+    expectedBool*: bool    ## the declared predicate requires this
+    replayVerdict*: string ## "rvAgree" | "rvDisagree" | "rvUnavailable"
+    observedOutput*: string## verbatim replay observation
+    replayCommand*: string ## exact reproduction command
+    toolchain*: string     ## measured toolchain identity
+    hostPlatform*: string  ## host/platform fold
+    source*: string        ## independent expectation source reference
+    subjectGitRef*: string ## exact 40-hex subject commit
+    subjectTreeMerkle*: string ## exact 40-hex subject tree
+    moduleSha256*: string  ## exact 64-hex subject module digest
 
   EvidenceFact* = object
     specOrigin*: string
