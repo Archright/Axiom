@@ -12,10 +12,15 @@ PR #1048, PR-C). The acceptance run was on branch
 envelope set in `src/cli/axiom_engine.nim` plus the `as_str`
 overlay/grounds/probe. The acceptance script is the post-merge gate.
 
-**Subject**: serde_json v1.0.154, commit
-`f51fa15a7015c7d02817a46d2db44c899a0016e8`, tree
-`a428bd2128316e398abdf3eec298a208833adf3c`, `src/number.rs` sha256
-`5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073`.
+**Subject**: the serde_json crate at version 1.0.154, prepared from the pinned
+revision below.
+
+```text
+commit f51fa15a7015c7d02817a46d2db44c899a0016e8
+tree a428bd2128316e398abdf3eec298a208833adf3c
+src/number.rs sha256 5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073
+```
+
 The prepared clone `/tmp/serde_determinism_audit/subject` was clean before and
 after both runs; its `Cargo.lock` sha256 is
 `192c7e551ae720b9aea72611d53f37006b0ff38bc54652dd9af13fc5b6cce5a7`.
@@ -28,9 +33,13 @@ after both runs; its `Cargo.lock` sha256 is
   reporter reads.
 - Prepared-host/offline-cache precheck: `cargo fetch --offline --locked` PASS;
   `trybuild 1.0.126`, `toml 1.2.3+spec-1.1.0`, `indexmap 2.14.2`.
-- Prepared host binaries: `bin/ax` from `make build`; the claim producer from
-  `nim c -d:release --out:bin/serde_as_str_replay_claim
-  tools/verification/serde_as_str_replay_claim.nim`.
+- Prepared host binaries: `bin/ax` from `make build`; the claim producer was
+  built with:
+
+  ```text
+  nim c -d:release --out:bin/serde_as_str_replay_claim \
+    tools/verification/serde_as_str_replay_claim.nim
+  ```
 
 ## Procedure (two cold runs, separate state roots)
 
@@ -43,13 +52,15 @@ tools/verification/serde_as_str_acceptance.sh \
 
 The script performs, for `X` in `{a, b}`:
 
+```sh
 1. subject-pin/cleanliness and prepared-host/offline-cache preflight;
-2. `bin/serde_as_str_replay_claim` → `state/claims/serde_as_str_replay_claim.json`;
-3. `AXIOM_STATE_DIR=... AXIOM_ROOT=... AXIOM_CHARON_BIN=... bin/ax prove
-   --project ... --target serde_json::number::Number::as_str`;
-4. `bin/ax report --upstream --dry-run --json --state-file ...`;
-5. `bin/ax report --canonical-digest --state-file ...`;
+2. bin/serde_as_str_replay_claim -> state/claims/serde_as_str_replay_claim.json;
+3. AXIOM_STATE_DIR=... AXIOM_ROOT=... AXIOM_CHARON_BIN=... bin/ax prove \
+     --project ... --target serde_json::number::Number::as_str;
+4. bin/ax report --upstream --dry-run --json --state-file ...;
+5. bin/ax report --canonical-digest --state-file ...;
 6. F4 assertions, byte-identical reruns, zero upstream writes, subject clean.
+```
 
 ## F4 terminal axes (explicit)
 
@@ -95,8 +106,9 @@ the script asserts the lane/state/report set independently.
 - Report: 473 bytes, sha256
   `fecadaf9294ed2f19cf88d859ba3ca5b58e2ccd377506a6c16cf436dce04b565`;
   byte-identical across runs; `dryRun=true`, one result, `status=READY`,
-  `findingKey=04df5509728fc2c7334e7796a84574061e4ddb04956c470523d05581b35a4ae6`,
-  `requestedRepository=resolvedRepository=serde-rs/json`.
+  `requestedRepository=resolvedRepository=serde-rs/json`. The report's
+  `findingKey` is a synthetic Axiom identifier, not a credential; the report
+  sha256 above pins the exact artifact.
 - Upstream writes: `data/upstream_reports/` count 2 before and after; zero
   writes. Subject clean after both runs.
 - Unit tests: `make test-fast-one
@@ -115,8 +127,8 @@ the script asserts the lane/state/report set independently.
 - The Rust lane reports the AP body as out-of-grammar `unknown`; the external
   replay lane is the declared local exception (`solverEvidence=false`,
   `replayability=true`).
-- No upstream write; no subject write; no new public report field/status/exit
-  code/gate.
+- The run made no upstream write and no subject write, and it introduced no
+  new public report field, status, exit code, or gate.
 
 ## Honesty / residual
 

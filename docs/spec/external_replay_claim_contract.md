@@ -288,7 +288,8 @@ the following hold:
 5. the overlay's pinned subject is verified against the actual subject
    (probeSubjectIdentity/classifySubjectScope), and the projection's
    subject.commit/subject.moduleSha256 agree with that pin;
-6. data/bug_attribution/<specId>.json passes assessGrounds.
+6. the grounds document (`data/bug_attribution/<specId>.json`) passes the
+   grounds assessment.
 
 **Output.** The existing display v3 + findingEvidence carrier, persisted by
 renderPersist to <AXIOM_STATE_DIR>/logs/ax_proof_state.json. The carrier
