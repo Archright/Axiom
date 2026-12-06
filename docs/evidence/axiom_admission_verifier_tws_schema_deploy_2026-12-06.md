@@ -100,8 +100,7 @@ delivery=656d31fc-f16a-11f1-9851-4c305098169b
 `reasons=none`. The `tws_new_field:trustedWriterJobs` reason that spec §0.2
 required to disappear is absent from this output. The observed trust-surface
 split (`touched=1 manifest_touched=1`) is the `config/trusted_writer_set.json`
-change itself; a trust-surface/blob mismatch is expected on this probe and is
-not proof of schema acceptance. The probe was closed unmerged.
+change itself. The probe returned `PASS` with `reasons=none`, so the field was accepted; that is not a merge authorization, and the probe was closed unmerged.
 
 ## Scope / no-effect
 

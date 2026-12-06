@@ -52,7 +52,7 @@ Prepare a normal PR from `main` that adds, after `trustedAdmissionWorkflowSha` a
 "trustedWriterJobs": [],
 ```
 
-The empty array is intentionally indistinguishable from an absent field to the gate verdict: R3 activates only when `writerJobs.len > 0` (`tools/ci/trusted_writer_set_gate.nim:334`). Do not add a named job in this step.
+The empty array is intentionally indistinguishable from an absent field to the gate verdict: R3 activates only when `writerJobs.len > 0` (`tools/ci/trusted_writer_set_gate.nim:336`). Do not add a named job in this step.
 
 Open the PR and wait for the required checks and the merge queue. Do **not** snapshot or modify rulesets; no bypass actor and no epoch rotation are needed because the deployed App comparator admits this field addition (ADR-0049 Amendment A1). Landing must still be GitHub's native merge commit; do not use a local merge.
 
@@ -71,11 +71,11 @@ bash tools/ci/verify_trusted_writer_set.sh
 
 ### 0.4 Normal-lane preparation (no rotation)
 
-Steps 3, 7, the tests, and the `merge_group` trigger may land independently of App schema acceptance (already observed); step 5 follows it. Step 1 (R1) and step 4 (R3) require it. None of the steps in this subsection is a break-glass event:
+Steps 3, 7, and the tests have already landed; the `merge_group` trigger may land independently of App schema acceptance (already observed); step 5 follows it. Step 1 (R1) and step 4 (R3) require it. None of the steps in this subsection is a break-glass event:
 
-- **Step 3** — append-only ADR-0042 amendment for the third fact class. Quote the before table verbatim and append the new row; do not rewrite the existing body.
+- **Step 3** — append-only ADR-0042 amendment for the third fact class (already landed; `docs/adr/0042-trust-epoch-closure-split.md:138-161`). Verify it against the before table; do not rewrite the existing body.
 - **Step 7** — the job-level scanner is already present on `main` as of 2026-12-06 (explicit `jobs.<id>.permissions` observation). Remaining work is fixture/declared-jobs and live-safety test evidence; keep the live tree green while the field is empty/absent.
-- **Tests** — extend `tests/ci/test_trusted_writer_set_gate.nim` with loader, exact-set, direction-specific, shell-fixture, and live-safety cases.
+- **Tests** — already landed in `tests/ci/test_trusted_writer_set_gate.nim` (28 cases, including loader, exact-set, direction-specific, shell-fixture, and live-safety); extend only if R1/R3 exposes a gap.
 - **Step 5** — rebase/re-run #301 as a schema probe, or record it as superseded by step 4. Do not merge a stale PR merely to close it.
 - **`merge_group` trigger** — add `merge_group:` to `.github/workflows/trusted-writer-set.yml` before the ruleset promotion. The required context is the job name `verify-trusted-writer-set`, and a merge-queue required check must run on `merge_group`; a PR-only workflow will not produce that check.
 
@@ -116,7 +116,7 @@ If #710 has landed first, re-measure here anyway. If #710 changed certificate-mi
 
 ### 0.6 Final required-check promotion (human ruleset PUT)
 
-The required context is `verify-trusted-writer-set` (the job name), **not** `trusted-writer-set` (the workflow name). Evidence: `docs/evidence/ci_acceptance_state_2026-11-19.md:188-190`.
+The required context is `verify-trusted-writer-set` (the job name), **not** `trusted-writer-set` (the workflow name). Evidence: `docs/evidence/ci_acceptance_state_2026-11-19.md:185`, `:187`.
 
 Snapshots first:
 
@@ -202,7 +202,7 @@ Step 1 and step 4 are not bundled. Bundling them would require an architect waiv
 
 ### 4.1 The field is absent and R3 is dormant
 
-`config/trusted_writer_set.json` currently carries only `trustedWriterWorkflow`, `trustedAdmissionWorkflowSha`, and `pathSetDigest`. `trustedWriterJobs` is absent. The loader tolerates the field (`tools/ci/trusted_writer_set_gate.nim:370-371`), but R3 activates only when `declared.writerJobs.len > 0` (`:334`).
+`config/trusted_writer_set.json` currently carries `schemaVersion`, `trustedWriterWorkflow`, `trustedAdmissionWorkflowSha`, and `pathSetDigest` (`:2`, `:40`, `:41`, `:48`). `trustedWriterJobs` is absent. The loader tolerates the field (`tools/ci/trusted_writer_set_gate.nim:372-374`), but R3 activates only when `declared.writerJobs.len > 0` (`:336`).
 
 The App, not the in-tree gate, rejected the field on PR #301:
 
@@ -228,15 +228,15 @@ Measured on the current tree:
 
 The historical 6+2+1 record in DEBT#557 is stale. The named set is bound to measurement time, and a copied historical set fails `tws_declared_job_not_observed:`.
 
-The `jobWriterId` format is `<workflow-rel>#<job>` (`tools/ci/trusted_writer_set_gate.nim:286-287`). A job block overrides the workflow block; a job that inherits the top-level write is not a separate job-level writer.
+The `jobWriterId` format is `<workflow-rel>#<job>` (`tools/ci/trusted_writer_set_gate.nim:288-289`). A job block overrides the workflow block; a job that inherits the top-level write is not a separate job-level writer.
 
 ### 4.4 The shell scanner was top-level-only
 
-The original `.sh` parser entered only a column-0 `permissions:` block. It printed PASS while reporting only `certificate-mint.yml`, so the two admission-gate job writers were invisible. That is the original DEBT#557 defect. The repaired scanner in this slice observes explicit job blocks separately and adds a fixture/required-declared mode; the live tree remains green while the field is absent/empty.
+The original `.sh` parser entered only a column-0 `permissions:` block. It printed PASS while reporting only `certificate-mint.yml`, so the two admission-gate job writers were invisible. That is the original DEBT#557 defect. The repaired scanner (already landed) observes explicit job blocks separately and has a fixture/required-declared mode; the live tree remains green while the field is absent/empty.
 
 ### 4.5 The required context name is not the workflow name
 
-The workflow is `trusted-writer-set.yml`, but its job is `verify-trusted-writer-set`. GitHub required status checks use the job/check name. Evidence: `docs/evidence/ci_acceptance_state_2026-11-19.md:188-190` explicitly records the name correction. Adding `trusted-writer-set` to the ruleset would require a check that does not exist.
+The workflow is `trusted-writer-set.yml`, but its job is `verify-trusted-writer-set`. GitHub required status checks use the job/check name. Evidence: `docs/evidence/ci_acceptance_state_2026-11-19.md:185`, `:187` explicitly records the name correction. Adding `trusted-writer-set` to the ruleset would require a check that does not exist.
 
 ### 4.6 The workflow needs a `merge_group` producer
 
@@ -368,9 +368,9 @@ Stop if any of the following is true:
 - [`docs/adr/0042-trust-epoch-closure-split.md`](../adr/0042-trust-epoch-closure-split.md) — fact-class table and append-only amendment.
 - [`docs/adr/0052-github-issues-debt-authority.md`](../adr/0052-github-issues-debt-authority.md) — GitHub Issues debt authority.
 - `config/trusted_writer_set.json` — field absence, current anchors, `pathSetDigest`.
-- `tools/ci/trusted_writer_set_gate.nim:26-30` — R3 self-declares break-glass; `:334` — `len > 0`; `:335-340` — reason codes; `:370-371` — loader.
-- `tools/ci/verify_trusted_writer_set.sh:108-116` — original top-level-only parser; repaired scanner in this slice.
+- `tools/ci/trusted_writer_set_gate.nim:27-32` — R3 self-declares break-glass; `:336` — `len > 0`; `:337-342` — reason codes; `:372-374` — loader.
+- `tools/ci/verify_trusted_writer_set.sh:108-116` (at declared base `79303f0b`) — original top-level-only parser; the repaired scanner is already on main.
 - `tests/ci/test_trusted_writer_set_gate.nim` — loader, R3, and shell-fixture coverage.
 - `.github/workflows/trusted-writer-set.yml` — workflow name `trusted-writer-set`, job `verify-trusted-writer-set`.
-- `docs/evidence/ci_acceptance_state_2026-11-19.md:188-190` — required-check name correction.
+- `docs/evidence/ci_acceptance_state_2026-11-19.md:185`, `:187` — required-check name correction.
 - `docs/evidence/breakglass_trust_surface_landing_2026-12-04_1020.md` — audited bypass actor and native merge pattern.
