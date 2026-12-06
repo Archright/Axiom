@@ -70,7 +70,8 @@ proc fileSha(path: string): tuple[ok: bool, sha: string] =
     return (false, "")
   (true, sha256Hex(r.text))
 
-proc checkSubject(report: var Report; subject: string) =
+proc checkSubject(report: var Report; subject, subjectModule,
+    subjectModuleSha: string) =
   if not dirExists(subject):
     report.add("subject.exists", csFail, "subject directory does not exist: " & subject)
     return
@@ -94,14 +95,14 @@ proc checkSubject(report: var Report; subject: string) =
       if actual == ExpectedTree: csPass else: csFail,
       "expected " & ExpectedTree & "; actual " & actual)
 
-  let modulePath = subject / SubjectModule
+  let modulePath = subject / subjectModule
   let moduleSha = fileSha(modulePath)
   if not moduleSha.ok:
     report.add("subject.moduleSha256", csFail, "cannot read " & modulePath)
   else:
     report.add("subject.moduleSha256",
-      if moduleSha.sha == ExpectedModuleSha: csPass else: csFail,
-      "expected " & ExpectedModuleSha & "; actual " & moduleSha.sha)
+      if moduleSha.sha == subjectModuleSha: csPass else: csFail,
+      "expected " & subjectModuleSha & "; actual " & moduleSha.sha)
 
   let status = runCapture("git -C " & quoteShell(subject) & " status --porcelain=v1")
   if status.code != 0:
@@ -111,7 +112,7 @@ proc checkSubject(report: var Report; subject: string) =
   else:
     report.add("subject.clean", csPass, "clean")
 
-  let tracked = runCapture("git -C " & quoteShell(subject) & " ls-files --error-unmatch " & SubjectModule)
+  let tracked = runCapture("git -C " & quoteShell(subject) & " ls-files --error-unmatch " & subjectModule)
   report.add("subject.moduleTracked",
     if tracked.code == 0: csPass else: csFail,
     if tracked.code == 0: "tracked" else: "not tracked")
@@ -168,7 +169,8 @@ proc checkCharon(report: var Report; charon: string) =
       if actual.contains(ExpectedCharon): csPass else: csFail,
       "expected " & ExpectedCharon & "; actual " & actual)
 
-proc checkState(report: var Report; subject, stateRoot, lockPath: string) =
+proc checkState(report: var Report; subject, stateRoot, lockPath,
+    subjectModule: string) =
   if stateRoot.len == 0 and lockPath.len == 0:
     report.add("state.scopeLock", csUnknown, "no --state-root/--lock supplied")
     return
@@ -206,7 +208,7 @@ proc checkState(report: var Report; subject, stateRoot, lockPath: string) =
         var matched = false
         for target in targets:
           if target{"commit"}.getStr("") == ExpectedCommit and
-              target{"module"}.getStr("") == SubjectModule:
+              target{"module"}.getStr("") == subjectModule:
             matched = true
         report.add("state.scopeLock",
           if matched: csPass else: csFail,
@@ -224,6 +226,8 @@ proc main(): int =
   var stateRoot = ""
   var lockPath = ""
   var cargoHome = getEnv("CARGO_HOME", getHomeDir() / ".cargo")
+  var subjectModule = SubjectModule
+  var subjectModuleSha = ExpectedModuleSha
   var asJson = false
   var i = 1
   while i <= paramCount():
@@ -233,6 +237,8 @@ proc main(): int =
     of "--state-root": inc i; stateRoot = paramStr(i)
     of "--lock": inc i; lockPath = paramStr(i)
     of "--cargo-home": inc i; cargoHome = paramStr(i)
+    of "--module": inc i; subjectModule = paramStr(i)
+    of "--module-sha256": inc i; subjectModuleSha = paramStr(i)
     of "--json": asJson = true
     else:
       stderr.writeLine("unknown argument: " & paramStr(i))
@@ -243,11 +249,11 @@ proc main(): int =
   if subject.len == 0:
     report.add("subject.argument", csFail, "--subject is required")
   else:
-    report.checkSubject(subject)
+    report.checkSubject(subject, subjectModule, subjectModuleSha)
   report.checkOffline(cargoHome, subject)
   report.checkCharon(charon)
   if subject.len > 0:
-    report.checkState(subject, stateRoot, lockPath)
+    report.checkState(subject, stateRoot, lockPath, subjectModule)
 
   report.status =
     if report.anyFail: csFail

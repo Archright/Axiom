@@ -148,18 +148,57 @@ a global claim about `Number::as_str`. The implementation-shape proposition
 remains `UNKNOWN`. The executable acceptance is
 `tools/verification/serde_as_str_acceptance.sh`.
 
+## 5c. Serde AP untagged enum under `arbitrary_precision` (2026-12-06)
+
+The same pinned subject as §5. The adopted proposition is:
+
+```
+P_ap_enum  ≡  ∀ x ∈ AP_f32 . roundtrip(E::F(x)) = true
+```
+
+The exact input is `x0 = E::F(159.1f32)`. At the pinned subject with
+`arbitrary_precision`:
+
+```
+serde_json::to_string(&E::F(159.1f32)) = "159.1"
+serde_json::from_str::<E>("159.1")    = Err("data did not match any variant of untagged enum E")
+serde_json::from_str::<f32>("159.1")  = Ok(159.1)
+serde_json::from_str::<T>(tagged)     = Err("invalid type: map, expected f32")
+```
+
+The AP branch `src/de.rs:109-127` sends `ParserNumber::String` to
+`visitor.visit_map(NumberDeserializer)`, so a buffering consumer (untagged or
+tagged enum) sees a map instead of a number. The direct `f32` control succeeds;
+the tagged control fails, so this is not a generic f32 parse bug. The pinned
+subject's only untagged-enum test (`tests/test.rs:593-601`) covers `E::N(i64)`;
+it records no f32/AP-number untagged roundtrip promise. `Cargo.toml:76-82`
+promises JSON -> `serde_json::Number` -> JSON text identity, not untagged enum
+deserialization. The requirement source is `recordedDisclaiming`; the
+classification is `BUG_SUSPECTED`, not `BUG_FOUND`.
+
+Target identity: the public consumer path
+`serde_json::de::Deserializer::deserialize_any` is a trait-impl method and is
+not addressable by the closed LLBC structured-name grammar. The target and
+display unit is the addressable AP dispatch
+`serde_json::de::ParserNumber::visit`; the exact input and the observation
+remain `E::F(159.1f32)`. The external replay acceptance is
+`tools/verification/serde_ap_enum_acceptance.sh`; the lane is out-of-subset
+`unknown` (named lifetime outside the closed v1 grammar), so
+`formalVerificationComplete=false`.
+
 ## 6. Preflight (fail-closed)
 
 Before this lane may run, the executable preflight MUST verify all of:
 
 1. the subject directory is clean and read-only for the run;
-2. subject commit, tree, and `src/number.rs` sha256 equal the pinned values;
+2. subject commit, tree, and the configured module sha256 equal the pinned
+   values (`src/number.rs` by default; `src/de.rs` for the AP enum target);
 3. `CARGO_NET_OFFLINE=true` and the required crates are present in the local
    Cargo cache;
 4. `AXIOM_CHARON_BIN` resolves and reports the pinned Charon identity
    (`0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)`);
-5. the external verification-scope lock is a valid JSON array and no lock or
-   state write occurs inside the subject tree.
+5. the external verification-scope lock is a valid JSON array/object and no
+   lock or state write occurs inside the subject tree.
 
 The executable is `tools/verification/serde_isf64_preflight.nim`. It is
 read-only and emits a canonical JSON report. A missing or mismatched check is a
@@ -217,8 +256,9 @@ disclaimer stays `BUG_SUSPECTED` and opens no next slice.
 
 Current result: `SPEC-SERDE-ISF64-AP` satisfies R1 but fails R2 and R3
 (`recordedDisclaiming`, E1 absent); `SPEC-SERDE-AS-STR-AP` satisfies R1 but
-fails R2 and R3 (`recordedDisclaiming`, E1 absent). Both remain
-`BUG_SUSPECTED` and open no next slice.
+fails R2 and R3 (`recordedDisclaiming`, E1 absent); `SPEC-SERDE-AP-ENUM`
+satisfies R1 but fails R2 and R3 (`recordedDisclaiming`, E1 absent). All three
+remain `BUG_SUSPECTED` and open no next slice.
 
 ## 8. Non-goals
 
@@ -263,6 +303,35 @@ fails R2 and R3 (`recordedDisclaiming`, E1 absent). Both remain
   `externalClaimAccepted=true`, `formalVerificationComplete=false`.
 - **Report terminal**: `ax report --upstream --dry-run` only; zero upstream
   writes. `ax prove` remains local/offline.
+
+### 9.2 AP enum adoption (2026-12-06)
+
+- **Adopting authority**: human architect (owner), explicit in-session
+  adoption of `P_ap_enum` and the third-target scope (2026-12-06).
+- **Adopted proposition**: `P_ap_enum` of §5c, universal over the declared
+  `arbitrary_precision` f32 domain; exact input `E::F(159.1f32)`.
+- **Target**: `serde_json::de::ParserNumber::visit`, the addressable AP
+  dispatch. The public consumer path
+  `serde_json::de::Deserializer::deserialize_any` is a trait-impl method and
+  is not addressable by the closed LLBC structured-name grammar; it is
+  documented as the routing path, not the claim target.
+- **Overlay**: `config/claims/serde_ap_enum_ap.json`
+  (`SPEC-SERDE-AP-ENUM`, `specOrigin: soExplicit`, `canonicalSpecIR` = the
+  declared predicate).
+- **Requirement source**: `recordedDisclaiming`
+  (`tests/test.rs:593-601`, `Cargo.toml:76-82`, `src/de.rs:109-127`).
+- **Attribution ceiling**: `BUG_SUSPECTED`; `BUG_FOUND` is not claimed.
+- **Grounds record**: `data/bug_attribution/SPEC-SERDE-AP-ENUM.json`.
+- **Producer**: `tools/verification/serde_ap_enum_replay_claim.nim`. The
+  artifact digest is path-neutral (`axiom.external-replay-artifact.v1`):
+  pinned lock bytes, normalized manifest text, and stdout-only marker body;
+  no subject/scratch/state/out absolute path and no generated-lock bytes.
+- **Acceptance**: `tools/verification/serde_ap_enum_acceptance.sh` and
+  `tests/unit/test_serde_ap_enum_replay_state.nim`;
+  `externalClaimAccepted=true`, `formalVerificationComplete=false`.
+- **Report terminal**: `ax report --upstream --dry-run` only; zero upstream
+  writes. `ax prove` remains local/offline. §7 R2/R3 are not satisfied, so no
+  next slice is triggered.
 
 ## 10. ax prove display/state wiring (2026-12-05)
 
@@ -318,5 +387,7 @@ schema remains accepted for existing artifacts.
 **Residual.** Canonical-main reproducibility evidence for the is_f64 path is
 `docs/evidence/serde_json_isf64_canonical_prove_2026-12-05.md`; the as_str
 pre-merge branch acceptance is
-`docs/evidence/serde_json_as_str_canonical_prove_2026-12-06.md`. The
+`docs/evidence/serde_json_as_str_canonical_prove_2026-12-06.md`. The AP enum
+pre-merge acceptance is `tools/verification/serde_ap_enum_acceptance.sh`; its
+canonical-main evidence is added by the post-merge docs-only PR. The
 docs-contract divergences remain BUG_SUSPECTED; no BUG_FOUND is claimed.
