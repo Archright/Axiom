@@ -2,7 +2,7 @@
 
 > **Status**: DRAFT — implementation design and operator runbook. This document itself changes no code, gate, contract, workflow, ruleset, or trust surface.
 > **Date**: 2026-12-06
-> **Base**: `origin/main = 07e2bf798a3fc5953e3b74f7ae23d227f86529d8`
+> **Base**: `origin/main = 79303f0b69ddd877ae1c4381cdecd3bbed417bf8`; `ciEpochId = N+20` (`config/policy/epoch_manifest.json:2`).
 > **Issue**: #710, tracked as `DEBT#576`
 > **Relationship to #385**: independent vertical slice. #710 does not require #385 step 1 or step 4, and #385 does not require #710. The only coupling is a re-measurement guard: #710 must not change the three effective writer identities that #385 later declares.
 > **Related SSOT**: [`docs/agents/ci_epoch_cutover.md`](../agents/ci_epoch_cutover.md), [`docs/spec/ci_optimization_tcb_judgments.md`](ci_optimization_tcb_judgments.md), [`docs/spec/ci_admission_budget_contract.md`](ci_admission_budget_contract.md), [`docs/adr/0025-gateway-landing-authority.md`](../adr/0025-gateway-landing-authority.md), `config/policy/epoch_manifest.json`, `src/gate/slice_catalog.nim`, `src/cli/merge_cli.nim`, `tools/ci/epoch_transaction_gate.nim`.
@@ -20,7 +20,7 @@ This runbook is the **only** execution authority for the human-only steps below.
 - [ ] The merge queue is empty before any ruleset mutation.
 - [ ] `config/policy/epoch_manifest.json` currently has `ciEpochId: "N+20"` and `SL-09` in `notYetImplementedSlices`.
 - [ ] The App `5795152` trust-surface verifier accepts the exact paths changed by the atomic PR.
-- [ ] The ruleset readback shows `27097366` active with six required contexts and `27525972` active with one required context, both with `bypass_actors: []`.
+- [ ] The ruleset readback shows `27097366` active with six required contexts (the historical seven included `debt-registry-gate`, removed by the 2026-12-03 ADR-0052 `7 -> 6` cutover) and `27525972` active with one required context, both with `bypass_actors: []`.
 
 ### 0.2 Snapshot the live rulesets before mutation
 
@@ -84,10 +84,10 @@ Confirm the restored contexts, enforcement, conditions, and merge-queue paramete
 
 ### 0.6 Post-promotion verification
 
-- [ ] A post-merge `merge_group`/`main` run reports `admission-check` success.
+- [ ] A post-merge `merge_group` run (not a `main`/`push` run — `admission-gate-v2.yml` triggers only on `pull_request` and `merge_group`, `:133-137`) reports `admission-check` success.
 - [ ] The gateway lanes actually execute with `scope_sl09=true`; the run is not a silent all-skipped green.
 - [ ] `release-ship` `assert-l2-scope` passes against the **new** post-promotion expected string.
-- [ ] Open a real **docs/evidence-only dry-run PR** and verify `admission-check` succeeds with `skipped(not_selected)` on the gateway lanes that the selector did not choose.
+- [ ] Open a real **docs/evidence-path-only dry-run PR** (every changed path under `docs/evidence/`; any extension, not `docs/evidence/*.md`) and verify `admission-check` succeeds with `skipped(not_selected)` on the gateway lanes that the selector did not choose **after #1050/A lands**.
 - [ ] Run a landing (`mode=none` or `mode=selected` with no W8) and verify `certificate-mint` `[B2] (c)` accepts only the exact skip set; `DEBT#472` recheck is recorded.
 - [ ] Re-anchor the issue `#710` content hash and attach the merge commit, runs, and dry-run PR as completion evidence.
 - [ ] Do not add the `verify-trusted-writer-set` required context here. That is the shared final ruleset step in the #385 runbook.
@@ -113,8 +113,8 @@ After this slice:
 3. The gateway callee publishes an explicit `skipped(not_selected)` token for a lane that the selector did not choose, and never publishes a bare `skipped` for an SL-09 lane when `scope_sl09=true`.
 4. `admission-gate-v2.yml` accepts the selector-authored token only under `scope_sl09=true`, rejects bare SL-09 lane skips, and retains the pre-promotion `skipped(sl09_not_promoted)` contract under `scope_sl09=false`.
 5. `release-ship.yml` has a dual contract: the old string under `SCOPE_SL09=false`, the new string under `SCOPE_SL09=true`.
-6. `certificate-mint.yml` `[B2] (c)` verifies the **skip-set identity** (names and count) against the selector decision, not merely the existence of a reason token; `DEBT#472` is rechecked.
-7. A docs/evidence-only PR runs the promoted admission path successfully with `skipped(not_selected)`.
+6. After the A-side contract (#1050) lands, `certificate-mint.yml` `[B2] (c)` verifies the **skip-set identity** (names and count) against the selector decision, not merely the existence of a reason token; `DEBT#472` is rechecked.
+7. A docs/evidence-path-only PR (every changed path under `docs/evidence/`, any extension) runs the promoted admission path successfully with `skipped(not_selected)`.
 8. The full anonymous `executed_jobs` string is available for audit, and a skipped lane is never collapsed into success.
 
 ## 3. Authority and scope
@@ -156,7 +156,7 @@ The actual historical seam was that the aggregate did not **consume** the publis
 - The current aggregate accepts a bare `skipped` only for `ci-bootstrap`.
 - It accepts `skipped(sl09_not_promoted)` only when `scope_sl09=false`.
 - After promotion, `scope_sl09=true`; a selector that chooses no W8 produces bare `skipped` for `candidate-build-arm` and `gateway-shard`, which the aggregate rejects. A docs-only or partial-scope PR therefore becomes falsely red.
-- The callee currently emits the SL-09 reason token only when `SCOPE_SL09=false`; it has no `not_selected` token for the promoted epoch.
+- The callee on live main has no `not_selected` token: it emits only `skipped(sl09_not_promoted)` (`runner-pool-acceptance.yml:199,1370`), and the aggregate accepts bare `skipped` only for `ci-bootstrap` and `skipped(sl09_not_promoted)` only under `scope_sl09=false` (`admission-gate-v2.yml:837,854`). `skipped(not_selected)` is introduced only by the A-side contract PR #1050 (`runner-pool-acceptance.yml:1398-1401`, `admission-gate-v2.yml:859-901`). Treat every `not_selected` statement in this document as post-A/post-promotion, not current.
 
 ### 4.2 The promotion tree is the execution tree
 
@@ -205,7 +205,7 @@ The canonical `executed_jobs` string is six lane names, sorted, comma-joined: `c
 | Post-promotion, admission, `mode=full` or selected W8 | all six `success` |
 | Post-promotion, L2 `force_full` | `candidate-build-arm=success,ci-bootstrap=success,gateway-identity-gate=success,gateway-shard=success,proof-reconcile=skipped,select=skipped` |
 
-The L2 pre-promotion string remains the existing `release-ship.yml:421` value under `SCOPE_SL09=false`. The L2 post-promotion string is selected only when `SCOPE_SL09=true`.
+On live main `79303f0b`, `release-ship.yml:421` still carries a single `EXPECTED` string; the dual branch is A-side (#1050, `release-ship.yml:432-445`). The L2 post-promotion string is selected only when `SCOPE_SL09=true`.
 
 ## 6. Implementation design
 
@@ -254,7 +254,7 @@ At `:416-455`:
 
 ### 6.4 Certificate-mint B2 skip-set identity (`certificate-mint.yml`)
 
-At the `[B2] (c)` block (`:2286-2331`), replace “a reason exists” with “the gateway lane job set, including its skipped set, is exactly the set derived from the decision envelope”:
+At the `[B2] (c)` block (`certificate-mint.yml:2295-2331` on live main), the current check only requires a reason (`n_skip`/`skip_ok`). #1050/A replaces it with the exact job/skip-set diff; `tests/ci/test_l2_b2_scope_contracts.nim` is added only by #1050. Replace “a reason exists” with “the gateway lane job set, including its skipped set, is exactly the set derived from the decision envelope”:
 
 - On the promoted path, load the `ci-select-decision` artifact even when no gateway job was skipped; the full lane identity is checked, not only the skip list.
 - Read `mode`, `ciBootstrap`, and `gatewayTestScope`; validate them against the closed vocabularies and reject inconsistent envelopes (for example `mode=none` with a non-empty scope). Read `ciBootstrap` with explicit `true`/`false` branches: jq's `// empty` treats `false` as empty and would fail the valid `mode=none`/no-bootstrap paths (`docs/spec/jq_alternative_false_quirk.md`).
@@ -271,7 +271,7 @@ In the same atomic PR:
 
 - `src/gate/slice_catalog.nim`: set `SL-09.implemented: true`; add `certificate-mint.yml` to `SL-09.engineFiles`; add the `(P6) [B2] (c) gateway lane conclusion` step as the SL-09 consumption point. The existing SL-09 `runner-pool-acceptance.yml` steps remain.
 - `config/policy/epoch_manifest.json`: `ciEpochId: "N+21"`, add `SL-09` to `implementedSlices`, remove it from `notYetImplementedSlices`, leave `productionExecutionPin` unchanged.
-- Do **not** add `RotationAllowlistExtra` entries for this PR. Measured classification is **NORMAL**: none of the changed paths is a trusted-checker-closure member (`bin/reanchor_pin --ref HEAD` reports `OK no-drift`). The reason the break-glass lane is required is the **App trust-surface manifest**, which protects `admission-gate-v2.yml`, `certificate-mint.yml`, `runner-pool-acceptance.yml`, `test_vs0_admission_aggregate_fail_closed.nim`, and `epoch_manifest.json`. `release-ship.yml` and `src/gate/slice_catalog.nim` are not in that manifest.
+- Do **not** add `RotationAllowlistExtra` entries for this PR. Measured classification is **NORMAL**: none of the changed paths is a trusted-checker-closure member (`bin/reanchor_pin --ref HEAD` reports `OK no-drift`). The reason the break-glass lane is required is the **App trust-surface manifest**. It currently has **16 paths** (`config/policy/trust_surface_manifest.json:6-22`; erratum `docs/agents/axiom_admission_verifier_ops.md:5`: actions 1, workflows 8, config 5, tests 1, tools 1). The 18-path and 17-path counts are historical (#502 cut 18->17; #992 cut 17->16). Among the 16, this PR changes `admission-gate-v2.yml`, `certificate-mint.yml`, `runner-pool-acceptance.yml`, `test_vs0_admission_aggregate_fail_closed.nim`, and `epoch_manifest.json`. `release-ship.yml` and `src/gate/slice_catalog.nim` are not in the 16-path list.
 - Do not change `config/trusted_writer_set.json`. The pin record and `productionExecutionPin` remain the existing values.
 - Do not change `config/policy/trust_surface_manifest.json` unless the path set actually changes; a path-set change would be a separate trust-surface decision.
 
@@ -297,12 +297,12 @@ Add a minimal contract test for the L2 dual string and a test for the B2 skip-se
 
 ## 7. Completion Evidence
 
-The completion evidence must be recorded as a machine-readable file stored under the `docs/evidence/` directory, and that record must include all of the following items:
+The completion evidence must be recorded at a path under the `docs/evidence/` directory (any extension; use `.json` for machine-readable records, not a `*.md` suffix), and that record must include all of the following items:
 
 - The issue number, base, promotion PR, merge commit, and epoch ids before/after.
 - The two ruleset snapshot hashes and the restore readback (`bypass_actors=[]`, contexts unchanged).
-- The post-promotion `merge_group`/`main` run IDs and the observed `admission-check` conclusion.
-- The docs/evidence dry-run PR number, run ID, and the exact `executed_jobs` string containing `skipped(not_selected)`.
+- The post-promotion `merge_group` run IDs (no `push` admission run exists) and the observed `admission-check` conclusion.
+- The docs/evidence-path-only dry-run PR number, run ID, and the exact `executed_jobs` string containing `skipped(not_selected)`.
 - The certificate-mint B2 run and the exact skipped set for a `mode=none` or selected-empty landing.
 - The `DEBT#472` recheck disposition.
 - The re-anchored `#710` content hash.
