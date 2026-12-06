@@ -87,7 +87,7 @@ Confirm the restored contexts, enforcement, conditions, and merge-queue paramete
 - [ ] A post-merge `merge_group` run (not a `main`/`push` run — `admission-gate-v2.yml` triggers only on `pull_request` and `merge_group`, `:133-137`) reports `admission-check` success.
 - [ ] The gateway lanes actually execute with `scope_sl09=true`; the run is not a silent all-skipped green.
 - [ ] `release-ship` `assert-l2-scope` passes against the **new** post-promotion expected string.
-- [ ] Open a real **docs/evidence-path-only dry-run PR** (every changed path under `docs/evidence/`; any extension, not `docs/evidence/*.md`) and verify `admission-check` succeeds with `skipped(not_selected)` on the gateway lanes that the selector did not choose **after #1050/A lands**.
+- [ ] Open a real **docs/evidence-path-only dry-run PR** (every changed path under `docs/evidence/`; any extension, not `docs/evidence/*.md`) and verify `admission-check` succeeds with `skipped(not_selected)` on the gateway lanes that the selector did not choose **after Commit 1 of the #710 A+B PR lands**.
 - [ ] Run a landing (`mode=none` or `mode=selected` with no W8) and verify `certificate-mint` `[B2] (c)` accepts only the exact skip set; `DEBT#472` recheck is recorded.
 - [ ] Re-anchor the issue `#710` content hash and attach the merge commit, runs, and dry-run PR as completion evidence.
 - [ ] Do not add the `verify-trusted-writer-set` required context here. That is the shared final ruleset step in the #385 runbook.
@@ -113,7 +113,7 @@ After this slice:
 3. The gateway callee publishes an explicit `skipped(not_selected)` token for a lane that the selector did not choose, and never publishes a bare `skipped` for an SL-09 lane when `scope_sl09=true`.
 4. `admission-gate-v2.yml` accepts the selector-authored token only under `scope_sl09=true`, rejects bare SL-09 lane skips, and retains the pre-promotion `skipped(sl09_not_promoted)` contract under `scope_sl09=false`.
 5. `release-ship.yml` has a dual contract: the old string under `SCOPE_SL09=false`, the new string under `SCOPE_SL09=true`.
-6. After the A-side contract (#1050) lands, `certificate-mint.yml` `[B2] (c)` verifies the **skip-set identity** (names and count) against the selector decision, not merely the existence of a reason token; `DEBT#472` is rechecked.
+6. After Commit 1 of the #710 A+B PR lands, `certificate-mint.yml` `[B2] (c)` verifies the **skip-set identity** (names and count) against the selector decision, not merely the existence of a reason token; `DEBT#472` is rechecked.
 7. A docs/evidence-path-only PR (every changed path under `docs/evidence/`, any extension) runs the promoted admission path successfully with `skipped(not_selected)`.
 8. The full anonymous `executed_jobs` string is available for audit, and a skipped lane is never collapsed into success.
 
@@ -156,7 +156,7 @@ The actual historical seam was that the aggregate did not **consume** the publis
 - The current aggregate accepts a bare `skipped` only for `ci-bootstrap`.
 - It accepts `skipped(sl09_not_promoted)` only when `scope_sl09=false`.
 - After promotion, `scope_sl09=true`; a selector that chooses no W8 produces bare `skipped` for `candidate-build-arm` and `gateway-shard`, which the aggregate rejects. A docs-only or partial-scope PR therefore becomes falsely red.
-- The callee on live main has no `not_selected` token: it emits only `skipped(sl09_not_promoted)` (`runner-pool-acceptance.yml:199,1370`), and the aggregate accepts bare `skipped` only for `ci-bootstrap` and `skipped(sl09_not_promoted)` only under `scope_sl09=false` (`admission-gate-v2.yml:837,854`). `skipped(not_selected)` is introduced only by the A-side contract PR #1050 (`runner-pool-acceptance.yml:1398-1401`, `admission-gate-v2.yml:859-901`). Treat every `not_selected` statement in this document as post-A/post-promotion, not current.
+- The callee on live main has no `not_selected` token: it emits only `skipped(sl09_not_promoted)` (`runner-pool-acceptance.yml:199,1370`), and the aggregate accepts bare `skipped` only for `ci-bootstrap` and `skipped(sl09_not_promoted)` only under `scope_sl09=false` (`admission-gate-v2.yml:837,854`). `skipped(not_selected)` is introduced only by Commit 1 of the #710 A+B PR (`runner-pool-acceptance.yml:1398-1401`, `admission-gate-v2.yml:859-901`). Treat every `not_selected` statement in this document as post-A/post-promotion, not current.
 
 ### 4.2 The promotion tree is the execution tree
 
@@ -205,7 +205,7 @@ The canonical `executed_jobs` string is six lane names, sorted, comma-joined: `c
 | Post-promotion, admission, `mode=full` or selected W8 | all six `success` |
 | Post-promotion, L2 `force_full` | `candidate-build-arm=success,ci-bootstrap=success,gateway-identity-gate=success,gateway-shard=success,proof-reconcile=skipped,select=skipped` |
 
-On live main `79303f0b`, `release-ship.yml:421` still carries a single `EXPECTED` string; the dual branch is A-side (#1050, `release-ship.yml:432-445`). The L2 post-promotion string is selected only when `SCOPE_SL09=true`.
+On live main `79303f0b`, `release-ship.yml:421` still carries a single `EXPECTED` string; the dual branch is in Commit 1 of the #710 A+B PR (`release-ship.yml:432-445`). The L2 post-promotion string is selected only when `SCOPE_SL09=true`.
 
 ## 6. Implementation design
 
@@ -254,7 +254,7 @@ At `:416-455`:
 
 ### 6.4 Certificate-mint B2 skip-set identity (`certificate-mint.yml`)
 
-At the `[B2] (c)` block (`certificate-mint.yml:2295-2331` on live main), the current check only requires a reason (`n_skip`/`skip_ok`). #1050/A replaces it with the exact job/skip-set diff; `tests/ci/test_l2_b2_scope_contracts.nim` is added only by #1050. Replace “a reason exists” with “the gateway lane job set, including its skipped set, is exactly the set derived from the decision envelope”:
+At the `[B2] (c)` block (`certificate-mint.yml:2295-2331` on live main), the current check only requires a reason (`n_skip`/`skip_ok`). Commit 1 of the #710 A+B PR replaces it with the exact job/skip-set diff; `tests/ci/test_l2_b2_scope_contracts.nim` is added only there. Replace “a reason exists” with “the gateway lane job set, including its skipped set, is exactly the set derived from the decision envelope”:
 
 - On the promoted path, load the `ci-select-decision` artifact even when no gateway job was skipped; the full lane identity is checked, not only the skip list.
 - Read `mode`, `ciBootstrap`, and `gatewayTestScope`; validate them against the closed vocabularies and reject inconsistent envelopes (for example `mode=none` with a non-empty scope). Read `ciBootstrap` with explicit `true`/`false` branches: jq's `// empty` treats `false` as empty and would fail the valid `mode=none`/no-bootstrap paths (`docs/spec/jq_alternative_false_quirk.md`).
