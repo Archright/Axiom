@@ -136,9 +136,30 @@ Not claimed:
 
 - The check does not call rule-suites and does not re-diff the remote feed; it
   is a manifest attestation.
-- No actual new bypass event was produced. Post-merge dispatch with a future
-  `ledger_now` is still required to prove the workflow failure path and
-  `drift-signal` visibility.
+- No actual new bypass event was produced. The post-merge dispatches below
+  prove the workflow failure path and `drift-signal` visibility, not a live
+  feed drift.
 - Team visibility via `drift-signal` remains unproven without an
   assignee/@mention; only the cron owner is likely notified by the native
   scheduled-workflow failure notice.
+
+Post-merge acceptance (2026-12-06, target commit `a27f59f0`):
+
+- PR #1056 landed through the GitHub merge queue as merge commit `a27f59f0`;
+  the PR head `dd896a8f` is its second parent.
+- Failure path: `admission-ssot-drift` dispatch with
+  `ledger_now=2027-01-10T00:00:00+00:00` (run `47629434617`) reached
+  `[observe] Bypass ledger capture freshness` and reported
+  `capture freshness: STALE (age=35d, limit=21d)`. The tool exited 1 (`make`
+  reported `Error 1`; the step process exited 2), and the step failed.
+  `drift-signal` upserted the observation onto issue #1057.
+- Invalid-input observation: an earlier dispatch with
+  `ledger_now=2027-01-10T00:00:00Z` (run `47629225644`) was rejected by the
+  pre-existing `--now` parser with `--now is not YYYY-MM-DDTHH:MM:SS±HH:MM`
+  (exit 2). `Z` is not accepted; pass an explicit `±HH:MM` offset. This is a
+  format/documentation follow-up, not a code change in this slice.
+- Normal path: `admission-ssot-drift` dispatch with empty `ledger_now`
+  (run `47630180925`) passed and reported `FRESH (age=0d, limit=21d)`,
+  raw/ledger 74/74, symmetric diff `0/0`, exit 0.
+- Issue #1057 was closed after the controlled acceptance. The next scheduled
+  run (`37 4 * * *`) remains the standing observation; it was not awaited here.
