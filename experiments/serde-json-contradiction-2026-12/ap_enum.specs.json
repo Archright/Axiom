@@ -1,0 +1,7 @@
+{
+  "specs": {
+    "serde_json::de::ParserNumber::visit": {
+      "post": "(forall x . (= (roundtrip (E::F x)) true))"
+    }
+  }
+}

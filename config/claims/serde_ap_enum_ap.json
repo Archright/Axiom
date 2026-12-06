@@ -1,0 +1,55 @@
+{
+  "specId": "SPEC-SERDE-AP-ENUM",
+  "specOrigin": "soExplicit",
+  "ruleId": "serde-ap-enum-contract",
+  "ruleVersion": "v1",
+  "contract": "docs/spec/external_replay_claim_contract.md",
+  "claimOwnership": {
+    "owner": "software-requirement",
+    "contract": "docs/spec/external_replay_claim_contract.md",
+    "adoptionRef": "docs/spec/external_replay_claim_contract.md",
+    "provenance": "Human architect explicitly adopted P_ap_enum and the third-target scope in-session on 2026-12-06; the adoption record is section 9.2 of the contract."
+  },
+  "description": "Adopted universal proposition P_ap_enum for serde_json under arbitrary_precision. At x0 = E::F(159.1f32), serde_json::to_string emits 159.1; deserializing 159.1 back into the untagged enum E fails with 'data did not match any variant of untagged enum E'. Direct f32 parsing of 159.1 succeeds; the tagged enum control also fails with 'invalid type: map, expected f32'. The arbitrary_precision dispatch sends ParserNumber::String to visitor.visit_map(NumberDeserializer), so a buffering consumer sees a map instead of a number. The pinned subject's only untagged-enum test covers E::N(i64); the AP feature documents JSON -> Number -> JSON, not untagged enum deserialization. The target/display unit is the addressable AP dispatch serde_json::de::ParserNumber::visit; the public consumer path serde_json::de::Deserializer::deserialize_any is a trait impl and is not addressable by the closed LLBC structured-name grammar. The requirement source is recordedDisclaiming and the attribution ceiling is BUG_SUSPECTED, not BUG_FOUND.",
+  "subject": {
+    "repository": "serde-rs/json (unmodified READ-ONLY clone at the pinned commit)",
+    "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+    "tree": "a428bd2128316e398abdf3eec298a208833adf3c",
+    "module": "src/de.rs",
+    "symbols": [
+      "serde_json::de::ParserNumber::visit",
+      "serde_json::de::Deserializer::deserialize_any"
+    ],
+    "sourceLines": "109-127, 933-953",
+    "blobSha256": "cb55666913c47d86130e7bd48a9c35081ea9a4bb0e2c45ab6429912d905629c5"
+  },
+  "canonicalSpecIR": [
+    "(forall x . (= (roundtrip (E::F x)) true))"
+  ],
+  "featureScope": "arbitrary_precision",
+  "domain": "E::F(x) for JSON-number f32 values under the arbitrary_precision feature",
+  "exactInput": {
+    "rust_value": "E::F(159.1f32)"
+  },
+  "requirementSourceStatus": "recordedDisclaiming",
+  "attributionCeiling": "BUG_SUSPECTED",
+  "semanticCaveats": [
+    "The proposition is the untagged enum roundtrip contract, not a global correctness claim about serde_json or ParserNumber::visit.",
+    "The observation is one exact value, E::F(159.1f32); it does not quantify over all f32 numbers.",
+    "Direct f32 parsing of 159.1 succeeds; the failure is specific to buffering consumers (untagged and tagged enum paths).",
+    "The tagged enum control fails too ('invalid type: map, expected f32'); this is not a generic f32 parse bug.",
+    "The public consumer path serde_json::de::Deserializer::deserialize_any is a trait-impl method and is not addressable by the closed LLBC structured-name grammar; the target/display unit is the addressable AP dispatch serde_json::de::ParserNumber::visit.",
+    "The arbitrary_precision dispatch body is outside the closed v1.5 Rust certified grammar; the evidence is an external replay observation, not a Z3/Lean solver proof.",
+    "The pinned test tests/test.rs:593-601 records only E::N(i64); it does not promise f32/AP-number untagged roundtrip. Cargo.toml:76-82 promises JSON -> Number -> JSON, not untagged enum deserialization. The requirement source is recordedDisclaiming.",
+    "The external replay contract section 7 rubric R2/R3 is not satisfied; this is an owner-approved third-target research observation, not a next-slice trigger."
+  ],
+  "nonClaims": [
+    "NOT BUG_FOUND (no recordedBinding and no effective E1).",
+    "NOT a claim that serde_json is globally incorrect or that deserialize_any is broken for all values.",
+    "NOT a claim that ParserNumber::visit is the public API target; it is the addressable lane proxy for the AP dispatch.",
+    "NOT a claim that upstream has acknowledged or accepted the proposition.",
+    "NOT a whole-module, all-inputs, or all-enum-shapes correctness claim.",
+    "NOT a formal Z3/Lean proof of the arbitrary_precision implementation body.",
+    "NOT an upstream write; the report terminal is dry-run only."
+  ]
+}

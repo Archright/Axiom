@@ -1,0 +1,62 @@
+{
+  "schema": "bug-attribution-grounds-v1",
+  "specId": "SPEC-SERDE-AP-ENUM",
+  "subjectCommit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+  "moduleSha256": "cb55666913c47d86130e7bd48a9c35081ea9a4bb0e2c45ab6429912d905629c5",
+  "requirementSourceStatus": "recordedDisclaiming",
+  "requirementSourceRefs": [
+    "tests/test.rs:593-601 — the pinned subject's only untagged-enum test is E::N(i64); it records no f32/AP-number untagged roundtrip promise",
+    "Cargo.toml:76-82 — arbitrary_precision promises JSON -> serde_json::Number -> JSON text identity, not untagged enum deserialization",
+    "src/de.rs:109-127 — the arbitrary_precision branch deliberately sends ParserNumber::String to visitor.visit_map; the subject records no untagged/tagged enum guarantee for that path"
+  ],
+  "anomaly": {
+    "observationQuartet": {
+      "exactCommit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "exactInput": {
+        "rust_value": "E::F(159.1f32)"
+      },
+      "violationStatement": "At exact input E::F(159.1f32), serde_json::to_string emits 159.1; deserializing 159.1 back into the untagged enum E fails with 'data did not match any variant of untagged enum E'. The arbitrary_precision deserialize_any dispatch sends ParserNumber::String to visitor.visit_map(NumberDeserializer), so the buffering consumer sees a map instead of a number. Direct f32 parsing of 159.1 succeeds; the tagged enum control also fails with 'invalid type: map, expected f32'. This refutes the universal untagged roundtrip proposition at x0.",
+      "reproduction": {
+        "observedOutput": {
+          "rust_value": "E::F(159.1f32)",
+          "serialized_json": "159.1",
+          "direct_f32_roundtrip": true,
+          "untagged_roundtrip": false,
+          "untagged_error": "data did not match any variant of untagged enum E",
+          "tagged_json": "{\"type\":\"Float\",\"data\":159.1}",
+          "tagged_roundtrip": false,
+          "tagged_error": "invalid type: map, expected f32"
+        },
+        "replayCommand": "cd $SCRATCH && CARGO_NET_OFFLINE=true cargo run --release --offline --locked --manifest-path $SCRATCH/Cargo.toml",
+        "toolchain": "serde_json 1.0.154; rustc 1.100.0-nightly; cargo 1.100.0-nightly",
+        "hostPlatform": "linux-amd64",
+        "source": "serde_json f51fa15 src/de.rs:109-127,933-953; tests/test.rs:593-601; Cargo.toml:76-82 — subject-external scratch probe (C-carried reproduction)"
+      }
+    }
+  },
+  "confirmation": {
+    "grounds": {
+      "E1": {
+        "present": false,
+        "refs": []
+      },
+      "E2": {
+        "present": false,
+        "refs": []
+      },
+      "E3": {
+        "present": false,
+        "refs": []
+      }
+    }
+  },
+  "corroboration": {
+    "machineRef": {
+      "specId": "SPEC-SERDE-AP-ENUM",
+      "verdict": "clDisproved",
+      "replayVerdict": "rvAgree"
+    },
+    "note": "corroboration ONLY — the claim-authority outcome; it can never satisfy the C-carried reproduction requirement (glossary §2.4a; C stands alone)"
+  },
+  "recordDigest": "ac15392618a9bccdfa33dcd216ecf7cb16207cafe178c1ab7147667fddc88b50"
+}
