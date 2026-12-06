@@ -2,7 +2,7 @@
 
 > **Status**: DRAFT — implementation design and operator runbook. This document itself changes no code, gate, contract, workflow, ruleset, or trust surface.
 > **Date**: 2026-12-06
-> **Base**: originally drafted at `origin/main = 79303f0b69ddd877ae1c4381cdecd3bbed417bf8`; R1 lane correction applied at `origin/main = 65befc6e4c22d2e95838ff7f941b635d93a7b78e`; `ciEpochId = N+20` (`config/policy/epoch_manifest.json:2`).
+> **Base**: originally drafted at `origin/main = 79303f0b69ddd877ae1c4381cdecd3bbed417bf8`; R1 lane correction and R1 landing applied at `fa9d340160c5775413dbc3ba4ff0d187c9f35482`; `ciEpochId = N+20` (`config/policy/epoch_manifest.json:2`).
 > **Issue**: #385, tracked as `DEBT#557` (reopened 2026-12-03)
 > **Relationship to #710**: independent vertical slice. This slice does not require the SL-09 promotion. The one guard is the reverse direction: #710 must preserve the three effective writer identities, and step 4 re-measures the set at grant time.
 > **Related SSOT**: [`docs/adr/0049-trusted-writer-jobs-field-decision.md`](../adr/0049-trusted-writer-jobs-field-decision.md), [`docs/adr/0042-trust-epoch-closure-split.md`](../adr/0042-trust-epoch-closure-split.md), [`docs/adr/0052-github-issues-debt-authority.md`](../adr/0052-github-issues-debt-authority.md), `config/trusted_writer_set.json`, `tools/ci/trusted_writer_set_gate.nim`, `tools/ci/verify_trusted_writer_set.sh`, `.github/workflows/trusted-writer-set.yml`.
@@ -24,12 +24,12 @@ Steps 3, 5, 6, 7, and the `merge_group` trigger are normal-lane changes and must
 
 ### 0.1 Preconditions — stop if any fails
 
-- [ ] `config/trusted_writer_set.json` has no `trustedWriterJobs` field.
+- [x] The configuration file `config/trusted_writer_set.json` carries the empty `trustedWriterJobs` array. R1 landed in commit `5baaa292`, and the evidence record is `docs/evidence/axiom_trusted_writer_jobs_r1_2026-12-06.md`.
 - [ ] The observed effective job-writer set is exactly the three identities in §4.3, or the set is re-measured and the new set is explicitly accepted before step 4.
 - [x] The App `5795152` accepted schema is extended for `trustedWriterJobs` (array of strings). Observed 2026-12-06: App check run `146068052021` = success, `reasons=none`; evidence `docs/evidence/axiom_admission_verifier_tws_schema_deploy_2026-12-06.md`. This is out-of-tree; the owner is not in this repository (ADM-01).
-- [ ] `tools/ci/trusted_writer_set_gate.nim` and `tools/ci/verify_trusted_writer_set.sh` are on current `main`.
+- [x] `tools/ci/trusted_writer_set_gate.nim` and `tools/ci/verify_trusted_writer_set.sh` are on current `main`.
 - [ ] Ruleset `27097366` is active with six required contexts and `bypass_actors: []`; the historical seven included `debt-registry-gate`, removed by the 2026-12-03 ADR-0052 epoch cutover (`config/policy/merge_admission.json:4`, "7 -> 6"). Ruleset `27525972` is active with one required context (`admission-check`) and `bypass_actors: []`.
-- [ ] The live tree is green. The shell gate must print a NOTE, not FAIL, while the field is absent or empty and the three grants are not yet declared.
+- [x] The live tree is green. The shell gate prints a NOTE, not FAIL, while the field is empty and the three grants are not yet declared (observed on the `fa9d3401` merge-group run `47678071339`).
 
 ### 0.2 App accepted-schema approval (completed 2026-12-06; before R1)
 
@@ -76,8 +76,8 @@ Steps 3, 7, and the tests have already landed; the `merge_group` trigger may lan
 - **Step 3** — append-only ADR-0042 amendment for the third fact class (already landed; `docs/adr/0042-trust-epoch-closure-split.md:138-161`). Verify it against the before table; do not rewrite the existing body.
 - **Step 7** — the job-level scanner is already present on `main` as of 2026-12-06 (explicit `jobs.<id>.permissions` observation). Remaining work is fixture/declared-jobs and live-safety test evidence; keep the live tree green while the field is empty/absent.
 - **Tests** — already landed in `tests/ci/test_trusted_writer_set_gate.nim` (28 cases, including loader, exact-set, direction-specific, shell-fixture, and live-safety); extend only if R1/R3 exposes a gap.
-- **Step 5** — rebase/re-run #301 as a schema probe, or record it as superseded by step 4. Do not merge a stale PR merely to close it.
-- **`merge_group` trigger** — add `merge_group:` to `.github/workflows/trusted-writer-set.yml` before the ruleset promotion. The required context is the job name `verify-trusted-writer-set`, and a merge-queue required check must run on `merge_group`; a PR-only workflow will not produce that check.
+- **Step 5** — #301 is closed; record it as superseded by the R1 field admission and the App probe. Do not reopen it.
+- **`merge_group` trigger** — landed in `fa9d3401` (PR #1073). `verify-trusted-writer-set` now runs on `merge_group` (observed run `47678071339`). The required context is the job name `verify-trusted-writer-set`.
 
 ### 0.5 Rotation 3 (R3) — grant the measured three jobs
 
@@ -158,11 +158,11 @@ Verify a `merge_group` run produces `verify-trusted-writer-set` and that the job
 ### 0.7 Closure
 
 - [x] App schema probe shows no `tws_new_field` (check run `146068052021`, 2026-12-06).
-- [ ] R1 normal-lane merge commit is recorded; no ruleset was modified.
-- [ ] Empty field has no R3 effect; gate PASS with NOTE.
+- [x] R1 normal-lane merge commit `5baaa292c45dd398407fe0c79308e2a936dbdb00` is recorded; no ruleset was modified (`docs/evidence/axiom_trusted_writer_jobs_r1_2026-12-06.md`).
+- [x] Empty field has no R3 effect; gate PASS with NOTE (merge-group run `47678071339`).
 - [ ] The human architect lands R3 (the second audited rotation) and records the merge commit, the exact three-item set, and the R3 PASS result.
-- [ ] Shell gate observes job-level writes and the live tree stays green before step 4.
-- [ ] `verify-trusted-writer-set` is required on `27097366` and runs on `merge_group`.
+- [x] Shell gate observes job-level writes and the live tree stays green before step 4.
+- [ ] `verify-trusted-writer-set` is required on `27097366`. The `merge_group` producer has landed and is observed (run `47678071339`); the ruleset promotion is the remaining human PUT.
 - [ ] `#385` is closed with evidence. Do **not** resurrect the historical DEBT registry file (it is absent from the current tree); GitHub Issues is the debt authority under ADR-0052. The old ADR-0049 step 6 reference is historical.
 
 ---
@@ -320,8 +320,7 @@ Tests must use self-contained git fixtures; they must not depend on the host wor
 
 Before the ruleset PUT:
 
-- Add `merge_group:` to `.github/workflows/trusted-writer-set.yml`.
-- Verify a merge-group run produces the `verify-trusted-writer-set` job.
+- The `merge_group` trigger is already present (PR #1073, observed in run `47678071339`) and produced a green `verify-trusted-writer-set` job.
 - Keep the workflow `contents: read`; the gate is a pure local judgment with no writes.
 - Add only `verify-trusted-writer-set` with integration id `15368` to `27097366`.
 - Do not add it to `27525972`.
