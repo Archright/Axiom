@@ -1,9 +1,9 @@
 # TrustedWriterJobs R1 (empty array) -- execution evidence
 
-> **Date**: 2026-12-06
-> **Scope**: #385 step 1 (R1), ADR-0049 Amendment A1
-> **Lane**: normal (no ruleset bypass, no epoch rotation)
-> **Merge authority**: GitHub native merge commit `5baaa292c45dd398407fe0c79308e2a936dbdb00`
+> **Date**: 2026-12-06. All timestamps in this record are UTC.
+> **Scope**: issue #385 step 1 (R1) and ADR-0049 Amendment A1.
+> **Lane**: normal execution, with no ruleset bypass and no epoch rotation.
+> **Merge authority**: the GitHub native merge commit `5baaa292c45dd398407fe0c79308e2a936dbdb00`.
 
 ## Change
 
@@ -17,11 +17,11 @@ to `config/trusted_writer_set.json`, after `trustedAdmissionWorkflowSha` and bef
 `pathSetDigest`. The diff is +4 lines (field plus two comment lines and a separator).
 No other path changed.
 
-- PR head: `008a70d63d1ce376e95f9b5c6941b2ea0bba8f4a`
-- Base: `742734101307420cde01cfc627995f728c941edd`
-- Merge commit: `5baaa292c45dd398407fe0c79308e2a936dbdb00`
-- Merged at: `2026-12-06T16:24:48Z`
-- Parents: `7427341` + `008a70d6`
+- The pull request head commit was `008a70d63d1ce376e95f9b5c6941b2ea0bba8f4a`.
+- The base commit was `742734101307420cde01cfc627995f728c941edd`.
+- The merge commit is `5baaa292c45dd398407fe0c79308e2a936dbdb00`.
+- GitHub merged it at `2026-12-06T16:24:48Z`.
+- The merge commit parents are `7427341` and `008a70d6`.
 
 ## App observation (pull_request)
 
