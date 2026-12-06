@@ -6,7 +6,7 @@
 ## PROBE-ERROR classification is proven against GNU Make on the actual machine,
 ## with `LC_ALL=C` pinned for locale-independent "No rule to make target" text.
 ##
-##   EXISTS      — a real committed Makefile target (`audit-dir-doc`)
+##   EXISTS      — a real committed Makefile target (`check-decision-binding`)
 ##   ABSENT      — a target that is NOT in the repo Makefile (`def-invented-xyz`)
 ##   PROBE-ERROR — a Makefile whose rule needs a MISSING prerequisite; make fails
 ##                 EXIT=2 naming the PREREQUISITE (a different name than the
@@ -31,8 +31,8 @@ proc repoRoot(): string =
 let ROOT = repoRoot()
 
 suite "make probe integration (real subprocess)":
-  test "EXISTS — committed target `audit-dir-doc` is probed as tpExists":
-    let r = probeMakeTarget(ROOT, "make audit-dir-doc")
+  test "EXISTS — committed target `check-decision-binding` is probed as tpExists":
+    let r = probeMakeTarget(ROOT, "make check-decision-binding")
     check r == tpExists
 
   test "ABSENT — non-existent target `def-invented-xyz` is probed as tpAbsent":
@@ -52,5 +52,5 @@ suite "make probe integration (real subprocess)":
     check r == tpProbeError
 
   test "PROBE-ERROR — malformed target identity (not 'make <name>') is tpProbeError":
-    let r = probeMakeTarget(ROOT, "audit-dir-doc")   # missing "make " prefix
+    let r = probeMakeTarget(ROOT, "check-decision-binding")   # missing "make " prefix
     check r == tpProbeError

@@ -51,10 +51,10 @@ suite "doc reference contract — resolver (pure)":
 
   test "S3 GENERATED_ALLOWED missing + EXISTS reproducer → PASS":
     let cfg = cfgOf(
-      """{"docs/audit/nonexistent.json":{"policy":"GENERATED_ALLOWED","reproducerTarget":"make audit-dir-doc"}}""")
+      """{"docs/audit/nonexistent.json":{"policy":"GENERATED_ALLOWED","reproducerTarget":"make check-decision-binding"}}""")
     let entry = referencePolicyFor(cfg, noMatcherPath)
     check entry.policy == rpGeneratedAllowed
-    check entry.reproducerTarget == "make audit-dir-doc"
+    check entry.reproducerTarget == "make check-decision-binding"
     let (allowed, reason) = resolveReferencePolicy(entry, tpExists)
     check allowed == true
     check reason == rrOk
@@ -71,7 +71,7 @@ suite "doc reference contract — resolver (pure)":
 
   test "S6 GENERATED_ALLOWED reproducer tri-state: ABSENT → FAIL, PROBE-ERROR → FAIL":
     let cfg = cfgOf(
-      """{"docs/audit/nonexistent.json":{"policy":"GENERATED_ALLOWED","reproducerTarget":"make audit-dir-doc"}}""")
+      """{"docs/audit/nonexistent.json":{"policy":"GENERATED_ALLOWED","reproducerTarget":"make check-decision-binding"}}""")
     let entry = referencePolicyFor(cfg, noMatcherPath)
     let (aAbsent, rAbsent) = resolveReferencePolicy(entry, tpAbsent)
     check aAbsent == false
