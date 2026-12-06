@@ -193,7 +193,8 @@ endif
 TESTS_FAST_UNIT += tests/verification/test_replay_claim_authority.nim
 TESTS_FAST_UNIT += tests/unit/test_serde_isf64_replay_display.nim \
                    tests/unit/test_serde_isf64_replay_state.nim \
-                   tests/unit/test_serde_as_str_replay_state.nim
+                   tests/unit/test_serde_as_str_replay_state.nim \
+                   tests/verification/test_serde_preflight_fail_closed.nim
 
 
 .PHONY: check-push-admissibility-integrity test perf-check bench-cost-probe verify-all meta-gate registry-check env-check doc-path-validator check-determinism check-mutation-harness check-decision-binding check-topology-drift check-decision-graph-drift check-git-purity check-manifest-consistency check-scope-consistency check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction check-merge-admission-cert-mirror sloc-verify check-quality-gate local-verify-static local-verify-static-full local-verify-static-ci check-toolchain-pin check-build-state-coherence check-binary-liveness local-verify-contract-exact check-mcp check-cert-integrity check-cert-integrity-fast check-readiness-start readiness-collect check-workflow-shell-syntax promote-assets promote-assets-apply test-fast test-fast-one test-fast-kernel check-docs-text test-panics-exit-contract perf-baseline clean-cache clean-test-cache clean-release-cache build verify-contract verify-contract-unit verify-contract-release-e2e ci-compile ci-bootstrap-cheap test-gateway-identity-gate gate-binaries validate-root-layout
@@ -328,6 +329,10 @@ bin/debt_marker_gate: src/gate/runners/debt_marker_gate.nim src/gate/lib/debt_sc
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
 
 bin/debt_issue_reconciler: tools/debt_issue_reconciler.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
+bin/serde_isf64_preflight: tools/verification/serde_isf64_preflight.nim \
+                           tools/verification/serde_preflight_cargo.nim
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
 
 bin/quality_ratchet_gate: src/gate/runners/quality_ratchet_gate.nim
