@@ -35,6 +35,40 @@
 The freeze target is the branch base because this change is a native MERGE whose
 first parent is live `main` at merge time.
 
+### 1A. RE-FREEZE AMENDMENT - base advanced to `98716510` (2026-12-07)
+
+Section 1 is the original freeze and stays unchanged as the historical record.
+While PR #1072 was open, live `main` advanced from `80421aed` to
+`98716510de7e79cb38f8064d65dbf0135f60da93` (the merge commit of PR #1071).
+
+A mechanical readback compared all fifteen frozen-surface paths between
+`80421aed` and `98716510`: the five App-17 workflows, `admission-check.yml`,
+`admission-gate-v2.yml`, `certificate-mint.yml`, `setup-axiom-toolchain/action.yml`,
+`epoch_manifest.json`, `trusted_writer_set.json`, `merge_admission.json`,
+`trust_surface_manifest.json`, `repository_surface.json`,
+`tests/ci/test_vs0_admission_aggregate_fail_closed.nim`, and
+`tools/surface_guard.nim` are all byte-identical (`DIFF_COUNT=0`). The epoch is
+still `N+20` and the production pin is still
+`81829f829af9ebc09b2d8396a93946f5850a26ef`. The freeze therefore still pins the
+exact active CI contents; only the commit pointer of live `main` moved.
+
+Per the PR #1037 precedent (section 1A.6 rule 2), an additional annotated freeze
+tag is created at the new base and pushed before the landing:
+
+| Item | Value |
+|---|---|
+| re-freeze tag | `ci-frozen-2026-12-07-make-probe-contract-step-n20-9871651` - pushed to origin |
+| tag object | `b708d77c5c86c271bed76232b1638efd64eb7e73` |
+| peeled tag target = live `main` | `98716510de7e79cb38f8064d65dbf0135f60da93` |
+| remote readback | tag `b708d77c...` (`git ls-remote`) |
+| drift verdict | 0 of 15 frozen-surface blobs differ; `ciEpochId` `N+20`; pin `81829f82` unchanged |
+
+The landing merge takes `parent1` from live `main` at merge time. The landing is
+admissible only when every frozen-surface path is still byte-identical between
+`80421aed` and `L`, `L` is a descendant of `98716510`, the six paths this PR
+changes (the workflow and this record) have the same blob in the predicted
+landing tree as in the final head, and the merge queue is empty.
+
 ## 2. RECORD (step 2)
 
 ### 2.1 Change summary
