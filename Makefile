@@ -857,6 +857,16 @@ check-workflow-shell-syntax: ## workflow run: 블록 전수 bash -n 문법 게�
 	  echo "[check-workflow-shell-syntax] SKIP (loud): tools/ci/validate_workflow_shell.sh absent from this OID — pre-introduction snapshot; the run-block syntax invariant applies from its introducing commit onward"; \
 	fi
 
+.PHONY: check-bypass-ledger
+NOW ?=
+check-bypass-ledger: ## Ruleset bypass ledger capture freshness (manifest attestation; no remote re-diff)
+	AXIOM_HERMETIC_BUILDING=1 $(NIM) c --hints:off --warnings:off -o:bin/rule_suite_bypass_ledger tools/ci/rule_suite_bypass_ledger.nim
+	./bin/rule_suite_bypass_ledger check \
+	  --manifest data/ci_optimization/rule_suite_bypass_ledger/capture_manifest.json \
+	  --raw data/ci_optimization/rule_suite_bypass_ledger/raw/bypass_refs_heads_main.json \
+	  --ledger data/ci_optimization/rule_suite_bypass_ledger/ledger.jsonl \
+	  $(if $(NOW),--now "$(NOW)",)
+
 check-push-admissibility-integrity: bin/push_admission_integrity_gate ## Declared == executed set equality (recipe @pushGate markers) + universe membership — fail-closed (DEBT#534/535)
 	@echo "=== [check-push-admissibility-integrity] declared == executed (recipe markers) ==="
 	@bin/push_admission_integrity_gate --declared "$(PUSH_ADMISSIBILITY_GATES)" \

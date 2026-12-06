@@ -90,3 +90,55 @@ assert semantics, and the existing three-code exit contract. It introduces no
 new schema, no new exit code, and no new consumer. The architect selected
 P1 option A (keep inside = FINDING; correct the header; add the test) and P2
 exit `2` for empty windows on 2026-12-06.
+
+## Capture-freshness slice (2026-12-06)
+
+The architect approved Option 1/A-minimal for the `capture-staleness` risk:
+enforce a 21-day capture watermark on the existing daily lane, without a new
+writer, scheduler, workflow, PAT, or `drift-signal` change.
+
+Implemented:
+
+- `tools/ci/rule_suite_bypass_ledger.nim` now has a `check` subcommand and a
+  manifest schema (`axiom.rule-suite-bypass-ledger.capture-manifest.v1`).
+  It verifies manifest schema, raw/ledger SHA-256, row counts, the recorded
+  symmetric diff, `captured_at >= newest row`, and `captured_at` age <= 21
+  days. Exit `1` means stale/future capture; exit `2` means the judgment could
+  not be performed.
+- `data/ci_optimization/rule_suite_bypass_ledger/capture_manifest.json`
+  records the 74-row/74-row feed: raw `6db318ce...` 22,867 B, ledger
+  `66859195...` 22,866 B, symmetric diff `0/0`, `captured_at
+  2026-12-05T20:16:45+09:00` from the landing commit `270462b2`.
+- `make check-bypass-ledger` builds and runs the check.
+- `.github/workflows/admission-ssot-drift.yml` now exposes a
+  `ledger_now` dispatch input and an `if: always()` step
+  `[observe] Bypass ledger capture freshness (manifest attestation)`.
+  Cron (`37 4 * * *`) and workflow name are unchanged; no collector was added.
+- `README.md` now states the `month`-window/21-day distinction, the manifest and
+  check, the current 74-row identity, and the one-line limitation that the
+  existing `drift-signal` headline says “drift detected” for any failure.
+
+Local verification (WSL Nim 2.2.10, worktree from `origin/main=79303f0b`):
+
+- `make check-bypass-ledger NOW=2026-12-13T00:00:00+00:00`:
+  `FRESH (age=7d, limit=21d)`, raw/ledger 74/74, symmetric diff `0/0`, exit 0.
+- Pinned boundaries: exactly 21 days `FRESH` exit 0; 22 days `STALE` exit 1;
+  clock before `captured_at` `FUTURE` exit 1.
+- Negative manifest cases: missing, malformed, raw-SHA mismatch, raw-row
+  mismatch, ledger-row mismatch, and recorded-diff mismatch each exit `2`.
+- `tests/unit/test_rule_suite_bypass_ledger.nim`: 70 passed.
+- `make` initially exposed that `NIM_TOOL_FLAGS` (`--skipProjCfg`) cannot
+  resolve the `malebolgia` path used by `api/tools_facade`; the target now
+  builds with config.nims like the existing tool build (`AXIOM_HERMETIC_BUILDING=1
+  nim c`), and the build reports the integrity merkle root.
+
+Not claimed:
+
+- The check does not call rule-suites and does not re-diff the remote feed; it
+  is a manifest attestation.
+- No actual new bypass event was produced. Post-merge dispatch with a future
+  `ledger_now` is still required to prove the workflow failure path and
+  `drift-signal` visibility.
+- Team visibility via `drift-signal` remains unproven without an
+  assignee/@mention; only the cron owner is likely notified by the native
+  scheduled-workflow failure notice.

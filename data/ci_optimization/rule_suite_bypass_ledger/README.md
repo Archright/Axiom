@@ -7,14 +7,19 @@ plus the tool that maintains it.
 
 GitHub exposes ruleset bypass landings only through
 `GET /repos/{owner}/{repo}/rulesets/rule-suites`, and that endpoint accepts
-`time_period` no larger than **`month`**. There is no `all` option and no
-pagination back beyond the window.
+`time_period` values `hour`, `day`, `week`, and `month`. There is no `all`
+option and no pagination back beyond the window. The official docs define the
+enum and the shorter durations but do **not** define `month` as exactly 30 days.
 
-That makes the bypass surface a **rolling 30-day window**:
+That makes the bypass surface a **rolling window of at most `month`**:
 
-- a landing is observable through the API for roughly 30 days;
+- a landing is observable through the API for the platform's `month` window;
 - after that the platform discards it;
 - nothing in the repository can reconstruct it.
+
+The operational capture limit is **21 days**, not 30: it leaves margin for a
+short month and for schedule delay. Official reference:
+<https://docs.github.com/en/rest/repos/rule-suites>.
 
 So the API is a *feed*, not a *source of truth*. The ledger is the source of
 truth. A bypass landing that is not copied into `ledger.jsonl` while it is still
@@ -28,9 +33,10 @@ rather than a one-off report.
 | Path | Role |
 |---|---|
 | `ledger.jsonl` | The ledger. One canonical JSON object per line. Append-only in effect: entries are immutable once written. |
-| `raw/bypass_refs_heads_main.json` | The API row array the current entries were derived from: the response bytes for a single page, or the ordered union of page arrays when the 30-day window exceeds `per_page`. Kept so the ledger can be re-derived and audited without re-querying a window that may have rolled. |
-| `tools/ci/rule_suite_bypass_ledger.nim` | Merge (`collect → ledger`) and assert (`ledger → verdict`) tool. |
-| `tests/unit/test_rule_suite_bypass_ledger.nim` | Unit tests over the pure core, including the freshness boundaries. |
+| `raw/bypass_refs_heads_main.json` | The API row array the current entries were derived from: the response bytes for a single page, or the ordered union of page arrays when the `month` window exceeds `per_page`. Kept so the ledger can be re-derived and audited without re-querying a window that may have rolled. |
+| `capture_manifest.json` | The capture watermark: `captured_at`, feed parameters, raw/ledger SHA-256 and row counts, and the recorded symmetric diff. Consumed by `make check-bypass-ledger`. |
+| `tools/ci/rule_suite_bypass_ledger.nim` | Merge (`collect -> ledger`), assert (`ledger -> verdict`), and capture-check (`manifest + raw + ledger -> verdict`) tool. |
+| `tests/unit/test_rule_suite_bypass_ledger.nim` | Unit tests over the pure core, including the freshness and capture-manifest boundaries. |
 
 ## Canonical record shape
 
@@ -159,7 +165,7 @@ mv raw/bypass_refs_heads_main.json.tmp raw/bypass_refs_heads_main.json
 ```
 
 `merge` writes in place by default (`--ledger`); `--out` writes elsewhere.
-`per_page` is capped at 100 and a 30-day window can exceed 100 rows, so the
+`per_page` is capped at 100 and a `month` window can exceed 100 rows, so the
 collector must paginate: `--slurp` wraps the page arrays and `jq -c 'add'`
 flattens them into the single compact row array the tool reads. With one page
 the result is the response bytes (verified: 74 rows, 22,867 bytes, SHA-256
@@ -167,39 +173,43 @@ the result is the response bytes (verified: 74 rows, 22,867 bytes, SHA-256
 The shape gate is not optional: `merge` refuses empty input, and `--slurp`
 without `add` would hand it an array of page arrays.
 
-### When to collect (event-bound; no scheduler)
+### When to collect (event-bound; collection remains operator-run)
 
-A bypass landing can only be captured while it is inside the 30-day platform
-window. The event that creates the row is the landing itself, so capture is
-bound to that event: immediately after a break-glass landing, before the
-landing is considered complete, collect and merge (commands above), verify the
-landing is present, then run `assert` and record its three status lines
-verbatim in the landing record:
+A bypass landing can only be captured while it is inside the platform's
+`month` window. The event that creates the row is the landing itself, so
+capture is bound to that event: immediately after a break-glass landing,
+before the landing is considered complete, collect and merge (commands above),
+verify the landing is present, then run `assert` for direct-push/window
+judgments and `make check-bypass-ledger` for capture freshness:
 
 ```bash
 jq -e --arg sha "<merge-after-sha>" 'any(.[]; .after_sha == $sha)' \
   raw/bypass_refs_heads_main.json > /dev/null || {
-  echo "feed has not caught up with the landing; retry before the 30-day window rolls" >&2
+  echo "feed has not caught up with the landing; retry before the month window rolls" >&2
   exit 1
 }
 
 ./bin/rule_suite_bypass_ledger assert \
   --ledger ledger.jsonl \
   --first-parent <first-parent.txt> \
-  --max-age-days 30 --now <UTC ISO 8601>
+  --now <UTC ISO 8601>
+
+make check-bypass-ledger NOW=<UTC ISO 8601>
 ```
 
 A missing `after_sha` in the raw feed is feed lag, not a clean result: `merge`
-refuses a non-canonical row (exit `2`), so retry before the 30-day window rolls.
-`--json` is optional and
-emits the same report as a machine-readable projection. Record the input
-identities with the three statuses: the ledger SHA-256, the first-parent
-SHA-256 and commit count, the window count, `--max-age-days`, and `--now` when
-pinned. Recording all three statuses is mandatory: `direct-push` is a proxy,
-`elevation-window` stays `UNKNOWN` unless an authoritative window document is
-supplied, and `freshness` is performed. Exit `0` alone is not an all-clean
-result (see "Assert semantics"). This procedure is the collector's trigger; no
-scheduled workflow, PAT, or second writer is added.
+refuses a non-canonical row (exit `2`), so retry before the window rolls.
+`--json` is optional and emits the same report as a machine-readable
+projection. Record the input identities with the statuses: the ledger
+SHA-256, the first-parent SHA-256 and commit count, the window count, and
+`--now` when pinned. `assert` freshness is **event-time** freshness; do not
+use `--max-age-days` as a capture-freshness proof. The capture check uses the
+manifest's `captured_at`. Recording all statuses is mandatory: `direct-push`
+is a proxy, `elevation-window` stays `UNKNOWN` unless an authoritative window
+document is supplied, and capture freshness is performed by `check`. Exit `0`
+alone is not an all-clean result (see "Assert semantics"). This procedure is
+the collector's trigger; no scheduled collector, PAT, or second writer is
+added.
 
 The platform does not offer a no-cost API-owned bypass ledger: the
 rule-suites endpoint is the only event-time API, the org audit-log API is
@@ -208,42 +218,35 @@ read rule suites (missing Administration permission). The JSONL ledger
 therefore remains the durable owner; an owner-only audit-log UI reconciliation
 (180-day retention) is a manual fallback when a landing may have been missed.
 
-## Staleness is now detectable — collection still is not automatic
+## Capture freshness is enforced; collection still is not automatic
 
-**What is now detectable.** `assert --max-age-days N` makes rot audible. Run it
-in the audit path and a ledger whose newest row is older than `N` days exits
-`1` with `freshness: STALE (age=<d>d, limit=<N>d)` in the text and
-`"freshness": "STALE"` in the JSON. Before this, a ledger nobody had updated for
-months reported a clean `PASS` over its own stale contents — a stale zero that
-was indistinguishable from "no bypasses". That specific fail-open shape
-(AGENTS.md §0.9) is closed.
+`make check-bypass-ledger` reads `capture_manifest.json` and verifies the
+manifest schema, `captured_at` age (21-day limit), raw and ledger SHA-256,
+row counts, and the recorded symmetric diff. The existing
+`admission-ssot-drift` daily lane runs this check. The check measures **capture
+time**, not ledger `pushed_at`: a quiet feed can have an old newest row while
+the capture is fresh. `assert --max-age-days` remains an event-time judgment
+and must not be used as capture-freshness proof.
 
 **What is still not automatic, stated plainly.**
 
-1. **The collector does not run itself.** Freshness detects that the ledger is
-   old *once someone runs `assert`*; it cannot run `merge` for you. Collection
-   remains **operator-run**: somebody must still run the two commands above and
-   land the result.
-2. **Detection is only as good as its invocation.** No scheduled lane calls
-   `assert --max-age-days`; the check is wired into the event-bound break-glass
-   procedure above, not into a Makefile target or a workflow. A check that runs
-   only at landings cannot report rot between them; freshness is reported when
-   assert runs.
-3. **`assert` still cannot see landings outside the API window.** If the ledger
-   is stale by more than 30 days, the landings it missed are already destroyed
-   by the platform. Freshness tells you that you lost evidence; it cannot
-   recover it.
+1. **The collector does not run itself.** Collection remains **operator-run**:
+   somebody must run the feed command and `merge`, then update the manifest.
+2. **The check cannot re-diff the remote feed.** It verifies the manifest's
+   recorded raw/ledger identity and capture age; it does not call rule-suites.
+   That indirectness is deliberate and is not an Option C remote reconciliation.
+3. **Capture outside the window is not recoverable.** If the capture is older
+   than the platform window, the missed landings are already destroyed. The
+   owner-only audit-log UI (180-day retention) remains the manual fallback.
 4. **No commit-back path exists.** `grep -rn "git push\|git commit"
    .github/workflows/` returns **zero** hits, and exactly **one** workflow holds
    `contents: write` (`certificate-mint.yml`), passing the `TrustedWriterSet`
-   gate. Adding a second writer to commit the ledger back would violate the
-   writer-set invariant — an architecture change that is **not** part of this
-   change and must not be simulated by one.
+   gate. Adding a second writer is not part of this change.
 
-Making collection automatic requires a workflow with `contents: write` admitted
-into the writer set. Wiring `assert --max-age-days` into an existing lane is the
-smaller, separate step that would at least make rot fail loudly; it is not done
-here because it is not this change's scope.
+Failure visibility: the existing `drift-signal` issue title/body says
+“drift detected” for any non-zero `admission-ssot-drift` run; for a
+bypass-ledger failure, identify the actual cause from the failed job/step list
+(`bypass-ledger-capture-freshness`), not from the headline.
 
 ## Evidence of the underlying behaviour
 
@@ -259,9 +262,9 @@ records a controlled probe establishing that:
 
 ## Verification performed
 
-- **Idempotence on real data.** Two consecutive merges of the 26-entry feed
-  produce byte-identical output (`diff` clean). This is the tool's core promise.
-- **Record completeness.** All 26 real entries carry all ten fields, correctly
+- **Idempotence on real data.** Two consecutive merges of the current 74-entry
+  feed produce byte-identical output (`diff` clean). This is the tool's core promise.
+- **Record completeness.** All 74 real entries carry all ten fields, correctly
   typed, no extras, `pushed_at` uniformly 25 chars, ids unique.
 - **Ledger schema boundary.** `parseJsonl` rejects the whole file on a missing,
   mistyped, or extra field, and on an unparsable `pushed_at`; the tracked
@@ -275,14 +278,19 @@ records a controlled probe establishing that:
   declared interval, and exit 1. An empty `{"windows":[]}` document exits 2,
   symmetric with an empty first-parent file.
 - **Freshness discriminates.** Against the tracked ledger (newest row
-  `2026-11-24T19:58:18+09:00`) with `--max-age-days 2` and the real clock:
-  `FRESH (age=0d, limit=2d)`, exit 0. With the newest row mutated backwards five
-  days in a scratch copy: `STALE (age=3d, limit=2d)`, exit **1**. Restoring the
-  row restores `FRESH` — the verdict tracks the data, not a constant.
+  `2026-12-05T19:31:15+09:00`) with `--max-age-days 2` and the real clock:
+  `FRESH`, exit 0. With the newest row mutated backwards in a scratch copy:
+  `STALE`, exit **1**. Restoring the row restores `FRESH` — the verdict tracks
+  the data, not a constant.
 - **Freshness boundaries are exact.** With `--now` pinned: exactly `N` days
   after the newest row → `FRESH (age=2d, limit=2d)`, exit 0; exactly `N+1` days
   → `STALE (age=3d, limit=2d)`, exit 1; `--now` one hour *before* the newest row
   → `FUTURE`, exit 1.
+- **Capture check boundaries are exact.** `make check-bypass-ledger` with the
+  tracked manifest is `FRESH` with 74/74 rows and `raw_only=0 ledger_only=0`;
+  with `--now` pinned 21 days after `captured_at` it remains `FRESH`, 22 days
+  is `STALE`, and a pre-`captured_at` clock is `FUTURE`; malformed manifest,
+  hash mismatch, row-count mismatch, or recorded-diff mismatch exits `2`.
 - **Ten negative cases** each exit 2: conflicting bytes for one id, empty merge,
   empty windows document, malformed windows document, empty first-parent file,
   malformed ledger line, missing argument, no subcommand, non-array raw input.
