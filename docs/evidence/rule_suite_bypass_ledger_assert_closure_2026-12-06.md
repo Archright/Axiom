@@ -143,7 +143,7 @@ Not claimed:
   assignee/@mention; only the cron owner is likely notified by the native
   scheduled-workflow failure notice.
 
-Post-merge acceptance (2026-12-06, target commit `a27f59f0`):
+The following post-merge acceptance results were recorded on 2026-12-06 for target commit `a27f59f0`:
 
 - PR #1056 landed through the GitHub merge queue as merge commit `a27f59f0`;
   the PR head `dd896a8f` is its second parent.
