@@ -6,11 +6,14 @@
 zero upstream writes. This is the second target on the external replay lane;
 it must not claim `BUG_FOUND`.
 
-**Base canonical main**: `48dadf312c81977b64d81c64361a52ac6c0cadb9` (merge of
-PR #1048, PR-C). The acceptance run was on branch
+**Branch base**: `48dadf312c81977b64d81c64361a52ac6c0cadb9` (merge of PR
+#1048, PR-C). **PR base at merge**: `1771b3c167fe9c3762680e1ee1d20fcb7aa62419`
+(merge of PR #1051). **Canonical main**: `be21ba5a748d8e3b5fc532e6e3c5ccba3d922ebd`
+(merge of PR #1053). The branch acceptance run was on
 `feat/serde-as-str-external-claim`; the lane-path source change is the closed
 envelope set in `src/cli/axiom_engine.nim` plus the `as_str`
-overlay/grounds/probe. The acceptance script is the post-merge gate.
+overlay/grounds/probe. The acceptance script is the post-merge gate; its
+canonical-main result is recorded below.
 
 **Subject**: the serde_json crate at version 1.0.154, prepared from the pinned
 revision below.
@@ -166,3 +169,12 @@ PASS: serde_json as_str external replay claim acceptance
   subject_clean=true
   upstream_writes=0
 ```
+
+## Post-merge canonical-main acceptance
+
+After PR #1053 merged at `be21ba5a`, the acceptance script was run from a
+detached worktree at that merge commit with a fresh work directory. It
+exited `0`, printed `PASS`, and reproduced the claim, state, report, and
+canonical-digest hashes above byte for byte; `subject_clean=true` and
+`upstream_writes=0`. The two terminal axes are unchanged:
+`external_claim_accepted=true`, `formal_verification_complete=false`.
