@@ -3,6 +3,7 @@ axiomLayer "tools"
 
 import std/[json, os, osproc, strutils]
 import core/crypto/hash_kernel
+import ./serde_preflight_cargo
 
 ## serde_isf64_preflight.nim — read-only fail-closed preflight for the
 ## external replay claim lane (docs/spec/external_replay_claim_contract.md §6).
@@ -115,18 +116,38 @@ proc checkSubject(report: var Report; subject: string) =
     if tracked.code == 0: csPass else: csFail,
     if tracked.code == 0: "tracked" else: "not tracked")
 
-proc checkOffline(report: var Report; cargoHome: string) =
+proc checkOffline(report: var Report; cargoHome, subject: string) =
   let offline = getEnv("CARGO_NET_OFFLINE", "")
   report.add("cargo.offlineEnv",
     if offline == "true": csPass else: csFail,
     "CARGO_NET_OFFLINE=" & (if offline.len == 0: "<unset>" else: offline))
 
-  let registry = cargoHome / "registry"
-  if dirExists(registry / "src") or dirExists(registry / "cache"):
-    report.add("cargo.registry", csPass, registry)
+  if subject.len == 0:
+    report.add("cargo.lock", csFail, "--subject is required to read Cargo.lock")
+    report.add("cargo.registry", csFail, "cannot verify registry closure")
+    return
+  let lockPath = subject / "Cargo.lock"
+  let lock = readText(lockPath)
+  if not lock.ok:
+    report.add("cargo.lock", csFail, "cannot read " & lockPath)
+    report.add("cargo.registry", csFail, "cannot verify registry closure")
+    return
+  let packages = parseRegistryPackages(lock.text)
+  if packages.len == 0:
+    report.add("cargo.lock", csFail, "no registry packages in " & lockPath)
+    report.add("cargo.registry", csFail, "cannot verify registry closure")
+    return
+  report.add("cargo.lock", csPass, $packages.len & " registry packages")
+
+  let missing = missingRegistryCrates(cargoHome, packages)
+  if missing.len == 0:
+    report.add("cargo.registry", csPass,
+      "all " & $packages.len & " locked crates present under " &
+      (cargoHome / "registry"))
   else:
     report.add("cargo.registry", csFail,
-      "no offline Cargo registry under " & registry)
+      $missing.len & " of " & $packages.len & " locked crates missing: " &
+      missing.join(", "))
 
 proc checkCharon(report: var Report; charon: string) =
   var exe = charon
@@ -223,7 +244,7 @@ proc main(): int =
     report.add("subject.argument", csFail, "--subject is required")
   else:
     report.checkSubject(subject)
-  report.checkOffline(cargoHome)
+  report.checkOffline(cargoHome, subject)
   report.checkCharon(charon)
   if subject.len > 0:
     report.checkState(subject, stateRoot, lockPath)

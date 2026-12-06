@@ -44,6 +44,14 @@ after both runs; its `Cargo.lock` sha256 is
     tools/verification/serde_as_str_replay_claim.nim
   ```
 
+- Read-only preflight: `bin/serde_isf64_preflight` from
+  `make bin/serde_isf64_preflight`
+  (`tools/verification/serde_isf64_preflight.nim` +
+  `tools/verification/serde_preflight_cargo.nim`). It verifies the pinned
+  subject, `CARGO_NET_OFFLINE=true`, the locked Crates.io cache closure, the
+  pinned Charon identity, and the external scope lock; it never invokes cargo
+  and never writes.
+
 ## Procedure (two cold runs, separate state roots)
 
 ```sh
@@ -53,10 +61,20 @@ tools/verification/serde_as_str_acceptance.sh \
   --work /tmp/serde_as_str_accept
 ```
 
-The script performs, for `X` in `{a, b}`:
+`--preflight` defaults to `$REPO_ROOT/bin/serde_isf64_preflight`. The harness
+invokes it once before the subject-pin prechecks and once per run state, always
+with `--subject`, `--state-root` (containing
+`data/verification_scope.lock`), `--lock`, `--charon "$(command -v charon)"`,
+`--cargo-home "${CARGO_HOME:-$HOME/.cargo}"`, and `--json`. A missing or
+non-executable binary, a non-zero exit, a non-`PASS` status, or unparsable JSON
+is an immediate `FAIL`.
+
+Before the loop the script runs the executable preflight once, then the
+subject-pin/cleanliness and prepared-host/offline-cache precheck. For `X` in
+`{a, b}` it then performs:
 
 ```sh
-1. subject-pin/cleanliness and prepared-host/offline-cache preflight;
+1. executable preflight (PASS required) for the run state;
 2. bin/serde_as_str_replay_claim -> state/claims/serde_as_str_replay_claim.json;
 3. AXIOM_STATE_DIR=... AXIOM_ROOT=... AXIOM_CHARON_BIN=... bin/ax prove \
      --project ... --target serde_json::number::Number::as_str;
@@ -64,6 +82,39 @@ The script performs, for `X` in `{a, b}`:
 5. bin/ax report --canonical-digest --state-file ...;
 6. F4 assertions, byte-identical reruns, zero upstream writes, subject clean.
 ```
+
+### Fail-closed preflight controls
+
+The preflight closure check reads the pinned subject's `Cargo.lock` and, for
+every package with a `source = "registry+..."` line (46 packages here), requires
+either `registry/cache/*/<name>-<version>.crate` or
+`registry/src/*/<name>-<version>/` under `--cargo-home`
+([Cargo home layout](https://doc.rust-lang.org/cargo/guide/cargo-home.html#directories)).
+Negative controls observed on the prepared host:
+
+```text
+# prepared host: all 46 locked crates present
+bin/serde_isf64_preflight --subject ... --charon "$(command -v charon)" \
+  --cargo-home "$HOME/.cargo" --json
+=> status=PASS, exit=0, "cargo.registry: all 46 locked crates present"
+
+# empty temporary CARGO_HOME (registry/cache + registry/src dirs only)
+bin/serde_isf64_preflight ... --cargo-home "$TMP/empty_cargo" --json
+=> status=FAIL, exit=1, "46 of 46 locked crates missing: <name>-<version>, ..."
+
+# wrong charon binary
+bin/serde_isf64_preflight ... --charon /bin/false --json
+=> status=UNKNOWN, exit=2, "charon.identity: charon version failed"
+
+# acceptance harness with a preflight that exits 1 / prints status FAIL /
+# prints non-JSON (all exit 0 for the latter two): rejected before any
+# claim-producer or ax prove invocation.
+```
+
+Deterministic coverage: `tests/verification/test_serde_preflight_fail_closed.nim`
+(pure lock/cache closure fixtures, the four harness rejection paths, and the
+prepared-host PASS/empty-cache/wrong-charon controls when the prepared host is
+present).
 
 ## F4 terminal axes (explicit)
 
@@ -142,8 +193,11 @@ the script asserts the lane/state/report set independently.
 - `formalVerificationComplete=false`: the AP body is outside the certified
   v1.5 grammar; no Z3/Lean formal completion is claimed. The external replay
   observation is the evidence lane.
-- F1 (claim identity path dependence), F3 (preflight fail-open), and full
-  pinned-lock hermetic provisioning remain open follow-ups.
+- F1 (claim identity path dependence) and full pinned-lock hermetic
+  provisioning remain open follow-ups. F3 (preflight fail-open) is closed by
+  the executable preflight invocation in the acceptance harness and the
+  read-only Cargo cache closure check; the recorded claim/state/report hashes
+  and terminal axes above are unchanged.
 
 ## Acceptance output
 

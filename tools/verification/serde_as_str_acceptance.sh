@@ -15,10 +15,12 @@
 #   tools/verification/serde_as_str_acceptance.sh \
 #     --subject /tmp/serde_determinism_audit/subject \
 #     [--work /tmp/serde_as_str_accept] \
-#     [--lock experiments/.../verification_scope.as_str.arbitrary_precision.lock]
+#     [--lock experiments/.../verification_scope.as_str.arbitrary_precision.lock] \
+#     [--preflight <repo>/bin/serde_isf64_preflight]
 #
-# Requires: bash, git, jq, python3, cargo, charon, sha256sum, and native `gh`
-# auth (put an authenticated native gh wrapper on PATH if needed).
+# Requires: bash, git, jq, python3, cargo, charon, sha256sum, the executable
+# preflight, and native `gh` auth (put an authenticated native gh wrapper on
+# PATH if needed).
 
 set -euo pipefail
 
@@ -30,6 +32,7 @@ WORK="${WORK:-/tmp/serde_as_str_accept}"
 LOCK="${REPO_ROOT}/experiments/serde-json-contradiction-2026-12/locks/verification_scope.as_str.arbitrary_precision.lock"
 AX_BIN="${REPO_ROOT}/bin/ax"
 CLAIM_BIN="${REPO_ROOT}/bin/serde_as_str_replay_claim"
+PREFLIGHT="${REPO_ROOT}/bin/serde_isf64_preflight"
 TARGET="serde_json::number::Number::as_str"
 SPEC_ID="SPEC-SERDE-AS-STR-AP"
 SPEC_REL="config/claims/serde_as_str_ap.json"
@@ -47,7 +50,7 @@ EXPECTED_LANE_EXIT="1"
 
 die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 note() { printf '%s\n' "$*"; }
-usage() { sed -n '13,20p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '14,19p' "${BASH_SOURCE[0]}"; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -56,6 +59,7 @@ while [[ $# -gt 0 ]]; do
         --lock) LOCK="$2"; shift 2 ;;
         --ax) AX_BIN="$2"; shift 2 ;;
         --claim-bin) CLAIM_BIN="$2"; shift 2 ;;
+        --preflight) PREFLIGHT="$2"; shift 2 ;;
         --target) TARGET="$2"; shift 2 ;;
         --spec-id) SPEC_ID="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
@@ -67,6 +71,7 @@ done
 [[ -f "$LOCK" ]] || die "scope lock not found: $LOCK"
 [[ -x "$AX_BIN" ]] || die "ax binary not executable: $AX_BIN"
 [[ -x "$CLAIM_BIN" ]] || die "claim producer not executable: $CLAIM_BIN"
+[[ -x "$PREFLIGHT" ]] || die "preflight not executable: $PREFLIGHT"
 
 require_cmd() { command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"; }
 require_cmd git
@@ -86,6 +91,34 @@ CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export CARGO_NET_OFFLINE=true
 export AXIOM_ROOT="$REPO_ROOT"
 export AXIOM_CHARON_BIN="$(command -v charon)"
+
+assert_preflight() {
+    local state="$1"
+    local log="$2"
+    local lock="$state/data/verification_scope.lock"
+    [[ -f "$lock" ]] || die "preflight scope lock missing: $lock"
+    set +e
+    "$PREFLIGHT" --subject "$SUBJECT" --state-root "$state" --lock "$lock" \
+        --charon "$(command -v charon)" \
+        --cargo-home "${CARGO_HOME:-$HOME/.cargo}" --json >"$log" 2>&1
+    local code=$?
+    set -e
+    if [[ "$code" -ne 0 ]]; then
+        cat "$log" >&2
+        die "preflight exited $code (expected PASS): $log"
+    fi
+    if ! jq -e '.status == "PASS"' "$log" >/dev/null 2>&1; then
+        cat "$log" >&2
+        die "preflight status is not PASS (or JSON unparsable): $log"
+    fi
+    note "[preflight] PASS ($log)"
+}
+
+PREFLIGHT_STATE="$WORK/preflight_state"
+rm -rf "$PREFLIGHT_STATE"
+mkdir -p "$PREFLIGHT_STATE/data"
+cp "$LOCK" "$PREFLIGHT_STATE/data/verification_scope.lock"
+assert_preflight "$PREFLIGHT_STATE" "$WORK/preflight.json"
 
 note "[precheck] subject pin and cleanliness"
 [[ "$(git -C "$SUBJECT" rev-parse HEAD)" == "$COMMIT" ]] \
@@ -240,6 +273,9 @@ for X in a b; do
     rm -rf "$RUN"
     mkdir -p "$STATE/data" "$STATE/claims" "$SCRATCH"
     cp "$LOCK" "$STATE/data/verification_scope.lock"
+
+    note "[run $X] preflight"
+    assert_preflight "$STATE" "$RUN/preflight.json"
 
     note "[run $X] claim producer"
     if ! "$CLAIM_BIN" --subject "$SUBJECT" --state-root "$STATE" --scratch "$SCRATCH" \
