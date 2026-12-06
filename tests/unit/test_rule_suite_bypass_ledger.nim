@@ -150,6 +150,36 @@ proc main() =
                 "2026-11-21T11:40:45+0900", "not-a-date", "2026-11-21T11:40:45+09:00Z"]:
       assert pushedEpoch(bad).isNone, "should reject: " & bad
 
+  # ── --now: RFC 3339 UTC designator (Z/z) ────────────────────────────────
+  echo "=== --now UTC designator ==="
+
+  check "now: trailing Z and z equal +00:00":
+    let plus = parseNow("2027-01-10T00:00:00+00:00")
+    assert parseNow("2027-01-10T00:00:00Z") == plus
+    assert parseNow("2027-01-10T00:00:00z") == plus
+
+  check "now: Z clock drives the same freshness verdict as +00:00":
+    let rows = @[entry(1, "2027-01-09T00:00:00+00:00")]
+    let byZ = judgeAt(rows, parseNow("2027-01-10T00:00:00Z"), 1)
+    let byLower = judgeAt(rows, parseNow("2027-01-10T00:00:00z"), 1)
+    let byPlus = judgeAt(rows, parseNow("2027-01-10T00:00:00+00:00"), 1)
+    assert byZ.freshness == freshFresh, "got " & $byZ.freshness
+    assert byZ.newestAgeDays == 1
+    assert byLower.freshness == byZ.freshness
+    assert byLower.newestAgeDays == byZ.newestAgeDays
+    assert byPlus.freshness == byZ.freshness
+    assert byPlus.newestAgeDays == byZ.newestAgeDays
+
+  check "now: malformed Z forms are rejected":
+    for bad in ["2027-01-10T00:00:00Z+00:00",
+                "2027-01-10T00:00:00+09:00Z",
+                "Z", "z",
+                "2027-01-10T00:00Z",
+                "2027-01-10T00:00:00+0900",
+                "2027-01-10T00:00:00"]:
+      doAssertRaises(ValueError):
+        discard parseNow(bad)
+
   # ── canonical projection ─────────────────────────────────────────────────
   echo "=== canonical projection ==="
 
