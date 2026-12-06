@@ -1,0 +1,27 @@
+{
+  "schema": "axiom.rule-suite-bypass-ledger.capture-manifest.v1",
+  "captured_at": "2026-12-05T20:16:45+09:00",
+  "captured_at_source": "git commit 270462b2 timestamps of the raw snapshot and ledger landing",
+  "feed": {
+    "url": "https://api.github.com/repos/Archright/Axiom/rulesets/rule-suites",
+    "ref": "refs/heads/main",
+    "per_page": 100,
+    "time_period": "month",
+    "rule_suite_result": "bypass",
+    "pages": 1
+  },
+  "raw": {
+    "path": "raw/bypass_refs_heads_main.json",
+    "sha256": "6db318cea67fa5c9818445b495b5d8ca74971ef4222d87e4a9c2fee45b7b8338",
+    "rows": 74
+  },
+  "ledger": {
+    "path": "ledger.jsonl",
+    "sha256": "6685919590651b2bc59b6405536cef351adb9ee41400dd05d3d61e708d0857b3",
+    "rows": 74
+  },
+  "symmetric_diff": {
+    "raw_only": 0,
+    "ledger_only": 0
+  }
+}

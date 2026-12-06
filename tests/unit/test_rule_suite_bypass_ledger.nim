@@ -55,6 +55,50 @@ proc parseClock(iso: string): int64 =
   doAssert e.isSome, "clock fixture must parse: " & iso
   e.get()
 
+const
+  TestSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+proc manifestDoc(capturedAt = "2026-12-05T20:16:45+09:00"): JsonNode =
+  %*{
+    "schema": "axiom.rule-suite-bypass-ledger.capture-manifest.v1",
+    "captured_at": capturedAt,
+    "feed": {
+      "url": "https://api.github.com/repos/Archright/Axiom/rulesets/rule-suites",
+      "ref": "refs/heads/main",
+      "per_page": 100,
+      "time_period": "month",
+      "rule_suite_result": "bypass",
+      "pages": 1
+    },
+    "raw": {
+      "path": "raw/bypass_refs_heads_main.json",
+      "sha256": TestSha,
+      "rows": 1
+    },
+    "ledger": {
+      "path": "ledger.jsonl",
+      "sha256": TestSha,
+      "rows": 1
+    },
+    "symmetric_diff": {
+      "raw_only": 0,
+      "ledger_only": 0
+    }
+  }
+
+proc manifestFixture(capturedAt = "2026-12-05T20:16:45+09:00"): CaptureManifest =
+  CaptureManifest(
+    capturedAt: capturedAt,
+    capturedAtEpoch: parseClock(capturedAt),
+    rawSha256: TestSha,
+    ledgerSha256: TestSha,
+    rawRows: 1,
+    ledgerRows: 1,
+    rawOnly: 0,
+    ledgerOnly: 0,
+    timePeriod: "month",
+    pages: 1)
+
 proc main() =
   var passed = 0
   var failed = 0
@@ -518,6 +562,88 @@ proc main() =
     assert r.freshness == freshStale, "got " & $r.freshness
     assert r.newestAgeDays == 30
     assert r.isFinding, "a month-stale ledger must exit non-zero"
+
+  echo "=== capture manifest ==="
+
+  check "manifest: valid document parses with the recorded identity":
+    let parsed = parseCaptureManifest(manifestDoc())
+    assert parsed.ok
+    assert parsed.manifest.timePeriod == "month"
+    assert parsed.manifest.pages == 1
+    assert parsed.manifest.rawRows == 1
+    assert parsed.manifest.ledgerRows == 1
+    assert parsed.manifest.rawOnly == 0
+    assert parsed.manifest.ledgerOnly == 0
+    assert parsed.manifest.capturedAtEpoch ==
+      parseClock("2026-12-05T20:16:45+09:00")
+
+  check "manifest: wrong schema is rejected":
+    var doc = manifestDoc()
+    doc["schema"] = %"not-the-schema"
+    assert not parseCaptureManifest(doc).ok
+
+  check "manifest: malformed raw hash is rejected":
+    var doc = manifestDoc()
+    doc["raw"]["sha256"] = %("a".repeat(63))
+    assert not parseCaptureManifest(doc).ok
+
+  check "manifest: missing symmetric diff is rejected":
+    var doc = manifestDoc()
+    doc["symmetric_diff"] = newJNull()
+    assert not parseCaptureManifest(doc).ok
+
+  check "manifest: non-month feed period is rejected":
+    var doc = manifestDoc()
+    doc["feed"]["time_period"] = %"day"
+    assert not parseCaptureManifest(doc).ok
+
+  check "manifest: non-positive page count is rejected":
+    var doc = manifestDoc()
+    doc["feed"]["pages"] = %0
+    assert not parseCaptureManifest(doc).ok
+
+  check "capture diff: raw-only and ledger-only counts are exact":
+    let a = entry(1, "2026-12-05T19:31:15+09:00")
+    let b = entry(2, "2026-12-05T19:31:16+09:00")
+    let rawOnly = captureDiff(@[a, b], @[a])
+    assert rawOnly.ok
+    assert rawOnly.rawOnly == 1
+    assert rawOnly.ledgerOnly == 0
+    let ledgerOnly = captureDiff(@[a], @[a, b])
+    assert ledgerOnly.ok
+    assert ledgerOnly.rawOnly == 0
+    assert ledgerOnly.ledgerOnly == 1
+
+  check "capture diff: conflicting bytes for one id fail closed":
+    let raw = entry(1, "2026-12-05T19:31:15+09:00", afterSha = "new")
+    let ledger = entry(1, "2026-12-05T19:31:15+09:00", afterSha = "old")
+    let diff = captureDiff(@[raw], @[ledger])
+    assert not diff.ok
+    assert diff.conflictId == 1
+
+  check "capture diff: duplicate ids fail closed":
+    let a = entry(1, "2026-12-05T19:31:15+09:00")
+    assert not captureDiff(@[a, a], @[a]).ok
+
+  check "capture freshness: exactly 21 days is FRESH":
+    let manifest = manifestFixture()
+    let judged = judgeCapture(manifest, manifest.capturedAtEpoch + 21 * Day,
+                              CaptureMaxAgeDays)
+    assert judged.verdict == freshFresh
+    assert judged.ageDays == 21
+
+  check "capture freshness: 22 days is STALE":
+    let manifest = manifestFixture()
+    let judged = judgeCapture(manifest, manifest.capturedAtEpoch + 22 * Day,
+                              CaptureMaxAgeDays)
+    assert judged.verdict == freshStale
+    assert judged.ageDays == 22
+
+  check "capture freshness: future captured_at is FUTURE":
+    let manifest = manifestFixture()
+    let judged = judgeCapture(manifest, manifest.capturedAtEpoch - 1,
+                              CaptureMaxAgeDays)
+    assert judged.verdict == freshFuture
 
   # ── Summary ──────────────────────────────────────────────────────────────
 
