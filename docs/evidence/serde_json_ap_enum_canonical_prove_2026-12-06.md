@@ -169,8 +169,9 @@ the script asserts the lane/state/report set independently.
     `requirementSourceStatus = recordedDisclaiming`, 3 grounds refs;
   - `findingEvidence[target]`: `claimOutcome=clDisproved`,
     `rowStatus=failed`, `machineVerdict=FAIL`, `machineEstablished=true`,
-    10 quartet lines, `quartetPayloadDigest=5836cf430586bd3c3bf0548885cad3feb5bb17dca3341734b5ae2dfaca36a544`,
-    subject pins and exact input `input.rust_value=E::F(159.1f32)`;
+    10 quartet lines; the state sha256 above pins the exact payload, and the
+    subject pins are recorded below;
+  - exact input: `input.rust_value=E::F(159.1f32)`.
   - `runOutcome`: `verdict=FAIL`, `executionComplete=true`,
     `verificationComplete=false`.
 - Report: 471 bytes, sha256
