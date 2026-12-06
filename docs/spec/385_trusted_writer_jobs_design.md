@@ -93,7 +93,7 @@ Do not use a local merge. GitHub's native merge commit is the landing authority.
 
 ### 0.4 Normal-lane preparation (no rotation)
 
-These may land in any order after the App schema is accepted; none is a break-glass event:
+Steps 3, 7, the tests, and the `merge_group` trigger may land before the App schema is accepted; step 5 follows schema acceptance, and rotations 1 and 3 require it. None is a break-glass event:
 
 - **Step 3** — append-only ADR-0042 amendment for the third fact class. Quote the before table verbatim and append the new row; do not rewrite the existing body.
 - **Step 7** — extend `tools/ci/verify_trusted_writer_set.sh` to observe explicit job-level `jobs.<id>.permissions` blocks, with `--require-declared-jobs` for fixtures and automatic closure when `trustedWriterJobs` is non-empty. Keep the live tree green while the field is empty/absent.
