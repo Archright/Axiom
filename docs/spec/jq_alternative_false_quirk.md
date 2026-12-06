@@ -40,6 +40,6 @@ null, or non-boolean value remains fail-closed.
 before deriving the exact gateway job/skip set. The promoted `mode=none` and
 `selected`-without-bootstrap paths carry `ciBootstrap=false`; using
 `// empty` made those paths fail before the set comparison, even when the
-observed lane set was correct. The regression is pinned by
-`tests/ci/test_l2_b2_scope_contracts.nim` (B2 suite, including the strict
-`false` case).
+observed lane set was correct. The B2 exact-set guard for this regression is
+part of the #710 A-side contract; `tests/ci/test_l2_b2_scope_contracts.nim` is
+added only by that PR, so no test on main currently pins it (#1050 is closed).
