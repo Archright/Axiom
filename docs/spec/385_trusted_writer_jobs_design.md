@@ -24,7 +24,7 @@ Steps 3, 5, 6, 7, and the `merge_group` trigger are normal-lane changes and must
 
 ### 0.1 Preconditions — stop if any fails
 
-- [x] `config/trusted_writer_set.json` carries `trustedWriterJobs: []` (R1 landed in `5baaa292`, recorded in `docs/evidence/axiom_trusted_writer_jobs_r1_2026-12-06.md`).
+- [x] The configuration file `config/trusted_writer_set.json` carries the empty `trustedWriterJobs` array. R1 landed in commit `5baaa292`, and the evidence record is `docs/evidence/axiom_trusted_writer_jobs_r1_2026-12-06.md`.
 - [ ] The observed effective job-writer set is exactly the three identities in §4.3, or the set is re-measured and the new set is explicitly accepted before step 4.
 - [x] The App `5795152` accepted schema is extended for `trustedWriterJobs` (array of strings). Observed 2026-12-06: App check run `146068052021` = success, `reasons=none`; evidence `docs/evidence/axiom_admission_verifier_tws_schema_deploy_2026-12-06.md`. This is out-of-tree; the owner is not in this repository (ADM-01).
 - [x] `tools/ci/trusted_writer_set_gate.nim` and `tools/ci/verify_trusted_writer_set.sh` are on current `main`.
