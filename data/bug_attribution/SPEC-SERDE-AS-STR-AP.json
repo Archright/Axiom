@@ -1,0 +1,57 @@
+{
+  "schema": "bug-attribution-grounds-v1",
+  "specId": "SPEC-SERDE-AS-STR-AP",
+  "subjectCommit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+  "moduleSha256": "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073",
+  "requirementSourceStatus": "recordedDisclaiming",
+  "requirementSourceRefs": [
+    "Cargo.toml:80-81 — 'this feature makes JSON -> serde_json::Number -> JSON produce output identical to the input' (the documented identity sentence that the observed output at 1E5 does not satisfy)",
+    "src/number.rs:282-305 — 'Returns the JSON representation that this Number was parsed from' with only the positive-exponent '+' normalization documented (1e140 -> 1e+140); the E -> e rewrite is not documented",
+    "tests/test.rs:1072-1079 — upstream intentionally expects 1E999 -> 1e+999 and 1E+000 -> 1e+000; the subject records a normalizing representation, so this is recorded as recordedDisclaiming rather than a binding identity promise"
+  ],
+  "anomaly": {
+    "observationQuartet": {
+      "exactCommit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "exactInput": {
+        "json_number_literal": "1E5"
+      },
+      "violationStatement": "At x0 = 1E5, the documented representation contract expects the parsed JSON text with only the documented positive-exponent '+' insertion, i.e. 1E+5 (uppercase E preserved); the pinned subject returns 1e+5. The uppercase E is silently lowercased. Cargo.toml:80-81 additionally says JSON -> Number -> JSON is identical to the input, which 1e+5 does not satisfy. Upstream tests/test.rs:1072-1079 intentionally expect 1e+999 for 1E999, so this is recorded as a documented-contract contradiction (clDisproved), not an unconditional implementation bug and not BUG_FOUND.",
+      "reproduction": {
+        "observedOutput": {
+          "json_number_literal": "1E5",
+          "as_str": "1e+5",
+          "documented_expected": "1E+5"
+        },
+        "replayCommand": "cd <scratch> && CARGO_NET_OFFLINE=true cargo run --release --offline --manifest-path <scratch>/Cargo.toml",
+        "toolchain": "serde_json 1.0.154; rustc 1.100.0-nightly; cargo 1.100.0-nightly",
+        "hostPlatform": "linux-amd64",
+        "source": "serde_json f51fa15 src/number.rs:282-305; Cargo.toml:80-81; tests/test.rs:1072-1079 — subject-external scratch probe (C-carried reproduction)"
+      }
+    }
+  },
+  "confirmation": {
+    "grounds": {
+      "E1": {
+        "present": false,
+        "refs": []
+      },
+      "E2": {
+        "present": false,
+        "refs": []
+      },
+      "E3": {
+        "present": false,
+        "refs": []
+      }
+    }
+  },
+  "corroboration": {
+    "machineRef": {
+      "specId": "SPEC-SERDE-AS-STR-AP",
+      "verdict": "clDisproved",
+      "replayVerdict": "rvAgree"
+    },
+    "note": "corroboration ONLY — the claim-authority outcome; it can never satisfy the C-carried reproduction requirement (glossary §2.4a; C stands alone)"
+  },
+  "recordDigest": "2c2ab0e7961430cd8f214c5619611dd806016fae8ef4c0bc88ffe77b7c426fe0"
+}

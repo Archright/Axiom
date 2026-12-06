@@ -7237,12 +7237,22 @@ proc runProofPipelineWithExit(task: ProofTask; cwdOverride: string;
       json.parseJson(proofReport.outputJson))
     result = ok(proofReport)
 
-const externalReplayClaimSchema* = "axiom.serde-isf64-replay-claim.v1"
-  ## The closed external replay claim projection interface (produced by
-  ## tools/verification/serde_isf64_replay_claim.nim; consumed here, never
-  ## re-derived). A document with this schema in $AXIOM_STATE_DIR/claims is
-  ## an explicit request to project its already-derived clDisproved claim
-  ## into the existing prove display/state carrier.
+const
+  externalReplayClaimSchema* = "axiom.serde-isf64-replay-claim.v1"
+    ## Legacy target-named envelope, retained for back compatibility with the
+    ## is_f64 producer/state. New targets MUST emit the common envelope.
+  externalReplayClaimCommonSchema* = "axiom.external-replay-claim.v1"
+    ## Common external replay claim envelope. The schema names the ENVELOPE,
+    ## never the target: `projection.specificationId` selects the adopted
+    ## overlay and `projection.subjectId` selects the displayed unit. A new
+    ## target adds overlay/grounds/probe only; a new schema is justified only
+    ## when the envelope shape/semantics changes.
+  externalReplayClaimSchemas* = [externalReplayClaimSchema,
+    externalReplayClaimCommonSchema]
+    ## The closed accepted-envelope set (never an open prefix/glob). A
+    ## document with one of these schemas in $AXIOM_STATE_DIR/claims is an
+    ## explicit request to project its already-derived clDisproved claim
+    ## into the existing prove display/state carrier.
 
 func replayClaimTextLines(projection, grounds: JsonNode): seq[string] {.raises: [].} =
   ## The §2.2 quartet line carrier, projected from the canonical observation
@@ -7347,7 +7357,7 @@ proc collectExternalReplayClaimOverlays(overlayDir: string):
 
 func claimProjectionSchemaMatches(projection: JsonNode): bool {.raises: [].} =
   not projection.isNil and projection.kind == JObject and
-    projection{"schema"}.getStr("") == externalReplayClaimSchema
+    projection{"schema"}.getStr("") in externalReplayClaimSchemas
 
 func validateExternalReplayClaimCore(claimPath: string; projection: JsonNode):
     Result[tuple[specIdentity, unitKey: string], string] {.raises: [].} =

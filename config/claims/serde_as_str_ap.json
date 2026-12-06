@@ -1,0 +1,48 @@
+{
+  "specId": "SPEC-SERDE-AS-STR-AP",
+  "specOrigin": "soExplicit",
+  "ruleId": "serde-as-str-doc-contract",
+  "ruleVersion": "v1",
+  "contract": "docs/spec/external_replay_claim_contract.md",
+  "claimOwnership": {
+    "owner": "software-requirement",
+    "contract": "docs/spec/external_replay_claim_contract.md",
+    "adoptionRef": "docs/spec/external_replay_claim_contract.md",
+    "provenance": "Human architect explicitly adopted the documented-contract proposition and the recordedDisclaiming ceiling on 2026-12-06 (in-session approval); the adoption record is section 9 of the contract."
+  },
+  "description": "Adopted documented-contract proposition P_str for serde_json Number::as_str under arbitrary_precision. At x0 = \"1E5\" the pinned subject returns \"1e+5\": the documented normalization only inserts an explicit '+' for positive exponents (1e140 -> 1e+140), while the observed output also rewrites uppercase E to lowercase e. Cargo.toml separately says JSON -> Number -> JSON is 'identical to the input'. The upstream tests tests/test.rs:1072-1079 intentionally expect 1E999 -> 1e+999, so the finding is recorded as a documented-contract contradiction (clDisproved), not an unconditional implementation bug. The requirement source is recordedDisclaiming; the attribution ceiling is BUG_SUSPECTED, not BUG_FOUND.",
+  "subject": {
+    "repository": "serde-rs/json (unmodified READ-ONLY clone at the pinned commit)",
+    "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+    "module": "src/number.rs",
+    "symbols": ["as_str"],
+    "sourceLines": "282-305",
+    "blobSha256": "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073"
+  },
+  "canonicalSpecIR": [
+    "(forall s . (= (as_str (parse s)) (plus_preserving_case s)))"
+  ],
+  "featureScope": "arbitrary_precision",
+  "domain": "JSON numeric literals with an uppercase exponent E and a positive exponent",
+  "exactInput": {
+    "json_number_literal": "1E5"
+  },
+  "requirementSourceStatus": "recordedDisclaiming",
+  "attributionCeiling": "BUG_SUSPECTED",
+  "semanticCaveats": [
+    "The proposition is the documented normalization contract: 'Returns the JSON representation that this Number was parsed from' plus the documented positive-exponent '+' insertion (src/number.rs:282-305). It is not a global correctness claim about Number::as_str.",
+    "The observed output at x0 = \"1E5\" is \"1e+5\"; the documented normalization would preserve the uppercase E and produce \"1E+5\". The E -> e rewrite is not documented.",
+    "Cargo.toml:80-81 says the arbitrary_precision feature makes JSON -> serde_json::Number -> JSON produce output identical to the input; the observed output does not satisfy that sentence.",
+    "The upstream tests tests/test.rs:1072-1079 intentionally expect 1E999 -> 1e+999 (and 1E+000 -> 1e+000). That is the recorded basis for the recordedDisclaiming status: the subject records a normalizing representation, not a verbatim-identity promise.",
+    "The observation is one exact input; it does not quantify over all Number_AP values.",
+    "The arbitrary_precision implementation body is outside the closed v1.5 Rust certified grammar; the evidence is an external replay observation, not a Z3/Lean solver proof."
+  ],
+  "nonClaims": [
+    "NOT BUG_FOUND (no recordedBinding and no effective E1).",
+    "NOT a claim that Number::as_str is globally incorrect.",
+    "NOT a claim that upstream has acknowledged or accepted the proposition.",
+    "NOT a whole-module or all-inputs correctness claim.",
+    "NOT a formal Z3/Lean proof of the arbitrary_precision implementation body.",
+    "NOT an upstream write; the report terminal is dry-run only."
+  ]
+}

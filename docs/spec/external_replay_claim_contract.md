@@ -116,6 +116,38 @@ classification is documentation-contract `BUG_SUSPECTED` (the pinned docs at
 `Number::is_f64` is globally incorrect. The implementation-shape proposition
 `P_impl` remains `UNKNOWN`.
 
+## 5b. Serde `as_str` under `arbitrary_precision` (2026-12-06)
+
+The same pinned subject and module as §5. The adopted documentation-contract
+proposition is:
+
+```
+P_as_str  ≡  ∀ s ∈ JSON_number_text_AP .
+             as_str(parse(s))  =  plus_preserving_case(s)
+```
+
+where `plus_preserving_case(s)` is the input text with only the documented
+positive-exponent `+` insertion (the uppercase `E` is preserved). The exact
+input is `x0 = "1E5"`. At the pinned subject:
+
+```
+as_str(parse("1E5"))       = "1e+5"
+expected P_as_str("1E5")   = "1E+5"
+```
+
+The uppercase `E` is silently lowercased. `Cargo.toml:80-81` additionally
+states JSON -> Number -> JSON is identical to the input, which `"1e+5"` does
+not satisfy. `observedBool != expectedBool`, so `P_as_str` is `DISPROVED` at
+`x0`. The classification is documentation-contract `BUG_SUSPECTED`; the
+requirement source is `recordedDisclaiming`.
+
+Honesty constraint: upstream `tests/test.rs:1072-1079` intentionally expects
+`1E999 -> 1e+999`, so this is recorded as a documented-contract contradiction,
+not an unconditional implementation bug. The result is not `BUG_FOUND` and not
+a global claim about `Number::as_str`. The implementation-shape proposition
+remains `UNKNOWN`. The executable acceptance is
+`tools/verification/serde_as_str_acceptance.sh`.
+
 ## 6. Preflight (fail-closed)
 
 Before this lane may run, the executable preflight MUST verify all of:
@@ -132,6 +164,39 @@ Before this lane may run, the executable preflight MUST verify all of:
 The executable is `tools/verification/serde_isf64_preflight.nim`. It is
 read-only and emits a canonical JSON report. A missing or mismatched check is a
 `FAIL`; an unreadable or absent tool is `UNKNOWN`. Neither is `PASS`.
+
+For `as_str`, the acceptance harness
+`tools/verification/serde_as_str_acceptance.sh` performs the subject-pin and
+prepared-host/offline-cache checks (§6.1) before its two cold runs; the lane
+reports the Charon identity in its completion record.
+
+## 6.1 Acceptance terminal axes (F4, 2026-12-06)
+
+A prove run has two independent terminal axes. A lane `unknown` or `error` is
+never completion; a bare `ax prove` exit status is never sufficient.
+
+| Axis | Required evidence |
+|---|---|
+| `externalClaimAccepted` | The persisted carrier contains the expected claim/state/report set: claim `clDisproved`, state `display.units[0]` with the adopted overlay, `propositionVerdict=DISPROVED`, `bugAttribution=BUG_SUSPECTED`, `requirementSourceStatus=recordedDisclaiming`, `findingEvidence` with a complete quartet and `machineEstablished=true`, and `ax report --upstream --dry-run` returns `READY`. |
+| `formalVerificationComplete` | `state.runOutcome.verificationComplete == true` (and `executionComplete == true`) with `verified`/`error`/`unknown` consistent with the plan. For the pinned AP body this is `false`; the body is outside the closed v1 grammar. |
+
+Acceptance rules:
+
+1. The lane report must be the expected typed result: `charon.ok=true`,
+   enumerated coverage, `failedCount=0`, `timeoutCount=0`, `error=0`, and the
+   expected `unknown` count (exactly 1 for this target). A lane `error`, a
+   non-enumerated coverage, or an unexpected `unknown` is a hard failure.
+2. The expected out-of-grammar `unknown` reason must carry the
+   `out-of-subset grammar (fail-closed): ` prefix and the
+   `outside the closed v1 grammar` marker. It is not an extraction/IO error.
+3. `ax prove` exit 1 is the canonical `runOutcome.verdict=FAIL` projection for
+   this formal-incomplete lane; it is not completion. Exit 2 (persist/I/O) and
+   exit 3 (target resolution) are hard failures.
+4. `externalClaimAccepted` and `formalVerificationComplete` are asserted
+   separately. A run may be `externalClaimAccepted=true` and
+   `formalVerificationComplete=false`; that is the honest `as_str` result.
+5. Two cold runs must produce byte-identical claim, state, and report, and an
+   equal canonical digest. A dry-run must not change `data/upstream_reports/`.
 
 ## 7. Next-slice trigger
 
@@ -151,8 +216,9 @@ upstream issue are **not** criteria. A docs-contract mismatch with a recorded
 disclaimer stays `BUG_SUSPECTED` and opens no next slice.
 
 Current result: `SPEC-SERDE-ISF64-AP` satisfies R1 but fails R2 and R3
-(`recordedDisclaiming`, E1 absent), so it remains `BUG_SUSPECTED` and opens no
-next slice.
+(`recordedDisclaiming`, E1 absent); `SPEC-SERDE-AS-STR-AP` satisfies R1 but
+fails R2 and R3 (`recordedDisclaiming`, E1 absent). Both remain
+`BUG_SUSPECTED` and open no next slice.
 
 ## 8. Non-goals
 
@@ -180,46 +246,77 @@ next slice.
 - **Report terminal**: `ax report --upstream --dry-run` only; zero upstream
   writes. `ax prove` remains local/offline.
 
-## 10. x prove display/state wiring (2026-12-05)
+### 9.1 `as_str` adoption (2026-12-06)
+
+- **Adopting authority**: human architect (owner), explicit in-session
+  adoption of `P_as_str` (2026-12-06).
+- **Adopted proposition**: `P_as_str` of §5b, universal over
+  `JSON_number_text_AP`.
+- **Overlay**: `config/claims/serde_as_str_ap.json`
+  (`SPEC-SERDE-AS-STR-AP`, `specOrigin: soExplicit`, `canonicalSpecIR` = the
+  declared predicate).
+- **Requirement source**: `recordedDisclaiming` (`Cargo.toml:80-81` and the
+  intentional upstream test expectation at `tests/test.rs:1072-1079`).
+- **Attribution ceiling**: `BUG_SUSPECTED`; `BUG_FOUND` is not claimed.
+- **Grounds record**: `data/bug_attribution/SPEC-SERDE-AS-STR-AP.json`.
+- **Acceptance**: `tools/verification/serde_as_str_acceptance.sh`;
+  `externalClaimAccepted=true`, `formalVerificationComplete=false`.
+- **Report terminal**: `ax report --upstream --dry-run` only; zero upstream
+  writes. `ax prove` remains local/offline.
+
+## 10. ax prove display/state wiring (2026-12-05)
 
 The claim projection of §4 is canonical and engine-derived. This section
-defines the ONE consumer path that projects it into the existing x prove
+defines the ONE consumer path that projects it into the existing ax prove
 display/state carrier; it does not create a new outcome authority.
 
-**Input.** <AXIOM_STATE_DIR>/claims/*.json. Only documents whose schema is
-exactly xiom.serde-isf64-replay-claim.v1 are considered. A projection is
-applicable only when all of the following hold:
+**Input.** <AXIOM_STATE_DIR>/claims/*.json. Only documents whose schema is in
+the closed envelope set are considered: the legacy
+`axiom.serde-isf64-replay-claim.v1` and the common
+`axiom.external-replay-claim.v1`. The schema names the envelope, never the
+target. The target is selected by `projection.specificationId`; the display
+unit is `projection.subjectId`. A new target adds an overlay, a grounds record,
+and a probe; it does not add a schema. A new schema is justified only when the
+envelope shape/semantics change. A projection is applicable only when all of
+the following hold:
 
 1. claim.outcome and projection.outcome are clDisproved;
-2. claim.solverEvidence is alse and claim.replayability is 	rue;
+2. claim.solverEvidence is false and claim.replayability is true;
 3. observation.expected and observation.observed are booleans and differ;
 4. projection.specificationId equals the specIdentity of an overlay under
    config/claims/*.json that explicitSpecFromOverlay accepts;
 5. the overlay's pinned subject is verified against the actual subject
    (probeSubjectIdentity/classifySubjectScope), and the projection's
    subject.commit/subject.moduleSha256 agree with that pin;
-6. data/bug_attribution/<specId>.json passes ssessGrounds.
+6. the grounds document (`data/bug_attribution/<specId>.json`) passes the
+   grounds assessment.
 
 **Output.** The existing display v3 + findingEvidence carrier, persisted by
-enderPersist to <AXIOM_STATE_DIR>/logs/ax_proof_state.json. The carrier
+renderPersist to <AXIOM_STATE_DIR>/logs/ax_proof_state.json. The carrier
 contains one machine-FAIL row for the replay observation, the adopted overlay
 reference (config/claims/<overlay>), the grounds assessment, and the §2.2
-quartet line carrier (eplay.subjectGitRef, eplay.treeMerkle,
-eplay.moduleSha256, input.<key>=<value>, propertyViolated,
-eplay.verdict, and the reproduction fields). The claim outcome is never
+quartet line carrier (
+replay.subjectGitRef,
+replay.treeMerkle,
+replay.moduleSha256, input.<key>=<value>, propertyViolated,
+replay.verdict, and the reproduction fields). The claim outcome is never
 re-derived on this path: claim_authority/evidence_calculus remain its
-authority, and uildBugVerdictDisplayJson/ssessGrounds remain the ONE
+authority, and buildBugVerdictDisplayJson/assessGrounds remain the ONE
 attribution authority.
 
-**Boundary.** x prove stays local/offline: no gh, no upstream write, and
+**Boundary.** ax prove stays local/offline: no gh, no upstream write, and
 no new public report field, status, gate, or exit code. A projection that
 matches this subject but violates the interface fails closed (internal error);
 a projection for another subject or an unadopted specification is not
 applicable and leaves behavior unchanged. If several projections match, the
-run fails closed. x report --upstream resolves the doptedSpecRef
+run fails closed. ax report --upstream resolves the adoptedSpecRef
 config/claims/... path repo-relatively (the registry basename form under
-config/spec/ is unchanged).
+config/spec/ is unchanged). The accepted envelope set is
+`externalReplayClaimSchemas` in `src/cli/axiom_engine.nim`; the legacy is_f64
+schema remains accepted for existing artifacts.
 
-**Residual.** Canonical-main reproducibility evidence for this path is a
-separate follow-up. The docs-contract divergence remains BUG_SUSPECTED; no
-BUG_FOUND is claimed.
+**Residual.** Canonical-main reproducibility evidence for the is_f64 path is
+`docs/evidence/serde_json_isf64_canonical_prove_2026-12-05.md`; the as_str
+pre-merge branch acceptance is
+`docs/evidence/serde_json_as_str_canonical_prove_2026-12-06.md`. The
+docs-contract divergences remain BUG_SUSPECTED; no BUG_FOUND is claimed.
