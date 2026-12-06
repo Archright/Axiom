@@ -297,7 +297,7 @@ Add a minimal contract test for the L2 dual string and a test for the B2 skip-se
 
 ## 7. Completion Evidence
 
-A machine-readable evidence record under `docs/evidence/` must include:
+The completion evidence must be recorded as a machine-readable file stored under the `docs/evidence/` directory, and that record must include all of the following items:
 
 - The issue number, base, promotion PR, merge commit, and epoch ids before/after.
 - The two ruleset snapshot hashes and the restore readback (`bypass_actors=[]`, contexts unchanged).
@@ -323,7 +323,7 @@ A wall-clock timeout is not a valid reason to widen scope, lower a gate, or star
 
 ## 9. References
 
-- [`docs/agents/ci_epoch_cutover.md`](../agents/ci_epoch_cutover.md) — coherent generation transition and break-glass lane.
+- The [`docs/agents/ci_epoch_cutover.md`](../agents/ci_epoch_cutover.md) document defines the rules for a coherent generation transition and for the break-glass lane.
 - [`docs/spec/ci_optimization_tcb_judgments.md`](ci_optimization_tcb_judgments.md) — J1-J4, §1.4 resolution, J1 exception termination.
 - [`docs/spec/ci_admission_budget_contract.md`](ci_admission_budget_contract.md) — required-check and skip semantics.
 - `docs/evidence/ci_epoch_record_merge_queue_timeout_bound_2026-12-05.md` — measured ruleset snapshot/restore and merge lane.

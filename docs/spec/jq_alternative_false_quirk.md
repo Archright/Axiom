@@ -7,7 +7,9 @@ test). This is documented jq semantics, not a jq bug.
 
 A decision envelope carries `"ciBootstrap": false`. The reader is:
 
-    decision_bootstrap="$(jq -r '.ciBootstrap // empty' "$decision_f")"
+```bash
+decision_bootstrap="$(jq -r '.ciBootstrap // empty' "$decision_f")"
+```
 
 `decision_bootstrap` becomes the empty string, and the closed-vocabulary
 check fails:
@@ -24,8 +26,10 @@ jq's alternative operator `a // b` yields `b` whenever `a` is `false` or
 
 Read booleans explicitly, without `//`:
 
-    decision_bootstrap="$(jq -r 'if .ciBootstrap == true then "true" \
-      elif .ciBootstrap == false then "false" else "" end' "$decision_f")"
+```bash
+decision_bootstrap="$(jq -r 'if .ciBootstrap == true then "true" \
+  elif .ciBootstrap == false then "false" else "" end' "$decision_f")"
+```
 
 The final empty string still fails the `true|false` case, so an absent,
 null, or non-boolean value remains fail-closed.
