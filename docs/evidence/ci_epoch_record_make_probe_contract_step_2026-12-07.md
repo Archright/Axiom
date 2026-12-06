@@ -133,4 +133,79 @@ observation is the post-merge `main` push run of `axiom-operational-slice`:
 | Job wall time | strictly below the 20-minute bound (pre-change measured 128 s) |
 | Required contexts | all 6 success |
 
-Findings are appended in section 5 after the landing.
+## 5. LANDING FINDINGS (appended after the landing)
+
+### 5.1 Landing identity
+
+| Item | Value |
+|---|---|
+| Landing | native MERGE `8b99a04206052896a9c420416a31ffe1c3aafb4f` |
+| `parent1` (live `main` at merge time) | `fa9d340160c5775413dbc3ba4ff0d187c9f35482` (merge of PR #1073, `mergedAt` 2026-12-06T17:21:23Z; one file, `.github/workflows/trusted-writer-set.yml`, not a manifest path) |
+| `parent2` (final PR head) | `a1045aba1d3e0d390815333df0e8bff5591353e2` |
+| `mergedAt` | 2026-12-06T17:24:46Z |
+| Delegation record | PR comment `issuecomment-7461565033`, created 2026-12-06T17:23:42Z - before the first merge command (MUST-T2a (1)) |
+| Executor | agent under explicit per-PR delegation from `wintrover` (MUST-T2a (4); not recorded as human keystrokes, AGENTS.md section 0.9) |
+
+**Base advance between delegation and landing.** The delegation record carried the
+base reading `98716510` taken moments earlier; PR #1073 landed on the normal lane
+in between and moved live `main` to `fa9d3401` (descendant of `98716510`). The
+section 1A admissibility conditions held at the landing base: all 16 frozen-surface
+paths are byte-identical between `80421aed` and `fa9d3401` (`DIFF_COUNT=0/16`);
+the changed workflow and this record have identical blobs between the final head
+and the landing tree (`b022e98b...` / `7acfaba0...`); `ciEpochId` `N+20` and the
+production pin `81829f82...` are unchanged.
+
+### 5.2 Actuator observations (recorded, not hidden)
+
+1. `gh pr merge 1072 --merge` (2026-12-06T17:24:06Z) did **not** merge. On this
+   merge-queue repository the CLI armed auto-merge instead
+   (`auto_merge_enabled` by `wintrover`, 17:24:06Z). The MUST-T1 intent (zero
+   automation for a trust-surface PR) was restored with
+   `gh pr merge 1072 --disable-auto` at 17:24:25Z; the PR never entered the merge
+   queue (`entries.totalCount = 0` at 17:24:41Z and after; the PR was `BLOCKED`
+   because the App `admission-check` was red by design). The 19 s arm window is an
+   actuator-behavior deviation from the delegation's "no `--auto`" wording and is
+   recorded as such.
+2. The pre-declared fallback lane was used: temporary
+   `bypass_actors:[{actor_type:"OrganizationAdmin", bypass_mode:"pull_request"}]`
+   on ruleset `27097366` (17:24:42.84Z) and `27525972` (17:24:43.53Z), then the
+   REST merge pinned to `sha=a1045aba...` at 17:24:46Z
+   (`{"merged":true,"sha":"8b99a042..."}`). Bypass event: rule suite `5610404814`
+   (`before_sha` `fa9d3401`, `after_sha` `8b99a042`, `pushed_at`
+   2026-12-07T02:24:45+09:00, `result:"bypass"`).
+3. **Restore deviation.** The trap restore PUT executed at 17:24:48Z but its body
+   omitted `bypass_actors`; GitHub preserved the existing bypass
+   (readback `bypass_count=1`, `current_user_can_bypass=pull_requests_only`).
+   A second PUT carrying an explicit `bypass_actors: []` at 17:25:28.50Z /
+   17:25:29.21Z cleared it (`bypass_count=0`, `current_user_can_bypass=never`).
+   The bypass window was 17:24:42.8Z to 17:25:28.5Z (~46 s), longer than the
+   intended trap length; no merge or queue activity occurred in the extended
+   window and the queue was empty throughout. Post-restore projections are
+   byte-identical to the pre-snapshots (`27ee3b81...` / `a6e09420...`). The
+   post-restore readback - not the trap itself - is what caught the miss.
+
+### 5.3 Production acceptance (observed)
+
+| Item | Observation |
+|---|---|
+| Post-merge `main` push run | `47678962712` - success |
+| `axiom-operational-slice` job | `146175268196` - success, 17:24:51Z to 17:27:06Z = **135 s** of the 1200 s bound (pre-change 128 s) |
+| New step | step 14 `Contract G2 - make-probe tri-state adapter (real GNU Make subprocess)` - **success** in the post-merge run |
+| Other jobs | `static-gates` success, `readiness-payload` success, `readiness-verdict` success |
+| PR-head required contexts | 5/5 in-repo contexts success; App `admission-check` FAILURE by design (`TRUST_SURFACE_MODIFIED`) - the break-glass trigger, not a regression |
+| Frozen surface | `DIFF_COUNT=0/16` between `80421aed` and `fa9d3401`; changed-file blobs identical between head and landing tree |
+| Bypass ledger | row `5610404814` appended (`ledger.jsonl` 75 rows); capture manifest updated; `make check-bypass-ledger` PASS (`FRESH (age=0d, limit=21d)`, `raw_only=0 ledger_only=0`) |
+
+### 5.4 Residuals / recipe fixes
+
+- The delegation wording "no `--auto`" does not match `gh` CLI behavior on a
+  merge-queue repository: `gh pr merge --merge` arms auto-merge when the PR is
+  not currently mergeable. Future delegated trust-surface landings must expect
+  the arm and disarm immediately (or use the REST endpoint directly).
+- A restore trap that omits `bypass_actors` is **not** a restore: the PUT
+  preserves the existing field. The recipe must carry an explicit
+  `bypass_actors: []` and must read back `bypass_count=0` before the window is
+  declared closed.
+- No `merge_group` run exists for this landing (bypass lane), so the required-
+  context acceptance is the PR-head 5/5 in-repo contexts plus the by-design App
+  refusal; it is not a merge-group evaluation.

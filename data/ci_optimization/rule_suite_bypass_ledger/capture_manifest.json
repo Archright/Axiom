@@ -1,7 +1,7 @@
 {
   "schema": "axiom.rule-suite-bypass-ledger.capture-manifest.v1",
-  "captured_at": "2026-12-05T20:16:45+09:00",
-  "captured_at_source": "git commit 270462b2 timestamps of the raw snapshot and ledger landing",
+  "captured_at": "2026-12-07T02:50:45+09:00",
+  "captured_at_source": "operator capture 2026-12-07T02:50:45+09:00 immediately after the PR #1072 break-glass landing (event-bound collection per ledger README)",
   "feed": {
     "url": "https://api.github.com/repos/Archright/Axiom/rulesets/rule-suites",
     "ref": "refs/heads/main",
@@ -12,13 +12,13 @@
   },
   "raw": {
     "path": "raw/bypass_refs_heads_main.json",
-    "sha256": "6db318cea67fa5c9818445b495b5d8ca74971ef4222d87e4a9c2fee45b7b8338",
-    "rows": 74
+    "sha256": "4eff64ccfa4cb12fbfdbaabbd8e748c95259c3352f16a0eab12de492d9f0898a",
+    "rows": 75
   },
   "ledger": {
     "path": "ledger.jsonl",
-    "sha256": "6685919590651b2bc59b6405536cef351adb9ee41400dd05d3d61e708d0857b3",
-    "rows": 74
+    "sha256": "3fa5b3623d61e0e8e6731c6f2e7e3da4e44a852e8f7901c7cccea8b0c8d29c16",
+    "rows": 75
   },
   "symmetric_diff": {
     "raw_only": 0,
