@@ -61,7 +61,7 @@
 ##   rule_suite_bypass_ledger assert --ledger <ledger.jsonl>
 ##                                   [--first-parent <shas.txt>]
 ##                                   [--windows <windows.json>]
-##                                   [--max-age-days <N>] [--now <iso8601>]
+##                                   [--max-age-days <N>] [--now <YYYY-MM-DDTHH:MM:SS±HH:MM|Z|z>]
 ##                                   [--json]
 ##       Read-only report: total landings + date range, freshness,
 ##       direct pushes, elevation-window matches.
@@ -777,10 +777,11 @@ proc fail(msg: string)
 proc usage() {.axiomEffect: IoEffect, noreturn, raises: [CatchableError].} =
   fail("usage: merge --raw <api.json> --ledger <ledger.jsonl> [--out <path>]" &
        " | assert --ledger <ledger.jsonl> [--first-parent <shas.txt>]" &
-       " [--windows <windows.json>] [--max-age-days <N>] [--now <iso8601>]" &
+       " [--windows <windows.json>] [--max-age-days <N>]" &
+       " [--now <YYYY-MM-DDTHH:MM:SS±HH:MM|Z|z>]" &
        " [--json]" &
        " | check --manifest <capture_manifest.json> --raw <api.json>" &
-       " --ledger <ledger.jsonl> [--now <iso8601>]")
+       " --ledger <ledger.jsonl> [--now <YYYY-MM-DDTHH:MM:SS±HH:MM|Z|z>]")
 
 proc parseMaxAgeDays(text: string): int64
     {.raises: [CatchableError].} =
@@ -799,16 +800,23 @@ proc parseMaxAgeDays(text: string): int64
     raise newException(ValueError,
                        "--max-age-days must be positive: " & text)
 
-proc parseNow(text: string): int64
+proc parseNow*(text: string): int64
     {.raises: [CatchableError].} =
-  ## `--now` accepts exactly the shape the ledger records
-  ## (`YYYY-MM-DDTHH:MM:SS±HH:MM`) so the test clock and the judged
-  ## timestamps go through ONE parser — a second, more permissive parser
-  ## here would let the two disagree about what an instant is.
-  let parsed = pushedEpoch(text)
+  ## `--now` accepts the shape the ledger records
+  ## (`YYYY-MM-DDTHH:MM:SS±HH:MM`) plus the RFC 3339 UTC designator (`Z`/`z`,
+  ## normalized to `+00:00`) so the test clock and the judged timestamps go
+  ## through ONE parser — a second, more permissive parser here would let the
+  ## two disagree about what an instant is.
+  let normalized =
+    if text.endsWith("Z") or text.endsWith("z"):
+      text[0 ..< ^1] & "+00:00"
+    else:
+      text
+  let parsed = pushedEpoch(normalized)
   if parsed.isNone:
     raise newException(ValueError,
-                       "--now is not YYYY-MM-DDTHH:MM:SS±HH:MM: " & text)
+                       "--now is not ISO 8601 YYYY-MM-DDTHH:MM:SS±HH:MM" &
+                       " (Z/z accepted for UTC): " & text)
   parsed.get()
 
 proc wallClockEpoch(): int64

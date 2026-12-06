@@ -106,7 +106,9 @@ Three checks, and the distinction between *not run* and *clean* is the whole poi
   performed, but it is not authorization coverage.
 - **Freshness** compares the newest recorded `pushed_at` against a
   caller-supplied age limit (`--max-age-days N`) and clock (`--now`). Without
-  `--max-age-days` the check reports `UNKNOWN`, never `FRESH`.
+  `--max-age-days` the check reports `UNKNOWN`, never `FRESH`. `--now` takes
+  the ledger's `YYYY-MM-DDTHH:MM:SS±HH:MM` shape; a trailing RFC 3339 `Z`/`z`
+  is accepted as `+00:00`.
 
 All `UNKNOWN` lines are printed unconditionally. A check that did not run must
 never be readable as a check that passed. Exit `0` means no finding among the
@@ -192,9 +194,9 @@ jq -e --arg sha "<merge-after-sha>" 'any(.[]; .after_sha == $sha)' \
 ./bin/rule_suite_bypass_ledger assert \
   --ledger ledger.jsonl \
   --first-parent <first-parent.txt> \
-  --now <UTC ISO 8601>
+  --now <YYYY-MM-DDTHH:MM:SS±HH:MM>   # trailing Z/z accepted as +00:00
 
-make check-bypass-ledger NOW=<UTC ISO 8601>
+make check-bypass-ledger NOW=<YYYY-MM-DDTHH:MM:SS±HH:MM>   # trailing Z/z accepted as +00:00
 ```
 
 A missing `after_sha` in the raw feed is feed lag, not a clean result: `merge`
