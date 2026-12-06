@@ -3,9 +3,11 @@
 ##
 ## Why this file exists
 ## --------------------
-## The bash scanner (tools/ci/verify_trusted_writer_set.sh:111-116) only enters
-## a `permissions:` block written at column-0, so a `contents: write` granted
-## per JOB (`jobs.<id>.permissions.contents`) is invisible to it. Measured at
+## The original bash scanner only entered a `permissions:` block written at
+## column-0, so a `contents: write` granted per JOB
+## (`jobs.<id>.permissions.contents`) was invisible to it (the shell scanner
+## now observes job-level grants too; this gate keeps the effective-permission
+## analysis). Measured at
 ## 2026-11-18 on the landed tree: three effective writers exist —
 ##   .github/workflows/certificate-mint.yml#publish      (the declared writer)
 ##   .github/workflows/admission-gate-v2.yml#mint-prepare (transport)
@@ -353,7 +355,7 @@ func judge*(scans: seq[WorkflowScan], declared: DeclaredWriterSet,
 
 # ── I/O boundary ─────────────────────────────────────────────────────────────
 
-proc loadDeclaredSet(root: string): DeclaredWriterSet {.axiomEffect: IoEffect,
+proc loadDeclaredSet*(root: string): DeclaredWriterSet {.axiomEffect: IoEffect,
     raises: [CatchableError].} =
   let path = root / SetFileRel
   if not fileExists(path):
