@@ -12,8 +12,9 @@
 # it is advisory observation (docs/spec/diagnostic_execution_delegation.md section 7, unresolved human item).
 #
 # Judgment target: pull_request = the workflow set of the PR merge commit (soon-to-land state),
-# push(main) = landed state. The script re-derives blob shas from HEAD
-# via `git rev-parse HEAD:<path>` (not worktree files - the script's own contract).
+# merge_group = the landing tree of the queued merge, push(main) = landed state. The script
+# re-derives blob shas from HEAD via `git rev-parse HEAD:<path>` (not worktree files - the
+# script's own contract).
 
 name: trusted-writer-set
 
@@ -22,6 +23,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  merge_group:
 
 permissions:
   contents: read
@@ -34,7 +36,7 @@ permissions:
 # . Keep the existing script step for one generation to observe parity.
 
 concurrency:
-  group: trusted-writer-set-${{ github.event.pull_request.number || github.sha }}
+  group: trusted-writer-set-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -44,13 +46,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The PR judgment compares against the merge-base tree (delta). The candidate PR cannot
-      # supply the base tree - checkout fetches it directly (workflow_dispatch/push have no
-      # base, so delta is omitted and only the absolute observation remains).
+      # The PR and merge_group judgments compare against the base tree (delta). The candidate
+      # tree cannot supply the base tree - checkout fetches it directly (push/workflow_dispatch
+      # have no base, so delta is omitted and only the absolute observation remains).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           path: .tws-base
 
       # jq is preinstalled on the runner - the script's only non-git dependency.
