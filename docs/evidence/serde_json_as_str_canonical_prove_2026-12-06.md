@@ -232,3 +232,12 @@ exited `0`, printed `PASS`, and reproduced the claim, state, report, and
 canonical-digest hashes above byte for byte; `subject_clean=true` and
 `upstream_writes=0`. The two terminal axes are unchanged:
 `external_claim_accepted=true`, `formal_verification_complete=false`.
+
+After PR #1055 (F3 preflight fail-closed) merged at `29259b3d`, the
+acceptance script was run from a detached worktree at that merge commit with a
+fresh work directory (`/tmp/serde_as_str_accept_main`). The preflight was
+invoked by the harness and printed `PASS`; the run exited `0`, printed `PASS`,
+and again reproduced the claim, state, report, and canonical-digest hashes
+above byte for byte; `subject_clean=true` and `upstream_writes=0`. The two
+terminal axes and the producer/claim identity are unchanged:
+`external_claim_accepted=true`, `formal_verification_complete=false`.
