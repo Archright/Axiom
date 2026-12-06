@@ -389,5 +389,6 @@ schema remains accepted for existing artifacts.
 pre-merge branch acceptance is
 `docs/evidence/serde_json_as_str_canonical_prove_2026-12-06.md`. The AP enum
 pre-merge acceptance is `tools/verification/serde_ap_enum_acceptance.sh`; its
-canonical-main evidence is added by the post-merge docs-only PR. The
+canonical-main evidence is
+`docs/evidence/serde_json_ap_enum_canonical_prove_2026-12-06.md`. The
 docs-contract divergences remain BUG_SUSPECTED; no BUG_FOUND is claimed.
