@@ -180,7 +180,7 @@ Verify a `merge_group` run produces `verify-trusted-writer-set` and that the job
 - [ ] App schema probe shows no `tws_new_field`.
 - [ ] Rotation 1 merge commit and restored rulesets are recorded.
 - [ ] Empty field has no R3 effect; gate PASS with NOTE.
-- [ ] Rotation 3 merge commit, exact three-item set, R3 PASS.
+- [ ] The human architect lands the third audited rotation and records the merge commit, the exact three-item set, and the R3 PASS result.
 - [ ] Shell gate observes job-level writes and the live tree stays green before step 4.
 - [ ] `verify-trusted-writer-set` is required on `27097366` and runs on `merge_group`.
 - [ ] `#385` is closed with evidence. Do **not** resurrect the historical DEBT registry file (it is absent from the current tree); GitHub Issues is the debt authority under ADR-0052. The old ADR-0049 step 6 reference is historical.
@@ -354,7 +354,7 @@ Record under `docs/evidence/`:
 - App probe PR, App check reason before/after, accepted-schema version/timestamp.
 - Rotation 1 PR/merge commit, ruleset snapshots/restore, post-merge `trusted-writer-set` run.
 - The exact field value after rotation 1 (`[]`) and the gate output (PASS with NOTE).
-- Rotation 3 PR/merge commit, measured `jobWriters` output, exact declared set, R3 PASS output.
+- The third rotation pull request and merge commit, the measured `jobWriters` output, the exact declared set, and the R3 PASS output.
 - Shell fixture test output and live pre-step-4 NOTE output.
 - Normal PRs for ADR-0042, shell/tests, and `merge_group`.
 - Ruleset `27097366` readback: seven contexts (six current + `verify-trusted-writer-set`; not the historical `debt-registry-gate` seven), `verify-trusted-writer-set` present, `bypass_actors=[]`.
