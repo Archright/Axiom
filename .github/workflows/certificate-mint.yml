@@ -2294,41 +2294,114 @@ jobs:
           [ "$n_bad" = "0" ] || fail "$n_bad gateway-lane job(s) with abnormal conclusion (≠ success/skipped) — [B2] (c) (fail-closed)"
           n_skip="$(printf '%s' "$all_jobs" | jq -s '[.[] | select(.name | startswith("gateway / ")) | select(.conclusion == "skipped")] | length')"
           skip_reason="none"
-          if [ "$n_skip" -gt 0 ]; then
-            # ADR-0025 5 -- skipped lane job allowed condition: (i) SL-09 notYet
-            # (B-tree epoch manifest -- deterministic, candidate's epoch reflected) or
-            # (ii) ci-select-decision envelope mode == "none". If neither, then
-            # fail-closed (a non-mode=none candidate whose landing jobs are skipped =
-            # lane failure).
-            skip_ok=0
-            if [ -f "$B_CHECKOUT_DIR/config/policy/epoch_manifest.json" ] \
-                && jq -e '.notYetImplementedSlices | index("SL-09")' "$B_CHECKOUT_DIR/config/policy/epoch_manifest.json" >/dev/null 2>&1; then
-              skip_ok=1
-              skip_reason="SL-09 notYet-implemented lane jobs (scope_sl09 if:false)"
-            else
-              arts_f="$RUNNER_TEMP/mint_p6_skipped_arts.json"
-              fetch_bounded \
-                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
-                "$arts_f" "P6 artifacts-list GET — skipped-lane justification (JSON GET)" \
-                || fail "GET runs/$RUN_ID/artifacts failed — skipped-lane justification (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
-              arts="$(cat "$arts_f")"
-              count="$(printf '%s' "$arts" | jq '[.artifacts[] | select(.name == "ci-select-decision")] | length')"
-              [ "$count" = "1" ] || fail "$n_skip skipped gateway-lane job(s) present and ci-select-decision artifact absent (count=$count) — mode=none envelope unverifiable ([B2] (c), fail-closed)"
-              art_id="$(printf '%s' "$arts" | jq -r '[.artifacts[] | select(.name == "ci-select-decision")][0].id')"
-              fetch_bounded \
-                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$art_id/zip" \
-                "$RUNNER_TEMP/decision.zip" "P6 ci-select-decision zip download (artifact)" \
-                || fail "ci-select-decision zip download failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
-              mkdir -p "$RUNNER_TEMP/gwdecision"
-              (cd "$RUNNER_TEMP/gwdecision" && unzip -o -q "$RUNNER_TEMP/decision.zip") \
-                || fail "ci-select-decision zip extraction failed"
-              [ -f "$RUNNER_TEMP/gwdecision/decision.json" ] || fail "decision.json missing inside ci-select-decision artifact"
-              if jq -e '.mode == "none"' "$RUNNER_TEMP/gwdecision/decision.json" >/dev/null 2>&1; then
-                skip_ok=1
-                skip_reason="mode=none select decision (oracle-derivedEmpty — landing jobs not selected)"
-              fi
+          # ADR-0025 5 -- SL-09 notYet (pre-promotion) keeps the historical
+          # skip contract. After promotion, the skip set is not justified by
+          # "a reason exists": it must be the EXACT set derived from the
+          # selector's decision envelope (DEBT#472). The envelope is the
+          # only authority for which gateway producers may be absent; the
+          # jobs API is the observation.
+          if [ -f "$B_CHECKOUT_DIR/config/policy/epoch_manifest.json" ] \
+              && jq -e '.notYetImplementedSlices | index("SL-09")' "$B_CHECKOUT_DIR/config/policy/epoch_manifest.json" >/dev/null 2>&1; then
+            skip_reason="SL-09 notYet-implemented lane jobs (scope_sl09 if:false)"
+          else
+            arts_f="$RUNNER_TEMP/mint_p6_skipped_arts.json"
+            fetch_bounded \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+              "$arts_f" "P6 artifacts-list GET — decision-derived lane identity (JSON GET)" \
+              || fail "GET runs/$RUN_ID/artifacts failed — decision-derived lane identity (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
+            arts="$(cat "$arts_f")"
+            count="$(printf '%s' "$arts" | jq '[.artifacts[] | select(.name == "ci-select-decision")] | length')"
+            [ "$count" = "1" ] || fail "ci-select-decision artifact absent/ambiguous (count=$count) — gateway lane set cannot be derived ([B2] (c), fail-closed)"
+            art_id="$(printf '%s' "$arts" | jq -r '[.artifacts[] | select(.name == "ci-select-decision")][0].id')"
+            fetch_bounded \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$art_id/zip" \
+              "$RUNNER_TEMP/decision.zip" "P6 ci-select-decision zip download (artifact)" \
+              || fail "ci-select-decision zip download failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
+            mkdir -p "$RUNNER_TEMP/gwdecision"
+            (cd "$RUNNER_TEMP/gwdecision" && unzip -o -q "$RUNNER_TEMP/decision.zip") \
+              || fail "ci-select-decision zip extraction failed"
+            decision_f="$RUNNER_TEMP/gwdecision/decision.json"
+            [ -f "$decision_f" ] || fail "decision.json missing inside ci-select-decision artifact"
+
+            decision_mode="$(jq -r '.mode // empty' "$decision_f")"
+            decision_scope="$(jq -r '.gatewayTestScope // empty' "$decision_f")"
+            decision_bootstrap="$(jq -r 'if .ciBootstrap == true then "true" elif .ciBootstrap == false then "false" else "" end' "$decision_f")"
+            case "$decision_mode" in
+              none|selected|full) ;;
+              *) fail "decision.json mode '$decision_mode' is not none|selected|full (fail-closed)" ;;
+            esac
+            case "$decision_scope" in
+              ALL|EMPTY) ;;
+              *) fail "decision.json gatewayTestScope '$decision_scope' is not ALL|EMPTY (fail-closed)" ;;
+            esac
+            case "$decision_bootstrap" in
+              true|false) ;;
+              *) fail "decision.json ciBootstrap '$decision_bootstrap' is not true|false (fail-closed)" ;;
+            esac
+            if [ "$decision_mode" = "none" ] \
+                && { [ "$decision_scope" != "EMPTY" ] || [ "$decision_bootstrap" != "false" ]; }; then
+              fail "decision.json mode=none is inconsistent (gatewayTestScope=$decision_scope ciBootstrap=$decision_bootstrap — fail-closed)"
             fi
-            [ "$skip_ok" = "1" ] || fail "$n_skip skipped gateway-lane job(s) without mode=none envelope or SL-09 notYet justification — [B2] (c) (fail-closed)"
+
+            run_bootstrap=false
+            if [ "$decision_mode" = "full" ] \
+                || { [ "$decision_mode" = "selected" ] && [ "$decision_bootstrap" = "true" ]; }; then
+              run_bootstrap=true
+            fi
+            run_gateway=false
+            if [ "$decision_mode" = "full" ] \
+                || { [ "$decision_mode" = "selected" ] && [ "$decision_scope" = "ALL" ]; }; then
+              run_gateway=true
+            fi
+
+            actual_all_f="$RUNNER_TEMP/mint_p6_actual_gateway_jobs.txt"
+            actual_skip_f="$RUNNER_TEMP/mint_p6_actual_skipped_gateway_jobs.txt"
+            expected_all_f="$RUNNER_TEMP/mint_p6_expected_gateway_jobs.txt"
+            expected_skip_f="$RUNNER_TEMP/mint_p6_expected_skipped_gateway_jobs.txt"
+
+            printf '%s' "$all_jobs" | jq -s -r \
+              '[.[] | select(.name | startswith("gateway / ")) | .name] | sort | .[]' \
+              > "$actual_all_f"
+            printf '%s' "$all_jobs" | jq -s -r \
+              '[.[] | select(.name | startswith("gateway / ")) | select(.conclusion == "skipped") | .name] | sort | .[]' \
+              > "$actual_skip_f"
+
+            : > "$expected_all_f"
+            : > "$expected_skip_f"
+            for name in \
+              "gateway / select" \
+              "gateway / sl09-scope" \
+              "gateway / ci-bootstrap" \
+              "gateway / candidate-build-arm" \
+              "gateway / gateway-identity-gate" \
+              "gateway / executed-jobs" \
+              "gateway / proof-reconcile"; do
+              printf '%s\n' "$name" >> "$expected_all_f"
+            done
+            if [ "$run_gateway" = "true" ]; then
+              for shard in 0 1 2 3 4 5 6 7; do
+                printf '%s\n' "gateway / gateway-shard ($shard)" >> "$expected_all_f"
+              done
+            else
+              # A skipped matrix materializes as one parent job in the jobs API
+              # (measured); an executed matrix materializes as the eight children.
+              printf '%s\n' "gateway / gateway-shard" >> "$expected_all_f"
+              printf '%s\n' "gateway / candidate-build-arm" >> "$expected_skip_f"
+              printf '%s\n' "gateway / gateway-shard" >> "$expected_skip_f"
+            fi
+            if [ "$run_bootstrap" = "false" ]; then
+              printf '%s\n' "gateway / ci-bootstrap" >> "$expected_skip_f"
+            fi
+            LC_ALL=C sort -o "$expected_all_f" "$expected_all_f"
+            LC_ALL=C sort -o "$expected_skip_f" "$expected_skip_f"
+
+            if ! diff -u "$expected_all_f" "$actual_all_f" >&2; then
+              fail "gateway lane job-set identity mismatch (decision mode=$decision_mode scope=$decision_scope bootstrap=$decision_bootstrap) — [B2] (c) (fail-closed)"
+            fi
+            if ! diff -u "$expected_skip_f" "$actual_skip_f" >&2; then
+              fail "$n_skip skipped gateway-lane job(s) do not match the decision-derived exact skip set — [B2] (c) (DEBT#472, fail-closed)"
+            fi
+            skip_reason="decision-derived exact gateway job/skip set (mode=$decision_mode scope=$decision_scope ciBootstrap=$decision_bootstrap)"
           fi
           gw_done="$(printf '%s' "$all_jobs" | jq -s '[.[] | select(.name | startswith("gateway / ")) | .completed_at // empty] | max // empty')"
           now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

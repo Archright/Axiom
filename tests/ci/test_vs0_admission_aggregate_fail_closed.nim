@@ -45,7 +45,15 @@ const
   ExecutedJobsEnv = "EXECUTED_JOBS"
   ScopeSl09Env = "SCOPE_SL09"
   ScopeSl09ReasonEnv = "SCOPE_SL09_REASON"
+  SelectModeEnv = "SELECT_MODE"
+  GatewayTestScopeEnv = "GATEWAY_TEST_SCOPE"
   ValidExecutedJobs = "candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=success"
+  # Promoted (scope_sl09=true) no-selection lane set: mode=none → ci-bootstrap also skips;
+  # gateway producers carry the explicit skipped(not_selected) token; proof-reconcile runs
+  # because select succeeded (a Decision Record exists on the admission path).
+  ValidExecutedJobsNotSelected = "candidate-build-arm=skipped(not_selected),ci-bootstrap=skipped,gateway-identity-gate=success,gateway-shard=skipped(not_selected),proof-reconcile=success,select=success"
+  # Promoted selected-without-W8 (ciBootstrap=true, no W8): same lane shape but ci-bootstrap runs.
+  ValidExecutedJobsSelectedNoW8 = "candidate-build-arm=skipped(not_selected),ci-bootstrap=success,gateway-identity-gate=success,gateway-shard=skipped(not_selected),proof-reconcile=success,select=success"
 
   # 구조 계약이 고정하는 production run body의 조각들.
   AnchorSuccessCheck = "[ \"$RESULT_ANCHOR_RESOLVE\" = \"success\" ]"
@@ -389,6 +397,8 @@ proc checkContract(workflowPath: string): seq[string] =
   expectedEnv.add(ExecutedJobsEnv)
   expectedEnv.add(ScopeSl09Env)
   expectedEnv.add(ScopeSl09ReasonEnv)
+  expectedEnv.add(SelectModeEnv)
+  expectedEnv.add(GatewayTestScopeEnv)
   expectedEnv.sort()
   if sortedEnv != expectedEnv:
     result.add("ENV_KEYS " & $envKeys)
@@ -410,6 +420,10 @@ proc checkContract(workflowPath: string): seq[string] =
     result.add("ENV_SCOPE_SL09 '" & doc.env.getOrDefault(ScopeSl09Env, "<missing>") & "'")
   if doc.env.getOrDefault(ScopeSl09ReasonEnv, "<missing>") != "${{ needs.gateway.outputs.scope_sl09_reason }}":
     result.add("ENV_SCOPE_SL09_REASON '" & doc.env.getOrDefault(ScopeSl09ReasonEnv, "<missing>") & "'")
+  if doc.env.getOrDefault(SelectModeEnv, "<missing>") != "${{ needs.gateway.outputs.select_mode }}":
+    result.add("ENV_SELECT_MODE '" & doc.env.getOrDefault(SelectModeEnv, "<missing>") & "'")
+  if doc.env.getOrDefault(GatewayTestScopeEnv, "<missing>") != "${{ needs.gateway.outputs.gateway_test_scope }}":
+    result.add("ENV_GATEWAY_TEST_SCOPE '" & doc.env.getOrDefault(GatewayTestScopeEnv, "<missing>") & "'")
 
   let run = doc.runBody
   if "set -euo pipefail" notin run:
@@ -465,6 +479,8 @@ proc successVars(): seq[(string, string)] =
   result.add((ExecutedJobsEnv, ValidExecutedJobs))
   result.add((ScopeSl09Env, "false"))
   result.add((ScopeSl09ReasonEnv, "sl09_not_promoted"))
+  result.add((SelectModeEnv, ""))
+  result.add((GatewayTestScopeEnv, ""))
 
 proc withPosition(vars: seq[(string, string)];
                   job, value: string): seq[(string, string)] =
@@ -474,6 +490,32 @@ proc withPosition(vars: seq[(string, string)];
       result.add((key, value))
     else:
       result.add((key, current))
+
+proc varsWith(executed, scope, reason: string;
+               selectMode = ""; gatewayScope = ""): seq[(string, string)] =
+  result = @[]
+  for job in NeededJobs:
+    result.add((resultEnvName(job), "success"))
+  result.add((ExecutedJobsEnv, executed))
+  result.add((ScopeSl09Env, scope))
+  result.add((ScopeSl09ReasonEnv, reason))
+  result.add((SelectModeEnv, selectMode))
+  result.add((GatewayTestScopeEnv, gatewayScope))
+  result.add(("EVENT_NAME", "merge_group"))
+
+proc promotedVars(executed, mode, gatewayScope: string): seq[(string, string)] =
+  ## scope_sl09=true on the admission path: every needed job succeeded, select carried
+  ## a Decision Record, and the selector facts are the justification surface for
+  ## skipped(not_selected).
+  result = @[]
+  for job in NeededJobs:
+    result.add((resultEnvName(job), "success"))
+  result.add((ExecutedJobsEnv, executed))
+  result.add((ScopeSl09Env, "true"))
+  result.add((ScopeSl09ReasonEnv, "sl09_promoted"))
+  result.add((SelectModeEnv, mode))
+  result.add((GatewayTestScopeEnv, gatewayScope))
+  result.add(("EVENT_NAME", "merge_group"))
 
 proc caseKey(job, value, event: string): string =
   ## 전부 success인 조합은 위치마다 반복되므로 하나의 키로 접는다.
@@ -812,14 +854,6 @@ try:
       let doc = productionDoc()
       check doc.ok
       let script = writeScript("aggregate_executed_jobs.sh", doc.runBody)
-      proc varsWith(executed, scope, reason: string): seq[(string, string)] =
-        result = @[]
-        for job in NeededJobs:
-          result.add((resultEnvName(job), "success"))
-        result.add((ExecutedJobsEnv, executed))
-        result.add((ScopeSl09Env, scope))
-        result.add((ScopeSl09ReasonEnv, reason))
-        result.add(("EVENT_NAME", "merge_group"))
       check runAggregate(script, varsWith(ValidExecutedJobs, "false", "sl09_not_promoted")) == 0
       check runAggregate(script, varsWith(ValidExecutedJobs, "false", "sl09_not_promoted")) == 0
       let cbSkip = "candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=skipped,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=success"
@@ -834,6 +868,52 @@ try:
       check runAggregate(script, varsWith(laneRan, "false", "sl09_not_promoted")) != 0
       let selFail = "candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=failure"
       check runAggregate(script, varsWith(selFail, "false", "sl09_not_promoted")) != 0
+
+    test "post-SL-09 promotion: skipped(not_selected) needs a selector justification":
+      ## Behavioral coverage for the token case block (the structural mutation matrix
+      ## does not inspect `case "$EXECUTED_CONCL"`). scope=true is the admission path:
+      ## select succeeds and proof-reconcile must therefore be success.
+      let doc = productionDoc()
+      check doc.ok
+      let script = writeScript("aggregate_promoted.sh", doc.runBody)
+
+      # Positive: mode=none and mode=selected without W8 (gatewayTestScope=EMPTY).
+      check runAggregate(script,
+        promotedVars(ValidExecutedJobsNotSelected, "none", "EMPTY")) == 0
+      check runAggregate(script,
+        promotedVars(ValidExecutedJobsSelectedNoW8, "selected", "EMPTY")) == 0
+
+      # scope=true + bare skip on a gateway producer = silent skip → deny.
+      let bareSkip = "candidate-build-arm=skipped,ci-bootstrap=success,gateway-identity-gate=success,gateway-shard=skipped,proof-reconcile=success,select=success"
+      check runAggregate(script, promotedVars(bareSkip, "none", "EMPTY")) != 0
+
+      # skipped(not_selected) passes ONLY with a valid no-selection justification.
+      check runAggregate(script,
+        promotedVars(ValidExecutedJobsNotSelected, "full", "ALL")) != 0
+      check runAggregate(script,
+        promotedVars(ValidExecutedJobsNotSelected, "selected", "ALL")) != 0
+      check runAggregate(script,
+        promotedVars(ValidExecutedJobsNotSelected, "", "")) != 0
+
+      # scope=true + sl09_not_promoted is a contradiction → deny.
+      check runAggregate(script, promotedVars(ValidExecutedJobs, "none", "EMPTY")) != 0
+
+      # scope=true + proof-reconcile skipped is the release-ship L2 case (force_full,
+      # select skipped), NOT an aggregate case — on admission select succeeds.
+      let reconcileSkipped = "candidate-build-arm=skipped(not_selected),ci-bootstrap=skipped,gateway-identity-gate=success,gateway-shard=skipped(not_selected),proof-reconcile=skipped,select=success"
+      check runAggregate(script, promotedVars(reconcileSkipped, "none", "EMPTY")) != 0
+
+      # Contradiction: selector proves no selection, yet a producer lane executed.
+      let laneRan = "candidate-build-arm=skipped(not_selected),ci-bootstrap=skipped,gateway-identity-gate=success,gateway-shard=success,proof-reconcile=success,select=success"
+      check runAggregate(script, promotedVars(laneRan, "none", "EMPTY")) != 0
+
+      # skipped(not_selected) is restricted to the two gateway producers.
+      let wrongLane = "candidate-build-arm=skipped(not_selected),ci-bootstrap=skipped,gateway-identity-gate=skipped(not_selected),gateway-shard=skipped(not_selected),proof-reconcile=success,select=success"
+      check runAggregate(script, promotedVars(wrongLane, "none", "EMPTY")) != 0
+
+      # scope=false still rejects the promoted-only token (contradiction).
+      check runAggregate(script, varsWith(ValidExecutedJobsNotSelected,
+        "false", "sl09_not_promoted", "none", "EMPTY")) != 0
 
     test "적대 토큰 20조합 (anchor + 비-anchor × 5토큰 × 2event)은 전부 deny":
       let doc = productionDoc()
