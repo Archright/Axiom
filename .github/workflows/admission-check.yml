@@ -16,6 +16,13 @@
 # changes; the S0-c epoch triple (this file's blob sha = TWS
 # trustedAdmissionWorkflowSha = epoch_manifest productionExecutionPin) advances
 # in the same commit alongside ciEpochId N+14 -> N+15.
+# epoch N+21 (2026-12-07, DEBT#577): the GO-critical lane overlays the
+# candidate's merkle/invariant data anchors with src/ so B's
+# config/integrity.nims guard tests M's guarded-source re-anchor instead of
+# comparing M's source against B's stale anchor. The S0-c epoch triple (this
+# file's blob sha = TWS trustedAdmissionWorkflowSha = epoch_manifest
+# productionExecutionPin) advances in the same commit alongside ciEpochId
+# N+20 -> N+21.
 # admission-check — B-pinned check producer (GATE A)  [Phase B draft]
 #
 # GATE A: verifier program is built from BASE; PR tree is data only.
@@ -3943,7 +3950,7 @@ jobs:
           # overlaid paths of the CANDIDATE tree (the identity of WHAT
           # will be overlaid; deterministic from M). The composition is
           # byte-identical to the attest-stage recomputation.
-          OVERLAY_LIST="$(git -C "$GITHUB_WORKSPACE/_candidate" ls-tree -r --full-tree "$M_TREE" -- src tests/golden ${{ matrix.tests }} | LC_ALL=C sort)"
+          OVERLAY_LIST="$(git -C "$GITHUB_WORKSPACE/_candidate" ls-tree -r --full-tree "$M_TREE" -- src tests/golden data/expected_merkle_root.txt data/expected_invariant_hash.txt ${{ matrix.tests }} | LC_ALL=C sort)"
           [ -n "$OVERLAY_LIST" ] || fail "overlay manifest list empty — the candidate tree carries no src/"
           OVERLAY_DIGEST="$(printf '%s\n' "$OVERLAY_LIST" | sha256sum | awk '{print $1}')"
           {
@@ -3955,7 +3962,7 @@ jobs:
           {
             echo "[candidate-identity] M(candidate) sha=$M_SHA tree=$M_TREE"
             echo "[candidate-identity] B(executor) tree=$B_TREE"
-            echo "[candidate-identity] overlay_manifest_digest=$OVERLAY_DIGEST (src + tests/golden + ${{ matrix.tests }})"
+            echo "[candidate-identity] overlay_manifest_digest=$OVERLAY_DIGEST (src + tests/golden + data anchors + ${{ matrix.tests }})"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       # ────────────────────────────────────────────────────────────────
@@ -3967,6 +3974,11 @@ jobs:
       #     (tests/golden/) := M's bytes (the GO-critical tests are the
       #     admission contract — the candidate's versions of exactly these
       #     files ride along),
+      #   * the candidate's data anchors (data/expected_merkle_root.txt,
+      #     data/expected_invariant_hash.txt) := M's bytes — B's
+      #     config/integrity.nims merkle guard reads the former, so an
+      #     intentional guarded-source re-anchor is tested against M's
+      #     anchor, not B's stale one (DEBT#577),
       #   * EVERYTHING ELSE stays B: Makefile, config.nims, tests/config.nims,
       #     toolchain, bin/ax — the candidate never supplies the build system
       #     or the executor (no candidate-controlled Makefile/config/workflow
@@ -4026,26 +4038,36 @@ jobs:
             [ -e "$f" ] || continue
             cp -f "$f" "$GITHUB_WORKSPACE/tests/golden/$(basename "$f")"
           done
-          # (4) executor-owned surfaces untouched (fail-closed belt).
+          # (4) candidate data anchors — the merkle root is read by B's
+          # config/integrity.nims guard; the invariant hash is the candidate's
+          # paired re-anchor. B's stale values must never be compared with M's
+          # overlaid guarded source (DEBT#577).
+          for f in data/expected_merkle_root.txt data/expected_invariant_hash.txt; do
+            [ -f "$GITHUB_WORKSPACE/_candidate/$f" ] || fail "candidate data anchor missing: $f"
+            mkdir -p "$(dirname "$GITHUB_WORKSPACE/$f")"
+            cp -f "$GITHUB_WORKSPACE/_candidate/$f" "$GITHUB_WORKSPACE/$f"
+          done
+          # (5) executor-owned surfaces untouched (fail-closed belt).
           : > /tmp/go-overlay-executor-after.txt
           for f in Makefile config.nims tests/config.nims config/effects.nims nimble.lock; do
             printf '%s  %s\n' "$(sha256sum "$f" | awk '{print $1}')" "$f" >> /tmp/go-overlay-executor-after.txt
           done
           diff -u /tmp/go-overlay-executor-before.txt /tmp/go-overlay-executor-after.txt \
             || fail "executor-owned build surfaces changed during overlay (Makefile/config must stay B's)"
-          # The candidate Makefile is NEVER read: the overlay copies only src/
-          # + the lane's test files + tests/golden/, and the executor-surface
-          # guard above proves B's Makefile/config survived the overlay.
-          # (5) overlay manifest digest — re-derived here over the overlaid
+          # The candidate Makefile is NEVER read: the overlay copies src/,
+          # the lane's test files, tests/golden/, and the candidate data
+          # anchors; the executor-surface guard above proves B's
+          # Makefile/config survived the overlay.
+          # (6) overlay manifest digest — re-derived here over the overlaid
           # paths of the CANDIDATE tree and asserted equal to the
           # pre-overlay derivation (the identity of WHAT was overlaid;
           # deterministic from M).
-          OVERLAY_LIST="$(git -C "$GITHUB_WORKSPACE/_candidate" ls-tree -r --full-tree "$M_TREE" -- src tests/golden ${{ matrix.tests }} | LC_ALL=C sort)"
+          OVERLAY_LIST="$(git -C "$GITHUB_WORKSPACE/_candidate" ls-tree -r --full-tree "$M_TREE" -- src tests/golden data/expected_merkle_root.txt data/expected_invariant_hash.txt ${{ matrix.tests }} | LC_ALL=C sort)"
           [ -n "$OVERLAY_LIST" ] || fail "overlay manifest list empty — the candidate tree carries no src/"
           OVERLAY_DIGEST="$(printf '%s\n' "$OVERLAY_LIST" | sha256sum | awk '{print $1}')"
           [ "$OVERLAY_DIGEST" = "${{ steps.candidate-identity.outputs.overlay_manifest_digest }}" ] \
             || fail "overlay manifest digest drifted from the pre-overlay derivation"
-          # (6) toolchain identity (the executor's — measured, never asserted).
+          # (7) toolchain identity (the executor's — measured, never asserted).
           NIM_ID="$(nim --version 2>/dev/null | head -1 || true)"
           LEAN_ID="$(lean --version 2>/dev/null | head -1 || true)"
           [ -n "$NIM_ID" ] || fail "toolchain identity: nim not resolvable (executor provisioning failed)"
@@ -4063,7 +4085,7 @@ jobs:
           {
             echo "[overlay] B(executor) sha=$B_SHA tree=$B_TREE"
             echo "[overlay] M(candidate) sha=$M_SHA tree=$M_TREE"
-            echo "[overlay] overlay_manifest_digest=$OVERLAY_DIGEST (src + tests/golden + ${{ matrix.tests }})"
+            echo "[overlay] overlay_manifest_digest=$OVERLAY_DIGEST (src + tests/golden + data anchors + ${{ matrix.tests }})"
             echo "[overlay] toolchain=$NIM_ID | $LEAN_ID"
             echo "[overlay] executor surfaces: Makefile/config.nims/tests/config.nims/config.effects/nimble.lock verified B-byte-identical"
           } | tee -a "$GITHUB_STEP_SUMMARY"
