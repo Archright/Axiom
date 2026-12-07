@@ -141,6 +141,19 @@ func hasAsciiLetter(s: string): bool {.raises: [].} =
       return true
   false
 
+func isPureHexToken(s: string): bool {.raises: [].} =
+  ## A data carrier, not prose: one unspaced run of hexadecimal digits of at
+  ## least 32 characters (a sha256 anchor in `data/*.txt` is 64). `franc-min`
+  ## assigns such anchors a low-resource language at confidence 1.0, so they
+  ## must never become prose units. Shorter hex-only strings cannot reach the
+  ## NLID minimum length and so cannot change a verdict.
+  if s.len < 32:
+    return false
+  for c in s:
+    if c notin {'0'..'9', 'a'..'f', 'A'..'F'}:
+      return false
+  true
+
 func collapseSpaces(s: string): string {.raises: [].} =
   var acc = ""
   var prevSpace = true
@@ -252,7 +265,7 @@ func buildNlidBlocks*(lines: seq[NlidLine]): seq[NlidBlock] {.raises: [].} =
       flush()
       continue
     let norm = normalizeProseLine(raw)
-    if norm.len == 0 or not hasAsciiLetter(norm):
+    if norm.len == 0 or not hasAsciiLetter(norm) or isPureHexToken(norm):
       flush()
       continue
     if cur.len == 0:
