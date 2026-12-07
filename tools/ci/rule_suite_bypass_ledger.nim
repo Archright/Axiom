@@ -27,10 +27,11 @@
 ##      (tools/ci/git_access_scan.sh clause 1), so this tool takes the set
 ##      from the caller and reports UNKNOWN when it is absent rather than
 ##      silently reporting zero findings.
-##   3. elevation-window overlap — a landing that is *expected* to bypass is
-##      not evidence of a defect. The windows are an INPUT (a JSON document
-##      of [start, end] intervals); with no windows document every landing is
-##      UNKNOWN, never "unexplained".
+##   3. elevation-window overlap — a landing inside a caller-supplied window
+##      is a FINDING. The windows are an INPUT, not an allowlist: "expected
+##      to bypass" is not a clean verdict, and the report names the window
+##      that matched. With no windows document every landing is UNKNOWN,
+##      never "unexplained".
 ##   4. freshness — the ledger is only evidence about the window it covers.
 ##      A ledger whose newest row is months old says nothing about the
 ##      bypasses of the last month, so "0 findings" over stale contents is
@@ -60,7 +61,7 @@
 ##   rule_suite_bypass_ledger assert --ledger <ledger.jsonl>
 ##                                   [--first-parent <shas.txt>]
 ##                                   [--windows <windows.json>]
-##                                   [--max-age-days <N>] [--now <iso8601>]
+##                                   [--max-age-days <N>] [--now <YYYY-MM-DDTHH:MM:SS±HH:MM|Z|z>]
 ##                                   [--json]
 ##       Read-only report: total landings + date range, freshness,
 ##       direct pushes, elevation-window matches.
@@ -73,12 +74,13 @@
 ##         1 = FINDING — a direct push, an elevation-window match, or
 ##             freshness STALE. Any one of them makes the exit non-zero.
 ##         2 = usage/config/parse error, or a judgment that could not be
-##             performed (unparsable ledger, empty first-parent set,
-##             malformed windows document, non-positive --max-age-days).
+##             performed (unparsable ledger, empty first-parent set, empty
+##             or malformed windows document, non-positive --max-age-days).
 ##       A check that was not supplied is reported UNKNOWN in the text AND
 ##       in the JSON; UNKNOWN never exits 1, because "not asked" is not
-##       "found", and never exits 0 as a clean result either — the UNKNOWN
-##       line is the finding-shaped notice, printed unconditionally.
+##       "found". Exit 0 means no finding among the checks that ran; it is
+##       not a statement that all three checks were performed. The UNKNOWN
+##       line is printed unconditionally so that gap is never hidden.
 ##
 ##       `--now` exists so the freshness judgment is reproducible: the
 ##       wall clock is read exactly once, in `runAssert`, and passed in as a
@@ -88,10 +90,13 @@
 ## file reads/writes and process exit carry {.axiomEffect: IoEffect.}.
 
 import std/[algorithm, json, options, os, sets, strutils, tables, times]
+import checksums/sha2
 import api/tools_facade
 
 const
   LedgerSchema* = "axiom.rule-suite-bypass-ledger.v1"
+  CaptureManifestSchema* = "axiom.rule-suite-bypass-ledger.capture-manifest.v1"
+  CaptureMaxAgeDays* = 21'i64
 
   ## Canonical field order of one ledger line. This list is the byte identity
   ## of the ledger: `renderJsonl` emits exactly these keys in this order.
@@ -144,6 +149,18 @@ type
     ## rather than a claim about an unstated "now".
     judgedAtEpoch*: int64
 
+  CaptureManifest* = object
+    capturedAt*: string
+    capturedAtEpoch*: int64
+    rawSha256*: string
+    ledgerSha256*: string
+    rawRows*: int
+    ledgerRows*: int
+    rawOnly*: int
+    ledgerOnly*: int
+    timePeriod*: string
+    pages*: int
+
 func field(node: JsonNode; key: string): JsonNode {.raises: [].} =
   ## Pure: `node[key]` as a value (nil when absent) — never raises on a
   ## non-object input, which is what makes the parsers below fail closed.
@@ -164,6 +181,26 @@ func scalar(node: JsonNode; key: string): string {.raises: [].} =
   if v.kind == JString:
     return v.getStr()
   $v
+
+func strValue(node: JsonNode; key: string): Option[string] {.raises: [].} =
+  let v = field(node, key)
+  if v.isNil or v.kind != JString:
+    return none(string)
+  some(v.getStr())
+
+func intValue(node: JsonNode; key: string): Option[int64] {.raises: [].} =
+  let v = field(node, key)
+  if v.isNil or v.kind != JInt:
+    return none(int64)
+  some(v.getBiggestInt)
+
+func isSha256Hex(value: string): bool {.raises: [].} =
+  if value.len != 64:
+    return false
+  for ch in value:
+    if ch notin {'0'..'9', 'a'..'f', 'A'..'F'}:
+      return false
+  true
 
 func twoDigits(s: string; pos: int): Option[int] {.raises: [].} =
   ## Pure: exactly two ASCII digits at `pos`.
@@ -223,6 +260,73 @@ func pushedEpoch*(pushedAt: string): Option[int64] {.raises: [].} =
   let offset = sign * (int64(offHour) * 3600 + int64(offMin) * 60)
   some(daysFromCivil(year, month, day) * 86400 +
        int64(hour) * 3600 + int64(minute) * 60 + int64(second) + offset)
+
+func parseCaptureManifest*(doc: JsonNode):
+    tuple[ok: bool; manifest: CaptureManifest] {.raises: [].} =
+  if doc.isNil or doc.kind != JObject:
+    return (false, CaptureManifest())
+
+  let schema = field(doc, "schema")
+  if schema.isNil or schema.kind != JString or
+      schema.getStr() != CaptureManifestSchema:
+    return (false, CaptureManifest())
+
+  let capturedAt = strValue(doc, "captured_at")
+  if capturedAt.isNone:
+    return (false, CaptureManifest())
+  let capturedEpoch = pushedEpoch(capturedAt.get())
+  if capturedEpoch.isNone:
+    return (false, CaptureManifest())
+
+  let feed = field(doc, "feed")
+  let raw = field(doc, "raw")
+  let ledger = field(doc, "ledger")
+  let diff = field(doc, "symmetric_diff")
+  if feed.isNil or feed.kind != JObject or
+      raw.isNil or raw.kind != JObject or
+      ledger.isNil or ledger.kind != JObject or
+      diff.isNil or diff.kind != JObject:
+    return (false, CaptureManifest())
+
+  let timePeriod = strValue(feed, "time_period")
+  let pages = intValue(feed, "pages")
+  if timePeriod.isNone or timePeriod.get() != "month" or
+      pages.isNone or pages.get() < 1:
+    return (false, CaptureManifest())
+
+  let rawSha = strValue(raw, "sha256")
+  let ledgerSha = strValue(ledger, "sha256")
+  let rawRows = intValue(raw, "rows")
+  let ledgerRows = intValue(ledger, "rows")
+  if rawSha.isNone or not isSha256Hex(rawSha.get()) or
+      ledgerSha.isNone or not isSha256Hex(ledgerSha.get()) or
+      rawRows.isNone or rawRows.get() < 1 or
+      ledgerRows.isNone or ledgerRows.get() < 1:
+    return (false, CaptureManifest())
+
+  let rawOnly = intValue(diff, "raw_only")
+  let ledgerOnly = intValue(diff, "ledger_only")
+  if rawOnly.isNone or rawOnly.get() < 0 or
+      ledgerOnly.isNone or ledgerOnly.get() < 0:
+    return (false, CaptureManifest())
+
+  for optionalKey in ["http_date", "captured_at_source"]:
+    let value = field(doc, optionalKey)
+    if not value.isNil and value.kind != JString:
+      return (false, CaptureManifest())
+
+  result.ok = true
+  result.manifest = CaptureManifest(
+    capturedAt: capturedAt.get(),
+    capturedAtEpoch: capturedEpoch.get(),
+    rawSha256: rawSha.get(),
+    ledgerSha256: ledgerSha.get(),
+    rawRows: int(rawRows.get()),
+    ledgerRows: int(ledgerRows.get()),
+    rawOnly: int(rawOnly.get()),
+    ledgerOnly: int(ledgerOnly.get()),
+    timePeriod: timePeriod.get(),
+    pages: int(pages.get()))
 
 func canonicalEntry*(raw: JsonNode): JsonNode {.raises: [].} =
   ## Pure: project an API entry onto the fixed field order and field set.
@@ -299,6 +403,39 @@ func mergeNodes*(left, right: seq[JsonNode]):
     merged[i] = order[i].node
   result = (true, merged, 0'i64)
 
+func captureDiff*(rawRows, ledgerRows: seq[JsonNode]):
+    tuple[ok: bool; rawOnly: int; ledgerOnly: int;
+          conflictId: int64] {.raises: [].} =
+  let merged = mergeNodes(ledgerRows, rawRows)
+  if not merged.ok:
+    return (false, 0, 0, merged.conflictId)
+
+  var rawIds = initHashSet[int64]()
+  var ledgerIds = initHashSet[int64]()
+  for row in rawRows:
+    let entry = toEntry(row)
+    if entry.isNone:
+      return (false, 0, 0, -1'i64)
+    rawIds.incl(entry.get().id)
+  for row in ledgerRows:
+    let entry = toEntry(row)
+    if entry.isNone:
+      return (false, 0, 0, -1'i64)
+    ledgerIds.incl(entry.get().id)
+
+  if rawIds.len != rawRows.len or ledgerIds.len != ledgerRows.len:
+    return (false, 0, 0, -1'i64)
+
+  var rawOnly = 0
+  for id in rawIds:
+    if id notin ledgerIds:
+      inc rawOnly
+  var ledgerOnly = 0
+  for id in ledgerIds:
+    if id notin rawIds:
+      inc ledgerOnly
+  (true, rawOnly, ledgerOnly, 0'i64)
+
 proc parseJsonl*(text: string): tuple[ok: bool; rows: seq[JsonNode]] {.raises: [].} =
   ## Decoder for the ledger's own bytes — deliberately a `proc`, not a `func`.
   ##
@@ -311,9 +448,17 @@ proc parseJsonl*(text: string): tuple[ok: bool; rows: seq[JsonNode]] {.raises: [
   ## step sits with the other input boundaries and every judgment below
   ## receives already-parsed nodes.
   ##
-  ## Semantics: one JSON object per LF-terminated line. Blank lines are
-  ## tolerated (a trailing newline is not a record); any unparsable line
-  ## fails the whole file — a ledger with one bad line is not "mostly right".
+  ## Semantics: one CANONICAL ledger object per LF-terminated line — exactly
+  ## the ten `LedgerFieldOrder` fields, correctly typed, with an integer `id`
+  ## and a parsable `pushed_at`. Blank lines are tolerated (a trailing newline
+  ## is not a record); any line that is not a canonical entry fails the whole
+  ## file — a ledger with one bad line is not "mostly right".
+  ##
+  ## Extra fields are rejected rather than projected away: `canonicalEntry`
+  ## drops API extras at the merge feed boundary, so a ledger line carrying
+  ## one is not the fixed-field-set bytes `renderJsonl` would emit. Accepting
+  ## it here would make `parseJsonl` a second, looser schema than the one the
+  ## ledger claims.
   var rows: seq[JsonNode] = @[]
   for line in text.splitLines():
     let trimmed = line.strip()
@@ -326,7 +471,14 @@ proc parseJsonl*(text: string): tuple[ok: bool; rows: seq[JsonNode]] {.raises: [
       return (false, @[])
     if node.isNil or node.kind != JObject:
       return (false, @[])
-    rows.add(node)
+    let canon = canonicalEntry(node)
+    if canon.isNil:
+      return (false, @[])
+    if node.len != LedgerFieldOrder.len:
+      return (false, @[])
+    if toEntry(canon).isNone:
+      return (false, @[])
+    rows.add(canon)
   (true, rows)
 
 func renderJsonl*(rows: seq[JsonNode]): string {.raises: [].} =
@@ -386,11 +538,15 @@ func parseWindows*(doc: JsonNode):
     tuple[ok: bool; windows: seq[Window]] {.raises: [].} =
   ## Pure: `{"windows": [{"label", "start", "end"}]}`. Every window must
   ## parse; a malformed elevation document is a configuration error, not
-  ## "no windows" — the two would produce opposite audit conclusions.
+  ## "no windows" — the two would produce opposite audit conclusions. An
+  ## empty array is the same error: a supplied document that declares no
+  ## interval performed no check, so it must not produce a zero-match PASS.
   if doc.isNil or doc.kind != JObject:
     return (false, @[])
   let arr = field(doc, "windows")
   if arr.isNil or arr.kind != JArray:
+    return (false, @[])
+  if arr.len == 0:
     return (false, @[])
   var windows: seq[Window] = @[]
   for w in arr.items:
@@ -456,6 +612,11 @@ func judgeFreshness*(newestEpoch: int64; hasNewest: bool; nowEpoch: int64;
   let age = (nowEpoch - newestEpoch) div 86400
   let verdict = if age <= maxAgeDays: freshFresh else: freshStale
   (verdict, age)
+
+func judgeCapture*(manifest: CaptureManifest; nowEpoch: int64;
+                   maxAgeDays: int64):
+    tuple[verdict: Freshness; ageDays: int64] {.raises: [].} =
+  judgeFreshness(manifest.capturedAtEpoch, true, nowEpoch, maxAgeDays, true)
 
 func judge*(rows: seq[JsonNode]; firstParent: HashSet[string];
             firstParentSupplied: bool; windows: seq[Window];
@@ -554,7 +715,8 @@ func renderReport*(report: LedgerReport): string {.raises: [].} =
   elif report.windowMatches.len == 0:
     result.add("  elevation-window check: no landing inside a declared window\n")
   else:
-    result.add("  elevation-window check: " & $report.windowMatches.len &
+    result.add("  elevation-window check: FINDING — " &
+               $report.windowMatches.len &
                " landing(s) inside declared window(s):\n")
     for m in report.windowMatches:
       result.add("    - " & scalar(m, "id") & " " & scalar(m, "pushed_at") &
@@ -615,8 +777,11 @@ proc fail(msg: string)
 proc usage() {.axiomEffect: IoEffect, noreturn, raises: [CatchableError].} =
   fail("usage: merge --raw <api.json> --ledger <ledger.jsonl> [--out <path>]" &
        " | assert --ledger <ledger.jsonl> [--first-parent <shas.txt>]" &
-       " [--windows <windows.json>] [--max-age-days <N>] [--now <iso8601>]" &
-       " [--json]")
+       " [--windows <windows.json>] [--max-age-days <N>]" &
+       " [--now <YYYY-MM-DDTHH:MM:SS±HH:MM|Z|z>]" &
+       " [--json]" &
+       " | check --manifest <capture_manifest.json> --raw <api.json>" &
+       " --ledger <ledger.jsonl> [--now <YYYY-MM-DDTHH:MM:SS±HH:MM|Z|z>]")
 
 proc parseMaxAgeDays(text: string): int64
     {.raises: [CatchableError].} =
@@ -635,16 +800,23 @@ proc parseMaxAgeDays(text: string): int64
     raise newException(ValueError,
                        "--max-age-days must be positive: " & text)
 
-proc parseNow(text: string): int64
+proc parseNow*(text: string): int64
     {.raises: [CatchableError].} =
-  ## `--now` accepts exactly the shape the ledger records
-  ## (`YYYY-MM-DDTHH:MM:SS±HH:MM`) so the test clock and the judged
-  ## timestamps go through ONE parser — a second, more permissive parser
-  ## here would let the two disagree about what an instant is.
-  let parsed = pushedEpoch(text)
+  ## `--now` accepts the shape the ledger records
+  ## (`YYYY-MM-DDTHH:MM:SS±HH:MM`) plus the RFC 3339 UTC designator (`Z`/`z`,
+  ## normalized to `+00:00`) so the test clock and the judged timestamps go
+  ## through ONE parser — a second, more permissive parser here would let the
+  ## two disagree about what an instant is.
+  let normalized =
+    if text.endsWith("Z") or text.endsWith("z"):
+      text[0 ..< ^1] & "+00:00"
+    else:
+      text
+  let parsed = pushedEpoch(normalized)
   if parsed.isNone:
     raise newException(ValueError,
-                       "--now is not YYYY-MM-DDTHH:MM:SS±HH:MM: " & text)
+                       "--now is not ISO 8601 YYYY-MM-DDTHH:MM:SS±HH:MM" &
+                       " (Z/z accepted for UTC): " & text)
   parsed.get()
 
 proc wallClockEpoch(): int64
@@ -739,7 +911,7 @@ proc runAssert(args: seq[string])
     let doc = readJsonFile(windowsPath)
     let parsedWindows = parseWindows(doc)
     if not parsedWindows.ok:
-      fail("malformed windows document: " & windowsPath)
+      fail("empty or malformed windows document: " & windowsPath)
     windows = parsedWindows.windows
     windowsSupplied = true
 
@@ -770,6 +942,99 @@ proc runAssert(args: seq[string])
   if isFinding(report):
     quit(1)
 
+proc runCheck(args: seq[string])
+    {.axiomEffect: IoEffect, raises: [CatchableError].} =
+  var manifestPath, rawPath, ledgerPath, nowText = ""
+  var i = 0
+  while i < args.len:
+    if i + 1 >= args.len and args[i] in ["--manifest", "--raw", "--ledger",
+                                         "--now"]:
+      fail(args[i] & " requires a value")
+    case args[i]
+    of "--manifest": manifestPath = args[i + 1]; i += 2
+    of "--raw": rawPath = args[i + 1]; i += 2
+    of "--ledger": ledgerPath = args[i + 1]; i += 2
+    of "--now": nowText = args[i + 1]; i += 2
+    else: usage()
+  if manifestPath.len == 0 or rawPath.len == 0 or ledgerPath.len == 0:
+    usage()
+
+  let manifestDoc = readJsonFile(manifestPath)
+  let parsedManifest = parseCaptureManifest(manifestDoc)
+  if not parsedManifest.ok:
+    fail("capture manifest is malformed or has an unsupported schema: " &
+         manifestPath)
+  let manifest = parsedManifest.manifest
+
+  let rawText = readText(rawPath)
+  let ledgerText = readText(ledgerPath)
+  if sha256Hex(rawText).toLowerAscii() != manifest.rawSha256.toLowerAscii():
+    fail("raw SHA-256 does not match the capture manifest: " & rawPath)
+  if sha256Hex(ledgerText).toLowerAscii() !=
+      manifest.ledgerSha256.toLowerAscii():
+    fail("ledger SHA-256 does not match the capture manifest: " & ledgerPath)
+
+  let rawDoc = parseJson(rawText)
+  if rawDoc.kind != JArray:
+    fail("raw input is not a JSON array: " & rawPath)
+  var rawRows: seq[JsonNode] = @[]
+  for row in rawDoc.items:
+    rawRows.add(row)
+
+  let parsedLedger = parseJsonl(ledgerText)
+  if not parsedLedger.ok:
+    fail("ledger is unparsable: " & ledgerPath)
+
+  if rawRows.len != manifest.rawRows:
+    fail("raw row count does not match the capture manifest: expected " &
+         $manifest.rawRows & ", got " & $rawRows.len)
+  if parsedLedger.rows.len != manifest.ledgerRows:
+    fail("ledger row count does not match the capture manifest: expected " &
+         $manifest.ledgerRows & ", got " & $parsedLedger.rows.len)
+
+  let diff = captureDiff(rawRows, parsedLedger.rows)
+  if not diff.ok:
+    fail("raw and ledger contain malformed or conflicting records" &
+         (if diff.conflictId >= 0: " (id " & $diff.conflictId & ")" else: ""))
+  if diff.rawOnly != manifest.rawOnly or diff.ledgerOnly != manifest.ledgerOnly:
+    fail("raw/ledger symmetric diff does not match the capture manifest: " &
+         "recorded=" & $manifest.rawOnly & "/" & $manifest.ledgerOnly &
+         " actual=" & $diff.rawOnly & "/" & $diff.ledgerOnly)
+  if diff.rawOnly != 0:
+    fail("capture has raw rows that are absent from the ledger: " &
+         $diff.rawOnly)
+
+  let ledgerNewest = dateRange(parsedLedger.rows).newest
+  let ledgerNewestEpoch = pushedEpoch(ledgerNewest)
+  if ledgerNewestEpoch.isNone or ledgerNewestEpoch.get() >
+      manifest.capturedAtEpoch:
+    fail("capture manifest captured_at predates the newest ledger row: " &
+         manifest.capturedAt & " < " & ledgerNewest)
+
+  let rawNewest = dateRange(rawRows).newest
+  let rawNewestEpoch = pushedEpoch(rawNewest)
+  if rawNewestEpoch.isNone or rawNewestEpoch.get() > manifest.capturedAtEpoch:
+    fail("capture manifest captured_at predates the newest raw row: " &
+         manifest.capturedAt & " < " & rawNewest)
+
+  let nowEpoch = if nowText.len > 0: parseNow(nowText) else: wallClockEpoch()
+  let fresh = judgeCapture(manifest, nowEpoch, CaptureMaxAgeDays)
+
+  echo "rule_suite_bypass_ledger: capture check"
+  echo "  manifest: ", manifestPath
+  echo "  captured_at: ", manifest.capturedAt
+  echo "  capture freshness: ", $fresh.verdict, " (age=", $fresh.ageDays,
+       "d, limit=", $CaptureMaxAgeDays, "d)"
+  echo "  raw sha256: ", manifest.rawSha256, " rows=", $manifest.rawRows
+  echo "  ledger sha256: ", manifest.ledgerSha256,
+       " rows=", $manifest.ledgerRows
+  echo "  symmetric diff: raw_only=", $diff.rawOnly,
+       " ledger_only=", $diff.ledgerOnly
+  echo "  remote feed: NOT VERIFIED (manifest attestation only)"
+
+  if fresh.verdict == freshStale or fresh.verdict == freshFuture:
+    quit(1)
+
 proc main() {.axiomEffect: IoEffect, raises: [].} =
   # A crash must never reach the caller as exit 1 — that code means "audit
   # finding" here, so an unhandled exception would be indistinguishable from
@@ -782,6 +1047,7 @@ proc main() {.axiomEffect: IoEffect, raises: [].} =
     case args[0]
     of "merge": runMerge(args[1 .. ^1])
     of "assert": runAssert(args[1 .. ^1])
+    of "check": runCheck(args[1 .. ^1])
     else: usage()
   except CatchableError as e:
     try:

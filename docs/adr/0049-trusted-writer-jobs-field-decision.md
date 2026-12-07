@@ -194,3 +194,26 @@ observed job-level contents:write holders: 3
 - ADR-0025 -- `docs/adr/0025-gateway-landing-authority.md:417` (Amendment A2), `:769` (Amendment E) -- append-only amendment format precedent
 - ADR-0048 -- `docs/adr/0048-certificate-mint-next-content-decision.md` (decision pair)
 - ADM-01 / App enforcement set -- `docs/evidence/trust_surface_ratification_366_2026-11-23.md` `:40-43`, `:70-79`
+
+---
+
+## Amendment A1 (2026-12-06) -- R1 lane correction after App schema acceptance
+
+**Status**: Appended; the body above is not rewritten (ADR-0025 Amendment A2/E precedent). This amendment changes no code, gate, workflow, ruleset, contract, or debt state.
+
+**Authority**: The sole repository architect granted blanket approval in this session for the R1 lane correction and for the App-owner deployment. The deployment observation is recorded in `docs/evidence/axiom_admission_verifier_tws_schema_deploy_2026-12-06.md` (merged as `65befc6e`).
+
+**Measured fact**: App `5795152` accepted-schema extension is deployed (Worker version `49f54bc4-092f-4661-9b5e-43129ad939ee`, revision `2026-12-06.1-tws-schema`). Probe PR #1064 changed only `config/trusted_writer_set.json` by adding `trustedWriterJobs: []`. Its App check run `146068052021` concluded `success` with:
+
+```text
+trust_surface=PASS -- venue=pull_request manifest_ref=45db999 touched=1 manifest_touched=1 diff_base=45db999 reasons=none
+```
+
+`tws_new_field:trustedWriterJobs` is absent. The premise in §2.2/§3.2 that the App rejects the field is falsified by observation: the deployed comparator admits a new `trustedWriterJobs` key whose value is an array of strings. Changing an existing `trustedWriterJobs` value remains a protected-field change (`tws_protected_field:trustedWriterJobs`).
+
+**Correction**:
+1. §0.1 step 1 (admit `trustedWriterJobs: []`) is **normal-lane**, not break-glass + epoch rotation. It uses required checks and the merge queue; no ruleset bypass actor and no epoch rotation are required. `pathSetDigest` is unchanged.
+2. §0.1 step 4 (grant the measured named set) remains **break-glass + epoch rotation** because it changes the value of an existing key.
+3. Consequence 4 of §4 is corrected accordingly: the blob-change cost applies to step 4, not to the empty-slot admission in step 1.
+
+**Boundary**: This amendment does not add the field, does not grant any job writer authority, does not close DEBT#557, and does not change the Option 2 decision in §4. It reclassifies only step 1's execution lane and records the App observation. R3 remains dormant until step 4.

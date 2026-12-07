@@ -1,0 +1,7 @@
+{
+  "specs": {
+    "serde_json::number::Number::as_str": {
+      "post": "(forall s . (= (as_str (parse s)) (plus_preserving_case s)))"
+    }
+  }
+}

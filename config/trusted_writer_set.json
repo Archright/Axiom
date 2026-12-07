@@ -40,6 +40,10 @@
   "trustedWriterWorkflow": ".github/workflows/certificate-mint.yml",
   "trustedAdmissionWorkflowSha": "81829f829af9ebc09b2d8396a93946f5850a26ef",
   //
+  // #385 R1 / ADR-0049 Amendment A1: empty expression slot. No job acquires
+  // per-job writer authority; R3 activates only when this array is non-empty.
+  "trustedWriterJobs": [],
+  //
   // DEBT#558 / ADR-0042 split layout: the execution closure records live in
   // config/trusted_checker_closure.json (derived, mutable values; NOT an App-
   // protected path). pathSetDigest anchors their PATH SET here. A value re-

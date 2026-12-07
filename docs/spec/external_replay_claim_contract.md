@@ -116,35 +116,149 @@ classification is documentation-contract `BUG_SUSPECTED` (the pinned docs at
 `Number::is_f64` is globally incorrect. The implementation-shape proposition
 `P_impl` remains `UNKNOWN`.
 
+## 5b. Serde `as_str` under `arbitrary_precision` (2026-12-06)
+
+The same pinned subject and module as §5. The adopted documentation-contract
+proposition is:
+
+```
+P_as_str  ≡  ∀ s ∈ JSON_number_text_AP .
+             as_str(parse(s))  =  plus_preserving_case(s)
+```
+
+where `plus_preserving_case(s)` is the input text with only the documented
+positive-exponent `+` insertion (the uppercase `E` is preserved). The exact
+input is `x0 = "1E5"`. At the pinned subject:
+
+```
+as_str(parse("1E5"))       = "1e+5"
+expected P_as_str("1E5")   = "1E+5"
+```
+
+The uppercase `E` is silently lowercased. `Cargo.toml:80-81` additionally
+states JSON -> Number -> JSON is identical to the input, which `"1e+5"` does
+not satisfy. `observedBool != expectedBool`, so `P_as_str` is `DISPROVED` at
+`x0`. The classification is documentation-contract `BUG_SUSPECTED`; the
+requirement source is `recordedDisclaiming`.
+
+Honesty constraint: upstream `tests/test.rs:1072-1079` intentionally expects
+`1E999 -> 1e+999`, so this is recorded as a documented-contract contradiction,
+not an unconditional implementation bug. The result is not `BUG_FOUND` and not
+a global claim about `Number::as_str`. The implementation-shape proposition
+remains `UNKNOWN`. The executable acceptance is
+`tools/verification/serde_as_str_acceptance.sh`.
+
+## 5c. Serde AP untagged enum under `arbitrary_precision` (2026-12-06)
+
+The same pinned subject as §5. The adopted proposition is:
+
+```
+P_ap_enum  ≡  ∀ x ∈ AP_f32 . roundtrip(E::F(x)) = true
+```
+
+The exact input is `x0 = E::F(159.1f32)`. At the pinned subject with
+`arbitrary_precision`:
+
+```
+serde_json::to_string(&E::F(159.1f32)) = "159.1"
+serde_json::from_str::<E>("159.1")    = Err("data did not match any variant of untagged enum E")
+serde_json::from_str::<f32>("159.1")  = Ok(159.1)
+serde_json::from_str::<T>(tagged)     = Err("invalid type: map, expected f32")
+```
+
+The AP branch `src/de.rs:109-127` sends `ParserNumber::String` to
+`visitor.visit_map(NumberDeserializer)`, so a buffering consumer (untagged or
+tagged enum) sees a map instead of a number. The direct `f32` control succeeds;
+the tagged control fails, so this is not a generic f32 parse bug. The pinned
+subject's only untagged-enum test (`tests/test.rs:593-601`) covers `E::N(i64)`;
+it records no f32/AP-number untagged roundtrip promise. `Cargo.toml:76-82`
+promises JSON -> `serde_json::Number` -> JSON text identity, not untagged enum
+deserialization. The requirement source is `recordedDisclaiming`; the
+classification is `BUG_SUSPECTED`, not `BUG_FOUND`.
+
+Target identity: the public consumer path
+`serde_json::de::Deserializer::deserialize_any` is a trait-impl method and is
+not addressable by the closed LLBC structured-name grammar. The target and
+display unit is the addressable AP dispatch
+`serde_json::de::ParserNumber::visit`; the exact input and the observation
+remain `E::F(159.1f32)`. The external replay acceptance is
+`tools/verification/serde_ap_enum_acceptance.sh`; the lane is out-of-subset
+`unknown` (named lifetime outside the closed v1 grammar), so
+`formalVerificationComplete=false`.
+
 ## 6. Preflight (fail-closed)
 
 Before this lane may run, the executable preflight MUST verify all of:
 
 1. the subject directory is clean and read-only for the run;
-2. subject commit, tree, and `src/number.rs` sha256 equal the pinned values;
+2. subject commit, tree, and the configured module sha256 equal the pinned
+   values (`src/number.rs` by default; `src/de.rs` for the AP enum target);
 3. `CARGO_NET_OFFLINE=true` and the required crates are present in the local
    Cargo cache;
 4. `AXIOM_CHARON_BIN` resolves and reports the pinned Charon identity
    (`0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)`);
-5. the external verification-scope lock is a valid JSON array and no lock or
-   state write occurs inside the subject tree.
+5. the external verification-scope lock is a valid JSON array/object and no
+   lock or state write occurs inside the subject tree.
 
 The executable is `tools/verification/serde_isf64_preflight.nim`. It is
 read-only and emits a canonical JSON report. A missing or mismatched check is a
 `FAIL`; an unreadable or absent tool is `UNKNOWN`. Neither is `PASS`.
 
+For `as_str`, the acceptance harness
+`tools/verification/serde_as_str_acceptance.sh` performs the subject-pin and
+prepared-host/offline-cache checks (§6.1) before its two cold runs; the lane
+reports the Charon identity in its completion record.
+
+## 6.1 Acceptance terminal axes (F4, 2026-12-06)
+
+A prove run has two independent terminal axes. A lane `unknown` or `error` is
+never completion; a bare `ax prove` exit status is never sufficient.
+
+| Axis | Required evidence |
+|---|---|
+| `externalClaimAccepted` | The persisted carrier contains the expected claim/state/report set: claim `clDisproved`, state `display.units[0]` with the adopted overlay, `propositionVerdict=DISPROVED`, `bugAttribution=BUG_SUSPECTED`, `requirementSourceStatus=recordedDisclaiming`, `findingEvidence` with a complete quartet and `machineEstablished=true`, and `ax report --upstream --dry-run` returns `READY`. |
+| `formalVerificationComplete` | `state.runOutcome.verificationComplete == true` (and `executionComplete == true`) with `verified`/`error`/`unknown` consistent with the plan. For the pinned AP body this is `false`; the body is outside the closed v1 grammar. |
+
+Acceptance rules:
+
+1. The lane report must be the expected typed result: `charon.ok=true`,
+   enumerated coverage, `failedCount=0`, `timeoutCount=0`, `error=0`, and the
+   expected `unknown` count (exactly 1 for this target). A lane `error`, a
+   non-enumerated coverage, or an unexpected `unknown` is a hard failure.
+2. The expected out-of-grammar `unknown` reason must carry the
+   `out-of-subset grammar (fail-closed): ` prefix and the
+   `outside the closed v1 grammar` marker. It is not an extraction/IO error.
+3. `ax prove` exit 1 is the canonical `runOutcome.verdict=FAIL` projection for
+   this formal-incomplete lane; it is not completion. Exit 2 (persist/I/O) and
+   exit 3 (target resolution) are hard failures.
+4. `externalClaimAccepted` and `formalVerificationComplete` are asserted
+   separately. A run may be `externalClaimAccepted=true` and
+   `formalVerificationComplete=false`; that is the honest `as_str` result.
+5. Two cold runs must produce byte-identical claim, state, and report, and an
+   equal canonical digest. A dry-run must not change `data/upstream_reports/`.
+
 ## 7. Next-slice trigger
 
-The next target is selected only by this one criterion:
+The next target is selected only by this frozen rubric; all four checks must
+hold:
 
-> an observed mismatch survives documentation-contract clarification **and** the
-> target has `requirementSourceStatus == "recordedBinding"` with
-> `confirmation.grounds.E1.present == true` — i.e. a real behavior/contract
-> violation that requires a code change.
+| # | Check | Authority |
+|---|---|---|
+| R1 | The mismatch reproduces on the pinned subject (commit + module sha256) and survives the recorded documentation clarification. | probe identity + grounds `anomaly.observationQuartet` |
+| R2 | `requirementSourceStatus == "recordedBinding"`. | grounds |
+| R3 | `confirmation.grounds.E1` is present and not voided (effective), and the C-quartet is complete. | `assessGrounds` |
+| R4 | The claim authority returns `clDisproved` with `solverEvidence=false` and `replayability=true`, in the declared domain, with a minimal code-change hypothesis that does not expand the product contract. | claim projection + review |
 
-A docs-contract mismatch with a recorded disclaimer stays `BUG_SUSPECTED` and
-does not open the next slice. A target whose E1 is absent or whose source is
-not binding is a research observation, not a next slice.
+Failing any check is a research observation, not a next slice. Severity,
+CVE/popularity, "looks wrong", a single failing test, recency, or an open
+upstream issue are **not** criteria. A docs-contract mismatch with a recorded
+disclaimer stays `BUG_SUSPECTED` and opens no next slice.
+
+Current result: `SPEC-SERDE-ISF64-AP` satisfies R1 but fails R2 and R3
+(`recordedDisclaiming`, E1 absent); `SPEC-SERDE-AS-STR-AP` satisfies R1 but
+fails R2 and R3 (`recordedDisclaiming`, E1 absent); `SPEC-SERDE-AP-ENUM`
+satisfies R1 but fails R2 and R3 (`recordedDisclaiming`, E1 absent). All three
+remain `BUG_SUSPECTED` and open no next slice.
 
 ## 8. Non-goals
 
@@ -172,46 +286,109 @@ not binding is a research observation, not a next slice.
 - **Report terminal**: `ax report --upstream --dry-run` only; zero upstream
   writes. `ax prove` remains local/offline.
 
-## 10. x prove display/state wiring (2026-12-05)
+### 9.1 `as_str` adoption (2026-12-06)
+
+- **Adopting authority**: human architect (owner), explicit in-session
+  adoption of `P_as_str` (2026-12-06).
+- **Adopted proposition**: `P_as_str` of §5b, universal over
+  `JSON_number_text_AP`.
+- **Overlay**: `config/claims/serde_as_str_ap.json`
+  (`SPEC-SERDE-AS-STR-AP`, `specOrigin: soExplicit`, `canonicalSpecIR` = the
+  declared predicate).
+- **Requirement source**: `recordedDisclaiming` (`Cargo.toml:80-81` and the
+  intentional upstream test expectation at `tests/test.rs:1072-1079`).
+- **Attribution ceiling**: `BUG_SUSPECTED`; `BUG_FOUND` is not claimed.
+- **Grounds record**: `data/bug_attribution/SPEC-SERDE-AS-STR-AP.json`.
+- **Acceptance**: `tools/verification/serde_as_str_acceptance.sh`;
+  `externalClaimAccepted=true`, `formalVerificationComplete=false`.
+- **Report terminal**: `ax report --upstream --dry-run` only; zero upstream
+  writes. `ax prove` remains local/offline.
+
+### 9.2 AP enum adoption (2026-12-06)
+
+- **Adopting authority**: human architect (owner), explicit in-session
+  adoption of `P_ap_enum` and the third-target scope (2026-12-06).
+- **Adopted proposition**: `P_ap_enum` of §5c, universal over the declared
+  `arbitrary_precision` f32 domain; exact input `E::F(159.1f32)`.
+- **Target**: `serde_json::de::ParserNumber::visit`, the addressable AP
+  dispatch. The public consumer path
+  `serde_json::de::Deserializer::deserialize_any` is a trait-impl method and
+  is not addressable by the closed LLBC structured-name grammar; it is
+  documented as the routing path, not the claim target.
+- **Overlay**: `config/claims/serde_ap_enum_ap.json`
+  (`SPEC-SERDE-AP-ENUM`, `specOrigin: soExplicit`, `canonicalSpecIR` = the
+  declared predicate).
+- **Requirement source**: `recordedDisclaiming`
+  (`tests/test.rs:593-601`, `Cargo.toml:76-82`, `src/de.rs:109-127`).
+- **Attribution ceiling**: `BUG_SUSPECTED`; `BUG_FOUND` is not claimed.
+- **Grounds record**: `data/bug_attribution/SPEC-SERDE-AP-ENUM.json`.
+- **Producer**: `tools/verification/serde_ap_enum_replay_claim.nim`. The
+  artifact digest is path-neutral (`axiom.external-replay-artifact.v1`):
+  pinned lock bytes, normalized manifest text, and stdout-only marker body;
+  no subject/scratch/state/out absolute path and no generated-lock bytes.
+- **Acceptance**: `tools/verification/serde_ap_enum_acceptance.sh` and
+  `tests/unit/test_serde_ap_enum_replay_state.nim`;
+  `externalClaimAccepted=true`, `formalVerificationComplete=false`.
+- **Report terminal**: `ax report --upstream --dry-run` only; zero upstream
+  writes. `ax prove` remains local/offline. §7 R2/R3 are not satisfied, so no
+  next slice is triggered.
+
+## 10. ax prove display/state wiring (2026-12-05)
 
 The claim projection of §4 is canonical and engine-derived. This section
-defines the ONE consumer path that projects it into the existing x prove
+defines the ONE consumer path that projects it into the existing ax prove
 display/state carrier; it does not create a new outcome authority.
 
-**Input.** <AXIOM_STATE_DIR>/claims/*.json. Only documents whose schema is
-exactly xiom.serde-isf64-replay-claim.v1 are considered. A projection is
-applicable only when all of the following hold:
+**Input.** <AXIOM_STATE_DIR>/claims/*.json. Only documents whose schema is in
+the closed envelope set are considered: the legacy
+`axiom.serde-isf64-replay-claim.v1` and the common
+`axiom.external-replay-claim.v1`. The schema names the envelope, never the
+target. The target is selected by `projection.specificationId`; the display
+unit is `projection.subjectId`. A new target adds an overlay, a grounds record,
+and a probe; it does not add a schema. A new schema is justified only when the
+envelope shape/semantics change. A projection is applicable only when all of
+the following hold:
 
 1. claim.outcome and projection.outcome are clDisproved;
-2. claim.solverEvidence is alse and claim.replayability is 	rue;
+2. claim.solverEvidence is false and claim.replayability is true;
 3. observation.expected and observation.observed are booleans and differ;
 4. projection.specificationId equals the specIdentity of an overlay under
    config/claims/*.json that explicitSpecFromOverlay accepts;
 5. the overlay's pinned subject is verified against the actual subject
    (probeSubjectIdentity/classifySubjectScope), and the projection's
    subject.commit/subject.moduleSha256 agree with that pin;
-6. data/bug_attribution/<specId>.json passes ssessGrounds.
+6. the grounds document (`data/bug_attribution/<specId>.json`) passes the
+   grounds assessment.
 
 **Output.** The existing display v3 + findingEvidence carrier, persisted by
-enderPersist to <AXIOM_STATE_DIR>/logs/ax_proof_state.json. The carrier
+renderPersist to <AXIOM_STATE_DIR>/logs/ax_proof_state.json. The carrier
 contains one machine-FAIL row for the replay observation, the adopted overlay
 reference (config/claims/<overlay>), the grounds assessment, and the §2.2
-quartet line carrier (eplay.subjectGitRef, eplay.treeMerkle,
-eplay.moduleSha256, input.<key>=<value>, propertyViolated,
-eplay.verdict, and the reproduction fields). The claim outcome is never
+quartet line carrier (
+replay.subjectGitRef,
+replay.treeMerkle,
+replay.moduleSha256, input.<key>=<value>, propertyViolated,
+replay.verdict, and the reproduction fields). The claim outcome is never
 re-derived on this path: claim_authority/evidence_calculus remain its
-authority, and uildBugVerdictDisplayJson/ssessGrounds remain the ONE
+authority, and buildBugVerdictDisplayJson/assessGrounds remain the ONE
 attribution authority.
 
-**Boundary.** x prove stays local/offline: no gh, no upstream write, and
+**Boundary.** ax prove stays local/offline: no gh, no upstream write, and
 no new public report field, status, gate, or exit code. A projection that
 matches this subject but violates the interface fails closed (internal error);
 a projection for another subject or an unadopted specification is not
 applicable and leaves behavior unchanged. If several projections match, the
-run fails closed. x report --upstream resolves the doptedSpecRef
+run fails closed. ax report --upstream resolves the adoptedSpecRef
 config/claims/... path repo-relatively (the registry basename form under
-config/spec/ is unchanged).
+config/spec/ is unchanged). The accepted envelope set is
+`externalReplayClaimSchemas` in `src/cli/axiom_engine.nim`; the legacy is_f64
+schema remains accepted for existing artifacts.
 
-**Residual.** Canonical-main reproducibility evidence for this path is a
-separate follow-up. The docs-contract divergence remains BUG_SUSPECTED; no
-BUG_FOUND is claimed.
+**Residual.** Canonical-main reproducibility evidence for the is_f64 path is
+`docs/evidence/serde_json_isf64_canonical_prove_2026-12-05.md`; the as_str
+pre-merge branch acceptance is
+`docs/evidence/serde_json_as_str_canonical_prove_2026-12-06.md`. The AP enum
+pre-merge acceptance is `tools/verification/serde_ap_enum_acceptance.sh`; its
+canonical-main evidence is
+`docs/evidence/serde_json_ap_enum_canonical_prove_2026-12-06.md`. The
+docs-contract divergences remain BUG_SUSPECTED; no BUG_FOUND is claimed.

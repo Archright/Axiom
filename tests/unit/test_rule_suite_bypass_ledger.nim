@@ -55,6 +55,50 @@ proc parseClock(iso: string): int64 =
   doAssert e.isSome, "clock fixture must parse: " & iso
   e.get()
 
+const
+  TestSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+proc manifestDoc(capturedAt = "2026-12-05T20:16:45+09:00"): JsonNode =
+  %*{
+    "schema": "axiom.rule-suite-bypass-ledger.capture-manifest.v1",
+    "captured_at": capturedAt,
+    "feed": {
+      "url": "https://api.github.com/repos/Archright/Axiom/rulesets/rule-suites",
+      "ref": "refs/heads/main",
+      "per_page": 100,
+      "time_period": "month",
+      "rule_suite_result": "bypass",
+      "pages": 1
+    },
+    "raw": {
+      "path": "raw/bypass_refs_heads_main.json",
+      "sha256": TestSha,
+      "rows": 1
+    },
+    "ledger": {
+      "path": "ledger.jsonl",
+      "sha256": TestSha,
+      "rows": 1
+    },
+    "symmetric_diff": {
+      "raw_only": 0,
+      "ledger_only": 0
+    }
+  }
+
+proc manifestFixture(capturedAt = "2026-12-05T20:16:45+09:00"): CaptureManifest =
+  CaptureManifest(
+    capturedAt: capturedAt,
+    capturedAtEpoch: parseClock(capturedAt),
+    rawSha256: TestSha,
+    ledgerSha256: TestSha,
+    rawRows: 1,
+    ledgerRows: 1,
+    rawOnly: 0,
+    ledgerOnly: 0,
+    timePeriod: "month",
+    pages: 1)
+
 proc main() =
   var passed = 0
   var failed = 0
@@ -105,6 +149,36 @@ proc main() =
     for bad in ["", "2026-11-21", "2026-11-21T11:40:45", "2026-13-01T00:00:00+00:00",
                 "2026-11-21T11:40:45+0900", "not-a-date", "2026-11-21T11:40:45+09:00Z"]:
       assert pushedEpoch(bad).isNone, "should reject: " & bad
+
+  # ── --now: RFC 3339 UTC designator (Z/z) ────────────────────────────────
+  echo "=== --now UTC designator ==="
+
+  check "now: trailing Z and z equal +00:00":
+    let plus = parseNow("2027-01-10T00:00:00+00:00")
+    assert parseNow("2027-01-10T00:00:00Z") == plus
+    assert parseNow("2027-01-10T00:00:00z") == plus
+
+  check "now: Z clock drives the same freshness verdict as +00:00":
+    let rows = @[entry(1, "2027-01-09T00:00:00+00:00")]
+    let byZ = judgeAt(rows, parseNow("2027-01-10T00:00:00Z"), 1)
+    let byLower = judgeAt(rows, parseNow("2027-01-10T00:00:00z"), 1)
+    let byPlus = judgeAt(rows, parseNow("2027-01-10T00:00:00+00:00"), 1)
+    assert byZ.freshness == freshFresh, "got " & $byZ.freshness
+    assert byZ.newestAgeDays == 1
+    assert byLower.freshness == byZ.freshness
+    assert byLower.newestAgeDays == byZ.newestAgeDays
+    assert byPlus.freshness == byZ.freshness
+    assert byPlus.newestAgeDays == byZ.newestAgeDays
+
+  check "now: malformed Z forms are rejected":
+    for bad in ["2027-01-10T00:00:00Z+00:00",
+                "2027-01-10T00:00:00+09:00Z",
+                "Z", "z",
+                "2027-01-10T00:00Z",
+                "2027-01-10T00:00:00+0900",
+                "2027-01-10T00:00:00"]:
+      doAssertRaises(ValueError):
+        discard parseNow(bad)
 
   # ── canonical projection ─────────────────────────────────────────────────
   echo "=== canonical projection ==="
@@ -236,6 +310,62 @@ proc main() =
   check "parseJsonl: non-object line fails":
     assert not parseJsonl("[1,2,3]\n").ok
 
+  # ── ledger schema enforcement at the parse boundary ─────────────────────
+  echo "=== parseJsonl schema enforcement ==="
+
+  check "parseJsonl: canonical row accepted":
+    let p = parseJsonl(renderJsonl(@[entry(1, "2026-11-21T11:40:45+09:00")]))
+    assert p.ok
+    assert p.rows.len == 1
+    assert p.rows[0].len == 10, "a decoded row is the ten-field canonical entry"
+
+  check "parseJsonl: missing after_sha rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw.delete("after_sha")
+    assert not parseJsonl($raw & "\n").ok,
+      "missing after_sha must not reach findDirectPushes as a skipped row"
+
+  check "parseJsonl: non-string after_sha rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["after_sha"] = %42
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: missing another required field rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw.delete("actor_id")
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: wrong field type rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["repository_id"] = %"1454952493"
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: non-integer id rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["id"] = %"1"
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: unparsable pushed_at rejects the whole file":
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["pushed_at"] = %"not-a-timestamp"
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: extra field is not canonical and rejects the whole file":
+    # `canonicalEntry` drops extras from the API FEED; the ledger itself is
+    # the fixed-field-set bytes, so an extra field here is a different,
+    # non-canonical schema and must fail closed rather than be projected away.
+    var raw = entry(1, "2026-11-21T11:40:45+09:00")
+    raw["evaluation_result"] = %"bypass"
+    assert not parseJsonl($raw & "\n").ok
+
+  check "parseJsonl: one bad line fails the whole file":
+    let good = $entry(1, "2026-11-21T11:40:45+09:00")
+    var bad = entry(2, "2026-11-22T11:40:45+09:00")
+    bad.delete("after_sha")
+    let p = parseJsonl(good & "\n" & $bad & "\n")
+    assert not p.ok, "a ledger with one non-canonical line is not 'mostly right'"
+    assert p.rows.len == 0, "a failed parse must not leak partial rows"
+
   # ── direct-push detection ────────────────────────────────────────────────
   echo "=== direct-push detection ==="
 
@@ -265,6 +395,9 @@ proc main() =
     let p = parseWindows(doc)
     assert p.ok
     assert p.windows.len == 1
+
+  check "windows: empty array is an error, NOT zero matches":
+    assert not parseWindows(%*{"windows": []}).ok
 
   check "windows: malformed document is an error, NOT 'no windows'":
     let doc = %*{"windows": [{"label": "w1", "start": "nope", "end": "nope"}]}
@@ -320,6 +453,21 @@ proc main() =
     let txt = renderReport(judge(rows, fp, true, @[], false, 0'i64, 0'i64, false))
     assert txt.contains("PASS")
     assert txt.contains("UNKNOWN"), "the unrun check must still be flagged"
+
+  check "judge: window match is a finding (exit 1)":
+    let doc = %*{"windows": [{"label": "w1",
+                              "start": "2026-11-21T00:00:00+09:00",
+                              "end": "2026-11-21T23:59:59+09:00"}]}
+    let p = parseWindows(doc)
+    assert p.ok
+    let rows = @[entry(1, "2026-11-21T11:40:45+09:00")]
+    let r = judge(rows, initHashSet[string](), false, p.windows, true,
+                  0'i64, 0'i64, false)
+    assert r.windowCheckable
+    assert r.windowMatches.len == 1
+    assert r.isFinding, "a window match must be a finding (exit 1)"
+    assert reportJson(r)["finding"].getBool()
+    assert renderReport(r).contains("FINDING")
 
   check "judge: json projection distinguishes PERFORMED from UNKNOWN":
     let rows = @[entry(1, "2026-11-21T11:40:45+09:00", afterSha = "k")]
@@ -444,6 +592,88 @@ proc main() =
     assert r.freshness == freshStale, "got " & $r.freshness
     assert r.newestAgeDays == 30
     assert r.isFinding, "a month-stale ledger must exit non-zero"
+
+  echo "=== capture manifest ==="
+
+  check "manifest: valid document parses with the recorded identity":
+    let parsed = parseCaptureManifest(manifestDoc())
+    assert parsed.ok
+    assert parsed.manifest.timePeriod == "month"
+    assert parsed.manifest.pages == 1
+    assert parsed.manifest.rawRows == 1
+    assert parsed.manifest.ledgerRows == 1
+    assert parsed.manifest.rawOnly == 0
+    assert parsed.manifest.ledgerOnly == 0
+    assert parsed.manifest.capturedAtEpoch ==
+      parseClock("2026-12-05T20:16:45+09:00")
+
+  check "manifest: wrong schema is rejected":
+    var doc = manifestDoc()
+    doc["schema"] = %"not-the-schema"
+    assert not parseCaptureManifest(doc).ok
+
+  check "manifest: malformed raw hash is rejected":
+    var doc = manifestDoc()
+    doc["raw"]["sha256"] = %("a".repeat(63))
+    assert not parseCaptureManifest(doc).ok
+
+  check "manifest: missing symmetric diff is rejected":
+    var doc = manifestDoc()
+    doc["symmetric_diff"] = newJNull()
+    assert not parseCaptureManifest(doc).ok
+
+  check "manifest: non-month feed period is rejected":
+    var doc = manifestDoc()
+    doc["feed"]["time_period"] = %"day"
+    assert not parseCaptureManifest(doc).ok
+
+  check "manifest: non-positive page count is rejected":
+    var doc = manifestDoc()
+    doc["feed"]["pages"] = %0
+    assert not parseCaptureManifest(doc).ok
+
+  check "capture diff: raw-only and ledger-only counts are exact":
+    let a = entry(1, "2026-12-05T19:31:15+09:00")
+    let b = entry(2, "2026-12-05T19:31:16+09:00")
+    let rawOnly = captureDiff(@[a, b], @[a])
+    assert rawOnly.ok
+    assert rawOnly.rawOnly == 1
+    assert rawOnly.ledgerOnly == 0
+    let ledgerOnly = captureDiff(@[a], @[a, b])
+    assert ledgerOnly.ok
+    assert ledgerOnly.rawOnly == 0
+    assert ledgerOnly.ledgerOnly == 1
+
+  check "capture diff: conflicting bytes for one id fail closed":
+    let raw = entry(1, "2026-12-05T19:31:15+09:00", afterSha = "new")
+    let ledger = entry(1, "2026-12-05T19:31:15+09:00", afterSha = "old")
+    let diff = captureDiff(@[raw], @[ledger])
+    assert not diff.ok
+    assert diff.conflictId == 1
+
+  check "capture diff: duplicate ids fail closed":
+    let a = entry(1, "2026-12-05T19:31:15+09:00")
+    assert not captureDiff(@[a, a], @[a]).ok
+
+  check "capture freshness: exactly 21 days is FRESH":
+    let manifest = manifestFixture()
+    let judged = judgeCapture(manifest, manifest.capturedAtEpoch + 21 * Day,
+                              CaptureMaxAgeDays)
+    assert judged.verdict == freshFresh
+    assert judged.ageDays == 21
+
+  check "capture freshness: 22 days is STALE":
+    let manifest = manifestFixture()
+    let judged = judgeCapture(manifest, manifest.capturedAtEpoch + 22 * Day,
+                              CaptureMaxAgeDays)
+    assert judged.verdict == freshStale
+    assert judged.ageDays == 22
+
+  check "capture freshness: future captured_at is FUTURE":
+    let manifest = manifestFixture()
+    let judged = judgeCapture(manifest, manifest.capturedAtEpoch - 1,
+                              CaptureMaxAgeDays)
+    assert judged.verdict == freshFuture
 
   # ── Summary ──────────────────────────────────────────────────────────────
 

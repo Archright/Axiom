@@ -166,7 +166,7 @@ Schema, per referenced path:
 {
   "docs/audit/report_counts.json": {
     "policy": "GENERATED_ALLOWED",
-    "reproducerTarget": "make audit-dir-doc",
+    "reproducerTarget": "make check-decision-binding",
     "comment": "Regenerated debt report; absence allowed via canonical reproducer"
   },
   "docs/audit/productization_readiness_2026-08-17.md": {

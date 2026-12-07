@@ -14,13 +14,26 @@
 #
 # Parsing: .github/workflows/*.yml is scanned with a minimal line parser
 # (grep/awk-style; yq/jq for the set file) — matching the publication_scope
-# gate's hand-rolled parser philosophy. NO python. The `permissions:` block is
-# the top-level block: a `contents: write` line under it marks the workflow as
-# a trusted-writer candidate. The blob sha is derived with `git rev-parse
+# gate's hand-rolled parser philosophy. NO python. A `contents: write` line in
+# the top-level `permissions:` block marks the workflow as a trusted-writer
+# candidate; a job-scoped `jobs.<id>.permissions` block granting the same is
+# observed separately (DEBT#557). The blob sha is derived with `git rev-parse
 # HEAD:<workflow-path>` — never a worktree/pr-head file.
 #
 # Usage:
 #   verify_trusted_writer_set.sh [--main-root <dir>] [--expect <count>]
+#                                [--require-declared-jobs]
+#
+# Job-level observation (DEBT#557, ADR-0049):
+#   * the top-level identity check below is unchanged;
+#   * explicit `jobs.<id>.permissions` blocks granting `contents: write` are
+#     observed as `<workflow-rel>#<job>` (the column-0-only defect of the
+#     original parser is fixed);
+#   * absolute job closure is enforced when `trustedWriterJobs` is present and
+#     non-empty (the human rotation switch, ADR-0049 §0.1 step 4) or when
+#     --require-declared-jobs is passed (fixture / required-declared mode);
+#   * otherwise the observed job-level grants are printed as a NOTE only, so a
+#     live tree whose grants are not yet declared stays green.
 #
 # Exit codes:
 #   0 — observed TrustedWriterSet == declared TrustedWriterSet (exact)
@@ -34,18 +47,24 @@ set -euo pipefail
 
 MAIN_ROOT=""
 EXPECT_COUNT=""
+REQUIRE_DECLARED_JOBS=0
 
 usage() {
-  echo "usage: verify_trusted_writer_set.sh [--main-root <dir>] [--expect <count>]" >&2
+  echo "usage: verify_trusted_writer_set.sh [--main-root <dir>] [--expect <count>] [--require-declared-jobs]" >&2
   exit 2
 }
 
 is_oid() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 
+has_line() {
+  [ -n "$1" ] && printf '%s\n' "$1" | grep -qxF "$2"
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --main-root) MAIN_ROOT="${2:?--main-root requires a directory}"; shift 2 ;;
     --expect) EXPECT_COUNT="${2:?--expect requires a count}"; shift 2 ;;
+    --require-declared-jobs) REQUIRE_DECLARED_JOBS=1; shift ;;
     *) usage ;;
   esac
 done
@@ -99,6 +118,47 @@ case "$DECL_WF" in
     ;;
 esac
 
+# ── 1b. Declared job-level writer set (optional `trustedWriterJobs`). An
+# absent field and an empty array are equivalent (ADR-0049 §2.3): neither
+# activates absolute job closure. A non-empty array is the declaration
+# switch; --require-declared-jobs forces closure even when the field is
+# absent/empty (fixture / required-declared mode).
+HAS_DECL_JOBS="$(printf '%s' "$STRIPPED" | jq -r 'has("trustedWriterJobs")' 2>/dev/null)" || {
+  echo "verify_trusted_writer_set: cannot inspect trustedWriterJobs in $SET_FILE (configuration error — fail closed)" >&2
+  exit 2
+}
+DECL_JOBS=""
+DECL_JOB_COUNT=0
+if [ "$HAS_DECL_JOBS" = "true" ]; then
+  DECL_JOBS="$(printf '%s' "$STRIPPED" | jq -r '
+      if (.trustedWriterJobs | type) == "array"
+         and all(.trustedWriterJobs[]; type == "string")
+      then .trustedWriterJobs[]
+      else error("trustedWriterJobs must be an array of strings") end
+    ' 2>/dev/null)" || {
+    echo "verify_trusted_writer_set: malformed trustedWriterJobs in $SET_FILE (configuration error — fail closed)" >&2
+    exit 2
+  }
+  while IFS= read -r JOB_ID; do
+    [ -n "$JOB_ID" ] || continue
+    case "$JOB_ID" in
+      .github/workflows/*.yml#?*) : ;;
+      *)
+        echo "verify_trusted_writer_set: malformed trustedWriterJobs entry '$JOB_ID' in $SET_FILE (configuration error)" >&2
+        exit 2
+        ;;
+    esac
+    DECL_JOB_COUNT=$((DECL_JOB_COUNT + 1))
+  done <<EOF
+$DECL_JOBS
+EOF
+fi
+
+ENFORCE_DECLARED_JOBS=0
+if [ "$DECL_JOB_COUNT" -gt 0 ] || [ "$REQUIRE_DECLARED_JOBS" -eq 1 ]; then
+  ENFORCE_DECLARED_JOBS=1
+fi
+
 # ── 2. Observed set — every .github/workflows/*.yml whose top-level
 # permissions block declares `contents: write`. The workflow file NAME must
 # match the declared trusted writer path (`.github/workflows/<name>.yml`);
@@ -120,6 +180,54 @@ while IFS= read -r WF; do
 done < <(find .github/workflows -maxdepth 1 -name '*.yml' -type f | sort)
 
 OBSERVED="${OBSERVED# }"
+
+# ── 2b. Observed job-level writers — explicit `jobs.<id>.permissions` blocks
+# granting `contents: write` (the DEBT#557 defect: the original scan entered
+# only a column-0 `permissions:`). A job ID is `<workflow-rel>#<job>`. A job
+# that merely inherits the top-level block is NOT counted here: the top-level
+# identity check owns that grant.
+OBSERVED_JOBS=""
+while IFS= read -r WF; do
+  WF_REL=".github/workflows/$(basename "$WF")"
+  JOB_LIST="$(awk '
+      BEGIN { injobs = 0; job = ""; inperm = 0 }
+      function emit() { if (job != "") { print job; job = "" } }
+      {
+        if (!injobs && $0 ~ /^jobs:[[:space:]]*(#.*)?$/) { injobs = 1; next }
+        if (!injobs) next
+        if ($0 ~ /^[^[:space:]#]/) { injobs = 0; inperm = 0; job = ""; next }
+        if ($0 ~ /^  [A-Za-z0-9_.-]+:[[:space:]]*(#.*)?$/) {
+          name = $0
+          sub(/^  /, "", name)
+          sub(/:[[:space:]]*(#.*)?$/, "", name)
+          job = name
+          inperm = 0
+          next
+        }
+        if ($0 ~ /^    permissions:[[:space:]]*(#.*)?$/) { inperm = 1; next }
+        if ($0 ~ /^    permissions:[[:space:]]+write-all([[:space:]]|$)/) { emit(); inperm = 0; next }
+        if ($0 ~ /^    permissions:[[:space:]]*\{.*contents:[[:space:]]*write/) { emit(); inperm = 0; next }
+        if (inperm) {
+          if ($0 ~ /^      contents:[[:space:]]+write([[:space:]]|$)/) { emit(); inperm = 0; next }
+          if ($0 ~ /^[[:space:]]*[A-Za-z0-9_-]+:/ && $0 !~ /^      /) { inperm = 0 }
+          next
+        }
+      }
+    ' "$WF")" || true
+  while IFS= read -r JOB_NAME; do
+    [ -n "$JOB_NAME" ] || continue
+    OBSERVED_JOBS="${OBSERVED_JOBS}${WF_REL}#${JOB_NAME}
+"
+  done <<EOF
+$JOB_LIST
+EOF
+done < <(find .github/workflows -maxdepth 1 -name '*.yml' -type f | sort)
+
+OBSERVED_JOBS="$(printf '%s' "$OBSERVED_JOBS" | sed '/^$/d' | sort -u)"
+OBSERVED_JOB_COUNT=0
+if [ -n "$OBSERVED_JOBS" ]; then
+  OBSERVED_JOB_COUNT="$(printf '%s\n' "$OBSERVED_JOBS" | grep -c . || true)"
+fi
 
 if [ -n "$EXPECT_COUNT" ]; then
   [[ "$EXPECT_COUNT" =~ ^[0-9]+$ ]] || {
@@ -180,6 +288,44 @@ fi
 if [ "$BLOB_OBS" -ne 1 ]; then
   echo "verify_trusted_writer_set: VIOLATION — declared trusted writer $DECL_WF not observed with contents:write (exact equality broken)" >&2
   MISMATCH=1
+fi
+
+# ── 3c. Job-level absolute closure (ADR-0049 R3 semantics: ⊆ ∧ ⊇). Active
+# only when the declaration names jobs (human rotation switch) or when
+# --require-declared-jobs forces it (fixture mode); otherwise report a note so
+# the live tree stays green while the named-set decision is pending.
+if [ "$ENFORCE_DECLARED_JOBS" -eq 1 ]; then
+  JOB_CLOSURE_OK=1
+  if [ -n "$OBSERVED_JOBS" ]; then
+    while IFS= read -r JOB_ID; do
+      [ -n "$JOB_ID" ] || continue
+      if ! has_line "$DECL_JOBS" "$JOB_ID"; then
+        echo "verify_trusted_writer_set: VIOLATION — tws_job_not_declared:$JOB_ID (job-level contents:write holder is not in trustedWriterJobs)" >&2
+        MISMATCH=1
+        JOB_CLOSURE_OK=0
+      fi
+    done <<EOF
+$OBSERVED_JOBS
+EOF
+  fi
+  if [ -n "$DECL_JOBS" ]; then
+    while IFS= read -r JOB_ID; do
+      [ -n "$JOB_ID" ] || continue
+      if ! has_line "$OBSERVED_JOBS" "$JOB_ID"; then
+        echo "verify_trusted_writer_set: VIOLATION — tws_declared_job_not_observed:$JOB_ID (trustedWriterJobs entry has no job-level contents:write grant)" >&2
+        MISMATCH=1
+        JOB_CLOSURE_OK=0
+      fi
+    done <<EOF
+$DECL_JOBS
+EOF
+  fi
+  if [ "$JOB_CLOSURE_OK" -eq 1 ]; then
+    echo "verify_trusted_writer_set: OK — job-level contents:write holders == trustedWriterJobs ($OBSERVED_JOB_COUNT observed, $DECL_JOB_COUNT declared)"
+  fi
+elif [ "$OBSERVED_JOB_COUNT" -gt 0 ]; then
+  echo "verify_trusted_writer_set: NOTE — job-level contents:write holders observed without a declared trustedWriterJobs set ($OBSERVED_JOB_COUNT; absolute closure requires trustedWriterJobs; --require-declared-jobs enables fixture mode)"
+  printf '%s\n' "$OBSERVED_JOBS" | sed 's/^/  /'
 fi
 
 if [ "$MISMATCH" -ne 0 ]; then

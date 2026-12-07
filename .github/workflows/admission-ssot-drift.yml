@@ -82,6 +82,10 @@ on:
         description: 'SHA to observe (empty = auto-select the latest merge_group head).'
         required: false
         default: ''
+      ledger_now:
+        description: 'Test clock for bypass-ledger capture freshness (empty = wall clock).'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -311,3 +315,11 @@ jobs:
             exit 1
           fi
           echo "admission-ssot-drift: OK — the policy SSOT, the compiled-in constants and the live platform agree on the required-check set."
+
+      - name: "[observe] Bypass ledger capture freshness (manifest attestation; no remote re-diff)"
+        if: always()
+        env:
+          LEDGER_NOW: ${{ inputs.ledger_now }}
+        run: |
+          set -euo pipefail
+          make check-bypass-ledger NOW="${LEDGER_NOW}"
