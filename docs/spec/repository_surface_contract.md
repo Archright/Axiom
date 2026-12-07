@@ -827,33 +827,3 @@ FROZEN·App trust surface 경로를 포함하지 않으므로 **정상 merge que
 `src/gate/` 하위의 미등록 신규 파일 ADD가 여전히 `SURFACE_FORBIDDEN`인지, (iii) `nimtry_cli.nim`을
 수정한 본문 PR이 `admission-check`(app 5795152)를 정상 수령하는지 확인한다. (ii)가
 실패하면 이 개정은 검증 약화이므로 즉시 revert 대상이다.
-
----
-
-## Route - v115 addition (A2 debt-marker cleanup, 2026-12-07)
-
-**Change**: `src/gate/config_loader.nim`, `src/gate/daemon/gate_daemon_server.nim`, and six
-`src/gate/runners/*.nim` gate-implementation files are registered CONTROLLED under the
-`debt-marker-cleanup` frozenException group. `policyVersion` 114 -> 115.
-
-**Basis**: 18 in-tree `{.axiomDebt.}` markers reference closed issues (17 mechanical closures +
-#673 ORPHANED); the code-state must be removed so code-state matches issue state. Six open-issue
-markers are canonicalized to `#<issue>` in the same marker-removal PR. The eight paths are
-non-TCB gate implementation modules (ordinary product code) already covered in intent by the
-`gate-infra` rationale; the exact registration (no wildcard) is required by DEBT#545.
-
-**Invariants**: App trust surface 16 paths, required contexts 7, ruleset `bypass_actors == []`,
-TCB (`static_gate_scanner.nim`, `import_encapsulation_gate.nim`) unchanged. New files under
-`src/gate/**` remain ADD=FAIL (`SURFACE_FORBIDDEN`).
-
-**Self-amendment verdict**: this PR changes `config/repository_surface.json` (FROZEN,
-`allowedPaths` member) and this document (`allowedPaths` member) and monotonically raises
-`policyVersion` 114 -> 115 - selfAmendment conditions (a)-(d). Expected observation: `PASS`,
-`reasonCode=AMENDED`, `changeCount=1`, `violations=[]`,
-`amendments=[config/repository_surface.json]`.
-
-**Two-stage landing**: base-policy binding means this exception takes effect only after landing.
-The policy PR modifies `config/repository_surface.json`, an App trust-surface path, so it must
-land through the audited break-glass lane (App `trust_surface=FAIL` expected) plus the explicit
-epoch rotation. The marker-removal PR then lands normal-lane; its `repository-surface` PASS is the
-effectiveness evidence.
