@@ -137,6 +137,16 @@ suite "nlid prose-block unit extraction (issue #359 false-positive fix)":
     check blocks[0].text == "normal prose line here."
     check blocks[1].text == "more prose follows."
 
+  test "64-hex data anchor is not prose":
+    let lines = @[nl(1, "4e08b7a60e0547c54f92fa8126366033aee8cd8eac5ce533ce555c720302b651")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 0
+
+  test "hex-like words inside prose are still prose":
+    let lines = @[nl(1, "The cafe facade faded; a dead-beef feed remained.")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 1
+
   test "leading list markers are stripped, bullets join into one block":
     let lines = @[nl(1, "- first bullet point"), nl(2, "- second bullet point")]
     let blocks = buildNlidBlocks(lines)

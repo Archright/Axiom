@@ -196,10 +196,11 @@ reviewable, test-pinned event (the same posture as the Script pattern).
 
 Natural-language identification over the same decoded, in-scope units. A "unit" is a coherent
 prose span. For prose file types Phase 1 aggregates **consecutive added prose lines into
-paragraph blocks**: structural lines (markdown headings, fenced code) and lines with no
-alphabetic prose are excluded, inline code and link markup are stripped, and consecutive prose
-lines are joined so `franc` has the trigram mass it needs. Non-prose data carriers (JSON
-string values) use **per-string** units.
+paragraph blocks**: structural lines (markdown headings, fenced code), pure hexadecimal data
+anchors (an unspaced 32+ character digest, e.g. the 64-character sha256 anchors in
+`data/*.txt`), and lines with no alphabetic prose are excluded, inline code and link markup are
+stripped, and consecutive prose lines are joined so `franc` has the trigram mass it needs.
+Non-prose data carriers (JSON string values) use **per-string** units.
 
 **Why blocks, not lines (measured 2026-12-01, issue #359).** `franc-min` normalizes its top
 language to confidence `1.0`, so the confidence floor cannot reject a bad guess. Judged
@@ -449,6 +450,7 @@ which already builds the evaluators with the workflow's exact flags —
 | **NEG-SKIP-01** | a landing venue where the `nlid` sub-job result is `skipped` (or the dimension is absent) | `publication_report` -> **UNKNOWN**, never PASS | aggregator fold `:171-183`; assert `verdict == "UNKNOWN"` and `unresolvedUnknownCount > 0` |
 | **NEG-LATIN-01** | a `--mode diff`/`tree` run whose decoded content is plain French prose (Latin Script, so the Script detector passes) | NLID -> **FAIL** (`nonEnglish > 0`) | NLID runner fixture; assert `verdict == "FAIL"` and a `findings[]` entry with `detected != "en"` |
 | **FP-BLOCK-01** | a diff adding legitimate English prose whose individual lines include a heading, an inline-code-dominated line, and a short fragment (the measured `fra`/`nld`/`tgl` false positives) | NLID -> **PASS** (`nonEnglish == 0`) because consecutive prose lines are judged as one block | `tests/ci/test_nlid_classify.nim` block-builder cases + end-to-end diff fixture; assert no `findings[]` and `verdict == "PASS"` |
+| **FP-HEX-01** | a diff adding a pure 64-character lowercase hexadecimal anchor in a `.txt` file (re-anchored `data/expected_*.txt` digests) | NLID -> **PASS** (`nonEnglish == 0`) because an unspaced 32+ character hex digest is a data token, not prose | `tests/ci/test_nlid_classify.nim` block-builder cases; assert the hash block is absent and hex-like words inside prose are still prose |
 | **NEG-ESCAPE-01** | added (or tree) content containing the ASCII bytes `\uD55C\uAE00` | decode -> Hangul -> **FAIL** (`disallowedScript > 0`, `postDecode == true`) | decode unit + Script scan; assert `verdict == "FAIL"` and a `violations[]` entry with `postDecode == true` |
 | **clean canary PASS** | an all-ASCII English added line / all-English tree slice | **PASS** (`violations == 0`, `unknowns == 0`) | assert `verdict == "PASS"` |
 
