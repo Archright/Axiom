@@ -1,6 +1,7 @@
 # Debt Issue Registry Contract
 
-- **Status**: Active contract (2026-12-03), bound by ADR-0052.
+- **Status**: Active contract (2026-12-03), bound by ADR-0052 and amended by
+  ADR-0052 Amendment A1 (2026-12-07).
 - **Supersedes**: the in-repo debt registry schema as the debt-intent authority
   (`docs/spec/debt_registry_schema.md`, ADR-0029).
 - **Normative companion**: `docs/adr/0052-github-issues-debt-authority.md`.
@@ -106,8 +107,8 @@ Rules:
    exactly one `product-truth:*`. `source:theater_audit` is required iff the body
    `source` field is `theater_audit`; a theater finding whose body `source` names
    another audit carries `kind:theater` without that label (architect decision
-   2026-12-07, GOVERNANCE authority; example #902 / `DEBT#477`, source
-   `authority_identity_binding_audit_2026-10-03`).
+   2026-12-07, GOVERNANCE authority; ADR-0052 Amendment A1; example #902 /
+   `DEBT#477`, source `authority_identity_binding_audit_2026-10-03`).
 2. `status:deferred` and `status:accepted` are lifecycle labels, not `kind` labels. An
    issue MUST NOT carry both.
 3. Quirk kind is expressed by the code double binding
@@ -139,10 +140,11 @@ Closing an issue is a state transition, not a label change.
 | `UNRESOLVED` | MUST stay open |
 
 `WONT_FIX` -> `not_planned` applies to a settled or abandoned issue. Canonical
-exception (architect decision 2026-12-07, GOVERNANCE authority): a `WONT_FIX`
-issue carrying `status:accepted` is a live accepted exception and MUST remain
-open; the reconciler treats `open` + `status:accepted` + `resolution: WONT_FIX`
-as canonical, not as a state/resolution conflict (example #707 / `DEBT#570`).
+exception (architect decision 2026-12-07, GOVERNANCE authority; ADR-0052
+Amendment A1): a `WONT_FIX` issue carrying `status:accepted` is a live accepted
+exception and MUST remain open; the reconciler treats `open` + `status:accepted`
++ `resolution: WONT_FIX` as canonical, not as a state/resolution conflict
+(example #707 / `DEBT#570`).
 
 A closed issue whose body says `UNRESOLVED`, an open issue whose body says `FIXED`, or
 an open issue whose body says `WONT_FIX` without `status:accepted`, is a reconciler

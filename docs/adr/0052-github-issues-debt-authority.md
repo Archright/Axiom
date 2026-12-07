@@ -274,3 +274,65 @@ The change is designed to be reversible without losing history:
 
 *Written 2026-12-03. Accepted by the human architect; this file records the audit trail.
 The constitutional amendment remains unapplied until the break-glass epoch lands.*
+
+---
+
+## Amendment A1 (2026-12-07) -- theater provenance and accepted-open WONT_FIX
+
+**Status**: Appended; the body above is not rewritten (ADR-0049 Amendment A1 /
+ADR-0025 Amendment A2/E precedent: quote before/after, do not rewrite existing body).
+
+**Authority**: Architect approval 2026-12-07; ChangeClass DECISION; AuthorityDomain
+GOVERNANCE + DATA_MODEL. This amendment changes no code, gate, workflow, ruleset, or
+trust surface.
+
+### Correction 1 (theater provenance)
+
+Before (§3.1 item 4):
+
+```text
+4. **Theater registration is machine-shaped.** A theater finding is an issue with a
+   `DEBT#` title anchor and the labels `debt`, `source:theater_audit`,
+   `kind:theater`, and one `product-truth:*` label.
+```
+
+After (narrowed reading):
+
+```text
+4. **Theater registration is machine-shaped.** A theater finding is an issue with a
+   `DEBT#` title anchor and the labels `debt`, `kind:theater`, exactly one
+   `severity:*`, and one `product-truth:*` label. `source:theater_audit` is required
+   iff the issue body `source` field is `theater_audit`; a theater finding from
+   another audit (e.g. #902/DEBT#477, source
+   `authority_identity_binding_audit_2026-10-03`) carries `kind:theater` without
+   `source:theater_audit`, because adding the label would assert false provenance.
+```
+
+The `kind:theater` + category rule is unchanged.
+
+### Correction 2 (accepted-open WONT_FIX)
+
+Before (§3.2 item 7):
+
+```text
+7. **No guarantee that closed state equals resolved truth by itself.** The body
+   `Resolution` field (`FIXED`, `FALSE_POSITIVE`, `WONT_FIX`, `ORPHANED`,
+   `UNRESOLVED`) is the semantic record; `UNRESOLVED` may not be a closed issue.
+```
+
+After (clarified reading):
+
+```text
+7. **No guarantee that closed state equals resolved truth by itself.** The body
+   `Resolution` field (`FIXED`, `FALSE_POSITIVE`, `WONT_FIX`, `ORPHANED`,
+   `UNRESOLVED`) is the semantic record; `UNRESOLVED` may not be a closed issue.
+   A `WONT_FIX` issue carrying `status:accepted` is a live accepted exception and
+   MUST remain open; it is canonical, not a state/resolution conflict
+   (e.g. #707/DEBT#570). Closed `WONT_FIX` remains `not_planned`.
+```
+
+**Boundary**: No new labels; the closed taxonomy is unchanged; the `theater_audit`
+source requirement itself is unchanged. This amendment only narrows the mandatory
+`source:theater_audit` pairing and records the canonical accepted-open `WONT_FIX`
+shape. The normative contract update is `docs/spec/debt_issue_registry_contract.md`
+§4 rule 1, §4 label table, and §5.2.

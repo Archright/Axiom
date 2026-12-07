@@ -305,6 +305,7 @@ func classifyIssueForm(iss: Issue):
   elif resolution == "UNRESOLVED" and isClosed(iss.state):
     addFinding(dkStateResolutionConflict,
       "closed issue carries resolution UNRESOLVED")
+  # ADR-0052 Amendment A1: open WONT_FIX + status:accepted is canonical.
   elif resolution != "UNRESOLVED" and not isClosed(iss.state) and
       not (resolution == "WONT_FIX" and hasLabel(iss, "status:accepted")):
     addFinding(dkStateResolutionConflict,
@@ -330,6 +331,8 @@ func classifyIssueForm(iss: Issue):
 
   let kindTheater = hasLabel(iss, "kind:theater")
   let sourceTheater = hasLabel(iss, "source:theater_audit")
+  # ADR-0052 Amendment A1: theater_audit label is required iff the body source
+  # is theater_audit.
   if kindTheater and not sourceTheater and source == "theater_audit":
     addFinding(dkTheaterLabelAmbiguous,
       "kind:theater without source:theater_audit")
