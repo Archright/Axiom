@@ -1,10 +1,9 @@
 # Drop-Elision Diagnostic for the serde_json AP Enum Formal-Witness Lane
 
 Status: executed diagnostic, 2026-12-07. Terminal: `INFEASIBLE`.
-Preregistration: `docs/spec/serde_ap_enum_drop_elision_diagnostic.md`, commit
-`107fa704fb96dea0df0dab2e23b9f8c8d5f47887`.
-Parent contract: `docs/spec/proof_resource_exhaustion_contract.md`.
-Predecessor evidence: `docs/evidence/serde_json_ap_enum_formal_witness_2026-12-07.md`.
+The preregistration document is `docs/spec/serde_ap_enum_drop_elision_diagnostic.md` at commit `107fa704fb96dea0df0dab2e23b9f8c8d5f47887`.
+This diagnostic follows the resource-exhaustion contract at `docs/spec/proof_resource_exhaustion_contract.md`.
+It also follows the formal-witness evidence at `docs/evidence/serde_json_ap_enum_formal_witness_2026-12-07.md`.
 
 ## 1. Question and preregistered expectation
 

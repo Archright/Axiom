@@ -1,9 +1,9 @@
 # Drop-Elision Diagnostic for the serde_json AP Enum Formal-Witness Lane
 
 Status: preregistered for the Stage 2 diagnostic, 2026-12-07.
-Parent contract: `docs/spec/proof_resource_exhaustion_contract.md`.
-Predecessor contract: `docs/spec/formal_witness_lane_contract.md`.
-Predecessor evidence: `docs/evidence/serde_json_ap_enum_formal_witness_2026-12-07.md`.
+This diagnostic follows the resource-exhaustion contract at `docs/spec/proof_resource_exhaustion_contract.md`.
+It also follows the formal-witness lane contract at `docs/spec/formal_witness_lane_contract.md`.
+The predecessor evidence is the formal-witness record at `docs/evidence/serde_json_ap_enum_formal_witness_2026-12-07.md`.
 
 ## 1. Purpose
 
