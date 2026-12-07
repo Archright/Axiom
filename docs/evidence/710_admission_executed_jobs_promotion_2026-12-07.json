@@ -1,0 +1,131 @@
+{
+  "schema": "axiom/evidence/710-admission-executed-jobs-promotion/v1",
+  "issue": 710,
+  "date": "2026-12-07",
+  "designContract": "docs/spec/710_admission_executed_jobs_promotion_design.md",
+  "promotion": {
+    "pr": 1091,
+    "baseCommit": "5b797ba311ab065694961c6e688b735c6c10bb32",
+    "headSha": "be08afd97a11069f36a4c95f2466477bb8e143e4",
+    "mergeCommit": "c18a4905a3badad441e54811c7522f02fba58347",
+    "mergedAt": "2026-12-07T15:58:30Z",
+    "mergeMethod": "audited break-glass: rulesets 27097366/27525972 snapshot -> bypass actor 53123826 (always) -> gh pr merge --merge --admin --match-head-commit -> restore",
+    "epoch": {
+      "revision": "N+21",
+      "implementedSlicesGained": "SL-09",
+      "productionExecutionPin": "7844139201f847ba8e2a339adbb75024bfef7d63"
+    },
+    "rulesetSnapshots": [
+      { "id": 27097366, "sha256": "eb327c2aadebe0e0b0a43519e045408eb7baa944c127615a0c102815fb280be0" },
+      { "id": 27525972, "sha256": "0eacf507a23fe70ae675bfbf1e39f8da4dc3aec1cfcdfaaba357e346afb1ad0c" }
+    ],
+    "rulesetReadback": {
+      "bypass_actors": 0,
+      "current_user_can_bypass": "never",
+      "rules_identical": true
+    }
+  },
+  "prVenueObservation": {
+    "runId": 47857482240,
+    "headSha": "be08afd97a11069f36a4c95f2466477bb8e143e4",
+    "executedJobs": "candidate-build-arm=success,ci-bootstrap=success,gateway-identity-gate=success,gateway-shard=success,proof-reconcile=success,select=success",
+    "executedJobsJobId": 146768309207,
+    "b2PublishJobId": 146768431071,
+    "b2PublishConclusion": "success",
+    "appCheck": "admission-check failure (trust_surface=FAIL; expected at the promotion head: 8 touched / 5 manifest paths)"
+  },
+  "venueRepair": {
+    "pr": 1097,
+    "headSha": "3181eebeee6de125a24afb8fe20224cc0e0942e9",
+    "mergeCommit": "72ce1c01c918f7cadb2c3ffddd0e39d766f361e7",
+    "mergedAt": "2026-12-07T17:01:26Z",
+    "defect": "merge_group select emitted decision.head as the symbolic literal HEAD while the promoted oracle re-verification requires 40-hex base/head OIDs",
+    "fix": "resolve HEAD via git rev-parse in the non-PR branch; fetch only decision OIDs absent from the checkout",
+    "mainTreeEqualsPrHeadTree": "b085e24e8560ab296816b8268c799505605a70e9",
+    "rulesetSnapshots": [
+      { "id": 27097366, "sha256": "eb327c2aadebe0e0b0a43519e045408eb7baa944c127615a0c102815fb280be0" },
+      { "id": 27525972, "sha256": "0eacf507a23fe70ae675bfbf1e39f8da4dc3aec1cfcdfaaba357e346afb1ad0c" }
+    ],
+    "rulesetReadback": {
+      "bypass_actors": 0,
+      "current_user_can_bypass": "never",
+      "rules_identical": true
+    }
+  },
+  "dryRun": {
+    "pr": 1095,
+    "markerPath": "docs/evidence/710_promotion_dryrun_2026-12-07.md",
+    "headSha": "d4f0f4d09e251f573cc18587bf5660bcea1ccc80",
+    "mergeCommit": "cd972ba853e9c4adc66c2099a85279eaf651174c",
+    "mergedAt": "2026-12-07T17:24:52Z",
+    "selectorDecision": {
+      "mode": "none",
+      "planStatus": "VALID",
+      "certainty": "CERTAIN",
+      "gatewayTestScope": "EMPTY",
+      "ciBootstrap": false,
+      "derivedEmpty": true
+    },
+    "skippedRecord": "gateway-empty-scope-na artifact: landing-required set RECORDED N/A, not executed",
+    "appAdmissionVerdict": {
+      "result": "mergeGo",
+      "reasonCode": "GO",
+      "qualification": "NORMAL",
+      "rotationCheck": {
+        "closureChange": false,
+        "allowlistOk": true,
+        "subjectDeltaZero": true
+      }
+    }
+  },
+  "mergeGroupAttempts": [
+    {
+      "runId": 47865166325,
+      "pr": 1095,
+      "headSha": "5601eed858e1089cecbdcf7b9c852603eac70883",
+      "result": "failure",
+      "rootCause": "decision.head literal HEAD rejected by the promoted oracle 40-hex precondition (gateway/proof-reconcile), cascading to mint-publish B2 abnormal-conclusion failure and the aggregate admission-check failure",
+      "decision": {
+        "base": "c18a4905a3badad441e54811c7522f02fba58347",
+        "head": "HEAD",
+        "mode": "full",
+        "planStatus": "FALLBACK_REQUIRED"
+      }
+    },
+    {
+      "runId": 47877253653,
+      "pr": 1095,
+      "headSha": "cd972ba853e9c4adc66c2099a85279eaf651174c",
+      "result": "success",
+      "decision": {
+        "base": "72ce1c01c918f7cadb2c3ffddd0e39d766f361e7",
+        "head": "cd972ba853e9c4adc66c2099a85279eaf651174c",
+        "mode": "none",
+        "planStatus": "VALID",
+        "certainty": "CERTAIN",
+        "derivedEmpty": true
+      },
+      "executedJobs": "candidate-build-arm=skipped(not_selected),ci-bootstrap=skipped,gateway-identity-gate=success,gateway-shard=skipped(not_selected),proof-reconcile=success,select=success",
+      "executedJobsJobId": 146833915396,
+      "b2PublishJobId": 146835536103,
+      "b2PublishConclusion": "success",
+      "admissionCheck": "success"
+    }
+  ],
+  "debt": {
+    "DEBT#472": "resolved: B2 (c) exact gateway job/skip-set identity claimed, enforced, and observed in both venues"
+  },
+  "contentAnchor": {
+    "path": ".github/workflows/runner-pool-acceptance.yml",
+    "atPromotionMerge_c18a4905": "sha256:68ce3cd5d4fe3bece28738671a702c5724b251bbee184e2837c7a0e351f8d11d",
+    "atVenueRepairMerge_72ce1c01": "sha256:b5b6429523b548d21d29ad49635392501ddbbdcd26a0d2ddb027c65706a16700",
+    "issue710ContentHash": "sha256:68ce3cd5d4fe3bece28738671a702c5724b251bbee184e2837c7a0e351f8d11d"
+  },
+  "localVerification": {
+    "epochTransactionGate": "PASS (4-way aligned, N+21)",
+    "workflowShellSyntax": "PASS (283 blocks)",
+    "reanchorNoDrift": "OK",
+    "localVerifyStatic": "24 gates green",
+    "mainTreeEquality": "72ce1c01 tree == 3181eebe tree == b085e24e8560ab296816b8268c799505605a70e9"
+  }
+}
