@@ -141,12 +141,12 @@ func hasAsciiLetter(s: string): bool {.raises: [].} =
       return true
   false
 
-func isDigestToken(s: string): bool {.raises: [].} =
-  ## A whitespace-free hexadecimal digest is machine data, not prose. National
-  ## language identification guesses a language from letter-frequency trigrams,
-  ## so a 64-hex sha256 anchor (for example `data/expected_merkle_root.txt`)
-  ## is misread as Romanian or Somali prose. Judge it as a code token, the same
-  ## way other whitespace-free symbol runs are excluded from prose units.
+func isPureHexToken(s: string): bool {.raises: [].} =
+  ## A data carrier, not prose: one unspaced run of hexadecimal digits of at
+  ## least 32 characters (a sha256 anchor in `data/*.txt` is 64). `franc-min`
+  ## assigns such anchors a low-resource language at confidence 1.0, so they
+  ## must never become prose units. Shorter hex-only strings cannot reach the
+  ## NLID minimum length and so cannot change a verdict.
   if s.len < 32:
     return false
   for c in s:
@@ -265,10 +265,7 @@ func buildNlidBlocks*(lines: seq[NlidLine]): seq[NlidBlock] {.raises: [].} =
       flush()
       continue
     let norm = normalizeProseLine(raw)
-    if norm.len == 0 or not hasAsciiLetter(norm):
-      flush()
-      continue
-    if isDigestToken(norm):
+    if norm.len == 0 or not hasAsciiLetter(norm) or isPureHexToken(norm):
       flush()
       continue
     if cur.len == 0:
