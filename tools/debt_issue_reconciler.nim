@@ -305,7 +305,8 @@ func classifyIssueForm(iss: Issue):
   elif resolution == "UNRESOLVED" and isClosed(iss.state):
     addFinding(dkStateResolutionConflict,
       "closed issue carries resolution UNRESOLVED")
-  elif resolution != "UNRESOLVED" and not isClosed(iss.state):
+  elif resolution != "UNRESOLVED" and not isClosed(iss.state) and
+      not (resolution == "WONT_FIX" and hasLabel(iss, "status:accepted")):
     addFinding(dkStateResolutionConflict,
       "open issue carries terminal resolution " & resolution)
 
@@ -329,7 +330,7 @@ func classifyIssueForm(iss: Issue):
 
   let kindTheater = hasLabel(iss, "kind:theater")
   let sourceTheater = hasLabel(iss, "source:theater_audit")
-  if kindTheater and not sourceTheater:
+  if kindTheater and not sourceTheater and source == "theater_audit":
     addFinding(dkTheaterLabelAmbiguous,
       "kind:theater without source:theater_audit")
   elif sourceTheater and not kindTheater and category.startsWith("Theater/"):

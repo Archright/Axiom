@@ -88,7 +88,7 @@ the repository has 93 categories and MUST NOT create one label per category.
 |---|---|---|
 | `debt` | exactly 1 | This issue is a debt record. |
 | `severity:critical` / `severity:high` / `severity:medium` / `severity:low` | exactly 1 | Machine severity. |
-| `source:theater_audit` | 0 or 1 | The source is a theater audit. Other sources live in the Source field only. |
+| `source:theater_audit` | 0 or 1 | Present iff the body `source` field is `theater_audit`. Other sources live in the Source field only. |
 | `kind:theater` | 0 or 1 | The debt is a theater finding. |
 | `status:deferred` | 0 or 1 | Lifecycle is deferred. |
 | `status:accepted` | 0 or 1 | Lifecycle is accepted/known-not-fixed. |
@@ -102,8 +102,12 @@ non-compliance.
 
 Rules:
 
-1. A theater entry MUST carry `debt`, `source:theater_audit`, `kind:theater`, exactly
-   one `severity:*`, and exactly one `product-truth:*`.
+1. A theater entry MUST carry `debt`, `kind:theater`, exactly one `severity:*`, and
+   exactly one `product-truth:*`. `source:theater_audit` is required iff the body
+   `source` field is `theater_audit`; a theater finding whose body `source` names
+   another audit carries `kind:theater` without that label (architect decision
+   2026-12-07, GOVERNANCE authority; example #902 / `DEBT#477`, source
+   `authority_identity_binding_audit_2026-10-03`).
 2. `status:deferred` and `status:accepted` are lifecycle labels, not `kind` labels. An
    issue MUST NOT carry both.
 3. Quirk kind is expressed by the code double binding
@@ -134,9 +138,16 @@ Closing an issue is a state transition, not a label change.
 | `ORPHANED` | `not_planned` |
 | `UNRESOLVED` | MUST stay open |
 
-A closed issue whose body says `UNRESOLVED`, or an open issue whose body says `FIXED`,
-is a reconciler drift finding. Only the issue state is authoritative; a label MUST NOT
-be used to override state.
+`WONT_FIX` -> `not_planned` applies to a settled or abandoned issue. Canonical
+exception (architect decision 2026-12-07, GOVERNANCE authority): a `WONT_FIX`
+issue carrying `status:accepted` is a live accepted exception and MUST remain
+open; the reconciler treats `open` + `status:accepted` + `resolution: WONT_FIX`
+as canonical, not as a state/resolution conflict (example #707 / `DEBT#570`).
+
+A closed issue whose body says `UNRESOLVED`, an open issue whose body says `FIXED`, or
+an open issue whose body says `WONT_FIX` without `status:accepted`, is a reconciler
+drift finding. Only the issue state is authoritative; a label MUST NOT be used to
+override state.
 
 ## 6. Marker grammar
 
