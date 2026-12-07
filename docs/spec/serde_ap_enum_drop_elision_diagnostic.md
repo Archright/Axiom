@@ -81,9 +81,10 @@ cargo kani --manifest-path "$KANI_PKG/Cargo.toml" \
 ```
 
 The external timeout is 60 minutes. The run keeps the default Kani memory
-safety checks; it does not pass `--no-memory-safety-checks`,
-`--no-unwinding-checks`, or `--no-default-checks`. There is no ladder, no
-confirmation run, and no post-hoc bound. The tool identities, subject digests,
+safety checks. It does not disable any check: there is no
+`--no-memory-safety-checks`, no `--no-unwinding-checks`, and no
+`--no-default-checks`. There is no ladder, no confirmation run, and no
+post-hoc bound. The tool identities, subject digests,
 and lock digests are the same as the parent contract.
 
 ## 6. Expected outcome and decision rule

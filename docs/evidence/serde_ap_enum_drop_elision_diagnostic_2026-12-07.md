@@ -69,8 +69,9 @@ cargo kani --manifest-path /tmp/serde_ap_enum_drop_elision/pkg/Cargo.toml \
   --harness-timeout 60m
 ```
 
-The command keeps Kani's default memory-safety checks. It does not pass
-`--no-memory-safety-checks`, `--no-unwinding-checks`, or `--no-default-checks`.
+The command keeps Kani's default memory-safety checks. It does not disable
+any check: there is no `--no-memory-safety-checks`, no
+`--no-unwinding-checks`, and no `--no-default-checks`.
 The run started at `2026-12-07T07:11:46Z` and ended at `2026-12-07T07:49:45Z`.
 
 ## 5. Observation
