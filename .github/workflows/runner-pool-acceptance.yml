@@ -426,6 +426,13 @@ jobs:
             else
               BASE="$(git rev-parse HEAD)"
             fi
+            # merge_group / workflow_dispatch: the decision envelope's head is
+            # re-read by the promoted proof-reconcile oracle Δ re-verification,
+            # which requires 40-hex OIDs (same reason BASE is resolved above).
+            # A symbolic HEAD made every merge_group admission fail the gate's
+            # "decision base/head unusable" check (measured: post-promotion
+            # merge_group run 47865166325).
+            HEAD="$(git rev-parse HEAD)"
           fi
           HEAD="${HEAD:-HEAD}"
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
@@ -1314,8 +1321,12 @@ jobs:
           for oid in $base; do
             echo "$oid" | grep -Eq '^[0-9a-f]{40}$' \
               || { echo "::error::decision OID is not 40-hex: '$oid'"; exit 1; }
+            # merge_group checks out the decision head itself, so it is already
+            # present; pull_request checks out the merge ref, so both are absent.
+            if ! git cat-file -e "$oid^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$oid"
+            fi
           done
-          git fetch --no-tags --depth=1 origin $base
 
       - name: Download reconcile verifier
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
