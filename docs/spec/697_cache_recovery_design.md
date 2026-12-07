@@ -2,9 +2,9 @@
 
 **Status**: DRAFT — planning only. This document changes no code, gate, contract, or trust surface.
 **Date**: 2026-12-06
-**Base**: `origin/main = fee4330d8c57b63a220cee957d5bc5bd529959dd`
+**Base**: analysis snapshot `origin/main = fee4330d8c57b63a220cee957d5bc5bd529959dd`; rebased onto `origin/main = 378b28d37dff9e55cf88b32ce7caae003961153a`
 **Issue**: #697 (`DEBT#548`, `PRODUCT_TRUTH`, `high`, source `vs_perf_attr_2026-11-16`)
-**Related SSOT**: `docs/spec/strict_completeness_binding.md` §5.2a; `docs/spec/workunit_fingerprint_cas_contract.md` §6.1; `docs/spec/productization_contract.md` §6b and the v1 CLI Exit-State Contract; `docs/spec/verification_density.md`; `docs/evidence/vs_vkd1_current_engine_recovery_campaign_2026-11-13.md` §1.2/§4; `src/cli/cli_types.nim:182`; `src/cli/vkd_sync_cli.nim`; `.github/workflows/axiom-operational-slice.yml`; `Makefile:1420-1517`.
+**Related SSOT**: `docs/spec/strict_completeness_binding.md` §5.2a; `docs/spec/workunit_fingerprint_cas_contract.md` §6.1; `docs/spec/productization_contract.md` §6b and the v1 CLI Exit-State Contract; `docs/spec/verification_density.md`; `docs/evidence/vs_vkd1_current_engine_recovery_campaign_2026-11-13.md` §1.2/§4; `src/cli/cli_types.nim:182`; `src/cli/vkd_sync_cli.nim`; `.github/workflows/axiom-operational-slice.yml`; `Makefile:1437-1536`.
 
 ---
 
@@ -108,7 +108,7 @@ However, the CAS `sourceClosureDigest` is defined as "SHA-256 of the closure of 
 
 `src/verification/canonical_cache.nim:96-110` requires four 64-hex digests. The production landscape:
 
-| Input | Contract producer | Production status |
+| Fingerprint input name | Contract-defined producer function | Production status on main |
 |---|---|---|
 | `sourceClosureDigest` | ADR-0017 / P2 closure (CAS contract §2.1) | **No producer** for a work unit. `nodeTf` is a normalized-source transitive fingerprint, not the closure digest (F8). The v5 judgment CAS has a tree-derived test-source closure (`src/verification/tested_tree_closure.nim` ①/③; `semantic_set_derivation.nim` ⑤) — a proven pattern, but test-specific. |
 | `toolchainDigest` | `canonicalExecutionBundleFingerprint` (`src/verification/obligation/identity.nim:218`) | **Defined but no caller.** The existing `ctx.executionBundleFingerprint` is `lean_kernel_boundary.computeBundleDigest` (`lean_kernel_boundary.nim:285`), a measured Lean/Lake/Z3/Nim toolchain composition — a different value from the canonical bundle fingerprint. |
@@ -133,8 +133,8 @@ sourceIdentity = sha256("completeness-source-identity-v1|" & gitRef & "|" &
 - `docs/spec/productization_contract.md` §6b: `VKD = |VKS ∩ certGreen| / |VKS|`; **VKD and VKS-fully-green are targets ('should'), not product-acceptance requirements ('must')**; R7 is non-critical; only coverage overclaim is a hard failure.
 - `config/readiness_policy.json:514-521`: `vksSize: 23`, `numeratorAllowed: ["isVkdAdmissible"]`, `valueIsTargetOnly: true`.
 - `axiom-operational-slice.yml:173-217` runs `make verify-contract-release-e2e-full` (the real prove + certificate + kernel verify + provenance assertion) on every pull request / merge group / main push.
-- `Makefile:1420-1475` (G7-full): `AXIOM_CI=1 bin/ax prove --target normalizeMaxWorkers` must produce canonical `PASS`/`PASS`, exit 0, a current certificate, and a `runAccounting` unit with `verificationOutcome=="SATISFIED"` and `satisfactionSource=="FRESH"`.
-- `Makefile:1476-1517` (R5 negative control): a fresh `AXIOM_STATE_DIR` + `ax prove --fresh` must exit 1 (verification-failure), with a non-PASS verdict — the failure path is actuated.
+- `Makefile:1437-1492` (G7-full): `AXIOM_CI=1 bin/ax prove --target normalizeMaxWorkers` must produce canonical `PASS`/`PASS`, exit 0, a current certificate, and a `runAccounting` unit with `verificationOutcome=="SATISFIED"` and `satisfactionSource=="FRESH"`.
+- `Makefile:1493-1534` (R5 negative control): a fresh `AXIOM_STATE_DIR` + `ax prove --fresh` must exit 1 (verification-failure), with a non-PASS verdict — the failure path is actuated.
 - `.github/workflows/fresh-prove-observation.yml:82-103` already runs `ax prove --fresh` full-scope as a non-authoritative observation.
 
 ### F12 — The existing recovery surface is `ax vkd sync`, but it is manual and ratchet-coupled
@@ -223,7 +223,7 @@ Commands (seeded state; same binary):
 2. Seed `data/verification_scope.lock` + `data/baseline.json` into a state root; run `AXIOM_CI=1 bin/ax prove --target normalizeMaxWorkers`; `bin/ax report --json` → capture `metrics.vkd`.
 3. Create a docs-only commit (or a temp state-only change) without touching `src/`/`config.nims`/`axiom.nimble`/`axiom.lock`; re-run the same prove/report; capture VKD.
 4. Run `make verify-contract-release-e2e-full` and record the target's `satisfactionSource` and the certificate identity.
-5. Record both observations verbatim. If the issue no longer reproduces on `eb4ebd65`, record the new dominant axis; do not proceed on the old premise.
+5. Record both observations verbatim. If the issue no longer reproduces on the current main HEAD, record the new dominant axis; do not proceed on the old premise.
 
 **Completion evidence**: the evidence doc contains the commands, the two VKD values, the e2e result, and the exact HEAD/tree/binary digests.
 
@@ -361,12 +361,12 @@ Tests:
 
 - `docs/spec/strict_completeness_binding.md` §2.3, §5.1, §5.2a.
 - `docs/spec/workunit_fingerprint_cas_contract.md` §2, §6.1.
-- `docs/spec/test_judgment_cas_contract.md` §4 (v1.0.5 9-component closure identity + N-class exclusion table).
-- `docs/spec/head_binding_semantics.md` §2.1a (`|git=` subject identity; certificate key stays separate).
-- `docs/spec/productization_contract.md` §6b, v1 CLI Exit-State Contract.
+- `docs/spec/test_judgment_cas_contract.md` §4 defines the v1.0.5 nine-component closure identity and the N-class exclusion table.
+- `docs/spec/head_binding_semantics.md` §2.1a describes the `|git=` subject identity; the certificate key stays separate.
+- `docs/spec/productization_contract.md` §6b and the v1 CLI Exit-State Contract define the product claim.
 - `docs/spec/verification_density.md`.
 - `docs/evidence/vs_vkd1_current_engine_recovery_campaign_2026-11-13.md` §1.2, §2.2, §4.
-- `.github/workflows/axiom-operational-slice.yml:173-217`; `Makefile:1420-1517`.
+- `.github/workflows/axiom-operational-slice.yml:173-217`; `Makefile:1437-1536`.
 - `.github/workflows/fresh-prove-observation.yml:15,82-103`.
 - `src/cli/cli_types.nim:182`; `src/cli/axiom_engine.nim:1066-1091,6661-6681`.
 - `src/cli/vkd_sync_cli.nim:28-123`; `src/cli/evidence_cli.nim:1-20` (the `ax evidence` namespace is the CAS ledger — why D2 does not use it).
