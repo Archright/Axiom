@@ -3,7 +3,6 @@ import std/json
 import std/os
 import std/strutils
 import core/axiom_pragmas
-const debtMarker430 {.axiomDebt: "DEBT#430".} = true
 
 ## DEBT#430: ci.yml:8 claims "push CI is ax baseline check" but no step invokes
 ## `ax baseline check` (VKD checker). Only the local Makefile:300 ci-bootstrap runs

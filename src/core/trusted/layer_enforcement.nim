@@ -25,11 +25,6 @@ proc findProjectRoot*(start: string): string {.compileTime.} =
       return parent
     current = parent
 
-# QUIRK(DEBT#453): const-context currentSourcePath() returns string; wrapping
-# in LogicalPath would break const evaluation / macro expansion. See
-# docs/spec/artifact_determinism.md §2.4-2.5. Bind the {.axiomDebt.} marker here
-# so the debt_integrity_gate recognizes the open registry entry (AGENTS.md §0.5c).
-const debtMarker453 {.axiomDebt: "DEBT#453".} = true
 
 proc resolveProjectRoot*(): string {.compileTime.} =
   # QUIRK(DEBT#453): currentSourcePath() returns string in const context;

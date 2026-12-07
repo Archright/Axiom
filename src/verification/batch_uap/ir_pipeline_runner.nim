@@ -186,13 +186,13 @@ type
 # must be preserved on early-return paths — the TheaterGuard must not
 # short-circuit obligation counting.
 
-func generatedObligationVerdict*(count: int): ObligationVerdictInfo {.raises: [], axiomDebt: "DEBT#422".} =
+func generatedObligationVerdict*(count: int): ObligationVerdictInfo {.raises: [].} =
   ## Verdict for post-generation exits (CHC loops, BMC-skip, tautology, admission,
   ## legacy encoder, type-level fast-path): kind stays ogrGenerated and the count
   ## is preserved instead of defaulting to 0.
   ObligationVerdictInfo(kind: ogrGenerated, reason: "", obligationCount: count)
 
-func theaterDetectedVerdict*(count: int): ObligationVerdictInfo {.raises: [], axiomDebt: "DEBT#423".} =
+func theaterDetectedVerdict*(count: int): ObligationVerdictInfo {.raises: [].} =
   ## TheaterGuard verdict (ADR-0014 §4): a theater-classified target is recorded
   ## with the distinguishable reason "theater_detected" AND the generated
   ## obligation count is preserved (the guard fails closed, it does not bypass

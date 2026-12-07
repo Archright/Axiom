@@ -219,7 +219,7 @@
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c33cf368bbc730ac7a86119cc1480a584262c707"
+      "sha": "c88090cfd0c07fc7e3364f29876522b51f4b1fb5"
     },
     "src/cli/precompile_gates.nim": {
       "mode": "100644",
@@ -299,7 +299,7 @@
     "src/cli/shared/proof_hydration.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "600121a9cc31847c15e87b4a4440a7ebe4f23de7"
+      "sha": "ddbcd77858d2d82e9e28dbd086637d68cbec25f8"
     },
     "src/cli/topology_cli.nim": {
       "mode": "100644",
@@ -1474,7 +1474,7 @@
     "src/core/proof/source_fingerprint.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "14698bde5bf34e467383b6e993e0f487c1c94bf8"
+      "sha": "83f1153dc80cfed2fee230f38849db78b6a61da6"
     },
     "src/core/provenance_guard.nim": {
       "mode": "100644",
@@ -1919,7 +1919,7 @@
     "src/core/trusted/architecture_invariants.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4654fdd9192ac4c2fabfa5a60190153dda0252d1"
+      "sha": "d5a9f3264cd481064dc04d28419b758659c152aa"
     },
     "src/core/trusted/asset_collector.nim": {
       "mode": "100644",
@@ -1969,7 +1969,7 @@
     "src/core/trusted/axiom_pragmas_macros.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e88892b18b881da467749d17a5a833806111458d"
+      "sha": "addc94ff0a2df9db3d7904039a28592bceb8233a"
     },
     "src/core/trusted/axiom_pragmas_procs.nim": {
       "mode": "100644",
@@ -2129,7 +2129,7 @@
     "src/core/trusted/layer_enforcement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6e1eb144e27670227230927a47a0eb9214c3e968"
+      "sha": "c3f2abae657776059affe7ed2a58b3d24a6a097f"
     },
     "src/core/trusted/layer_rules.nim": {
       "mode": "100644",
@@ -2154,7 +2154,7 @@
     "src/core/trusted/private/chc_build_result.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9186698878b3b7fe98c329e46f318603ac0ffd12"
+      "sha": "9931f1d49db2afdac707df5b9b0b98dac3501162"
     },
     "src/core/trusted/private/chc_types.nim": {
       "mode": "100644",
@@ -2784,7 +2784,7 @@
     "src/gate/config_loader.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3f5bc290bc53dbac95f05e67fb1a9ac5549f8e29"
+      "sha": "6e5cdc1246474e076f82fde69358da78d49833de"
     },
     "src/gate/daemon/content_hash.nim": {
       "mode": "100644",
@@ -3019,7 +3019,7 @@
     "src/gate/orchestrator/hook/memo.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b32ba54df5ac67af81562f81e07a39ac1f63c90c"
+      "sha": "f14255bebb3c867f2991ee8fc83e8a42e6f04870"
     },
     "src/gate/orchestrator_hook.nim": {
       "mode": "100644",
@@ -3489,7 +3489,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a06ec1fadae932a1623cc1d3137ab4ff9ecd6f12"
+      "sha": "7f06ad835d6eac6f34d0e29455bbe9f779d9631e"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
@@ -3569,7 +3569,7 @@
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5e7c835ab39f54dcc4259c04f8258e46333376ef"
+      "sha": "b27a9799e0bc22a2c579be23f0fa3325e48945eb"
     },
     "src/verification/cert_vault_role.nim": {
       "mode": "100644",
@@ -3579,7 +3579,7 @@
     "src/verification/cert_writer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "94139cb62ccc28294ff78614df212ca2d4e73861"
+      "sha": "95b3640c1de2c9ffcc614b1e63e207b68bffad5d"
     },
     "src/verification/certificate_eligibility.nim": {
       "mode": "100644",
@@ -3879,7 +3879,7 @@
     "src/verification/obligation/lean_kernel_boundary.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2fbf043a4aea9bf3397fdd1df490f29c87c06233"
+      "sha": "d93b215d83c69adcd1b48989ca79b35128f31032"
     },
     "src/verification/obligation/measured_digests.nim": {
       "mode": "100644",
@@ -4274,7 +4274,7 @@
     "src/verification/state_persistence.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "89aef72cd1a5116b02d0b98d3ccf63727465756b"
+      "sha": "729553e41a77bc846bfb22358a341d9b82a41853"
     },
     "src/verification/static_rules.nim": {
       "mode": "100644",

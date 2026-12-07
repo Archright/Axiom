@@ -30,10 +30,6 @@ import core/macros/best_effort
 # currentSourcePath() returns absolute path — safe for CI/submodule environments
 # CRLF→LF normalization ensures cross-platform hash consistency
 import std/hashes
-# QUIRK(DEBT#454): const-context currentSourcePath() returns string; wrapping in
-# LogicalPath would break const evaluation and staticRead requirements. See
-# docs/spec/artifact_determinism.md §2.4-2.5. Bind marker for debt_integrity_gate.
-const debtMarker454 {.axiomDebt: "DEBT#454".} = true
 # QUIRK(DEBT#454): currentSourcePath() returns string in const context;
 # wrapping in LogicalPath would break const evaluation and staticRead requirements.
 # Deferred per plan §2 — PhysicalPath remains until runtime refactor.

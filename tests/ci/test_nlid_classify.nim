@@ -137,13 +137,32 @@ suite "nlid prose-block unit extraction (issue #359 false-positive fix)":
     check blocks[0].text == "normal prose line here."
     check blocks[1].text == "more prose follows."
 
-  test "64-hex data anchor is not prose":
+  test "whitespace-free hex digest is not a prose unit":
     let lines = @[nl(1, "4e08b7a60e0547c54f92fa8126366033aee8cd8eac5ce533ce555c720302b651")]
     let blocks = buildNlidBlocks(lines)
     check blocks.len == 0
 
-  test "hex-like words inside prose are still prose":
-    let lines = @[nl(1, "The cafe facade faded; a dead-beef feed remained.")]
+  test "uppercase hex digest is not a prose unit":
+    let lines = @[nl(1, "4E08B7A60E0547C54F92FA8126366033AEE8CD8EAC5CE533CE555C720302B651")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 0
+
+  test "a digest line splits surrounding prose blocks":
+    let lines = @[nl(1, "prose above the anchor."),
+                  nl(2, "c6d0cf958ee224b6cb17ec1318abfe00f273f09bd46e80e46724bb7822ab3200"),
+                  nl(3, "prose below the anchor.")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 2
+    check blocks[0].text == "prose above the anchor."
+    check blocks[1].text == "prose below the anchor."
+
+  test "a digest token inside a sentence keeps the line as prose":
+    let lines = @[nl(1, "The anchor 4e08b7a60e0547c54f92fa8126366033aee8cd8eac5ce5 is English prose.")]
+    let blocks = buildNlidBlocks(lines)
+    check blocks.len == 1
+
+  test "a short hex-like token does not exclude the line":
+    let lines = @[nl(1, "deadbeef is a short technical token.")]
     let blocks = buildNlidBlocks(lines)
     check blocks.len == 1
 

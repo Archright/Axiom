@@ -255,7 +255,7 @@ proc writeCertificateFromUapResult*(
   kaa: Option[KernelAcceptanceAttestation] = none(KernelAcceptanceAttestation);
   evidence: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence);
   rustBoundedClaim: Option[RustBoundedClaim] = none(RustBoundedClaim)
-): bool {.axiomDecision(id = "DECISION-0628", reason = "Write guard for canonical path enforced before UAP certificate writing", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v32"), raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect], axiomDebt: "DEBT#447".} =
+): bool {.axiomDecision(id = "DECISION-0628", reason = "Write guard for canonical path enforced before UAP certificate writing", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v32"), raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect]} =
   doAssert irHash.len > 0, "CAVA Integrity Violation: irHash cannot be empty"
   let canonicalDir = resolveCertificate(cvCanonicalRead)
   let runtimeCanonicalDir = resolveCertificate(cvRuntimeCanonical)

@@ -1,11 +1,5 @@
 # nim-check: skip (include fragment — not an independent translation unit)
 axiomLayer "domain"
-# QUIRK(DEBT#455): macro/template instantiationInfo(-1,true).filename and
-# currentSourcePath() embeddings (axiomLayerGuard, axiomLayerGuardAutoImpl,
-# enforceFacadePattern, verifySpecification, ...) return string in macro context
-# and cannot be wrapped in LogicalPath without breaking macro expansion. See
-# docs/spec/artifact_determinism.md §2.4-2.5. Bind marker for debt_integrity_gate.
-const debtMarker455 {.axiomDebt: "DEBT#455".} = true
 
 template axiomGate*(gateId: static string) {.pragma.}
 template axiom*(val: untyped = "") {.pragma.}

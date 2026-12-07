@@ -14,8 +14,7 @@ import core/utils/io_utils
 import core/boundary/boundary_extractor
 import core/axiom_pragmas
 
-## DEBT#418: Directory/Documentation Debt Audit — 141 machine-grounded findings across src/, config, docs.
-proc buildMinimalSmt(nodeId: string; sourceCode: string; impactIndex: int): string {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDebt: "DEBT#418".} =
+proc buildMinimalSmt(nodeId: string; sourceCode: string; impactIndex: int): string {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]} =
   if sourceCode.len == 0:
     return ""
   let boundaries = extractBoundaries(nodeId, sourceCode)

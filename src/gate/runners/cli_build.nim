@@ -12,7 +12,6 @@ axiomLayer "gate"
 ## If stale, logs a warning and optionally rebuilds.
 ## Part of L2 Functional gate layer.
 import core/axiom_pragmas
-const cliBuildDebtMarker {.axiomDebt: "DEBT#434".} = true
 import std/os
 import core/trusted/axiom_pragmas_lite
 import core/utils/repo_root

@@ -3627,10 +3627,10 @@
       "severity": "warning"
     },
     {
-      "id": "31348af1927e01362ab664ba6a538d4afb2968a4c29a200ea321c7479dbcff86",
+      "id": "c6d0cf958ee224b6cb17ec1318abfe00f273f09bd46e80e46724bb7822ab3200",
       "rule": "SOLID",
       "file": "src/verification/obligation/lean_kernel_boundary.nim",
-      "detail": "[soc-surface-area] src/verification/obligation/lean_kernel_boundary.nim:346 function canonicalLeanKernelCheck spans 106 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/obligation/lean_kernel_boundary.nim:346 function canonicalLeanKernelCheck spans 105 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
