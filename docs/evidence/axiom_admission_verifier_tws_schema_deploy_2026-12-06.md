@@ -10,6 +10,12 @@
   **UNEXECUTED**.
 - This record changes no code, workflow, config, App, ruleset, or runtime path.
 
+## Supersession (2026-12-07)
+
+- Rotation 1 has landed via PR #1069, merge `5baaa292`; `config/trusted_writer_set.json` on `main` contains `trustedWriterJobs: []`.
+- The statements at `:8` ("Rotation 1 ... UNEXECUTED") and at `:119` and `:123-125` are superseded by that landing. Rotation 3 remains unexecuted.
+- The live runbook is `docs/spec/385_trusted_writer_jobs_design.md` §0.3/§0.5.
+
 ## Authority
 
 - App owner: GitHub user `wintrover` (owner of App `5795152`,

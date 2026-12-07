@@ -104,3 +104,8 @@ verify_trusted_writer_set: PASS — contents:write holders == TrustedWriterSet =
 
 - Exact queue enqueue time is not recorded; merge_group runs started at
   `2026-12-06T16:19:09Z` and the merge completed at `2026-12-06T16:24:48Z`.
+
+## Erratum (2026-12-07)
+
+- At `:28`, `47671595862` is the workflow run id, not the App check-run id. The App check-run id is `146151760401` (App `5795152`, conclusion `success`, head SHA `008a70d63d1ce376e95f9b5c6941b2ea0bba8f4a`), verified with `gh api repos/Archright/Axiom/check-runs/146151760401` and `gh pr checks 1069 --repo Archright/Axiom`.
+- The statement at `:70-72` that `trusted-writer-set.yml` has no `merge_group` trigger was true at the R1 merge. PR #1073 (merge `fa9d3401`) later added the trigger; the observed merge-group run is `47678071339`. This does not alter the R1 observation.
