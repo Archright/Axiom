@@ -1303,16 +1303,19 @@ jobs:
 
       # The oracle-evidence re-verification derives Δ with
       # `git diff <decision.base> <decision.head>`; the default depth-1
-      # checkout lacks the base OID and the gate (correctly) fails closed on
-      # that. Fetch exactly the base commit the decision names — no full
-      # history download, and no reinterpretation of a missing object.
-      - name: Fetch decision base object (the gate's Δ needs both OIDs)
+      # checkout holds neither (it checks out the merge ref), and the gate
+      # (correctly) fails closed on a missing object. Fetch exactly the two
+      # OIDs the decision names — no full history download, and no
+      # reinterpretation of a missing object.
+      - name: Fetch decision base/head objects (the gate's Δ needs both OIDs)
         run: |
           set -euo pipefail
-          base="$(python3 -c 'import json; print(json.load(open("decision-dir/decision.json"))["base"])')"
-          echo "$base" | grep -Eq '^[0-9a-f]{40}$' \
-            || { echo "::error::decision base is not a 40-hex OID: '$base'"; exit 1; }
-          git fetch --no-tags --depth=1 origin "$base"
+          base="$(python3 -c 'import json; d=json.load(open("decision-dir/decision.json")); print(d["base"], d["head"])')"
+          for oid in $base; do
+            echo "$oid" | grep -Eq '^[0-9a-f]{40}$' \
+              || { echo "::error::decision OID is not 40-hex: '$oid'"; exit 1; }
+          done
+          git fetch --no-tags --depth=1 origin $base
 
       - name: Download reconcile verifier
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
