@@ -589,7 +589,7 @@ jobs:
       actions: read
       pull-requests: read
       attestations: read
-    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@f8b030dd970af06c353d02c01e4fa94a7e1f0967
+    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@a22b8e2881dc5c3fbd2d3fc277a1a403631ace2f
     with:
       stage: prepare
       runId: ${{ github.run_id }}
@@ -652,7 +652,7 @@ jobs:
       actions: read
       pull-requests: read
       attestations: read
-    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@f8b030dd970af06c353d02c01e4fa94a7e1f0967
+    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@a22b8e2881dc5c3fbd2d3fc277a1a403631ace2f
     with:
       stage: publish
       runId: ${{ github.run_id }}
@@ -687,7 +687,7 @@ jobs:
     if: ${{ !cancelled() && needs.closure-deriver.result == 'success' }}
     permissions:
       contents: read
-    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@80bb11023d1484959fb3050bfe94b9304eb462fb
+    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@16faef63441bc64c7a377657d4c749a6a5e185ef
     with:
       target_sha: ${{ github.sha }}
       force_full: false
