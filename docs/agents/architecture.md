@@ -16,6 +16,7 @@
   - **f×g×h Rule Engine** (`src/core/diagnostics/refactoring_engine.nim`): Maps complexity signals to refactoring templates with Z3 equivalence validation.
   - **CEGAR→BMC Bridge** (`src/verification/cegar_bmc_bridge.nim`): CEGAR counterexample → concrete BMC witness trace.
   - **Escalation Strategy**: 3 consecutive Z3 rejections → `refactoringEscalated` → human architect handoff.
+  - **Resource-Exhaustion Escalation**: A deterministic resource exhaustion (gas or fixed rlimit) is `INFEASIBLE`/no-verdict and MUST NOT be converted to PASS/FAIL. Default escalation is a preregistered, bounded, schema-driven property-directed reduction, modular decomposition, or soundness-certified incremental reuse under [proof_resource_exhaustion_contract.md](../spec/proof_resource_exhaustion_contract.md). Sub-obligations MUST exactly cover the original closure ([proof_dependency_closure.md](../spec/proof_dependency_closure.md) §5–6); reuse MUST follow [workunit_fingerprint_cas_contract.md](../spec/workunit_fingerprint_cas_contract.md). Host-memory/wall-clock events are operational failures, not semantic triggers. A decomposed result is never a single end-to-end proof; a new automatic decomposer is a separate EXPANSION.
 
 ### 1.1a Closed-World Build & Immutable Policy Artifacts
 
