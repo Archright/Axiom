@@ -76,6 +76,34 @@
 - **비내장 toolchain**: DC5의 바이너리는 capsule에 내장되지 않아도 된다 — 공개 출처에서 digest로 획득·검증되면 된다. 획득 불가·digest 불일치는 `proofValidity`/`reproducibility`를 `UNKNOWN`/`FAIL`로 만든다.
 - **금지**: capsule을 "self-contained certification"·"producer authentication"·"durable audit ledger"로 표기하는 것. authenticity는 capsule 외부 anchor(GitHub run/artifact identity + pinned release/policy)로만 성립한다 ([evidence_capsule_contract.md](./evidence_capsule_contract.md) §5).
 
+## §1d. Stage 3 Closure Prerequisite — Owner-Approved Readiness Scope (v1, 2026-12-07)
+
+> Status: Ratified contract amendment under PRODUCT_CONTRACT authority. This is a planning-boundary amendment, not a Stage 3 readiness GO and not a product-surface change.
+> Normative plan: [stage3_decomposer_expansion_contract.md](./stage3_decomposer_expansion_contract.md). Closure rules: [proof_dependency_closure.md](./proof_dependency_closure.md).
+
+**Owner approval and hard-gate record**:
+
+- The human architect approved the Stage 3 boundary, the `property-directed-reduction` first schema, the terminal mapping, and the evidence plan as planning inputs on 2026-12-07.
+- The human architect authorized implementation of **readiness prerequisite 1 only**: a deterministic proof dependency closure calculator and verifier with inclusion/exclusion grounds, F1-F5 fail-closed behavior, and tests.
+- This approval does not authorize a runner, an automatic decomposer, claim composition, CAS integration, schema-registry execution, terminal conversion, or any new verdict/status/exit-code/certificate/gate/public field.
+- Every later prerequisite and the runner remain subject to their own scoped approval; the Stage 3 plan's owner-approval requirement is not satisfied by this amendment for those later items.
+
+**Authorized closure-prerequisite scope**:
+
+- Compute a deterministic transitive necessary-dependency closure from a document-defined proposition identity and roots plus a pinned extraction-artifact identity.
+- Recompute the closure from recorded observations and reject a mismatch.
+- Record an inclusion ground for every closure member and an exclusion ground for every non-member.
+- Enforce F1 missing/uncertain dependency, F2 missing surrogate contract, F3 hand-model overclaim, F4 stale or unverifiable evidence, and F5 extractor-capability-based expansion.
+- Test determinism, exact membership, ground coverage, cycles, opaque handling, and every F1-F5 rule.
+
+**Boundary and non-goals**:
+
+- Stage 3 remains a separate EXPANSION; the original Stage 2 terminal remains `INFEASIBLE`.
+- A decomposed or reduced result is never a single end-to-end proof; `INFEASIBLE`, OOM, timeout, and no-verdict remain no-verdict.
+- Host-memory, wall-clock, scheduler, and OS-freeze events are operational failures, not semantic triggers; no retry or envelope enlargement is authorized.
+- No CI wiring, product surface, public metric, certificate, gate, or baseline is changed by the closure prerequisite.
+- The closure calculator is a pure prerequisite; it does not execute a decomposition or produce a claim.
+
 ---
 
 ## §2. Readiness Invariant Registry
