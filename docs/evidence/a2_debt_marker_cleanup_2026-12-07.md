@@ -77,6 +77,21 @@ improved reading. This is the class (iii) stale-anchor case defined by
 re-anchored in place (id and detail only, two changed lines), and no other
 baseline entry moved.
 
+Fourteen of the changed files are members of the trusted checker tree closure,
+so their recorded values also required a re-anchor. The closure path set is
+unchanged, which means the anchored path-set digest did not move. The derived
+closure was produced from the branch head, and the canonical writer updated
+only the changed value records in `config/trusted_checker_closure.json`. The
+rotation pin preflight then reported that the pin at the branch head anchors
+the derived closure.
+
+The CI run also exposed a publication gate false positive: the national
+language detector read the two machine-generated hexadecimal anchor files as
+non-English prose. The classifier now excludes a whitespace-free hexadecimal
+digest from prose units, matching the existing exclusion of pure code lines.
+Unit tests pin the boundary: a digest line is skipped, a digest token inside a
+sentence keeps the line, and a short hex-like token is not excluded.
+
 ## Verification
 
 The debt marker gate scanned all remaining pragmas and reported six markers,
