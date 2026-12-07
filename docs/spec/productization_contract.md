@@ -81,14 +81,14 @@
 > Status: Ratified contract amendment under PRODUCT_CONTRACT authority. This is a planning-boundary amendment, not a Stage 3 readiness GO and not a product-surface change.
 > Normative plan: [stage3_decomposer_expansion_contract.md](./stage3_decomposer_expansion_contract.md). Closure rules: [proof_dependency_closure.md](./proof_dependency_closure.md).
 
-**Owner approval and hard-gate record**:
+**Owner approval and hard-gate record**. The owner approval and the hard-gate record are as follows:
 
 - The human architect approved the Stage 3 boundary, the `property-directed-reduction` first schema, the terminal mapping, and the evidence plan as planning inputs on 2026-12-07.
 - The human architect authorized implementation of **readiness prerequisite 1 only**: a deterministic proof dependency closure calculator and verifier with inclusion/exclusion grounds, F1-F5 fail-closed behavior, and tests.
 - This approval does not authorize a runner, an automatic decomposer, claim composition, CAS integration, schema-registry execution, terminal conversion, or any new verdict/status/exit-code/certificate/gate/public field.
 - Every later prerequisite and the runner remain subject to their own scoped approval; the Stage 3 plan's owner-approval requirement is not satisfied by this amendment for those later items.
 
-**Authorized closure-prerequisite scope**:
+**Authorized closure-prerequisite scope**. The authorized work is limited to the following readiness prerequisite:
 
 - Compute a deterministic transitive necessary-dependency closure from a document-defined proposition identity and roots plus a pinned extraction-artifact identity.
 - Recompute the closure from recorded observations and reject a mismatch.
@@ -96,7 +96,7 @@
 - Enforce F1 missing/uncertain dependency, F2 missing surrogate contract, F3 hand-model overclaim, F4 stale or unverifiable evidence, and F5 extractor-capability-based expansion.
 - Test determinism, exact membership, ground coverage, cycles, opaque handling, and every F1-F5 rule.
 
-**Boundary and non-goals**:
+**Boundary and non-goals**. The following boundaries apply to this closure-prerequisite amendment:
 
 - Stage 3 remains a separate EXPANSION; the original Stage 2 terminal remains `INFEASIBLE`.
 - A decomposed or reduced result is never a single end-to-end proof; `INFEASIBLE`, OOM, timeout, and no-verdict remain no-verdict.

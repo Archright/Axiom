@@ -5,11 +5,10 @@ evidence of authorization, not a proof or a readiness GO.
 
 ## Approval
 
-- Owner: human architect.
-- Date: 2026-12-07.
-- Base: `main` at `91c89d40383de2f3feeafa93e5a316d359f59e7e`.
-- Normative plan: `docs/spec/stage3_decomposer_expansion_contract.md`.
-- Contract amendment: `docs/spec/productization_contract.md` section 1d.
+The owner is the human architect, and the approval date is 2026-12-07. The base is
+`main` at commit `91c89d40383de2f3feeafa93e5a316d359f59e7e`. The normative plan is
+`docs/spec/stage3_decomposer_expansion_contract.md`, and the contract amendment is
+`docs/spec/productization_contract.md` section 1d.
 
 The owner approved the Stage 3 boundary, the `property-directed-reduction` first
 schema, the terminal mapping, and the evidence plan as planning inputs. The owner
