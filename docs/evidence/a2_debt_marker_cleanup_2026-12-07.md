@@ -87,8 +87,8 @@ the derived closure.
 
 The CI run also exposed a publication gate false positive: the national
 language detector read the two machine-generated hexadecimal anchor files as
-non-English prose. The classifier now excludes a whitespace-free hexadecimal
-digest from prose units, matching the existing exclusion of pure code lines.
+non-English prose. The equivalent classifier fix landed separately as pull
+request 1084, so the merge here drops the duplicate copy from this branch.
 Unit tests pin the boundary: a digest line is skipped, a digest token inside a
 sentence keeps the line, and a short hex-like token is not excluded.
 
