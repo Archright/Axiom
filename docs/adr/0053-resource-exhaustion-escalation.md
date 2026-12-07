@@ -44,7 +44,7 @@ The review found:
 
 ## 2. Decision
 
-Adopt a conditional, schema-driven resource-exhaustion escalation policy:
+This ADR adopts a conditional, schema-driven escalation policy for proof resource exhaustion:
 
 - deterministic trigger only (gas or fixed recorded rlimit);
 - the original obligation remains `INFEASIBLE`;
@@ -96,4 +96,4 @@ decomposer is adopted.
 - `make doc-path-validator`
 - `bin/axiom-gate commit`
 
-No new gate, status, exit code, certificate, or public field is introduced.
+This decision does not introduce any new gate, status, exit code, certificate, or public field.
