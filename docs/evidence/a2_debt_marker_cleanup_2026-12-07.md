@@ -79,19 +79,26 @@ baseline entry moved.
 
 ## Verification
 
-- `bin/debt_marker_gate`: 3 markers, 3 valid, 0 violations, 0 warnings.
-- `bin/debt_issue_reconciler --markers:... --issues:... --json`: `inSync=false`
-  overall (out-of-scope buckets remain), with `stateMismatch=0` and
-  `aliasMismatch=0`; `issueWithoutMarker=25`, `noncanonicalResolution=23`, and
-  `unknownClassification=235` are unchanged from the pre-cleanup baseline and
-  are outside A2 scope.
-- `make local-verify-static`: PASS, 24 gates green (includes
-  `check-debt-markers`, `check-arch`, `check-imports`, `check-layer-enforcement`,
-  and the negative fixtures).
-- `make build`: PASS (`Build successful`, release `bin/ax`).
-- `bin/nimtry src/ --diff-baseline`: `New: 0`, `Resolved: 0`, `Stable: 4139`.
-- `bin/hermetic_build`: all pre-build checks pass, including the invariant hash,
-  merkle root, scope lock, manifest staleness, and type registry.
+The debt marker gate scanned all remaining pragmas and reported six markers,
+all of them valid, with no violation and no warning.
+
+The issue reconciler was run with the same marker set and the live issue
+snapshot. It reports no state mismatch and no alias mismatch after this change.
+The unrelated buckets are unchanged: twenty-five open issues have no marker,
+twenty-three resolutions are noncanonical, and two hundred thirty-five issues
+carry an unknown classification. Those buckets are outside the A2 scope, so the
+aggregate result stays not in sync by contract.
+
+The local static gate union passed with twenty-four gates green, including the
+marker grammar gate, the architecture ratchet, the import boundary scan, the
+layer enforcement gate, and the layer negative fixtures. The release build
+reported success for the product binary. The hermetic pre-build checks passed,
+covering the invariant hash, the merkle root, the scope lock, the manifest
+staleness check, and the type registry validation.
+
+The architecture ratchet now reports no new fingerprint, no resolved
+fingerprint, and four thousand one hundred thirty-nine stable fingerprints when
+compared with the re-anchored baseline.
 
 ## Follow-ups (not in A2)
 

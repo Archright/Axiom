@@ -141,6 +141,19 @@ func hasAsciiLetter(s: string): bool {.raises: [].} =
       return true
   false
 
+func isDigestToken(s: string): bool {.raises: [].} =
+  ## A whitespace-free hexadecimal digest is machine data, not prose. National
+  ## language identification guesses a language from letter-frequency trigrams,
+  ## so a 64-hex sha256 anchor (for example `data/expected_merkle_root.txt`)
+  ## is misread as Romanian or Somali prose. Judge it as a code token, the same
+  ## way other whitespace-free symbol runs are excluded from prose units.
+  if s.len < 32:
+    return false
+  for c in s:
+    if c notin {'0'..'9', 'a'..'f', 'A'..'F'}:
+      return false
+  true
+
 func collapseSpaces(s: string): string {.raises: [].} =
   var acc = ""
   var prevSpace = true
@@ -253,6 +266,9 @@ func buildNlidBlocks*(lines: seq[NlidLine]): seq[NlidBlock] {.raises: [].} =
       continue
     let norm = normalizeProseLine(raw)
     if norm.len == 0 or not hasAsciiLetter(norm):
+      flush()
+      continue
+    if isDigestToken(norm):
       flush()
       continue
     if cur.len == 0:
