@@ -6,14 +6,23 @@ evidence record only. It does not change a claim, verdict, status, exit code,
 gate, certificate, or public field, and it does not claim a formal proof of the
 witness. The lane terminal remains `INFEASIBLE`.
 
-**Stage 2 spec**: `docs/spec/serde_ap_enum_drop_elision_diagnostic.md` at commit
-`107fa704fb96dea0df0dab2e23b9f8c8d5f47887`.
-**Stage 2 evidence**: `docs/evidence/serde_ap_enum_drop_elision_diagnostic_2026-12-07.md`
-at commit `8c9f8ae8d42ac9427c841f151fd2dd08782746d1`.
-**Pull request**: #1081, "docs: close serde_json AP enum Kani experiment at
-INFEASIBLE after drop-elision diagnostic".
-**Predecessor evidence**: `docs/evidence/serde_json_ap_enum_formal_witness_2026-12-07.md`.
-**Contract**: `docs/spec/proof_resource_exhaustion_contract.md`.
+**Stage 2 spec**: the preregistration specification is the document listed below,
+at the recorded commit. **Stage 2 evidence**: the executed diagnostic evidence is
+the document listed below, at the recorded commit. **Pull request**: #1081,
+"docs: close serde_json AP enum Kani experiment at INFEASIBLE after drop-elision
+diagnostic". **Predecessor evidence**: the predecessor formal-witness evidence is
+the document listed below. **Contract**: the governing resource-exhaustion
+contract is the document listed below.
+
+```text
+spec path              docs/spec/serde_ap_enum_drop_elision_diagnostic.md
+spec commit            107fa704fb96dea0df0dab2e23b9f8c8d5f47887
+evidence path          docs/evidence/serde_ap_enum_drop_elision_diagnostic_2026-12-07.md
+evidence commit        8c9f8ae8d42ac9427c841f151fd2dd08782746d1
+pull request           #1081
+predecessor evidence   docs/evidence/serde_json_ap_enum_formal_witness_2026-12-07.md
+contract               docs/spec/proof_resource_exhaustion_contract.md
+```
 
 ## 1. Preregistered artifacts and pull-request head
 
@@ -71,13 +80,23 @@ Each run above was observed with `event: merge_group`, `status: completed`,
 
 ## 3. Required contexts
 
-The repository merge-admission policy (`config/policy/merge_admission.json`)
-lists six required contexts behind the merge queue: `admission-check`,
-`bsec-integrity`, `generation-acceptance`, `axiom-operational-slice`,
-`publication-integrity`, and `readiness-verdict`. The active `main` ruleset
-observed during this review (ruleset `27097366`) requires the same six
-contexts. It requires `admission-check` from integration `5795152` (the
-admission verifier App) and the other five from the GitHub Actions integration.
+The repository merge-admission policy, stored at the path shown below, lists
+six required contexts behind the merge queue.
+
+```text
+policy path        config/policy/merge_admission.json
+required contexts  admission-check
+                   bsec-integrity
+                   generation-acceptance
+                   axiom-operational-slice
+                   publication-integrity
+                   readiness-verdict
+```
+
+The active main ruleset observed during this review, ruleset 27097366,
+requires the same six contexts. It requires the admission check from
+integration 5795152, the admission verifier App, and the other five from the
+GitHub Actions integration.
 
 On the pull-request head, the status-check rollup reports every one of these
 contexts as `SUCCESS`. In the merge group, the corresponding jobs also report
@@ -137,7 +156,9 @@ After the Stage 2 merge, `origin/main` advanced to
 unrelated debt-marker cleanup that merged at `2026-12-07T09:18:40Z`. The merge
 commit `cc73f55e` has parents `0ed458fd7f5018a7e410ce7ef8baf0f3cbed649b` and
 `05365e206cfbf82cbf390a5c7de95e673e0a695b`. The Stage 2 merge commit remains
-`0ed458fd`; the later advance does not alter this acceptance record.
+`0ed458fd`; the later advance does not alter this acceptance record. A later
+NLID policy fix, pull request #1084, advanced main to 9e21cba3 and is
+unrelated to Stage 2.
 
 ## 7. Verification method
 
