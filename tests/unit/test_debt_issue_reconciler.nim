@@ -218,6 +218,21 @@ suite "issue form classification":
     let report = reconcile(@[], @[iss])
     check dkStateResolutionConflict in kindsOf(report)
 
+  test "open WONT_FIX with status:accepted is a canonical live exception":
+    let iss = formIssue(112, "DEBT#112 leak", "OPEN",
+      @["debt", "severity:low", "product-truth:non-product", "status:accepted"],
+      formBody("accepted", "low", "NON_PRODUCT", "WONT_FIX"))
+    let report = reconcile(@[], @[iss])
+    check dkStateResolutionConflict notin kindsOf(report)
+    check dkLifecycleLabelConflict notin kindsOf(report)
+
+  test "open WONT_FIX without status:accepted still conflicts":
+    let iss = formIssue(113, "DEBT#113 leak", "OPEN",
+      @["debt", "severity:low", "product-truth:non-product"],
+      formBody("open", "low", "NON_PRODUCT", "WONT_FIX"))
+    let report = reconcile(@[], @[iss])
+    check dkStateResolutionConflict in kindsOf(report)
+
   test "noncanonical resolution is classified, not unclassified":
     let iss = formIssue(107, "DEBT#107 leak", "CLOSED",
       @["debt", "severity:low", "product-truth:non-product"],
@@ -229,11 +244,31 @@ suite "issue form classification":
   test "theater kind without source is a classified ambiguity":
     let iss = formIssue(108, "DEBT#108 leak", "CLOSED",
       @["debt", "severity:low", "kind:theater", "product-truth:non-product"],
-      formBody("closed", "low", "NON_PRODUCT", "FIXED", "Theater/Test"),
+      formBody("closed", "low", "NON_PRODUCT", "FIXED", "Theater/Test",
+        "theater_audit"),
       "COMPLETED")
     let report = reconcile(@[], @[iss])
     check dkTheaterLabelAmbiguous in kindsOf(report)
     check report.unclassifiedCount == 0
+
+  test "theater kind from another audit needs no theater_audit label":
+    let iss = formIssue(114, "DEBT#114 leak", "CLOSED",
+      @["debt", "severity:low", "kind:theater", "product-truth:non-product"],
+      formBody("closed", "low", "NON_PRODUCT", "FIXED", "Theater/Test",
+        "authority_identity_binding_audit_2026-10-03"),
+      "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check dkTheaterLabelAmbiguous notin kindsOf(report)
+    check report.inSync
+
+  test "theater_audit body source still requires source:theater_audit":
+    let iss = formIssue(115, "DEBT#115 leak", "CLOSED",
+      @["debt", "severity:low", "kind:theater", "product-truth:non-product"],
+      formBody("closed", "low", "NON_PRODUCT", "FIXED", "Theater/Test",
+        "theater_audit"),
+      "COMPLETED")
+    let report = reconcile(@[], @[iss])
+    check dkTheaterLabelAmbiguous in kindsOf(report)
 
   test "stateReason must agree with the resolution":
     let iss = formIssue(109, "DEBT#109 leak", "CLOSED",
