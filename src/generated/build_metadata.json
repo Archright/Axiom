@@ -1,9 +1,9 @@
 {
   "generatorVersion": 2,
-  "generatedAt": "2026-12-03T20:17:34Z",
-  "commitCount": 0,
-  "gitHash": "unknown",
-  "hooksPath": "",
+  "generatedAt": "2026-12-07T14:51:12Z",
+  "commitCount": 1805,
+  "gitHash": "eb3e47e",
+  "hooksPath": ".githooks",
   "z3Version": "4.13.3",
   "glibcVersion": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
   "sourceFileList": [
@@ -388,6 +388,7 @@
     "core/proof/proof_artifact.nim",
     "core/proof/proof_budget.nim",
     "core/proof/proof_cache.nim",
+    "core/proof/proof_dependency_closure.nim",
     "core/proof/proof_integrity.nim",
     "core/proof/proof_tactics_catalog.nim",
     "core/proof/proof_universe_lock.nim",
@@ -1452,8 +1453,8 @@
     "validate_runners.nim",
     "verification_auditor_gate.nim"
   ],
-  "featureManifestMtime": 1796306958,
-  "newestFeatureMtime": 1796306958,
+  "featureManifestMtime": 1796654316,
+  "newestFeatureMtime": 1796654318,
   "nimblePackage": "axiom",
   "nimVersion": "Nim Compiler Version 2.2.10 [Linux: amd64]"
 }
