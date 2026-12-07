@@ -826,7 +826,7 @@ FROZEN·App trust surface 경로를 포함하지 않으므로 **정상 merge que
 이 `PASS pv=112`인지, (ii) TCB(`src/gate/runners/import_encapsulation_gate.nim`)의 MODIFY와
 `src/gate/` 하위의 미등록 신규 파일 ADD가 여전히 `SURFACE_FORBIDDEN`인지, (iii) `nimtry_cli.nim`을
 수정한 본문 PR이 `admission-check`(app 5795152)를 정상 수령하는지 확인한다. (ii)가
-실패하면 이 개정은 검증 약화이므로 즉시 revert 대상이다.
+If this fails, the amendment weakens verification and is an immediate revert target.
 
 ---
 
