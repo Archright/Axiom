@@ -1182,7 +1182,7 @@ jobs:
   gateway-identity-gate:
     needs: [gateway-shard, select, sl09-scope]
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 10
+    timeout-minutes: 15
     if: ${{ always() && needs.sl09-scope.outputs.scope_sl09 == 'true' }}
     env:
       EXPECTED_GATEWAY_TESTS: ${{ needs.select.outputs.gatewayTestScope || 'ALL' }}
@@ -1195,6 +1195,22 @@ jobs:
         with:
           ref: ${{ inputs.target_sha || github.sha }}
           clean: false
+
+      # ci/checker.mk resolves the DEBT#509 Nimble package paths at parse time
+      # for EVERY target — including this pure-shell one (the recipe compiles
+      # nothing). The job therefore needs the package closure even though it
+      # never invokes Nim; timeouts cover a cold A-layer install.
+      - uses: ./.github/actions/setup-axiom-toolchain
+        with:
+          cache-save-enabled: 'false'
+          cache-build-source: ${{ inputs.target_sha || github.sha }}
+          skip-nimble-install: 'true'
+
+      - name: 'Project deps (DEBT#509 parse-time closure — no Nim build)'
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
+          nimble install -y
 
       - name: Download all shard junit artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1257,12 +1273,27 @@ jobs:
     # On workflow_call(force_full)/select failure, select.result != success → self-skip maintained (existing contract unchanged).
     if: ${{ always() && needs.select.result == 'success' && needs.sl09-scope.outputs.scope_sl09 == 'true' }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target_sha || github.sha }}
           clean: false
+
+      # Same DEBT#509 parse-time closure as gateway-identity-gate: the
+      # verifier binary itself is the select job's B-compile artifact, but
+      # ci/checker.mk still resolves the package paths while parsing.
+      - uses: ./.github/actions/setup-axiom-toolchain
+        with:
+          cache-save-enabled: 'false'
+          cache-build-source: ${{ inputs.target_sha || github.sha }}
+          skip-nimble-install: 'true'
+
+      - name: 'Project deps (DEBT#509 parse-time closure — no Nim build)'
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
+          nimble install -y
 
       - name: Download decision record
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
