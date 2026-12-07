@@ -24,7 +24,7 @@ import std/strformat
 import core/utils/repo_root
 import infrastructure/logger
 import core/trusted/axiom_pragmas
-const debtMarker426 {.axiomDebt: "DEBT#426".} = true
+const debtMarker426 {.axiomDebt: "#674".} = true
 
 # ---------------------------------------------------------------------------
 # Types

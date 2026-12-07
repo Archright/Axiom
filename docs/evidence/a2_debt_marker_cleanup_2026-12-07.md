@@ -1,0 +1,101 @@
+# A2 debt-marker cleanup — policy epoch and marker reconciliation (2026-12-07)
+
+Base: `origin/main` `3697287e77757e552a7e5b9527ffaa4b3e9bb876` (A1 merge).
+Policy epoch: PR #1082 merged as `cc73f55e1aafc391f33a9396ef994c12c4d31dd4`.
+
+## Scope
+
+A2 closes the reconciler gap measured on `main@3697287e`: 18 `state-mismatch`
+findings (markers pointing at closed issues) and 24 `alias-mismatch` findings
+(legacy `DEBT#` spellings). Six of the aliases belonged to open issues and were
+canonicalized; eighteen stale markers belonged to closed issues and were
+removed. Four of the removed markers were double-bound `QUIRK(DEBT#...)` pairs
+whose obligation had already been discharged and separately documented, so the
+comment and the pragma were removed together.
+
+## Policy epoch (two-stage landing)
+
+`config/repository_surface.json` v114 -> v115 (PR #1082) registers the exact
+`debt-marker-cleanup` group and classifies the eight `src/gate/**` paths the
+marker removal must touch. The policy PR changed no code. Because
+`config/repository_surface.json` is an App trust-surface member, the App
+verifier returned `trust_surface=FAIL` at the PR head by design, and the landing
+used the audited break-glass lane.
+
+Break-glass observation for PR #1082 (head
+`05365e206cfbf82cbf390a5c7de95e673e0a695b`): rulesets `27097366` and `27525972`
+were snapshotted with `bypass_actors=[]`, temporarily given the operator bypass
+actor `53123826` with `bypass_mode=always`, and merged with the one-shot command
+`gh pr merge 1082 --merge --admin --match-head-commit 05365e20`. Both rulesets
+were restored from the pre-change bodies in a `finally` block. Post-restore
+readback: both `bypass_actors=[]`, both `current_user_can_bypass=never`, and the
+full `rules` arrays are identical to the snapshots. Native merge commit
+`cc73f55e1aafc391f33a9396ef994c12c4d31dd4` at `2026-12-07T09:18:40Z`. No epoch
+rotation was performed or required: the PR changed neither the
+`trustedAdmissionWorkflowSha` anchors/membership nor the production execution
+pin that ADR-0042 rotation governs.
+
+## Marker reconciliation
+
+Removed stale markers for closed issues: `DEBT#417`, `DEBT#418`, `DEBT#419`,
+`DEBT#420`/`DEBT#673`, `DEBT#421`, `DEBT#422`, `DEBT#423`, `DEBT#427`,
+`DEBT#429`, `DEBT#430`, `DEBT#433`, `DEBT#434`, `DEBT#447`, `DEBT#451`,
+`DEBT#453`, `DEBT#454`, `DEBT#455`, `DEBT#471`, and the second `DEBT#417`
+site in `memo.nim`.
+
+Canonicalized open-issue aliases to the `#<issue>` form: `DEBT#416` -> `#672`
+(`chc_build_result.nim`), `DEBT#426` -> `#674` (`config_loader.nim`),
+`DEBT#428` -> `#675` (`anti_theater_gate.nim`), `DEBT#446` -> `#682`
+(`source_fingerprint.nim`), `DEBT#448` -> `#683` (`cert_reconcile.nim`), and
+`DEBT#563` -> `#701` (`quality_ratchet_gate.nim`).
+
+The double-bound quirk pairs `DEBT#453`, `DEBT#454`, `DEBT#455`, and `DEBT#471`
+were removed with their pragmas because the underlying quirk obligations were
+already discharged and recorded in `docs/spec/artifact_determinism.md` and
+`docs/spec/nim_const_context_path_type_quirk.md`, with behaviour pinned by
+`tests/unit/test_const_context_path_type_quirk.nim`.
+
+## Re-anchors
+
+Removing the `DEBT#454` pragma line from `architecture_invariants.nim` changed
+the invariant source, which is the input to two independent anchors. The
+canonical acts were used rather than hand edits. `ax invariants sync` rewrote
+`data/expected_invariant_hash.txt` to
+`4e08b7a60e0547c54f92fa8126366033aee8cd8eac5ce533ce555c720302b651` and
+appended the re-anchor event to the local audit log. `bin/merkle_hash` rewrote
+`data/expected_merkle_root.txt` to
+`1f283b02a15ab3c476384d4cabaa370915f57943f4226216d959b683ed2c2ee5`, and
+`bin/hermetic_build` regenerated `data/axiom_manifest.json`.
+
+The pragma line removal also moved the recorded `canonicalLeanKernelCheck`
+surface metric from 106 to 105 effective SLOC. The architecture ratchet
+(`bin/nimtry`) reported exactly one new fingerprint and one resolved
+fingerprint, with 4138 stable: the same file, rule, and function, with an
+improved reading. This is the class (iii) stale-anchor case defined by
+`docs/evidence/nimtry_drift_23_classification_2026-10-16.md` and handled as in
+`docs/evidence/drift_reanchor_2026-10-21.md`; the single baseline entry was
+re-anchored in place (id and detail only, two changed lines), and no other
+baseline entry moved.
+
+## Verification
+
+- `bin/debt_marker_gate`: 3 markers, 3 valid, 0 violations, 0 warnings.
+- `bin/debt_issue_reconciler --markers:... --issues:... --json`: `inSync=false`
+  overall (out-of-scope buckets remain), with `stateMismatch=0` and
+  `aliasMismatch=0`; `issueWithoutMarker=25`, `noncanonicalResolution=23`, and
+  `unknownClassification=235` are unchanged from the pre-cleanup baseline and
+  are outside A2 scope.
+- `make local-verify-static`: PASS, 24 gates green (includes
+  `check-debt-markers`, `check-arch`, `check-imports`, `check-layer-enforcement`,
+  and the negative fixtures).
+- `make build`: PASS (`Build successful`, release `bin/ax`).
+- `bin/nimtry src/ --diff-baseline`: `New: 0`, `Resolved: 0`, `Stable: 4139`.
+- `bin/hermetic_build`: all pre-build checks pass, including the invariant hash,
+  merkle root, scope lock, manifest staleness, and type registry.
+
+## Follow-ups (not in A2)
+
+Residual reconciler buckets (`issueWithoutMarker`, `noncanonicalResolution`,
+`unknownClassification`) and the advisory reconciler contract are unchanged.
+The orphaned `audit_tooling_contract` retirement decision and the B/C phases
+remain separate.

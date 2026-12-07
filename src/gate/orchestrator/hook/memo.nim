@@ -28,22 +28,6 @@ import core/trusted/axiom_pragmas_lite  # for axiomEffect
 import core/crypto/hash_kernel  # for sha256Hex (scope-axis digest, DEBT#471)
 import std/algorithm  # for sorted (scope-axis digest, DEBT#471)
 
-## DEBT#471 (FIXED 2026-10-08): memo identity closure — the composite key now
-## carries the producing gate's hash (restored gateHash slot) plus a
-## scan-scope/staged scope digest, and memo values carry structured finding
-## coordinates instead of quoted stdout prose; every memo read path re-renders
-## findings with the current formatter, and the daemon/salsa persistence sinks
-## share the CAS layer's classifyMemoOutcome verdict-axis guard.
-## QUIRK(DEBT#471): memo identity closure quirk site — §0.5c dual binding with
-## the {.axiomDebt.} pragma carrier below; narrative in data/debt_registry.json.
-const debtMarker471 {.axiomDebt: "DEBT#471".} = true
-
-## DEBT#417 (FIXED 2026-10-05): the `.git/index` term is gone from the
-## config.nims hermetic envHash — VCS state is incidental input, never build
-## input. This proc hashes declared gate env dependencies (dkGitConfig /
-## dkEnvVar) only; it never reads `.git/index`.
-## See docs/spec/config_nims_hermetic_cache_quirk.md.
-const debtMarker417 {.axiomDebt: "DEBT#417".} = true
 
 var gMemoIndex: MemoIndex
 var gMemoIndexLoaded: bool = false

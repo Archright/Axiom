@@ -62,7 +62,7 @@ proc warmStart*(db: var MemoDb, historyPath: string): int {.raises: [CatchableEr
 # ══════════════════════════════════════════════════════════════════════════════
 # Request Handler
 # ══════════════════════════════════════════════════════════════════════════════
-proc handleRequest*(db: var MemoDb, req: DaemonRequest): DaemonResponse {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDebt: "DEBT#451".} =
+proc handleRequest*(db: var MemoDb, req: DaemonRequest): DaemonResponse {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]} =
   ## Process a single request and return a response.
   if req.version != DaemonProtocolVersion:
     ## Refuse pre-v2 requests: stale daemon clients must degrade to disk memo

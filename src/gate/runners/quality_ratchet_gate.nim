@@ -132,7 +132,7 @@ proc countNimtryActiveViolations*(repoRoot: string; expectHeadSha = ""): int =
   if not fileExists(path):
     # DEBT#563: without the sidecar the reduction ratchet compares the declared
     # baseline instead of a measurement, so CI cannot observe violation growth.
-    const debtMarker563 {.axiomDebt: "DEBT#563".} = true
+    const debtMarker563 {.axiomDebt: "#701".} = true
     return -1
   var parsed: JsonNode
   try: parsed = parseJson(readFile(path))

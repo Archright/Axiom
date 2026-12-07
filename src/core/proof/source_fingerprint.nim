@@ -13,7 +13,7 @@ import core/vault/vault_manager_spec
 ## DEBT#446 self-site marker — this source-only fingerprint is the mechanism
 ## behind stale-cert-gate's "sourceHash-only" limitation (consumer:
 ## tools/stale_cert_gate, which sits outside the src/ marker-scan scope).
-func computeStableSourceFingerprint*(sourceCode: string): string {.raises: [], axiomDebt: "DEBT#446", axiom: ["(assert (and (>= (str.len sourceCode) 0)))", "sourceCode.length ≥ 0"].} =
+func computeStableSourceFingerprint*(sourceCode: string): string {.raises: [], axiomDebt: "#682", axiom: ["(assert (and (>= (str.len sourceCode) 0)))", "sourceCode.length ≥ 0"].} =
   computeSourceFingerprint(sourceCode)
 
 ## Sink-variant for move semantics where the caller has no further use of the source.

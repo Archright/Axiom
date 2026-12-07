@@ -23,7 +23,7 @@ import core/utils/repo_root
 import verification/certificate_verifier
 import verification/cert_reconcile
 
-const StableVaultDir* {.axiomDebt: "DEBT#433".} = "src" / "verification" / "certificates"
+const StableVaultDir* = "src" / "verification" / "certificates"
   ## Stable certificate vault (tracked reference store on disk). Post-#936
   ## no reader consumes this const: getCanonicalVkdMetrics is journal-driven
   ## (TrustCommit authority) and never reads this store, and the vault-scan

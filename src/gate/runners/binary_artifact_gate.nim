@@ -21,7 +21,6 @@ import std/osproc
 import std/streams
 import std/strutils
 import core/axiom_pragmas
-const debtMarker419 {.axiomDebt: "DEBT#419".} = true
 import core/utils/repo_root
 import core/gate/gate_vfs
 import infrastructure/logging_facade

@@ -2,12 +2,9 @@ import core/trusted/layer_declaration
 axiomLayer "gate"
 {.push raises: [CatchableError].}
 
-## DEBT#420: dir_doc_debt_audit_2026-08-17 grounded 304 doc-link findings in
-## docs/ — stale/broken documentation cross-references lack a validation gate.
 
 import core/interfaces/git_operations
 import core/axiom_pragmas
-const debtMarker420 {.axiomDebt: "DEBT#420".} = true
 import core/gate/gate_vfs
 import core/utils/file_utils
 import infrastructure/logger

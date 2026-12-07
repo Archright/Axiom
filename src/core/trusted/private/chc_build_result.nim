@@ -51,10 +51,10 @@ type
     of cbInternalError:
       errorDiagnostics*: seq[string]
 
-func chcBuildSuccess*(program: string): ChcBuildResult {.raises: [], axiomDebt: "DEBT#416".} =
+func chcBuildSuccess*(program: string): ChcBuildResult {.raises: [], axiomDebt: "#672".} =
   ChcBuildResult(kind: cbSuccess, program: program)
 
-func chcBuildNotApplicable*(reason: ChcNotApplicableReason): ChcBuildResult {.raises: [], axiomDebt: "DEBT#421".} =
+func chcBuildNotApplicable*(reason: ChcNotApplicableReason): ChcBuildResult {.raises: [].} =
   ChcBuildResult(kind: cbNotApplicable, notApplicableReason: reason)
 
 func chcBuildUnsupported*(reason: ChcUnsupportedReason): ChcBuildResult {.raises: [].} =

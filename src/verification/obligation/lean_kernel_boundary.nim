@@ -348,7 +348,6 @@ proc canonicalLeanKernelCheck*(
   timeoutMs: int = 120_000
 ): Result[LeanKernelCheckReceipt, string] {.
   raises: [CatchableError], axiomEffect: IOEffect,
-  axiomDebt: "DEBT#427",
   tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   if leanSource.len == 0:
     return err("canonicalLeanKernelCheck: empty lean source")

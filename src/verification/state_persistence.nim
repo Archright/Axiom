@@ -116,7 +116,7 @@ proc collectCertificateEntries(paths: seq[string]; entries: JsonNode;
     })
   result = entries.len
 
-proc reconstructProofStateFromCertificates*(certDir: string; totalSourceFunctions: int): JsonNode {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDebt: "DEBT#429".} =
+proc reconstructProofStateFromCertificates*(certDir: string; totalSourceFunctions: int): JsonNode {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]} =
   ## Scans ``certDir/*.json`` and counts genuine lean-verified certificates.
   ## Evidence-only and degraded: deduplicated per modulePath::functionName.
   var counts: ReconstructCounts

@@ -25,7 +25,7 @@ axiomLayer "gate"
 
 import std/[os, osproc, strutils]
 import core/axiom_pragmas
-const debtMarker428 {.axiomDebt: "DEBT#428".} = true
+const debtMarker428 {.axiomDebt: "#675".} = true
 import core/utils/repo_root
 import infrastructure/logging_facade
 
