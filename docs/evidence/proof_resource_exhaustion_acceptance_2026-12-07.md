@@ -30,27 +30,44 @@ GitHub merge queue is the admission authority. Both PRs passed the complete
 merge-group workflow set before landing. The merge-group head of each PR is
 the merge commit that landed on `main`.
 
-| Workflow | PR #1076 result | PR #1077 result |
-|---|---|---|
-| `publication-integrity` | success (run `47753725254`) | success (run `47759434873`) |
-| `axiom-operational-slice` | success (run `47753725367`) | success (run `47759434889`) |
-| `bsec-integrity` | success (run `47753725300`) | success (run `47759434757`) |
-| `generation-acceptance` | success (run `47753725204`) | success (run `47759434672`) |
-| `admission-gate` | success (run `47753725421`) | success (run `47759434886`) |
-| `probe-merge-queue` | success (run `47753725182`) | success (run `47759434759`) |
-| `observer-manifest-consistency` | success (run `47753725172`) | success (run `47759434712`) |
-| `trusted-writer-set` | success (run `47753725311`) | success (run `47759434872`) |
+```text
+PR #1076 (merge-group head 332fa0eb)
+  publication-integrity          success  run 47753725254
+  axiom-operational-slice        success  run 47753725367
+  bsec-integrity                 success  run 47753725300
+  generation-acceptance          success  run 47753725204
+  admission-gate                 success  run 47753725421
+  probe-merge-queue              success  run 47753725182
+  observer-manifest-consistency  success  run 47753725172
+  trusted-writer-set             success  run 47753725311
+
+PR #1077 (merge-group head b5574b8d)
+  publication-integrity          success  run 47759434873
+  axiom-operational-slice        success  run 47759434889
+  bsec-integrity                 success  run 47759434757
+  generation-acceptance          success  run 47759434672
+  admission-gate                 success  run 47759434886
+  probe-merge-queue              success  run 47759434759
+  observer-manifest-consistency  success  run 47759434712
+  trusted-writer-set             success  run 47759434872
+```
 
 ## 3. Canonical main push acceptance
 
 The canonical product observation is the main-branch push workflow set. All
 three workflows completed successfully on both merge commits.
 
-| Workflow | Main `332fa0eb` result | Main `b5574b8d` result |
-|---|---|---|
-| `axiom-operational-slice` | success (run `47754327350`) | success (run `47760119765`) |
-| `fresh-prove-observation` | success (run `47754327451`) | success (run `47760119768`) |
-| `trusted-writer-set` | success (run `47754327347`) | success (run `47760119719`) |
+```text
+main head 332fa0eb (PR #1076 merge commit)
+  axiom-operational-slice   success  run 47754327350
+  fresh-prove-observation   success  run 47754327451
+  trusted-writer-set        success  run 47754327347
+
+main head b5574b8d (PR #1077 merge commit)
+  axiom-operational-slice   success  run 47760119765
+  fresh-prove-observation   success  run 47760119768
+  trusted-writer-set        success  run 47760119719
+```
 
 ## 4. Local checks
 
