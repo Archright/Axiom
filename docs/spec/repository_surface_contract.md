@@ -827,3 +827,39 @@ FROZEN·App trust surface 경로를 포함하지 않으므로 **정상 merge que
 `src/gate/` 하위의 미등록 신규 파일 ADD가 여전히 `SURFACE_FORBIDDEN`인지, (iii) `nimtry_cli.nim`을
 수정한 본문 PR이 `admission-check`(app 5795152)를 정상 수령하는지 확인한다. (ii)가
 실패하면 이 개정은 검증 약화이므로 즉시 revert 대상이다.
+
+---
+
+## Appendix - v116 amendment (2026-12-08, dead-gate remnant purge)
+
+**Change**: `policyVersion` 115 -> 116. The two exact paths below are registered as
+`CONTROLLED` and cross-declared in `frozenExceptions.paths` under the
+`dead-gate-remnant-purge` group:
+
+- `src/gate/runners/documentation_first_gate_selftest.nim`
+- `src/gate/runners/unified_gate_runner_procs.nim`
+
+**Approval**: human-architect/2026-12-08, in-session approval to proceed in the most
+fundamental direction (governed purge of DEBT#491/DEBT#492).
+
+**Scope**: this amendment is temporary and enables DELETE only. It does not delete either
+file. After landing, a separate purge PR may delete exactly these two paths; every other
+`src/gate/**` path remains `FROZEN`, and new `src/gate` files remain `SURFACE_FORBIDDEN`.
+
+**No-revival end state**: a follow-up v117 amendment removes both `CONTROLLED`
+registrations and the `dead-gate-remnant-purge` group after the purge. The absent paths
+then fall back under the `src/gate/**` `FROZEN` glob, so a future ADD is denied. The
+v116-only window is accepted solely to make the governed deletion possible; v117 is
+required to close the residual exact-path `CONTROLLED ADD=PASS` window.
+
+**Invariants**: the TCB, App trust surface, required checks, merge authority, and all
+other surface classes are unchanged. No wildcard is introduced.
+
+**Self-amendment observation**: the policy PR itself is judged by the base v115 policy.
+Expected verdict: `PASS`, `reasonCode=AMENDED`, `changeCount=3`, `violations=[]`,
+`amendments=[config/repository_surface.json]`. The change count is three because the
+contract and unit test are also in `selfAmendment.allowedPaths`.
+
+**Post-landing observation**: with v116, a synthetic DELETE of either exact path must be
+`PASS`; a DELETE of any other `src/gate/**` path and an ADD of any new `src/gate` path
+must remain `SURFACE_FORBIDDEN`.

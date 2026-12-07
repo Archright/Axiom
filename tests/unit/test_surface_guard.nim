@@ -1094,3 +1094,22 @@ suite "v3 frozenExceptions (DEBT#545)":
       @[ChangeRecord(status: 'M', path: "docs/agents/operations.md")])
     check docs["verdict"].getStr() == "PASS"
     echo "  [v3] shipped policy enforces FROZEN and spares docs"
+
+suite "v116 dead-gate remnant purge exception":
+  test "the two exact remnant paths are CONTROLLED and DELETE PASS":
+    let p = parseJson(readFile(SHIPPED_POLICY))
+    for path in [
+        "src/gate/runners/documentation_first_gate_selftest.nim",
+        "src/gate/runners/unified_gate_runner_procs.nim"]:
+      check resolveClass(p, path) == "CONTROLLED"
+      let v = classify(p, @[ChangeRecord(status: 'D', path: path)])
+      check v["verdict"].getStr() == "PASS"
+      check v["reasonCode"].getStr() == "OK"
+
+  test "unregistered src/gate DELETE remains FROZEN":
+    let p = parseJson(readFile(SHIPPED_POLICY))
+    let v = classify(p, @[ChangeRecord(status: 'D',
+        path: "src/gate/runners/unregistered_remnant.nim")])
+    check v["verdict"].getStr() == "FAIL"
+    check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
+    check v["violations"][0]["changeClass"].getStr() == "FROZEN"
