@@ -40,8 +40,10 @@ ax help                 # full command surface
 |-------|-------------|--------|
 | Phase 1 | BMC Fast-Path (SWAT) — Z3 SMT-LIB2 bounded model checking | ✅ Implemented (v1 scope) |
 | Phase 2 | CEGAR Loop (Detective + Legislator) — CE analysis + LLM invariant drafting | ✅ Implemented (v1 scope) |
-| Phase 3 | Scribe + K-Induction — LLM theorem generation with k-induction fallback | ✅ Implemented (v1 scope) |
+| Phase 3 | Scribe + K-Induction — LLM theorem generation with narrow k-induction support | Experimental (narrow target scope) |
 | Phase 4 | Judge + Kernel Verification — Lean 4 replay, vacuity check, tactic backtrack (dual-assurance: Z3 + Lean) | ✅ Implemented (v1 scope) |
+
+> **Phase 3 scope**: K-induction is experimental and works only on narrow rule forms in the Nim path; the stage reads a single transition relation and invariant and returns early when either is missing. It is **not** a general `ax prove` fallback, and the serde_json Rust lane (Charon → canonical → Lean render → Lean kernel) does not invoke k-induction.
 
 ## Architecture
 
