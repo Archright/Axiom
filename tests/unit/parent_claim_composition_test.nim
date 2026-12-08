@@ -6,13 +6,16 @@ import core/trusted/dependency_snapshot
 import core/trusted/evidence_calculus
 import core/trusted/parent_claim_composition
 import core/trusted/specification_artifact
+import core/trusted/stage3_schema_identity
 import core/types/results
 
 const
   Subject = "subject:parent"
   Policy = "apV1"
-  Schema = "stage3.property-directed-reduction.v1"
-  SchemaDigest = "schema:digest"
+  Schema = Stage3PropertyDirectedReductionV1Id
+
+func schemaDigest(): string =
+  stage3SchemaRecordDigest(Stage3PropertyDirectedReductionV1)
 
 func makeSpec(corrupt = false; origin = soCanonicalDerived): SpecificationArtifact =
   if corrupt:
@@ -101,7 +104,7 @@ func makeInput(
 ): CompositionInput =
   CompositionInput(
     schemaIdentity: Schema,
-    schemaRecordDigest: SchemaDigest,
+    schemaRecordDigest: schemaDigest(),
     propertyId: "prop:parent",
     parentClosure: closureFor("prop:parent", parentMembers),
     subjectId: Subject,
