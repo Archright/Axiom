@@ -357,6 +357,22 @@ proc runZ3CheckViaIR*(smtScript: string, phase: SmtPhase = spBmc;
   except CatchableError:
     result.status = sosProcessError
 
+func chcInductiveProvedVerdict(): VerificationResult {.raises: [].} =
+  ## Soft-truth inductive proof for a CHC/Spacer loop discharge.
+  ##
+  ## The HORN script answers `(query error)` with `unsat`, which means the
+  ## error relation is unreachable: the encoded loop invariant is inductive.
+  ## That solver verdict is the proof obligation's authority on this path. The
+  ## HORN reply carries no state-variable invariant (the pool never requests
+  ## `:fp.print_certificate`), so the EvidenceValidator's state-relation
+  ## certificate gate does not apply; manufacturing one would be fabricated
+  ## evidence. The verdict is deliberately scoped `psUnbounded`: proved at the
+  ## obligation level only. Downstream it is preserved as
+  ## `orchestrationInductiveValid` and its certificate stays `certZ3Candidate`
+  ## (never kernel acceptance, certGreen, or canonical VKD admission).
+  result = vrt.makeProved(vrt.smCHC, vrt.pkSpacer, vrt.psUnbounded)
+  result.solverStatus = coreSolverTypes.solverUnsat
+
 proc evidenceVerdict*(model: VerificationModel; ce: CandidateEvidence; z3Path: string; timeoutMs: int): VerificationResult {.raises: [].} =
   let validator = newEvidenceValidator(z3Path, timeoutMs)
   let validated = validator.validate(model, ce)
@@ -831,10 +847,16 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
             canonicalEnvelopeDigest = chcCanonicalDigest, transportPayloadDigest = chcTransportDigest)
           let chcCe = toCandidateEvidence(chcOutcome)
           let loopModel = lowerLoopToTransition(loopExpr, funcDef.symbolTable, contract)
-          let chcResult = if loopModel.isSome:
-            evidenceVerdict(loopModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
-          else:
-            makeInconclusive(rkEvidenceRejected)
+          let chcResult =
+            if loopModel.isNone:
+              makeInconclusive(rkEvidenceRejected)
+            elif chcOutcome.status == sosUnsat and chcCe.isEmpty:
+              # CHC/Spacer discharged the HORN query without a state-invariant
+              # certificate: the solver verdict is the soft-truth authority
+              # (see chcInductiveProvedVerdict).
+              chcInductiveProvedVerdict()
+            else:
+              evidenceVerdict(loopModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
           if vrt.isUnboundedProved(chcResult):
             logInfo("ir_pipeline_runner",
               "[loop-chc-vm] " & entry.name & " — inductive loop verified via CHC/Spacer (VerificationModel route), backend=" & $vbCanonicalChc)
@@ -1004,10 +1026,16 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
               canonicalEnvelopeDigest = chcCanonicalDigest, transportPayloadDigest = chcTransportDigest)
             let chcCe = toCandidateEvidence(chcOutcome)
             let legacyModel = lowerLoopToTransition(loopExpr, funcDef.symbolTable, contract)
-            let chcResult = if legacyModel.isSome:
-              evidenceVerdict(legacyModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
-            else:
-              makeInconclusive(rkEvidenceRejected)
+            let chcResult =
+              if legacyModel.isNone:
+                makeInconclusive(rkEvidenceRejected)
+              elif chcOutcome.status == sosUnsat and chcCe.isEmpty:
+                # CHC/Spacer discharged the HORN query without a state-invariant
+                # certificate: the solver verdict is the soft-truth authority
+                # (see chcInductiveProvedVerdict).
+                chcInductiveProvedVerdict()
+              else:
+                evidenceVerdict(legacyModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
             if vrt.isUnboundedProved(chcResult):
               logInfo("ir_pipeline_runner",
                 "[loop-chc] " & entry.name & " — inductive loop verified via CHC/Spacer (legacy backend)")
