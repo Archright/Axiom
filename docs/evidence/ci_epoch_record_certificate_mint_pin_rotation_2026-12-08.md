@@ -133,22 +133,22 @@ The two `uses:` lines at the merge commit both resolve to `certificate-mint.yml@
 
 ### 9.3 Audited break-glass
 
-Artifact directory: `C:\Users\wintr\AppData\Local\Temp\opencode\axiom-artifacts\bg1114\`.
+Artifact directory: `C:/Users/wintr/AppData/Local/Temp/opencode/axiom-artifacts/bg1114/`.
 
 | Artifact | SHA256 |
 |---|---|
 | `snapshot_27097366_20261208T074335Z.json` | `1c1df3694476d8dfaff864c8f5ee8553019a69ad9839bc82d7b431c33bae4abe` |
 | `snapshot_27525972_20261208T074335Z.json` | `f7ba7bd825a9d6510b93ab4ac5c57ca46272ec4b043a0cb23645ec1a543e1c45` |
 
-Log `breakglass_20261208T074335Z.log` (verbatim):
+Log `breakglass_20261208T074335Z.log` (verbatim except Windows path separators normalized to `/` for repository text):
 
 ```text
 [07:43:36Z] PREFLIGHT pr=1114 head=866e7b36765243a309c7cc6205ee58bbd532ecd2
 [07:43:36Z] PR state=OPEN head=866e7b36765243a309c7cc6205ee58bbd532ecd2
 [07:43:37Z] QUEUE: {"data":{"repository":{"mergeQueue":{"entries":{"nodes":[]}}}}}
 [07:43:37Z] SNAPSHOT rulesets 27097366 (main) and 27525972 (main-admission)
-[07:43:38Z] SNAPSHOT 27097366 file=C:\Users\wintr\AppData\Local\Temp\opencode\axiom-artifacts\bg1114\snapshot_27097366_20261208T074335Z.json sha256=1c1df3694476d8dfaff864c8f5ee8553019a69ad9839bc82d7b431c33bae4abe bypass_count=0 can_bypass=never contexts=admission-check|5795152,axiom-operational-slice|15368,bsec-integrity|15368,generation-acceptance|15368,publication-integrity|15368,readiness-verdict|15368,verify-trusted-writer-set|15368
-[07:43:38Z] SNAPSHOT 27525972 file=C:\Users\wintr\AppData\Local\Temp\opencode\axiom-artifacts\bg1114\snapshot_27525972_20261208T074335Z.json sha256=f7ba7bd825a9d6510b93ab4ac5c57ca46272ec4b043a0cb23645ec1a543e1c45 bypass_count=0 can_bypass=never
+[07:43:38Z] SNAPSHOT 27097366 file=C:/Users/wintr/AppData/Local/Temp/opencode/axiom-artifacts/bg1114/snapshot_27097366_20261208T074335Z.json sha256=1c1df3694476d8dfaff864c8f5ee8553019a69ad9839bc82d7b431c33bae4abe bypass_count=0 can_bypass=never contexts=admission-check|5795152,axiom-operational-slice|15368,bsec-integrity|15368,generation-acceptance|15368,publication-integrity|15368,readiness-verdict|15368,verify-trusted-writer-set|15368
+[07:43:38Z] SNAPSHOT 27525972 file=C:/Users/wintr/AppData/Local/Temp/opencode/axiom-artifacts/bg1114/snapshot_27525972_20261208T074335Z.json sha256=f7ba7bd825a9d6510b93ab4ac5c57ca46272ec4b043a0cb23645ec1a543e1c45 bypass_count=0 can_bypass=never
 [07:43:38Z] OPEN WINDOW actor=User:53123826 bypass_mode=always on BOTH rulesets
 [07:43:39Z] PUT-OPEN ruleset 27097366 rc=0
 [07:43:39Z] OPEN-READBACK ruleset 27097366: bypass_count=1 actor={"actor_id":53123826,"actor_type":"User","bypass_mode":"always"} current_user_can_bypass=always
