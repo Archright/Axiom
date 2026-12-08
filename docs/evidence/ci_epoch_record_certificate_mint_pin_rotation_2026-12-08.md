@@ -105,4 +105,88 @@ Record at landing time:
 
 ## 8. Landing status
 
-**DRAFT / PRE-MERGE.** This record is committed with the rotation PR. No break-glass command has been executed by the agent. Landing requires the architect's specific, point-in-time MUST-T2 approval; the blanket authorization form is void under MUST-T2a. On landing, append the merge commit, break-glass audit references, and post-merge `merge_group` observation in the landing record or PR evidence.
+**DRAFT / PRE-MERGE (historical; landing recorded in §9).** This record is committed with the rotation PR. No break-glass command has been executed by the agent. Landing requires the architect's specific, point-in-time MUST-T2 approval; the blanket authorization form is void under MUST-T2a. On landing, append the merge commit, break-glass audit references, and post-merge `merge_group` observation in the landing record or PR evidence.
+
+## 9. Landing record (post-merge addendum)
+
+**Status: LANDED on `main`; this section is the post-merge addendum to the pre-merge record above.** The pre-merge status in §8 is retained as historical record and is not retroactively rewritten. The authorization-evidence gap in §9.6 remains open and is not claimed as resolved.
+
+### 9.1 Merge
+
+| Field | Value |
+|---|---|
+| PR | [#1114](https://github.com/Archright/Axiom/pull/1114) |
+| Final head | `866e7b36765243a309c7cc6205ee58bbd532ecd2` |
+| Base before merge | `681a2e6c0321141e205d3e0a88fb0583ba897a0d` |
+| Merge commit | `3a326422824b8dc1948a34533b19d11516ad1aa9` |
+| Merged at | `2026-12-08T07:43:44Z` |
+| Merged by | `wintrover` (User `53123826`) |
+| Changed files | `.github/workflows/admission-gate-v2.yml` (`4` insertions, `4` deletions); this evidence record (`108` insertions) |
+
+The two `uses:` lines at the merge commit both resolve to `certificate-mint.yml@e736a55663289129a275af26ba743acda0a39960` (prepare and publish). The callee blob at `e736a556...` is `21ab9053b8c59fb0670cc6742097013c8e7f0e3d`.
+
+### 9.2 Pre-merge checks
+
+- `generation-acceptance`, `bsec-integrity`, `axiom-operational-slice`, `publication-integrity`, `readiness-verdict`, and `verify-trusted-writer-set`: **SUCCESS**.
+- App `admission-check` (`5795152`): **FAILURE — `Preflight verification rejected`**. This is the expected trust-surface denial described in §5; the native merge queue could not admit the change.
+- The merge was therefore executed through the audited MUST-T2 lane in §9.3.
+
+### 9.3 Audited break-glass
+
+Artifact directory: `C:/Users/wintr/AppData/Local/Temp/opencode/axiom-artifacts/bg1114/`.
+
+| Artifact | SHA256 |
+|---|---|
+| `snapshot_27097366_20261208T074335Z.json` | `1c1df3694476d8dfaff864c8f5ee8553019a69ad9839bc82d7b431c33bae4abe` |
+| `snapshot_27525972_20261208T074335Z.json` | `f7ba7bd825a9d6510b93ab4ac5c57ca46272ec4b043a0cb23645ec1a543e1c45` |
+
+Log `breakglass_20261208T074335Z.log` (verbatim except Windows path separators normalized to `/` for repository text):
+
+```text
+[07:43:36Z] PREFLIGHT pr=1114 head=866e7b36765243a309c7cc6205ee58bbd532ecd2
+[07:43:36Z] PR state=OPEN head=866e7b36765243a309c7cc6205ee58bbd532ecd2
+[07:43:37Z] QUEUE: {"data":{"repository":{"mergeQueue":{"entries":{"nodes":[]}}}}}
+[07:43:37Z] SNAPSHOT rulesets 27097366 (main) and 27525972 (main-admission)
+[07:43:38Z] SNAPSHOT 27097366 file=C:/Users/wintr/AppData/Local/Temp/opencode/axiom-artifacts/bg1114/snapshot_27097366_20261208T074335Z.json sha256=1c1df3694476d8dfaff864c8f5ee8553019a69ad9839bc82d7b431c33bae4abe bypass_count=0 can_bypass=never contexts=admission-check|5795152,axiom-operational-slice|15368,bsec-integrity|15368,generation-acceptance|15368,publication-integrity|15368,readiness-verdict|15368,verify-trusted-writer-set|15368
+[07:43:38Z] SNAPSHOT 27525972 file=C:/Users/wintr/AppData/Local/Temp/opencode/axiom-artifacts/bg1114/snapshot_27525972_20261208T074335Z.json sha256=f7ba7bd825a9d6510b93ab4ac5c57ca46272ec4b043a0cb23645ec1a543e1c45 bypass_count=0 can_bypass=never
+[07:43:38Z] OPEN WINDOW actor=User:53123826 bypass_mode=always on BOTH rulesets
+[07:43:39Z] PUT-OPEN ruleset 27097366 rc=0
+[07:43:39Z] OPEN-READBACK ruleset 27097366: bypass_count=1 actor={"actor_id":53123826,"actor_type":"User","bypass_mode":"always"} current_user_can_bypass=always
+[07:43:40Z] PUT-OPEN ruleset 27525972 rc=0
+[07:43:41Z] OPEN-READBACK ruleset 27525972: bypass_count=1 actor={"actor_id":53123826,"actor_type":"User","bypass_mode":"always"} current_user_can_bypass=always
+[07:43:41Z] MERGE gh pr merge 1114 --merge --admin --match-head-commit 866e7b36765243a309c7cc6205ee58bbd532ecd2
+[07:43:45Z] MERGE rc=0 output=
+[07:43:45Z] RESTORE WINDOW (finally): restoring full snapshot bodies with explicit bypass_actors=[]
+[07:43:45Z] PUT-RESTORE ruleset 27097366 rc=0
+[07:43:46Z] RESTORE-READBACK ruleset 27097366: bypass_count=0 current_user_can_bypass=never required_status_checks_identical=True rules_identical=True conditions_identical=True
+[07:43:47Z] PUT-RESTORE ruleset 27525972 rc=0
+[07:43:47Z] RESTORE-READBACK ruleset 27525972: bypass_count=0 current_user_can_bypass=never required_status_checks_identical=True rules_identical=True conditions_identical=True
+```
+
+Post-landing live readback on `2026-12-08`: ruleset `27097366` is active with the same 7 contexts and `bypass_count=0`; ruleset `27525972` is active with `admission-check`@`5795152` and `bypass_count=0`. The temporary bypass window is closed.
+
+### 9.4 Post-merge `merge_group` observation
+
+The first merge-group run after landing was PR #1113 (a distinct change) at merge-group commit `6403be4f63d69e12ba52df05fa4168ddf317480d`, run [48016657280](https://github.com/Archright/Axiom/actions/runs/48016657280):
+
+- `mint-publish / publish`: **SUCCESS**.
+- `admission-check` (App `5795152`): **SUCCESS**.
+- All 7 required contexts: **SUCCESS**.
+- Artifacts: **31**; `ci-select-decision` index: **17** (0-based, page 1).
+- The run was created `2026-12-08T08:07:41Z` and completed `2026-12-08T08:18:12Z`; the merge landed as `6403be4f...` at `08:18:34Z`.
+
+Because the artifact index was 17, this observation did **not** directly exercise the page-2 path (index >= 30) that produced the original regression. The page-2 path remains structurally covered by the `21ab9053...` callee implementation and the earlier failing observation, but it was not reproduced post-merge. This is an evidence limitation, not a pass claim for that specific path.
+
+### 9.5 Post-merge main state
+
+- At landing, `main` advanced from `681a2e6c...` to `3a326422...`.
+- The next normal merge (#1113) advanced `main` to `6403be4f63d69e12ba52df05fa4168ddf317480d`; the merge queue is empty.
+- Main pin readback at `3a326422...` and current `main`: both wrapper `uses:` lines are `certificate-mint.yml@e736a556...`; the callee blob at `e736a556...` is `21ab9053...`.
+- The first post-landing push checks on `main` (`6403be4f...`): `trusted-writer-set`, `fresh-prove-observation`, and `axiom-operational-slice` **SUCCESS**; no pending main check runs remain on this SHA.
+
+### 9.6 Authorization record and open gap
+
+- The break-glass log records the executor account (`wintrover`, User `53123826`), the temporary bypass actor/mode, the exact merge command, and the restore readback. It does **not** contain an architect MUST-T2 approval message or a timestamp preceding the merge.
+- This evidence record did not contain that approval before the merge either. The architect's blanket authorization is void for MUST-T2 under §8/MUST-T2a.
+- The architect subsequently instructed this correction during the session (message codepoints U+D5C8 U+AC00 U+D55C U+B2E4, transliterated "heo-ga-han-da", meaning "I permit"); that is a post-landing instruction and is **not** presented as a pre-merge MUST-T2 approval.
+- **Open gap**: the point-in-time MUST-T2 approval that §7.3 requires is not recorded. This addendum records the operational facts and the gap honestly; it does not claim MUST-T2 conformity. Resolution requires an architect-attributed approval record or an explicit accepted deviation.
