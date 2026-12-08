@@ -318,7 +318,11 @@ proc writeCertificateFromUapResult*(
     let kaaEff = if kaa.isSome: kaa elif ev.isSome: some(ev.get().kaa)
                  else: none(KernelAcceptanceAttestation)
     if not dirExists(certDir):
-      discard existsOrCreateDirOpt(certDir)
+      let mk = existsOrCreateDirOpt(certDir)
+      if not mk.ok:
+        logLines.add("  -> [Warning] UAP certificate dir create failed: " & mk.error)
+        result = false
+        return
     var certJson = newJObject()
     certJson["modulePath"] = newJString(modulePath)
     certJson["functionName"] = newJString(functionName)
@@ -679,7 +683,10 @@ proc writeCertificateFromUapResult*(
 
     result = true
   except CatchableError as e:
-    logLines.add("  -> [Warning] Failed to write UAP certificate: " & e.msg)
+    let dirState =
+      " (cwd=" & getCurrentDir() & ", certDirExists=" & $dirExists(certDir) &
+      ", certDirIsFile=" & $fileExists(certDir) & ")"
+    logLines.add("  -> [Warning] Failed to write UAP certificate: " & e.msg & dirState)
     result = false
 proc cleanOrphanCertificates*(certDir: string; expectedIrHashes: seq[string]) {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var keepSet = initHashSet[string]()
