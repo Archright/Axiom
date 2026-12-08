@@ -175,6 +175,16 @@ REFUTED or an observation-pipeline failure; the artifact distinguishes them.
 
 - `#547` — `ckIfStmt` unsupported: a real proof-coverage limitation. The honest result is
   `UNKNOWN`, never `REFUTED` and never a silent scope reduction.
+- **Update condition (`#696` / DEBT#547).** The required `axiom-operational-slice` check
+  now executes the fresh full-scope prove and pins its exact measured outcome:
+  `proof_ratchet --compare` must be `MATCH` against `data/proof_ratchet_baseline.json`
+  (exact inventory lock), and `fresh_prove_verdict` must project `UNKNOWN` / exit 3 /
+  `neutral` with coverage 17/40 and closure 4/23 while the raw prove and report exits
+  remain 1. When `#696` closes or this contract changes, re-emit
+  `data/proof_ratchet_baseline.json` from the measured state
+  (`proof_ratchet --emit-baseline`) and update the pinned projector fields in
+  `.github/workflows/axiom-operational-slice.yml` in the same pull request; never
+  hand-edit the baseline.
 - `#551` — IR v1.3 boolean `Switch` collapse boundary: a verifier-language decision.
 - `#549` — fresh full-scope promotion to required/merge_queue, trust-surface pinning, and
   independent App verification: a CI-authority epoch decision.
