@@ -2,10 +2,9 @@
 
 Status: owner-approval and scope record for readiness prerequisite 2.
 
-Normative plan: `docs/spec/stage3_decomposer_expansion_contract.md` §2.2.
-Contract amendment: `docs/spec/productization_contract.md` §1e.
-Implementation: `src/core/trusted/parent_claim_composition.nim`.
-Tests: `tests/unit/parent_claim_composition_test.nim`.
+The normative plan is defined in `docs/spec/stage3_decomposer_expansion_contract.md` section 2.2.
+The contract amendment is in `docs/spec/productization_contract.md` section 1e.
+The implementation is `src/core/trusted/parent_claim_composition.nim`, and the tests are in `tests/unit/parent_claim_composition_test.nim`.
 
 ## Approval
 
