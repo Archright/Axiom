@@ -41,7 +41,7 @@ The merged #1132 callee applies an exact `name` filter plus `per_page=100` to
 the state-base, prepare/publish `(3)`, P1, P4, and P5 lookups; P6 already used
 the #1107 bounded page loop.
 
-Docs: <https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-workflow-run>
+See the GitHub REST documentation for listing artifacts for a workflow run at <https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-workflow-run>.
 
 ## 2. Change: activate the fixed callee
 
