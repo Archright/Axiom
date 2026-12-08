@@ -15,15 +15,12 @@
 The source-only change rotated the trusted checker closure and landed through
 the normal merge queue in PR #1118.
 
-| Item | Value |
-|---|---|
-| Base | `07afbaf9f81148239f1e471984e98480c65b22f1` |
-| Feature commit | `0f6a48b7cfff43bcf843c9519bc756d1be19a959` — `perf(ir): scope binding measurement to executed entries` |
-| Gate-fix commit | `7cf41afc5628be6e4bc22598e064721ebe8c77e1` — `fix(ir): keep architecture gate budgets within baseline` |
-| PR | #1118 (`https://github.com/Archright/Axiom/pull/1118`) |
-| Merge commit | `75dfff47fa8d1d8b9a0919cca2c888876db57bf3` |
-| Merged at | `2026-12-08T11:57:48Z` |
-| Merge path | normal ALLGREEN merge queue (`admission-gate` merge group passed) |
+- The base commit for this measurement is `07afbaf9f81148239f1e471984e98480c65b22f1`.
+- The feature commit is `0f6a48b7cfff43bcf843c9519bc756d1be19a959` with message `perf(ir): scope binding measurement to executed entries`.
+- The gate-fix commit is `7cf41afc5628be6e4bc22598e064721ebe8c77e1` with message `fix(ir): keep architecture gate budgets within baseline`.
+- The source pull request is #1118 at `https://github.com/Archright/Axiom/pull/1118`.
+- The merge commit is `75dfff47fa8d1d8b9a0919cca2c888876db57bf3`, merged at `2026-12-08T11:57:48Z`.
+- The merge path was the normal ALLGREEN merge queue, and the `admission-gate` merge group passed.
 
 The A/B binaries below were built from base `07afbaf9` and feature head
 `0f6a48b7`. The later gate-fix commit `7cf41afc` only compacts call sites,
@@ -69,7 +66,7 @@ One warm-up pair was discarded. Ten interleaved base/head pairs were measured;
 pair order alternated to reduce drift. All runs exited 0, reported `verified`,
 and had `assuranceTier: dual-verified`.
 
-| Pair | Base (ms) | Head (ms) | Delta (base - head, ms) |
+| Measured pair number | Base binary wall time in milliseconds | Head binary wall time in milliseconds | Improvement in milliseconds |
 |---:|---:|---:|---:|
 | 1 | 2230 | 2105 | 125 |
 | 2 | 2772 | 2164 | 608 |
@@ -81,15 +78,15 @@ and had `assuranceTier: dual-verified`.
 | 8 | 2460 | 2176 | 284 |
 | 9 | 2265 | 2316 | -51 |
 | 10 | 2465 | 2327 | 138 |
-| **Warm-up (excluded)** | 4531 | 4654 | -123 |
+| Warm-up pair excluded from every statistic below | 4531 | 4654 | -123 |
 
-| Statistic | Base | Head | Delta |
+| Statistical summary | Base binary | Head binary | Paired difference |
 |---|---:|---:|---:|
-| Median wall | 2351.5 ms | 2170.0 ms | 143.5 ms (6.1%) |
-| Mean wall | 2376.4 ms | 2186.2 ms | 190.2 ms (8.0%) |
-| Paired delta SD | — | — | 171.3 ms |
-| 95% CI (paired t, df=9) | — | — | [+67.66 ms, +312.74 ms] |
-| Improved pairs | — | — | 9/10 |
+| Median wall time across the ten measured pairs | 2351.5 ms | 2170.0 ms | 143.5 ms (6.1%) |
+| Mean wall time across the ten measured pairs | 2376.4 ms | 2186.2 ms | 190.2 ms (8.0%) |
+| Standard deviation of the paired differences | not applicable | not applicable | 171.3 ms |
+| 95 percent confidence interval for the mean difference | not applicable | not applicable | [+67.66 ms, +312.74 ms] |
+| Number of improved pairs | not applicable | not applicable | 9/10 |
 
 The pre-registered acceptance threshold is `max(5% × base mean, 40 ms)` =
 `max(118.82 ms, 40 ms)` = **118.82 ms**. The observed mean paired improvement
@@ -142,16 +139,16 @@ surface remain identical.
 
 ## Section 5. Verification evidence
 
-| Check | Result |
+| Verification check | Result |
 |---|---|
-| `make test-fast-one T=tests/unit/ir_precompute_scope_test.nim` | 11/11 OK (7 existing + 4 new), exit 0 |
-| `bin/nimtry --full-tree` | PASS — 4133 anchored, `1 resolved` |
-| `bin/build_all_gates --release` | 81/81 passed |
-| `bin/reanchor_pin --ref HEAD` | `OK no-drift` |
-| `git diff --check` | clean |
-| Type registry after unexport | `src/generated/type_registry_metadata.json` unchanged (hermetic build idempotent) |
-| PR #1118 required checks | all passed, including `static-gates`, all 8 gateway shards, `gateway / proof-reconcile`, `readiness-verdict`, `admission-check`, `verify-trusted-writer-set` |
-| Merge queue | merge group `admission-gate` passed; merge commit `75dfff47` |
+| Focused regression test target (`make test-fast-one T=tests/unit/ir_precompute_scope_test.nim`) | Passed all 11 checks (7 existing plus 4 new) with exit code zero |
+| Architecture violation scan (`bin/nimtry --full-tree`) | Passed with 4133 debt-anchored findings and 1 resolved finding |
+| Gate build and execute (`bin/build_all_gates --release`) | Passed all 81 gates |
+| Checker pin drift check (`bin/reanchor_pin --ref HEAD`) | Reported no drift |
+| Whitespace check (`git diff --check`) | Clean |
+| Type registry after the unexport | `src/generated/type_registry_metadata.json` stayed unchanged and the hermetic build was idempotent |
+| Required checks on PR #1118 | All passed, including `static-gates`, all 8 gateway shards, `gateway / proof-reconcile`, `readiness-verdict`, `admission-check`, and `verify-trusted-writer-set` |
+| Merge queue result | The `admission-gate` merge group passed and the merge commit is `75dfff47` |
 
 The earlier `gateway-shard (5)` failure was downstream of three `nimtry`
 architecture violations (effective SLOC/export count), not a gateway-specific
