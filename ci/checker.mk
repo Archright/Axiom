@@ -180,9 +180,9 @@ GATEWAY_DECISION_DIR ?= build/gateway-decision-dir
 # "missing ≠ valid empty"). So the two sites that used to disagree converge on
 # ONE rule:
 #   selected set = ∅ DERIVED BY THE SELECTOR from verified independent-oracle
-#     evidence (mode=none ∧ gatewayTestScope=EMPTY ∧ derivedEmpty=true) — an
-#     explicit, recorded fact → recorded N/A, admissible
-#     (ADR-0025 Amendment C §C.1.3 — "영향-공집합 후보는 floor 면제").
+#     evidence (mode=none|selected ∧ gatewayTestScope=EMPTY ∧ W8 absent ∧
+#     derivedEmpty=true) — an explicit, recorded fact → recorded N/A, admissible
+#     (ADR-0025 Amendment C §C.1.3 and Amendment G).
 #   zero shards ACTUALLY RAN without that record → FAIL. Infrastructure not
 #     executing is NotExecuted, not an empty set.
 # Authority boundary (§2.6): derivationDigest verification belongs to the
@@ -207,26 +207,34 @@ GATEWAY_RECORDED_EMPTY_SCOPE = \
 	test -s "$$dd/decision.json" || { echo "[$(1)] FAIL — no recorded selector decision ($$dd/decision.json): zero shards ran and nothing derived the empty selection — absent evidence is not a valid empty set (NotExecuted = admission FAIL)"; exit 1; }; \
 	test -s "$$dd/oracle-evidence.json" || { echo "[$(1)] FAIL — no recorded oracle evidence ($$dd/oracle-evidence.json): the empty-scope exemption requires verified independent-oracle evidence (derivedEmpty=true)"; exit 1; }; \
 	jq -n true >/dev/null 2>&1 || { echo "[$(1)] FAIL — jq unavailable — the recorded derivation cannot be verified (fail-closed)"; exit 1; }; \
-	jq -e '.mode == "none"' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json mode is not 'none'"; exit 1; }; \
+	jq -e '.schema == "axiom/ci-select-decision/v1"' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json schema is not axiom/ci-select-decision/v1"; exit 1; }; \
+	jq -e '.mode == "none" or .mode == "selected"' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json mode is not none|selected"; exit 1; }; \
 	jq -e '.gatewayTestScope == "EMPTY"' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json gatewayTestScope is not 'EMPTY'"; exit 1; }; \
 	jq -e '.derivedEmpty == true' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json does not carry derivedEmpty=true"; exit 1; }; \
+	jq -e '.landingPolicyFloor == false' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json landingPolicyFloor is not false"; exit 1; }; \
 	jq -e '.shards == []' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json declares a non-empty shard set"; exit 1; }; \
+	jq -e '.selectedWorkUnits | type == "array"' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json selectedWorkUnits is not an array"; exit 1; }; \
+	jq -e '.executableWorkUnits | type == "array"' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json executableWorkUnits is not an array"; exit 1; }; \
+	jq -e '(.selectedWorkUnits | index("W8")) == null' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json selectedWorkUnits contains W8"; exit 1; }; \
+	jq -e '(.executableWorkUnits | index("W8")) == null' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json executableWorkUnits contains W8"; exit 1; }; \
+	jq -e 'if .mode == "none" then ((.selectedWorkUnits | length) == 0 and .ciBootstrap == false) else ((.selectedWorkUnits | length) > 0) end' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json mode/selectedWorkUnits/ciBootstrap are inconsistent"; exit 1; }; \
+	jq -e 'if .ciBootstrap == true then .executableWorkUnits == ["W2"] elif .ciBootstrap == false then .executableWorkUnits == [] else false end' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json ciBootstrap/executableWorkUnits are inconsistent"; exit 1; }; \
 	jq -e '.oracleEvidence.oracleId == "axiom/oracle-evidence/v1" and .oracleEvidence.derivedEmpty == true and (.oracleEvidence.derivationDigest | test("^[0-9a-f]{64}$$"))' "$$dd/decision.json" >/dev/null || { echo "[$(1)] FAIL — decision.json oracleEvidence binding missing or malformed"; exit 1; }; \
 	jq -e '.schema == "axiom/oracle-evidence/v1" and .derivedEmpty == true' "$$dd/oracle-evidence.json" >/dev/null || { echo "[$(1)] FAIL — oracle-evidence.json schema/derivedEmpty mismatch"; exit 1; }; \
-	if [ -n "$$EXPECTED_GATEWAY_DECISION_HASH" ]; then \
-	  dhash=$$(sha256sum "$$dd/decision.json" | cut -d' ' -f1); \
-	  test "$$dhash" = "$$EXPECTED_GATEWAY_DECISION_HASH" || { echo "[$(1)] FAIL — decision.json sha256 ($$dhash) != this run's decisionHash ($$EXPECTED_GATEWAY_DECISION_HASH) — the record is not this run's decision"; exit 1; }; \
-	fi; \
+	test -n "$${EXPECTED_GATEWAY_DECISION_HASH:-}" || { echo "[$(1)] FAIL — EXPECTED_GATEWAY_DECISION_HASH is empty: decision.json cannot be bound to this run"; exit 1; }; \
+	dhash=$$(sha256sum "$$dd/decision.json" | cut -d' ' -f1); \
+	test "$$dhash" = "$${EXPECTED_GATEWAY_DECISION_HASH:-}" || { echo "[$(1)] FAIL — decision.json sha256 ($$dhash) != this run's decisionHash ($${EXPECTED_GATEWAY_DECISION_HASH:-}) — the record is not this run's decision"; exit 1; }; \
+	mode=$$(jq -r '.mode' "$$dd/decision.json"); \
 	mkdir -p "$$dd"; \
 	printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
 	  '<testsuites name="gateway-empty-scope-na" tests="1" failures="0" errors="0" skipped="1">' \
 	  '  <testsuite name="landing-lane-empty-scope" tests="1" skipped="1">' \
 	  '    <testcase classname="notApplicable" name="landing-required-set-empty-scope">' \
-	  '      <skipped message="selector-derived empty selection (mode=none, gatewayTestScope=EMPTY, oracle evidence derivedEmpty=true) — landing-required set accounted as RECORDED N/A, not executed"/>' \
+	  '      <skipped message="selector-derived empty selection (mode=none|selected, gatewayTestScope=EMPTY, shards=[], W8 absent, oracle evidence derivedEmpty=true) — landing-required set accounted as RECORDED N/A, not executed"/>' \
 	  '    </testcase>' \
 	  '  </testsuite>' \
 	  '</testsuites>' > "$$dd/gateway-na-record.xml"; \
-	echo "[$(1)] RECORDED N/A — empty landing-lane scope derived by the selector (mode=none, shards=[], oracle evidence derivedEmpty=true); landing-required set accounted as N/A, ExpectedNodes == AccountedNodes"; \
+	echo "[$(1)] RECORDED N/A — empty landing-lane scope derived by the selector (mode=$$mode, gatewayTestScope=EMPTY, shards=[], W8 absent, oracle evidence derivedEmpty=true); landing-required set accounted as N/A, ExpectedNodes == AccountedNodes"; \
 	echo "[$(1)] auditable record → $$dd/gateway-na-record.xml (decision.json sha256=$$(sha256sum "$$dd/decision.json" | cut -d' ' -f1))"
 
 # Policy-file parse used by every landing-lane consumer (file list derivation,
@@ -374,16 +382,17 @@ test-gateway-shard-audit: gateway-provision
 #   authoritative — the env token only selects expected-mode semantics, it does
 #   not define the set.
 #   EXPECTED_GATEWAY_TESTS='EMPTY' → the selector derived an EMPTY scope
-#   (mode=none: no work unit selected AND verified independent-oracle evidence
-#   derivedEmpty=true). An empty scope is admissible ONLY when that derivation is
-#   RECORDED and bound to this run's decisionHash (ci-select-decision artifact →
-#   $(GATEWAY_DECISION_DIR)); the gate emits an auditable N/A record artifact
-#   from it. Zero shards that ran WITHOUT that record is FAIL — infrastructure
-#   not executing is NotExecuted, not a valid empty set (DEBT#470; ADR-0025
-#   Amendment C §C.1.3). `if: always()` still holds the lane open — but an
-#   empty scope now has to say WHY, on the record. Any other value →
-#   fail-closed (unknown scope token).
-#   mode=selected: W8 is unit-granular → scope is the full policy set → 'ALL'.
+#   (mode=none, or mode=selected without W8; W8 absent and shards=[]) with
+#   verified independent-oracle evidence derivedEmpty=true. An empty scope is
+#   admissible ONLY when that derivation is RECORDED and bound to this run's
+#   decisionHash (ci-select-decision artifact → $(GATEWAY_DECISION_DIR)); the
+#   gate emits an auditable N/A record artifact from it. Zero shards that ran
+#   WITHOUT that record is FAIL — infrastructure not executing is NotExecuted,
+#   not a valid empty set (DEBT#470; ADR-0025 Amendment C §C.1.3 and Amendment G).
+#   `if: always()` still holds the lane open — but an empty scope now has to say
+#   WHY, on the record. Any other value → fail-closed (unknown scope token).
+#   mode=selected with W8 → scope is the full policy set → 'ALL'.
+#   mode=full → 'ALL'.
 # Expects junit artifacts downloaded to $(GATEWAY_JUNIT_DIR) — declared once at
 # ci/checker.mk:49 as `GATEWAY_JUNIT_DIR ?= build/gateway-junit-dir`. That path
 # is the variable's DEFAULT value, not a fixed location: the recipe reads the
@@ -459,10 +468,11 @@ test-gateway-identity-gate:
 # 편입/기각 확정). 정책원본 테스트 삭제 시뮬레이션 = resolution FAIL (E4).
 # Junit 없음(junit_files=0) = 전 항목 not-executed → FAIL — 착지 집합은
 # 스코프 선택기와 무관하게 실행되어야 한다. 유일한 예외: EMPTY 스코프에서
-# selector가 기록한 파생(decision.json mode=none ∧ gatewayTestScope=EMPTY ∧
-# oracle evidence derivedEmpty=true, 이 run의 decisionHash에 결속)이 있으면
-# 각 항목을 RECORDED N/A로 계정처리한다 (ExpectedNodes == AccountedNodes —
-# B4 규칙, ADR-0025 Amendment C §C.1.3). 기록 부재/불일치 = FAIL.
+# selector-recorded derivation (decision.json mode=none|selected,
+# gatewayTestScope=EMPTY, W8 absent, oracle evidence derivedEmpty=true,
+# bound to this run's decisionHash) exists, account each item as RECORDED N/A
+# (ExpectedNodes == AccountedNodes — B4 rule, ADR-0025 Amendment C §C.1.3
+# and Amendment G). Missing/mismatched record = FAIL.
 # Usage: make test-gateway-policy-gate [LANDING_POLICY=...] [GATEWAY_JUNIT_DIR=...]
 # Implemented as a pure-shell recipe (bash, no Nim) — exact behavioral port of
 # the former inline python (later bin/impact_closure_selector --policy-gate).
@@ -508,7 +518,7 @@ test-gateway-policy-gate:
 	  echo "[policy-gate] FAIL — duplicate policy identity: $$dups"; \
 	fi; \
 	comm -23 <(printf '%s\n' "$$records" | cut -f3 | sed '/^$$/d' | sort) <(printf '%s\n' "$$records" | cut -f3 | sed '/^$$/d' | tr '\n' '\0' | xargs -r -0 -I{} find -L {} -maxdepth 0 -type f 2>/dev/null | sort) > "$$tmpdir/badpaths.txt"; \
-	printf '%s\n' "$$records" | awk -v execf="$$tmpdir/executed.raw" -v failf="$$tmpdir/failed.raw" -v badf="$$tmpdir/badpaths.txt" -v probsf="$$tmpdir/probs.txt" -v na="$$na_mode" 'BEGIN { for (; (getline l < execf) > 0;) executed[l] = 1; close(execf); for (; (getline l < failf) > 0;) failed[l] = 1; close(failf); for (; (getline l < badf) > 0;) bad[l] = 1; close(badf) } { split($$0, f, "\t"); pid = f[1]; must = f[2]; tp = f[3]; just = f[4]; probs = ""; if (pid == "" || must == "" || tp == "" || just == "") probs = probs sprintf("%s\t%s\n", pid, "incomplete entry (policyId/mustRef/testPath/justification required)"); if (must !~ /^(UNRESOLVED|INV-(1|2|3|4|5|6|7|8|9|10|11|12|13)|R[1-8])$$/) probs = probs sprintf("%s\t%s\n", pid, "mustRef not in INV-1..13 / R1..R8: " must); if (must == "UNRESOLVED" && just != "candidate pending Phase-3 semantic proof") probs = probs sprintf("%s\t%s\n", pid, "UNRESOLVED must carry the exact Phase-3-pending justification"); jname = ""; if (tp == "" || (tp in bad)) probs = probs sprintf("%s\t%s\n", pid, "testPath does not resolve: " tp); else { jname = tp; sub(/^.*\//, "", jname); sub(/\.[^.]*$$/, "", jname); if (na == "1") naacct[pid] = jname; else if (!(jname in executed)) probs = probs sprintf("%s\t%s\n", pid, "not executed (junit run-suite missing): " jname); else if (jname in failed) probs = probs sprintf("%s\t%s\n", pid, "executed but failing: " jname) } pidr[NR] = pid; if (probs == "" && na == "1") okline[NR] = sprintf("[policy-gate] %s %s mustRef=%s — N/A (recorded empty scope: selector-derived mode=none, oracle evidence derivedEmpty=true)", pid, jname, must); else if (probs == "") okline[NR] = sprintf("[policy-gate] %s %s mustRef=%s — OK", pid, jname, must); else { probpid[pid] = 1; allprobs = allprobs probs } } END { for (i = 1; i <= NR; i++) if (okline[i] != "" && !(pidr[i] in probpid)) print okline[i]; n = split(allprobs, pl, "\n"); for (i = 1; i <= n; i++) if (pl[i] != "") { p = pl[i]; q = pl[i]; sub(/\t.*$$/, "", p); sub(/^[^\t]*\t/, "", q); print "[policy-gate] FAIL — " p ": " q } printf "%s", allprobs > probsf; close(probsf) }'; \
+	printf '%s\n' "$$records" | awk -v execf="$$tmpdir/executed.raw" -v failf="$$tmpdir/failed.raw" -v badf="$$tmpdir/badpaths.txt" -v probsf="$$tmpdir/probs.txt" -v na="$$na_mode" 'BEGIN { for (; (getline l < execf) > 0;) executed[l] = 1; close(execf); for (; (getline l < failf) > 0;) failed[l] = 1; close(failf); for (; (getline l < badf) > 0;) bad[l] = 1; close(badf) } { split($$0, f, "\t"); pid = f[1]; must = f[2]; tp = f[3]; just = f[4]; probs = ""; if (pid == "" || must == "" || tp == "" || just == "") probs = probs sprintf("%s\t%s\n", pid, "incomplete entry (policyId/mustRef/testPath/justification required)"); if (must !~ /^(UNRESOLVED|INV-(1|2|3|4|5|6|7|8|9|10|11|12|13)|R[1-8])$$/) probs = probs sprintf("%s\t%s\n", pid, "mustRef not in INV-1..13 / R1..R8: " must); if (must == "UNRESOLVED" && just != "candidate pending Phase-3 semantic proof") probs = probs sprintf("%s\t%s\n", pid, "UNRESOLVED must carry the exact Phase-3-pending justification"); jname = ""; if (tp == "" || (tp in bad)) probs = probs sprintf("%s\t%s\n", pid, "testPath does not resolve: " tp); else { jname = tp; sub(/^.*\//, "", jname); sub(/\.[^.]*$$/, "", jname); if (na == "1") naacct[pid] = jname; else if (!(jname in executed)) probs = probs sprintf("%s\t%s\n", pid, "not executed (junit run-suite missing): " jname); else if (jname in failed) probs = probs sprintf("%s\t%s\n", pid, "executed but failing: " jname) } pidr[NR] = pid; if (probs == "" && na == "1") okline[NR] = sprintf("[policy-gate] %s %s mustRef=%s — N/A (recorded empty scope: selector-derived EMPTY, mode=none|selected, W8 absent, oracle evidence derivedEmpty=true)", pid, jname, must); else if (probs == "") okline[NR] = sprintf("[policy-gate] %s %s mustRef=%s — OK", pid, jname, must); else { probpid[pid] = 1; allprobs = allprobs probs } } END { for (i = 1; i <= NR; i++) if (okline[i] != "" && !(pidr[i] in probpid)) print okline[i]; n = split(allprobs, pl, "\n"); for (i = 1; i <= n; i++) if (pl[i] != "") { p = pl[i]; q = pl[i]; sub(/\t.*$$/, "", p); sub(/^[^\t]*\t/, "", q); print "[policy-gate] FAIL — " p ": " q } printf "%s", allprobs > probsf; close(probsf) }'; \
 	if [ -n "$$dups" ] || [ -s "$$tmpdir/probs.txt" ]; then \
 	  echo "[policy-gate] FAIL — landing-required set violated (fail-closed)"; exit 1; \
 	fi; \
