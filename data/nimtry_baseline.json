@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-12-09T01:36:27+09:00",
+  "created": "2026-12-09T02:34:08+09:00",
   "total_violations": 4133,
   "by_severity": {
     "warning": 3789,
@@ -2941,10 +2941,10 @@
       "severity": "warning"
     },
     {
-      "id": "b6802aa80503571831c8fe201a48137d51b0536a75aab604cf77c3d14acbe1ca",
+      "id": "8d449d2447676ab76d753d43fa72f6d53e15d572f06c72aae00e01397e0b6ab0",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/loop_driver.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:804 function runBatchUapOrchestration spans 631 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:804 function runBatchUapOrchestration spans 632 effective SLOC (max 50)",
       "severity": "warning"
     },
     {

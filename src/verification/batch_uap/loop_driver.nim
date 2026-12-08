@@ -1336,7 +1336,8 @@ proc runBatchUapOrchestration*(
               # alone does not constitute persistence.
               persistFailures.add(nodeIdStr & ": certificate write failed for " & certDir / (irHash & ".json"))
               logError("loop_driver", "PERSIST FAIL: " & nodeIdStr &
-                " — verified but certificate not written to " & certDir)
+                " — verified but certificate not written to " & certDir &
+                (if certLogLines.len > 0: " (writer: " & certLogLines.join("; ") & ")" else: ""))
             else:
               # R8 persist leg: a promotable v3 cert written in this run MUST be
               # promoted to the runtime canonical vault (data/trusted/certificates/).
