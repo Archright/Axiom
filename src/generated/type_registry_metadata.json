@@ -93067,22 +93067,6 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/gate/runners/documentation_first_gate_selftest.nim",
-      "name": "runSelfTest",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "List EffectInferenceViolation",
       "module": "src/gate/runners/effect_inference_gate.nim",
@@ -98944,36 +98928,6 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/gate/runners/unified_gate_runner_procs.nim",
-      "name": "main",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "GateResult",
-      "module": "src/gate/runners/unified_gate_runner_procs.nim",
-      "name": "runUnifiedGate",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "GateResult",
-      "smtSort": "Int",
-      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
