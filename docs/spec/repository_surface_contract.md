@@ -886,7 +886,7 @@ after the Stage 2 purge removes the two modules and the two helper entries.
 `src/gate` files remain `SURFACE_FORBIDDEN`.
 
 **Approval**: human-architect/2026-12-08, in-session Stage 2 approval (Paseo answer
-"Stage 2 진행 (Recommended)") after the helper_spec FROZEN blocker was reported. The Stage 2
+"Stage 2 proceed (Recommended)") after the helper_spec FROZEN blocker was reported. The Stage 2
 PR body records the instruction.
 
 **Self-amendment observation**: the policy PR is judged by base v116. Expected:

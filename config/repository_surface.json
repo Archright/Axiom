@@ -424,7 +424,7 @@
     },
     "dead-gate-remnant-purge": {
      "rationale": "Governed purge of the two owner-approved WONT_FIX gate remnants DEBT#491 and DEBT#492 plus the helper_spec.nim SSOT list that names them. Both dead files are retained inside the FROZEN src/gate/** glob by the 2026-10-07 owner decision, while ADR-0052 retired the debt registry that previously supplied the accepted-dead skip; build_all_gates therefore now surfaces them as plain FAIL. The human architect approved the most fundamental direction: remove the dead modules rather than re-home a second disposition authority. This exact-path, no-wildcard registration is temporary and enables only the MODIFY/DELETE needed by the governed purge (the two module deletes and the helper_spec entry removal); a follow-up v118 amendment removes the three registrations after the purge so the absent paths are FROZEN again and future ADD remains SURFACE_FORBIDDEN.",
-     "approvedBy": "human-architect/2026-12-08 (in-session approval: proceed in the most fundamental direction; governed purge of DEBT#491/DEBT#492; PR body records the exact instruction); human-architect/2026-12-08 (Stage 2 approval: remove the stale helper_spec entries; in-session Paseo answer 'Stage 2 진행 (Recommended)'; the Stage 2 PR body records the instruction)"
+     "approvedBy": "human-architect/2026-12-08 (in-session approval: proceed in the most fundamental direction; governed purge of DEBT#491/DEBT#492; PR body records the exact instruction); human-architect/2026-12-08 (Stage 2 approval: remove the stale helper_spec entries; in-session Paseo answer 'Stage 2 proceed (Recommended)' (English translation); the Stage 2 PR body records the instruction)"
     }
    },
    "paths": {
