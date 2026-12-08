@@ -866,10 +866,10 @@ proc runBatchUapOrchestration*(
             " status=" & $cert.status & " provenance=" & cert.provenance)
       logInfo("loop_driver", "batch-uap: IR pipeline completed — " & irBatch.formatSummary())
     else:
-      let limit = requests.len
-      let targetEntries = selectProofCandidates(limit, kernelTotal, targetVkd)
+      var targetEntries = selectProofCandidates(requests.len, kernelTotal, targetVkd)
+      prepareIrEntryBindings(targetEntries)
       logInfo("loop_driver", "batch-uap: IR pipeline — processing " & $targetEntries.len &
-        "/" & $runtimeAxiomRegistry.len & " registry entries (limit=" & $limit &
+        "/" & $runtimeAxiomRegistry.len & " registry entries (limit=" & $requests.len &
         ", sharedCacheKeys=" & $sharedIrMemoCache.len & ")")
       # Seed the CAS-keyed memo cache with the same-run shared results so IR
       # already computed earlier in THIS run (identical inlined funcDef) is

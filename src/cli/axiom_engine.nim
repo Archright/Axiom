@@ -638,8 +638,7 @@ proc runBatchVerification*(
   # §13.1 start-snapshot unification: the kernel scope and the VKD baseline
   # are the frozen prepared values (parameters) — no mid-run scope-lock or
   # baseline re-read (execution_accounting_contract.md §13.1).
-  let irLimit = requests.len
-  let irPool = selectProofCandidates(irLimit, kernelScope.kernelTotal, targetVkd, verifiedFuncs, externalCandidates, subjectRepoRoot)
+  let irPool = selectProofCandidates(requests.len, kernelScope.kernelTotal, targetVkd, verifiedFuncs, externalCandidates, subjectRepoRoot)
   # Execution slice (admissible_candidate_selection §5 / execution_accounting
   # §13.1): the VKD ratchet widens the FETCH scope only — `--limit` is the
   # proof-attempt budget. The pool stays authoritative for fetch, eligibility
@@ -661,11 +660,15 @@ proc runBatchVerification*(
     let domain = jrpcErrclassDomain.get
     for i in 0 ..< domain.instances.len:
       requiredIrKeys.incl(errclassResultKey(domain, i))
-  let irEntries = scopeIrEntriesToRequiredKeys(irPool, requiredIrKeys, getCurrentDir())
+  var irEntries = scopeIrEntriesToRequiredKeys(irPool, requiredIrKeys, getCurrentDir())
+  # Measurement is execution-scoped: only the entries actually handed to the
+  # IR worker pay the main-thread parse/completeness cost. The fetch-pool
+  # width is unchanged (VKD ratchet remains authoritative for fetch).
+  prepareIrEntryBindings(irEntries, subjectRepoRoot)
   logInfo("axiom_engine", "phase-10: IR extraction — pool=" & $irPool.len &
     "/" & $runtimeAxiomRegistry.len & " requests=" & $requests.len &
     " required=" & $requiredIrKeys.len & " executed=" & $irEntries.len &
-    " (limit=" & $irLimit & ")")
+    " (limit=" & $requests.len & ")")
 
   let irCtx = create(ParallelIrContext)
   irCtx.entries = irEntries
