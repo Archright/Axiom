@@ -118,6 +118,6 @@ expect(forgedVerdict == dvcTamperedStatus,
 try:
   removeDir(certDir)
 except CatchableError:
-  discard
+  discard  # axiom:best-effort(test temp cleanup)
 
 echo "=== ALL Lean provenance consistency tests PASSED ==="
