@@ -10,7 +10,7 @@ Tests: `tests/unit/parent_claim_composition_test.nim`.
 ## Approval
 
 The owner is the human architect. On 2026-12-08 the owner instructed
-"Stage 3 진행해라" (proceed with Stage 3). The owner previously approved the
+"proceed with Stage 3". The owner previously approved the
 Stage 3 boundary, the `property-directed-reduction` first schema, the terminal
 mapping, and the evidence plan as planning inputs on 2026-12-07.
 

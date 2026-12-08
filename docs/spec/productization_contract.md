@@ -113,7 +113,7 @@
 
 **Owner approval and hard-gate record**. The owner approval and the hard-gate record are as follows:
 
-- The human architect instructed "Stage 3 진행해라" (proceed with Stage 3) on 2026-12-08. This instruction is recorded as scoped approval for **readiness prerequisite 2 only**: the pure parent-claim composition rule and its tests.
+- The human architect instructed "proceed with Stage 3" on 2026-12-08. This instruction is recorded as scoped approval for **readiness prerequisite 2 only**: the pure parent-claim composition rule and its tests.
 - The authorized work composes existing child claims and composition evidence only; it does not re-derive leaf claims, create a second semantic authority, or execute a decomposition.
 - This approval does not authorize a runner, an automatic decomposer, CAS integration, schema-registry execution, terminal conversion, CI wiring, or any new verdict/status/exit-code/certificate/gate/public field.
 - Readiness prerequisites 3-8 and the runner remain subject to their own scoped approval; this amendment does not satisfy the Stage 3 plan's owner-approval requirement for those later items.
