@@ -106,6 +106,36 @@
 
 ---
 
+## §1e. Stage 3 Parent-Claim Composition Prerequisite — Owner-Approved Readiness Scope (v1, 2026-12-08)
+
+> Status: Ratified contract amendment under PRODUCT_CONTRACT authority. This authorizes readiness prerequisite 2 only; it is not a Stage 3 readiness GO and does not change the product surface.
+> Normative plan: [stage3_decomposer_expansion_contract.md](./stage3_decomposer_expansion_contract.md) §2.2. Rule: `src/core/trusted/parent_claim_composition.nim`. Approval record: [stage3_parent_claim_composition_owner_approval_2026-12-08.md](../evidence/stage3_parent_claim_composition_owner_approval_2026-12-08.md).
+
+**Owner approval and hard-gate record**. The owner approval and the hard-gate record are as follows:
+
+- The human architect instructed "Stage 3 진행해라" (proceed with Stage 3) on 2026-12-08. This instruction is recorded as scoped approval for **readiness prerequisite 2 only**: the pure parent-claim composition rule and its tests.
+- The authorized work composes existing child claims and composition evidence only; it does not re-derive leaf claims, create a second semantic authority, or execute a decomposition.
+- This approval does not authorize a runner, an automatic decomposer, CAS integration, schema-registry execution, terminal conversion, CI wiring, or any new verdict/status/exit-code/certificate/gate/public field.
+- Readiness prerequisites 3-8 and the runner remain subject to their own scoped approval; this amendment does not satisfy the Stage 3 plan's owner-approval requirement for those later items.
+
+**Authorized composition-prerequisite scope**. The authorized work is limited to the following readiness prerequisite:
+
+- A deterministic pure `composeParentClaim` rule over already-derived child claims plus the composition obligation and its evidence.
+- Exact closure coverage: the union of child closures equals the parent closure; missing, extra, duplicate, no-op, and unaccounted-overlap cases fail closed; declared shared dependencies are handled by the composition obligation without double counting.
+- Child evidence identity: each child claim must be exactly recomputable by the existing claim authority from the same subject, specification, semantic profile, policy, and dependency snapshot as the parent context; certificate/status are never inputs.
+- Terminal propagation without PASS/FAIL upgrade: modular verified only when all children are valid proved claims, the composition obligation is discharged, and refinement evidence is present; modular refuted only with witness coverage; UNKNOWN, INFEASIBLE, blocked, unsupported, or unresolved composition yields no-verdict; invalid child evidence yields invalid.
+- Parent evidence identity: a canonical digest over schema identity/digest, property identity, parent closure digest, ordered child claim identities, composition obligation/evidence identities, dependency snapshot, and policy; never a single child or certificate identity.
+- Tests for determinism, exact membership, shared dependencies, duplicate/no-op splits, child evidence identity, terminal propagation, refinement/witness requirements, and recorded-composition recomputation.
+
+**Boundary and non-goals**. The following boundaries apply to this composition-prerequisite amendment:
+
+- Stage 3 remains a separate EXPANSION; the original Stage 2 terminal remains `INFEASIBLE`.
+- A composed result is a modular result only; it is never a single end-to-end proof and never upgrades a child PASS to a parent PASS or a child FAIL to a parent FAIL.
+- No certificate label, status, solver output, public metric, CI gate, exit code, or baseline is read or changed by this prerequisite.
+- The composition rule is a pure prerequisite; it does not execute a decomposition, schedule work, or produce a certificate.
+
+---
+
 ## §2. Readiness Invariant Registry
 
 상태는 `PASS | FAIL | UNKNOWN` 3값. **evidence 누락·무효·상충 → UNKNOWN (fail-closed, 조용한 PASS 금지).**
