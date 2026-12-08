@@ -37,7 +37,7 @@ The failed run is the #1107 defect record. The fix in `21ab9053...` uses the doc
 [ "$page" -le 20 ] || fail "... exceeded hard page cap (20) ..."
 ```
 
-Docs: <https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-workflow-run>
+Reference: the GitHub REST API documentation for listing artifacts for a workflow run is available at <https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-workflow-run>.
 
 ## 2. Change: activate the fixed callee
 
