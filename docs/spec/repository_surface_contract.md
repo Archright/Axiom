@@ -897,3 +897,43 @@ PR body records the instruction.
 **Post-landing observation**: with v117, MODIFY/DELETE of `src/gate/helper_spec.nim` must
 be `PASS`; DELETE of either dead module must remain `PASS`; an unregistered `src/gate`
 MODIFY/DELETE and an ADD of a new `src/gate` path must remain `SURFACE_FORBIDDEN`.
+
+---
+
+## Appendix - v118 amendment (2026-12-08, dead-gate purge re-freeze)
+
+**Change**: `policyVersion` 117 -> 118. Removes the three temporary exact registrations
+from `classes.CONTROLLED` and `frozenExceptions.paths`, and removes the
+`dead-gate-remnant-purge` exception group entirely:
+
+- `src/gate/runners/documentation_first_gate_selftest.nim`
+- `src/gate/runners/unified_gate_runner_procs.nim`
+- `src/gate/helper_spec.nim`
+
+**Why**: Stage 2 (PR #1105, merge `afb98349`) deleted the two dead modules and removed
+their two `helper_spec` entries. The temporary registrations have done their job; leaving
+them would keep an exact-path `CONTROLLED ADD=PASS` window for absent paths and a dead
+exception group.
+
+**No-revival end state**: the three paths now fall back under the FROZEN `src/gate/**`
+glob. MODIFY/DELETE of either deleted module path, MODIFY of `src/gate/helper_spec.nim`,
+and ADD of a new `src/gate` path are all `SURFACE_FORBIDDEN`. The TCB, App trust surface,
+required checks, merge authority, and all other surface classes are unchanged. No wildcard
+is introduced.
+
+**Approval**: human-architect/2026-12-08, in-session blanket approval ("I approve
+everything; do not stop for permission; push through to the end"). The v118 PR body records
+the instruction.
+
+**Self-amendment observation**: the policy PR is judged by base v117. Expected:
+`PASS`, `reasonCode=AMENDED`, `changeCount=4`, `violations=[]`,
+`amendments=[config/repository_surface.json]`. The change count is four because the three
+`selfAmendment.allowedPaths` files are changed together with the PRODUCT coverage matrix
+observation in `docs/spec/verify_contract_coverage_matrix.md`; only the three allowed
+paths can carry FROZEN verdicts.
+
+**Post-landing observation**: with v118, a synthetic MODIFY/DELETE of either deleted
+module path and a synthetic MODIFY of `src/gate/helper_spec.nim` must be
+`SURFACE_FORBIDDEN`; an ADD of a new `src/gate` path must remain `SURFACE_FORBIDDEN`; the
+`dead-gate-remnant-purge` group must be absent from the policy. An unregistered PRODUCT
+path remains PASS.

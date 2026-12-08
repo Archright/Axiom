@@ -1,7 +1,7 @@
 # Verify-Contract Coverage Matrix and Dead-Reference Diagnosis
 
-Status: current-state observation at the Stage 2 purge (origin/main 0a67bdb5,
-2026-12-08).
+Status: current-state observation at the Stage 2 purge (origin/main afb98349,
+2026-12-08) and the v118 re-freeze.
 Revision: the first revision observed origin/main fac14eb1 (2026-12-07), before the
 owner-approved dead-gate purge. This revision records the post-purge state.
 Scope: the local Productization Contract Preservation entrypoint `make verify-contract`,
@@ -177,8 +177,8 @@ was not to be landed. The human architect reversed that disposition on 2026-12-0
 and approved the governed purge. Policy v116 registered the two paths as temporary
 exact CONTROLLED exceptions, policy v117 added the `helper_spec` entry removal
 prerequisite, and Stage 2 removed the sources and their registrations. The
-follow-up v118 amendment removes the temporary registrations so the absent paths
-are FROZEN again.
+v118 amendment then removed the temporary registrations so the absent paths are
+FROZEN again.
 
 ## 5. Coverage matrix
 
@@ -196,7 +196,7 @@ coverage, the known local-only gap, and the required follow-up.
 | G7 local `make verify-contract-release-e2e` | `make verify-contract-release-e2e` | None | Local developer only | Local same-executable prove, report and status | Calls `bin/ax status --json`, which exits 1 without gate history | Decide whether to generate history or decouple status from the local path |
 | G7 consumer `make verify-contract-release-e2e-consume` | `make verify-contract-release-e2e-consume` | None | Local developer only | Consumes the producer artifacts when present, otherwise falls back to a full prove | Same `ax status` history requirement; CI does not run this target | Same as the G7 local row |
 | `make local-verify-static-ci` | `make local-verify-static-ci` | `.github/workflows/axiom-operational-slice.yml`, job `static-gates` | GitHub ruleset and merge queue | CI-covered over `GATES_FAST` union `GATES_STATIC` | Does not include G1, G2 or G6/G4 by design | None for its declared scope |
-| `unified_gate_runner_procs` gate | `bin/build_all_gates --release` through G1 | None | Local G1 build only | Removed by the Stage 2 purge; the gate no longer exists | None | None; v118 re-freezes the absent paths |
+| `unified_gate_runner_procs` gate | `bin/build_all_gates --release` through G1 | None | Local G1 build only | Removed by the Stage 2 purge; the gate no longer exists | None | None; v118 re-froze the absent paths |
 
 Two clarifications are material and are stated here to prevent overclaiming.
 
@@ -355,9 +355,9 @@ deleted with it.
 Policy lifecycle: v116 registered the two paths as temporary CONTROLLED exact
 exceptions. v117 added `src/gate/helper_spec.nim` to the same registration so the
 entry removal was MODIFY-legal. Stage 2 performed the deletion and projection
-updates under v117. The follow-up v118 amendment removes the three registrations
-and the `dead-gate-remnant-purge` group after the purge lands, restoring FROZEN
-ADD for the absent paths.
+updates under v117. The v118 amendment then removed the three registrations and
+the `dead-gate-remnant-purge` group, restoring FROZEN protection for the absent
+paths (MODIFY/DELETE and future ADD are `SURFACE_FORBIDDEN`).
 
 ## 9. Required follow-ups
 
@@ -401,6 +401,11 @@ $ ./bin/quality_gate_runner --full-tree
 
 The nimtry scan anchored 4133 violations with no new violations, and the full-tree
 quality gate reported 638 violations at or below the frozen baseline.
+
+The v118 re-freeze (`policyVersion` 117 -> 118) removed the three temporary
+registrations and the `dead-gate-remnant-purge` group. Its self-amendment observation
+and approval are recorded in the PR that carries this revision; the three paths now
+resolve under the FROZEN `src/gate/**` glob.
 
 The documentation gates are run after staging the file:
 
