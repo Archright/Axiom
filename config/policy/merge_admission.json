@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "policyId": "axiom-merge-admission-v1",
-  "description": "Merge-admission policy: 6 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change. Amendment (2026-12-03, ADR-0052 epoch cutover): the debt-registry-gate required context was removed (7 -> 6) by the coordinated break-glass epoch transition; the workflow/runner purge lands in the follow-up series.",
+  "description": "Merge-admission policy: 7 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change. Amendment (2026-12-03, ADR-0052 epoch cutover): the debt-registry-gate required context was removed (7 -> 6) by the coordinated break-glass epoch transition; the workflow/runner purge lands in the follow-up series. Amendment (2026-12-08, #385 R3): verify-trusted-writer-set was promoted as the 7th required context in the live ruleset 27097366 (integration_id 15368); the policy expected set is aligned 6 -> 7, with no epoch change.",
   "requiredValidations": [
     {
       "workflowPath": ".github/workflows/bsec-integrity.yml",
@@ -46,6 +46,15 @@
       "workflowIdObservation": {
         "value": 414023971,
         "observedAt": "2026-11-16T10:52:27Z"
+      }
+    },
+    {
+      "workflowPath": ".github/workflows/trusted-writer-set.yml",
+      "job": "verify-trusted-writer-set",
+      "acceptableConclusion": "success",
+      "workflowIdObservation": {
+        "value": 415675152,
+        "observedAt": "2026-12-08T05:22:18Z"
       }
     }
   ],
@@ -108,5 +117,5 @@
   "reRegistrationNote": "Re-registration history note. The original Korean text was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change.",
   "certRequired": true,
   "vaultCertRequired": true,
-  "version": "1.27.0"
+  "version": "1.28.0"
 }
