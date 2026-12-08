@@ -17,13 +17,13 @@
 ##
 ## v4 additions: the shipped-policy assertions are SEMANTIC, not pinned
 ## literals. v3 asserted `len == 109` and `policyVersion == 102`; both went
-## stale the moment the policy was revised (actual: 116 / 108), so the file
+## stale the moment the policy was revised (actual: 117 / 108), so the file
 ## was red while proving nothing. The registry is now compared against a set
 ## recomputed from the policy itself — the exact PRODUCT/CONTROLLED
 ## registrations that a FROZEN glob would otherwise catch — and policyVersion
 ## is checked for the properties that matter (positive integer, echoed by
 ## every entry point, recorded in the changelog) rather than for a number.
-## A back-ported `116`/`108` would have been the same defect one revision
+## A back-ported `117`/`108` would have been the same defect one revision
 ## later. v4 also pins the abuse vectors of the selfAmendment exception: the
 ## allow-list is read from the BASE policy, matched exactly, and applied
 ## all-or-nothing, so a head policy cannot widen its own lane.
@@ -1109,6 +1109,24 @@ suite "v116 dead-gate remnant purge exception":
   test "unregistered src/gate DELETE remains FROZEN":
     let p = parseJson(readFile(SHIPPED_POLICY))
     let v = classify(p, @[ChangeRecord(status: 'D',
+        path: "src/gate/runners/unregistered_remnant.nim")])
+    check v["verdict"].getStr() == "FAIL"
+    check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
+    check v["violations"][0]["changeClass"].getStr() == "FROZEN"
+
+suite "v117 helper-spec purge prerequisite":
+  test "helper_spec is CONTROLLED and MODIFY/DELETE PASS":
+    let p = parseJson(readFile(SHIPPED_POLICY))
+    let path = "src/gate/helper_spec.nim"
+    check resolveClass(p, path) == "CONTROLLED"
+    for status in ['M', 'D']:
+      let v = classify(p, @[ChangeRecord(status: status, path: path)])
+      check v["verdict"].getStr() == "PASS"
+      check v["reasonCode"].getStr() == "OK"
+
+  test "unregistered src/gate MODIFY remains FROZEN":
+    let p = parseJson(readFile(SHIPPED_POLICY))
+    let v = classify(p, @[ChangeRecord(status: 'M',
         path: "src/gate/runners/unregistered_remnant.nim")])
     check v["verdict"].getStr() == "FAIL"
     check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
