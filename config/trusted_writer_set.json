@@ -40,9 +40,16 @@
   "trustedWriterWorkflow": ".github/workflows/certificate-mint.yml",
   "trustedAdmissionWorkflowSha": "7844139201f847ba8e2a339adbb75024bfef7d63",
   //
-  // #385 R1 / ADR-0049 Amendment A1: empty expression slot. No job acquires
-  // per-job writer authority; R3 activates only when this array is non-empty.
-  "trustedWriterJobs": [],
+  // #385 R3 / ADR-0049 Amendment A1 (audited rotation 2, 2026-12-07): the
+  // exact measured job-level contents:write holders. R3 is exact equality in
+  // both directions: a declared-but-missing job fails
+  // tws_declared_job_not_observed:<id>, an observed-but-extra job fails
+  // tws_job_not_declared:<id>.
+  "trustedWriterJobs": [
+    ".github/workflows/admission-gate-v2.yml#mint-prepare",
+    ".github/workflows/admission-gate-v2.yml#mint-publish",
+    ".github/workflows/certificate-mint.yml#publish"
+  ],
   //
   // DEBT#558 / ADR-0042 split layout: the execution closure records live in
   // config/trusted_checker_closure.json (derived, mutable values; NOT an App-
