@@ -764,12 +764,12 @@ proc stage3Proof*(
   finalReport.complexity = prev.complexity
 
   # P3b: Only orchestrationVerified (Lean kernel ACCEPT) is treated as
-  # a fully verified success. Z3-only candidate evidence is a success
+  # a fully verified success. Z3-only/CHC candidate evidence is a success
   # in the sense that evidence was produced, but it is NOT consumed as
   # a verified result downstream. Both statuses enter the success path
   # so the report is recorded and circuit-breaker logic runs; only
   # orchestrationVerified triggers cert write.
-  let isSuccess = finalReport.status in {orchestrationVerified}
+  let isSuccess = finalReport.status in {orchestrationVerified, orchestrationInductiveValid}
 
   var ctx = ProvenOutput(
     nodeId: nodeId, nodeIdStr: nodeIdStr,

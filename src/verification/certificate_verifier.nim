@@ -55,6 +55,34 @@ proc certSourceHashMatchesSource*(cert: JsonNode; projectRoot: string): bool {.r
 
 # ─── Canonical Genuine Qualification Predicate ────────────────────────────────────
 
+func leanProvenanceConsistent*(cert: JsonNode): bool {.raises: [], axiomDecision(id = "DECISION-CERT-PROVENANCE-01", reason = "A certLeanVerified claim must name the Lean engine and its Lean toolchain pin, and must not claim a Z3 execution", adr = "docs/spec/provenance_contract_v3.md", introduced = "v34-ws-a").} =
+  ## A forged Lean-only certificate must not be accepted as deep truth merely
+  ## because its status string says certLeanVerified. Missing legacy provenance
+  ## is left to the status/evidence gate; present provenance must be coherent.
+  if cert.isNil or cert.kind != JObject:
+    return false
+  if cert.getOrDefault("status").getStr("") != "certLeanVerified":
+    return true
+  let inv = cert.getOrDefault("solverInvocation")
+  if not inv.isNil and inv.kind == JObject:
+    let engine = inv.getOrDefault("engine").getStr("")
+    if engine.len > 0 and engine != "lean":
+      return false
+    let version = inv.getOrDefault("version").getStr("")
+    let identity = cert.getOrDefault("toolchainIdentity")
+    let leanPin =
+      if not identity.isNil and identity.kind == JObject:
+        identity.getOrDefault("lean").getStr("")
+      else:
+        ""
+    if version.len > 0 and leanPin.len > 0 and version != leanPin:
+      return false
+  let meta = cert.getOrDefault("solverMeta")
+  if not meta.isNil and meta.kind == JObject and
+      meta.getOrDefault("z3Executed").getBool(false):
+    return false
+  true
+
 proc isDeepVerified*(cert: JsonNode; certPath: string;
     entry: RuntimeAxiomEntry; projectRoot: string): DeepVerificationCode {.nimcall, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## # CANONICAL: isDeepVerified is the SINGLE SOURCE OF TRUTH for deep verification.
@@ -152,6 +180,10 @@ proc isDeepVerified*(cert: JsonNode; certPath: string;
   # P0 invariant: status must not be stronger than evidence.
   # certGreen without dual Z3∧Lean evidence → tampered.
   if not statusConsistentWithEvidence(cert):
+    return dvcTamperedStatus
+  # A Lean-only claim must describe the Lean execution it claims. This rejects
+  # the historical shape engine="lean" + version=<Z3 pin> / z3Executed=true.
+  if not leanProvenanceConsistent(cert):
     return dvcTamperedStatus
 
   dvcSuccess
