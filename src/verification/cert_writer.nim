@@ -318,9 +318,10 @@ proc writeCertificateFromUapResult*(
     let kaaEff = if kaa.isSome: kaa elif ev.isSome: some(ev.get().kaa)
                  else: none(KernelAcceptanceAttestation)
     if not dirExists(certDir):
-      let mk = existsOrCreateDirOpt(certDir)
-      if not mk.ok:
-        logLines.add("  -> [Warning] UAP certificate dir create failed: " & mk.error)
+      try:
+        createDir(certDir)
+      except CatchableError as e:
+        logLines.add("  -> [Warning] UAP certificate dir create failed: " & e.msg)
         result = false
         return
     var certJson = newJObject()

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-12-09T03:20:34+09:00",
+  "created": "2026-12-09T03:53:02+09:00",
   "total_violations": 4133,
   "by_severity": {
     "warning": 3789,
@@ -3095,10 +3095,10 @@
       "severity": "warning"
     },
     {
-      "id": "e648bd7948db397cc969fdcbe032ad2fae7e0108e6bb5a766b221e174d0e812a",
+      "id": "baea59ddad81573a0aad86eca09358646e57905e9d861be171b19854a8f9abbf",
       "rule": "SOLID",
       "file": "src/verification/cert_writer.nim",
-      "detail": "[soc-surface-area] src/verification/cert_writer.nim:238 function writeCertificateFromUapResult spans 327 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cert_writer.nim:238 function writeCertificateFromUapResult spans 328 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -18589,14 +18589,14 @@
       "id": "efd88553905e596ffd0c910046c9a511693fdef3fb073b18e72da292f392b0b4",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_writer.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_writer.nim:691 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_writer.nim:692 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "efd88553905e596ffd0c910046c9a511693fdef3fb073b18e72da292f392b0b4",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_writer.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_writer.nim:708 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_writer.nim:709 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
