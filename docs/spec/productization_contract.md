@@ -176,7 +176,7 @@
 
 **Owner approval and hard-gate record**. The owner approval and the hard-gate record are as follows:
 
-- On 2026-12-08 the human architect approved the corrected Stage 3 scope: 4a schema identity, 3a execution-configuration binding, prerequisite 6 conformance, and the prerequisite 7 truth update, in one pull request with three commits. The architect also stated "권한이 필요한 부분은 전면 승인한다" and approved the §1g terminal-outcome and evidence-record wording.
+- On 2026-12-08 the human architect approved the corrected Stage 3 scope: 4a schema identity, 3a execution-configuration binding, prerequisite 6 conformance, and the prerequisite 7 truth update, in one pull request with three commits. The architect also stated that all required authority is granted in full and approved the §1g terminal-outcome and evidence-record wording.
 - The human architect previously approved the Stage 3 boundary, the `property-directed-reduction` first schema, the terminal mapping, and the evidence plan as planning inputs on 2026-12-07.
 - Readiness prerequisites 1, 2, and 5 are implemented. This amendment records 4a, 3a, and 6 conformance as authorized and implemented.
 - This approval does not authorize 4b per-experiment preregistration, 3b CAS reuse integration, a real Stage 3 evidence package, a runner, an automatic decomposer, CI wiring, terminal conversion, or any new verdict, status, exit code, certificate, gate, or public field.
