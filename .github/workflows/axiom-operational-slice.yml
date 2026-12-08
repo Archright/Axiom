@@ -273,6 +273,116 @@ jobs:
             --nimcache:build/nimcache/make_probe_contract \
             -o:build/make_probe_contract/test_make_probe_integration \
             tests/unit/test_make_probe_integration.nim
+      - name: "Fresh full-scope prove: exact inventory + pinned 4-state verdict (DEBT#549 / #698)"
+        # The make step above runs a fresh full-scope `ax prove --fresh` under
+        # AXIOM_STATE_DIR=build/tmp/r5_failure (Makefile R5 block) but accepts any
+        # non-PASS outcome. This step turns that observation into an EXACT
+        # admission assertion so a required-check green cannot coexist with a
+        # drifted full-scope product outcome (DEBT#549).
+        #   (a) proof_ratchet --compare pins the exact inventory: unit rows,
+        #       runAccounting counts, runOutcome, and the scope-lock digest are
+        #       byte-identical to data/proof_ratchet_baseline.json. 0 = MATCH;
+        #       anything else (1 MISMATCH / 3 UNKNOWN / 2 input error) fails closed.
+        #   (b) fresh_prove_verdict re-derives the 4-state projection from the
+        #       raw state. Today's documented DEBT#547 outcome is UNKNOWN with
+        #       exit 3 and checkConclusion neutral — the raw prove/report exits
+        #       are 1. A sudden PROVED (exit 0) or any other deviation is drift,
+        #       not an improvement, and must fail closed.
+        # Missing state/report/observation/baseline/scope-lock fails closed.
+        # UPDATE-CONDITION (#696 / DEBT#547): when #696 closes or the
+        # fresh-prove contract changes, re-emit data/proof_ratchet_baseline.json
+        # from the measured fresh full-scope state (proof_ratchet
+        # --emit-baseline) and update the pinned projector fields below in the
+        # SAME pull request. Never hand-edit the baseline.
+        run: |
+          set -euo pipefail
+          fail() { echo "FRESH PROVE ASSERT FAIL: $1" >&2; exit 1; }
+
+          STATE=build/tmp/r5_failure/logs/ax_proof_state.json
+          REPORT=build/tmp/r5_failure/report.json
+          OBSERVATION=logs/verify_contract_e2e_failure_observation.json
+          BASELINE=data/proof_ratchet_baseline.json
+          SCOPE_LOCK=data/verification_scope.lock
+          for f in "$STATE" "$REPORT" "$OBSERVATION" "$BASELINE" "$SCOPE_LOCK"; do
+            [ -f "$f" ] || fail "required evidence input missing: $f"
+          done
+
+          # Re-assert the Makefile's R5 failure-observation contract before
+          # judging the projection: the raw outcome must still be the documented
+          # fail-closed one (prove/report exit 1, verdict != PASS, fresh=true).
+          jq -e '.schemaVersion == "axiom.verify-contract-failure-observation.v1" and
+                 .proveExit == 1 and .reportExit == 1 and
+                 .observedVerdict != "PASS" and .fresh == true' \
+            "$OBSERVATION" >/dev/null ||
+            fail "R5 failure observation does not carry the documented fresh prove/report exits or verdict"
+
+          mkdir -p build/nimcache/fresh_prove_gate logs
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off \
+            --nimcache:build/nimcache/fresh_prove_gate/proof_ratchet \
+            -o:bin/proof_ratchet tools/ci/proof_ratchet.nim
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off \
+            --nimcache:build/nimcache/fresh_prove_gate/fresh_prove_verdict \
+            -o:bin/fresh_prove_verdict tools/ci/fresh_prove_verdict.nim
+
+          HEAD_SHA="$(git rev-parse HEAD)"
+          TREE_SHA="$(git rev-parse 'HEAD^{tree}')"
+
+          set +e
+          bin/proof_ratchet --compare \
+            --baseline "$BASELINE" \
+            --state "$STATE" \
+            --scope-lock "$SCOPE_LOCK" \
+            --subject-sha "$HEAD_SHA" \
+            --subject-tree "$TREE_SHA" \
+            --out logs/fresh-prove-ratchet.json >/dev/null
+          RATCHET_EXIT=$?
+          set -e
+          [ "$RATCHET_EXIT" -eq 0 ] ||
+            fail "proof_ratchet exited $RATCHET_EXIT (expected 0 MATCH); see logs/fresh-prove-ratchet.json"
+          jq -e '.contract == "axiom.proof-ratchet-verdict.v1" and
+                 .semantics == "exact-inventory-lock" and
+                 .verdict == "MATCH" and .exitCode == 0 and
+                 .digestMatches == true' \
+            logs/fresh-prove-ratchet.json >/dev/null ||
+            fail "proof_ratchet verdict is not an exact-inventory MATCH"
+
+          set +e
+          bin/fresh_prove_verdict \
+            --state "$STATE" \
+            --scope-lock "$SCOPE_LOCK" \
+            --subject-sha "$HEAD_SHA" \
+            --subject-tree "$TREE_SHA" \
+            --out logs/fresh-prove-verdict.json >/dev/null
+          VERDICT_EXIT=$?
+          set -e
+          [ "$VERDICT_EXIT" -eq 3 ] ||
+            fail "fresh_prove_verdict exited $VERDICT_EXIT (pinned: 3 UNKNOWN); the fresh-prove outcome drifted — re-emit the baseline in the same PR (UPDATE-CONDITION #696 / DEBT#547)"
+          jq -e '
+            .contract == "axiom.fresh-verdict.v1" and
+            .verdict == "UNKNOWN" and
+            .exitCode == 3 and
+            .checkConclusion == "neutral" and
+            .freshness.declared == true and
+            .freshness.fresh == true and
+            .freshness.authoritative == false and
+            .freshness.satisfiedByReused == 0 and
+            .counts.units == 5 and
+            .counts.required == 5 and
+            .counts.proved == 2 and
+            .counts.refuted == 0 and
+            .counts.unknown == 3 and
+            .counts.outOfScope == 0 and
+            .coverage.scopeSymbolCount == 40 and
+            .coverage.accountedCount == 17 and
+            .coverage.missingCount == 23 and
+            .coverage.complete == false and
+            .closure.closureComplete == false and
+            .closure.requiredCount == 23 and
+            .closure.completedCount == 4 and
+            ((.reasons | sort) == ["closure-incomplete","pending-contested","scope-coverage-incomplete","unsatisfied-without-refutation-witness","vda-not-pass"])
+          ' logs/fresh-prove-verdict.json >/dev/null ||
+            fail "fresh_prove_verdict fields deviate from the pinned DEBT#547 outcome (UPDATE-CONDITION #696 / DEBT#547)"
+          echo "FRESH PROVE ASSERTION: OK — proof_ratchet MATCH; projector UNKNOWN (exit 3, neutral); prove/report exit 1; coverage 17/40; closure 4/23"
       - name: "Expose this run's certificate to the evidence artifact (fixed alias)"
         # The certificate lives in this workspace at the vault path recorded in
         # logs/verify_contract_e2e_cert_path.txt, but the evidence artifact
@@ -317,6 +427,11 @@ jobs:
             logs/ax_proof_state.json
             logs/e2e_certificate.json
             bin/ax
+            build/tmp/r5_failure/logs/ax_proof_state.json
+            build/tmp/r5_failure/report.json
+            logs/verify_contract_e2e_failure_observation.json
+            logs/fresh-prove-ratchet.json
+            logs/fresh-prove-verdict.json
           # upload-artifact v4+ artifacts are immutable and name-unique per run;
           # a re-run re-uploads this fixed name — overwrite replaces it
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
