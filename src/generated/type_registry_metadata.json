@@ -69502,6 +69502,49 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Stage3Mapping",
+      "module": "src/core/trusted/stage3_terminal_mapping.nim",
+      "name": "mapStage3Event",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Stage3Mapping",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Stage3ContractRow",
+      "module": "src/core/trusted/stage3_terminal_mapping.nim",
+      "name": "stage3ContractRow",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Stage3ContractRow",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/trusted/stage3_terminal_mapping.nim",
+      "name": "stage3InvariantsHold",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/core/trusted/status_transition.nim",
       "name": "appendStatusTransition",
