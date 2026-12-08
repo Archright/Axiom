@@ -29,7 +29,6 @@
     "binary_artifact_gate",
     "lean_z3_consensus_gate",
     "unified_gate_runner_funcs",
-    "unified_gate_runner_procs",
     "unified_gate_runner_types",
     "plumbing",
     "certificate_verifier",

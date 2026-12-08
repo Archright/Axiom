@@ -1147,9 +1147,6 @@
         "src/gate/runners/documentation_first_gate.nim": {
           "deepNesting": 35
         },
-        "src/gate/runners/documentation_first_gate_selftest.nim": {
-          "deepNesting": 2
-        },
         "src/gate/runners/documentation_first_gate_vfs.nim": {
           "deepNesting": 35
         },
