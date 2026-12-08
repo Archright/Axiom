@@ -468,11 +468,11 @@ test-gateway-identity-gate:
 # 편입/기각 확정). 정책원본 테스트 삭제 시뮬레이션 = resolution FAIL (E4).
 # Junit 없음(junit_files=0) = 전 항목 not-executed → FAIL — 착지 집합은
 # 스코프 선택기와 무관하게 실행되어야 한다. 유일한 예외: EMPTY 스코프에서
-# selector가 기록한 파생(decision.json mode=none|selected ∧
-# gatewayTestScope=EMPTY ∧ W8 absent ∧ oracle evidence derivedEmpty=true,
-# 이 run의 decisionHash에 결속)이 있으면
-# 각 항목을 RECORDED N/A로 계정처리한다 (ExpectedNodes == AccountedNodes —
-# B4 규칙, ADR-0025 Amendment C §C.1.3 and Amendment G). 기록 부재/불일치 = FAIL.
+# selector-recorded derivation (decision.json mode=none|selected,
+# gatewayTestScope=EMPTY, W8 absent, oracle evidence derivedEmpty=true,
+# bound to this run's decisionHash) exists, account each item as RECORDED N/A
+# (ExpectedNodes == AccountedNodes — B4 rule, ADR-0025 Amendment C §C.1.3
+# and Amendment G). Missing/mismatched record = FAIL.
 # Usage: make test-gateway-policy-gate [LANDING_POLICY=...] [GATEWAY_JUNIT_DIR=...]
 # Implemented as a pure-shell recipe (bash, no Nim) — exact behavioral port of
 # the former inline python (later bin/impact_closure_selector --policy-gate).
