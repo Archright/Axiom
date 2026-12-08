@@ -26,9 +26,9 @@ The A/B binaries below were built from base `07afbaf9` and feature head
 `0f6a48b7`. The later gate-fix commit `7cf41afc` only compacts call sites,
 removes comments, and unexports an unused function to restore architecture
 budgets; it does not change the measured execution path. This evidence document
-lands as the docs-only follow-up, outside the checker closure; the four
-regression guards are deferred to a separate follow-up because a tests-only diff
-currently triggers the selected+EMPTY gateway-scope contract gap.
+lands as the docs-only follow-up, outside the checker closure. The four
+regression guards are restored in the tests-only follow-up after the
+selected+EMPTY checker contract fix; they are not part of the docs-only change.
 
 ## Section 1. Baseline and environment
 
@@ -61,8 +61,8 @@ PATH=/home/wintr/.elan/bin:$PATH
 | `src/verification/batch_uap/loop_driver.nim` | Fallback path prepares only `targetEntries` selected for execution, before `runIrPipelinesFor(targetEntries, ...)`. |
 | `config/trusted_checker_closure.json` | Rotated for the three source files in the source PR; unchanged by this follow-up. |
 
-The four regression guards are deferred to a separate follow-up and are not part
-of this docs-only change.
+The four regression guards are restored in the tests-only follow-up after the
+selected+EMPTY checker contract fix; they are not part of this docs-only change.
 
 ## Section 3. Performance
 
@@ -150,7 +150,7 @@ surface remain identical.
 
 | Verification check | Result |
 |---|---|
-| Focused regression target, local draft verification (`make test-fast-one T=tests/unit/ir_precompute_scope_test.nim`) | 11/11 checks (7 existing plus 4 deferred guards) were observed locally with exit code zero; the 4 guards are not included in this docs-only PR |
+| Focused regression target, local draft verification (`make test-fast-one T=tests/unit/ir_precompute_scope_test.nim`) | 11/11 checks (7 existing plus 4 restored guards) were observed locally with exit code zero; the 4 guards land in this tests-only follow-up |
 | Architecture violation scan (`bin/nimtry --full-tree`) | Passed with 4133 debt-anchored findings and 1 resolved finding |
 | Gate build and execute (`bin/build_all_gates --release`) | Passed all 81 gates |
 | Checker pin drift check (`bin/reanchor_pin --ref HEAD`) | Reported no drift |
@@ -192,5 +192,5 @@ Within the measured scope, scope-before-measure preserves the verdict and
 canonical proposition while reducing mean wall time by 190.2 ms (8.0%, 9/10
 pairs improved), clearing the 118.82 ms acceptance threshold. PR #1118 landed
 the source change; this evidence document is the docs-only follow-up; the four
-regression guards are deferred until the selected+EMPTY gateway-scope contract
-is fixed.
+regression guards are restored in this tests-only follow-up after the
+selected+EMPTY checker contract was fixed.
