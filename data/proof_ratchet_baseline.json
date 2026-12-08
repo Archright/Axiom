@@ -1,13 +1,13 @@
 {
   "contract": "axiom.proof-ratchet-baseline.v1",
   "semantics": "exact-inventory-lock",
-  "inventoryDigest": "c7041db4c055ec76b646dc5b314480a561f5c7342ae8e6f2f11106b7a6c8b504",
+  "inventoryDigest": "609fabe8ac33ff1c4ac43b8f685420cfa5edcbf99e0b7bc1d08db14d23804b5b",
   "inventory": {
     "contract": "axiom.proof-ratchet-baseline.v1",
     "semantics": "exact-inventory-lock",
     "subject": {
-      "sha": "4c628a6188729fc0aeb2f1f51e0f50efdeeb6da1",
-      "tree": "971f4fd64c37563c397e083dd9eba616276e301c"
+      "sha": "fcfbcf556c6c8c3e48f5d63694b6de0b877c5d0d",
+      "tree": "3ea24b555b5d2b3cde5a37d025a5869cd190b52b"
     },
     "scope": {
       "lockDigest": "9afe385145e2b0997fe4b0b366dd058df32851250b47351969858700d4e98fb1",
@@ -40,17 +40,17 @@
       "notRequiredCount": 0,
       "unresolvedDecisionCount": 0,
       "satisfiedCount": 2,
-      "unsatisfiedCount": 1,
-      "pendingCount": 2,
-      "contestedCount": 2,
+      "unsatisfiedCount": 3,
+      "pendingCount": 0,
+      "contestedCount": 0,
       "satisfiedByFresh": 2,
       "satisfiedByReused": 0,
       "preSievedCount": 0,
       "attemptedCount": 5,
       "notAttemptedCount": 0,
-      "freshExecutionCount": 3,
+      "freshExecutionCount": 5,
       "executedCount": 5,
-      "proofFailedCount": 1,
+      "proofFailedCount": 3,
       "timeoutUnsatCount": 0,
       "reuseEligibleRowCount": 0,
       "reuseRejectedRowCount": 0
@@ -73,8 +73,8 @@
       {
         "unitId": "src/core/orchestrator/orchestrator_topology_worker.nim::calcDynamicTimeoutCore",
         "requirementDecision": "REQUIRED",
-        "verificationOutcome": "PENDING",
-        "consistency": "CONTESTED",
+        "verificationOutcome": "UNSATISFIED",
+        "consistency": "CONSISTENT",
         "executionEvidence": "ATTEMPTED",
         "satisfactionSource": "NONE"
       },
@@ -97,8 +97,8 @@
       {
         "unitId": "src/verification/analyzer/analyzer_shared_json.nim::firstBoolCore",
         "requirementDecision": "REQUIRED",
-        "verificationOutcome": "PENDING",
-        "consistency": "CONTESTED",
+        "verificationOutcome": "UNSATISFIED",
+        "consistency": "CONSISTENT",
         "executionEvidence": "ATTEMPTED",
         "satisfactionSource": "NONE"
       }
@@ -106,8 +106,8 @@
   },
   "provenance": {
     "workflow": "fresh-prove-observation",
-    "runId": "48064920164",
-    "runUrl": "https://github.com/Archright/Axiom/actions/runs/48064920164"
+    "runId": "",
+    "runUrl": ""
   },
   "normalization": {
     "unitFields": [
