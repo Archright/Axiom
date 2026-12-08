@@ -689,8 +689,6 @@ macro axiomImpl*(def: untyped): untyped =
   let isKern = true
 
   if isVoidAxiomDef(def):
-    when defined(axiomDebug):
-      echo "[axiomImpl] FALLBACK: ", funcName, " → opaque (void return)"
     axiomRegistry.add(AxiomCompileEntry(
       funcName: funcName,
       irSerialized: "__opaque__",
