@@ -1993,7 +1993,7 @@ func toProofCertificate*(r: IrPipelineResult): ProofCertificate =
     return demoted
   cert
 
-func toProofCertificates*(results: seq[IrPipelineResult]): seq[ProofCertificate] =
+func toProofCertificates(results: seq[IrPipelineResult]): seq[ProofCertificate] =
   result = newSeq[ProofCertificate](results.len)
   for i, r in results:
     result[i] = toProofCertificate(r)
