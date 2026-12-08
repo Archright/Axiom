@@ -663,6 +663,18 @@ proc extractCleanName(n: NimNode): string {.warning[UnreachableCode]: off.} =
     error("Axiom Critical: Unexpected function name AST kind: " & $n.kind & " repr: " & n.repr, n)
     ""
 
+func isVoidAxiomDef(def: NimNode): bool {.raises: [].} =
+  ## A void axiom body has no value to translate. Treat it as unsupported
+  ## instead of fabricating a BV64 result for the missing return.
+  if def.len <= 3:
+    return true
+  let formalParams = def[3]
+  if formalParams.kind != nnkFormalParams or formalParams.len == 0:
+    return true
+  let retType = formalParams[0]
+  retType.kind == nnkEmpty or
+    (retType.kind in {nnkIdent, nnkSym} and retType.strVal == "void")
+
 macro axiomImpl*(def: untyped): untyped =
   if def.kind notin {nnkProcDef, nnkFuncDef}:
     error("axiomImpl: expected proc or func definition", def)
@@ -675,6 +687,22 @@ macro axiomImpl*(def: untyped): untyped =
     def[4] = newNimNode(nnkPragma).add(ident"axiom")
 
   let isKern = true
+
+  if isVoidAxiomDef(def):
+    when defined(axiomDebug):
+      echo "[axiomImpl] FALLBACK: ", funcName, " → opaque (void return)"
+    axiomRegistry.add(AxiomCompileEntry(
+      funcName: funcName,
+      irSerialized: "__opaque__",
+      smtSource: "",
+      leanSource: "",
+      sourcePath: lineInfoObj(def).filename,
+      isKernel: isKern,
+      irHash: "",
+      effectKind: AxiomEffectKind.IOEffect))
+    result = def
+    return
+
   let effectKind = Pure
 
   try:
@@ -740,7 +768,10 @@ macro axiomTryImpl*(def: untyped): untyped =
 
   let funcName = stripGensym(extractCleanName(def[0]))
   let isKern = true
-  let effectKind = if def.kind == nnkFuncDef or hasPureEffect(def[4]): Pure else: IOEffect
+  let isVoid = isVoidAxiomDef(def)
+  let effectKind = if isVoid: AxiomEffectKind.IOEffect
+                   elif def.kind == nnkFuncDef or hasPureEffect(def[4]): AxiomEffectKind.Pure
+                   else: AxiomEffectKind.IOEffect
 
   proc hasUnsupportedPatterns(n: NimNode): bool =
     case n.kind
@@ -753,9 +784,10 @@ macro axiomTryImpl*(def: untyped): untyped =
     return false
 
   let bodyNode = def[^1]
-  if hasUnsupportedPatterns(bodyNode):
+  if isVoid or hasUnsupportedPatterns(bodyNode):
     when defined(axiomDebug):
-      echo "[axiomTryImpl] FALLBACK: ", funcName, " → opaque (unsupported AST pattern)"
+      echo "[axiomTryImpl] FALLBACK: ", funcName, " → opaque (",
+           (if isVoid: "void return" else: "unsupported AST pattern"), ")"
     axiomRegistry.add(AxiomCompileEntry(
       funcName: funcName, irSerialized: "__opaque__",
       smtSource: "", leanSource: "",
