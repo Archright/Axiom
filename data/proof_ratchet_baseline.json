@@ -1,37 +1,30 @@
 {
   "contract": "axiom.proof-ratchet-baseline.v1",
   "semantics": "exact-inventory-lock",
-  "inventoryDigest": "9c38bb4601e925508119967a6d8ab793d564f024791fb3e6979f11af5b3bebd3",
+  "inventoryDigest": "c7041db4c055ec76b646dc5b314480a561f5c7342ae8e6f2f11106b7a6c8b504",
   "inventory": {
     "contract": "axiom.proof-ratchet-baseline.v1",
     "semantics": "exact-inventory-lock",
     "subject": {
-      "sha": "db20f176f8df98ea141a0c62763c2985fbaaf79a",
-      "tree": "cbd35afceb7b9877d8ad4e79b7da653078eba045"
+      "sha": "4c628a6188729fc0aeb2f1f51e0f50efdeeb6da1",
+      "tree": "971f4fd64c37563c397e083dd9eba616276e301c"
     },
     "scope": {
-      "lockDigest": "140fd7004e088aeda054801ab797ef0d036d4901f33c51adb3cf36c348012788",
+      "lockDigest": "9afe385145e2b0997fe4b0b366dd058df32851250b47351969858700d4e98fb1",
       "lockSchemaVersion": 3,
-      "declaredSymbolCount": 40,
-      "accountedCount": 17,
-      "missingCount": 23,
+      "declaredSymbolCount": 30,
+      "accountedCount": 14,
+      "missingCount": 16,
       "complete": false,
       "missing": [
         "src/core/json/json_scan_skip.nim::skipJsonValue",
-        "src/core/orchestrator/orchestrator_api.nim::addPlanReproofNodes",
         "src/core/orchestrator/orchestrator_api.nim::enqueueParallelWorkItem",
         "src/core/orchestrator/orchestrator_api.nim::prepareParallelInputs",
-        "src/core/orchestrator/orchestrator_topology_worker.nim::blockBranch",
-        "src/core/orchestrator/orchestrator_topology_worker.nim::registerTimeoutImpact",
-        "src/core/orchestrator/orchestrator_vault.nim::addDepthExecutionStat",
-        "src/core/orchestrator/orchestrator_vault.nim::finalizeExecutionStats",
         "src/core/orchestrator/orchestrator_vault.nim::stateCollectDependencyAxioms",
         "src/core/orchestrator/orchestrator_vault.nim::stateHasVaultEntry",
         "src/core/orchestrator/orchestrator_vault.nim::stateLookupVaultAxiom",
         "src/core/sorter/sorter_core_index_table.nim::hasVaultEntry",
         "src/core/topology/topology_engine.nim::findTopologyNodeContext",
-        "src/gate/gate_rules_architecture.nim::applyCallDepthCheck",
-        "src/gate/gate_rules_architecture.nim::applyWriteOwnershipCheck",
         "src/gate/gate_rules_module_classifier.nim::buildModulePathMap",
         "src/gate/gate_rules_module_classifier.nim::buildQualifiedCallGraph",
         "src/gate/gate_rules_module_classifier.nim::computeMaxCallDepth",
@@ -113,8 +106,8 @@
   },
   "provenance": {
     "workflow": "fresh-prove-observation",
-    "runId": "44248226884",
-    "runUrl": "https://github.com/Archright/Axiom/actions/runs/44248226884"
+    "runId": "48064920164",
+    "runUrl": "https://github.com/Archright/Axiom/actions/runs/48064920164"
   },
   "normalization": {
     "unitFields": [

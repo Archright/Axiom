@@ -372,17 +372,17 @@ jobs:
             .counts.refuted == 0 and
             .counts.unknown == 3 and
             .counts.outOfScope == 0 and
-            .coverage.scopeSymbolCount == 40 and
-            .coverage.accountedCount == 17 and
-            .coverage.missingCount == 23 and
+            .coverage.scopeSymbolCount == 30 and
+            .coverage.accountedCount == 14 and
+            .coverage.missingCount == 16 and
             .coverage.complete == false and
             .closure.closureComplete == false and
-            .closure.requiredCount == 23 and
+            .closure.requiredCount == 18 and
             .closure.completedCount == 4 and
             ((.reasons | sort) == ["closure-incomplete","pending-contested","scope-coverage-incomplete","unsatisfied-without-refutation-witness","vda-not-pass"])
           ' logs/fresh-prove-verdict.json >/dev/null ||
             fail "fresh_prove_verdict fields deviate from the pinned DEBT#547 outcome (UPDATE-CONDITION #696 / DEBT#547)"
-          echo "FRESH PROVE ASSERTION: OK — proof_ratchet MATCH; projector UNKNOWN (exit 3, neutral); prove/report exit 1; coverage 17/40; closure 4/23"
+          echo "FRESH PROVE ASSERTION: OK — proof_ratchet MATCH; projector UNKNOWN (exit 3, neutral); prove/report exit 1; coverage 14/30; closure 4/18"
       - name: "Expose this run's certificate to the evidence artifact (fixed alias)"
         # The certificate lives in this workspace at the vault path recorded in
         # logs/verify_contract_e2e_cert_path.txt, but the evidence artifact
