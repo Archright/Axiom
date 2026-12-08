@@ -12,6 +12,7 @@ import core/axiom_pragmas
 import core/trusted/axiom_ir
 import verification/batch_uap/ir_pipeline_runner
 import verification/batch_uap/loop_driver
+import verification/obligation/canonical_verification
 
 proc ve(modulePath, name: string): ValidatedIrEntry =
   ValidatedIrEntry(
@@ -77,3 +78,48 @@ suite "IR precompute execution scope":
     let src = readFile("src/verification/batch_uap/loop_driver.nim")
     check src.contains("elif preComputedIrProvided or preComputedIrResults.len > 0:")
     check not src.contains("elif preComputedIrResults.len > 0:")
+
+suite "IR execution-scoped binding preparation":
+  test "carried composite legs are not re-measured":
+    var entries = @[ve("src/composite.nim", "composite")]
+    entries[0].parseBound = SubjectParseBoundComponents(
+      synthesizedComposite: true,
+      measuredForFuncName: "outer+inner",
+      pnodeCanonicalV2Digest: "carried-digest")
+    let carried = entries[0].parseBound
+    prepareIrEntryBindings(entries)
+    check entries[0].parseBound == carried
+
+  test "only the handed slice is measured":
+    var inScope = @[ve("src/a.nim", "alpha")]
+    var outOfScope = @[ve("src/b.nim", "beta")]
+    prepareIrEntryBindings(inScope)
+    check inScope[0].parseBound.eaDetail.len > 0
+    check outOfScope[0].parseBound == SubjectParseBoundComponents()
+
+  test "selector body no longer performs binding measurement":
+    let src = readFile("src/verification/batch_uap/ir_pipeline_runner.nim")
+    let start = src.find("proc selectProofCandidates*")
+    let stop = src.find("proc prepareIrEntryBindings*", start)
+    check start >= 0
+    check stop > start
+    let body = src[start ..< stop]
+    check "measureParseBoundComponents(" notin body
+    check "measureSourceBindingInventory(" notin body
+    check "measureCompletenessSourceCapture(" notin body
+
+  test "engine scopes first and fallback prepares before the pipeline":
+    let engine = readFile("src/cli/axiom_engine.nim")
+    let scopeAt = engine.find("scopeIrEntriesToRequiredKeys(irPool")
+    let prepareAt = engine.find("prepareIrEntryBindings(irEntries")
+    check scopeAt >= 0
+    check prepareAt > scopeAt
+
+    let loop = readFile("src/verification/batch_uap/loop_driver.nim")
+    let selectAt = loop.find("var targetEntries = selectProofCandidates")
+    check selectAt >= 0
+    if selectAt >= 0:
+      let fallbackPrepareAt = loop.find("prepareIrEntryBindings(targetEntries)", selectAt)
+      let runAt = loop.find("runIrPipelinesFor(targetEntries", selectAt)
+      check fallbackPrepareAt > selectAt
+      check runAt > fallbackPrepareAt
