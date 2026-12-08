@@ -36,43 +36,31 @@ is not an acceptance claim and is not a readiness GO for Stage 3.
 
 ## 2. Current-gap analysis
 
-### 2.1 The proof dependency closure is normative but unimplemented
+### 2.1 The proof dependency closure is implemented
 
 `docs/spec/proof_dependency_closure.md` is a normative contract. It defines the
 proposition as the independent starting point, the transitive necessary
 dependency closure, the deterministic recomputation obligation, the five
-classification rules, and the fail-closed rules F1 through F5. It is not an
-implementation.
+classification rules, and the fail-closed rules F1 through F5.
 
-A repository search finds no production module that computes or verifies this
-proof dependency closure. Existing symbols named "closure" in the certificate
-layer are a different concept: certificate trust closure verifies certificate
-structure, signatures, and bindings; it does not compute the proof obligation
-closure defined by the normative contract. The extractor's capability is not the
-obligation authority. The contract's section 7 records the expanded-extraction
-observation and states that extractor coverage is input data, not scope
-authority, and F5 forbids expanding the closure merely because the extractor can
-emit more bodies.
+The implementation is `src/core/proof/proof_dependency_closure.nim`, with tests
+in `tests/unit/proof_dependency_closure_test.nim`. It computes the closure from a
+document-defined proposition and a pinned extraction artifact identity, records
+inclusion and exclusion grounds, recomputes from recorded observations, and
+fails closed on F1 through F5. Existing symbols named "closure" in the
+certificate layer remain a different concept: certificate trust closure verifies
+certificate structure, signatures, and bindings; it does not compute the proof
+obligation closure defined by the normative contract.
 
-Before any decomposition, the following must be implemented and tested:
+The extractor's capability is not the obligation authority. The contract's
+section 7 records the expanded-extraction observation and states that extractor
+coverage is input data, not scope authority, and F5 forbids expanding the closure
+merely because the extractor can emit more bodies.
 
-- a deterministic closure calculator from a document-defined proposition and a
-  pinned extraction artifact identity;
-- a closure verifier that recomputes the closure from recorded observations and
-  rejects a mismatch;
-- inclusion grounds and exclusion grounds for every member and non-member, with
-  no unsupported inclusion or exclusion;
-- fail-closed behavior for F1 missing or uncertain dependency, F2 missing
-  surrogate contract, F3 overclaimed hand model, F4 stale or unverifiable
-  evidence, and F5 extractor-capability-based expansion; and
-- tests for determinism, exact membership, exclusion-ground coverage, and every
-  fail-closed rule.
+The closure layer is prerequisite 1 and is implemented. It is not by itself a
+Stage 3 readiness GO; the remaining prerequisites in section 5 still apply.
 
-No decomposition schema may be executed before this closure layer exists,
-because a split without exact closure coverage cannot establish that the
-original property is preserved.
-
-### 2.2 The claim authority is single-claim and has no parent-child composition
+### 2.2 The claim authority remains single-claim; parent composition is implemented
 
 `src/core/trusted/claim_authority.nim` defines one semantic authority:
 
@@ -82,13 +70,14 @@ EvidenceBundle -> deriveClaim(context, policy) -> VerifiedClaim
 
 The function is pure, `{.raises: [].}`, and it never reads a certificate label,
 certificate status, or projection. `validateEvidence` is a pure gate before
-outcome derivation. The current authority derives one claim for one subject; it
-has no parent-child claim composition and no rule that turns child claims into a
-parent claim. A child claim therefore cannot stand in for the parent, and a
-certificate or status cannot be used to bridge the gap.
+outcome derivation. The authority derives one claim for one subject. It does not
+turn child claims into a parent claim, and a child claim cannot stand in for the
+parent.
 
-Stage 3 requires a pure parent-claim composition rule. The rule must require all
-of the following:
+The Stage 3 parent composition rule is implemented in
+`src/core/trusted/parent_claim_composition.nim`, with tests in
+`tests/unit/parent_claim_composition_test.nim`. It is prerequisite 2 and it
+requires all of the following:
 
 - exact closure coverage: the union of the child closures equals the parent
   closure, with no missing child, no duplicate child, and no unaccounted
@@ -130,14 +119,17 @@ implements content-digest verification, authoritative promotion gated by
 `soundnessCertified`, and same-key-different-content conflict handling. The unit
 test `tests/unit/canonical_cache_test.nim` exercises the store.
 
-The implementation is not integrated with decomposition or reuse. There is no
-caller that keys a Stage 3 sub-obligation result by the fingerprint, no
-integration between the closure calculator and `sourceClosureDigest`, and no
-rule that binds a schema identity, property identity, or sub-obligation role
-into the fingerprint. The current fingerprint fields are the source closure
-digest, toolchain digest, contract digest, and execution configuration digest; a
-schema or property identity that is not represented in the contract or
-execution configuration would be invisible to the key.
+The implementation is not integrated with reuse. There is no caller that keys a
+Stage 3 sub-obligation result by the fingerprint and no CAS read, write, reuse,
+or promotion for a Stage 3 result. The current fingerprint fields are the source
+closure digest, toolchain digest, contract digest, and execution configuration
+digest. The Stage 3 identity/evidence alignment slice implements only 3a: a
+checked binding of the schema identity, schema record digest, property identity,
+sub-obligation identity, and composition role into `executionConfigDigest`,
+before calling the existing fingerprint function. A schema or property identity
+that is not represented in the contract or execution configuration remains
+invisible to the key; 3a prevents that omission for the Stage 3 entrypoint rather
+than changing the four-field fingerprint shape.
 
 Stage 3 reuse eligibility must require all of the following:
 
@@ -156,17 +148,29 @@ Stage 3 reuse eligibility must require all of the following:
 - same-key-different-content is a `CONFLICT`: discard the existing entry and
   re-execute, never overwrite silently and never reuse a stale entry.
 
-`sourceClosureDigest` depends on the unimplemented closure layer. CAS integration
-is therefore blocked until the closure calculator exists and the closure
-identity is stable.
+`sourceClosureDigest` is implemented and stable. CAS integration is not: 3a
+binds the execution configuration, but 3b must still integrate CAS reuse,
+conflict handling, and cross-schema exclusion.
 
-### 2.4 No schema registry, preregistration, or terminal mapping exists
+### 2.4 Schema registry/preregistration is split; terminal mapping exists
 
-There is no canonical registry of split schemas, no preregistration record
-schema, no stable schema identity, no owner approval record, and no mapping from
-decomposition terminals to parent or run outcomes. A schema cannot be executed
-reproducibly or audited without these. They are readiness prerequisites, not
-implementation details.
+The terminal mapping is implemented in `src/core/trusted/stage3_terminal_mapping.nim`
+with tests in `tests/unit/stage3_terminal_mapping_test.nim`; it is prerequisite
+5.
+
+There is no per-experiment preregistration record and no external schema
+registry. This document separates prerequisite 4 into 4a and 4b:
+
+- **4a family schema identity.** A stable schema ID, canonical family schema
+  record, SHA-256 record digest, and one-entry lookup interface. This slice
+  implements 4a. `lookupStage3SchemaRecord` is the stable seam: a later 4b
+  implementation may load an external registry without changing 3a callers.
+- **4b per-experiment preregistration.** The owner-fixed envelope, bounds,
+  atomic predicate, sub-obligation records, negative-control execution, and
+  owner approval record. 4b remains owner-gated and is not implemented here.
+
+A schema cannot be executed reproducibly until 4b is satisfied. 4a makes the
+family identity machine-checkable, but it is not a readiness GO.
 
 ## 3. Selected first schema: property-directed reduction
 
@@ -202,8 +206,10 @@ exclusion, and composition record; it does not claim a verdict.
 
 ### 3.1 Preregistration
 
-The schema record must be committed before execution and must contain the
-following fields:
+The family schema record is committed in
+`src/core/trusted/stage3_schema_identity.nim`; the per-experiment
+preregistration record is 4b and remains owner-gated. A preregistration record
+must be committed before execution and must contain the following fields:
 
 - schema identity: the stable identifier
   `stage3.property-directed-reduction.v1` and the SHA-256 of the canonical
@@ -243,13 +249,25 @@ cannot enlarge the envelope or start a retry.
 
 ### 3.3 Acceptance evidence
 
-The evidence package must include the preregistration commit, the schema record
-digest, the property identity, the closure manifest and its digest, the
-sub-obligation records, the composition obligation and its result, the toolchain
-identities, the exact commands, the output hashes, the negative-control results,
-the replay record, and the owner approval. The evidence must be replayable from
-the recorded observations. The original obligation remains `INFEASIBLE` until
-the composed obligation is independently verified. The evidence package is not a
+The conformance package schema is implemented in
+`src/core/trusted/stage3_evidence.nim`, with tests in
+`tests/unit/stage3_evidence_test.nim`. It contains the preregistration commit,
+schema ID and schema record digest, property identity, closure manifest digest,
+sub-obligation IDs, composition obligation and evidence identities, toolchain
+identities, exact commands, output digests, negative-control results, replay
+record ID, owner approval reference, and the outcome boundary fields. The
+validator requires the package to be synthetic: `stage3Executed=false`,
+`originalObligation=INFEASIBLE`, `ciCoverage=none`, `casWrite=false`, and
+`runner=false`. It rejects a missing field, malformed digest, unknown schema,
+schema-record mismatch, owner-approval mismatch, duplicate sub-obligation,
+missing or failed negative control, and any forbidden outcome claim.
+
+The conformance form proves package shape, binding, rejection behavior, and
+digest determinism with synthetic fixtures only. It is not a Stage 3 execution
+and not a real evidence package. A real package is deferred until 3b and 4b
+exist, and it must be stored under `docs/evidence/` only after the conformance
+form is satisfied. The original obligation remains `INFEASIBLE` until the
+composed obligation is independently verified. The evidence package is not a
 product claim, and a composed result is never described as a single end-to-end
 proof.
 
@@ -288,33 +306,65 @@ decomposition.
 The prerequisites are ordered. No runner code may be written before all of them
 are satisfied and approved.
 
-1. **Closure calculator and verifier.** Implement the deterministic closure
-   calculator and verifier, inclusion and exclusion grounds, and F1 through F5
-   fail-closed behavior, with tests. This is the first prerequisite because every
-   later stage depends on exact closure coverage.
-2. **Parent-claim composition rule.** Implement the pure composition rule with
-   exact coverage, no missing or overlapping child, valid child evidence, no
-   certificate or status input, no `PASS` or `FAIL` upgrade, conflict and
-   no-verdict propagation, and a canonical parent evidence identity, with tests.
-3. **CAS integration.** Integrate the fingerprint and CAS with the closure and
-   schema identities, define reuse eligibility and conflict handling, and prove
-   that no stale or cross-schema reuse is possible, with tests.
-4. **Schema registry and preregistration.** Add the schema registry, stable
-   schema identity, preregistration record, fixed envelope, bounds, atomic
-   predicate, composition obligation, and negative controls, with owner review.
-5. **Terminal mapping.** Fix the mapping in section 4 as a normative input to the
-   runner, with tests that no status conversion and no host-triggered retry is
-   possible.
-6. **Acceptance and evidence procedure.** Define and test the evidence package,
-   replay, artifact identity, and review procedure.
-7. **Owner approval and product-contract amendment.** Obtain explicit human
-   architect approval and commit the PRODUCT_CONTRACT amendment before
-   implementation. The amendment defines the Stage 3 boundary, the modular-result
-   vocabulary, and the non-goals.
-8. **Runner implementation.** Only after the preceding gates are satisfied,
-   implement the runner as a new execution boundary and TCB expansion under the
-   change invariant protocol, with no gate bypass and with landing through the
-   GitHub merge queue.
+Current status: prerequisites 1, 2, and 5 are implemented. The Stage 3
+identity/evidence alignment slice implements 4a and 3a and a conformance form of
+prerequisite 6. The per-experiment 4b, CAS reuse 3b, a real prerequisite 6
+evidence package, approval for those later items, and prerequisite 8 remain
+deferred.
+
+1. **Closure calculator and verifier.** Implemented in
+   `src/core/proof/proof_dependency_closure.nim` with tests in
+   `tests/unit/proof_dependency_closure_test.nim`. It computes and verifies the
+   closure, inclusion and exclusion grounds, and F1 through F5 fail-closed
+   behavior. This is the first prerequisite because every later stage depends on
+   exact closure coverage.
+2. **Parent-claim composition rule.** Implemented in
+   `src/core/trusted/parent_claim_composition.nim` with tests in
+   `tests/unit/parent_claim_composition_test.nim`. It enforces exact coverage,
+   no missing or overlapping child, valid child evidence, no certificate or
+   status input, no `PASS` or `FAIL` upgrade, conflict and no-verdict
+   propagation, and a canonical parent evidence identity.
+3. **CAS integration.** This prerequisite is split:
+   - **3a execution-configuration binding.** Bind the schema identity, schema
+     record digest, property identity, sub-obligation identity, and composition
+     role into the existing `executionConfigDigest` slot, with validated
+     lowercase hex inputs and sensitivity tests. 3a does not read or write CAS.
+   - **3b CAS reuse integration.** Integrate the fingerprint and CAS with the
+     closure and schema identities, define reuse eligibility and conflict
+     handling, and prove that no stale or cross-schema reuse is possible, with
+     tests. 3b is deferred until 4b is approved.
+4. **Schema registry and preregistration.** This prerequisite is split:
+   - **4a family schema identity.** Add a stable schema ID, canonical family
+     schema record, SHA-256 record digest, and a one-entry lookup interface.
+     `lookupStage3SchemaRecord` is the stable seam; a later 4b external registry
+     may replace its implementation without changing 3a callers.
+   - **4b per-experiment preregistration.** Add the registry/preregistration
+     record, owner-fixed envelope and bounds, atomic predicate, composition
+     obligation, negative-control execution, and owner review. 4b is deferred
+     and remains owner-gated.
+5. **Terminal mapping.** Implemented in
+   `src/core/trusted/stage3_terminal_mapping.nim` with tests in
+   `tests/unit/stage3_terminal_mapping_test.nim`. It fixes the mapping in section
+   4 as a normative input to the runner, with tests that no status conversion
+   and no host-triggered retry is possible.
+6. **Acceptance and evidence procedure.** This prerequisite is split:
+   - **6 conformance.** Define and test the evidence package schema, replay and
+     negative-control conformance, artifact identity separation, and review
+     procedure using synthetic fixtures. The conformance result records
+     `stage3Executed=false`, `originalObligation=INFEASIBLE`,
+     `ciCoverage=none`, `casWrite=false`, and `runner=false`.
+   - **6 real evidence.** Produce an actual Stage 3 evidence package only after
+     3b and 4b exist.
+7. **Owner approval and product-contract amendment.** The human architect must
+   approve the Stage 3 boundary, modular-result vocabulary, and non-goals, and
+   commit the PRODUCT_CONTRACT amendment before implementation. The §1f
+   amendment authorizes prerequisite 5. The §1g amendment authorizes 4a, 3a,
+   and 6 conformance only. Later 4b, 3b, real 6, and 8 require separate scoped
+   approval.
+8. **Runner implementation.** Deferred. Only after all preceding gates are
+   satisfied, implement the runner as a new execution boundary and TCB expansion
+   under the change invariant protocol, with no gate bypass and with landing
+   through the GitHub merge queue.
 
 The current coverage matrix matters for this plan. The G2 unit target and the G1
 invariant-mutation target are local-only, the G7-full producer is CI-covered,
@@ -411,5 +461,9 @@ Repository sources used in this document:
 
 ## 7. Change log
 
+- 2026-12-08: Recorded prerequisites 1, 2, and 5 as implemented; split
+  prerequisite 3 into 3a/3b and prerequisite 4 into 4a/4b; implemented 4a, 3a,
+  and the conformance form of 6; kept 4b, 3b, real 6 evidence, and 8 deferred.
+  No Stage 3 run, no Stage 3 acceptance, and no end-to-end proof claim.
 - 2026-12-07: Initial proposed Stage 3 EXPANSION contract and readiness plan.
   Documentation only; no implementation, no proof, no acceptance claim.

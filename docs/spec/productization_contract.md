@@ -169,6 +169,38 @@
 
 ---
 
+## §1g. Stage 3 Identity and Evidence Alignment — Owner-Approved Readiness Scope (v1, 2026-12-08)
+
+> Status: Ratified contract amendment under PRODUCT_CONTRACT authority. This authorizes readiness prerequisites 4a and 3a and the conformance form of prerequisite 6 only; it is not a Stage 3 readiness GO and does not change the product surface.
+> Normative plan: [stage3_decomposer_expansion_contract.md](./stage3_decomposer_expansion_contract.md) sections 2.3, 2.4, 3.1, 3.3, and 5. Interface: `lookupStage3SchemaRecord` in `src/core/trusted/stage3_schema_identity.nim`. Approval record: [stage3_identity_evidence_alignment_owner_approval_2026-12-08.md](../evidence/stage3_identity_evidence_alignment_owner_approval_2026-12-08.md).
+
+**Owner approval and hard-gate record**. The owner approval and the hard-gate record are as follows:
+
+- On 2026-12-08 the human architect approved the corrected Stage 3 scope: 4a schema identity, 3a execution-configuration binding, prerequisite 6 conformance, and the prerequisite 7 truth update, in one pull request with three commits. The architect also stated that all required authority is granted in full and approved the §1g terminal-outcome and evidence-record wording.
+- The human architect previously approved the Stage 3 boundary, the `property-directed-reduction` first schema, the terminal mapping, and the evidence plan as planning inputs on 2026-12-07.
+- Readiness prerequisites 1, 2, and 5 are implemented. This amendment records 4a, 3a, and 6 conformance as authorized and implemented.
+- This approval does not authorize 4b per-experiment preregistration, 3b CAS reuse integration, a real Stage 3 evidence package, a runner, an automatic decomposer, CI wiring, terminal conversion, or any new verdict, status, exit code, certificate, gate, or public field.
+- Readiness prerequisites 4b, 3b, real 6 evidence, and 8 remain subject to their own scoped approval; this amendment does not satisfy the Stage 3 plan's owner-approval requirement for those later items.
+
+**Authorized identity and evidence scope**. The authorized work is limited to the following readiness prerequisites:
+
+- **4a family schema identity**: a stable schema ID, one canonical `property-directed-reduction` family record, a SHA-256 record digest, and a one-entry lookup interface. `lookupStage3SchemaRecord(id)` is the stable seam; a later 4b external registry may replace its implementation without changing 3a callers.
+- **3a execution-configuration binding**: bind the schema ID, schema record digest, property identity, sub-obligation identity, and composition role into the existing four-field `executionConfigDigest` slot before fingerprinting. All digest inputs are validated lowercase hex. 3a does not read, write, reuse, or promote a CAS entry.
+- **6 conformance**: an executable `Stage3EvidencePackage` schema and validator with synthetic fixtures, deterministic package digest, required-field rejection, binding rejection, duplicate-sub-obligation rejection, negative-control rejection, and forbidden-claim rejection.
+- **7 truth update**: update the Stage 3 contract's current-state, split prerequisite 3 into 3a/3b and prerequisite 4 into 4a/4b, and record that 4b, 3b, real evidence, and the runner are deferred.
+- Tests cover the schema record, digest determinism and sensitivity, malformed-input rejection, registry lookup, execution-config binding sensitivity, package determinism, and every conformance rejection.
+
+**Terminal-outcome boundary**. The conformance result records `stage3Executed=false`, `originalObligation=INFEASIBLE`, `ciCoverage=none`, `casWrite=false`, and `runner=false`. The original Stage 2 terminal remains `INFEASIBLE`. The conformance form is not a Stage 3 execution, not a real evidence package, not a Stage 3 acceptance, and not an end-to-end proof. A real evidence package is deferred and, when produced, must be stored under `docs/evidence/` and satisfy the conformance validator.
+
+**Boundary and non-goals**. The following boundaries apply to this identity and evidence amendment:
+
+- Stage 3 remains a separate EXPANSION; no decomposition is executed and no new verdict, status, exit code, certificate, gate, or public field is introduced.
+- The conformance package uses synthetic fixtures only and writes no CAS entry.
+- 4b, 3b, real 6 evidence, and 8 remain deferred and owner-gated.
+- Phase F remains closed.
+
+---
+
 ## §2. Readiness Invariant Registry
 
 상태는 `PASS | FAIL | UNKNOWN` 3값. **evidence 누락·무효·상충 → UNKNOWN (fail-closed, 조용한 PASS 금지).**

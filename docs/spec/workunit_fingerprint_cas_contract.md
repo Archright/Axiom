@@ -92,6 +92,36 @@ The `WorkUnitFingerprint` composes existing primitives from
   `WorkUnitFingerprint` extends this pattern by adding `sourceClosureDigest` and
   `executionConfigDigest` as additional inputs to the outer hash.
 
+### 2.4 Stage 3 execution-configuration binding
+
+Stage 3 does not change the four-field fingerprint shape. Its entrypoint
+`stage3WorkUnitFingerprint` in `src/verification/stage3_workunit_binding.nim`
+validates the four base digests, derives a Stage 3 execution configuration
+digest, and passes that derived digest to the existing
+`computeWorkUnitFingerprint` as `executionConfigDigest`.
+
+The derived digest is:
+
+```text
+AXIOM-STAGE3-EXECUTION-CONFIG-V1
+  || baseExecutionConfigDigest
+  || schemaId
+  || schemaRecordDigest
+  || propertyId
+  || subObligationId
+  || compositionRole
+```
+
+Each field is length-prefixed before hashing, and `schemaRecordDigest` is
+obtained through `lookupStage3SchemaRecord(schemaId)`. The schema identity,
+schema record, property, sub-obligation, and composition role are therefore
+inside the fingerprint key. The base execution configuration remains an input;
+the Stage 3 binding neither drops it nor treats a schema identity that is absent
+from the base configuration as invisible.
+
+This is readiness prerequisite 3a. It performs no CAS read, write, reuse, or
+promotion. Prerequisite 3b, the CAS reuse integration, remains deferred.
+
 ---
 
 ## 3. CAS (Content-Addressable Store) Contract
