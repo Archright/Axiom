@@ -190,3 +190,23 @@ Because the artifact index was 17, this observation did **not** directly exercis
 - This evidence record did not contain that approval before the merge either. The architect's blanket authorization is void for MUST-T2 under §8/MUST-T2a.
 - The architect subsequently instructed this correction during the session (message codepoints U+D5C8 U+AC00 U+D55C U+B2E4, transliterated "heo-ga-han-da", meaning "I permit"); that is a post-landing instruction and is **not** presented as a pre-merge MUST-T2 approval.
 - **Open gap**: the point-in-time MUST-T2 approval that §7.3 requires is not recorded. This addendum records the operational facts and the gap honestly; it does not claim MUST-T2 conformity. Resolution requires an architect-attributed approval record or an explicit accepted deviation.
+
+### 9.7 Accepted deviation (architect decision, 2026-12-08)
+
+- **Status**: `ACCEPTED DEVIATION - NOT MUST-T2 CONFORMITY`.
+- **Decision owner**: `wintrover` (User `53123826`), sole `@Archright/architect`.
+- **Decision**: accept the #1114 pre-merge authorization-evidence gap as an explicit accepted deviation. This is not a retroactive MUST-T2 approval; it does not ratify the 2026-12-08 landing as MUST-T2-compliant; it does not authorize any future landing.
+- **Decision basis**: in the 2026-12-08 session, the architect selected option A, "Accepted deviation", for the specific #1114 terminal-state question and confirmed that A is the cleanest path. This section records that decision; the agent did not infer it.
+- **Landing facts**: PR #1114 head `866e7b36765243a309c7cc6205ee58bbd532ecd2`, merge commit `3a326422824b8dc1948a34533b19d11516ad1aa9`, base `681a2e6c0321141e205d3e0a88fb0583ba897a0d`; `gh pr view` reads `state=MERGED`, `mergedAt=2026-12-08T07:43:44Z`, `mergedBy=wintrover`; the audited break-glass log is `C:/Users/wintr/AppData/Local/Temp/opencode/axiom-artifacts/bg1114/breakglass_20261208T074335Z.log`; both rulesets were restored to `bypass_count=0`.
+- **Scope**: this acceptance is limited to the #1114 authorization-evidence gap. It changes no ruleset, workflow, policy, certificate, VKS, or issue lifecycle state. The §9.6 gap is resolved only as an accepted deviation; it is not resolved as conformity.
+- **Residual**: the underlying landing remains an audited break-glass landing with an unrecoverable pre-merge approval record. Future trust-surface landings still require their own specific point-in-time MUST-T2 approval; this record is not precedent or blanket delegation.
+
+Verification commands:
+
+```powershell
+gh pr view 1114 --repo Archright/Axiom --json state,mergedAt,mergeCommit,mergedBy
+# state=MERGED, mergedAt=2026-12-08T07:43:44Z, mergeCommit=3a326422..., mergedBy=wintrover
+
+git show origin/main:docs/evidence/ci_epoch_record_certificate_mint_pin_rotation_2026-12-08.md
+# this section is present; section 9.6 remains historical and unrewritten
+```
