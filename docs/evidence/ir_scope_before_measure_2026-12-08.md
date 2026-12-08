@@ -25,8 +25,10 @@ the normal merge queue in PR #1118.
 The A/B binaries below were built from base `07afbaf9` and feature head
 `0f6a48b7`. The later gate-fix commit `7cf41afc` only compacts call sites,
 removes comments, and unexports an unused function to restore architecture
-budgets; it does not change the measured execution path. Tests and this evidence
-document land in a separate follow-up PR, outside the checker closure.
+budgets; it does not change the measured execution path. This evidence document
+lands as the docs-only follow-up, outside the checker closure; the four
+regression guards are deferred to a separate follow-up because a tests-only diff
+currently triggers the selected+EMPTY gateway-scope contract gap.
 
 ## Section 1. Baseline and environment
 
@@ -57,8 +59,10 @@ PATH=/home/wintr/.elan/bin:$PATH
 | `src/verification/batch_uap/ir_pipeline_runner.nim` | `selectProofCandidates` is now fetch/eligibility/order projection only. New `prepareIrEntryBindings` measures parse-bound and completeness components on the main thread for the handed entries; carried composite components are preserved. Unused `toProofCertificates` is no longer exported. |
 | `src/cli/axiom_engine.nim` | Phase 10 scopes `irPool` to the required request keys, then prepares bindings for the scoped `irEntries`. |
 | `src/verification/batch_uap/loop_driver.nim` | Fallback path prepares only `targetEntries` selected for execution, before `runIrPipelinesFor(targetEntries, ...)`. |
-| `tests/unit/ir_precompute_scope_test.nim` | Adds regression checks for carried-composite preservation, slice-only measurement, selector no-measurement, and scope/prepare/run ordering. |
 | `config/trusted_checker_closure.json` | Rotated for the three source files in the source PR; unchanged by this follow-up. |
+
+The four regression guards are deferred to a separate follow-up and are not part
+of this docs-only change.
 
 ## Section 3. Performance
 
@@ -100,9 +104,11 @@ Raw timing input:
 
 ## Section 4. Semantic equivalence
 
-The base and head reports were compared field-by-field. The verdict surface was
-identical: `verified`, `dual-verified`, one planned/executed node, `exit 0`,
-and the same status/tier counts. The following identities were byte-identical:
+The base and head reports were compared on the canonical semantic surface,
+excluding volatile timing and build/execution-identity fields. The verdict
+surface was identical: `verified`, `dual-verified`, one planned/executed node,
+`exit 0`, and the same status/tier counts. The following identities were
+byte-identical:
 
 | Surface | Value (both sides) |
 |---|---|
@@ -117,7 +123,7 @@ and the same status/tier counts. The following identities were byte-identical:
 | `canonicalEvidence.toolchainFingerprint` | `aed5704435e406c8e0f3f1edf8a54dc61f67601ae1bd23faa20c9ecde073dd12` |
 | `canonicalEvidence.canonicalProposition` | `4:boGe(var(6:result,BV64),lit(1:1))` |
 
-Exactly three report fields differed, all explained by the change:
+Exactly three canonical fields differed, all explained by the change:
 
 1. `summary.symbolCount` 17006 to 17007 — one additional symbol for the new
    `prepareIrEntryBindings` procedure.
@@ -130,6 +136,9 @@ Exactly three report fields differed, all explained by the change:
    intentionally produces a different canonical evidence obligation id. The
    stable `obligationId` itself is unchanged.
 
+The raw reports also carry volatile timing and `executionIdentity` fields, which
+are outside this canonical equivalence claim.
+
 Cross-root binary swap was attempted and is not usable for full canonical replay:
 the swapped binary reports `phase-10 ... executed=0` and `NO_OBLIGATION`
 because absolute worktree paths participate in the execution root/subject
@@ -141,7 +150,7 @@ surface remain identical.
 
 | Verification check | Result |
 |---|---|
-| Focused regression test target (`make test-fast-one T=tests/unit/ir_precompute_scope_test.nim`) | Passed all 11 checks (7 existing plus 4 new) with exit code zero |
+| Focused regression target, local draft verification (`make test-fast-one T=tests/unit/ir_precompute_scope_test.nim`) | 11/11 checks (7 existing plus 4 deferred guards) were observed locally with exit code zero; the 4 guards are not included in this docs-only PR |
 | Architecture violation scan (`bin/nimtry --full-tree`) | Passed with 4133 debt-anchored findings and 1 resolved finding |
 | Gate build and execute (`bin/build_all_gates --release`) | Passed all 81 gates |
 | Checker pin drift check (`bin/reanchor_pin --ref HEAD`) | Reported no drift |
@@ -161,10 +170,19 @@ defect; the gate-fix commit restored budgets and the shard passed.
 - The A/B feature binary predates the gate-fix commit; the fix only changes
   comments, call-site compaction, and an unused export, so the measured path is
   unchanged.
-- `executionStats` and absolute `unitEvidenceRefs` keys are part of the canonical
-  projection. Cross-root same-binary replay cannot be completed without
-  normalizing those root-bound fields; this is an observation-surface
+- The root-bound residual in this measurement is the absolute `unitEvidenceRefs`
+  map key.
+- `executionStats` is only partially projected; `activeNodeCount` and
+  `eligibleTargets` are volatile and stripped from the canonical projection.
+- The `canonicalEvidence.obligationId` difference is commit-bound
+  (`subjectGitRef`), not physical-root-bound.
+- Cross-root same-binary replay requires a canonical
+  module-identity/root-resolution contract; this is an observation-surface
   limitation, not a verdict change.
+- This measurement establishes same-root verdict and `canonicalRunDigest`
+  equivalence only; it does not establish R3 `pathIndependentProjectionEqual` or
+  bundle export from internal-kernel state. Those require separate
+  contracts/tests.
 - Performance is not a verdict input (R8); the deterministic verdict surface is
   the equivalence evidence above.
 
@@ -172,6 +190,7 @@ defect; the gate-fix commit restored budgets and the shard passed.
 
 Within the measured scope, scope-before-measure preserves the verdict and
 canonical proposition while reducing mean wall time by 190.2 ms (8.0%, 9/10
-pairs improved), clearing the 118.82 ms acceptance threshold. The source change
-landed as PR #1118; the regression tests and this evidence document form the
-follow-up PR.
+pairs improved), clearing the 118.82 ms acceptance threshold. PR #1118 landed
+the source change; this evidence document is the docs-only follow-up; the four
+regression guards are deferred until the selected+EMPTY gateway-scope contract
+is fixed.
