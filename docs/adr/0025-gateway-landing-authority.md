@@ -1353,3 +1353,88 @@ observation)과의 성격 구분은 §11 원문 그대로다 — 착지 후 관�
 5. **Residual fact**: A17 restores only the landability of the prove-wiring rotation. The pinned serde_json `arbitrary_precision` body remains outside the closed v1.5 grammar, so the product evidence for the canonical claim projection is still the external replay lane; the docs-contract divergence remains `BUG_SUSPECTED` with no `recordedBinding`/`E1`, and `BUG_FOUND` is not claimed. Canonical-`main` reproducibility evidence remains a separate follow-up.
 
 **Approval record (slot)**: Amendment A17 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-05. Basis: the owner's session-level explicit authorization on 2026-12-05 ("go ahead and proceed with everything ... full approval for permission-requiring parts") plus the locally enumerated PR-B candidate delta, subject to the merge_group `ROT_ALLOWLIST` measurement confirming exactly these two companion paths.
+## Amendment G (2026-12-09): selected+EMPTY admission -- gateway scope is independent of the overall selection mode
+
+**Scope**: decision-binding amendment to C.1.2, C.1.3 and C.5, and to the current
+B2/identity-gate mapping. The main text is not rewritten; this amendment only
+appends. It ratifies the already-implemented B2 behavior and authorizes the
+checker predicate fix for a `mode=selected` candidate whose gateway scope is
+`EMPTY` because W8 is not selected. It creates no certificate exemption and
+relaxes no landing-required test.
+
+**Measured basis**:
+
+- The selector can emit `mode=selected` with `gatewayTestScope=EMPTY`: at least
+  one work unit is selected, W8 is absent, and `shards=[]`. A selection mode is
+  not a gateway scope. `mode` describes the overall selection;
+  `gatewayTestScope` describes the landing-lane test set.
+- `ci/checker.mk` currently tests `.mode == "none"` for an empty scope, so it
+  rejects a valid selected+EMPTY envelope. The identity gate and policy gate
+  therefore fail closed on a shape the selector legitimately emits.
+- B2 already implements the correct decision-derived mapping:
+  `run_bootstrap = (mode=="full" or (mode=="selected" and ciBootstrap==true))`
+  and `run_gateway = (mode=="full" or (mode=="selected" and scope=="ALL"))`.
+  For selected+EMPTY, the exact skip set is candidate-build-arm and
+  gateway-shard, plus ci-bootstrap when `ciBootstrap==false`.
+- `tests/ci/test_vs0_admission_aggregate_fail_closed.nim` covers
+  `ValidExecutedJobsSelectedNoW8` with `ciBootstrap=true`. The tests-only lane
+  has `ciBootstrap=false` and `ci-bootstrap=skipped`; that exact B2 shape also
+  needs a regression fixture.
+- C.1.2 already records the selected-without-W8 case as EMPTY. C.1.3's
+  `derivedEmpty` rule is the admissibility rule, not a `mode=none` rule. C.5's
+  `mode=="none"` sentence is a B2-specific mapping from that time, not the
+  general definition of EMPTY.
+
+**Decision**:
+
+1. **Canonical scope equation**. `gatewayTestScope` is `EMPTY` iff W8 is absent
+   and `shards=[]`, for `mode in {none, selected}`. `mode=full` implies `ALL`.
+   `mode=none` implies `EMPTY` and no selected work units. `mode=selected`
+   requires at least one selected work unit and may be `EMPTY` when W8 is absent.
+2. **EMPTY admissibility**. An EMPTY envelope is admissible only when all of the
+   following hold: `schema == "axiom/ci-select-decision/v1"`; `mode` is
+   `none|selected`; `gatewayTestScope=="EMPTY"`; `shards==[]`;
+   `derivedEmpty==true`; the `oracleEvidence` binding is present, is
+   `axiom/oracle-evidence/v1`, has `derivedEmpty==true`, and carries a 64-hex
+   `derivationDigest`; `landingPolicyFloor==false`; W8 is absent from both
+   `selectedWorkUnits` and `executableWorkUnits`; and the decision hash is
+   present and equals sha256(decision.json).
+3. **ciBootstrap independence**. `ciBootstrap` is independent of the gateway
+   scope. For EMPTY, `ciBootstrap==true` requires
+   `executableWorkUnits==["W2"]`; `ciBootstrap==false` requires
+   `executableWorkUnits==[]`. `mode=none` requires `ciBootstrap==false`.
+   `mode=selected` permits either value. `selectedWorkUnits` must be an array;
+   `executableWorkUnits` must be an array and may contain only `W2` for EMPTY.
+4. **Fail-closed predicates**. The checker must reject, not pass, at least:
+   `full+EMPTY`; `selected+ALL`; `selected+W8`; non-empty `shards`;
+   missing/malformed `oracleEvidence`; `derivedEmpty != true`;
+   `landingPolicyFloor==true`; missing/malformed `selectedWorkUnits` or
+   `executableWorkUnits`; inconsistent `mode=none` with selected units; and a
+   missing, empty, or mismatched decision hash. An empty expected hash is a
+   failure, never a skipped check.
+5. **B2 mapping**. For selected+EMPTY, B2 derives `run_bootstrap` from
+   `ciBootstrap` and `run_gateway=false`. The expected skip set includes
+   candidate-build-arm and gateway-shard, plus ci-bootstrap when
+   `ciBootstrap==false`. This is not a certificate exemption: the
+   landing-required set is accounted as recorded N/A under C.1.3, and
+   `ExpectedNodes == AccountedNodes` remains mandatory.
+6. **Observation requirement**. Before the checker change is declared closed,
+   one actual selected+EMPTY admission run must be observed end to end: a
+   tests-only candidate that selects no W2/W8 must produce a successful
+   `gateway-identity-gate`, the `gateway-empty-scope-na` record artifact, and
+   the B2/aggregate acceptance of the exact decision-derived skip set. A
+   synthesized fixture alone is not the observation.
+7. **Supersession and non-goals**. C.5's `mode=="none"` sentence is superseded
+   only for the selected+EMPTY case; all other C.5 rules stand. This amendment
+   creates no cross-root canonical-replay change, no bundle-export change, no
+   new certificate exemption, and no claim that the four IR unit guards are
+   executed by required CI. The checker change is a trusted-closure rotation
+   and must re-anchor `config/trusted_checker_closure.json` in the same PR.
+
+**Approval record (slot)**: Approver: wintrover (owner, sole
+`@Archright/architect`). Approval date: 2026-12-09. Basis: the owner's
+session-level explicit authorization on 2026-12-09 ("full approval for
+permission-requiring parts") plus the measured selected+EMPTY decision envelope,
+the B2 decision-derived mapping, and the `ci/checker.mk` rejection. The checker and
+closure changes are implemented in a separate rotation PR; this amendment is
+the decision leg.
