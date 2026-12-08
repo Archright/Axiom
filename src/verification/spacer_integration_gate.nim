@@ -10,6 +10,7 @@ axiomLayer "infrastructure"
 ## Design: Layer 3 of the 3-Layer Deterministic Architecture.
 
 import std/strutils  # allCharsInSet
+import core/trusted/axiom_pragmas_lite
 import core/bmc/bmc_generic
 import core/bmc/bmc_variable_map
 import core/pipeline_core_types  # UniversalPipelineResult
@@ -28,7 +29,30 @@ type
     solverTimeMs*: int
     status*: string
 
-func isLinearArithmetic*(smtExpr: string): bool =
+func isValidSpacerInvariant*(smtExpr: string): bool {.raises: [], axiomDecision(id = "DECISION-SPACER-01", reason = "Reject empty, error-bearing, unsupported, or unbalanced Spacer models before they can become candidate evidence", adr = "docs/spec/fixedpoint_engine_spec.md", introduced = "v34-ws-a").} =
+  ## Spacer may answer `sat` while returning `(error ...)` or an empty model.
+  ## Neither is an invariant. Reject both before they can be normalized into a
+  ## Lean hint or projected as candidate evidence.
+  let trimmed = smtExpr.strip()
+  if trimmed.len == 0:
+    return false
+  let lowered = trimmed.toLowerAscii()
+  if lowered.contains("(error") or lowered.contains("unsupported"):
+    return false
+  var depth = 0
+  for c in trimmed:
+    case c
+    of '(':
+      inc depth
+    of ')':
+      dec depth
+      if depth < 0:
+        return false
+    else:
+      discard
+  depth == 0
+
+func isLinearArithmetic*(smtExpr: string): bool {.raises: [], axiomDecision(id = "DECISION-SPACER-02", reason = "Reject empty or malformed invariant bodies before the linearity filter so they cannot bypass Spacer candidate validation", adr = "docs/spec/fixedpoint_engine_spec.md", introduced = "v34-ws-a").} =
   ## Pre-flight filter: Check if SMT-LIB2 expression is linear integer arithmetic.
   ##
   ## Uses a lightweight tree stack parser to handle nested S-expressions.
@@ -37,7 +61,11 @@ func isLinearArithmetic*(smtExpr: string): bool =
   ##
   ## This filter prevents unnecessary Lean REPL invocations for expressions
   ## that omega cannot prove, avoiding high-speed bypass overhead.
-  
+  if smtExpr.strip().len == 0:
+    return false
+  if not isValidSpacerInvariant(smtExpr):
+    return false
+
   var stack: seq[tuple[op: string; depth: int]] = @[]
   var depth = 0
   var i = 0
@@ -129,7 +157,17 @@ proc trySpacerIntegration*(
       solverTimeMs: spacerResult.solverTimeMs
     )
   
-  # 2. Pre-flight filter: Check if invariant is linear arithmetic
+  # 2. Reject error streams and empty/ill-formed invariant bodies.
+  if not isValidSpacerInvariant(spacerResult.invariantSource):
+    return IntegrationResult(
+      success: false,
+      strategy: "cegar_fallback",
+      status: "invalid_invariant",
+      invariantSource: spacerResult.invariantSource,
+      solverTimeMs: spacerResult.solverTimeMs
+    )
+
+  # 3. Pre-flight filter: Check if invariant is linear arithmetic
   if not isLinearArithmetic(spacerResult.invariantSource):
     return IntegrationResult(
       success: false,
@@ -139,35 +177,43 @@ proc trySpacerIntegration*(
       solverTimeMs: spacerResult.solverTimeMs
     )
   
-  # 3. Normalize SSA indices using scope-aware variable mapping
+  # 4. Normalize SSA indices using scope-aware variable mapping
   let normalizedInvariant = normalizeSSAIndices(
     spacerResult.invariantSource, varMap, scopeCtx
   )
-  
-  # 4. Generate Lean hint with canonical variable names
+
+  # 5. Generate Lean hint with canonical variable names
   let leanHint = smtToLeanHint(normalizedInvariant)
-  
-  # 5. Return successful integration result
+
+  # 6. Return a CHC candidate result. The CHC query answering `sat` means an
+  # inductive model exists; it is NOT a Lean kernel acceptance and it is NOT a
+  # standard SMT `unsat` proof of the negated obligation.
   return IntegrationResult(
     success: true,
     strategy: "spacer_bypass",
     invariantSource: normalizedInvariant,
     leanHint: leanHint,
     solverTimeMs: spacerResult.solverTimeMs,
-    status: "sat"
+    status: "inductive_valid"
   )
 
 func toUniversalPipelineResult*(spacer: IntegrationResult; nodeId: string): UniversalPipelineResult {.inline.} =
   ## Convert Spacer integration result to UniversalPipelineResult.
-  ## Zero-cost inline conversion for fast-path routing.
-  ## Used by batch_uap_orchestrator to bypass CEGAR when Spacer succeeds.
+  ##
+  ## Spacer/CHC is Z3-only candidate evidence. The CHC query's `sat` answer
+  ## means an inductive model exists; it is not a Lean kernel acceptance and it
+  ## is not VKD. The candidate is preserved as soft truth, never as VERIFIED.
   UniversalPipelineResult(
-    vkdFixed4: "1.0000",
-    smtTrack: UniversalSmtTrack(solverStatus: "sat", verified: true),
-    leanTrack: UniversalLeanTrack(verified: true),
+    vkdFixed4: "",
+    smtTrack: UniversalSmtTrack(
+      solverStatus: "sat",
+      verified: false,
+      provenance: ProofProvenance(engine: veZ3Smt2, strategy: "spacer_chc")
+    ),
+    leanTrack: UniversalLeanTrack(verified: false),
     provenLayer: plkL2Pdr,
     activeInvariant: spacer.invariantSource,
-    verificationVerdict: "VERIFIED",
+    verificationVerdict: "INDUCTIVE_VALID",
     proofArtifact: ProofArtifact(
       nodeId: nodeId,
       kind: pakProven,

@@ -547,12 +547,21 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
   ## cert simply omits the field — never defaults to a fabricated value.
   let kernelVerified = uapOutput.leanTrack.verified
   let z3Verified = uapOutput.smtTrack.solverStatus == "unsat"
-  # P3b: VERIFIED requires Lean kernel ACCEPT. Z3-only evidence (no Lean
-  # acceptance) is a candidate proof, NOT a final VERIFIED. It is treated
-  # as orchestrationVerified for reporting; only orchestrationVerified
-  # triggers cert write downstream.
+  # Spacer/CHC success is a Z3-only candidate. Preserve it as soft truth
+  # (orchestrationInductiveValid) instead of discarding it as a proof failure;
+  # it is never VERIFIED, never certGreen, and never VKD. The canonical CHC
+  # query reports success as `unsat`, so the verdict marker (not solverStatus)
+  # decides candidacy; otherwise a CHC success would be promoted by the legacy
+  # Z3-only mapping below.
+  let chcCandidate = uapOutput.verificationVerdict == "INDUCTIVE_VALID" and
+                     not kernelVerified
+  # P3b: CHC/Z3-only evidence must not be promoted to a kernel VERIFIED
+  # claim. CHC is intercepted first as soft truth; the legacy Z3-unsat
+  # mapping below is retained unchanged. Only orchestrationVerified reaches
+  # the cert-write path downstream.
   let status =
     if kernelVerified: orchestrationVerified
+    elif chcCandidate: orchestrationInductiveValid
     elif z3Verified: orchestrationVerified
     else: orchestrationProofFailed
 
@@ -561,9 +570,9 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
   # Phase 1 Tier semantics: derive assurance tier from the SAME underlying
   # verification state the certificate uses (§0.10 / tierFromResults SSOT).
   # z3Passed is read from smtTrack.solverStatus == "unsat"; leanKernelVerified
-  # from leanTrack.verified. Both signals are present on a real UAP output,
-  # so tierResolution is always "resolved" on this path.
-  let tier = tierFromResults(z3Verified, kernelVerified)
+  # from leanTrack.verified. A CHC candidate is Z3-only evidence, so it maps to
+  # vtZ3Only (candidate status), never to a Lean/dual tier.
+  let tier = if chcCandidate: vtZ3Only else: tierFromResults(z3Verified, kernelVerified)
   let assuranceTier =
     if tier == vtNone: tierLabel(tier)  ## "none" — evidence exists, solvers did not pass
     else: tierLabel(tier)

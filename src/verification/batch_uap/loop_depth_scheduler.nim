@@ -365,23 +365,25 @@ proc processOneNodeParallelBody(
     # always candidate.
     res.nodeReport = OrchestrationNodeReport(
       nodeId: item.nodeId,
-      status: orchestrationVerified,
+      status: orchestrationInductiveValid,
+      assuranceTier: "z3-verified",
+      tierResolution: "resolved",
       evidenceLogJson: "spacer_bypass: " & spacerResult.invariantSource
     )
     res.summary = spacerResult.summary
     res.hasSummary = true
     res.solverMs = (getMonoTime().ticks - nodeStartMono) div 1_000_000
     res.certInput = FinalReportCertInput(
-      status: orchestrationVerified,
+      status: orchestrationInductiveValid,
       modulePath: uapReq.modulePath,
       functionName: uapReq.functionName,
       sourceCode: uapReq.sourceCode,
       kernelVerified: false,
-      smtlib2: spacerResult.output.translation.smt2,
+      smtlib2: "",
       solverStatus: spacerResult.output.smtTrack.solverStatus,
-      vacuityProven: spacerResult.output.leanTrack.vacuityProven,
+      vacuityProven: false,
       irHash: sha256Hex(uapReq.modulePath & uapReq.functionName & uapReq.sourceCode),
-      leanProposition: spacerResult.output.leanTrack.theoremSource
+      leanProposition: ""
     )
     res.hasCertInput = true
     return
