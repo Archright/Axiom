@@ -106,7 +106,7 @@ GATES_FULL    := check-lean-vacuity check-vacuity-simple
 # GATES_FAST/GATES_STATIC membership is untouched — this is the PUSH set only.
 PUSH_ADMISSIBILITY_GATES := doc-path-validator check-determinism check-proof-unit-reconcile check-git-access check-monitor-purity check-epoch-transaction check-merge-admission-cert-mirror check-layer-enforcement check-layer-negative
 # ── Test suite (별도 축 — gate taxonomy와 미혼합) ─────────────────────────────────
-TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/ir_to_lean_test.nim \
+TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/test_axiom_impl_void.nim tests/unit/ir_to_lean_test.nim \
                   tests/unit/smt_sort_test.nim \
                   tests/unit/contract_synthesis_test.nim \
                   tests/unit/safe_parsers_test.nim \

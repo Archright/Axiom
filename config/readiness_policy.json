@@ -513,8 +513,8 @@
     "promotionRule": "verifiedEmitterScope tokens not subset of claimedScope tokens -> R1 FAIL + R2 FAIL",
     "vkdContract": {
       "formula": "|VKS ∩ certGreen| / |VKS|",
-      "vksSize": 23,
-      "vksDerivation": "kernel 40 - exempt 17",
+      "vksSize": 18,
+      "vksDerivation": "kernel 30 - exempt 12",
       "numeratorAllowed": ["isVkdAdmissible"],
       "numeratorForbidden": ["isDeepVerified"],
       "valueIsTargetOnly": true,
