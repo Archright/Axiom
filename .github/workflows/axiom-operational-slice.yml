@@ -379,7 +379,7 @@ jobs:
             .closure.closureComplete == false and
             .closure.requiredCount == 18 and
             .closure.completedCount == 2 and
-            ((.reasons | sort) == ["closure-incomplete","pending-contested","scope-coverage-incomplete","unsatisfied-without-refutation-witness","vda-not-pass"])
+            ((.reasons | sort) == ["closure-incomplete","scope-coverage-incomplete","unsatisfied-without-refutation-witness","vda-not-pass"])
           ' logs/fresh-prove-verdict.json >/dev/null ||
             fail "fresh_prove_verdict fields deviate from the pinned DEBT#547 outcome (UPDATE-CONDITION #696 / DEBT#547)"
           echo "FRESH PROVE ASSERTION: OK — proof_ratchet MATCH; projector UNKNOWN (exit 3, neutral); prove/report exit 1; coverage 14/30; closure 2/18"
