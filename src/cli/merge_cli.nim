@@ -116,17 +116,20 @@ import core/trusted/layer_rules
 import core/trusted/layer_enforcement
 # ---------------------------------------------------------------------------
 # Required validation — policy SSOT mirror (config/policy/merge_admission.json
-# v1.23.0, ADR-0035 + ADR-0036 + hybrid authority rotation): the required
-# check contexts are the declared six ('admission-check', 'bsec-integrity',
+# v1.28.0, ADR-0035 + ADR-0036 + hybrid authority rotation): the required
+# check contexts are the declared seven ('admission-check', 'bsec-integrity',
 # 'generation-acceptance', 'axiom-operational-slice',
-# 'publication-integrity', 'readiness-verdict' — the resolved "main"
-# ruleset's required_status_checks: five contexts produced by
+# 'publication-integrity', 'readiness-verdict',
+# 'verify-trusted-writer-set' — the resolved "main"
+# ruleset's required_status_checks: six contexts produced by
 # integration_id 15368 = the GitHub Actions app, 'admission-check' by the
 # independent GitHub App axiom-admission-verifier (app id 5795152 — the
 # policy SSOT's requiredCheckSources.byContext; ADR-0041) — the app-level
-# producer control; readiness-verdict registers
-# as the 6th context by the operator ruleset PUT after PR-A lands — the
-# v1.23.0 activation order, DEBT#537).
+# producer control; readiness-verdict registered
+# as the 6th context by the operator ruleset PUT after PR-A landed — the
+# v1.23.0 activation order, DEBT#537; verify-trusted-writer-set registered
+# as the 7th context by the operator ruleset PUT in the #385 R3 window —
+# policy v1.28.0, 2026-12-08, the TWS merge_group producer).
 # Check-evidence evaluation is GitHub's ruleset authority at merge time (P12
 # delegation) — these constants are retained as the canonical identity
 # declaration, NOT as a merge-time re-verification. proof_unit_
@@ -147,6 +150,7 @@ const
     "axiom-operational-slice",
     "publication-integrity",
     "readiness-verdict",
+    "verify-trusted-writer-set",
   ]
   ## Repo-native producer identities — the Axiom-side identity mirror of the
   ## platform's app-level control (integration_id 15368). NOT a merge-time
@@ -191,6 +195,10 @@ const
     # workflowIdObservation value for both; the PATH is the primary binding
     # — hybrid authority rotation, v1.19.0).
     ("readiness-verdict", ".github/workflows/axiom-operational-slice.yml"),
+    # v1.28.0 (2026-12-08, #385 R3): verify-trusted-writer-set — the trusted
+    # writer set merge_group producer promoted as the 7th required context
+    # (live ruleset PUT; the policy expected set is aligned 6 -> 7).
+    ("verify-trusted-writer-set", ".github/workflows/trusted-writer-set.yml"),
   ]
   DefaultRepo*: string = "Archright/Axiom"
   ## Certified-admission policy key (certification-continuity Phase 5, INV-1):
