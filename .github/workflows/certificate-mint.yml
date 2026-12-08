@@ -764,8 +764,9 @@ jobs:
             return 1
           }
           arts_f="$RUNNER_TEMP/mint_baseart_artifacts.json"
+          # Q19: exact-name filter + max page (the run can have more than 30 artifacts).
           fetch_bounded \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=$want_name&per_page=100&page=1" \
             "$arts_f" "BASEART artifacts-list artifact download (JSON GET)" \
             || fail "GET runs/$RUN_ID/artifacts failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
           arts="$(cat "$arts_f")"
@@ -1105,8 +1106,11 @@ jobs:
             return 1
           }
           arts_f="$RUNNER_TEMP/mint_art_artifacts.json"
+          # Q19/pagination: the list endpoint defaults to 30 items. A full
+          # merge-group run can exceed that and hide the witness artifact on
+          # page 2. Filter by the exact trusted name and request the max page.
           fetch_bounded \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=$want_name&per_page=100&page=1" \
             "$arts_f" "ART artifacts-list artifact download (JSON GET)" \
             || fail "GET runs/$RUN_ID/artifacts failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
           arts="$(cat "$arts_f")"
@@ -1773,8 +1777,9 @@ jobs:
             return 1
           }
           arts_f="$RUNNER_TEMP/mint_p1_artifacts.json"
+          # Q19: exact-name filter + max page (the run can have more than 30 artifacts).
           fetch_bounded \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=$want_name&per_page=100&page=1" \
             "$arts_f" "P1 artifacts-list artifact download (JSON GET)" \
             || fail "GET runs/$RUN_ID/artifacts failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
           arts="$(cat "$arts_f")"
@@ -1998,8 +2003,9 @@ jobs:
           want_name="admission-check-$H-$RUN_ATTEMPT"
 
           arts_f="$RUNNER_TEMP/mint_p4_artifacts.json"
+          # Q19: exact-name filter + max page (the run can have more than 30 artifacts).
           fetch_bounded \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=$want_name&per_page=100&page=1" \
             "$arts_f" "P4 artifacts-list artifact download (JSON GET)" \
             || fail "GET runs/$RUN_ID/artifacts failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
           arts="$(cat "$arts_f")"
@@ -2152,8 +2158,9 @@ jobs:
             return 1
           }
           arts_f="$RUNNER_TEMP/mint_p5_artifacts.json"
+          # Q19: exact-name filter + max page (the run can have more than 30 artifacts).
           fetch_bounded \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=tested-tree-digest&per_page=100&page=1" \
             "$arts_f" "P5 artifacts-list artifact download (JSON GET)" \
             || fail "GET runs/$RUN_ID/artifacts failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
           arts="$(cat "$arts_f")"
