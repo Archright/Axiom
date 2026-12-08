@@ -1,8 +1,8 @@
 {
   "generatorVersion": 2,
-  "generatedAt": "2026-12-07T14:51:12Z",
-  "commitCount": 1805,
-  "gitHash": "eb3e47e",
+  "generatedAt": "2026-12-08T06:21:14Z",
+  "commitCount": 1854,
+  "gitHash": "94c87e6",
   "hooksPath": ".githooks",
   "z3Version": "4.13.3",
   "glibcVersion": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
@@ -601,6 +601,7 @@
     "core/trusted/legacy_cert_classifier.nim",
     "core/trusted/migration_record.nim",
     "core/trusted/monad.nim",
+    "core/trusted/parent_claim_composition.nim",
     "core/trusted/path.nim",
     "core/trusted/pnode_to_canon.nim",
     "core/trusted/private/canonical_chc_compiler.nim",
@@ -1449,8 +1450,8 @@
     "validate_runners.nim",
     "verification_auditor_gate.nim"
   ],
-  "featureManifestMtime": 1796654316,
-  "newestFeatureMtime": 1796654318,
+  "featureManifestMtime": 1796373323,
+  "newestFeatureMtime": 1796369058,
   "nimblePackage": "axiom",
   "nimVersion": "Nim Compiler Version 2.2.10 [Linux: amd64]"
 }
