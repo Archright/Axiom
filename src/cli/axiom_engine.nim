@@ -6384,11 +6384,17 @@ proc buildPreLoopReport(bundle: TopologyCliAnalysisBundle; frontier: seq[SorterN
     bundle.sourceFileCount, bundle.effectiveDiagnosisDepth)
   # UniverseRegistry: inject totalSourceFunctions into initial proof state
   result["summary"]["totalSourceFunctions"] = %countKernelFunctions()
-  # Record eligibility class for each selected frontier candidate in the report.
-  # The frontier gate excludes elNoObligation/elUnsupported/elMalformed
-  # candidates, so all selected entries are elProofCandidate. This field
-  # provides auditability of the eligibility classification at selection time.
+  # Record the eligibility class for every classified external candidate, then
+  # let the selected proof frontier take precedence. A no-obligation target has
+  # no proof-frontier node, so without the census rows its unit would vanish and
+  # the run could never project PASS(NO_OBLIGATION).
   var eligibilityObj = %*{}
+  for rec in censusRecords:
+    # A proof candidate rejected by rule S has no run-accounting obligation:
+    # it is only REQUIRED when it is actually selected into the frontier below.
+    if rec.eligibility == elProofCandidate and not rec.censusEligible:
+      continue
+    eligibilityObj[rec.modulePath & "::" & rec.functionName] = %($rec.eligibility)
   for f in frontier:
     eligibilityObj[sorterNodeIdString(f)] = %("elProofCandidate")
   result["eligibility"] = eligibilityObj
@@ -6510,7 +6516,7 @@ func adoptedSpecRefFor*(prepared: PreparedRun; unitKey: string):
         specId: adopted.specId))
   none(tuple[specRelPath, specId: string])
 
-proc buildCanonicalRunOutcome(eligibilityObj: JsonNode; waves: WaveOutcome;
+proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOutcome;
                               universeDigestStart: string): CanonicalRunResult {.
   raises: [Exception], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -6530,9 +6536,13 @@ proc buildCanonicalRunOutcome(eligibilityObj: JsonNode; waves: WaveOutcome;
   verifyReuseArtifacts(waves.waveReports)
   result = buildCanonicalRunResult(waves.waveReports, eligibilityObj,
     waves.dispatchedPerWave, reuseContext)
+  let censusComplete = not censusObj.isNil and censusObj.kind == JObject and
+    censusObj.hasKey("candidateCount") and censusObj["candidateCount"].getInt(0) > 0 and
+    censusObj.hasKey("terminal") and
+    censusObj["terminal"].getStr("") != CensusTerminalNoExternalCandidate
   let noObligationProvenance = NoObligationProvenance(
-    universeEnumerated: not eligibilityObj.isNil and eligibilityObj.kind == JObject and
-                        eligibilityObj.len > 0,
+    universeEnumerated: censusComplete and not eligibilityObj.isNil and
+                        eligibilityObj.kind == JObject and eligibilityObj.len > 0,
     source: "canonical_ogr_eligibility")
   let factGateActive = result.executionEvidence.blockedNodes.len > 0
   let runOutcome = evaluateRunOutcome(result.runAccounting, noObligationProvenance, factGateActive)
@@ -7204,8 +7214,7 @@ proc runProofPipeline*(
       return err(internalFailure(lvErr))
     leanVerifyJson = lvJson
 
-  let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"}, waves,
-    prepared.universeDigestStart)
+  let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"}, prepared.reportJson{"census"}, waves, prepared.universeDigestStart)
 
   let projections = buildPostLoopProjections(closureJson, crossValidationJson, leanVerifyJson,
     %*{"irPipelineFailures": waves.irPipelineFailures,

@@ -366,11 +366,11 @@ jobs:
             .freshness.fresh == true and
             .freshness.authoritative == false and
             .freshness.satisfiedByReused == 0 and
-            .counts.units == 5 and
-            .counts.required == 5 and
+            .counts.units == 13 and
+            .counts.required == 4 and
             .counts.proved == 2 and
             .counts.refuted == 0 and
-            .counts.unknown == 3 and
+            .counts.unknown == 11 and
             .counts.outOfScope == 0 and
             .coverage.scopeSymbolCount == 30 and
             .coverage.accountedCount == 14 and
@@ -378,11 +378,11 @@ jobs:
             .coverage.complete == false and
             .closure.closureComplete == false and
             .closure.requiredCount == 18 and
-            .closure.completedCount == 4 and
-            ((.reasons | sort) == ["closure-incomplete","pending-contested","scope-coverage-incomplete","unsatisfied-without-refutation-witness","vda-not-pass"])
+            .closure.completedCount == 3 and
+            ((.reasons | sort) == ["closure-incomplete","not-required-without-scope-contract","pending-contested","scope-coverage-incomplete","unsatisfied-without-refutation-witness","vda-not-pass"])
           ' logs/fresh-prove-verdict.json >/dev/null ||
             fail "fresh_prove_verdict fields deviate from the pinned DEBT#547 outcome (UPDATE-CONDITION #696 / DEBT#547)"
-          echo "FRESH PROVE ASSERTION: OK — proof_ratchet MATCH; projector UNKNOWN (exit 3, neutral); prove/report exit 1; coverage 14/30; closure 4/18"
+          echo "FRESH PROVE ASSERTION: OK — proof_ratchet MATCH; projector UNKNOWN (exit 3, neutral); prove/report exit 1; coverage 14/30; closure 3/18"
       - name: "Expose this run's certificate to the evidence artifact (fixed alias)"
         # The certificate lives in this workspace at the vault path recorded in
         # logs/verify_contract_e2e_cert_path.txt, but the evidence artifact
