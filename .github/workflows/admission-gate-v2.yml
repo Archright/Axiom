@@ -542,7 +542,7 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────
   # mint-prepare — certificate-mint callee wrapper (SL-12, epoch N+4 promotion).
-  # Current callee pin: @e736a556 (epoch N+21 — #1107 pagination-independent artifact lookup; uses: below). History: @a22b8e288, @4b7719e153
+  # Current callee pin: @304f67fe (epoch N+21 — #1132 pagination-independent mint witness lookups; uses: below). History: @e736a556, @a22b8e288, @4b7719e153
   # (callee ssh fix chain: #340 G2a pair + #341 event_name — B3 resolved)
   # (PR #329 feat/epoch-n5-sl04 — N+5 main merge sha, C5/C1 contract amendment:
   # prepare consumes build-base-artifacts) stage=prepare
@@ -589,7 +589,7 @@ jobs:
       actions: read
       pull-requests: read
       attestations: read
-    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@e736a55663289129a275af26ba743acda0a39960
+    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@304f67fe6ae5c8f963bdac836100af9d11c2ad82
     with:
       stage: prepare
       runId: ${{ github.run_id }}
@@ -604,7 +604,7 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────
   # mint-publish — certificate-mint callee wrapper (SL-04, epoch N+5 promotion).
-  # Current callee pin: @e736a556 (epoch N+21 — #1107 pagination-independent artifact lookup; uses: below). History: @a22b8e288, @6edfd7a50
+  # Current callee pin: @304f67fe (epoch N+21 — #1132 pagination-independent mint witness lookups; uses: below). History: @e736a556, @a22b8e288, @6edfd7a50
   # (PR #329 feat/epoch-n5-sl04 — N+5 main merge sha) stage=publish (write tier — THE single
   # contents: write grant in the gate; callee publish job-level
   # contents: write).
@@ -652,7 +652,7 @@ jobs:
       actions: read
       pull-requests: read
       attestations: read
-    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@e736a55663289129a275af26ba743acda0a39960
+    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@304f67fe6ae5c8f963bdac836100af9d11c2ad82
     with:
       stage: publish
       runId: ${{ github.run_id }}
