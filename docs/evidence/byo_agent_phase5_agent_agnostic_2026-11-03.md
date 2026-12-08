@@ -2,6 +2,8 @@
 
 Phase 4(`byo_agent_phase4_customer_deployment_2026-11-03.md`)가 **배포 계층**(외부 저장소 → SHA-핀 Axiom 검증 → upstream 보고)의 무인 수직 슬라이스를 관측한 뒤, 남은 두 축을 관측한 실행 기록: ① **INCAPABLE 2축 상태 모델**(capability/verification 분리 — AI 자율성 보존·Axiom 능력 정직 공개), ② **실제 LLM 에이전트가 고객 CI 안에서 명제를 직접 생성**하는 live 실행. 계약: `docs/spec/byo_agent_proposition_contract.md`.
 
+> **Historical record (superseded 2026-12-09)**: The all-INCAPABLE exit-0 observations in this document are execution records from before the exit-authority correction. BYO contract §8 now specifies all-INCAPABLE, empty, and unresolved runs as canonical `INCONCLUSIVE` with `ax prove` exit 1. The exit-0 statements below are to be read only as observations at that time.
+
 ## 1. 엔진 착지 — 2축 상태 모델 + INCAPABLE (PR #1241 → SHA₁)
 
 PR #1241(merge `56fea85c3c7c968eaa637fd373f8d0e8d3c9f9b3`, 2026-11-03T10:05:36Z). 4-커밋 구조:
