@@ -2305,14 +2305,35 @@ jobs:
             skip_reason="SL-09 notYet-implemented lane jobs (scope_sl09 if:false)"
           else
             arts_f="$RUNNER_TEMP/mint_p6_skipped_arts.json"
-            fetch_bounded \
-              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
-              "$arts_f" "P6 artifacts-list GET — decision-derived lane identity (JSON GET)" \
-              || fail "GET runs/$RUN_ID/artifacts failed — decision-derived lane identity (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
-            arts="$(cat "$arts_f")"
-            count="$(printf '%s' "$arts" | jq '[.artifacts[] | select(.name == "ci-select-decision")] | length')"
+            # Pagination-independent lookup ([B2] (c)): the artifacts listing is
+            # paginated (documented per_page max 100, default 30), and a
+            # merge-group run can exceed one page — run 47985910711 had 31
+            # artifacts with ci-select-decision on page 2, so an unpaginated
+            # listing returned count=0 and fail-closed on an otherwise valid
+            # admission. The documented `name` filter plus an explicit bounded
+            # page loop makes the lookup page-count independent; any page/API
+            # error still fails closed and the exact-name/count==1 contract is
+            # unchanged.
+            # Docs: https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-workflow-run
+            arts_tmp="$(mktemp)"
+            : > "$arts_tmp"
+            page=1
+            while :; do
+              [ "$page" -le 20 ] || fail "ci-select-decision artifacts listing exceeded hard page cap (20) — [B2] (c), fail-closed"
+              fetch_bounded \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=ci-select-decision&per_page=100&page=$page" \
+                "$arts_f" "P6 artifacts-list GET (name=ci-select-decision) page $page — decision-derived lane identity (JSON GET)" \
+                || fail "GET runs/$RUN_ID/artifacts (name=ci-select-decision) page $page failed — decision-derived lane identity (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
+              apage="$(cat "$arts_f")"
+              an="$(printf '%s' "$apage" | jq '.artifacts | length')"
+              printf '%s' "$apage" | jq -c '.artifacts[]' >> "$arts_tmp"
+              [ "$an" -lt 100 ] && break
+              page=$((page + 1))
+            done
+            count="$(jq -s '[.[] | select(.name == "ci-select-decision")] | length' "$arts_tmp")"
             [ "$count" = "1" ] || fail "ci-select-decision artifact absent/ambiguous (count=$count) — gateway lane set cannot be derived ([B2] (c), fail-closed)"
-            art_id="$(printf '%s' "$arts" | jq -r '[.artifacts[] | select(.name == "ci-select-decision")][0].id')"
+            art_id="$(jq -s -r '[.[] | select(.name == "ci-select-decision")][0].id // empty' "$arts_tmp")"
+            rm -f "$arts_tmp"
             fetch_bounded \
               "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$art_id/zip" \
               "$RUNNER_TEMP/decision.zip" "P6 ci-select-decision zip download (artifact)" \
