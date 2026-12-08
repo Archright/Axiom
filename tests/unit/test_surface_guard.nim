@@ -1095,39 +1095,29 @@ suite "v3 frozenExceptions (DEBT#545)":
     check docs["verdict"].getStr() == "PASS"
     echo "  [v3] shipped policy enforces FROZEN and spares docs"
 
-suite "v116 dead-gate remnant purge exception":
-  test "the two exact remnant paths are CONTROLLED and DELETE PASS":
+suite "v118 dead-gate purge re-freeze":
+  test "the three purged paths are FROZEN and MODIFY/DELETE FAIL":
     let p = parseJson(readFile(SHIPPED_POLICY))
     for path in [
         "src/gate/runners/documentation_first_gate_selftest.nim",
-        "src/gate/runners/unified_gate_runner_procs.nim"]:
-      check resolveClass(p, path) == "CONTROLLED"
-      let v = classify(p, @[ChangeRecord(status: 'D', path: path)])
-      check v["verdict"].getStr() == "PASS"
-      check v["reasonCode"].getStr() == "OK"
+        "src/gate/runners/unified_gate_runner_procs.nim",
+        "src/gate/helper_spec.nim"]:
+      check resolveClass(p, path) == "FROZEN"
+      for status in ['M', 'D']:
+        let v = classify(p, @[ChangeRecord(status: status, path: path)])
+        check v["verdict"].getStr() == "FAIL"
+        check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
+        check v["violations"][0]["changeClass"].getStr() == "FROZEN"
 
-  test "unregistered src/gate DELETE remains FROZEN":
+  test "the temporary exception group is gone":
     let p = parseJson(readFile(SHIPPED_POLICY))
-    let v = classify(p, @[ChangeRecord(status: 'D',
-        path: "src/gate/runners/unregistered_remnant.nim")])
-    check v["verdict"].getStr() == "FAIL"
-    check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
-    check v["violations"][0]["changeClass"].getStr() == "FROZEN"
+    check not p["frozenExceptions"]["groups"].hasKey("dead-gate-remnant-purge")
 
-suite "v117 helper-spec purge prerequisite":
-  test "helper_spec is CONTROLLED and MODIFY/DELETE PASS":
+  test "unregistered src/gate MODIFY and ADD remain FROZEN":
     let p = parseJson(readFile(SHIPPED_POLICY))
-    let path = "src/gate/helper_spec.nim"
-    check resolveClass(p, path) == "CONTROLLED"
-    for status in ['M', 'D']:
-      let v = classify(p, @[ChangeRecord(status: status, path: path)])
-      check v["verdict"].getStr() == "PASS"
-      check v["reasonCode"].getStr() == "OK"
-
-  test "unregistered src/gate MODIFY remains FROZEN":
-    let p = parseJson(readFile(SHIPPED_POLICY))
-    let v = classify(p, @[ChangeRecord(status: 'M',
-        path: "src/gate/runners/unregistered_remnant.nim")])
-    check v["verdict"].getStr() == "FAIL"
-    check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
-    check v["violations"][0]["changeClass"].getStr() == "FROZEN"
+    for status in ['M', 'A']:
+      let v = classify(p, @[ChangeRecord(status: status,
+          path: "src/gate/runners/unregistered_remnant.nim")])
+      check v["verdict"].getStr() == "FAIL"
+      check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
+      check v["violations"][0]["changeClass"].getStr() == "FROZEN"
