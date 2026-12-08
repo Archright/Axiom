@@ -136,6 +136,39 @@
 
 ---
 
+## §1f. Stage 3 Terminal Mapping Prerequisite - Owner-Approved Readiness Scope (v1, 2026-12-08)
+
+> Status: Ratified contract amendment under PRODUCT_CONTRACT authority. This authorizes readiness prerequisite 5 only; it is not a Stage 3 readiness GO and does not change the product surface.
+> Normative plan: [stage3_decomposer_expansion_contract.md](./stage3_decomposer_expansion_contract.md) section 4 and section 5 item 5. Rule: `src/core/trusted/stage3_terminal_mapping.nim`. Approval record: [stage3_terminal_mapping_owner_approval_2026-12-08.md](../evidence/stage3_terminal_mapping_owner_approval_2026-12-08.md).
+
+**Owner approval and hard-gate record**. The owner approval and the hard-gate record are as follows:
+
+- On 2026-12-08 the human architect instructed: "implement all remaining Stage 3 issues that do not require planning, and report the ones that do." This instruction is recorded as scoped approval for readiness prerequisite 5 only: the fixed section 4 terminal mapping and its tests.
+- The human architect previously approved the Stage 3 boundary, the `property-directed-reduction` first schema, the terminal mapping, and the evidence plan as planning inputs on 2026-12-07.
+- This approval does not authorize a runner, an automatic decomposer, CAS integration, schema-registry execution, evidence-procedure execution, CI wiring, terminal conversion, or any new verdict/status/exit-code/certificate/gate/public field.
+- Readiness prerequisites 3, 4, 6, 7, and 8 and the runner remain subject to their own scoped approval; this amendment does not satisfy the Stage 3 plan's owner-approval requirement for those later items.
+
+**Authorized terminal-mapping scope**. The authorized work is limited to the following readiness prerequisite:
+
+- A pure and deterministic mapping from the fixed section 4 events to Stage 3 outcomes and claim scopes.
+- Original deterministic exhaustion maps to `INFEASIBLE` with no verdict; out-of-memory, timeout, and solver failure map to no verdict and never to `PASS` or `FAIL`.
+- Host memory, wall-clock, scheduler, and OS-freeze observations map to operational failure and are not semantic triggers.
+- Child `PASS` and child `FAIL` remain child-only; a child result never becomes a parent `PASS` or `FAIL`.
+- Child `UNKNOWN`, `INFEASIBLE`, invalid, blocked, or unsupported maps to parent no-verdict.
+- A same-key-different-content CAS conflict maps to discard-and-re-execute with no claim.
+- Unresolved composition maps to parent no-verdict.
+- Composed verified maps to a modular verified result, and composed refuted maps to a modular refuted result only with witness coverage; neither is an end-to-end proof.
+- Tests cover every mapping row, exhaustive event coverage, determinism, operational-versus-semantic separation, CAS re-execution behavior, child-only outcomes, modular-only outcomes, the witness requirement, no automatic retry, no host-triggered retry, no parent upgrade, no status conversion, and Phase F closure.
+
+**Boundary and non-goals**. The following boundaries apply to this terminal-mapping amendment:
+
+- Stage 3 remains a separate EXPANSION; the original Stage 2 terminal remains `INFEASIBLE`.
+- The mapping does not execute a decomposition, schedule work, read a certificate, write a CAS entry, or emit a public status.
+- No host-memory or wall-clock observation may trigger a retry, an envelope enlargement, or a decomposition.
+- Phase F remains closed.
+
+---
+
 ## §2. Readiness Invariant Registry
 
 상태는 `PASS | FAIL | UNKNOWN` 3값. **evidence 누락·무효·상충 → UNKNOWN (fail-closed, 조용한 PASS 금지).**
