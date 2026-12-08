@@ -188,5 +188,5 @@ Because the artifact index was 17, this observation did **not** directly exercis
 
 - The break-glass log records the executor account (`wintrover`, User `53123826`), the temporary bypass actor/mode, the exact merge command, and the restore readback. It does **not** contain an architect MUST-T2 approval message or a timestamp preceding the merge.
 - This evidence record did not contain that approval before the merge either. The architect's blanket authorization is void for MUST-T2 under §8/MUST-T2a.
-- The architect subsequently instructed this correction during the session (`"허가한다"`); that is a post-landing instruction and is **not** presented as a pre-merge MUST-T2 approval.
+- The architect subsequently instructed this correction during the session (message codepoints U+D5C8 U+AC00 U+D55C U+B2E4, transliterated "heo-ga-han-da", meaning "I permit"); that is a post-landing instruction and is **not** presented as a pre-merge MUST-T2 approval.
 - **Open gap**: the point-in-time MUST-T2 approval that §7.3 requires is not recorded. This addendum records the operational facts and the gap honestly; it does not claim MUST-T2 conformity. Resolution requires an architect-attributed approval record or an explicit accepted deviation.
