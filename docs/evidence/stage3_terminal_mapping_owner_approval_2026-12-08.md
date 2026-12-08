@@ -3,7 +3,7 @@
 Status: owner-approval and scope record for readiness prerequisite 5.
 
 The normative plan is `docs/spec/stage3_decomposer_expansion_contract.md` section 4 and section 5 item 5.
-The contract amendment is `docs/spec/productization_contract.md` section §1f.
+The contract amendment is `docs/spec/productization_contract.md` §1f.
 The implementation is `src/core/trusted/stage3_terminal_mapping.nim`, and the tests are in `tests/unit/stage3_terminal_mapping_test.nim`.
 
 ## Approval
