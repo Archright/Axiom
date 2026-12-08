@@ -846,7 +846,7 @@ fundamental direction (governed purge of DEBT#491/DEBT#492).
 file. After landing, a separate purge PR may delete exactly these two paths; every other
 `src/gate/**` path remains `FROZEN`, and new `src/gate` files remain `SURFACE_FORBIDDEN`.
 
-**No-revival end state**: a follow-up v117 amendment removes both `CONTROLLED`
+**No-revival end state**: a follow-up re-freeze amendment (originally planned as v117; now v118 after the v117 helper_spec prerequisite) removes both `CONTROLLED`
 registrations and the `dead-gate-remnant-purge` group after the purge. The absent paths
 then fall back under the `src/gate/**` `FROZEN` glob, so a future ADD is denied. The
 v116-only window is accepted solely to make the governed deletion possible; v117 is
@@ -863,3 +863,77 @@ contract and unit test are also in `selfAmendment.allowedPaths`.
 **Post-landing observation**: with v116, a synthetic DELETE of either exact path must be
 `PASS`; a DELETE of any other `src/gate/**` path and an ADD of any new `src/gate` path
 must remain `SURFACE_FORBIDDEN`.
+
+---
+
+## Appendix - v117 amendment (2026-12-08, helper_spec purge prerequisite)
+
+**Change**: `policyVersion` 116 -> 117. `src/gate/helper_spec.nim` is registered as an
+exact `CONTROLLED` path and cross-declared in `frozenExceptions.paths` under the existing
+`dead-gate-remnant-purge` group. The group now covers three exact paths: the two dead
+modules and the helper_spec SSOT list that names them.
+
+**Why**: Stage 2 must remove the two stale helper entries. `src/gate/helper_spec.nim` is
+inside the FROZEN `src/gate/**` glob and was not covered by v116's two-path exception.
+Leaving the entries would keep dead references in the SSOT.
+
+**Sequence supersession**: v116 said a follow-up v117 would re-freeze. That sequence is
+superseded: v117 is this helper_spec prerequisite; the re-freeze/cleanup amendment is v118,
+after the Stage 2 purge removes the two modules and the two helper entries.
+
+**Scope**: this amendment is temporary and enables MODIFY/DELETE of exactly
+`src/gate/helper_spec.nim`; every other `src/gate/**` path remains FROZEN, and new
+`src/gate` files remain `SURFACE_FORBIDDEN`.
+
+**Approval**: human-architect/2026-12-08, in-session Stage 2 approval (Paseo answer
+"Stage 2 proceed (Recommended)") after the helper_spec FROZEN blocker was reported. The Stage 2
+PR body records the instruction.
+
+**Self-amendment observation**: the policy PR is judged by base v116. Expected:
+`PASS`, `reasonCode=AMENDED`, `changeCount=3`, `violations=[]`,
+`amendments=[config/repository_surface.json]`. The contract and unit test are also in
+`selfAmendment.allowedPaths`.
+
+**Post-landing observation**: with v117, MODIFY/DELETE of `src/gate/helper_spec.nim` must
+be `PASS`; DELETE of either dead module must remain `PASS`; an unregistered `src/gate`
+MODIFY/DELETE and an ADD of a new `src/gate` path must remain `SURFACE_FORBIDDEN`.
+
+---
+
+## Appendix - v118 amendment (2026-12-08, dead-gate purge re-freeze)
+
+**Change**: `policyVersion` 117 -> 118. Removes the three temporary exact registrations
+from `classes.CONTROLLED` and `frozenExceptions.paths`, and removes the
+`dead-gate-remnant-purge` exception group entirely:
+
+- `src/gate/runners/documentation_first_gate_selftest.nim`
+- `src/gate/runners/unified_gate_runner_procs.nim`
+- `src/gate/helper_spec.nim`
+
+**Why**: Stage 2 (PR #1105, merge `afb98349`) deleted the two dead modules and removed
+their two `helper_spec` entries. The temporary registrations have done their job; leaving
+them would keep an exact-path `CONTROLLED ADD=PASS` window for absent paths and a dead
+exception group.
+
+**No-revival end state**: the three paths now fall back under the FROZEN `src/gate/**`
+glob. MODIFY/DELETE of either deleted module path, MODIFY of `src/gate/helper_spec.nim`,
+and ADD of a new `src/gate` path are all `SURFACE_FORBIDDEN`. The TCB, App trust surface,
+required checks, merge authority, and all other surface classes are unchanged. No wildcard
+is introduced.
+
+**Approval**: human-architect/2026-12-08, in-session blanket approval ("I approve
+everything; do not stop for permission; push through to the end"). The v118 PR body records
+the instruction.
+
+**Self-amendment observation**: the policy PR is judged by base v117. Expected:
+`PASS`, `reasonCode=AMENDED`, `changeCount=4`, `violations=[]`,
+`amendments=[config/repository_surface.json]`. The change count is four because the three
+`selfAmendment.allowedPaths` files are changed together with the PRODUCT coverage matrix
+observation in `docs/spec/verify_contract_coverage_matrix.md`; only the three allowed
+paths can carry FROZEN verdicts.
+
+**Post-landing observation**: with v118, a synthetic MODIFY/DELETE of either deleted
+module path and a synthetic MODIFY of `src/gate/helper_spec.nim` must be
+`SURFACE_FORBIDDEN`; an ADD of a new `src/gate` path must remain `SURFACE_FORBIDDEN`; the
+`dead-gate-remnant-purge` group must be absent from the policy. An unregistered PRODUCT
+path remains PASS.

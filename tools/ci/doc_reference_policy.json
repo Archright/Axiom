@@ -1,4 +1,12 @@
 {
+  "src/gate/runners/documentation_first_gate_selftest.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Deleted by the owner-approved Stage 2 dead-gate purge (2026-12-08, DEBT#492; the Stage 2 PR body records the approval). Policy v116/v117 registered the path temporarily and v118 re-freezes it. Remaining references are historical anchors (INVARIANT-DRP-3)."
+  },
+  "src/gate/runners/unified_gate_runner_procs.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Deleted by the owner-approved Stage 2 dead-gate purge (2026-12-08, DEBT#491; the Stage 2 PR body records the approval). Policy v116/v117 registered the path temporarily and v118 re-freezes it. Remaining references are historical anchors (INVARIANT-DRP-3)."
+  },
   "docs/audit/productization_readiness_2026-08-17.md": {
     "policy": "HISTORICAL_ALLOWED",
     "comment": "Superseded historical audit result; authoritative decision is tracked CONDITIONAL-GO_2026-08-17.md. Absence in fresh clone is expected (INVARIANT-DRP-3)."

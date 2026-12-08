@@ -17,13 +17,13 @@
 ##
 ## v4 additions: the shipped-policy assertions are SEMANTIC, not pinned
 ## literals. v3 asserted `len == 109` and `policyVersion == 102`; both went
-## stale the moment the policy was revised (actual: 116 / 108), so the file
+## stale the moment the policy was revised (actual: 117 / 108), so the file
 ## was red while proving nothing. The registry is now compared against a set
 ## recomputed from the policy itself — the exact PRODUCT/CONTROLLED
 ## registrations that a FROZEN glob would otherwise catch — and policyVersion
 ## is checked for the properties that matter (positive integer, echoed by
 ## every entry point, recorded in the changelog) rather than for a number.
-## A back-ported `116`/`108` would have been the same defect one revision
+## A back-ported `117`/`108` would have been the same defect one revision
 ## later. v4 also pins the abuse vectors of the selfAmendment exception: the
 ## allow-list is read from the BASE policy, matched exactly, and applied
 ## all-or-nothing, so a head policy cannot widen its own lane.
@@ -1095,21 +1095,29 @@ suite "v3 frozenExceptions (DEBT#545)":
     check docs["verdict"].getStr() == "PASS"
     echo "  [v3] shipped policy enforces FROZEN and spares docs"
 
-suite "v116 dead-gate remnant purge exception":
-  test "the two exact remnant paths are CONTROLLED and DELETE PASS":
+suite "v118 dead-gate purge re-freeze":
+  test "the three purged paths are FROZEN and MODIFY/DELETE FAIL":
     let p = parseJson(readFile(SHIPPED_POLICY))
     for path in [
         "src/gate/runners/documentation_first_gate_selftest.nim",
-        "src/gate/runners/unified_gate_runner_procs.nim"]:
-      check resolveClass(p, path) == "CONTROLLED"
-      let v = classify(p, @[ChangeRecord(status: 'D', path: path)])
-      check v["verdict"].getStr() == "PASS"
-      check v["reasonCode"].getStr() == "OK"
+        "src/gate/runners/unified_gate_runner_procs.nim",
+        "src/gate/helper_spec.nim"]:
+      check resolveClass(p, path) == "FROZEN"
+      for status in ['M', 'D']:
+        let v = classify(p, @[ChangeRecord(status: status, path: path)])
+        check v["verdict"].getStr() == "FAIL"
+        check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
+        check v["violations"][0]["changeClass"].getStr() == "FROZEN"
 
-  test "unregistered src/gate DELETE remains FROZEN":
+  test "the temporary exception group is gone":
     let p = parseJson(readFile(SHIPPED_POLICY))
-    let v = classify(p, @[ChangeRecord(status: 'D',
-        path: "src/gate/runners/unregistered_remnant.nim")])
-    check v["verdict"].getStr() == "FAIL"
-    check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
-    check v["violations"][0]["changeClass"].getStr() == "FROZEN"
+    check not p["frozenExceptions"]["groups"].hasKey("dead-gate-remnant-purge")
+
+  test "unregistered src/gate MODIFY and ADD remain FROZEN":
+    let p = parseJson(readFile(SHIPPED_POLICY))
+    for status in ['M', 'A']:
+      let v = classify(p, @[ChangeRecord(status: status,
+          path: "src/gate/runners/unregistered_remnant.nim")])
+      check v["verdict"].getStr() == "FAIL"
+      check v["reasonCode"].getStr() == "SURFACE_FORBIDDEN"
+      check v["violations"][0]["changeClass"].getStr() == "FROZEN"

@@ -1,10 +1,10 @@
 {
   "version": 2,
   "created": "2026-12-06T00:09:57+09:00",
-  "total_violations": 4139,
+  "total_violations": 4133,
   "by_severity": {
-    "warning": 3792,
-    "error": 347
+    "warning": 3789,
+    "error": 344
   },
   "violations": [
     {
@@ -2360,13 +2360,6 @@
       "severity": "warning"
     },
     {
-      "id": "f53e606af839e3eb00031ea6039bbc951915dd91851496b5e529f931a30ae7e0",
-      "rule": "SOLID",
-      "file": "src/gate/runners/documentation_first_gate_selftest.nim",
-      "detail": "[soc-surface-area] src/gate/runners/documentation_first_gate_selftest.nim:10 function runSelfTest spans 80 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
       "id": "9788e5c27d853f284ebd29a82832b83e2eb100816bcb7f6aab12c8f9ebf02457",
       "rule": "SOLID",
       "file": "src/gate/runners/evidence_truth_boundary_gate.nim",
@@ -2602,13 +2595,6 @@
       "rule": "SOLID",
       "file": "src/gate/runners/unified_gate_runner.nim",
       "detail": "[soc-surface-area] src/gate/runners/unified_gate_runner.nim:638 function runUnifiedGate spans 176 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "bd6c97c01a47bb137f3f65f7fa9b907967dab95453835020d100ebd96d3cdcaa",
-      "rule": "SOLID",
-      "file": "src/gate/runners/unified_gate_runner_procs.nim",
-      "detail": "[soc-surface-area] src/gate/runners/unified_gate_runner_procs.nim:25 function runUnifiedGate spans 176 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -6616,13 +6602,6 @@
       "severity": "error"
     },
     {
-      "id": "8306f695467df78ebbda44871e5f3f430f2f8f03eae4970c2371975df1be9be2",
-      "rule": "DRY",
-      "file": "src/gate/runners/unified_gate_runner.nim",
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/gate/runners/unified_gate_runner.nim::runUnifiedGate; src/gate/runners/unified_gate_runner_procs.nim::runUnifiedGate",
-      "severity": "error"
-    },
-    {
       "id": "a61b7a821a5393f56c6e6425756cd24c21025e3fa2ef3e7dcfcb217d17d83368",
       "rule": "DRY",
       "file": "src/verification/orchestrator/healing_orchestrator.nim",
@@ -7054,20 +7033,6 @@
       "rule": "SAFETY-bare-except",
       "file": "src/gate/runners/release_version_gate.nim",
       "detail": "[safety-forbidden-patterns] src/gate/runners/release_version_gate.nim:69 bare 'except:' without exception type. Use 'except CatchableError: ' or specific type.",
-      "severity": "error"
-    },
-    {
-      "id": "8b074968bfa392112292c6779a1217f4c78a68b6d04c8a114e62de47c2867973",
-      "rule": "SAFETY-include-guard",
-      "file": "src/gate/runners/unified_gate_runner_procs.nim",
-      "detail": "[safety-forbidden-patterns] src/gate/runners/unified_gate_runner_procs.nim:20 'include 'unified_gate_runner_procs_helpers' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting.",
-      "severity": "error"
-    },
-    {
-      "id": "e9d5eaff3f10729a4406c3fbd7e056e910737b9df3e73051449b6da1ed657900",
-      "rule": "SAFETY-include-guard",
-      "file": "src/gate/runners/unified_gate_runner_procs.nim",
-      "detail": "[safety-forbidden-patterns] src/gate/runners/unified_gate_runner_procs.nim:21 'include 'unified_gate_runner_procs_scanners' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting.",
       "severity": "error"
     },
     {
@@ -28649,13 +28614,6 @@
       "rule": "EFFECT-triple-annotation",
       "file": "src/gate/runners/test_coverage_gate.nim",
       "detail": "[effect-triple-annotation] loadBaseline has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
-      "severity": "warning"
-    },
-    {
-      "id": "2de0c409abe2f4a12fd9a4eb210bc9e63e389756830c12d67f1338a882aa931f",
-      "rule": "EFFECT-triple-annotation",
-      "file": "src/gate/runners/unified_gate_runner_procs.nim",
-      "detail": "[effect-triple-annotation] runUnifiedGate has {.axiomEffect: IOEffect.} but missing {.tags: [AxiomIOEffect].}",
       "severity": "warning"
     },
     {

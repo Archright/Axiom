@@ -1,9 +1,12 @@
 # Verify-Contract Coverage Matrix and Dead-Reference Diagnosis
 
-Status: current-state observation at origin/main commit fac14eb1 (2026-12-07).
+Status: current-state observation at the Stage 2 purge (origin/main afb98349,
+2026-12-08) and the v118 re-freeze.
+Revision: the first revision observed origin/main fac14eb1 (2026-12-07), before the
+owner-approved dead-gate purge. This revision records the post-purge state.
 Scope: the local Productization Contract Preservation entrypoint `make verify-contract`,
-its subtargets G1, G2, G4, G6 and G7, the CI workflows that do and do not execute
-them, and the `unified_gate_runner_procs` source that the local G1 build judges.
+its subtargets G1, G2, G4, G6 and G7, and the CI workflows that do and do not execute
+them.
 
 This document records what is executed, where it is executed, who holds authority,
 and which gaps remain. It does not claim CI coverage that does not exist. Where a
@@ -29,17 +32,20 @@ G2 (`make verify-contract-unit`), G1 (`make verify-invariant-mutation`) and
 G6/G4 (`make verify-scenario-oracles`) are local-only. One G2 member test is run
 individually by a CI step, but the G2 target itself is not run by any CI job.
 
-The local G1 target currently fails for a specific and diagnosable reason. The
-`tools/build_all_gates.nim` driver used to consult `data/debt_registry.json` to skip
-gate sources that the owner had accepted as permanently dead. Commit 57ecfa81
-purged the debt-registry toolchain, so the skip list is now empty by design. Two
-previously skipped sources are consequently compiled and judged: the orphan
-`unified_gate_runner_procs` module and the dead `documentation_first_gate_selftest`
-module. Both fail.
+The local G1 target failed for a specific and diagnosable reason in the first
+revision. The `tools/build_all_gates.nim` driver used to consult
+`data/debt_registry.json` to skip gate sources that the owner had accepted as
+permanently dead. Commit 57ecfa81 purged the debt-registry toolchain, so the skip
+list became empty by design. Two previously skipped sources were consequently
+compiled and judged: the orphan `unified_gate_runner_procs` module and the dead
+`documentation_first_gate_selftest` module. Both failed.
 
-The orphan module is permanently uncompilable. It contains two textual `include`
-statements whose targets have never existed in any tracked commit. The current
-failure is reproduced exactly in section 7.
+The human architect approved a governed purge of the two sources. Policy v116
+registered both paths as temporary CONTROLLED exceptions; policy v117 added the
+`src/gate/helper_spec.nim` entry removal as a separate prerequisite; Stage 2 then
+deleted both modules, removed their `helper_spec` entries, and updated the tracked
+projections. G1 now builds and passes the full universe: 81 total, 81 passed,
+0 failed. Section 7.4 records both the historical failure and the post-purge run.
 
 ## 2. Authority model
 
@@ -132,10 +138,7 @@ make verify-invariant-mutation
   -> isolated worktree
   -> bin/build_all_gates --release
   -> discoverGates() scans every .nim file directly under src/gate/runners
-  -> the gate named unified_gate_runner_procs is compiled from
-     src/gate/runners/unified_gate_runner_procs.nim
-  -> include unified_gate_runner_procs_helpers
-  -> include unified_gate_runner_procs_scanners
+  -> 73 discovered runners + 8 Makefile-declared tools/ci gates = 81 gates
 ```
 
 `tools/build_all_gates.nim` has a function named `registryBoundDeadSkips`. Before
@@ -147,39 +150,35 @@ missing, it returns no skips, so every discovered gate is compiled and judged.
 Commit 57ecfa81, titled "refactor(debt): purge debt registry toolchain", removed
 `data/debt_registry.json`. The G1 universe therefore no longer receives the
 accepted-dead skips that the owner had recorded. This is the precise mechanism by
-which G1 depends on the removed debt registry.
+which G1 depended on the removed debt registry. After the Stage 2 purge no
+discovered source needs an accepted-dead skip, so the empty table is inert and G1
+passes.
 
-### 4.3 The dead `unified_gate_runner_procs` reference
+### 4.3 The two purged dead gate sources (historical)
 
-The module `src/gate/runners/unified_gate_runner_procs.nim` describes itself as a
-composition root. Its first twenty-one lines are imports and two textual includes.
-The include targets do not exist.
+The first revision recorded two gate sources that failed the G1 build. Both were
+deleted by the owner-approved Stage 2 purge, and this subsection keeps the record of
+why they existed and how the purge was authorized.
 
-`git log --all` over the two include target names returns nothing. The name-only
-form over all history also returns nothing. The only commit that has ever touched
-the composition root is the initial public baseline c021c338. No explicit import of
-`unified_gate_runner_procs` exists anywhere in tracked `src`, `tests`, `tools`,
-`ci`, `.github` or the Makefile. The only name references are string-SSOT list
-items in `src/gate/helper_spec.nim` and its generated projections
-`src/generated/helper_registry.nim`, `src/generated/build_metadata.json` and
-`src/generated/type_registry_metadata.json`. Those are registry strings, not Nim
-imports. The module is nevertheless discovered as a gate by the directory scan in
-`tools/build_all_gates.nim`, which is why the local G1 build attempts to compile
-it.
+The orphan `src/gate/runners/unified_gate_runner_procs.nim` described itself as a
+composition root. Its first twenty-one lines were imports and two textual includes,
+and neither include target ever existed in tracked history. `git log --all` over
+the two include target names returned nothing, and no explicit import of the module
+existed anywhere in tracked `src`, `tests`, `tools`, `ci`, `.github` or the
+Makefile. The only name references were string-SSOT list items in
+`src/gate/helper_spec.nim` and its generated projections. The module was
+nevertheless discovered as a gate by the directory scan in
+`tools/build_all_gates.nim`, which is why the G1 build attempted to compile it.
 
-The pre-purge registry contained a closed entry for this source, DEBT#491, in the
-`Theater/Dead Gate` category with a `WONT_FIX` resolution. Its title called the
-module a "permanently uncompilable dead gate remnant" and its description recorded
-that neither include target exists in any commit. The entry also recorded an owner
-decision dated 2026-10-07: the remnant purge was deliberately not landed and the
-file was accepted as permanent debt. That recorded decision is the primary reason
-this change does not purge the file.
-
-The second currently failing gate, `documentation_first_gate_selftest`, also had a
-closed accepted-dead entry before the purge: DEBT#492, same category and same
-owner decision. Its current compile error is an undefined identifier named
-`stderrOut`. It is an independent pre-existing defect, not a consequence of the
-dead include.
+The pre-purge registry contained closed `Theater/Dead Gate` entries for this source
+(DEBT#491) and for `documentation_first_gate_selftest` (DEBT#492), both with a
+`WONT_FIX` resolution and an owner decision dated 2026-10-07 that the remnant purge
+was not to be landed. The human architect reversed that disposition on 2026-12-08
+and approved the governed purge. Policy v116 registered the two paths as temporary
+exact CONTROLLED exceptions, policy v117 added the `helper_spec` entry removal
+prerequisite, and Stage 2 removed the sources and their registrations. The
+v118 amendment then removed the temporary registrations so the absent paths are
+FROZEN again.
 
 ## 5. Coverage matrix
 
@@ -189,15 +188,15 @@ coverage, the known local-only gap, and the required follow-up.
 
 | Target or gate | Local entrypoint | CI workflow and job | Authority | Current coverage | Known local-only gap | Required follow-up |
 |---|---|---|---|---|---|---|
-| `make verify-contract` | `make verify-contract` | None | Local developer only | Orchestrates G2, G1, G6/G4 and the G7 consumer locally | Not invoked by any tracked workflow; fails locally at G1 and at the G7 consumer without proof artifacts and gate history | Decide whether any part should be promoted to CI, and resolve the G1 accepted-dead gap |
+| `make verify-contract` | `make verify-contract` | None | Local developer only | Orchestrates G2, G1, G6/G4 and the G7 consumer locally | Not invoked by any tracked workflow; the G7 consumer needs proof artifacts and gate history | Decide whether any part should be promoted to CI |
 | G2 `make verify-contract-unit` | `make verify-contract-unit` | None as a target; one member test is run by a step in the `axiom-operational-slice` job | Local developer only | Runs the ten tests in `CONTRACT_UNIT_TESTS` | No CI target runs the full G2 set; the workflow comment at lines 256 to 258 acknowledges this | Promote full G2 to a CI step or record the local-only status in the product contract |
-| G1 `make verify-invariant-mutation` | `make verify-invariant-mutation` | None | Local developer only | Runs the mutation harness and the isolated `build_all_gates` universe | Fails because the purged debt registry no longer supplies accepted-dead skips; two dead gates are judged | Owner decision on the two dead gate sources or on a replacement accepted-dead authority |
+| G1 `make verify-invariant-mutation` | `make verify-invariant-mutation` | None | Local developer only | Runs the mutation harness and the isolated `build_all_gates` universe; the post-purge run reports 81/0 | No CI target runs G1 | None for the purge; keep the universe green |
 | G6/G4 `make verify-scenario-oracles` | `make verify-scenario-oracles` | None | Local developer only | Runs the scenario oracles and the negative compile-reject oracle | Not invoked by any tracked workflow | Promote to CI or record local-only status |
 | G7-full `make verify-contract-release-e2e-full` | `make verify-contract-release-e2e-full` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` | GitHub ruleset and merge queue | CI-covered on pull request, merge group and push | None for the producer itself | None |
 | G7 local `make verify-contract-release-e2e` | `make verify-contract-release-e2e` | None | Local developer only | Local same-executable prove, report and status | Calls `bin/ax status --json`, which exits 1 without gate history | Decide whether to generate history or decouple status from the local path |
 | G7 consumer `make verify-contract-release-e2e-consume` | `make verify-contract-release-e2e-consume` | None | Local developer only | Consumes the producer artifacts when present, otherwise falls back to a full prove | Same `ax status` history requirement; CI does not run this target | Same as the G7 local row |
 | `make local-verify-static-ci` | `make local-verify-static-ci` | `.github/workflows/axiom-operational-slice.yml`, job `static-gates` | GitHub ruleset and merge queue | CI-covered over `GATES_FAST` union `GATES_STATIC` | Does not include G1, G2 or G6/G4 by design | None for its declared scope |
-| `unified_gate_runner_procs` gate | `bin/build_all_gates --release` through G1 | None | Local G1 build only | None; the source cannot compile | Textual includes target files that never existed in tracked history | Owner decision to purge the orphan or restore an accepted-dead authority |
+| `unified_gate_runner_procs` gate | `bin/build_all_gates --release` through G1 | None | Local G1 build only | Removed by the Stage 2 purge; the gate no longer exists | None | None; v118 re-froze the absent paths |
 
 Two clarifications are material and are stated here to prevent overclaiming.
 
@@ -208,7 +207,7 @@ G2 a CI-covered target.
 
 Second, `local-verify-static-ci` is a static-gate enforcer. Its gate list is the
 Makefile definition of `GATES_FAST` and `GATES_STATIC`. It is not the
-`build_all_gates` universe, and it therefore does not exercise the orphan source.
+`build_all_gates` universe, and it therefore does not exercise that full universe.
 
 ## 6. Nim `include` semantics
 
@@ -227,7 +226,7 @@ Textual inclusion means the compiler opens the named file at compile time. A
 missing include target is a hard compile error and cannot be skipped, defaulted or
 resolved at runtime.
 
-The exact observed error is recorded in section 7.5.
+The exact pre-purge error is recorded in section 7.5.
 
 ## 7. Known local-only failure modes with evidence
 
@@ -270,9 +269,9 @@ to the gate history. The CI producer therefore does not depend on history. The
 local consumer path does, and `make verify-contract` inherits that dependency. That
 is the G7 local-only gap recorded in the matrix.
 
-### 7.4 G1 fails on the accepted-dead gates
+### 7.4 G1 on the accepted-dead gates, before and after the purge
 
-The exact command and the tail of the observed output are:
+Before the purge, the exact command and the tail of the observed output were:
 
 ```text
 $ make verify-invariant-mutation
@@ -296,9 +295,24 @@ root cause is that `registryBoundDeadSkips` returns an empty table because
 closed `WONT_FIX` accepted-dead entries (DEBT#491 and DEBT#492) whose content
 hashes matched the files.
 
-### 7.5 The dead include compile error
+After the Stage 2 purge the same driver reports:
 
-The include failure can be reproduced directly without the gate driver:
+```text
+$ bin/build_all_gates --release
+  Discovered: 73 gate(s) in src/gate/runners + 8 Makefile-declared tools/ci gate(s)
+  Mode:       release
+  Skips:      0 accepted-dead (registry-bound)
+
+Total:   81
+Passed:  81
+Skipped: 0  (accepted dead - see [SKIPPED] above; not judged)
+Failed:  0
+```
+
+### 7.5 The dead include compile error (historical)
+
+Before the purge the include failure could be reproduced directly without the gate
+driver:
 
 ```text
 $ nim c --hints:off --compileOnly src/gate/runners/unified_gate_runner_procs.nim
@@ -313,59 +327,87 @@ compiler stops at the first missing target, so the second failure is not reached
 
 ## 8. Code-cleanup decision
 
-No code cleanup is included in this change. The pull request is documentation-only.
-The decision is deliberate and is supported by four observations.
+The first revision deferred code cleanup and named four reasons. The human
+architect reviewed those reasons and approved the governed purge on 2026-12-08.
+The purge is landed in its own workstream, not in the documentation change.
 
-First, the pre-purge registry records an explicit owner decision dated 2026-10-07
-that the `unified_gate_runner_procs` remnant purge was not to be landed and that
-the file was accepted as permanent debt. An agent has no authority to reverse that
-decision inside a documentation workstream.
+First, the 2026-10-07 decision was an owner disposition, and only the owner could
+reverse it. The approval is recorded in the v116/v117 policy registrations and in
+the Stage 2 pull request body.
 
-Second, deleting the orphan would change the auto-discovered gate universe from
-seventy-five gate runners to seventy-four. It would also make the tracked
-string-SSOT projections in `src/gate/helper_spec.nim`,
-`src/generated/helper_registry.nim`, `src/generated/build_metadata.json` and
-`src/generated/type_registry_metadata.json` stale. Regenerating those surfaces and
-re-baselining the gate count is outside a documentation change and risks introducing
-a new failing required check.
+Second, deleting the sources changes the judged gate universe from 83 to 81. The
+tracked projections were updated in the same change: `src/gate/helper_spec.nim`,
+`src/generated/helper_registry.nim`, `src/generated/build_metadata.json`,
+`src/generated/type_registry_metadata.json`, `data/nimtry_baseline.json`,
+`data/quality_gate_baseline.json`, `data/code_health_baseline.json` and
+`data/spec_presence_baseline.json`.
 
-Third, re-adding `data/debt_registry.json` would reintroduce a toolchain that was
-deliberately purged under ADR-0052. That would contradict the committed decision and
-the purge commit.
+Third, the purged `data/debt_registry.json` was not reintroduced. The purge removes
+the need for any accepted-dead skip instead of restoring a second disposition
+authority.
 
-Fourth, deleting the two `include` lines would not make the module compile. The
-entry procedure in the same file calls helpers that the missing include targets were
-expected to provide, so the module would then fail with undefined identifiers. The
-change would replace one compile failure with another while pretending to fix the
-source.
+Fourth, the orphan module could not be repaired by deleting the two `include` lines
+alone because its entry procedure called helpers that the missing include targets
+were expected to provide. Deletion of the whole source is the atomic change; the
+`documentation_first_gate_selftest` source was independently uncompilable and is
+deleted with it.
 
-For these reasons there is no clearly safe, deterministic and testable code change
-that preserves gate semantics. The correct minimal action is to record the state,
-name the gaps, and defer the decisions to their owners.
+Policy lifecycle: v116 registered the two paths as temporary CONTROLLED exact
+exceptions. v117 added `src/gate/helper_spec.nim` to the same registration so the
+entry removal was MODIFY-legal. Stage 2 performed the deletion and projection
+updates under v117. The v118 amendment then removed the three registrations and
+the `dead-gate-remnant-purge` group, restoring FROZEN protection for the absent
+paths (MODIFY/DELETE and future ADD are `SURFACE_FORBIDDEN`).
 
 ## 9. Required follow-ups
 
-Each item below is outside the scope of this documentation change and is recorded
-so that the gap is not silently lost.
+Each item below is outside the scope of this change and is recorded so that the gap
+is not silently lost.
 
-1. Decide the fate of the two accepted-dead gate sources. The options are an owner
-   approved purge, a replacement accepted-dead authority that does not reintroduce
-   the purged registry, or an explicit disposition that keeps the known failures.
-   This is the blocking item for a green local G1.
-2. Decide whether full G2 should be promoted to CI, or whether the product contract
+1. Decide whether full G2 should be promoted to CI, or whether the product contract
    should record G2 as a local-only developer check. Promotion must not add a
    failing required check without first making the target deterministic in CI.
-3. Decide how the local G7 consumer obtains the gate history required by
+2. Decide how the local G7 consumer obtains the gate history required by
    `ax status --json`. The producer already avoids the dependency, so the options
    are to generate history in the local path or to decouple status from the
    consumer.
-4. Decide whether G6/G4 should remain local-only. The current state is explicitly
+3. Decide whether G6/G4 should remain local-only. The current state is explicitly
    documented but not enforced by CI.
 
 ## 10. Verification performed for this document
 
-The documentation gates were run from the W2 worktree after staging the new file.
-The results are recorded here so that the claim is auditable.
+The Stage 2 purge was verified in the `policy/dead-gate-purge-stage2-2026-12-08`
+worktree on top of origin/main 0a67bdb5. The results are recorded here so that the
+claim is auditable.
+
+```text
+$ make build
+...
+Build successful
+
+$ bin/build_all_gates --release
+  Discovered: 73 gate(s) in src/gate/runners + 8 Makefile-declared tools/ci gate(s)
+  Mode:       release
+  Skips:      0 accepted-dead (registry-bound)
+
+Total:   81
+Passed:  81
+Skipped: 0  (accepted dead - see [SKIPPED] above; not judged)
+Failed:  0
+
+$ ./bin/nimtry src/
+$ ./bin/quality_gate_runner --full-tree
+```
+
+The nimtry scan anchored 4133 violations with no new violations, and the full-tree
+quality gate reported 638 violations at or below the frozen baseline.
+
+The v118 re-freeze (`policyVersion` 117 -> 118) removed the three temporary
+registrations and the `dead-gate-remnant-purge` group. Its self-amendment observation
+and approval are recorded in the PR that carries this revision; the three paths now
+resolve under the FROZEN `src/gate/**` glob.
+
+The documentation gates are run after staging the file:
 
 ```text
 $ make check-docs-text
@@ -378,6 +420,6 @@ $ git diff --check
 # no output, exit 0
 ```
 
-The evidence commands in section 7 were also run in the same worktree. The G1
-target was observed to fail as recorded; it was not modified and was not forced to
-pass. The dead include compile was observed to fail as recorded.
+The pre-purge G1 and compiler failures in section 7 are retained as the historical
+observation at fac14eb1; they are no longer reproducible from this tree because the
+two sources are deleted.

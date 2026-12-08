@@ -15,7 +15,6 @@ const HelperModules* {.axiomDecision(
   "agent_preflight.nim",
   "axiom_codemod.nim",
   "canonical_hub_lint_runner.nim",
-  "documentation_first_gate_selftest.nim",
   "documentation_first_gate_types.nim",
   "example_gate_pre_check.nim",
   "example_gate_report.nim",
@@ -32,7 +31,6 @@ const HelperModules* {.axiomDecision(
   "source_fetcher.nim",
   "unified_gate_runner.nim",
   "unified_gate_runner_funcs.nim",
-  "unified_gate_runner_procs.nim",
   "unified_gate_runner_types.nim",
   "validate_runners.nim"
 ]
