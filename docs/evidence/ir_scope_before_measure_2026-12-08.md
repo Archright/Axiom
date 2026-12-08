@@ -104,9 +104,11 @@ Raw timing input:
 
 ## Section 4. Semantic equivalence
 
-The base and head reports were compared field-by-field. The verdict surface was
-identical: `verified`, `dual-verified`, one planned/executed node, `exit 0`,
-and the same status/tier counts. The following identities were byte-identical:
+The base and head reports were compared on the canonical semantic surface,
+excluding volatile timing and build/execution-identity fields. The verdict
+surface was identical: `verified`, `dual-verified`, one planned/executed node,
+`exit 0`, and the same status/tier counts. The following identities were
+byte-identical:
 
 | Surface | Value (both sides) |
 |---|---|
@@ -121,7 +123,7 @@ and the same status/tier counts. The following identities were byte-identical:
 | `canonicalEvidence.toolchainFingerprint` | `aed5704435e406c8e0f3f1edf8a54dc61f67601ae1bd23faa20c9ecde073dd12` |
 | `canonicalEvidence.canonicalProposition` | `4:boGe(var(6:result,BV64),lit(1:1))` |
 
-Exactly three report fields differed, all explained by the change:
+Exactly three canonical fields differed, all explained by the change:
 
 1. `summary.symbolCount` 17006 to 17007 — one additional symbol for the new
    `prepareIrEntryBindings` procedure.
@@ -133,6 +135,9 @@ Exactly three report fields differed, all explained by the change:
    `computeBoundObligationId` binds the subject `gitRef`, so a different checkout
    intentionally produces a different canonical evidence obligation id. The
    stable `obligationId` itself is unchanged.
+
+The raw reports also carry volatile timing and `executionIdentity` fields, which
+are outside this canonical equivalence claim.
 
 Cross-root binary swap was attempted and is not usable for full canonical replay:
 the swapped binary reports `phase-10 ... executed=0` and `NO_OBLIGATION`
@@ -165,10 +170,19 @@ defect; the gate-fix commit restored budgets and the shard passed.
 - The A/B feature binary predates the gate-fix commit; the fix only changes
   comments, call-site compaction, and an unused export, so the measured path is
   unchanged.
-- `executionStats` and absolute `unitEvidenceRefs` keys are part of the canonical
-  projection. Cross-root same-binary replay cannot be completed without
-  normalizing those root-bound fields; this is an observation-surface
+- The root-bound residual in this measurement is the absolute `unitEvidenceRefs`
+  map key.
+- `executionStats` is only partially projected; `activeNodeCount` and
+  `eligibleTargets` are volatile and stripped from the canonical projection.
+- The `canonicalEvidence.obligationId` difference is commit-bound
+  (`subjectGitRef`), not physical-root-bound.
+- Cross-root same-binary replay requires a canonical
+  module-identity/root-resolution contract; this is an observation-surface
   limitation, not a verdict change.
+- This measurement establishes same-root verdict and `canonicalRunDigest`
+  equivalence only; it does not establish R3 `pathIndependentProjectionEqual` or
+  bundle export from internal-kernel state. Those require separate
+  contracts/tests.
 - Performance is not a verdict input (R8); the deterministic verdict surface is
   the equivalence evidence above.
 
