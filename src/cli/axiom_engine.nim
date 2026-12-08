@@ -661,7 +661,11 @@ proc runBatchVerification*(
     let domain = jrpcErrclassDomain.get
     for i in 0 ..< domain.instances.len:
       requiredIrKeys.incl(errclassResultKey(domain, i))
-  let irEntries = scopeIrEntriesToRequiredKeys(irPool, requiredIrKeys, getCurrentDir())
+  var irEntries = scopeIrEntriesToRequiredKeys(irPool, requiredIrKeys, getCurrentDir())
+  # Measurement is execution-scoped: only the entries actually handed to the
+  # IR worker pay the main-thread parse/completeness cost. The fetch-pool
+  # width is unchanged (VKD ratchet remains authoritative for fetch).
+  prepareIrEntryBindings(irEntries, subjectRepoRoot)
   logInfo("axiom_engine", "phase-10: IR extraction — pool=" & $irPool.len &
     "/" & $runtimeAxiomRegistry.len & " requests=" & $requests.len &
     " required=" & $requiredIrKeys.len & " executed=" & $irEntries.len &

@@ -1774,12 +1774,10 @@ proc selectProofCandidates*(limit: int; kernelTotal: int; targetVkd: string; ver
   ## the same eligibility gate as registry entries and merged before sorting.
   ## Safe by construction for every caller.
   ##
-  ## `subjectRepoRoot` (Phase 1A): the analysis root the pipeline threads to
-  ## the strict-first reader — measured into the kernel entries'
-  ## `completenessCapture` here so the strict dual-write and the reader
-  ## recompute the SAME source identity. Empty (callers without a threaded
-  ## root) leaves the capture unmeasurable → the strict dual-write is refused
-  ## (fail-closed legacy-only), never bound to a different root.
+  ## `subjectRepoRoot` (Phase 1A) is retained for caller API compatibility.
+  ## Execution-scoped binding measurement happens in `prepareIrEntryBindings`
+  ## after the caller applies its required-key slice; this selector stays a
+  ## pure fetch/eligibility/order projection.
   let required = computeVkdRequiredLimit(limit, kernelTotal, targetVkd)
   let raw = selectRegistryEntries(required, verifiedFuncs, verifiableOnly=true, pureOnly=true)
   let extMode = externalSubjectMode
@@ -1804,18 +1802,28 @@ proc selectProofCandidates*(limit: int; kernelTotal: int; targetVkd: string; ver
 
   result = result.sortedByIt((it.entry.sourcePath, it.funcDef.name))
 
-  # §2.1a parse-bound measurement boundary (MAIN thread): the Nim parser and the
-  # extraction differential hold process globals and are NOT gcsafe, so the
-  # components are measured here — before the IR worker thread is spawned — and
-  # travel into the gcsafe worker chain as ValidatedIrEntry.parseBound values.
-  # Unmeasurable legs stay empty and fail the canonical binding closed downstream.
-  # Entries that already CARRY components (a synthesized composite's two-leg
-  # measurement from its synthesis site) are never re-measured per name — a
-  # composite name does not exist in the subject source, so that measurement
-  # could only clobber honest legs with a failure.
-  for i in 0 ..< result.len:
-    if not parseBoundCarried(result[i].parseBound):
-      if result[i].entry.sourceContent.len == 0:
+  # §2.1a parse-bound and Phase 1A completeness measurement are NOT selection
+  # concerns. Callers that execute a bounded slice measure only the entries
+  # they will hand to the worker via `prepareIrEntryBindings` (main thread,
+  # before spawn). Keeping this selector pure prevents fetch-widened but
+  # out-of-scope entries from paying measurement cost.
+
+proc prepareIrEntryBindings*(entries: var seq[ValidatedIrEntry];
+    subjectRepoRoot: string = "") {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Main-thread binding measurement for the entries that will actually
+  ## execute. The Nim parser and extraction differential hold process globals
+  ## and are NOT gcsafe, so this proc must run before the IR worker thread is
+  ## spawned; the values then travel into the gcsafe worker chain.
+  ##
+  ## Entries that already CARRY components (a synthesized composite's two-leg
+  ## measurement from its synthesis site) are never re-measured per name — a
+  ## composite name does not exist in the subject source, so that measurement
+  ## could only clobber honest legs with a failure.
+  for i in 0 ..< entries.len:
+    if not parseBoundCarried(entries[i].parseBound):
+      if entries[i].entry.sourceContent.len == 0:
         # RuntimeAxiomEntry.sourceContent contract ("not carried" — consumers
         # fall back to path-relative resolution): registry entries carry no
         # in-band bytes, so the §2.1a parse-bound measurement resolves the
@@ -1826,15 +1834,15 @@ proc selectProofCandidates*(limit: int; kernelTotal: int; targetVkd: string; ver
         # exactly this: internal subjects' module bytes are read from the
         # subject repo, contentCarried stays false for them.
         let subjectPath =
-          if isAbsolute(result[i].entry.sourcePath): result[i].entry.sourcePath
-          else: findRepoRoot() / result[i].entry.sourcePath
+          if isAbsolute(entries[i].entry.sourcePath): entries[i].entry.sourcePath
+          else: findRepoRoot() / entries[i].entry.sourcePath
         let subjectBytes =
           try: readFile(subjectPath)
           except CatchableError: ""
         if subjectBytes.len > 0:
-          result[i].entry.sourceContent = subjectBytes
-      result[i].parseBound = measureParseBoundComponents(
-        result[i].entry.sourceContent, result[i].funcDef.name)
+          entries[i].entry.sourceContent = subjectBytes
+      entries[i].parseBound = measureParseBoundComponents(
+        entries[i].entry.sourceContent, entries[i].funcDef.name)
   # Phase 1A kernel completeness capture boundary (MAIN thread): the source
   # binding inventory (parseStringAST is NOT gcsafe) and the strict-binding
   # capture identity are measured here — where the subject bytes are already
@@ -1842,20 +1850,20 @@ proc selectProofCandidates*(limit: int; kernelTotal: int; targetVkd: string; ver
   # the gcsafe worker chain as ValidatedIrEntry values. Kernel entries only:
   # ensureKernelCompleteness is the sole consumer; external candidates carry
   # their capture from their own producer (materializer / carrier synthesis).
-  for i in 0 ..< result.len:
-    if result[i].entry.isKernel:
-      if result[i].entry.sourceContent.len > 0:
-        result[i].sourceBindingInventory = measureSourceBindingInventory(
-          result[i].entry.sourceContent, result[i].funcDef.name,
-          result[i].entry.sourcePath)
+  for i in 0 ..< entries.len:
+    if entries[i].entry.isKernel:
+      if entries[i].entry.sourceContent.len > 0:
+        entries[i].sourceBindingInventory = measureSourceBindingInventory(
+          entries[i].entry.sourceContent, entries[i].funcDef.name,
+          entries[i].entry.sourcePath)
       # Kernel entries are repo-resolved subjects: their bytes were read from
       # the subject repo (not carried in-band), so an unthreaded root may fall
       # back to the CWD git root — the SAME resolution the strict-first reader
       # applies. contentCarried=true here would make every caller that does not
       # thread a root (loop_driver) silently unmeasurable.
-      result[i].completenessCapture = measureCompletenessSourceCapture(
-        subjectRepoRoot, result[i].entry.sourcePath,
-        result[i].entry.sourceContent, contentCarried = false)
+      entries[i].completenessCapture = measureCompletenessSourceCapture(
+        subjectRepoRoot, entries[i].entry.sourcePath,
+        entries[i].entry.sourceContent, contentCarried = false)
 
 proc runAllIrPipelines*(lspClient: LeanLspClient = nil,
                             policy: BackendPolicy = bpRequire): seq[IrPipelineResult] {.raises: [].} =

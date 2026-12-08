@@ -867,7 +867,10 @@ proc runBatchUapOrchestration*(
       logInfo("loop_driver", "batch-uap: IR pipeline completed — " & irBatch.formatSummary())
     else:
       let limit = requests.len
-      let targetEntries = selectProofCandidates(limit, kernelTotal, targetVkd)
+      var targetEntries = selectProofCandidates(limit, kernelTotal, targetVkd)
+      # This fallback branch has no upper-layer execution slice, so every
+      # selected entry is executed; measure them before the gcsafe pipeline.
+      prepareIrEntryBindings(targetEntries)
       logInfo("loop_driver", "batch-uap: IR pipeline — processing " & $targetEntries.len &
         "/" & $runtimeAxiomRegistry.len & " registry entries (limit=" & $limit &
         ", sharedCacheKeys=" & $sharedIrMemoCache.len & ")")
