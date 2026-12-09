@@ -34,6 +34,27 @@ ax help                 # full command surface
 
 > **Product scope**: bounded preview — for actual measured coverage, see `metrics.vkd` in `ax report --json`.
 
+## Binary Release
+
+Official binary bundles are published as immutable assets on the
+`Archright/Axiom` GitHub release for each `vX.Y.Z` tag:
+
+```bash
+gh release download vX.Y.Z --repo Archright/Axiom \
+  --pattern 'axiom-bundle-*.tar.gz' \
+  --pattern 'SHA256SUMS' \
+  --pattern 'manifest.json' \
+  --pattern 'attestation-bundle.jsonl'
+sha256sum -c SHA256SUMS
+tar -xzf axiom-bundle-vX.Y.Z-linux-x86_64.tar.gz
+./ax --version
+```
+
+The bundle places `ax` at its root and includes `.axiom_root`,
+`config/spec/`, and the tracked verification data. See
+[docs/spec/productization_contract.md](docs/spec/productization_contract.md)
+section 1b for the asset contract and verification steps.
+
 ## Status
 
 | Phase | Description | Status |

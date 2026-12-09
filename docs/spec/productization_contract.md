@@ -14,7 +14,8 @@
 |---|---|
 | Primary user | AI-generated code의 무결성을 검증하려는 로컬 개발자 (subject scope: Nim 커널 범위 + 선언된 Rust certified subset [docs/spec/rust_certified_subset.md] — 전체 Rust 지원 아님) |
 | Primary surface | 로컬 CLI: `ax prove` / `ax report` (`ax status`는 Candidate — §7 v1 Contract Scope) |
-| **Distribution (v1)** | **Dual-surface**: (i) **Developer-source install** (prereqs: Nim 2.2.10+, Lean 4.33+, Z3 4.13+; README 문서 준수) + (ii) **Public binary distribution** — `Archright/axiom-cli` 공개 릴리즈(immutable releases)의 검증 번들(`ax` + 카탈로그 + 시드 + grounds, Linux x86_64 단일 타깃) — §1b 참조. |
+| **Distribution (v1)** | **Axiom release binary distribution**: the public Archright/Axiom release for
+X.Y.Z carries the verified bundle (x + catalog + grounds, Linux x86_64 tarball) as immutable release assets. Developer-source install remains available (Nim 2.2.10+, Lean 4.33+, Z3 4.13+; see README). No separate distribution repository is used. See §1b. |
 | Primary output | 기계판독 가능한 verification result(JSON) + **local replay-bound verification artifact**(per-function certificate) |
 | **Core promise** | 동일한 **canonical input** + 동일한 **execution contract**(toolchain·solver·config·cache policy)에 대해 **재현 가능한(canonical semantic 동일) verification result**를 제공한다 |
 | Verification semantics | 출력의 `verified` 계열 상태는 **확정된 규칙으로만 산출**되며, Z3-only 경로와 dual-assurance 경로가 식별 가능해야 한다 (R2) |
@@ -26,33 +27,36 @@
 
 ## §1b. Binary Distribution Contract (Phase 6)
 
-> Status: Ratified 2026-11-08 (Phase 6). 소스 공개 전환과 독립적으로 유효(소스가 공개돼도 본 경로 유효).
-> **Non-goal 조건부 개정**: §1b는 배포 경로 계약이지 portable evidence 약속이 아니다 — §1 "Non-goals (v1)"의 local replay-bound **기본** promise는 본 경로에서도 그대로 유지된다. §1c의 portable evidence capsule만 조건부로 허용되며, 이는 portable self-contained certification non-goal의 철회가 아니다.
+> Status: Ratified 2026-11-08 (Phase 6). Updated 2026-12-09 for Axiom-only distribution.
 
-**배포 자산**(Archright/axiom-cli, immutable releases 활성):
+**Distribution assets** (public Archright/Axiom release, immutable releases enabled):
 
-- 번들 tar.gz: `ax`(루트 직접 배치 — `bin/` 하위 배치 시 SourceCoherence FATAL) + `config/spec/` + `data/verification_scope.lock`·`data/baseline.json`·`data/bug_attribution/` + 루트 앵커 `.axiom_root`
-- SHA256SUMS + attestation bundle(오프라인 `--bundle` 검증, `--signer-repo Archright/Axiom` 핀) + manifest.json(버전·원본 소스 커밋·빌드 SHA·바이너리 sha256)
-- Bundle `proofs/`: the minimal payload of the Rust Lean reference extractor workspace (sources `lakefile.lean`, `lean-toolchain`, `IR.lean`, `IR/*.lean` + `.lake/build/lib/lean/IR/*.olean[+.ilean]`). The `proofs/build/` C shim and the `ircheck` binaries are NOT carried. The manifest `proofsPayloadSha256` binds the payload's path+sha256 set, and verify recomputes it from the tar and compares.
-- `data/verification_scope.lock` is derived at assembly time from a topic-neutral template (`rust_targets=[]`, `vksRust=0`, preserving `kernel_*`/`vksTotal` and canonical key order). verify compares the derived bytes, not the original bytes.
-- 태그 = `axiom.nimble` 버전(release-ship verify-metadata 게이트 준수)
-- Release name = the normalized tag, exactly `vX.Y.Z`, for both the Axiom release and the Archright/axiom-cli binary release; release-ship asserts the published `.name` fail-closed.
+- Bundle tar.gz: x at the archive root (placing it under in/ is a SourceCoherence FATAL) + config/spec/ + data/verification_scope.lock, data/baseline.json, data/bug_attribution/ + root marker .axiom_root.
+- SHA256SUMS + ttestation-bundle.jsonl (offline --bundle verification with --signer-repo Archright/Axiom) + manifest.json (version, source commit, build SHA, binary sha256).
+- Bundle proofs/: the minimal Rust Lean reference extractor workspace (sources lakefile.lean, lean-toolchain, IR.lean, IR/*.lean; build outputs .lake/build/lib/lean/IR/*.olean[+.ilean]). The proofs/build/ C shim and ircheck binaries are not carried. The manifest proofsPayloadSha256 binds the payload path+sha256 set, and verify recomputes it from the tar and compares.
+- data/verification_scope.lock is derived at assembly time from a topic-neutral template (
+ust_targets=[],
+ksRust=0, preserving kernel_*/
+ksTotal and canonical key order). Verify compares the derived bytes, not the original bytes.
+- Tag = xiom.nimble version (release-ship verify-metadata gate).
+- Release name = the normalized tag, exactly
+X.Y.Z; release-ship asserts the published .name fail-closed. The four assets are attached to that same Axiom release before publish.
+- release-ship creates the release as a draft, uploads and byte-verifies the four assets, then publishes it; immutable releases block asset upload after publish. The App token creates the tag at publish time.
 
-**실행 계약**:
+**Execution contract**:
 
-- 루트 해석: `AXIOM_ROOT` env 최우선 → 미설정 시 바이너리 위치에서 상향 `.axiom_root` 앵커 탐색(첫 앵커 종료). 번들 루트에 `ax`+`.axiom_root` 배치 시 자동 재현. 트리 밖 앵커 미스는 카탈로그 read fail-closed(Q-013, `docs/spec/nim_2_2_10_stdlib_quirks.md`)
-- State: if `AXIOM_STATE_DIR` is set (seed resolution prefers `$AXIOM_STATE_DIR/data`). `ax scope seed` copies the repo/bundle lock into `$AXIOM_STATE_DIR/data` (refuses an existing file unless `--force`; source==dest is a safe no-op). `ax scope check --lock <path>` validates the seed directly.
-- Offline ledger: extraction provenance is recorded ONLY in the process-local bare git repo (`AXIOM_LEDGER_LOCAL_GIT_DIR`, else `$AXIOM_STATE_DIR/.axiom/ledger/evidence-cas.git`) at `refs/heads/axiom/evidence-cas`; no `GITHUB_TOKEN`/network path exists. If neither local root is configured, provenance stays fail-closed. Evidence CAS runtime retirement: epoch N+18 (2026-12-04) removed all GitHub evidence-cas reads/writes.
-- Rust lane preflight: before extraction, `ax prove --project` fails closed with `INVALID_INPUT` (exit 3) if a declared `rust_targets[].module` cannot be resolved anywhere under the repo/subject roots, or if `AXIOM_RUSTCHECK_CMD` names no executable (also exit 3). Absence of charon/cargo/lake or unbuilt Lean oleans is owned by the lane's own gate (unknown-only exit 1), so preflight only logs it and never renumbers that exit.
-- 런타임 툴체인(전부 공개 소스, 고객 CI 버전 핀 프로비저닝): nim 2.2.10(harness 런타임 컴파일 — 제품 설계상 의도)·z3 4.13.3·lean 4.33.0/elan·git·libpcre3(로드 타임 dlopen 하드 의존)
-- replay deps 4종: 번들 미포함 — 공개 repo에서 SHA 핀 클론(카탈로그 지정 slug)
-- exit 5-state(§v1 CLI Exit-State Contract)**무변경** — 고객 Check 판정은 워크플로우 어댑터가 state rollup을 읽어 매핑: DISPROVED→FAIL, UNKNOWN→FAIL(fail-closed), 전명제 INCAPABLE→정직 요약(판정 없는 green 금지), exit 3/4→FAIL
-
-**재현성(D-입력 집합)**: 바이너리 배포 경로의 재현성은 **D = H(Axiom Bundle, Proposals, Subject, Toolchain, Replay Dependencies, Execution Configuration)**의 전 입력 고정으로 정의. 결속은 2층: (a) **워크플로우 관측 결속(관측 계약의 정본)** — 4-tuple(proposals sha256·subject 커밋·axiom 커밋·canonicalRunDigest) + dep manifest(각 dep slug/commit/clean 단언) + 툴체인 관찰 + 잡 컨테이너 image digest 핀 + libpcre3 버전 기록 + `AXIOM_PROVE_WORKERS=1` 고정 + 동일 입력 2회 실행 digest `cmp` 기계 단언; (b) 엔진 digest 결속(ReplayRecord dep fingerprint + canonicalSerialize 개정)은 후속 회전 PR 후보. 근거: canonicalRunDigest는 판정 회계(runAccounting+executionEvidence+runOutcome)만 해시 — dep·툴체인·proposals 바이트를 직접 결속하지 않는다.
-
-**신뢰 모델**: 고객측 = sha256 + attestation 오프라인 bundle 검증(고객 자기 GITHUB_TOKEN만 — Archright 접근 0). provenance 게이트(`--check-provenance`)는 릴리즈 빌드 측 전용.
-
-**라이선스 준수(SAL 1.0)**: §5.1(사용·재현·상업 목적 허가)·§6.1(재배포 시 LICENSE·LICENSES/·THIRD-PARTY-NOTICES.md 동반) — axiom-cli 배포소가 동반. 공개 소스 검증은 §1.1 무료, 비공개 소스 검증은 §1.2 상업 계약 필요.
+- Root resolution: AXIOM_ROOT has highest priority; otherwise search upward from the binary for .axiom_root and stop at the marker. Bundles place x and .axiom_root at the root. A missing marker makes catalog reads fail closed (Q-013, docs/spec/nim_2_2_10_stdlib_quirks.md).
+- State: if AXIOM_STATE_DIR is set, seed resolution prefers $AXIOM_STATE_DIR/data. x scope seed copies the repo/bundle lock into $AXIOM_STATE_DIR/data (refuses an existing file unless --force; source==dest is a safe no-op). x scope check --lock <path> validates the seed directly.
+- Offline ledger: extraction provenance is recorded only in the process-local bare git repo (AXIOM_LEDGER_LOCAL_GIT_DIR, else $AXIOM_STATE_DIR/.axiom/ledger/evidence-cas.git) at
+efs/heads/axiom/evidence-cas; no GITHUB_TOKEN or network path exists. If neither local root is configured, provenance stays fail-closed. Evidence CAS runtime retirement: epoch N+18 (2026-12-04) removed all GitHub evidence-cas reads/writes.
+- Rust lane preflight: before extraction, x prove --project fails closed with INVALID_INPUT (exit 3) if a declared
+ust_targets[].module cannot be resolved anywhere under the repo/subject roots, or if AXIOM_RUSTCHECK_CMD names no executable (also exit 3). Absence of charon/cargo/lake or unbuilt Lean oleans is owned by the lane's own gate (unknown-only exit 1), so preflight only logs it and never renumbers that exit.
+- Runtime: all dependencies are public source; the customer needs no private access: nim 2.2.10 (harness compilation and product boundary), z3 4.13.3, lean 4.33.0/elan, git, libpcre3 (runtime dlopen dependency).
+- Replay dependencies: four pins are not bundled; they are fetched from public repos by SHA (catalog guidance slug).
+- Exit mapping: the v1 CLI exit-state contract is unchanged. Customer Check maps states to CI rollup: DISPROVED to FAIL, UNKNOWN to FAIL (fail-closed), proof/INCAPABLE to verdict-only (never green), exit 3/4 to FAIL.
+- Realization (D-input set): the binary distribution path fixes all inputs D = H(Axiom Bundle, Proposals, Subject, Toolchain, Replay Dependencies, Execution Configuration). Binding has two legs: (a) cross-repo relationship binding (contract version) - 4-tuple (proposals sha256, subject commit, axiom commit, canonicalRunDigest) + dep manifest (dep slug/commit/clean assertions) + dependency relationship + container image digest + libpcre3 version record + AXIOM_PROVE_WORKERS=1 fixed + two runs with identical inputs compared by digest cmp; (b) advanced digest binding (ReplayRecord dep fingerprint + canonicalSerialize revision) is a follow-up PR. Rationale: canonicalRunDigest binds only the defined boundary (runAccounting+executionEvidence+runOutcome), not dep/identity/proposals binaries directly.
+- Trust model: customer = sha256 + attestation bundle verification (customer GITHUB_TOKEN, zero Archright access). The provenance gate (--check-provenance) is for release-build use.
+- License compliance (SAL 1.0): §5.1 (use, reproduction, work purposes) and §6.1 (distribution: LICENSE, LICENSES/, THIRD-PARTY-NOTICES.md) apply to Axiom release distribution. Public source verification is free under §1.1; commercial private source verification requires a §1.2 agreement.
 
 ## §1c. Portable Evidence Capsule — Conditional Tier (v1, 2026-11-20)
 
