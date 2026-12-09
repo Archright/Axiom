@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "policyId": "axiom-merge-admission-v1",
-  "description": "Merge-admission policy: 7 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change. Amendment (2026-12-03, ADR-0052 epoch cutover): the debt-registry-gate required context was removed (7 -> 6) by the coordinated break-glass epoch transition; the workflow/runner purge lands in the follow-up series. Amendment (2026-12-08, #385 R3): verify-trusted-writer-set was promoted as the 7th required context in the live ruleset 27097366 (integration_id 15368); the policy expected set is aligned 6 -> 7, with no epoch change.",
+  "description": "STAGE3_SMOKE Merge-admission policy: 7 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change. Amendment (2026-12-03, ADR-0052 epoch cutover): the debt-registry-gate required context was removed (7 -> 6) by the coordinated break-glass epoch transition; the workflow/runner purge lands in the follow-up series. Amendment (2026-12-08, #385 R3): verify-trusted-writer-set was promoted as the 7th required context in the live ruleset 27097366 (integration_id 15368); the policy expected set is aligned 6 -> 7, with no epoch change.",
   "requiredValidations": [
     {
       "workflowPath": ".github/workflows/bsec-integrity.yml",
