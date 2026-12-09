@@ -39,6 +39,9 @@ import ../../src/core/trusted/axiom_ir_helpers
 import ../../src/core/trusted/axiom_pragmas
 import ../../src/infrastructure/external_ir_materializer
 import ../../src/cli/axiom_engine
+import ../../src/verification/batch_uap/ir_pipeline_runner
+import ../../src/verification/vault_manifest
+import ../../src/core/trusted/trust_commit
 import ../../src/verification/obligation/canonical_verification
 import ../../src/verification/counterexample_replay
 import ../../src/core/trusted/verification_result_types as vrt
@@ -644,5 +647,133 @@ suite "bytesview slice replay — the ORIGINAL template's length decides":
     check agreed.payload.anyIt(it == "input.e=3")
     check agreed.payload.anyIt(it == "replay.verdict=rvAgree")
 
-  echo "bytesview slice binding tests done (state dir: " &
+  # ---------------------------------------------------------------------------
+# Suite 5 — carrier identity in the evidence surface (DEBT#529 / issue #693)
+# ---------------------------------------------------------------------------
+# The wave-facing defect entry must carry its claim identity (bvSliceLenActual)
+# in-band: the pipeline result, the vault manifest row + TrustCommit claim, and
+# the [classify]/[ir-cas] log identity. The control entry rides its own name —
+# no fabricated binding.
+
+proc freshIdentityDir(name: string): string =
+  let dir = getTempDir() / name
+  if dirExists(dir):
+    removeDir(dir)
+  createDir(dir)
+  writeFile(dir / ".axiom_root", "repo\n")
+  dir
+
+suite "bytesview carrier identity — pipeline result, vault manifest, log identity":
+
+  test "carrierBindingFor reports the binding only when the identities differ":
+    let c = bvCensus.get
+    let defect = c.eligible.filterIt(it.entry.name == "toOpenArray")
+    check defect.len == 1
+    check defect[0].funcDef.name == BvSliceLenDefectCarrierName
+    check carrierBindingFor(ValidatedIrEntry(
+      entry: defect[0].entry, funcDef: defect[0].funcDef)) ==
+      some(BvSliceLenDefectCarrierName)
+    # The control rides its own name: one identity, no fabricated binding.
+    let control = c.eligible.filterIt(
+      it.entry.name == BvSliceLenControlCarrierName)
+    check control.len == 1
+    check carrierBindingFor(ValidatedIrEntry(
+      entry: control[0].entry, funcDef: control[0].funcDef)).isNone
+    # An ordinary entry (entry.name == funcDef.name) rides one identity.
+    let plain = ValidatedIrEntry(
+      entry: RuntimeAxiomEntry(name: "plainFn"),
+      funcDef: IRFuncDef(name: "plainFn"))
+    check carrierBindingFor(plain).isNone
+
+  test "runIrPipeline stamps the carrier identity beside the examined name":
+    ## DEBT#529: the pipeline result carries the claim/carrier identity when
+    ## the wave-facing entry.name differs from funcDef.name. The ordinary
+    ## entry carries no fabricated carrier.
+    let fd = IRFuncDef(name: "carrierX",
+      params: @[IRFuncParam(name: "x", ty: IRType(kind: irtBitVec64))],
+      retType: IRType(kind: irtBitVec64),
+      body: IRExpr(kind: irVar, varName: "x",
+                   varType: IRType(kind: irtBitVec64)))
+    let ve = ValidatedIrEntry(entry: RuntimeAxiomEntry(name: "examinedX"),
+                              funcDef: fd)
+    let result = runIrPipeline(ve, lspClient = nil)
+    check result.funcName == "examinedX"
+    check result.carrierName == some("carrierX")
+    let plain = ValidatedIrEntry(
+      entry: RuntimeAxiomEntry(name: "plainFn"),
+      funcDef: IRFuncDef(name: "plainFn",
+        params: @[IRFuncParam(name: "x", ty: IRType(kind: irtBitVec64))],
+        retType: IRType(kind: irtBitVec64),
+        body: IRExpr(kind: irVar, varName: "x",
+                     varType: IRType(kind: irtBitVec64))))
+    check runIrPipeline(plain, lspClient = nil).carrierName.isNone
+
+  test "identityFields emits both identities in one log line":
+    check identityFields("toOpenArray", BvSliceLenDefectCarrierName) ==
+      "examined=toOpenArray carrier=bvSliceLenActual"
+    check identityFields("plainFn", "") == "examined=plainFn carrier=plainFn"
+
+  test "mergeResult persists carrierName in the manifest and the TrustCommit claim":
+    # Resolve the journal under the fixture root (not AXIOM_ROOT): the test's
+    # identity dir carries its own .axiom_root anchor.
+    let savedAxiomRoot = getEnv("AXIOM_ROOT")
+    putEnv("AXIOM_ROOT", "")
+    defer: putEnv("AXIOM_ROOT", savedAxiomRoot)
+    let base = freshIdentityDir("ax_bv_manifest_identity")
+    let manifestPath = base / "manifest.json"
+    var m = loadManifest(manifestPath)
+    m.mergeResult("toOpenArray", "libp2p/utils/bytesview.nim", "ir-carrier",
+      "certZ3Candidate", "smCLI", some(BvSliceLenDefectCarrierName))
+    m.mergeResult("plainFn", "src/plain.nim", "ir-plain", "certGreen", "smFFI")
+    m.atomicWriteManifest(manifestPath)
+    let j = parseFile(manifestPath)
+    check j["entries"][0]["functionName"].getStr == "toOpenArray"
+    check j["entries"][0]["carrierName"].getStr == BvSliceLenDefectCarrierName
+    # Carrier-less rows keep the pre-existing shape (no fabricated value).
+    check j["entries"][1].hasKey("carrierName") == false
+    var reloaded = loadManifest(manifestPath)
+    check reloaded.entries[0].carrierName ==
+      some(BvSliceLenDefectCarrierName)
+    check reloaded.entries[1].carrierName.isNone
+    # A carrier-blind re-merge must not erase the measured binding.
+    reloaded.mergeResult("toOpenArray", "libp2p/utils/bytesview.nim",
+      "ir-carrier", "certZ3Candidate", "smCLI")
+    check reloaded.entries[0].carrierName ==
+      some(BvSliceLenDefectCarrierName)
+    # The authoritative journal claim carries the same binding. Mirror
+    # atomicWriteManifest's own journal-root resolution.
+    let resolvedRoot = repoRootForPath(manifestPath)
+    let journalBase =
+      if resolvedRoot.len > 0: resolvedRoot else: manifestPath.parentDir()
+    let ids = listCommitIds(journalBase)
+    check ids.isOk
+    var claimFound = false
+    var claimCarrier = ""
+    for id in ids.get:
+      let rc = readCommit(journalBase, id)
+      check rc.isOk
+      if rc.get.solverInvocation == "vault-manifest":
+        let claim = parseJson(rc.get.claim)
+        for e in claim["entries"]:
+          if e["functionName"].getStr == "toOpenArray" and
+              e.hasKey("carrierName"):
+            claimFound = true
+            claimCarrier = e["carrierName"].getStr
+    check claimFound
+    check claimCarrier == BvSliceLenDefectCarrierName
+
+  test "a pre-existing carrier-less manifest loads as none (backward compatible)":
+    let base = freshIdentityDir("ax_bv_manifest_legacy")
+    let manifestPath = base / "manifest.json"
+    writeFile(manifestPath,
+      "{\"version\":2,\"entries\":[{\"modulePath\":\"m.nim\"," &
+      "\"functionName\":\"fn\",\"status\":\"certGreen\"," &
+      "\"solverMethod\":\"smFFI\",\"lastVerifiedAt\":\"x\"," &
+      "\"irHash\":\"h\"}]}\n")
+    let m = loadManifest(manifestPath)
+    check m.entries.len == 1
+    check m.entries[0].functionName == "fn"
+    check m.entries[0].carrierName.isNone
+
+echo "bytesview slice binding tests done (state dir: " &
         getEnv("AXIOM_STATE_DIR") & ")"

@@ -113162,6 +113162,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Option string",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "carrierBindingFor",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[string]",
+      "smtSort": "(Option string)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "SmtLogic",
       "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
       "name": "classifySmtLogic",
@@ -113325,6 +113340,20 @@
       "returnType": "ObligationVerdictInfo",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "identityFields",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
@@ -146538,6 +146567,20 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/verification/vault_manifest.nim",
+      "name": "manifestEntryJson",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/vault_manifest.nim",
@@ -146551,6 +146594,21 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option string",
+      "module": "src/verification/vault_manifest.nim",
+      "name": "optionalCarrierName",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[string]",
+      "smtSort": "(Option string)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,

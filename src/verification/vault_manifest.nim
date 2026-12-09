@@ -16,7 +16,7 @@ axiomLayer "infrastructure"
 ## cert dir resolves to the canonical path. The guard in certificate_manager,
 ## cert_builder, and cert_writer applies to individual certificate files only.
 
-import std/[json, os, options, sequtils, times]
+import std/[json, os, options, times]
 import core/trusted/stdlib_shield
 import core/axiom_pragmas
 import infrastructure/logging_facade
@@ -28,7 +28,12 @@ import core/json/json_utils
 type
   ManifestEntry* = object
     modulePath*: string
-    functionName*: string
+    functionName*: string     ## wave-facing identity (the examined symbol)
+    carrierName*: Option[string]
+      ## Claim/carrier identity when it differs from `functionName` (wave-
+      ## facing synthesized carriers); none = the entry rides one identity.
+      ## Census-keyed consumers (auditor, wrapper, future gate) resolve the
+      ## carrier-to-vault binding in-band instead of via the rename rule.
     status*: string           ## certGreen, certRed, certYellow
     solverMethod*: string     ## smFFI, smCLI, smLean, etc.
     lastVerifiedAt*: string   ## ISO timestamp
@@ -37,6 +42,29 @@ type
   VaultManifest* = object
     version*: int             ## = 2
     entries*: seq[ManifestEntry]
+
+func optionalCarrierName(node: JsonNode): Option[string] {.raises: [], axiomDecision.} =
+  ## The optional carrier identity of a manifest entry/claim row. Absent or
+  ## empty = none (an old manifest, or an entry that rides one identity);
+  ## never fabricated.
+  let v = node{"carrierName"}
+  if v.isNil or v.kind != JString or v.getStr("").len == 0:
+    return none(string)
+  some(v.getStr(""))
+
+func manifestEntryJson(e: ManifestEntry): JsonNode {.raises: [].} =
+  ## One manifest/claim row. `carrierName` is written ONLY when present, so
+  ## carrier-less entries keep the exact pre-existing byte shape and old
+  ## readers keep ignoring the optional field.
+  result = newJObject()
+  result["modulePath"] = newJString(e.modulePath)
+  result["functionName"] = newJString(e.functionName)
+  result["status"] = newJString(e.status)
+  result["solverMethod"] = newJString(e.solverMethod)
+  result["lastVerifiedAt"] = newJString(e.lastVerifiedAt)
+  result["irHash"] = newJString(e.irHash)
+  if e.carrierName.isSome and e.carrierName.get.len > 0:
+    result["carrierName"] = newJString(e.carrierName.get)
 
 proc loadManifest*(path: string): VaultManifest {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Load existing manifest from disk, or return empty if not found.
@@ -49,6 +77,7 @@ proc loadManifest*(path: string): VaultManifest {.axiomEffect: IOEffect, tags: [
       result.entries.add ManifestEntry(
         modulePath: e["modulePath"].getStr(""),
         functionName: e["functionName"].getStr(""),
+        carrierName: optionalCarrierName(e),
         status: e["status"].getStr("certRed"),
         solverMethod: e["solverMethod"].getStr("smNone"),
         lastVerifiedAt: e["lastVerifiedAt"].getStr(""),
@@ -58,9 +87,13 @@ proc loadManifest*(path: string): VaultManifest {.axiomEffect: IOEffect, tags: [
 
 proc mergeResult*(m: var VaultManifest, functionName: string,
                   modulePath: string, irHash: string,
-                  status: string, solverMethod: string) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+                  status: string, solverMethod: string,
+                  carrierName: Option[string] = none(string)) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Merge a verification result into the manifest.
   ## Uses irHash as content-addressable key — same IR → same key → update in place.
+  ## `carrierName` is the claim/carrier identity when it differs from the
+  ## wave-facing `functionName`; none preserves an already-recorded binding
+  ## (a later consumer that cannot observe it never erases measured evidence).
   let ts = now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")
   var found = false
   for i in 0 ..< m.entries.len:
@@ -68,11 +101,14 @@ proc mergeResult*(m: var VaultManifest, functionName: string,
       m.entries[i].status = status
       m.entries[i].solverMethod = solverMethod
       m.entries[i].lastVerifiedAt = ts
+      if carrierName.isSome:
+        m.entries[i].carrierName = carrierName
       found = true
       break
   if not found:
     m.entries.add ManifestEntry(
       modulePath: modulePath, functionName: functionName,
+      carrierName: carrierName,
       status: status, solverMethod: solverMethod,
       lastVerifiedAt: ts, irHash: irHash)
 
@@ -90,14 +126,7 @@ proc atomicWriteManifest*(m: VaultManifest, path: string) {.axiomEffect: IOEffec
     j["version"] = newJInt(m.version)
     j["entries"] = newJArray()
     for e in m.entries:
-      var entryNode = newJObject()
-      entryNode["modulePath"] = newJString(e.modulePath)
-      entryNode["functionName"] = newJString(e.functionName)
-      entryNode["status"] = newJString(e.status)
-      entryNode["solverMethod"] = newJString(e.solverMethod)
-      entryNode["lastVerifiedAt"] = newJString(e.lastVerifiedAt)
-      entryNode["irHash"] = newJString(e.irHash)
-      j["entries"].add(entryNode)
+      j["entries"].add(manifestEntryJson(e))
     writeFile(tmpPath, pretty(j) & "\n")
     safeMoveFile(tmpPath, path)
   except CatchableError, FileMoveError:
@@ -107,17 +136,11 @@ proc atomicWriteManifest*(m: VaultManifest, path: string) {.axiomEffect: IOEffec
   # Non-authoritative cache: the raw manifest file is a derived cache artifact.
   # The authoritative state is the TrustCommit journal record written below.
   try:
-    let claim = renderJsonMultiline(%*{
-      "version": m.version,
-      "entries": m.entries.mapIt(%*{
-        "modulePath": it.modulePath,
-        "functionName": it.functionName,
-        "status": it.status,
-        "solverMethod": it.solverMethod,
-        "lastVerifiedAt": it.lastVerifiedAt,
-        "irHash": it.irHash
-      })
-    })
+    var claimNode = %*{"version": m.version}
+    claimNode["entries"] = newJArray()
+    for e in m.entries:
+      claimNode["entries"].add(manifestEntryJson(e))
+    let claim = renderJsonMultiline(claimNode)
     let certificateDigest = sha256Hex(claim)
     let solverInvocation = "vault-manifest"
     let evidenceId = computeEvidenceId(claim, solverInvocation, certificateDigest)
