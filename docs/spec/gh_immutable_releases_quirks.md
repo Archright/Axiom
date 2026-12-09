@@ -189,3 +189,14 @@ immutability restrictions."
 - release-ship 워크플로는 이 설정을 **소비만** 한다(활성 상태를 전제로
   draft 절차를 수행하고 ⑤에서 `immutable:true`를 단언). 설정 변경은
   운영자 판단 대상이며 이 저장소의 발행 경로가 수행하지 않는다.
+
+---
+
+## Axiom-only distribution amendment (2026-12-09)
+
+Axiom immutable releases are now enabled (`GET /repos/Archright/Axiom/immutable-releases`
+returns `{"enabled":true,"enforced_by_owner":false}`). release-ship no longer
+publishes to a separate distribution repository: it applies the Q-G1/Q-G2/Q-G3
+draft flow directly to the Axiom release (create draft, upload the four assets,
+byte readback, then `PATCH draft=false`). The historical axiom-cli observations
+above remain valid platform evidence.

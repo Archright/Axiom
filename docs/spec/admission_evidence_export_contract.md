@@ -5,6 +5,12 @@
 > **AGENTS.md reference**: §0.5 (문서 우선), §0.9 (극장 금지 — status 문자열을 증거로 대체하지 않는다), §0.12 (제품 계약 선행 — 구현 전 terminal outcome 정의), §2.2 (범위는 닫힌다 — 소비자 저장소 수정은 별도), §2.6 (변경 불변조건 — authority·state transition·failure semantics·proof)
 > **Related**: [verification_density.md](verification_density.md) (Green/tier 계약), [cert_lifecycle_contracts.md](cert_lifecycle_contracts.md) (vault lifecycle), [external_verification_campaign_contract.md](external_verification_campaign_contract.md) (§5 evidence artifact·§7 내구성), [proof_required_admission_contract.md](proof_required_admission_contract.md) (vault certificate binding), [direct_proof_boundary.md](direct_proof_boundary.md), [adopted_model_observation_contract.md](adopted_model_observation_contract.md) (#119), [issue #188](https://github.com/Archright/Axiom/issues/188)
 
+> **Axiom-only distribution amendment (2026-12-09)**: the former
+> `Archright/axiom-cli` public adapter is retired. Axiom release assets are the
+> public distribution surface; adapter re-provisioning is a follow-up and is
+> not claimed by v0.7.0. References to `axiom-cli` below are historical.
+
+
 ---
 
 ## 0. 문제 정의 — 관측된 결손

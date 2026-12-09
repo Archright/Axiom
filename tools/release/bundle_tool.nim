@@ -58,7 +58,7 @@ export results
 const
   Tag = "[BUNDLE_TOOL]"
   SchemaVersion = "axiom.release-bundle.manifest.v1"
-  Product = "axiom-cli"
+  Product = "axiom"
   Platform = "linux-x86_64"
   SourceRepository = "Archright/Axiom"
   ExitOk = 0

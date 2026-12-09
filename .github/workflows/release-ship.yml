@@ -37,8 +37,8 @@
 #   * v* ruleset + Immutable releases (Phase 3) — currently the v* ruleset is not registered
 #     (Owner decision #16). This workflow's version gate applies only to official
 #     release tags created by release-ship, and does not claim server-side blocking of all v* tag pushes.
-#   * Publish path = [A] single POST (CE#2 experiment 2026-09-26 adopted: M3 human block +
-#     M6 App single POST success — release_boundary_protocol.md §5)
+#   * Publish path = [A] draft-then-publish (Axiom-only): POST /releases draft=true,
+#     upload the four distribution assets, verify bytes, then PATCH draft=false.
 #   * [Amendment G 2026-10-19] verify-metadata(tag↔nimble) → full-l2 →
 #     verify-binary(artifact provenance + --version) → publish.
 #     [2026-10-20] after full-l2, assert-l2-scope (callee executed-set contract comparison —
@@ -48,8 +48,8 @@
 #   * [Phase 6 S3 2026-11-08] §1b binary distribution extension after verify-binary:
 #     assemble-bundle (assemble bundle tar.gz·SHA256SUMS·manifest.json + full verification)
 #     → attest-bundle (create artifact attestation + offline --bundle/
-#     --signer-repo Archright/Axiom verification) → the publish job performs Archright/axiom-cli
-#     cross-repo publish (public distribution, immutable releases).
+#     --signer-repo Archright/Axiom verification) → the publish job attaches the
+#     four assets to the Axiom release before publishing it (immutable draft flow).
 #     Canonical contract: docs/spec/productization_contract.md §1b Binary Distribution
 #     Contract. validation_only=true also skips assemble-bundle·attest-bundle
 #     (validation-only-assert asserts skipped).
@@ -827,59 +827,41 @@ jobs:
   # but control confirmation, and what it blocks is (a) publishing by actors outside the required reviewer,
   # (b) the opportunity to reject after seeing L2 results, (c) audit record only.
   # GITHUB_TOKEN has contents: read — all ref/release writes use only the App token.
+# Axiom-only distribution: the Axiom release is the sole binary distribution
+  # surface. Immutable releases are enabled, so the release is created as a
+  # draft, the four section 1b assets are uploaded and byte-verified, and only
+  # then is the draft published (GitHub's documented draft -> assets -> publish
+  # flow). The App creates the tag at publish time; environment release-authority
+  # is still the control confirmation and the App token remains the only writer.
   publish:
     needs: [freeze, verify-metadata, full-l2, assert-l2-scope, verify-binary, assemble-bundle, attest-bundle]
     # plan notation needs.full_l2 = this file's job id full-l2 (bracket access).
     # assert-l2-scope = compare callee executed-set contract (asserts build+provenance scope)
-    # — the gate is fail-closed, so this job must succeed before publishing.
-    # assemble-bundle·attest-bundle = §1b S3: distribution assets (bundle·SHA256SUMS·
-    # manifest·attestation-bundle) must reach this job in a verified state
+    # - the gate is fail-closed, so this job must succeed before publishing.
+    # assemble-bundle and attest-bundle: distribution assets (bundle, SHA256SUMS,
+    # manifest, attestation-bundle) must reach this job in a verified state
     # to publish (job not successful = publish impossible, fail-closed).
     if: ${{ !inputs.validation_only && needs.freeze.result == 'success' && needs.verify-metadata.result == 'success' && needs['full-l2'].result == 'success' && needs.assert-l2-scope.result == 'success' && needs.verify-binary.result == 'success' && needs.assemble-bundle.result == 'success' && needs.attest-bundle.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release-authority
-    env:
-      # Publish path = [A] single POST (CE#2 experiment 2026-09-26 — pre-registration rule satisfied:
-      # M3 (human new v* auto-creation) BLOCK AND M6 (App single POST) ALLOW → [A] adopted.
-      # measured: release_boundary_protocol.md §5 (6-cell matrix + control experiment).
-      #   A = single POST /releases (tag_name + target_commitish=FROZEN_SHA auto
-      #       tag creation) — smaller (removes orphan/ref failure/human race). The peel assertion
-      #       was measured-verified in a path-common step with lightweight/annotated dual handling.
-      #   B = 4 steps (reserve path — code retained, unused).
-      PUBLISH_PATH: A
     steps:
-      # ── App installation token (axiom-release-authority, Contents:write) ──
-      # Keys = release-authority environment-scoped secrets (inaccessible outside the environment).
-      # Following the repository pin convention (SHA + # major comment), pin to the official release v3.2.0 commit
-      # (bcd2ba4… = actions/create-github-app-token v3.2.0 tag peel verification complete).
-      # Before App creation (before Phase 3), this job fails due to missing secrets — that is
-      # fail-closed (no silent bypass).
-      # Alternative (if the action cannot be introduced): sign a JWT(ES256) with the App PEM, then
-      #   issue the token directly via POST /app/installations/{installation_id}/access_tokens
-      #   (curl + openssl dgst -sha256 -sign PEM — ADR-0024 §8 PEM procedure).
       - name: Create App installation token (release-authority)
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          # use the app-id input matching the numeric App ID (5082347) (v3's client-id is
-          # Client ID string (Iv...) only — README: legacy app-id input is still supported).
+          # Numeric App ID 5082347; keys are release-authority environment secrets.
           app-id: ${{ secrets.RELEASE_AUTHORITY_APP_ID }}
           private-key: ${{ secrets.RELEASE_AUTHORITY_PRIVATE_KEY }}
-          # Can be omitted if the App installation is this repo only. Required if multiple installations:
-          # installation-id: ${{ secrets.RELEASE_AUTHORITY_INSTALLATION_ID }}
-          # Least privilege: only contents needed for Release/ref write (the App's own permission is also
-          # Contents:write only — ADR-0024 In Scope #8).
           permission-contents: write
 
-      # ── publish (switch A/B via the PUBLISH_PATH constant) ──
-      # Failure classification (ADR-0024 FAIL/UNCERTAIN, same job):
-      #   definitive (4xx) → check release existence → if absent, delete tag then exit 1
-      #   ambiguous (timeout/5xx/undetermined) → do not delete tag, ::error UNCERTAIN then
-      #   exit 2 (no shipping before manual re-confirmation). Classification is determined from gh api exit + stderr's
-      #   "HTTP <code>" pattern. Success/failure mode is recorded in GITHUB_ENV
-      #   (PUBLISH_RESULT) and passed to the if: always() cleanup step.
-      - name: Publish release (PATH=$PUBLISH_PATH)
+      - name: Download final distribution assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle-final
+          path: /tmp/release-bundle-final
+
+      - name: Publish release with distribution assets (Axiom-only)
         id: publish
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -887,133 +869,130 @@ jobs:
           VERSION_NORM: ${{ needs.freeze.outputs.version_norm }}
         run: |
           set -euo pipefail
-          fail() { echo "::error::RELEASE_PUBLISH: FAIL — $1" >&2; exit 1; }
+          fail() { echo "::error::RELEASE_PUBLISH: FAIL - $1" >&2; exit 1; }
           uncertain() {
-            echo "::error::RELEASE_PUBLISH: UNCERTAIN — $1 — tag preserved, reship after manual re-confirmation (ADR-0024 UNCERTAIN)" >&2
+            echo "::error::RELEASE_PUBLISH: UNCERTAIN - $1 - release state preserved, reship after manual re-confirmation (ADR-0024 UNCERTAIN)" >&2
             echo "PUBLISH_RESULT=uncertain" >> "$GITHUB_ENV"
             exit 2
           }
-          classify() {
-            KIND="$1"; RESP="$2"; RC="$3"
-            if [ "$RC" -eq 0 ]; then
-              return 0
-            fi
-            HTTP="$(printf '%s' "$RESP" | sed -n 's/.*HTTP \([0-9][0-9][0-9]\).*/\1/p' || true)"
-            case "$HTTP" in
-              4[0-9][0-9])
-                # definitive — check release existence then clean up (delete tag if absent)
-                set +e
-                gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION_NORM" >/dev/null 2>&1
-                REL_RC=$?
-                set -e
-                if [ "$REL_RC" -eq 0 ]; then
-                  echo "PUBLISH_RESULT=release-exists" >> "$GITHUB_ENV"
-                  fail "$KIND HTTP $HTTP — but release $VERSION_NORM exists — do not delete, manual review required"
-                fi
-                # delete only when the tag ref actually exists (if absent, nothing to clean up)
-                set +e
-                gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION_NORM" >/dev/null 2>&1
-                REF_RC=$?
-                set -e
-                if [ "$REF_RC" -eq 0 ]; then
-                  if ! gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$VERSION_NORM" >/dev/null 2>&1; then
-                    echo "::error::RELEASE_PUBLISH: failed to delete tag $VERSION_NORM — manual cleanup required (gh api -X DELETE .../git/refs/tags/$VERSION_NORM)" >&2
-                  fi
-                else
-                  echo "RELEASE_PUBLISH: tag ref $VERSION_NORM absent — nothing to clean up"
-                fi
-                echo "PUBLISH_RESULT=definitive-fail" >> "$GITHUB_ENV"
-                fail "$KIND HTTP $HTTP — definitive failure: confirmed no release + tag deletion complete"
-                ;;
-              5[0-9][0-9]|"")
-                uncertain "$KIND HTTP ${HTTP:-<undetermined>} (rc=$RC)"
-                ;;
-              *)
-                echo "PUBLISH_RESULT=ambiguous-other" >> "$GITHUB_ENV"
-                fail "$KIND HTTP $HTTP (rc=$RC) — unexpected HTTP status"
-                ;;
-            esac
-          }
-          case "$PUBLISH_PATH" in
-            A)
-              # ─────────────────────────────────────────────────────────────
-              # [A] single POST /releases — the Release API auto-creates the tag from tag_name +
-              # target_commitish=FROZEN_SHA (may be lightweight/
-              # commit-type → the peel assertion handles both forms).
-              # because target==default branch tip, Workflows:write is not triggered
-              # (ADR-0024 ⑨) — however whether the v* ruleset passes is undocumented → Phase 3
-              # only after the experiment confirms App success + human new v* blocked is [A] enabled.
-              # ─────────────────────────────────────────────────────────────
-              set +e
-              PUB_RESP="$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
-                -f tag_name="$VERSION_NORM" \
-                -f name="$VERSION_NORM" \
-                -f target_commitish="$FROZEN_SHA" \
-                -F draft=false 2>&1)"
-              PUB_RC=$?
-              set -e
-              if [ "$PUB_RC" -eq 0 ]; then
-                echo "PUBLISH_RESULT=success" >> "$GITHUB_ENV"
-                printf '%s' "$PUB_RESP" | jq -r '"RELEASE_PUBLISH [A]: OK — " + (.html_url // .url)'
-              else
-                classify "POST /releases [A]" "$PUB_RESP" "$PUB_RC"
-              fi
-              ;;
-            B)
-              # ─────────────────────────────────────────────────────────────
-              # [B] 4 steps (default): ①POST /git/tags ②POST /git/refs ③peel assertion
-              # (next step) ④POST /releases. The ref creation in ② is the atomic blocking point for concurrent
-              # conflicts of the same version (422 → definitive, ADR-0024 2-fold uniqueness 2).
-              # ①'s orphan tag object (if ② fails) is invisible without a ref and is
-              # subject to GitHub GC (ADR-0024 residual limit acknowledged). ④'s targetCommitish is
-              # unused for existing tags — provenance is determined by peel only.
-              # ─────────────────────────────────────────────────────────────
-              set +e
-              TAG_RESP="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -X POST \
-                -f tag="$VERSION_NORM" \
-                -f message="Release $VERSION_NORM — frozen $FROZEN_SHA (release-ship, ADR-0024)" \
-                -f object="$FROZEN_SHA" -f type=commit 2>&1)"
-              TAG_RC=$?
-              set -e
-              if [ "$TAG_RC" -ne 0 ]; then
-                classify "POST /git/tags [B]①" "$TAG_RESP" "$TAG_RC"
-              fi
-              TAG_OBJ_SHA="$(printf '%s' "$TAG_RESP" | jq -r '.sha')"
-              printf '%s' "$TAG_OBJ_SHA" | grep -qE '^[0-9a-f]{40}$' || fail "[B]① tag object sha malformed: '$TAG_OBJ_SHA'"
-              set +e
-              REF_RESP="$(gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST \
-                -f ref="refs/tags/$VERSION_NORM" -f sha="$TAG_OBJ_SHA" 2>&1)"
-              REF_RC=$?
-              set -e
-              if [ "$REF_RC" -ne 0 ]; then
-                classify "POST /git/refs [B]②" "$REF_RESP" "$REF_RC"
-              fi
-              set +e
-              REL_RESP="$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
-                -f tag_name="$VERSION_NORM" \
-                -f name="$VERSION_NORM" \
-                -f body="Axiom $VERSION_NORM — frozen $FROZEN_SHA — peel provenance (ADR-0024)" 2>&1)"
-              REL_RC=$?
-              set -e
-              if [ "$REL_RC" -eq 0 ]; then
-                echo "PUBLISH_RESULT=success" >> "$GITHUB_ENV"
-                printf '%s' "$REL_RESP" | jq -r '"RELEASE_PUBLISH [B]: OK — " + (.html_url // .url)'
-              else
-                classify "POST /releases [B]④" "$REL_RESP" "$REL_RC"
-              fi
-              ;;
-            *)
-              fail "unknown PUBLISH_PATH='$PUBLISH_PATH' (A|B) — PUBLISH_PATH constant error"
-              ;;
-          esac
+          OWNER="${GITHUB_REPOSITORY%/*}"
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          ASSETS="/tmp/release-bundle-final"
+          TARBALL="$(ls "$ASSETS"/axiom-bundle-*.tar.gz | head -1)"
+          [ -n "$TARBALL" ] || fail "bundle tarball missing in release-bundle-final artifact"
+          TARBALL_NAME="$(basename "$TARBALL")"
+          for asset in SHA256SUMS manifest.json attestation-bundle.jsonl; do
+            [ -f "$ASSETS/$asset" ] || fail "distribution asset '$asset' missing in release-bundle-final artifact"
+          done
+          BUNDLE_SHA="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
+          BIN_SHA="$(jq -r '.binarySha256' "$ASSETS/manifest.json")"
+          printf '%s' "$BIN_SHA" | grep -qE '^[0-9a-f]{64}$' || fail "manifest.binarySha256 malformed"
+          # Preflight: published release, git tag, and pending draft must all be absent.
+          set +e
+          REL_RESP="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION_NORM" 2>&1)"; REL_RC=$?
+          TAG_RESP="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION_NORM" 2>&1)"; TAG_RC=$?
+          DRAFT_GQL="$(gh api graphql \
+            -f query='query($owner:String!,$repo:String!,$tag:String!){repository(owner:$owner,name:$repo){release(tagName:$tag){databaseId isDraft}}}' \
+            -f owner="$OWNER" -f repo="$REPO_NAME" -f tag="$VERSION_NORM" 2>&1)"; DRAFT_RC=$?
+          set -e
+          if [ "$REL_RC" -eq 0 ]; then
+            fail "release $VERSION_NORM already exists (immutable - re-publishing requires a new version)"
+          fi
+          printf '%s' "$REL_RESP" | grep -q 'HTTP 404' || fail "release check inconclusive (rc=$REL_RC)"
+          if [ "$TAG_RC" -eq 0 ]; then
+            fail "tag $VERSION_NORM exists without a release - manual reconciliation required"
+          fi
+          printf '%s' "$TAG_RESP" | grep -q 'HTTP 404' || fail "tag check inconclusive (rc=$TAG_RC)"
+          if [ "$DRAFT_RC" -ne 0 ]; then
+            fail "draft check inconclusive (rc=$DRAFT_RC)"
+          fi
+          printf '%s' "$DRAFT_GQL" | jq -e 'has("errors") | not' >/dev/null \
+            || fail "draft check inconclusive (GraphQL errors)"
+          printf '%s' "$DRAFT_GQL" | jq -e '.data.repository != null' >/dev/null \
+            || fail "draft check inconclusive (repository unresolved)"
+          printf '%s' "$DRAFT_GQL" | jq -e '.data.repository.release == null' >/dev/null \
+            || fail "draft release (pending tag $VERSION_NORM) exists - manual reconciliation required"
+          echo "RELEASE_PUBLISH: preflight OK - no existing release/tag/draft $VERSION_NORM"
 
-      # ── peel assertion — provenance required (ADR-0024, common to paths A/B) ──────────────
-      # GET /git/ref/tags/{version} →
-      #   object.type == 'tag' (annotated, path B) → GET /git/tags/{sha} →
-      #     object.sha == FROZEN_SHA
-      #   object.type == 'commit' (lightweight — auto-created by path A's Release API
-      #     tag) → object.sha itself == FROZEN_SHA
-      # targetCommitish is not used as evidence (ADR-0024 required).
+          # Draft first: immutable releases block asset upload after publish.
+          BODY="Axiom $VERSION_NORM - binary distribution (productization contract section 1b)
+
+          Source: Archright/Axiom@$FROZEN_SHA (release-ship freeze)
+          Assets:
+          - $TARBALL_NAME (sha256 $BUNDLE_SHA)
+          - SHA256SUMS - asset integrity (sha256sum -c SHA256SUMS)
+          - manifest.json - version / sourceCommit / buildSha / binarySha256
+          - attestation-bundle.jsonl - offline verification input
+
+          Customer-side verification:
+            sha256sum -c SHA256SUMS
+            gh attestation verify $TARBALL_NAME --bundle attestation-bundle.jsonl --repo Archright/Axiom --signer-repo Archright/Axiom
+
+          Binary ax sha256: $BIN_SHA"
+          set +e
+          DRAFT_RESP="$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
+            -f tag_name="$VERSION_NORM" \
+            -f name="$VERSION_NORM" \
+            -f body="$BODY" \
+            -f target_commitish="$FROZEN_SHA" \
+            -F draft=true 2>&1)"
+          DRAFT_POST_RC=$?
+          set -e
+          if [ "$DRAFT_POST_RC" -ne 0 ]; then
+            printf '%s' "$DRAFT_RESP" | grep -q 'HTTP 5[0-9][0-9]' && uncertain "POST /releases draft HTTP 5xx"
+            fail "POST /releases draft failed: $DRAFT_RESP"
+          fi
+          RELEASE_ID="$(printf '%s' "$DRAFT_RESP" | jq -r '.id')"
+          printf '%s' "$RELEASE_ID" | grep -qE '^[0-9]+$' || fail "draft release id malformed: '$RELEASE_ID'"
+          [ "$(printf '%s' "$DRAFT_RESP" | jq -r '.draft')" = "true" ] \
+            || fail "created release is not a draft"
+          echo "RELEASE_ID=$RELEASE_ID" >> "$GITHUB_ENV"
+          echo "RELEASE_PUBLISH: draft created (id $RELEASE_ID)"
+
+          gh release upload "$VERSION_NORM" \
+            "$ASSETS/$TARBALL_NAME" \
+            "$ASSETS/SHA256SUMS" \
+            "$ASSETS/manifest.json" \
+            "$ASSETS/attestation-bundle.jsonl" \
+            --repo "$GITHUB_REPOSITORY" \
+            || fail "asset upload failed (draft release exists - cleanup guard will attempt draft deletion)"
+          echo "RELEASE_PUBLISH: 4 assets uploaded"
+
+          REL_JSON="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID")" \
+            || fail "readback: GET draft release failed"
+          ASSET_COUNT="$(printf '%s' "$REL_JSON" | jq '.assets | length')"
+          [ "$ASSET_COUNT" = "4" ] || fail "readback: asset count $ASSET_COUNT != 4"
+          for f in "$TARBALL_NAME" SHA256SUMS manifest.json attestation-bundle.jsonl; do
+            ASSET_ID="$(printf '%s' "$REL_JSON" | jq -r --arg n "$f" '.assets[] | select(.name == $n) | .id' | head -1)"
+            [ -n "$ASSET_ID" ] || fail "readback: asset '$f' not found"
+            LOCAL_SHA="$(sha256sum "$ASSETS/$f" | cut -d' ' -f1)"
+            REMOTE_SHA="$(gh api "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" \
+              -H 'Accept: application/octet-stream' | sha256sum | cut -d' ' -f1)"
+            [ "$REMOTE_SHA" = "$LOCAL_SHA" ] \
+              || fail "readback: asset '$f' remote sha256 != local"
+          done
+          echo "RELEASE_PUBLISH: 4 assets byte-verified in draft state"
+
+          set +e
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -X PATCH -F draft=false >/dev/null 2>&1
+          PUBLISH_PATCH_RC=$?
+          set -e
+          [ "$PUBLISH_PATCH_RC" -eq 0 ] || fail "PATCH draft=false (publish) failed - cleanup guard will reconcile"
+          PUB_JSON="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION_NORM")" \
+            || fail "publish assert: GET release by tag failed"
+          [ "$(printf '%s' "$PUB_JSON" | jq -r '.draft')" = "false" ] \
+            || fail "publish assert: release still draft"
+          [ "$(printf '%s' "$PUB_JSON" | jq -r '.immutable')" = "true" ] \
+            || fail "publish assert: immutable != true (enable immutable releases)"
+          [ "$(printf '%s' "$PUB_JSON" | jq -r '.name // ""')" = "$VERSION_NORM" ] \
+            || fail "publish assert: release title != $VERSION_NORM"
+          [ "$(printf '%s' "$PUB_JSON" | jq '.assets | length')" = "4" ] \
+            || fail "publish assert: asset count != 4"
+          echo "PUBLISH_RESULT=success" >> "$GITHUB_ENV"
+          printf '%s' "$PUB_JSON" | jq -r '"RELEASE_PUBLISH: OK - " + (.html_url // .url)'
+
+      # -- peel assertion - provenance required (ADR-0024) -------------------------
+      # GET /git/ref/tags/{version}: annotated or lightweight tag must peel to FROZEN_SHA.
       - name: Assert peel provenance (fail-closed)
         if: ${{ steps.publish.outcome == 'success' }}
         env:
@@ -1022,7 +1001,7 @@ jobs:
           VERSION_NORM: ${{ needs.freeze.outputs.version_norm }}
         run: |
           set -euo pipefail
-          fail() { echo "::error::PEEL_ASSERT: FAIL — $1 (fail-closed)" >&2; exit 1; }
+          fail() { echo "::error::PEEL_ASSERT: FAIL - $1 (fail-closed)" >&2; exit 1; }
           REF_JSON="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION_NORM")" \
             || fail "GET git/ref/tags/$VERSION_NORM failed"
           OBJ_TYPE="$(printf '%s' "$REF_JSON" | jq -r '.object.type')"
@@ -1037,14 +1016,14 @@ jobs:
               PEELED="$OBJ_SHA"
               ;;
             *)
-              fail "ref object.type='$OBJ_TYPE' (expect tag|commit) — provenance impossible"
+              fail "ref object.type='$OBJ_TYPE' (expect tag|commit) - provenance impossible"
               ;;
           esac
           printf '%s' "$PEELED" | grep -qE '^[0-9a-f]{40}$' || fail "peeled sha malformed: '$PEELED'"
           [ "$PEELED" = "$FROZEN_SHA" ] || fail "peel($VERSION_NORM)=${PEELED:0:12} != FROZEN_SHA=${FROZEN_SHA:0:12}"
-          echo "PEEL_ASSERT: OK — $VERSION_NORM peels to $FROZEN_SHA (ref type=$OBJ_TYPE)"
+          echo "PEEL_ASSERT: OK - $VERSION_NORM peels to $FROZEN_SHA (ref type=$OBJ_TYPE)"
 
-      # ── release title assertion — exact vX.Y.Z (productization contract §1b) ─────
+      # -- release title assertion - exact vX.Y.Z (productization contract) ---------
       - name: Assert release title is vX.Y.Z (fail-closed)
         if: ${{ steps.publish.outcome == 'success' }}
         env:
@@ -1052,220 +1031,16 @@ jobs:
           VERSION_NORM: ${{ needs.freeze.outputs.version_norm }}
         run: |
           set -euo pipefail
-          fail() { echo "::error::RELEASE_TITLE_ASSERT: FAIL — $1 (fail-closed)" >&2; exit 1; }
+          fail() { echo "::error::RELEASE_TITLE_ASSERT: FAIL - $1 (fail-closed)" >&2; exit 1; }
           TITLE="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION_NORM" --jq '.name // ""')" \
             || fail "GET release $VERSION_NORM failed"
           [ "$TITLE" = "$VERSION_NORM" ] || fail "release title '$TITLE' != '$VERSION_NORM'"
-          echo "RELEASE_TITLE_ASSERT: OK — $VERSION_NORM"
+          echo "RELEASE_TITLE_ASSERT: OK - $VERSION_NORM"
 
-      # ── §1b S3: Archright/axiom-cli public distribution (cross-repo publish) ──────
-      # The same control confirmation (environment release-authority) approves both the Axiom
-      # release and axiom-cli distribution together — a single ship approval boundary.
-      # Publish procedure = 3 draft steps (create→assets→publish): axiom-cli is a repository with
-      # immutable releases enabled (measured: GET /immutable-releases →
-      # {"enabled":true}), so adding assets immediately after publish (published) is blocked with 422
-      # (measured: run 42554460237 — "Cannot upload assets to an immutable
-      # release"). Follow GitHub's officially recommended workflow ("create as drafts first, attach
-      # all assets, then publish"). The tag is auto-created at publish time
-      # from target_commitish (the axiom-cli main tip captured·pinned in ②)
-      # (it does not exist at draft creation time — measured).
-      # Failure semantics: if axiom-cli publishing fails while the Axiom release already exists
-      # (at any step ①~⑤), this job fails with exit 1 and cleanup-guard
-      # preserves the Axiom release per the "never delete when a release exists" principle.
-      # Partial state on the axiom-cli side (including leftover draft releases) is never auto-deleted
-      # — it is subject to manual reconciliation (no exception even if the partial state is a draft).
-      # Residual retry-path limit: freeze NO-OP (same tag+SHA redispatch)
-      # skips all downstream, so there is no automatic re-publish path for a missing axiom-cli
-      # part — manual reconciliation or a separate revision is required (no overstatement: explicitly recorded).
-      # Full text (measured decision table + official doc citations): docs/spec/gh_immutable_releases_quirks.md
-      - name: Download final distribution assets
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-bundle-final
-          path: /tmp/release-bundle-final
-
-      # Cross-repo publish credentials — a GitHub App with axiom-cli write permission
-      # (axiom-cli-release-authority). The Axiom publish App (axiom-release-
-      # authority) cannot be reused without violating ADR-0024 In Scope #8's Axiom pin,
-      # so it is a separate App (Contents:write, installed only on Archright/axiom-cli).
-      # Secrets are scoped to the release-authority environment (inaccessible outside
-      # the environment — same pattern as RELEASE_AUTHORITY_*).
-      # [operator provisioning steps — this workflow only consumes declaratively]
-      #   1) Create a GitHub App (Contents: read & write, "Only on this
-      #      account" installation limited to the single axiom-cli repository)
-      #   2) App installation → Archright/axiom-cli
-      #   3) Register release-authority environment secrets:
-      #      AXIOM_CLI_RELEASE_APP_ID / AXIOM_CLI_RELEASE_PRIVATE_KEY
-      # If secrets are absent this step fails — no silent bypass (fail-closed).
-      - name: Create axiom-cli App installation token (release-authority)
-        id: cli-app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.AXIOM_CLI_RELEASE_APP_ID }}
-          private-key: ${{ secrets.AXIOM_CLI_RELEASE_PRIVATE_KEY }}
-          owner: Archright
-          repositories: axiom-cli
-          # Least privilege: only contents needed for release(+tag) publishing.
-          permission-contents: write
-
-      - name: Publish binary distribution release to Archright/axiom-cli (§1b)
-        env:
-          GH_TOKEN: ${{ steps.cli-app-token.outputs.token }}
-          FROZEN_SHA: ${{ needs.freeze.outputs.frozen_sha }}
-          VERSION_NORM: ${{ needs.freeze.outputs.version_norm }}
-        run: |
-          set -euo pipefail
-          fail() { echo "::error::AXIOM_CLI_PUBLISH: FAIL — $1" >&2; exit 1; }
-          CLI_REPO="Archright/axiom-cli"
-          ASSETS="/tmp/release-bundle-final"
-          TARBALL="$(ls "$ASSETS"/axiom-bundle-*.tar.gz | head -1)"
-          [ -n "$TARBALL" ] || fail "bundle tarball missing in release-bundle-final artifact"
-          TARBALL_NAME="$(basename "$TARBALL")"
-          for asset in SHA256SUMS manifest.json attestation-bundle.jsonl; do
-            [ -f "$ASSETS/$asset" ] || fail "distribution asset '$asset' missing in release-bundle-final artifact"
-          done
-          BUNDLE_SHA="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
-          BIN_SHA="$(jq -r '.binarySha256' "$ASSETS/manifest.json")"
-          # ① assert absence of existing release/tag/draft — immutable releases: no clobber.
-          #    published release via GET /releases/tags/{tag} (published only),
-          #    git tag via GET /git/ref/tags/{tag}, pending draft via GraphQL
-          #    release(tagName:) (the same
-          #    query gh release upload uses to resolve a draft — the REST list shows eventual-consistency delay
-          #    right after draft creation is observed). POST /releases does not reject duplicate tag_name
-          #    (measured), so this assertion is the only uniqueness gate.
-          #    Any response other than 404/null (5xx/network) is fail-closed FAIL (unclear = cannot proceed).
-          set +e
-          REL_RESP="$(gh api "repos/$CLI_REPO/releases/tags/$VERSION_NORM" 2>&1)"; REL_RC=$?
-          TAG_RESP="$(gh api "repos/$CLI_REPO/git/ref/tags/$VERSION_NORM" 2>&1)"; TAG_RC=$?
-          DRAFT_GQL="$(gh api graphql \
-            -f query='query($owner:String!,$repo:String!,$tag:String!){repository(owner:$owner,name:$repo){release(tagName:$tag){databaseId isDraft}}}' \
-            -f owner=Archright -f repo=axiom-cli -f tag="$VERSION_NORM" 2>&1)"; DRAFT_RC=$?
-          set -e
-          if [ "$REL_RC" -eq 0 ]; then
-            fail "① axiom-cli release $VERSION_NORM already exists (immutable — re-publishing requires a new version)"
-          fi
-          printf '%s' "$REL_RESP" | grep -q 'HTTP 404' || fail "① release check inconclusive (rc=$REL_RC)"
-          if [ "$TAG_RC" -eq 0 ]; then
-            fail "① axiom-cli tag $VERSION_NORM exists without a release — manual reconciliation required"
-          fi
-          printf '%s' "$TAG_RESP" | grep -q 'HTTP 404' || fail "① tag check inconclusive (rc=$TAG_RC)"
-          if [ "$DRAFT_RC" -ne 0 ]; then
-            fail "① draft check inconclusive (rc=$DRAFT_RC)"
-          fi
-          printf '%s' "$DRAFT_GQL" | jq -e 'has("errors") | not' >/dev/null \
-            || fail "① draft check inconclusive (GraphQL response unusable — errors/parse)"
-          printf '%s' "$DRAFT_GQL" | jq -e '.data.repository != null' >/dev/null \
-            || fail "① draft check inconclusive (repository unresolved)"
-          printf '%s' "$DRAFT_GQL" | jq -e '.data.repository.release == null' >/dev/null \
-            || fail "① axiom-cli draft release (pending tag $VERSION_NORM) exists — residue from a previous failed run, manual reconciliation required"
-          echo "AXIOM_CLI_PUBLISH: ① OK — no existing release/tag/draft $VERSION_NORM on $CLI_REPO"
-          # ② create draft Release — it becomes immutable immediately upon publish (published), so
-          #    asset upload is blocked with 422 (measured: run 42554460237); therefore, per GitHub's official
-          #    recommendation (create draft → attach assets → publish), assets are finalized *before*
-          #    publishing. target_commitish captures and pins the current axiom-cli main tip
-          #    — the tag is auto-created from this SHA at publish time (at
-          #    draft creation time it does not exist — measured); the pin keeps the tag target deterministic
-          #    even if main advances between upload/verification (asserted in ⑤).
-          #    Provenance record (Axiom FROZEN_SHA·hashes·verification procedure) is left in the body.
-          BODY="Axiom $VERSION_NORM — binary distribution (productization contract §1b)
-
-          Source: Archright/Axiom@$FROZEN_SHA (release-ship freeze)
-          Assets:
-          - $TARBALL_NAME (sha256 $BUNDLE_SHA)
-          - SHA256SUMS — asset integrity (sha256sum -c SHA256SUMS)
-          - manifest.json — version / sourceCommit / buildSha / binarySha256
-          - attestation-bundle.jsonl — offline verification input
-
-          Customer-side verification (§1b trust model — own GITHUB_TOKEN only,
-          zero Archright API access):
-            sha256sum -c SHA256SUMS
-            gh attestation verify $TARBALL_NAME \
-              --bundle attestation-bundle.jsonl --repo Archright/Axiom \
-              --signer-repo Archright/Axiom
-
-          Bundle layout: ax at bundle root (not bin/), .axiom_root anchor,
-          config/spec/, data/verification_scope.lock + baseline.json +
-          bug_attribution/, SAL 1.0 compliance files (LICENSE, LICENSES/,
-          THIRD-PARTY-NOTICES.md — §5.1/§6.1).
-          Binary ax sha256: $BIN_SHA"
-          CLI_MAIN_SHA="$(gh api "repos/$CLI_REPO/git/ref/heads/main" --jq '.object.sha')" \
-            || fail "② GET $CLI_REPO main tip failed"
-          printf '%s' "$CLI_MAIN_SHA" | grep -qE '^[0-9a-f]{40}$' \
-            || fail "② axiom-cli main tip sha malformed: '$CLI_MAIN_SHA'"
-          DRAFT_RESP="$(gh api "repos/$CLI_REPO/releases" -X POST \
-            -f tag_name="$VERSION_NORM" \
-            -f name="$VERSION_NORM" \
-            -f body="$BODY" \
-            -f target_commitish="$CLI_MAIN_SHA" \
-            -F draft=true)" \
-            || fail "② POST $CLI_REPO draft release failed"
-          RELEASE_ID="$(printf '%s' "$DRAFT_RESP" | jq -r '.id')"
-          printf '%s' "$RELEASE_ID" | grep -qE '^[0-9]+$' \
-            || fail "② draft release id malformed in response: '$RELEASE_ID'"
-          [ "$(printf '%s' "$DRAFT_RESP" | jq -r '.draft')" = "true" ] \
-            || fail "② created release is not a draft — cannot avoid immutable asset blocking, manual reconciliation required"
-          echo "AXIOM_CLI_PUBLISH: ② OK — draft release $VERSION_NORM created (id $RELEASE_ID, tag deferred to publish at ${CLI_MAIN_SHA:0:12})"
-          # ③ upload 4 assets (gh native path — credentials injected via GH_TOKEN).
-          #    gh release upload resolves a draft release by pending tag name
-          #    (gh FetchRelease's parallel GraphQL query — gh ≥ 2.60).
-          gh release upload "$VERSION_NORM" \
-            "$ASSETS/$TARBALL_NAME" \
-            "$ASSETS/SHA256SUMS" \
-            "$ASSETS/manifest.json" \
-            "$ASSETS/attestation-bundle.jsonl" \
-            --repo "$CLI_REPO" \
-            || fail "③ asset upload failed (draft release exists — manual reconciliation required, no automatic deletion)"
-          echo "AXIOM_CLI_PUBLISH: ③ OK — 4 assets uploaded to draft"
-          # ④ Readback verification (performed in draft state — at publish time bytes are already
-          #    verification-complete) — 4 assets exist + download rehash binding
-          #    (asserted by re-fetching actual bytes, not the server-side digest field).
-          #    GET /releases/tags/{tag} is published-only (REST docs:
-          #    "Get a published release with the specified tag"), so the draft is
-          #    queried by the release id obtained in ②.
-          REL_JSON="$(gh api "repos/$CLI_REPO/releases/$RELEASE_ID")" \
-            || fail "④ readback: GET draft release (id $RELEASE_ID) failed"
-          ASSET_COUNT="$(printf '%s' "$REL_JSON" | jq '.assets | length')"
-          [ "$ASSET_COUNT" = "4" ] || fail "④ readback: asset count $ASSET_COUNT != 4"
-          for f in "$TARBALL_NAME" SHA256SUMS manifest.json attestation-bundle.jsonl; do
-            ASSET_ID="$(printf '%s' "$REL_JSON" | jq -r --arg n "$f" '.assets[] | select(.name == $n) | .id' | head -1)"
-            [ -n "$ASSET_ID" ] || fail "④ readback: asset '$f' not found"
-            LOCAL_SHA="$(sha256sum "$ASSETS/$f" | cut -d' ' -f1)"
-            REMOTE_SHA="$(gh api "repos/$CLI_REPO/releases/assets/$ASSET_ID" \
-              -H 'Accept: application/octet-stream' | sha256sum | cut -d' ' -f1)"
-            [ "$REMOTE_SHA" = "$LOCAL_SHA" ] \
-              || fail "④ readback: asset '$f' remote sha256 $REMOTE_SHA != local $LOCAL_SHA"
-          done
-          echo "AXIOM_CLI_PUBLISH: ④ OK — 4 assets byte-verified by re-download (draft state)"
-          # ⑤ publish — PATCH /releases/{id} draft=false. At this point the release becomes
-          #    published·immutable and the tag is auto-created from target_commitish
-          #    (the axiom-cli main tip pinned in ②) (measured). Publish assertions:
-          #    the published-only tag query resolves, immutable is true,
-          #    the 4 assets remain unchanged, and the tag exists at the pinned SHA.
-          gh api "repos/$CLI_REPO/releases/$RELEASE_ID" -X PATCH -F draft=false >/dev/null \
-            || fail "⑤ PATCH draft=false (publish) failed — draft release exists, manual reconciliation required"
-          PUB_JSON="$(gh api "repos/$CLI_REPO/releases/tags/$VERSION_NORM")" \
-            || fail "⑤ publish assert: GET published release by tag failed"
-          [ "$(printf '%s' "$PUB_JSON" | jq -r '.draft')" = "false" ] \
-            || fail "⑤ publish assert: release still draft after PATCH"
-          [ "$(printf '%s' "$PUB_JSON" | jq -r '.immutable')" = "true" ] \
-            || fail "⑤ publish assert: release immutable != true (§1b distribution contract violation — manual review required)"
-          [ "$(printf '%s' "$PUB_JSON" | jq -r '.name // ""')" = "$VERSION_NORM" ] \
-            || fail "⑤ publish assert: release title != $VERSION_NORM (vX.Y.Z policy violation — manual review required)"
-          [ "$(printf '%s' "$PUB_JSON" | jq '.assets | length')" = "4" ] \
-            || fail "⑤ publish assert: asset count != 4 after publish"
-          TAG_SHA="$(gh api "repos/$CLI_REPO/git/ref/tags/$VERSION_NORM" --jq '.object.sha')" \
-            || fail "⑤ publish assert: GET tag $VERSION_NORM failed"
-          [ "$TAG_SHA" = "$CLI_MAIN_SHA" ] \
-            || fail "⑤ publish assert: tag $VERSION_NORM at ${TAG_SHA:0:12} != pinned axiom-cli main ${CLI_MAIN_SHA:0:12}"
-          echo "AXIOM_CLI_PUBLISH: ⑤ OK — published (immutable), tag at axiom-cli main ${CLI_MAIN_SHA:0:12}"
-          echo "AXIOM_CLI_PUBLISH: OK — $CLI_REPO $VERSION_NORM published (bundle sha256 $BUNDLE_SHA)"
-
-      # ── if: always() cleanup guard (ADR-0024) ─────────────────────────────────
-      # check release existence via GET /releases/tags/{version} — if it exists,
-      # never delete it (under any failure mode). For definitive-fail, the publish
-      # step already deleted the tag — here only a defensive cleanup of leftover refs. For uncertain,
-      # tag deletion is forbidden. release-exists = published but subsequent verification failed — manual review.
-      - name: Cleanup guard (never delete when a release exists)
+      # -- if: always() cleanup guard (ADR-0024) -----------------------------------
+      # Never delete a published release. If publishing failed before the tag was
+      # created, remove only the incomplete draft created by this run.
+      - name: Cleanup guard (never delete a published release; remove our draft)
         if: always()
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -1278,33 +1053,25 @@ jobs:
           set -e
           RESULT="${PUBLISH_RESULT:-unknown}"
           if [ "$REL_RC" -eq 0 ]; then
-            echo "CLEANUP: release $VERSION_NORM exists — never deleting (result=$RESULT)"
+            echo "CLEANUP: release $VERSION_NORM exists - never deleting (result=$RESULT)"
             exit 0
           fi
-          case "$RESULT" in
-            uncertain)
-              echo "::error::CLEANUP: UNCERTAIN — tag $VERSION_NORM preserved (manual re-confirmation required, ADR-0024), no release" >&2
-              ;;
-            definitive-fail)
-              set +e
-              gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION_NORM" >/dev/null 2>&1
-              REF_RC=$?
-              set -e
-              if [ "$REF_RC" -eq 0 ]; then
-                gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$VERSION_NORM" >/dev/null 2>&1 \
-                  && echo "CLEANUP: deleting leftover tag ref $VERSION_NORM (release absence confirmed)" \
-                  || { echo "::error::CLEANUP: failed to delete leftover tag ref — manual cleanup required" >&2; exit 1; }
-              else
-                echo "CLEANUP: tag ref $VERSION_NORM absent — cleanup complete"
-              fi
-              ;;
-            *)
-              echo "CLEANUP: no release, result=$RESULT — cleanup deferred (manual review)"
-              ;;
-          esac
+          if [ -n "${RELEASE_ID:-}" ]; then
+            echo "CLEANUP: no published release; deleting incomplete draft id $RELEASE_ID"
+            set +e
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" >/dev/null 2>&1
+            DEL_RC=$?
+            set -e
+            if [ "$DEL_RC" -ne 0 ]; then
+              echo "::error::CLEANUP: failed to delete draft id $RELEASE_ID - manual cleanup required" >&2
+              exit 1
+            fi
+            echo "CLEANUP: draft deleted"
+            exit 0
+          fi
+          echo "CLEANUP: no release and no draft created by this run (result=$RESULT)"
           exit 0
 
-  # ── validation-only-assert — assert that publish was actually skipped ──────────
   validation-only-assert:
     needs: [verify-metadata, full-l2, assert-l2-scope, verify-binary, assemble-bundle, attest-bundle, publish]
     if: ${{ always() && inputs.validation_only }}

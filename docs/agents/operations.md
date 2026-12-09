@@ -354,3 +354,21 @@ U2 slot lifecycle = 폐기된 구현. 이번 전환에서 호출·확장·의존
 ## Deployment Boundary
 
 - `~/.kimi-code`는 배포 대상일 뿐 SSOT 아님 (Repository → deployment adapter → `~/.kimi-code`).
+
+## Release Ship (Axiom-only, v0.7.0+)
+
+`release-ship` publishes only to the `Archright/Axiom` release. Use a
+`validation_only=true` dispatch first when changing the workflow, then dispatch
+the real ship from the current `main` tip:
+
+```bash
+gh workflow run release-ship.yml --repo Archright/Axiom --ref main \
+  -f version=v0.7.0 \
+  -f target_sha="$(git rev-parse origin/main)" \
+  -f validation_only=true
+```
+
+The publish job creates a draft Axiom release, uploads and byte-verifies the
+bundle, `SHA256SUMS`, `manifest.json`, and `attestation-bundle.jsonl`, then
+publishes the draft. Immutable releases block asset upload after publish. The
+`release-authority` environment approval remains required for the publish job.

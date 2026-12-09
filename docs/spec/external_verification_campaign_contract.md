@@ -6,6 +6,13 @@
 > **Related**: [productization_contract.md](./productization_contract.md) (§1b 배포·재현성 결속·exit 5-state·§6 canonical projection), [byo_agent_proposition_contract.md](./byo_agent_proposition_contract.md) (§5 신뢰 경계·§7 Zero-Footprint·§9 2-Job·§10 접근성), [bug_verdict_glossary.md](./bug_verdict_glossary.md) (§2.2 판정 어휘 무신규 원칙), [verifier_build_identity.md](./verifier_build_identity.md) (engineBuildId 64-hex/unmeasured·cert_reconcile fail-closed), [nim_libp2p_bytesview_slice_contract.md](./nim_libp2p_bytesview_slice_contract.md) (§4 out-of-tree replay·§6 7조건 수용 선례), [nim_libp2p_ci_runs_audit_2026-11-09.md](../evidence/nim_libp2p_ci_runs_audit_2026-11-09.md) (§8 이력 분류의 관측 정본)
 > **캠페인 승인 근거**: 승인된 계획 Phase 0 — 본 문서는 그 산출물이다(계약이 구현보다 선행한다, §0.12).
 
+> **Axiom-only distribution amendment (2026-12-09)**: the former
+> `Archright/axiom-cli` public adapter is retired. v0.7.0 publishes the
+> verification bundle only as immutable assets on the `Archright/Axiom`
+> release; external campaign adapter re-provisioning is a follow-up and is not
+> claimed by this release. References to `axiom-cli` below are historical.
+
+
 ---
 
 ## §1. 캠페인 매니페스트 — 7 식별자
