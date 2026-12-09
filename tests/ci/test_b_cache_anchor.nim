@@ -41,9 +41,9 @@
 ##   (k10) 미커밋 오염 → identity 불변 (git 객체 유도)
 ##   (k11) src/generated 변경 → identity 불변
 ##   (k12) 정적 클로저 검증 — src staticRead/spec() 대상 전부 keygen 소화
-##   (k13) test key-namespace → A/B 키 격리, 빈 namespace → 프로덕션 형태 불변
-##   (k14) action body 변경 → script_hash 기반 A/B 키 1회 회전
-##   (k15) invalid namespace → keygen FAIL (fail-closed)
+##   (k13) test key-namespace -> A/B key isolation; empty namespace keeps production shape
+##   (k14) action body change -> script_hash-based A/B key rotates once
+##   (k15) invalid namespace -> keygen FAIL (fail-closed)
 ##
 ## fixture는 임시 디렉터리(/tmp)에서 만들며 작업 저장소를 건드리지 않는다.
 
