@@ -538,7 +538,8 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
     uapReq: UniversalPipelineRequest;
     uapOutput: UniversalPipelineResult;
     obligationVerdict: Option[ObligationGenerationResultKind] = none(ObligationGenerationResultKind);
-    evidence: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence)): FinalReportResult {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+    evidence: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence);
+    inductiveValid: bool = false): FinalReportResult {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Determine verification status, build final OrchestrationNodeReport.
   ## Certificate writing is deferred to main thread for single-threaded I/O safety.
   ## P6: `obligationVerdict` carries the actual obligation-generation verdict kind
@@ -561,7 +562,7 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
   # the cert-write path downstream.
   let status =
     if kernelVerified: orchestrationVerified
-    elif chcCandidate: orchestrationInductiveValid
+    elif chcCandidate or inductiveValid: orchestrationInductiveValid
     elif z3Verified: orchestrationVerified
     else: orchestrationProofFailed
 
@@ -572,7 +573,7 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
   # z3Passed is read from smtTrack.solverStatus == "unsat"; leanKernelVerified
   # from leanTrack.verified. A CHC candidate is Z3-only evidence, so it maps to
   # vtZ3Only (candidate status), never to a Lean/dual tier.
-  let tier = if chcCandidate: vtZ3Only else: tierFromResults(z3Verified, kernelVerified)
+  let tier = if chcCandidate or inductiveValid: vtZ3Only else: tierFromResults(z3Verified, kernelVerified)
   let assuranceTier =
     if tier == vtNone: tierLabel(tier)  ## "none" — evidence exists, solvers did not pass
     else: tierLabel(tier)
