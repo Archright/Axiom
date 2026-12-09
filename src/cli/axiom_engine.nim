@@ -798,8 +798,7 @@ proc runBatchVerification*(
                      else: "certYellow"
         manifest.mergeResult(
           cert.functionName, modulePath, cert.irHash,
-          status, $cert.solverMethod,
-          if i < irResults.len: irResults[i].carrierName else: none(string))
+          status, $cert.solverMethod, if i < irResults.len: irResults[i].carrierName else: none(string))
     if irBatch.certificates.len > 0:
       # Single persist at the loop boundary: entries accumulate in memory via
       # mergeResult, the manifest authority proc writes exactly once per batch.

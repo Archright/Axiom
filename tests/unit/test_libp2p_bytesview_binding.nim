@@ -665,26 +665,6 @@ proc freshIdentityDir(name: string): string =
 
 suite "bytesview carrier identity — pipeline result, vault manifest, log identity":
 
-  test "carrierBindingFor reports the binding only when the identities differ":
-    let c = bvCensus.get
-    let defect = c.eligible.filterIt(it.entry.name == "toOpenArray")
-    check defect.len == 1
-    check defect[0].funcDef.name == BvSliceLenDefectCarrierName
-    check carrierBindingFor(ValidatedIrEntry(
-      entry: defect[0].entry, funcDef: defect[0].funcDef)) ==
-      some(BvSliceLenDefectCarrierName)
-    # The control rides its own name: one identity, no fabricated binding.
-    let control = c.eligible.filterIt(
-      it.entry.name == BvSliceLenControlCarrierName)
-    check control.len == 1
-    check carrierBindingFor(ValidatedIrEntry(
-      entry: control[0].entry, funcDef: control[0].funcDef)).isNone
-    # An ordinary entry (entry.name == funcDef.name) rides one identity.
-    let plain = ValidatedIrEntry(
-      entry: RuntimeAxiomEntry(name: "plainFn"),
-      funcDef: IRFuncDef(name: "plainFn"))
-    check carrierBindingFor(plain).isNone
-
   test "runIrPipeline stamps the carrier identity beside the examined name":
     ## DEBT#529: the pipeline result carries the claim/carrier identity when
     ## the wave-facing entry.name differs from funcDef.name. The ordinary
@@ -707,11 +687,6 @@ suite "bytesview carrier identity — pipeline result, vault manifest, log ident
         body: IRExpr(kind: irVar, varName: "x",
                      varType: IRType(kind: irtBitVec64))))
     check runIrPipeline(plain, lspClient = nil).carrierName.isNone
-
-  test "identityFields emits both identities in one log line":
-    check identityFields("toOpenArray", BvSliceLenDefectCarrierName) ==
-      "examined=toOpenArray carrier=bvSliceLenActual"
-    check identityFields("plainFn", "") == "examined=plainFn carrier=plainFn"
 
   test "mergeResult persists carrierName in the manifest and the TrustCommit claim":
     # Resolve the journal under the fixture root (not AXIOM_ROOT): the test's

@@ -547,7 +547,7 @@ func deriveKernelClaim(funcDef: IRFuncDef): VerifiedClaim {.raises: [].} =
   )
   deriveClaim(ctx, apV1)
 
-func identityFields*(examined, carrier: string): string {.raises: [].} =
+func identityFields(examined, carrier: string): string {.raises: [].} =
   ## One log identity per entry: the wave-facing examined symbol AND the
   ## claim/carrier identity together, so no reader must know the rename rule
   ## to correlate [classify]/[ir-cas] with the census. An empty carrier falls
@@ -1520,7 +1520,7 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
         obligationCount: generatedCount)
     )
 
-func carrierBindingFor*(ve: ValidatedIrEntry): Option[string] {.raises: [], axiomDecision.} =
+func carrierBindingFor(ve: ValidatedIrEntry): Option[string] {.raises: [], axiomDecision.} =
   ## The explicit carrier-to-examined-symbol binding of a validated entry.
   ## The claim identity is `funcDef.name`; the wave-facing identity is
   ## `entry.name`. `some(carrier)` ONLY when they differ (a wave-faced
