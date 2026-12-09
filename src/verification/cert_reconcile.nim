@@ -189,7 +189,7 @@ proc projectDefinition*(
 proc buildClaimBuckets*(
   journalBaseDir: string
 ): Result[ClaimBuckets, ProjectionError] {.
-    axiomDecision(id = "DECISION-0669", reason = "Single-pass O(J) index of the trust journal by claim identity (modulePath::functionName); each tracked certificate then looks up its own bucket in O(1)", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v33"), axiomDebt: "#683".} =
+    axiomDecision(id = "DECISION-0669", reason = "Single-pass O(J) index of the trust journal by claim identity (modulePath::functionName); each tracked certificate then looks up its own bucket in O(1)", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v33")} =
   ## Single-pass O(J) index of the trust journal by claim identity
   ## (modulePath::functionName). Build ONCE, then each tracked certificate
   ## looks up its own bucket in O(1). Handles v1 flat claims and v2
