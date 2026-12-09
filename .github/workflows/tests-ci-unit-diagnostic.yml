@@ -74,6 +74,20 @@ jobs:
         run: |
           set -euo pipefail
           nim c -r --hints:off --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath --nimcache:build/nimcache/tests_ci_unit_diag -o:build/tests_ci_unit_diag/test_admission_check_stages tests/ci/test_admission_check_stages.nim
+      - name: "Diagnostic: merge_group closure subject contract (test_merge_group_closure_ref)"
+        # Extracts the producer steps from runner-pool-acceptance.yml, builds a
+        # stale-base merge fixture (G = B + H, with a base-side closure
+        # rotation), and pins H=parent2(G) as the execution-closure subject.
+        # Needs bash + git + PyYAML; PyYAML is asserted fail-fast. Failure is a
+        # RED diagnostic signal in this job's log; it does not gate merges.
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml'
+          mkdir -p build/tests_ci_unit_diag
+          nim c -r --hints:off --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath \
+            --nimcache:build/nimcache/tests_ci_unit_diag_mg_closure \
+            -o:build/tests_ci_unit_diag/test_merge_group_closure_ref \
+            tests/ci/test_merge_group_closure_ref.nim
       - name: "Diagnostic: merge-queue rearm outcome-aware contract (test_merge_queue_rearm)"
         # Unlike test_admission_check_stages, this source executes the shipped
         # run: scalars of merge-queue-rearm.yml conditions 0/8/9 against a
