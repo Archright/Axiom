@@ -148,6 +148,15 @@ inputs:
       populated either way; a-cache-hit/b-cache-hit stay empty in this mode.
     required: false
     default: 'false'
+  key-namespace:
+    description: >-
+      TEST-ONLY cache namespace. Empty (default) leaves production A/B keys
+      unchanged. Non-empty must match [A-Za-z0-9._-]+ and is inserted into the
+      A/B key prefix so a fault-injection test can seed and restore a partial
+      ~/.nimble without ever colliding with the production namespace. No
+      production caller sets this input.
+    required: false
+    default: ''
   provision-scope:
     description: >-
       Toolchain provisioning scope. 'full' (default): restore + verify all
@@ -208,6 +217,16 @@ outputs:
   b-key:
     description: 'B-layer cache key (for the caller-side B save step)'
     value: ${{ steps.keygen.outputs.b-key }}
+  a-key:
+    description: >-
+      A-layer cache key. Exposed for deterministic fault-injection tests and
+      cache-key rotation checks; production callers do not need to consume it.
+    value: ${{ steps.keygen.outputs.a-key }}
+  b-prefix:
+    description: >-
+      B-layer key prefix. Production is 'axiom-b-'; a non-empty test
+      key-namespace produces a test-only prefix.
+    value: ${{ steps.keygen.outputs.b-prefix }}
   b-identity:
     description: >-
       The identity unit embedded in b-key: the compile-participating
@@ -284,6 +303,19 @@ runs:
           a_prefix="axiom-a-nim-"
         else
           a_prefix="axiom-a-"
+        fi
+        # Test-only namespace (empty in production). Keep the production key
+        # formula byte-identical when the input is empty; the non-empty branch
+        # exists so a deterministic fault-injection test can seed/restore a
+        # partial ~/.nimble in an isolated namespace without production
+        # collision. The action body itself is part of script_hash, so adding
+        # this branch rotates every key exactly once (documented one-shot cold).
+        key_namespace="${{ inputs.key-namespace }}"
+        if [ -n "$key_namespace" ]; then
+          case "$key_namespace" in
+            *[!A-Za-z0-9._-]*) echo "::error::key-namespace must match [A-Za-z0-9._-]+" >&2; exit 1 ;;
+          esac
+          a_prefix="${a_prefix}${key_namespace}-"
         fi
         # nim scope binds the architecture and the nim version into the key:
         # a toolchain provisioned for another arch/version must never be
@@ -393,9 +425,14 @@ runs:
         # A-fingerprint (A change invalidates B by construction).
         recipe_hash="$(sha256sum Makefile config.nims config/effects.nims src/gate/config.nims | sha256sum | cut -c1-32)"
         a_fp="$(printf '%s' "$a_key" | sha256sum | cut -c1-32)"
-        b_key="axiom-b-${b_identity}-${recipe_hash}${a_fp}"
+        b_prefix="axiom-b-"
+        if [ -n "$key_namespace" ]; then
+          b_prefix="axiom-b-${key_namespace}-"
+        fi
+        b_key="${b_prefix}${b_identity}-${recipe_hash}${a_fp}"
         echo "a-key=$a_key" >> "$GITHUB_OUTPUT"
         echo "b-key=$b_key" >> "$GITHUB_OUTPUT"
+        echo "b-prefix=$b_prefix" >> "$GITHUB_OUTPUT"
         echo "b-identity=$b_identity" >> "$GITHUB_OUTPUT"
         echo "b-probe-tree=$b_probe_tree" >> "$GITHUB_OUTPUT"
         echo "gcc-fp=$gcc_fp" >> "$GITHUB_OUTPUT"
@@ -494,8 +531,55 @@ runs:
         esac
         echo "AXIOM_CACHE_A_RESTORE: DISCARDED — non-exact restore (exact-hit=${{ steps.a-restore.outputs.cache-hit }}); native install runs (fail-closed: cache is acceleration, never evidence)"
 
+    - name: A-layer Nimble lock closure (restored ~/.nimble package set)
+      # Direct package-closure check before A_VERIFY can emit OK. The stamp
+      # written by "Install project Nim dependencies" is a materialization
+      # witness, not proof that every lock package directory is still present:
+      # a partial cache can carry a matching stamp. Verify the actual pkgs2
+      # directories against nimble.lock here; on failure discard the A payload
+      # so the native install path runs and A_VERIFY is skipped (never emits
+      # a false OK). The nim package is excluded because it is the compiler
+      # itself (verified by the version check below), not a pkgs2 dependency.
+      if: inputs.keygen-only != 'true' && inputs.skip-a-restore != 'true' && steps.a-restore.outputs.cache-hit == 'true' && inputs.provision-scope != 'runtime'
+      id: a-nimble
+      shell: bash
+      run: |
+        set -uo pipefail
+        fail_closure() {
+          case "${{ inputs.provision-scope }}" in
+            nim) rm -rf "$HOME/.nimble" "$HOME/.choosenim" ;;
+            *)   rm -rf "$HOME/.choosenim" "$HOME/.elan" "$HOME/.nimble" ;;
+          esac
+          rm -f "$HOME/.local/bin/z3" "$HOME/.local/bin/jq"
+          echo "AXIOM_CACHE_A_NIMBLE: FAIL — $1"
+          echo "AXIOM_CACHE_A_VERIFY: FAIL — Nimble lock closure: $1"
+          echo "AXIOM_CACHE_A_NIMBLE: DISCARDED — native install runs (fail-closed: cache is acceleration, never evidence)"
+          echo "lock-complete=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        }
+        [ -f nimble.lock ] || fail_closure "nimble.lock missing"
+        [ -d "$HOME/.nimble/pkgs2" ] || fail_closure "~/.nimble/pkgs2 missing"
+        missing="$(python3 - "$HOME/.nimble/pkgs2" <<'PY'
+        import glob, json, os, sys
+        pkgs_dir = sys.argv[1]
+        with open("nimble.lock") as f:
+            lock = json.load(f)
+        missing = []
+        for name, meta in lock.get("packages", {}).items():
+            if name == "nim":
+                continue
+            version = str(meta.get("version", ""))
+            if not version or not glob.glob(os.path.join(pkgs_dir, f"{name}-{version}-*")):
+                missing.append(name + "-" + version)
+        print(", ".join(missing))
+        PY
+        )" || fail_closure "Nimble lock closure parse failed"
+        [ -z "$missing" ] || fail_closure "Nimble lock closure incomplete; missing package dirs: $missing"
+        echo "AXIOM_CACHE_A_NIMBLE: OK — Nimble lock closure complete (lock=$(sha256sum nimble.lock | cut -d' ' -f1))"
+        echo "lock-complete=true" >> "$GITHUB_OUTPUT"
+
     - name: A-layer fingerprint verify (restored version strings + OS fingerprints vs key-derived expectations)
-      if: steps.a-restore.outputs.cache-hit == 'true'
+      if: steps.a-restore.outputs.cache-hit == 'true' && (inputs.provision-scope == 'runtime' || steps.a-nimble.outputs.lock-complete == 'true')
       id: a-verify
       shell: bash
       run: |
@@ -623,6 +707,7 @@ runs:
         # (b-identity).
         EXPECT_BUILD_SHA: ${{ steps.keygen.outputs.b-identity }}
         EXPECT_B_KEY: ${{ steps.keygen.outputs.b-key }}
+        EXPECT_B_PREFIX: ${{ steps.keygen.outputs.b-prefix }}
         # Trusted-input re-derivation input: a_fp = sha256(a-key)[:32], the
         # same chain the keygen used to compose b-key. Keygen output, not a
         # payload value.
@@ -658,12 +743,13 @@ runs:
         # same formula — keygen composes b-key identically.
         expect = os.environ["EXPECT_B_KEY"]
         build_sha = os.environ["EXPECT_BUILD_SHA"]
+        b_prefix = os.environ.get("EXPECT_B_PREFIX", "axiom-b-")
         inner = "".join(
             hashlib.sha256(open(rf, "rb").read()).hexdigest() + "  " + rf + "\n"
             for rf in ("Makefile", "config.nims", "config/effects.nims", "src/gate/config.nims"))
         recipe_hash = hashlib.sha256(inner.encode()).hexdigest()[:32]
         a_fp = hashlib.sha256(os.environ["A_KEY"].encode()).hexdigest()[:32]
-        derived = "axiom-b-%s-%s%s" % (build_sha, recipe_hash, a_fp)
+        derived = "%s%s-%s%s" % (b_prefix, build_sha, recipe_hash, a_fp)
         print("AXIOM_CACHE_B_VERIFY: anchor — derivation source identity=%s recipe=%s a_fp=%s (recomputed from trusted inputs, not read from the payload)" % (build_sha[:12], recipe_hash, a_fp))
         if derived != expect:
             print("AXIOM_CACHE_B_VERIFY: FAIL — re-derived identity %r != keygen expectation %r (keygen/env wiring drift)" % (derived, expect))
@@ -1385,12 +1471,33 @@ runs:
         set -euo pipefail
         LOCK_SHA=$(sha256sum nimble.lock | cut -d' ' -f1)
         STAMP=$HOME/.nimble/pkgs2/.axiom-lock-stamp
-        if [ -f "$STAMP" ] && [ "$(cat $STAMP)" = "$LOCK_SHA" ]; then
+        closure_ok=false
+        missing=""
+        if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$LOCK_SHA" ]; then
+          if missing="$(python3 - "$HOME/.nimble/pkgs2" <<'PY'
+        import glob, json, os, sys
+        pkgs_dir = sys.argv[1]
+        with open("nimble.lock") as f:
+            lock = json.load(f)
+        missing = []
+        for name, meta in lock.get("packages", {}).items():
+            if name == "nim":
+                continue
+            version = str(meta.get("version", ""))
+            if not version or not glob.glob(os.path.join(pkgs_dir, f"{name}-{version}-*")):
+                missing.append(name + "-" + version)
+        print(", ".join(missing))
+        PY
+          )" && [ -z "$missing" ]; then
+            closure_ok=true
+          fi
+        fi
+        if [ "$closure_ok" = "true" ]; then
           echo "lock-complete=true" >> "$GITHUB_OUTPUT"
-          echo "AXIOM_CACHE_A_SAVE: lock-complete — ~/.nimble materialized from current lock (save allowed)"
+          echo "AXIOM_CACHE_A_SAVE: lock-complete — ~/.nimble materialized from current lock and package dirs present (save allowed)"
         else
           echo "lock-complete=false" >> "$GITHUB_OUTPUT"
-          echo "AXIOM_CACHE_A_SAVE: lock-incomplete — partial ~/.nimble must never win the first-save race (save withheld)"
+          echo "AXIOM_CACHE_A_SAVE: lock-incomplete — partial ~/.nimble must never win the first-save race (save withheld; missing=${missing:-stamp-or-lock mismatch})"
         fi
 
     - name: A-layer save authority (verified payload only)
@@ -1407,7 +1514,7 @@ runs:
         allowed=false
         case "${{ inputs.provision-scope }}" in
           runtime) allowed=true ;;
-          nim)     if [ -f "$RUNNER_TEMP/.axiom-nim-toolchain-verified" ]; then allowed=true; fi ;;
+          nim)     if [ -f "$RUNNER_TEMP/.axiom-nim-toolchain-verified" ] && [ "${{ steps.a-complete.outputs.lock-complete }}" = "true" ]; then allowed=true; fi ;;
           *)       if [ "${{ steps.a-complete.outputs.lock-complete }}" = "true" ]; then allowed=true; fi ;;
         esac
         echo "save-allowed=$allowed" >> "$GITHUB_OUTPUT"
