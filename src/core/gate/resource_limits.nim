@@ -11,9 +11,8 @@ when defined(posix):
   import std/posix
 import core/interfaces/logging_hub
 import ../types/results
-import core/trusted/axiom_pragmas_lite
 
-proc raiseRlimitNoFile*(): Result[bool, string] {.raises: [], axiomDecision.} =
+proc raiseRlimitNoFile*(): Result[bool, string] {.raises: [].} =
   ## Raise the per-process open-file-descriptor limit to 65536.
   ## Returns Ok(true) on success, Err(message) on failure (logs warning to stderr).
   ## Malebolgia spawn creates many threads + pipes; the default ulimit
