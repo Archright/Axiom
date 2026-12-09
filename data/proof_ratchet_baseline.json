@@ -1,13 +1,13 @@
 {
   "contract": "axiom.proof-ratchet-baseline.v1",
   "semantics": "exact-inventory-lock",
-  "inventoryDigest": "fc52601b99b71fe8ea9057ed595af7f70ab08027dc8c1ece8888d246f370df3c",
+  "inventoryDigest": "2ace834873924230d7f343b716a8c317c52e2b78e9baf0df81e689cd37d7c433",
   "inventory": {
     "contract": "axiom.proof-ratchet-baseline.v1",
     "semantics": "exact-inventory-lock",
     "subject": {
-      "sha": "e8e1202f38d18ed0ea5459475253336a10b0611e",
-      "tree": "bcf11730b6fae1d47129f24056776972ec48ec43"
+      "sha": "457bb8710b767a81768ec374c8eb5e709c1aae28",
+      "tree": "55eab56213c455072f89b98eb786bb520e63a694"
     },
     "scope": {
       "lockDigest": "9afe385145e2b0997fe4b0b366dd058df32851250b47351969858700d4e98fb1",
@@ -39,25 +39,25 @@
       "requiredCount": 4,
       "notRequiredCount": 9,
       "unresolvedDecisionCount": 0,
-      "satisfiedCount": 2,
-      "unsatisfiedCount": 1,
+      "satisfiedCount": 1,
+      "unsatisfiedCount": 2,
       "pendingCount": 1,
-      "contestedCount": 1,
-      "satisfiedByFresh": 2,
+      "contestedCount": 0,
+      "satisfiedByFresh": 1,
       "satisfiedByReused": 0,
       "preSievedCount": 9,
-      "attemptedCount": 4,
-      "notAttemptedCount": 9,
+      "attemptedCount": 3,
+      "notAttemptedCount": 10,
       "freshExecutionCount": 3,
-      "executedCount": 4,
-      "proofFailedCount": 1,
+      "executedCount": 3,
+      "proofFailedCount": 2,
       "timeoutUnsatCount": 0,
       "reuseEligibleRowCount": 0,
       "reuseRejectedRowCount": 0
     },
     "runOutcome": {
       "planComplete": true,
-      "executionComplete": true,
+      "executionComplete": false,
       "verificationComplete": false,
       "verdict": "FAIL"
     },
@@ -73,8 +73,8 @@
       {
         "unitId": "src/core/orchestrator/orchestrator_topology_worker.nim::calcDynamicTimeoutCore",
         "requirementDecision": "REQUIRED",
-        "verificationOutcome": "PENDING",
-        "consistency": "CONTESTED",
+        "verificationOutcome": "UNSATISFIED",
+        "consistency": "CONSISTENT",
         "executionEvidence": "ATTEMPTED",
         "satisfactionSource": "NONE"
       },
@@ -105,10 +105,10 @@
       {
         "unitId": "src/core/topology/topology_dependency.nim::proximityScore",
         "requirementDecision": "REQUIRED",
-        "verificationOutcome": "SATISFIED",
+        "verificationOutcome": "PENDING",
         "consistency": "CONSISTENT",
-        "executionEvidence": "ATTEMPTED",
-        "satisfactionSource": "FRESH"
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "NONE"
       },
       {
         "unitId": "src/core/topology/topology_engine.nim::findTopologyMetricIndex",
@@ -170,8 +170,8 @@
   },
   "provenance": {
     "workflow": "fresh-prove-observation",
-    "runId": "48149208342",
-    "runUrl": "https://github.com/Archright/Axiom/actions/runs/48149208342"
+    "runId": "48223334619",
+    "runUrl": "https://github.com/Archright/Axiom/actions/runs/48223334619"
   },
   "normalization": {
     "unitFields": [
