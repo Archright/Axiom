@@ -764,12 +764,12 @@ proc stage3Proof*(
   finalReport.complexity = prev.complexity
 
   # P3b: Only orchestrationVerified (Lean kernel ACCEPT) is treated as
-  # a fully verified success. Z3-only candidate evidence is a success
+  # a fully verified success. Z3-only/CHC candidate evidence is a success
   # in the sense that evidence was produced, but it is NOT consumed as
   # a verified result downstream. Both statuses enter the success path
   # so the report is recorded and circuit-breaker logic runs; only
   # orchestrationVerified triggers cert write.
-  let isSuccess = finalReport.status in {orchestrationVerified}
+  let isSuccess = finalReport.status in {orchestrationVerified, orchestrationInductiveValid}
 
   var ctx = ProvenOutput(
     nodeId: nodeId, nodeIdStr: nodeIdStr,
@@ -1295,7 +1295,7 @@ proc runBatchUapOrchestration*(
 
           # Circuit Breaker: track verification success/failure
           if proven.summary.provenLayer in {
-              plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge}:
+              plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge, plkUnknown}:
             leanstralFailureStreak = 0
           else:
             inc leanstralFailureStreak
@@ -1336,7 +1336,8 @@ proc runBatchUapOrchestration*(
               # alone does not constitute persistence.
               persistFailures.add(nodeIdStr & ": certificate write failed for " & certDir / (irHash & ".json"))
               logError("loop_driver", "PERSIST FAIL: " & nodeIdStr &
-                " — verified but certificate not written to " & certDir)
+                " — verified but certificate not written to " & certDir &
+                (if certLogLines.len > 0: " (writer: " & certLogLines.join("; ") & ")" else: ""))
             else:
               # R8 persist leg: a promotable v3 cert written in this run MUST be
               # promoted to the runtime canonical vault (data/trusted/certificates/).

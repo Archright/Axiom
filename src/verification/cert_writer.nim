@@ -318,7 +318,12 @@ proc writeCertificateFromUapResult*(
     let kaaEff = if kaa.isSome: kaa elif ev.isSome: some(ev.get().kaa)
                  else: none(KernelAcceptanceAttestation)
     if not dirExists(certDir):
-      discard existsOrCreateDirOpt(certDir)
+      try:
+        createDir(certDir)
+      except CatchableError as e:
+        logLines.add("  -> [Warning] UAP certificate dir create failed: " & e.msg)
+        result = false
+        return
     var certJson = newJObject()
     certJson["modulePath"] = newJString(modulePath)
     certJson["functionName"] = newJString(functionName)
@@ -357,6 +362,18 @@ proc writeCertificateFromUapResult*(
     # Empty-digest structural-path semantics (verifier UAP intent) are unaffected.
     let leanEvidenceBound = effectiveLeanProposition.len > 0
     let leanVerified = effectiveLeanKernelVerified and leanEvidenceBound
+    # Provenance is derived from the execution that actually happened. A Lean
+    # kernel acceptance must never inherit the Z3 build version, and a
+    # structural/no-solver path must not name either engine.
+    let solverEngine =
+      if z3Executed: "z3"
+      elif leanVerified: "lean"
+      else: "none"
+    let solverVersion =
+      case solverEngine
+      of "z3": BuildEnvZ3Version
+      of "lean": PinnedLeanToolchainVersion
+      else: ""
     let tier = tierFromResults(z3Passed, leanVerified)
     if verifiedClaim.isSome:
       let claim = verifiedClaim.get()
@@ -400,7 +417,7 @@ proc writeCertificateFromUapResult*(
       "vacuityChecked": true,
       "vacuityProven": effectiveLeanKernelVerified and vacuityProven,
 
-      "solverVersion": BuildEnvZ3Version,
+      "solverVersion": (if z3Executed: BuildEnvZ3Version else: ""),
       "solverProvenance": (if z3Passed: "spZ3SAT" else: "spHeuristic"),
       "z3Executed": z3Executed
     }
@@ -522,8 +539,8 @@ proc writeCertificateFromUapResult*(
     # engine is derived from the honest z3Executed binding above — the structural
     # path (no solver input) can never claim a z3 engine here.
     certJson["solverInvocation"] = %*{
-      "engine": if z3Executed: "z3" elif leanVerified: "lean" else: "none",
-      "version": BuildEnvZ3Version,
+      "engine": solverEngine,
+      "version": solverVersion,
       "strategy": winningStrategy,
       "mode": winningStrategy
     }
@@ -637,22 +654,24 @@ proc writeCertificateFromUapResult*(
     }
 
     if verifiedClaim.isSome:
-      if not commitTrustCommitRecord(logLines, certDir, z3outTrustCommit(
-          modulePath, functionName, solverStatus, effectiveLeanProposition, semanticProfileId,
-          effectiveLeanKernelVerified, negativeTestResult, vacuityProven, smtlib2, irHash)):
-        result = false
-        return
+      if z3Executed:
+        if not commitTrustCommitRecord(logLines, certDir, z3outTrustCommit(
+            modulePath, functionName, solverStatus, effectiveLeanProposition, semanticProfileId,
+            effectiveLeanKernelVerified, negativeTestResult, vacuityProven, smtlib2, irHash)):
+          result = false
+          return
 
       if not commitTrustCommitRecord(logLines, certDir,
           v2VerifiedTrustCommit(verifiedClaim.get(), semanticProfileId, modulePath, functionName, solverStatus, irHash)):
         result = false
         return
     else:
-      if not commitTrustCommitRecord(logLines, certDir, z3outTrustCommit(
-          modulePath, functionName, solverStatus, effectiveLeanProposition, semanticProfileId,
-          effectiveLeanKernelVerified, negativeTestResult, vacuityProven, smtlib2, irHash)):
-        result = false
-        return
+      if z3Executed:
+        if not commitTrustCommitRecord(logLines, certDir, z3outTrustCommit(
+            modulePath, functionName, solverStatus, effectiveLeanProposition, semanticProfileId,
+            effectiveLeanKernelVerified, negativeTestResult, vacuityProven, smtlib2, irHash)):
+          result = false
+          return
 
     # v3 persistence: portable self-describing projection file. The TrustCommit
     # journal remains the authoritative SSOT; this file is the canonical
@@ -665,7 +684,10 @@ proc writeCertificateFromUapResult*(
 
     result = true
   except CatchableError as e:
-    logLines.add("  -> [Warning] Failed to write UAP certificate: " & e.msg)
+    let dirState =
+      " (cwd=" & getCurrentDir() & ", certDirExists=" & $dirExists(certDir) &
+      ", certDirIsFile=" & $fileExists(certDir) & ")"
+    logLines.add("  -> [Warning] Failed to write UAP certificate: " & e.msg & dirState)
     result = false
 proc cleanOrphanCertificates*(certDir: string; expectedIrHashes: seq[string]) {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var keepSet = initHashSet[string]()
