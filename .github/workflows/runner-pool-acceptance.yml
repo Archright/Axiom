@@ -435,8 +435,32 @@ jobs:
             HEAD="$(git rev-parse HEAD)"
           fi
           HEAD="${HEAD:-HEAD}"
+          # merge_group: HEAD is the tested merge commit G (base + PR head).
+          # The execution-closure subject is the PR head H = parent2(G)
+          # (ADR-0033); G's tree includes the base-side closure rotation and
+          # is therefore not a valid execution-closure substrate. Keep
+          # HEAD=G for the candidate-delta axes, but publish H separately for
+          # the closure axis (#1157).
+          if [ "${{ github.event_name }}" = "merge_group" ]; then
+            PARENT_COUNT="$(git rev-list --parents -n 1 "$HEAD" | awk '{print NF-1}')"
+            [ "$PARENT_COUNT" -eq 2 ] || {
+              echo "FAIL: merge_group head $HEAD has $PARENT_COUNT parents (expected 2; H=parent2 undefined; fail-closed)" >&2
+              exit 1
+            }
+            H="$(git rev-parse --verify -q "$HEAD^2^{commit}")" || {
+              echo "FAIL: merge_group head $HEAD parent2 is not a commit (H unresolvable; fail-closed)" >&2
+              exit 1
+            }
+            printf '%s' "$H" | grep -qE '^[0-9a-f]{40}$' || {
+              echo "FAIL: merge_group H='$H' not 40-hex (fail-closed)" >&2
+              exit 1
+            }
+          else
+            H="$HEAD"
+          fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
+          echo "h=$H" >> "$GITHUB_OUTPUT"
 
       # ────────────────────────────────────────────────────────────────
       # B-full-tree oracle/gate compile (ADR C2 Gate A — the verifier compiles only on B,
@@ -480,8 +504,9 @@ jobs:
       # Oracle evidence production (SL-10 — same scope gate as decide, prepared before it):
       # 5-axis oracle-evidence.json — independent evidence that is the basis when
       # select decides e.g. mode=none. Only the executionClosure axis is analyzed by the B-build deriver
-      # as H via --ref git objects (no working tree, ADR C2), and the other 4 axes use Δ (the B..H file
-      # list — git objects) versus the static member set, i.e. absence of intersection. Consumer contract:
+      # as H via --ref git objects (no working tree, ADR C2), and the other 4 axes use Δ (the B..HEAD file
+      # list — git objects) versus the static member set, i.e. absence of intersection. In merge_group
+      # H is parent2(G) while HEAD is the tested candidate G (ADR-0033). Consumer contract:
       # produce identically to the re-derivation of proof_reconcile_gate (Phase 2c) —
       #   · derivationDigest = sha256(normalized document minus derivationDigest;
       #     key sort+compact, jq -cS — same bytes as the gate canonicalJson)
@@ -490,8 +515,9 @@ jobs:
       #     path == m or m+"/" prefix) re-derivation
       #   · executionClosure.digest = sha256(byte-sorted closure lines join("\n"),
       #     trailing newline removed — same normalization as the gate d re-derivation)
-      #   · identity.lockfileDigest = sha256(H tree nimble.lock) — the gate
-      #     compares against the working directory file (CI clean checkout == HEAD)
+      #   · identity.lockfileDigest = sha256(HEAD tree nimble.lock) — the gate
+      #     compares against the working directory file (CI clean checkout == HEAD;
+      #     identity stays on the tested checkout G in merge_group, not the closure H)
       # The envHashInputs members were confirmed by directly reading the actual envHash static inputs
       # of config.nims:404-421 (8 files + src/gate/manifest.d/*.json glob).
       # deriver exit≠0 = this step fails = evidence not published (fail-closed, no 0
@@ -502,12 +528,20 @@ jobs:
           set -euo pipefail
           B="${{ steps.base.outputs.base }}"
           HEAD="${{ steps.base.outputs.head }}"
-          # Δ = B..H changed file list (git objects — independent of working tree; same
-          # git diff --name-only two-dot derivation as the gate gitChangedPaths)
+          H="${{ steps.base.outputs.h }}"
+          printf '%s' "$H" | grep -qE '^[0-9a-f]{40}$' || {
+            echo "FAIL: H='$H' not a 40-hex OID — closure subject unresolvable (fail-closed)" >&2
+            exit 1
+          }
+          # Δ = B..HEAD changed file list (git objects — independent of working tree; same
+          # git diff --name-only two-dot derivation as the gate gitChangedPaths).
+          # HEAD remains the tested candidate (G in merge_group); only the
+          # execution-closure subject below is H.
           DELTA="$(git diff --name-only "$B" "$HEAD" 2>/dev/null || git ls-tree -r --name-only HEAD)"
           DELTA_J="$(printf '%s' "$DELTA" | jq -Rs 'split("\n") | map(select(length > 0))')"
           # (1) executionClosure — B-build deriver: analyzes H only as --ref git objects
-          CLOSURE="$(bin/derive_checker_closure --ref "$HEAD" || { echo FAIL >&2; exit 1; })"
+          # (H = parent2(G) in merge_group, not the tested merge commit G; #1157)
+          CLOSURE="$(bin/derive_checker_closure --ref "$H" || { echo FAIL >&2; exit 1; })"
           test -n "$CLOSURE" || { echo "FAIL: derive_checker_closure exit non-zero — closure incomplete (evidence not published, fail-closed)" >&2; exit 1; }
           CLOSURE_DIGEST="$(printf '%s' "$(printf '%s' "$CLOSURE" | LC_ALL=C sort)" | sha256sum | cut -d' ' -f1)"
           CLOSURE_PATHS_J="$(printf '%s' "$CLOSURE" | jq -Rs 'split("\n") | map(select(length > 0)) | map(split("\t")[1])')"
