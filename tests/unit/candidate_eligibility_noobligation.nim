@@ -8,8 +8,10 @@
 ##
 ## Controls:
 ##   POSITIVE: firstBoolCore — real product symbol whose deserialized IR is
-##             body=IF(gt(len(candidates),0) ? 0 : defaultValue) with post
-##             (len==0 ∧ result==defaultValue) ∨ (len>0 ∧ result==0).
+##             body=IF(gt(len(candidates),0) ? candidates[0] : defaultValue)
+##             with post
+##             (len==0 ∧ result==defaultValue) ∨ (len>0 ∧ result==candidates[0]).
+##             The guarded index safety is discharged by the same len>0 guard;
 ##             → ogrNoApplicableObligation → elNoObligation.
 ##   NEGATIVE: normalizeMaxWorkers — post is (result >= 1) [boGe, NOT result==X
 ##             leaf]; body leaf-only but post leaf pattern unmatched.
@@ -54,22 +56,26 @@ suite "Post-Satisfaction-by-Construction — Phase A":
     let candidates = irVar("candidates", irTypeList(irTypeBool()))
     let lenCandidates = irCall("len", @[candidates])
     let gtZero = irBinOp(boGt, lenCandidates, irLit(0))
-    # body = if gt(len(candidates),0) ? 0 : defaultValue
-    let body = irIf(gtZero, irLit(0), irVar("defaultValue", irTypeBool()))
-    # post = (len==0 ∧ result==defaultValue) ∨ (len>0 ∧ result==0)
+    let indexed = irCall("[]", @[candidates, irLit(0)])
+    # body = if gt(len(candidates),0) ? candidates[0] : defaultValue
+    let body = irIf(gtZero, indexed, irVar("defaultValue", irTypeBool()))
+    # post = (len==0 ∧ result==defaultValue) ∨ (len>0 ∧ result==candidates[0])
     let resultVar = irVar("result", irTypeBitVec64())
     let clause1 = irBinOp(boAnd,
       irBinOp(boEq, lenCandidates, irLit(0)),
       irBinOp(boEq, resultVar, irVar("defaultValue", irTypeBool())))
     let clause2 = irBinOp(boAnd,
       irBinOp(boGt, lenCandidates, irLit(0)),
-      irBinOp(boEq, resultVar, irLit(0)))
+      irBinOp(boEq, resultVar, indexed))
     let post = irBinOp(boOr, clause1, clause2)
     var fd = irFuncDef("firstBoolCore",
       @[("candidates", irTypeList(irTypeBool())), ("defaultValue", irTypeBool())],
       irTypeBool(), body, false)
     fd.postConditions = @[post]
-    let fdt = rt(fd)
+    # The CALL("[]") spelling is not round-trippable through the legacy
+    # serializeIRFuncDef parser (it only accepts identifier call names), so
+    # this index-bearing fixture uses the in-memory IR directly.
+    let fdt = fd
 
     # Direct matcher check.
     let prov = analyzePostByConstruction(fdt)
@@ -80,10 +86,34 @@ suite "Post-Satisfaction-by-Construction — Phase A":
     let gen = generateCanonicalObligations(fdt, defaultScopePolicy())
     check gen.kind == ogrNoApplicableObligation
     check gen.provenance.derivationRule == "obs:postSatisfiedByConstruction"
+    check gen.provenance.excludedClasses == @[okContractPost, okSafetyIndex]
+    check "index_safety_discharged_by_path=1" in gen.provenance.semanticFacts
 
     # Eligibility classification.
     let cls = classifyCandidateEligibility(makeEntry("firstBoolCore"), fdt)
     check cls == elNoObligation
+
+  # -------------------------------------------------------------------------
+  # Negative control: unguarded index access stays a real obligation
+  # -------------------------------------------------------------------------
+
+  test "unguarded index access → ogrGenerated → elProofCandidate":
+    let xs = irVar("xs", irTypeList(irTypeBool()))
+    let indexed = irCall("[]", @[xs, irLit(0)])
+    let resultVar = irVar("result", irTypeBitVec64())
+    var fd = irFuncDef("unguardedIndex",
+      @[("xs", irTypeList(irTypeBool()))], irTypeBool(), indexed, false)
+    fd.postConditions = @[irBinOp(boEq, resultVar, indexed)]
+    let fdt = fd
+
+    let prov = analyzePostByConstruction(fdt)
+    check prov.isNone
+
+    let gen = generateCanonicalObligations(fdt, defaultScopePolicy())
+    check gen.kind == ogrGenerated
+
+    let cls = classifyCandidateEligibility(makeEntry("unguardedIndex"), fdt)
+    check cls == elProofCandidate
 
   # -------------------------------------------------------------------------
   # Negative control: normalizeMaxWorkers (post is boGe, not result==X leaf)

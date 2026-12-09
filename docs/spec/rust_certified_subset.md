@@ -61,6 +61,15 @@ directly: `∀ (ch : Int) (including_control_characters : Int), ((0 ≤ ch) ∧ 
 ((including_control_characters = 1) ∧ (ch < 32))) then 1 else 0))`
 (`cert_is_escape.json`).
 
+**Certificate scope for this measured subject (issue #1126).** The `verified`
+status above is the Lean-only `certLeanVerified` tier: the proposition is a
+theorem about the rendered canonical model, the Rust → LLBC → canonical
+translation is assumed (declared trust boundary), no Z3/CHC/CEGAR/k-induction
+ran, and Lean-only evidence is not VKD-admissible
+(`docs/spec/evidence_calculus.md` I3). It is not dual assurance and not a
+whole-function Rust correctness claim; the experiment records the exact scope
+(`experiments/serde-json-operational-slice-2026-12/ACCEPTANCE.md` §3.1).
+
 **v1.5 enum-tag rules and honest limit (`feat/serde-json-stage2b-grammar`).**
 The producer admits an anonymous shared `&self` only as a tag value:
 `requireMonomorphic` accepts a `regions` entry whose `name` is null and rejects

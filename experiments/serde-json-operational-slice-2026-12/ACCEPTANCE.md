@@ -96,6 +96,8 @@ Certificate semantic fields (`runs/escape/cert_semantic.json`):
 
 The certificate also records `sourceHash` `3b46b36d3a8cebc2055f5934e89adb28b37ff45fb3dc635af35f73210f2f38d5`, `fingerprint` `553c7280ca66dfe2d5ca96f858342b12ddf9b5f7d8a42127da1ff40449f012e3`, and `inputHash` `sha256:ee9b434eafb13e58d2560cb78b324134657cb140e094fab95f4fcb8a74fab76d`.
 
+**Certificate scope — Lean model verified; Rust-to-model translation assumed; VKD not claimed.** `certLeanVerified` here is a Lean-only model proof: the checked proposition is a theorem about the rendered canonical model. No Z3, CHC, CEGAR, or k-induction ran (`solverInvocation.engine=lean`, `solverMeta.z3Executed=false`, no top-level `smtlib2`); the Rust → LLBC → canonical translation is recorded at the declared trust boundary and assumed, not proven; and Lean-only evidence is not VKD-admissible — VKD requires both `solverProved` and `translationProved` (`docs/spec/evidence_calculus.md` I3). This certificate is therefore neither dual assurance nor a whole-function Rust correctness claim; it is the Stage 1 operational evidence recorded in this document.
+
 Certificate file sha256 is recorded below: `c18bf7cd467bccc108cadb8a78647a1cde3c7affc6e1c26c6b5fe902d19245f0`.
 
 Identity sidecar sha256 is recorded below: `af2b783f11518ce0d7cc728170f6c0efaed5abe00f91690cebc6b67936266f8a`.
@@ -175,7 +177,7 @@ Observed, not inferred:
 | target addressing | exact structured name resolves; `<impl>` and bare name are refused with exit 3 |
 | subject integrity | pre==post manifests; Cargo.lock in==out |
 
-Stage 1 therefore passes the observed operational criteria. It does **not** establish a Stage 2 semantic claim, a product certificate for `is_f64`, or a C3 contradiction.
+Stage 1 therefore passes the observed operational criteria. It does **not** establish a Stage 2 semantic claim, a product certificate for `is_f64`, or a C3 contradiction; the `is_escape` certificate remains Lean-only, with the Rust-to-model translation assumed and VKD not claimed (§3.1).
 
 ## 6. Follow-up
 

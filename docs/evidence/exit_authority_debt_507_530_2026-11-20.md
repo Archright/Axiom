@@ -262,11 +262,12 @@ VALIDATE_EXIT=0
 
 ## Residual risks / follow-ups (not modified here)
 
-1. **Stale BYO contract line.** `docs/spec/byo_agent_proposition_contract.md:120` still
-   states that an all-INCAPABLE run exits 0. This is stale against the now-observed exit 1
-   and against the selftest workflow's own acceptance, which already asserts exit 1 for the
-   all-INCAPABLE fixture (`.github/workflows/byo-agent-selftest.yml:77,290`). Updating the
-   contract is a documentation/contract revision outside this closure's authority.
+1. **Stale BYO contract line (resolved 2026-12-09).** At the time of this record,
+   `docs/spec/byo_agent_proposition_contract.md:120` stated that an all-INCAPABLE run exits 0.
+   The 2026-12-09 §8 correction now records the observed authority: all-INCAPABLE, empty, and
+   unresolved runs are canonical `INCONCLUSIVE` and exit 1, consistent with the selftest
+   assertions (`.github/workflows/byo-agent-selftest.yml:77,290`). The historical observation
+   in this document is unchanged.
 2. **Exit-1 semantics broadened.** After the fix, exit 1 covers canonical `FAIL`,
    `BLOCKED`, and `INCONCLUSIVE` (including empty runs). Consumers that equate exit 1 with
    `DISPROVED` must read `runOutcome.verdict`; this is the DEBT#528 wrapper-classification

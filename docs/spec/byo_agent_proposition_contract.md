@@ -3,6 +3,7 @@
 > **Status**: Committed contract — BYO Agent intake 표면의 표준 입력 계약 (§0.12 계약 선행 — 구현은 병렬 workstream에서 착지; 본 문서가 그 PR의 계약 정본이다)
 > **Created**: 2026-11-02
 > **Revised**: 2026-11-03 — Phase 5.1: 스키마 v2 (`id` 필수·유일, lane/claim 2형태, 경계값 상수), 명제별 `INCAPABLE` capability 축과 두 축 상태 모델(§3), 문서 거절 4종 폐쇄 집합(§6 — `UNSUPPORTED_SPEC_ID` 은퇴), `display.propositions[]` rollup(§3), 전명제 INCAPABLE exit 0 정직 완료(§8), `ax capability` disclosure 표면(§11) (구현 workstream `work/byoa-phase5-incapable`)
+> **Revised**: 2026-12-09 - Section 8 exit authority correction: all-INCAPABLE and empty/unresolved runs are canonical `INCONCLUSIVE`; `ax prove` exits 1. The 2026-11-03 "exit 0 honest completion" wording is superseded as a historical record.
 > **AGENTS.md 참조**: §0.12 (제품 계약 선행 · 수직 슬라이스), §0.3 (신뢰 경계), §0.5 (문서 우선), §0.9 (극장 금지), §2.3 (per-output authority), §2.4 (자격 증명 권한), §5 (SSOT 위치)
 > **Related**: [upstream_reporting_contract.md](./upstream_reporting_contract.md) (`ax report --upstream` — 보고 계약·receipt SSOT `data/upstream_reports/`), [bug_verdict_glossary.md](./bug_verdict_glossary.md) (§2.2 정준 발견 모델 — `BUG_FOUND`/`BUG_SUSPECTED`/귀속 Unknown), [productization_contract.md](./productization_contract.md) §11 (upstream reporting 표면 — 본 intake의 입력단 확장), [legislator_llm_only_policy.md](./legislator_llm_only_policy.md) (§3 범위 — 고객 외부 에이전트 비적용), [authority_contract.md](./authority_contract.md) §2 (verdict authority)
 
@@ -109,15 +110,15 @@ workflow 래퍼는 `ax prove --proposals`의 exit code를 다음과 같이 전�
 
 | `ax prove` exit | 래퍼 해석 | 전이 |
 |---|---|---|
-| `0` | 정상 완료 — 단위 판정은 `DISPROVED` 또는 `UNKNOWN`일 수 있고, 명제 rollup 항목은 `CAPABLE`(검증 수행) 또는 `INCAPABLE`(검증 불가 — attempted=false)일 수 있다 | 정상 전달 — 판정·capability·귀속은 state·Summary에 정직 노출; exit 0을 "전명제 검증"으로 읽지 않는다 |
-| `1` | DISPROVED — **검증 결과다** | **정상 전달·보고 계속** — 검증 실패를 workflow 실패로 전환하지 않는다. 판정은 결과이지 오류가 아니며, 보고 체인이 이 결과를 소비해야 한다 |
+| `0` | canonical `PASS` - `runOutcome.verdict = PASS` (PROVEN/REUSED/NO_OBLIGATION). This does not mean "all propositions verified". | Normal pass-through - only `PASS` exits 0; consumers also read the capability/verification axes in state and Summary. |
+| `1` | canonical `FAIL`/`BLOCKED`/`INCONCLUSIVE` - **a verification result**. All-INCAPABLE and empty/unresolved runs are included. | **Normal pass-through and reporting continue** - a verification failure is not converted into workflow failure. The verdict is a result, not an error, and the reporting chain must consume it. |
 | `2` | canonical refusal / engine-internal — 실패 | 실패 (§3 varint WP4-e 선례). Phase 5.1 — **레인 미장착 명제는 exit 2가 아니다**: 그 명제는 `INCAPABLE{LANE_NOT_EQUIPPED}`로 귀결되고 런은 계속된다(§3) — BYO 흐름에서 관측되는 exit 2는 계약 밖 실행 실패(5-state INTERNAL_ERROR bucket)다 |
 | `3` | `INPUT_REJECTED` — 실패 | 실패 (§6 4종 폐쇄 집합) |
 | 기타 | 실행 오류 | 실패 — 5-state 계약 밖 신호 포함(signal = out-of-contract failure) |
 
 - **최종 workflow 상태는 보고 완료 후 결정된다**: 보고 단계(`ax report --upstream`)는 exit 1 이후에도 실행되어야 하며(needs/status check function — §12 status check functions 참조), workflow의 최종 상태 판정은 보고 시도가 완료된 뒤에 내린다 — exit 1이 보고를 우회시키지 않는다.
-- **exit 0 ≠ 전명제 증명 (첫 selftest 결함 기록, 2026-11-02)**: 기본 5-state의 exit 0은 "런 완료"다 — 단위 판정(`propositionVerdict`)은 state 파일·Summary 표면에 그대로 노출되며 `UNKNOWN`일 수 있다. 첫 selftest run 41469574000이 정확히 이 상태로 workflow conclusion success를 냈다(재생 의존성 미해결 → UNKNOWN → exit 0 — 판정 없는 green, §0.9). 이후 selftest는 판정 없는 green을 기계적으로 거절한다(§11 A9; 수정 기록 `docs/evidence/byo_agent_phase3_selftest_deps_fix_2026-11-03.md`).
-- **전명제 INCAPABLE 런도 exit 0이다 (정직한 완료 — Phase 5.1)**: 모든 명제가 INCAPABLE이면 유닛 블록 없이 `display.propositions[]` rollup만 존재하는 report가 영속되고 런은 exit 0으로 정상 완료한다 — 실패도 입력 거절도 아니다. **프로그램 실행 성공 ≠ 검증 성공 (HARD RULE)**: exit 0은 "런이 계약 안에서 끝났다"는 뜻이지 "명제가 검증됐다"는 뜻이 아니며, INCAPABLE 명제는 검증을 수행하지 않았다(`attempted=false`) — 소비자는 반드시 rollup의 capability 축을 함께 읽어야 한다(§3). workflow 래퍼는 검증 완료(verified) 명제 수를 Summary에 노출하고 verified=0인 green을 "주체가 안전하다"로 읽지 않는다.
+- **exit 0 is not "all propositions proven" (first selftest defect record, 2026-11-02)**: At that time, the base 5-state exit 0 meant "run completed", and a unit verdict (`propositionVerdict`) of `UNKNOWN` still passed with exit 0. The first selftest run 41469574000 produced exactly this state and a workflow conclusion of success (replay dependency unresolved -> UNKNOWN -> exit 0 - a green without a verdict, §0.9). After the exit-authority correction, only canonical `PASS` exits 0; `UNKNOWN`/`INCONCLUSIVE` exit 1. The selftest now mechanically rejects a green without a verdict (§11 A9; fix record `docs/evidence/byo_agent_phase3_selftest_deps_fix_2026-11-03.md`).
+- **All-INCAPABLE and empty/unresolved runs exit 1 (canonical INCONCLUSIVE)**: When every proposition is INCAPABLE, the report/state persists only the `display.propositions[]` rollup with no unit block; `runOutcome.verdict` is `INCONCLUSIVE` and `ax prove` returns exit 1. This is not a process/input error but the verification result "verification success was not established" (productization_contract.md §v1 CLI Exit-State). The workflow wrapper still runs the reporting step (`ax report --upstream`) after exit 1 and decides the final workflow state from the canonical verdict after reporting - it does not turn `INCONCLUSIVE` into green/success. **Program execution success does not equal verification success (HARD RULE)**: INCAPABLE propositions were not verified (`attempted=false`) - consumers must read the capability axis of the rollup, and must not read a verified=0 result as "the subject is safe" (§3).
 
 ## 9. 실행 구조 — 2-Job, Minimum Trust Slice (HARD RULE)
 
@@ -187,5 +188,5 @@ BYO 흐름의 workflow는 두 Job으로 분리되며, 권한은 최소로 쪼개
 - NOT a new external write surface — 외부 쓰기는 여전히 `ax report --upstream`(gh 서브프로세스) 하나다(§1).
 - NOT a portable/deterministic AGENT execution guarantee — 고객 에이전트의 실행 환경·재현성은 고객 영역이며 Axiom이 보장하지 않는다.
 - NOT a claim-content verification mechanism — claim-form(`logic`+`expression`)의 **내용은 v1에서 검증되지 않는다**; 수용된 선언은 `INCAPABLE{UNSUPPORTED_LOGIC}`으로 정직 기록될 뿐이며, 어떤 증거·판정을 생산하지 않는다(§3).
-- NOT a statement about the subject — `INCAPABLE`은 명제가 이 엔진 버전에서 검증 가능하지 않았다는 intake/dispatch **사실**이다 — 주체 코드의 품질·안전에 대한 판정이 아니며, 전명제 INCAPABLE 런의 exit 0은 "주체가 안전하다"는 의미가 아니다(§8).
+- NOT a statement about the subject - `INCAPABLE` is an intake/dispatch **fact** that a proposition was not verifiable in this engine version, not a verdict on the quality/safety of the subject code; an all-INCAPABLE run's exit 1 (INCONCLUSIVE) also does not mean "the subject is unsafe" (§8).
 - NOT a public open-access commitment — private 동안의 `AXIOM_READ_TOKEN` 요구와 임의 외부 고객 개방은 별도 결정이다(§10).

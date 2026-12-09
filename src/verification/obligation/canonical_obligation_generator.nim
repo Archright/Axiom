@@ -141,6 +141,48 @@ func detectUnsupported*(funcDef: IRFuncDef): Option[UnsupportedReason] {.raises:
   none(UnsupportedReason)
 
 # ---------------------------------------------------------------------------
+# Step 4a: post-satisfaction by construction
+# ---------------------------------------------------------------------------
+
+func postSatisfactionResult(funcDef: IRFuncDef;
+                            candidates: seq[ObligationCandidate]):
+    Option[ObligationGenerationResult] {.raises: [].} =
+  ## When body+post structurally establish the postcondition by construction
+  ## (analyzePostByConstruction) AND every candidate is either a post-obligation
+  ## or an index-safety candidate already discharged by its enclosing path
+  ## condition, classify ogrNoApplicableObligation. Any other obligation kind
+  ## (real div/loop/pre/safety target) keeps the Generated path; we never drop an
+  ## obligation that still needs evidence.
+  if candidates.len == 0:
+    return none(ObligationGenerationResult)
+  var allPostOrDischarged = true
+  var dischargedIndexCount = 0
+  for cand in candidates:
+    if cand.kind == okSafetyIndex and cand.dischargedByPath:
+      inc dischargedIndexCount
+    elif cand.kind != okContractPost:
+      allPostOrDischarged = false
+      break
+  if not allPostOrDischarged:
+    return none(ObligationGenerationResult)
+  let postProvOpt = analyzePostByConstruction(funcDef)
+  if postProvOpt.isNone:
+    return none(ObligationGenerationResult)
+  let ps = postProvOpt.get
+  var excludedClasses: seq[ObligationKind] = @[okContractPost]
+  var facts = ps.semanticFacts
+  if dischargedIndexCount > 0:
+    excludedClasses.add okSafetyIndex
+    facts.add("index_safety_discharged_by_path=" & $dischargedIndexCount)
+  let naProvPost: NoObligationProvenance = NoObligationProvenance(
+    applicableClasses: @[],
+    excludedClasses: excludedClasses,
+    derivationRule: ps.derivationRule,
+    semanticFacts: facts
+  )
+  some(makeNoApplicable(naProvPost))
+
+# ---------------------------------------------------------------------------
 # Main generator function
 # ---------------------------------------------------------------------------
 
@@ -188,32 +230,10 @@ func generateCanonicalObligations*(
   # Step 4: Extract candidates
   let candidates = extractObligationCandidates(funcDef)
 
-  # Step 4a: Post-satisfaction by construction (Phase A).
-  # When the body+post structurally establish the postcondition by construction
-  # (analyzePostByConstruction) AND every candidate is a post-obligation (i.e.,
-  # the whole obligation set reduces to zero — no divis/index/loop/pre remain),
-  # classify ogrNoApplicableObligation with reason obs:postSatisfiedByConstruction.
-  # Fragile/fail-closed: any other obligation kind present (real safety/contract
-  # target) keeps the Generated path — we never drop an obligation that still
-  # needs evidence. Matcher never asserts a false no-violation.
-  if candidates.len > 0:
-    var allPost = true
-    for cand in candidates:
-      if cand.kind != okContractPost:
-        allPost = false
-        break
-    if allPost:
-      let postProvOpt = analyzePostByConstruction(funcDef)
-      if postProvOpt.isSome:
-        let ps = postProvOpt.get
-        let excludedPostOnly: seq[ObligationKind] = @[okContractPost]
-        let naProvPost: NoObligationProvenance = NoObligationProvenance(
-          applicableClasses: @[],
-          excludedClasses: excludedPostOnly,
-          derivationRule: ps.derivationRule,
-          semanticFacts: ps.semanticFacts
-        )
-        return makeNoApplicable(naProvPost)
+  # Step 4a: post-satisfaction by construction (Phase A).
+  let postSat = postSatisfactionResult(funcDef, candidates)
+  if postSat.isSome:
+    return postSat.get
 
   if candidates.len == 0:
     # Zero obligations — determine NoApplicable vs Unsupported
