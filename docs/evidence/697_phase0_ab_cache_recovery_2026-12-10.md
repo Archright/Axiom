@@ -46,7 +46,7 @@ The Lean-olean prerequisite is an environment prerequisite, not a product-code c
 | Field | Value |
 |---|---|
 | `HEAD_A` | `69807e0150560cea6357b1ef3fca3bed36f2dc38` |
-| tree | `507380ff22dbb1c3b5d1dcebba2859e965f15140` |
+| tree object digest for A | `507380ff22dbb1c3b5d1dcebba2859e965f15140` |
 | `bin/ax` SHA-256 | `35352f71405658de4cd640b8c90b44ba4f5991e807dae44701865305fcf30dbf` |
 | target module SHA-256 | `ecbc79d32f377be42f5df4699b2df605ae9fa3d3f0b16f73ac5d9b5c1016b696` |
 | `logs/ax_proof_state.json` SHA-256 | `a55478817a060d5d8686643a9e217ba65886430e99b52ec1f1bac9d6488bc621` |
@@ -116,7 +116,7 @@ This record is not evidence that #697 is fixed, and it does not select a D1–D5
 
 | Artifact | SHA-256 |
 |---|---|
-| A report (`report-A2.json`) | `c1a867f8e35827589d609672a6c2532bfb0910a21c0e621bc9c9107864d7c3c8` |
+| A report artifact digest for A (`report-A2.json`) | `c1a867f8e35827589d609672a6c2532bfb0910a21c0e621bc9c9107864d7c3c8` |
 | A e2e log (`e2e-A2.log`) | `81fb9f5b2f58cd839cf188d68bb20dcfe798db3a98d8648a2db4372c72a2b251` |
 | A failure observation | `e87c273ed750795fae08afd844b2a62f263b414b438d602f4a3912a32bd508df` |
 | B report (`report-B.json`) | `b978cbb2a7e7f02f616e9abc6a0e87d31ef2d17f3e0907a5319121331958637b` |
