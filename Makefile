@@ -39,7 +39,8 @@ CHECK_THEATER_TARGETS := check-nim-theater check-lean-vacuity check-vacuity-simp
 # F = fast local sanity   S = structural/invariant   R = full/release
 GATES_FAST    := check-determinism env-check check-imports check-debt-markers check-nim-theater \
                  check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction \
-                 validate-root-layout check-type-registry-drift
+                 validate-root-layout check-type-registry-drift quality-ratchet \
+                 check-quality-ratchet-increase
 GATES_STATIC  := check-arch check-mcp doc-path-validator check-decision-binding \
                  check-topology-drift check-decision-graph-drift \
                  check-manifest-consistency check-cert-manifest-drift \
@@ -349,6 +350,14 @@ check-debt-markers: bin/debt_marker_gate ## Offline {.axiomDebt.} marker grammar
 .PHONY: quality-ratchet
 quality-ratchet: bin/quality_ratchet_gate nimtry-measure ## Quality ratchet (nimtry + reduction baseline, fail-closed)
 	@./bin/quality_ratchet_gate
+
+bin/test_quality_ratchet_increase: tests/unit/test_quality_ratchet_increase.nim \
+                                   src/gate/runners/quality_ratchet_gate.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -d:release -o:$@ $<
+
+.PHONY: check-quality-ratchet-increase
+check-quality-ratchet-increase: bin/test_quality_ratchet_increase ## Prove an observed increase fails the gate (release profile)
+	@./bin/test_quality_ratchet_increase
 
 bin/purity_check: tools/local_purity_check.nim
 	$(NIM) c --hints:off -o:$@ $<
