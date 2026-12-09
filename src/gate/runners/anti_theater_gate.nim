@@ -2,6 +2,10 @@ import core/trusted/layer_declaration
 axiomLayer "gate"
 {.push raises: [CatchableError].}
 
+## DEBT#428: tools/mutation_harness.sh mutates only non-critical files and
+## targets only `nim check bin/axiom` — the invariant mutation harness needs
+## to exercise the critical gate-runner paths it is meant to protect.
+
 ## Anti-Theater Gate
 ##
 ## Enforces AGENTS.md §0.9 (Theater Prohibition) on git staged additions.
@@ -21,6 +25,7 @@ axiomLayer "gate"
 
 import std/[os, osproc, strutils]
 import core/axiom_pragmas
+const debtMarker428 {.axiomDebt: "#675".} = true
 import core/utils/repo_root
 import infrastructure/logging_facade
 
