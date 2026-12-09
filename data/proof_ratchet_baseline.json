@@ -1,13 +1,13 @@
 {
   "contract": "axiom.proof-ratchet-baseline.v1",
   "semantics": "exact-inventory-lock",
-  "inventoryDigest": "fc52601b99b71fe8ea9057ed595af7f70ab08027dc8c1ece8888d246f370df3c",
+  "inventoryDigest": "081a81657168a81c5f0269f76786b17d321d150b9c5fcf3eae5887097beb194a",
   "inventory": {
     "contract": "axiom.proof-ratchet-baseline.v1",
     "semantics": "exact-inventory-lock",
     "subject": {
-      "sha": "e8e1202f38d18ed0ea5459475253336a10b0611e",
-      "tree": "bcf11730b6fae1d47129f24056776972ec48ec43"
+      "sha": "f7201d59fb95a6777f8ec2302f90071e40e3c375",
+      "tree": "0fe6d13a4031fc21385de553925825cea1478a02"
     },
     "scope": {
       "lockDigest": "9afe385145e2b0997fe4b0b366dd058df32851250b47351969858700d4e98fb1",
@@ -40,17 +40,17 @@
       "notRequiredCount": 9,
       "unresolvedDecisionCount": 0,
       "satisfiedCount": 2,
-      "unsatisfiedCount": 1,
-      "pendingCount": 1,
-      "contestedCount": 1,
+      "unsatisfiedCount": 2,
+      "pendingCount": 0,
+      "contestedCount": 0,
       "satisfiedByFresh": 2,
       "satisfiedByReused": 0,
       "preSievedCount": 9,
       "attemptedCount": 4,
       "notAttemptedCount": 9,
-      "freshExecutionCount": 3,
+      "freshExecutionCount": 4,
       "executedCount": 4,
-      "proofFailedCount": 1,
+      "proofFailedCount": 2,
       "timeoutUnsatCount": 0,
       "reuseEligibleRowCount": 0,
       "reuseRejectedRowCount": 0
@@ -73,8 +73,8 @@
       {
         "unitId": "src/core/orchestrator/orchestrator_topology_worker.nim::calcDynamicTimeoutCore",
         "requirementDecision": "REQUIRED",
-        "verificationOutcome": "PENDING",
-        "consistency": "CONTESTED",
+        "verificationOutcome": "UNSATISFIED",
+        "consistency": "CONSISTENT",
         "executionEvidence": "ATTEMPTED",
         "satisfactionSource": "NONE"
       },
@@ -170,8 +170,8 @@
   },
   "provenance": {
     "workflow": "fresh-prove-observation",
-    "runId": "48149208342",
-    "runUrl": "https://github.com/Archright/Axiom/actions/runs/48149208342"
+    "runId": "",
+    "runUrl": ""
   },
   "normalization": {
     "unitFields": [
