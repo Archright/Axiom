@@ -487,6 +487,14 @@ lists are not identical). Residual: only the 16 manifest paths receive the App's
 independent blob-equality check; the 37-entry policy list remains repo-side and
 is **not** App-enforced. The two surfaces are deliberately **not aligned** here.
 
+**2026-12-09 epoch note (ADR-0054)**: the 37-entry `trustSurface` list and the
+local `TRUST_SURFACE_MODIFIED` marker are advisory observations only. They do not
+demand per-PR approval and do not deny a landing the App/ruleset admits. The
+authoritative admission surface is the App manifest plus the human-root TWS
+producer pins in ADR-0054. The local marker still carries stale "manual merge"
+wording in `src/cli/merge_cli.nim`; that wording-only cleanup is a TWS-pinned
+human-root change and does not change the exit-0 advisory behavior.
+
 v111 registers the seven remaining App-manifest paths that were still resolved
 FROZEN as exact CONTROLLED under a new group, `app-trust-mirror`. The reasoning
 is the same one v105-v108 used for six earlier paths, and that repetition is the
