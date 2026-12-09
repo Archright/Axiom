@@ -68,7 +68,9 @@ axiomLayer "presentation"
 ##   POLICY_MISMATCH/SCOPE_MISMATCH (no new enum/gate/authority). Order:
 ##   2.96 → 2.96b → 2.97.
 ## * **Trust surface**: a PR whose changed files (or rename sources) touch the
-##   admission trust surface requires manual merge (auto-merge denied). The
+##   admission trust surface is reported as TRUST_SURFACE_MODIFIED — a loud
+##   advisory observation only (ADR-0054: the GitHub App/ruleset is the single
+##   admission authority; this list never denies). The
 ##   surface is evaluated at runtime from the policy SSOT
 ##   (config/policy/merge_admission.json) read from the workspace cwd — the B
 ##   checkout in the verdict job, so a PR editing the policy cannot
@@ -1641,17 +1643,17 @@ func trustSurfaceOutcome*(F: AdmissionFacts): Option[MergeAdmissionOutcome] {.ra
         $F.prFileCount & " files reached the " & $PrFilesCap & "-file cap) — trust surface cannot be proven",
       reasonCode: "TRUST_SURFACE_INCOMPLETE"))
   if F.trustSurfaceHits.len > 0:
-    # Upper fail-closed boundary (4-class contract): the manual-merge route is
-    # "human ceremony + machine pin-anchor check". Without rotation inputs the
-    # machine check cannot run — that state must not land (fail-closed), or the
-    # "all landings verify pin@H == derived(H)" invariant would have an
+    # Upper fail-closed boundary (4-class contract): a trust-surface change
+    # must still carry the machine pin-anchor facts. Without rotation inputs
+    # the machine check cannot run — that state must not land (fail-closed), or
+    # the "all landings verify pin@H == derived(H)" invariant would have an
     # unverifiable landing path. ROT_UNSPECIFIED is the upper-boundary code;
     # the policy deny for ④ itself is Pass 2.75 (H2).
     if F.rotation.isNone:
       return some(MergeAdmissionOutcome(
         result: mergeAborted,
         reason: "trust-surface file modified but rotation/closure inputs were not supplied — " &
-          "the manual-merge path requires the machine pin-anchor check (fail-closed, upper boundary)",
+          "the advisory path requires the machine pin-anchor check (fail-closed, upper boundary)",
         reasonCode: "ROT_UNSPECIFIED"))
     let first = F.trustSurfaceHits[0]
     let detail = if first.renamedFrom.len > 0:
@@ -1660,7 +1662,7 @@ func trustSurfaceOutcome*(F: AdmissionFacts): Option[MergeAdmissionOutcome] {.ra
                    first.path
     return some(MergeAdmissionOutcome(
       result: mergeAborted,
-      reason: "trust-surface file modified (" & detail & ") — manual merge required",
+      reason: "trust-surface file modified (" & detail & ") — advisory observation; GitHub App/ruleset is the admission authority",
       reasonCode: "TRUST_SURFACE_MODIFIED"))
   none(MergeAdmissionOutcome)
 
@@ -1718,8 +1720,8 @@ func MergeAdmissible*(V: VerificationRecord; mainSha: string): MergeAdmissionOut
 
   # Pass 2.75 — pin anchor (④): the SINGLE POLICY DENY SITE for pin@H != derived(H)
   # (line-set mismatch or the key absent as a tree fact). Runs BEFORE the
-  # trust-surface routing so the manual-merge route is "human ceremony + machine
-  # check" (4-class contract: policy deny @H2 outranks the exit-0 route —
+  # trust-surface routing so the advisory route is "machine pin-anchor check
+  # first" (4-class contract: policy deny @H2 outranks the exit-0 route —
   # proof_required_admission_contract.md §3 amended accordingly). The reason is
   # consumed VERBATIM from the fact annotation (ladder-selected: ①→③→④);
   # when the rotation fact is absent the upper fail-closed boundary owns the
@@ -1869,7 +1871,7 @@ func MergeAdmissible*(V: VerificationRecord; mainSha: string): MergeAdmissionOut
   # fact = none (no targets) is a recorded SKIP (contract §4.3), not a
   # silent one — the dry-run JSON marks it. Precedence is the pass order:
   # trust surface (2.7/2.8) and TRUST_SURFACE_INCOMPLETE fire before this
-  # pass, so the TRUST_SURFACE_MODIFIED manual-merge path (dryRunExit 0)
+  # pass, so the TRUST_SURFACE_MODIFIED advisory path (dryRunExit 0)
   # outranks the vault demand (contract §3 HARD).
   if F.vaultCertRequired and F.vaultCert.isSome:
     let VC = F.vaultCert.get
@@ -1966,12 +1968,11 @@ func dryRunExit*(o: MergeAdmissionOutcome): int {.raises: [].} =
   ## Exit semantics are bound to the admission policy (config/policy/
   ## merge_admission.json trustSurface contract), not to a blanket rule:
   ##   mergeGo                  → 0
-  ##   TRUST_SURFACE_MODIFIED   → 0 — the policy routes trust-surface changes
-  ##     to the architect manual-merge path ("manual merge required"); a red
-  ##     required check would seal the path the contract itself opens
-  ##     (CODEOWNERS review + TWS pin ceremony are the enforcement there).
+  ##   TRUST_SURFACE_MODIFIED   → 0 — the local list is an advisory observation
+  ##     only; the GitHub App/ruleset is the admission authority. A red required
+  ##     check would falsely seal a landing the authoritative gate admits.
   ##     The marker stays loud in the verdict log and the --json record so the
-  ##     manual path is never silent.
+  ##     observation is never silent.
   ##   every other NOT-ADMIT    → 1 — fail-closed binding (STALE_BASE,
   ##     GRAPH_INVALID, BINDING_MISMATCH, NO_CERT, ROT_*, TRUST_SURFACE_INCOMPLETE …).
   if o.result == mergeGo:
@@ -3448,8 +3449,8 @@ proc runMergeCli*(args: seq[string]; dryRun: bool; certPath = ""; jsonOut = fals
   # --json machine line (stdout — one JSON object): the future gate's verdict
   # job parses `qualification` (NORMAL/ROTATION/NONE/UNSPECIFIED) from it.
   # Dry-run exit contract (dryRunExit — single source): exit 0 = admission GO,
-  # or TRUST_SURFACE_MODIFIED (the policy routes trust-surface changes to the
-  # architect manual-merge path — the check must not seal it); exit 1 = every
+  # or TRUST_SURFACE_MODIFIED (the local list is advisory only — the check must
+  # not seal a landing the GitHub App/ruleset admits); exit 1 = every
   # other NOT-ADMIT reasonCode or a run-level failure (e.g. rotation run-level
   # input errors raised above). The CI required check's conclusion IS this
   # exit — Axiom decides, GitHub enforces (a failing check blocks the merge).
@@ -3738,4 +3739,4 @@ when isMainModule:
   let args = commandLineParams()
   quit(mergeCli(args))
 {.pop.}
-## MUST-T2 acceptance fixture (2026-09-30): this touch makes the PR trust-surface — arm must refuse, manual merge only.
+## MUST-T2 acceptance fixture (2026-09-30): this touch makes the PR trust-surface — arm records an advisory observation (App/ruleset decides).

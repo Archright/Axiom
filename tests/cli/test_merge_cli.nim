@@ -251,7 +251,7 @@ suite "Admission contract — the certificate requirement is ON (flag-flip fixtu
 # admission contract §3/§4.3. The sibling of Pass 2.96: Option fact +
 # required-flag, same mirror convention (VaultCertRequired const ↔ policy
 # key ↔ this facts field), journal-string reason vocabulary, and the
-# TRUST_SURFACE_MODIFIED manual-merge exception untouched (the combined
+# TRUST_SURFACE_MODIFIED advisory-observation exception untouched (the combined
 # trust-surface case below pins the precedence).
 # ---------------------------------------------------------------------------
 
@@ -367,10 +367,10 @@ suite "Admission contract — vault certificate continuity (Pass 2.96b)":
     check MergeAdmissible(rec, "current-main").reasonCode == "GO"
 
   test "COMBINED — trust-surface hit + vaultCertRequired + failing vault fact → TRUST_SURFACE_MODIFIED wins (exit 0)":
-    ## Contract §3 HARD: the TRUST_SURFACE_MODIFIED manual-merge exception is
+    ## Contract §3 HARD: the TRUST_SURFACE_MODIFIED advisory-observation exception is
     ## untouched by Pass 2.96b — the trust-surface pass (2.7/2.8) precedes it,
     ## so a PR that both touches a trust-surface file and fails the vault
-    ## demand routes to the manual path (exit 0), never to a vault deny.
+    ## demand routes to the advisory path (exit 0), never to a vault deny.
     let rec = VerificationRecord(headSha: "h", baseSha: "current-main",
       requiredChecks: @[okCheck],
       admission: some(vaultFacts("h", @[vaultTarget(
@@ -562,7 +562,7 @@ suite "Dry-run exit contract (verdict → check conclusion)":
       check dryRunExit(MergeAdmissionOutcome(result: mergeAborted, reason: "",
                                              reasonCode: code)) == 1
 
-  test "TRUST_SURFACE_MODIFIED → exit 0 (policy: architect manual-merge path — the check must not seal it)":
+  test "TRUST_SURFACE_MODIFIED → exit 0 (advisory observation — the check must not seal it)":
     check dryRunExit(MergeAdmissionOutcome(result: mergeAborted, reason: "",
                                            reasonCode: "TRUST_SURFACE_MODIFIED")) == 0
 
@@ -575,7 +575,7 @@ suite "Dry-run exit contract (verdict → check conclusion)":
     check outcome.reasonCode == "STALE_BASE"
 
 suite "Admission contract — trust surface":
-  test "trust-surface file modified → DENY (TRUST_SURFACE_MODIFIED)":
+  test "trust-surface file modified → mergeAborted advisory (TRUST_SURFACE_MODIFIED)":
     var hitFacts = factsWith("h", goValidations)
     hitFacts.rotation = some(normalRotation())   # machine pin-anchor facts present (landing venue always supplies them)
     hitFacts.trustSurfaceHits = @[TrustSurfaceHit(path: ".github/workflows/ci.yml",
@@ -590,7 +590,7 @@ suite "Admission contract — trust surface":
 
   test "rename FROM a trust-surface path → DENY (rename detection)":
     var renamedFacts = factsWith("h", goValidations)
-    renamedFacts.rotation = some(normalRotation())   # same: ④ holds → the exit-0 manual route
+    renamedFacts.rotation = some(normalRotation())   # same: ④ holds → the exit-0 advisory route
     renamedFacts.trustSurfaceHits = @[TrustSurfaceHit(path: "moved/elsewhere.yml",
                                                       renamedFrom: ".github/workflows/ci.yml")]
     let renamed = renamedFacts
@@ -2046,8 +2046,8 @@ suite "Admission contract — rotation UNSPECIFIED fail-closed (Pass 2.97, DEBT#
     check MergeAdmissible(rec, "new-main").reasonCode == "STALE_BASE"
 
   test "precedence — trust-surface hit WITHOUT rotation inputs → upper fail-closed (ROT_UNSPECIFIED, exit 1)":
-    # 4-class contract: the manual-merge route is "human ceremony + machine
-    # pin-anchor check". With no rotation facts the machine check cannot run,
+    # 4-class contract: the advisory route is "machine pin-anchor check
+    # first". With no rotation facts the machine check cannot run,
     # so the unverifiable state must NOT land (upper fail-closed boundary) —
     # this closes the invariant "every landing verifies pin@H == derived(H)".
     var f = factsWith("h", goValidations)
@@ -2611,7 +2611,7 @@ suite "Pass 2.75 — H2 single ④ policy deny (verdict level)":
     check o.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(o) == 1
 
-  test "trust-surface hit + ④-fail + isSome → DENY ROT_NEW_PIN (H2 outranks the exit-0 manual route)":
+  test "trust-surface hit + ④-fail + isSome → DENY ROT_NEW_PIN (H2 outranks the exit-0 advisory route)":
     var f = factsWith("h", goValidations)
     f.rotation = some(tamperRotation())
     f.trustSurfaceHits = @[TrustSurfaceHit(path: ".github/workflows/ci.yml",
@@ -2823,7 +2823,7 @@ suite "checker↔predicate equivalence — checker exit==0 ⇔ check.newAnchorOk
 # ---------------------------------------------------------------------------
 suite "RequiredWorkflowIds — the v1.19.0 path-identity mirror":
   test "every binding is a (job, workflowPath) pair with a workflow file path":
-    check RequiredWorkflowIds.len == 5
+    check RequiredWorkflowIds.len == 6
     for b in RequiredWorkflowIds:
       check b.jobName.len > 0
       check b.workflowPath.startsWith(".github/workflows/")
@@ -2835,7 +2835,7 @@ suite "RequiredWorkflowIds — the v1.19.0 path-identity mirror":
     jobs.sort()
     check jobs == @["axiom-operational-slice", "bsec-integrity",
                     "generation-acceptance", "publication-integrity",
-                    "readiness-verdict"]
+                    "readiness-verdict", "verify-trusted-writer-set"]
   test "no numeric workflow id remains as a binding (ids are observed-at records)":
     for b in RequiredWorkflowIds:
       check b.workflowPath != "381835906"
