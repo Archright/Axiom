@@ -402,7 +402,7 @@ proc processOneNodeParallelBody(
   of pekSuccess:
     let uapOutput = uapOutcome.result
     # Circuit breaker weight
-    if uapOutput.provenLayer in {plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge}:
+    if uapOutput.provenLayer in {plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge, plkUnknown}:
       res.breakerWeight = 0
     else:
       res.breakerWeight = 1

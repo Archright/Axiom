@@ -1295,7 +1295,7 @@ proc runBatchUapOrchestration*(
 
           # Circuit Breaker: track verification success/failure
           if proven.summary.provenLayer in {
-              plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge}:
+              plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge, plkUnknown}:
             leanstralFailureStreak = 0
           else:
             inc leanstralFailureStreak
