@@ -5,12 +5,12 @@
   "owner": "@Archright/architect",
   "rationale": "Measured acceptance of the pre-existing {.axiomDecision.} debt, replacing the 249 file-scoped grandfather waivers (JSON) and 23 (TOML). Measured at 5ae980f4 those waivers did two things at once: they kept 203 of the 253 violating files (466 of 679 reasons) out of the count altogether — the waiver-era report was 50 files / 213 reasons, the unwaived measurement is 253 / 679 — and they shared one 2026-12-31 expiry that floored a daysRemaining<30 test into a hard build FAIL from 2026-12-01. This baseline records the whole count for the first time, with an owner and a review date, and every file it counts is scanned on every run. Growth fails and a tool may not raise it; the count may only fall. Re-anchored at 51b37593 (2026-11-29): 253 files / 678 reasons, locking the one-reason gain measured after 5ae980f4; file headroom stays at 0 (253/253) as accepted policy (#354, owner decision 2026-11-29): a single new violation is meant to fail the build, and margin is restored by retiring entries, never by raising a baseline. Rationale extraction for the 678 decision points remains open work (DEBT#541). Re-anchored after the Stage 2 documentation-only merge (2026-12-07): the measured total is 253 files / 674 reasons; the four-reason reduction came from the documentation-only removal, no new violation was admitted, and the count may only fall.",
   "reviewBy": "2027-06-30",
-  "measuredAt": "2026-12-07T11:50:40Z",
-  "sourceCommit": "9e21cba377ea146c7e237c544fbf7d6228652a98",
+  "measuredAt": "2026-12-09T08:10:23Z",
+  "sourceCommit": "aaeb77172364b8e34e83fd59dd8de33bbd1571bb",
   "checkerVersion": "2.0.0",
   "policyHash": "f6b34fe05a90e1110d610ac9d3b9c5ae670bc5209e2a0d1b9f72f82e424455e9",
-  "filesWithViolations": 253,
-  "totalReasons": 674,
+  "filesWithViolations": 252,
+  "totalReasons": 673,
   "perReason": [
     {
       "reason": "multiple returns without axiomDecision",
@@ -18,7 +18,7 @@
     },
     {
       "reason": "returns Result/Option without axiomDecision",
-      "count": 384
+      "count": 383
     },
     {
       "reason": "returns Result/Option without axiomDecision; multiple returns without axiomDecision",
