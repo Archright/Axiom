@@ -623,7 +623,8 @@ suite "R3 B-cache 키 입력 폐쇄 (keygen 실제 스텝 본문)":
     let r1 = runStep(body, root, keygenEnv(c1))
     writeFile(root / ".github/actions/setup-axiom-toolchain/action.yml",
       "fixture-action v2\n")
-    discard commitAll(root)
+    let c2 = commitAll(root)
+    check c2.len == 40
     let r2 = runStep(body, root, keygenEnv(c1))
     let r3 = runStep(body, root, keygenEnv(c1))
     check r1.code == 0
