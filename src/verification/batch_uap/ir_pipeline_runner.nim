@@ -119,6 +119,11 @@ type
   ## by the single public pipeline exit; early-return paths cannot bypass it.
   IrPipelineResult* = object
     funcName*: string
+    carrierName*: Option[string] = none(string)
+      ## Claim/carrier identity (`funcDef.name`) when it differs from the
+      ## wave-facing `funcName` (`entry.name`): wave-faced synthesized
+      ## carriers attribute results to the examined symbol while the claim
+      ## identity stays the carrier name. none = the entry rides one identity.
     modulePath*: string  ## Repo-relative module path (from ve.entry.sourcePath)
     irDigest*: string
     smtScript*: string
@@ -558,6 +563,14 @@ func deriveKernelClaim(funcDef: IRFuncDef): VerifiedClaim {.raises: [].} =
   )
   deriveClaim(ctx, apV1)
 
+func identityFields(examined, carrier: string): string {.raises: [].} =
+  ## One log identity per entry: the wave-facing examined symbol AND the
+  ## claim/carrier identity together, so no reader must know the rename rule
+  ## to correlate [classify]/[ir-cas] with the census. An empty carrier falls
+  ## back to the examined name (the entry rides one identity).
+  let c = if carrier.len > 0: carrier else: examined
+  "examined=" & examined & " carrier=" & c
+
 proc runIrPipelineCore(ve: ValidatedIrEntry,
                        lspClient: LeanLspClient,
                        policy: BackendPolicy,
@@ -826,7 +839,7 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
 
     # ── T4: Tier Classification ──────────────────────────────────────────────────
     let tierInfo = classifyFunction(funcDef)
-    logInfo("ir_pipeline_runner", "[classify] " & entry.name & " → " & $tierInfo.tier & " (" & tierInfo.reason & ")")
+    logInfo("ir_pipeline_runner", "[classify] " & identityFields(entry.name, funcDef.name) & " → " & $tierInfo.tier & " (" & tierInfo.reason & ")")
 
     # ── T4a: Loop BMC Soundness Gate ────────────────────────────────────
     # Fixed-depth unroll (irLoopBmcBound=10, ir_to_smt.nim:28) is an
@@ -1535,6 +1548,17 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
         obligationCount: generatedCount)
     )
 
+func carrierBindingFor(ve: ValidatedIrEntry): Option[string] {.raises: [], axiomDecision.} =
+  ## The explicit carrier-to-examined-symbol binding of a validated entry.
+  ## The claim identity is `funcDef.name`; the wave-facing identity is
+  ## `entry.name`. `some(carrier)` ONLY when they differ (a wave-faced
+  ## synthesized carrier); a normal entry or the differential's own-name
+  ## control rides one identity → none. Never fabricates a carrier from an
+  ## empty funcDef (sentinel deserialization failure).
+  if ve.funcDef.name.len == 0 or ve.funcDef.name == ve.entry.name:
+    return none(string)
+  some(ve.funcDef.name)
+
 proc runIrPipeline*(ve: ValidatedIrEntry,
                      lspClient: LeanLspClient = nil,
                      policy: BackendPolicy = bpRequire,
@@ -1550,6 +1574,7 @@ proc runIrPipeline*(ve: ValidatedIrEntry,
   result = runIrPipelineCore(ve, lspClient, policy, subjectRepoRoot,
                              generatedCount)
   result.obligationVerdict.obligationCount = generatedCount
+  result.carrierName = carrierBindingFor(ve)
 
 # ---------------------------------------------------------------------------
 # CAS memoization cache — 동일 IRFuncDef = 동일 출력 (멱등성)
@@ -1650,7 +1675,7 @@ proc runIrPipelineWithCas*(ve: ValidatedIrEntry,
   let cacheKey = computeDeterministicCasKey(astHash)
 
   if memoCache.hasKey(cacheKey):
-    logInfo("ir_pipeline_runner", "[ir-cas] HIT func=" & ve.funcDef.name & " key=" & cacheKey)
+    logInfo("ir_pipeline_runner", "[ir-cas] HIT " & identityFields(ve.entry.name, ve.funcDef.name) & " key=" & cacheKey)
     try:
       return memoCache[cacheKey]
     except KeyError:
@@ -1689,7 +1714,7 @@ proc runIrPipelineWithCas*(ve: ValidatedIrEntry,
       logInfo("ir_pipeline_runner", "[ce-replay] " & ve.funcDef.name &
         " — replay " & replay.diagnostics & "; fail-closed cvUnresolved")
   memoCache[cacheKey] = result
-  logInfo("ir_pipeline_runner", "[ir-cas] MISS func=" & ve.funcDef.name & " key=" & cacheKey)
+  logInfo("ir_pipeline_runner", "[ir-cas] MISS " & identityFields(ve.entry.name, ve.funcDef.name) & " key=" & cacheKey)
 
 proc extractBareFuncName*(nodeId: SorterNodeId): string =
   ## Extract bare function name from qualified SorterNodeId.

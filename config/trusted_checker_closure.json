@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d8d40cf1d0483b9a1ee706d51b043f37466188dd"
+      "sha": "bdaf2509d9b58f6947b1c2ecdddcaee188441714"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -3489,7 +3489,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6701b72abcb8a94a4eabc7dcb8c2225287f93a7d"
+      "sha": "c4351d5453d47da72aef4eda51a34b5951123589"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
@@ -4334,7 +4334,7 @@
     "src/verification/vault_manifest.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0ed5d95b3b24344fb1bb85726d1efe71c41921b7"
+      "sha": "3a00e731413b2183cd122b73ab6f072794cca4ce"
     },
     "src/verification/verification_subject.nim": {
       "mode": "100644",

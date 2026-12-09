@@ -9,7 +9,8 @@
 ## test; the certificate write then exercises the honest writer's tier mapping
 ## (Z3-only => certZ3Candidate, never promotion-eligible).
 
-import std/[json, os, strutils, tables, unittest]
+import std/[json, options, os, strutils, tables, unittest]
+import cli/axiom_engine
 import core/contracts/universal_pipeline_contract
 import core/function_verification_summary
 import core/orchestrator/orchestrator_request_types
@@ -19,13 +20,16 @@ import core/sorter/sorter_core
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/axiom_pragmas
+import core/trusted/trust_commit
 import core/trusted/verification_result_types
 import core/types/certificate_types
 import core/types/pipeline_core_types
 import core/types/refactor_task_types
+import core/types/results
 import core/types/solver_types
 import core/types/verification_tier
 import verification/batch_uap/ir_pipeline_runner
+import verification/vault_manifest
 import verification/obligation/obligation_ir
 import verification/batch_uap/loop_driver
 import verification/batch_uap/stages
@@ -227,3 +231,88 @@ suite "real ir_pipeline_runner CHC branch (#1123)":
     check r.verification.provenance == pkSpacer
     check isUnboundedProved(r.verification)
     check r.obligationVerdict.kind == ogrGenerated
+
+proc freshCarrierIdentityDir(name: string): string =
+  let dir = getTempDir() / name
+  if dirExists(dir):
+    removeDir(dir)
+  createDir(dir)
+  writeFile(dir / ".axiom_root", "repo\n")
+  dir
+
+suite "bytesview carrier identity (#693)":
+  test "runIrPipeline stamps the carrier identity beside the examined name":
+    let fd = IRFuncDef(name: "carrierX",
+      params: @[IRFuncParam(name: "x", ty: IRType(kind: irtBitVec64))],
+      retType: IRType(kind: irtBitVec64),
+      body: IRExpr(kind: irVar, varName: "x",
+                   varType: IRType(kind: irtBitVec64)))
+    let ve = ValidatedIrEntry(entry: RuntimeAxiomEntry(name: "examinedX"),
+                              funcDef: fd)
+    let result = runIrPipeline(ve, lspClient = nil)
+    check result.funcName == "examinedX"
+    check result.carrierName == some("carrierX")
+    let plain = ValidatedIrEntry(
+      entry: RuntimeAxiomEntry(name: "plainFn"),
+      funcDef: IRFuncDef(name: "plainFn",
+        params: @[IRFuncParam(name: "x", ty: IRType(kind: irtBitVec64))],
+        retType: IRType(kind: irtBitVec64),
+        body: IRExpr(kind: irVar, varName: "x",
+                     varType: IRType(kind: irtBitVec64))))
+    check runIrPipeline(plain, lspClient = nil).carrierName.isNone
+
+  test "mergeResult persists carrierName in the manifest and the TrustCommit claim":
+    let savedAxiomRoot = getEnv("AXIOM_ROOT")
+    putEnv("AXIOM_ROOT", "")
+    defer: putEnv("AXIOM_ROOT", savedAxiomRoot)
+    let base = freshCarrierIdentityDir("ax_bv_manifest_identity")
+    let manifestPath = base / "manifest.json"
+    var m = loadManifest(manifestPath)
+    m.mergeResult("toOpenArray", "libp2p/utils/bytesview.nim", "ir-carrier",
+      "certZ3Candidate", "smCLI", some(BvSliceLenDefectCarrierName))
+    m.mergeResult("plainFn", "src/plain.nim", "ir-plain", "certGreen", "smFFI")
+    m.atomicWriteManifest(manifestPath)
+    let j = parseFile(manifestPath)
+    check j["entries"][0]["functionName"].getStr == "toOpenArray"
+    check j["entries"][0]["carrierName"].getStr == BvSliceLenDefectCarrierName
+    check j["entries"][1].hasKey("carrierName") == false
+    var reloaded = loadManifest(manifestPath)
+    check reloaded.entries[0].carrierName ==
+      some(BvSliceLenDefectCarrierName)
+    check reloaded.entries[1].carrierName.isNone
+    reloaded.mergeResult("toOpenArray", "libp2p/utils/bytesview.nim",
+      "ir-carrier", "certZ3Candidate", "smCLI")
+    check reloaded.entries[0].carrierName ==
+      some(BvSliceLenDefectCarrierName)
+    let resolvedRoot = repoRootForPath(manifestPath)
+    let journalBase =
+      if resolvedRoot.len > 0: resolvedRoot else: manifestPath.parentDir()
+    let ids = listCommitIds(journalBase)
+    check ids.isOk
+    var claimFound = false
+    var claimCarrier = ""
+    for id in ids.get:
+      let rc = readCommit(journalBase, id)
+      check rc.isOk
+      if rc.get.solverInvocation == "vault-manifest":
+        let claim = parseJson(rc.get.claim)
+        for e in claim["entries"]:
+          if e["functionName"].getStr == "toOpenArray" and
+              e.hasKey("carrierName"):
+            claimFound = true
+            claimCarrier = e["carrierName"].getStr
+    check claimFound
+    check claimCarrier == BvSliceLenDefectCarrierName
+
+  test "a pre-existing carrier-less manifest loads as none (backward compatible)":
+    let base = freshCarrierIdentityDir("ax_bv_manifest_legacy")
+    let manifestPath = base / "manifest.json"
+    writeFile(manifestPath,
+      "{\"version\":2,\"entries\":[{\"modulePath\":\"m.nim\"," &
+      "\"functionName\":\"fn\",\"status\":\"certGreen\"," &
+      "\"solverMethod\":\"smFFI\",\"lastVerifiedAt\":\"x\"," &
+      "\"irHash\":\"h\"}]}\n")
+    let m = loadManifest(manifestPath)
+    check m.entries.len == 1
+    check m.entries[0].functionName == "fn"
+    check m.entries[0].carrierName.isNone

@@ -798,7 +798,7 @@ proc runBatchVerification*(
                      else: "certYellow"
         manifest.mergeResult(
           cert.functionName, modulePath, cert.irHash,
-          status, $cert.solverMethod)
+          status, $cert.solverMethod, if i < irResults.len: irResults[i].carrierName else: none(string))
     if irBatch.certificates.len > 0:
       # Single persist at the loop boundary: entries accumulate in memory via
       # mergeResult, the manifest authority proc writes exactly once per batch.
@@ -6378,7 +6378,7 @@ proc analyzeSubjectSource(sourceRoot: string; queueLimit: int; explicit: bool):
   res
 
 proc buildPreLoopReport(bundle: TopologyCliAnalysisBundle; frontier: seq[SorterNodeId];
-                        censusRecords: seq[CandidateCensusRecord]): JsonNode {.raises: [Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+                        census: ExternalCandidateCensus): JsonNode {.raises: [Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## The report skeleton written before the wave loop.
   result = jsonFromTopologyFrontier(bundle.analysis, bundle.diagnoses, frontier,
     bundle.sourceFileCount, bundle.effectiveDiagnosisDepth)
@@ -6389,7 +6389,7 @@ proc buildPreLoopReport(bundle: TopologyCliAnalysisBundle; frontier: seq[SorterN
   # no proof-frontier node, so without the census rows its unit would vanish and
   # the run could never project PASS(NO_OBLIGATION).
   var eligibilityObj = %*{}
-  for rec in censusRecords:
+  for rec in census.records:
     # A proof candidate rejected by rule S has no run-accounting obligation:
     # it is only REQUIRED when it is actually selected into the frontier below.
     if rec.eligibility == elProofCandidate and not rec.censusEligible:
@@ -6403,7 +6403,22 @@ proc buildPreLoopReport(bundle: TopologyCliAnalysisBundle; frontier: seq[SorterN
   # subject?". terminal == NO_ELIGIBLE_OBLIGATION is a publishable finding: a
   # zero solverInvocationCount under that terminal is the measured outcome, not
   # a verification failure.
-  result["census"] = censusToJson(buildCandidacyCensus(censusRecords))
+  result["census"] = censusToJson(buildCandidacyCensus(census.records))
+  # DEBT#529: the explicit carrier-to-examined-symbol binding the wave-facing
+  # entries carry. `census.records`/`proofCandidates` use the carrier identity;
+  # `runAccounting` units use the examined identity. This binding lets a
+  # census-keyed consumer answer "did carrier X execute?" from the run state
+  # alone (the vault manifest row carries the same pair + irHash).
+  var carrierBindings = newJArray()
+  for e in census.eligible:
+    if e.funcDef.name.len > 0 and e.funcDef.name != e.entry.name:
+      carrierBindings.add(%*{
+        "modulePath": e.entry.sourcePath,
+        "examined": e.entry.name,
+        "carrier": e.funcDef.name
+      })
+  if carrierBindings.len > 0:
+    result["census"]["carrierBindings"] = carrierBindings
 
 proc buildPreRunContext(reportJson: JsonNode): JsonNode {.raises: [Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## ── PreRunContext: immutable pre-loop skeleton snapshot (X1 canonical boundary) ──
@@ -7005,7 +7020,7 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
 
   # Adaptive budget: scale with frontier size × MaxGasCostPerNode
   prepared.engine = initAxiomEngine(getMonoTime().ticks)
-  prepared.reportJson = buildPreLoopReport(bundle, prepared.frontier, prepared.census.records)
+  prepared.reportJson = buildPreLoopReport(bundle, prepared.frontier, prepared.census)
   # §13.1: the pre-run snapshot document carries the declared set.
   prepared.reportJson["declaredRequired"] = %prepared.declaredRequired
   prepared.preRun = buildPreRunContext(prepared.reportJson)
