@@ -1,4 +1,4 @@
-version       = "0.7.0"
+version       = "0.7.1"
 author        = "Suhyok Yoon"
 description   = "Archright Axiom Enterprise integrity engine"
 license       = "LicenseRef-Axiom-SAL-1.0"

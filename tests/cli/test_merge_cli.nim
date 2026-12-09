@@ -1676,6 +1676,94 @@ suite "adjudicateRotation -- Amendment A17 rotation companion (prove wiring)":
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
 
+suite "adjudicateRotation -- Amendment A18 rotation companion (CHC Spacer soft truth)":
+  # PR #1145's candidate delta: the three batch_uap closure members that carry
+  # the CHC soft-truth classification, the rotation pin, the nimtry baseline,
+  # the generated type registry, and the real-runIrPipeline regression test.
+  # A18 registers exactly the test path and nothing else.
+  func a18Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a18b1\tsrc/cli/merge_cli.nim",
+      "100644 blob a18b2\tsrc/verification/batch_uap/ir_pipeline_runner.nim",
+      "100644 blob a18b3\tsrc/verification/batch_uap/loop_driver.nim",
+      "100644 blob a18b4\tsrc/verification/batch_uap/stages.nim")
+  func a18PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a18h1\tsrc/cli/merge_cli.nim",
+      "100644 blob a18h2\tsrc/verification/batch_uap/ir_pipeline_runner.nim",
+      "100644 blob a18h3\tsrc/verification/batch_uap/loop_driver.nim",
+      "100644 blob a18h4\tsrc/verification/batch_uap/stages.nim")
+
+  let a18Delta = @[
+    "config/trusted_checker_closure.json",
+    "data/nimtry_baseline.json",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/batch_uap/ir_pipeline_runner.nim",
+    "src/verification/batch_uap/loop_driver.nim",
+    "src/verification/batch_uap/stages.nim",
+    "tests/unit/test_chc_pipeline_preservation.nim"]
+
+  test "PR #1145's post-amendment candidate delta (7 paths) -> ROTATION (allowlist OK)":
+    let b = a18Pin()
+    let h = a18PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a18Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A18's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a18Pin()
+    let h = a18PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      @["config/trusted_checker_closure.json",
+        "data/nimtry_baseline.json",
+        "docs/adr/0025-gateway-landing-authority.md",
+        "src/cli/merge_cli.nim",
+        "src/generated/type_registry_metadata.json",
+        "tests/cli/test_merge_cli.nim"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A18 admits the enumerated test path only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a18Pin()
+    let h = a18PinH()
+    for sibling in @[
+      "tests/unit/test_chc_pipeline_preservation_extra.nim",
+      "tests/unit/test_chc_pipeline_other.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/verification/batch_uap/ir_pipeline_runner.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A18 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a18Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["tests/unit/test_chc_pipeline_preservation.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A18 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a18Pin()
+    let h = a18PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a18Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a18Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
+
 suite "adjudicateRotation — stale old anchor (③ → NOT-ADMIT, single deny point)":
   test "pin@B key present but != derived(B) → NONE (ROT_OLD_PIN)":
     let b = lineSet("100644 blob a1\tci/checker.mk")

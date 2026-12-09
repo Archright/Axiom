@@ -200,3 +200,26 @@ publishes to a separate distribution repository: it applies the Q-G1/Q-G2/Q-G3
 draft flow directly to the Axiom release (create draft, upload the four assets,
 byte readback, then `PATCH draft=false`). The historical axiom-cli observations
 above remain valid platform evidence.
+
+---
+
+## Q-G6 - App-token PATCH publish requires Workflows write when the target commit changes workflows (measured 2026-12-09)
+
+`PATCH /repos/{owner}/{repo}/releases/{release_id}` with `draft=false` is
+fail-closed for a GitHub App installation token that lacks the Workflows
+repository permission when the resolved target commit adds or modifies a file
+under `.github/workflows/` relative to the default branch (REST reference
+"Update a release"; measured behavior).
+
+Measured on Archright/Axiom release-ship runs `48229926501` and `48231726874`:
+the draft release was created, all four section 1b assets were uploaded and
+byte-verified, then `PATCH draft=false` failed; the cleanup guard deleted the
+draft and no tag or release remained. Target `80969372` is the PR #1141 merge
+commit, whose first-parent diff modifies `.github/workflows/release-ship.yml`.
+The `axiom-release-authority` App has `Contents:write` only.
+
+Resolution used for v0.7.0: ship from a follow-up commit whose first-parent
+diff does not touch `.github/workflows/`, keeping the release App at least
+privilege. Expanding the App to Workflows:write is the alternative, but that
+would let the release authority modify workflow files and needs its own
+authority decision.
