@@ -1438,3 +1438,24 @@ permission-requiring parts") plus the measured selected+EMPTY decision envelope,
 the B2 decision-derived mapping, and the `ci/checker.mk` rejection. The checker and
 closure changes are implemented in a separate rotation PR; this amendment is
 the decision leg.
+
+## Amendment A18 (2026-12-09)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by one enumerated path, covering the CHC Spacer soft-truth rotation of PR #1145. Decision binding. The main text is not rewritten; this amendment only appends.
+
+> Basis: the candidate delta of PR #1145 (`feat/ax-prove-chc-candidate-2026-12-08`, base `617c309b`). Its changed paths change the trusted closure members `src/verification/batch_uap/ir_pipeline_runner.nim`, `src/verification/batch_uap/loop_driver.nim` and `src/verification/batch_uap/stages.nim`, so the candidate is a ROTATION. The already-allowed paths are the three closure members themselves, `config/trusted_checker_closure.json` (rotation pin), `data/nimtry_baseline.json` (base rotation allowlist), `src/generated/type_registry_metadata.json` (A6), and `tests/cli/test_merge_cli.nim` (A2 companion, part of the amendment PR but not the PR #1145 delta). The one outside path is the real-pipeline regression test `tests/unit/test_chc_pipeline_preservation.nim`. The merge_group `ROT_ALLOWLIST` verdict for this candidate must confirm exactly this registered companion path; an unexpected outside path is a new measurement, not an implicit approval, and requires an explicit A18 correction before landing.
+> Rotation subject: preserve a CHC `UNSAT` result as `orchestrationInductiveValid` soft truth with `certZ3Candidate` when the solver returned UNSAT and the candidate set is empty; `chcInductiveProvedVerdict()` is not exported, does not produce `certGreen`, and does not make the node VKD-admissible. The registered path is the test companion that drives the real `runIrPipeline` CHC branch and asserts `vpInductiveLoop`, `smCHC`, `pkSpacer`, `isUnboundedProved`, and `ogrGenerated`. It is not production `src/`.
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration of an existing class)**: register the following path in `RotationAllowlistExtra`. It is the real-pipeline regression test companion for the CHC Spacer soft-truth rotation, not a production `src/` path.
+
+   - `tests/unit/test_chc_pipeline_preservation.nim`
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` outside the enumerated paths remains outside the allowlist, and A18 registers nothing in `src/`. Enumeration only, no globs (A4 rule): there is no prefix expansion of `tests/unit/`, `tests/cli/`, `docs/adr/` or `src/verification/`.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. Registering one path in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry; A18 is therefore recorded as an authorization expansion of exactly one path, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A18 rotation companion (CHC Spacer soft truth)`): the PR #1145 7-path delta qualifies; the A18 amendment delta qualifies; an unregistered sibling under `tests/unit/` still denies `ROT_ALLOWLIST` (exact string match, not a prefix); A18 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (lands in this same PR -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended `src/cli/merge_cli.nim` (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged.
+
+5. **Residual fact**: A18 restores only the landability of PR #1145. The CHC soft truth is not a green certificate and does not change VKD counting; the `orchestrationInductiveValid` VKD-counting follow-up remains separate. No translation-correctness or solver-completeness claim is added.
+
+**Approval record (slot)**: Amendment A18 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-09. Basis: the owner's explicit point-in-time selection "A18 amendment + break-glass" in this session, plus the measured PR #1145 merge_group admission-gate verdict (`ROT_ALLOWLIST`, 7 changed paths, exactly 1 outside, run `48254562441`).

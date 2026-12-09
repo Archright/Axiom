@@ -792,7 +792,17 @@ const
     # rule); non-member production src/ remains outside (A2 (i)).
     # Authority: ADR-0025 Amendment A17.
     "tests/unit/test_serde_isf64_replay_state.nim",
-    "tests/unit/test_upstream_report_cli.nim"]
+    "tests/unit/test_upstream_report_cli.nim",
+    # Amendment A18 (2026-12-09, CHC Spacer soft truth): the rotation subject
+    # preserves CHC UNSAT as `orchestrationInductiveValid` soft truth
+    # (`certZ3Candidate`, never `certGreen`/VKD-admissible). The three
+    # `src/verification/batch_uap/*.nim` closure members are already allowed as
+    # closure members; the rotation pin, nimtry baseline, generated type
+    # registry and `tests/cli/test_merge_cli.nim` are already allowed. The one
+    # path below is the real-`runIrPipeline` regression test companion.
+    # Enumeration only -- no globs (A4 rule); non-member production src/
+    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A18.
+    "tests/unit/test_chc_pipeline_preservation.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
