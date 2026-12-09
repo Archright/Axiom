@@ -190,6 +190,7 @@ proc vaultCertDigest(vaultDir: string): string =
 type LegResult = object
   exitCode: int
   rawLines: seq[string]
+  normalized: string
   digest: string
   certDigest: string
 
@@ -232,8 +233,8 @@ proc runLeg(repo, binAx, vaultDir: string; workers: int;
     $violations.len & " violation(s):\n" &
     violations.mapIt("  [" & it.reason & "] " & it.line).join("\n")
   var segmentSeen = false
-  result.digest = sha256Hex(normalizeOutput(result.rawLines, vaultDir, repo,
-                                            segmentSeen))
+  result.normalized = normalizeOutput(result.rawLines, vaultDir, repo, segmentSeen)
+  result.digest = sha256Hex(result.normalized)
   doAssert segmentSeen,
     "node-execution segment marker not found in workers=" & $workers &
     " output — the documented-divergence normalization boundaries no longer " &
@@ -313,6 +314,14 @@ proc main() =
     " parallel=" & parallel.certDigest
 
   # Presentation ratchet — everything outside the documented divergence layer.
+  if serial.digest != parallel.digest:
+    echo "=== NORMALIZED SERIAL ==="
+    for i, line in serial.normalized.splitLines():
+      echo i, ": ", line
+    echo "=== NORMALIZED PARALLEL ==="
+    for i, line in parallel.normalized.splitLines():
+      echo i, ": ", line
+    echo "=== END NORMALIZED OUTPUT ==="
   doAssert serial.digest == parallel.digest,
     "DETERMINISM VIOLATION (normalized output): serial=" & serial.digest &
     " parallel=" & parallel.digest
