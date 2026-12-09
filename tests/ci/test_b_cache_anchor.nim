@@ -41,6 +41,9 @@
 ##   (k10) 미커밋 오염 → identity 불변 (git 객체 유도)
 ##   (k11) src/generated 변경 → identity 불변
 ##   (k12) 정적 클로저 검증 — src staticRead/spec() 대상 전부 keygen 소화
+##   (k13) test key-namespace -> A/B key isolation; empty namespace keeps production shape
+##   (k14) action body change -> script_hash-based A/B key rotates once
+##   (k15) invalid namespace -> keygen FAIL (fail-closed)
 ##
 ## fixture는 임시 디렉터리(/tmp)에서 만들며 작업 저장소를 건드리지 않는다.
 
@@ -512,9 +515,11 @@ proc keygenBody(): string =
   stepBody(repoRootOf() / ActionYml, "Compute A/B cache identities")
     .replace("${{ inputs.cache-build-source }}", "${KEYGEN_SRC}")
     .replace("${{ inputs.provision-scope }}", "full")
+    .replace("${{ inputs.key-namespace }}", "${KEYGEN_NAMESPACE:-}")
 
-proc keygenEnv(src: string): seq[(string, string)] =
-  @[("KEYGEN_SRC", src), ("RUNNER_OS", "Linux")]
+proc keygenEnv(src: string; namespace = ""): seq[(string, string)] =
+  @[("KEYGEN_SRC", src), ("RUNNER_OS", "Linux"),
+    ("KEYGEN_NAMESPACE", namespace)]
 
 proc commitAll(root: string): string =
   ## 전체를 커밋하고 새 HEAD sha 반환
@@ -582,6 +587,67 @@ suite "R3 B-cache 키 입력 폐쇄 (keygen 실제 스텝 본문)":
     check o1.probeTree == o2.probeTree
     check o1.probeTree.len == 40
     check o1.key.startsWith("axiom-b-" & o1.ident & "-")
+
+  test "(k13) test key-namespace isolates A/B keys; empty namespace stays production shape":
+    let root = keygenFixture()
+    defer: removeDir(root)
+    let c = commitAll(root)
+    let body = keygenBody()
+    let r0 = runStep(body, root, keygenEnv(c))
+    let r1 = runStep(body, root, keygenEnv(c, "ci-test-ns"))
+    let r2 = runStep(body, root, keygenEnv(c, "ci-test-ns"))
+    check r0.code == 0
+    check r1.code == 0
+    check r2.code == 0
+    let a0 = ghOutputValue(r0.ghOut, "a-key")
+    let a1 = ghOutputValue(r1.ghOut, "a-key")
+    let a2 = ghOutputValue(r2.ghOut, "a-key")
+    let b0 = ghOutputValue(r0.ghOut, "b-key")
+    let b1 = ghOutputValue(r1.ghOut, "b-key")
+    let b2 = ghOutputValue(r2.ghOut, "b-key")
+    check a0.startsWith("axiom-a-Linux-")
+    check a1.startsWith("axiom-a-ci-test-ns-")
+    check b0.startsWith("axiom-b-")
+    check b1.startsWith("axiom-b-ci-test-ns-")
+    check a0 != a1
+    check b0 != b1
+    check a1 == a2
+    check b1 == b2
+    check ghOutputValue(r1.ghOut, "b-prefix") == "axiom-b-ci-test-ns-"
+
+  test "(k14) action body change rotates A/B keys exactly once":
+    let root = keygenFixture()
+    defer: removeDir(root)
+    let c1 = commitAll(root)
+    let body = keygenBody()
+    let r1 = runStep(body, root, keygenEnv(c1))
+    writeFile(root / ".github/actions/setup-axiom-toolchain/action.yml",
+      "fixture-action v2\n")
+    let c2 = commitAll(root)
+    check c2.len == 40
+    let r2 = runStep(body, root, keygenEnv(c1))
+    let r3 = runStep(body, root, keygenEnv(c1))
+    check r1.code == 0
+    check r2.code == 0
+    check r3.code == 0
+    let a1 = ghOutputValue(r1.ghOut, "a-key")
+    let a2 = ghOutputValue(r2.ghOut, "a-key")
+    let a3 = ghOutputValue(r3.ghOut, "a-key")
+    let b1 = ghOutputValue(r1.ghOut, "b-key")
+    let b2 = ghOutputValue(r2.ghOut, "b-key")
+    let b3 = ghOutputValue(r3.ghOut, "b-key")
+    check a1 != a2
+    check b1 != b2
+    check a2 == a3
+    check b2 == b3
+
+  test "(k15) invalid key namespace fails closed":
+    let root = keygenFixture()
+    defer: removeDir(root)
+    let c = commitAll(root)
+    let r = runStep(keygenBody(), root, keygenEnv(c, "bad/ns"))
+    check r.code != 0
+    check "key-namespace must match" in r.outp
 
   test "(k2) docs-only 커밋 → identity 불변 + probe-tree 전진 (트리-OID 무효화 소멸 — R3 핵심 이점)":
     let root = keygenFixture()

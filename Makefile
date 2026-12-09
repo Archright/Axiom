@@ -1851,6 +1851,8 @@ test-unit:
 	@nim c -r tests/ci/test_verify_b_artifact.nim
 	@nim c -r tests/ci/test_b_cache_anchor.nim
 	@nim c -r tests/ci/test_setup_toolchain_skip_a_restore.nim
+	@nim c -r tests/ci/test_setup_toolchain_a_nimble_closure.nim
+	@nim c -r tests/ci/test_nimble_pkg_path_failclosed.nim
 	@nim c -r tests/ci/test_admission_check_stages.nim
 	@nim c -r tests/ci/test_go_critical_overlay_anchors.nim
 	@nim c -r tests/ci/test_certificate_mint_d6_predicate.nim
