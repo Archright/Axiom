@@ -1846,6 +1846,7 @@ test-unit:
 	@nim c -r tests/test_state_ledger.nim
 	@nim c -r tests/unit/feature_manifest_determinism_test.nim
 	@nim c -r tests/ci/test_derive_checker_closure.nim
+	@nim c -r tests/ci/test_merge_group_closure_ref.nim
 	@nim c -r tests/ci/test_reanchor_pin.nim
 	@nim c -r tests/ci/test_verify_b_artifact.nim
 	@nim c -r tests/ci/test_b_cache_anchor.nim
