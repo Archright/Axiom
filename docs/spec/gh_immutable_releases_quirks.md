@@ -203,23 +203,48 @@ above remain valid platform evidence.
 
 ---
 
-## Q-G6 - App-token PATCH publish requires Workflows write when the target commit changes workflows (measured 2026-12-09)
+## Q-G6 - App-token PATCH publish and the Workflows-write requirement (measured 2026-12-09; corrected 2026-12-09)
 
-`PATCH /repos/{owner}/{repo}/releases/{release_id}` with `draft=false` is
-fail-closed for a GitHub App installation token that lacks the Workflows
-repository permission when the resolved target commit adds or modifies a file
-under `.github/workflows/` relative to the default branch (REST reference
-"Update a release"; measured behavior).
+The GitHub REST reference for "Update a release" documents that a GitHub App
+token needs Workflows write when publishing would create or update a tag on a
+commit that adds or modifies `.github/workflows/`. That documented requirement
+was **not** the cause of the Archright/Axiom `v0.7.0` PATCH failures:
 
-Measured on Archright/Axiom release-ship runs `48229926501` and `48231726874`:
-the draft release was created, all four section 1b assets were uploaded and
-byte-verified, then `PATCH draft=false` failed; the cleanup guard deleted the
-draft and no tag or release remained. Target `80969372` is the PR #1141 merge
-commit, whose first-parent diff modifies `.github/workflows/release-ship.yml`.
-The `axiom-release-authority` App has `Contents:write` only.
+- Runs `48229926501` and `48231726874` targeted `80969372` (a workflow-changing
+  merge) and failed `PATCH draft=false`.
+- Run `48248756890` targeted `617c309b` (a docs-only merge) and failed
+  identically.
+- A probe on `617c309b` with tag `v0.7.0-probe`, the same release App token
+  (`Contents:write` only), four assets, and `PATCH draft=false` published
+  successfully.
 
-Resolution used for v0.7.0: ship from a follow-up commit whose first-parent
-diff does not touch `.github/workflows/`, keeping the release App at least
-privilege. Expanding the App to Workflows:write is the alternative, but that
-would let the release authority modify workflow files and needs its own
-authority decision.
+The actual failure was the burned tag name (Q-G7). The documented Workflows
+requirement remains relevant for future tags on workflow-changing commits and
+should be satisfied by choosing a target commit with no workflow diff or by a
+separate authority decision to grant Workflows write.
+
+## Q-G7 - Immutable-release tag names are permanently burned after publish, and failed release POSTs can burn them (measured 2026-12-09)
+
+Once a tag name has been used by a published immutable release, GitHub refuses
+to create that ref again even after the release and tag are deleted. The same
+reservation can be triggered by a failed release publish that briefly created
+an orphan tag ref.
+
+Measured on Archright/Axiom:
+
+- `POST /git/refs` for `refs/tags/v0.7.0` fails with HTTP 422
+  `Reference update failed` for both the release App token and a user token.
+- `POST /git/refs` for fresh `v0.7.99` and `v0.7.0-rc1` returns HTTP 201, so
+  this is name-specific, not a general tag-creation rule.
+- The 2026-11-18 `release-ship v0.7.0` attempt failed its `POST /releases`
+  after creating an orphan tag ref; cleanup deleted the ref, but the name
+  remained unusable.
+- `PATCH draft=false` on drafts named `v0.7.0` and `v0.7.0-probe` then failed
+  with `pre_receive Repository rule violations found / Cannot create ref due
+  to creations being restricted` plus `tag_name was used by an immutable
+  release`.
+
+Consequence: a failed immutable publish can consume a version tag forever.
+Remedy: bump to a fresh version (Axiom shipped `v0.7.1` this way) or ask GitHub
+Support to reclaim the name. Do not reuse a tag name after any immutable
+publish attempt that may have created the ref.
