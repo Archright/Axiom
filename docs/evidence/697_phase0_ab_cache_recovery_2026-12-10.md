@@ -46,7 +46,7 @@ The Lean-olean prerequisite is an environment prerequisite, not a product-code c
 | Field | Value |
 |---|---|
 | `HEAD_A` | `69807e0150560cea6357b1ef3fca3bed36f2dc38` |
-| tree object digest for A | `507380ff22dbb1c3b5d1dcebba2859e965f15140` |
+| The measured tree object digest for HEAD_A is | `507380ff22dbb1c3b5d1dcebba2859e965f15140` |
 | `bin/ax` SHA-256 | `35352f71405658de4cd640b8c90b44ba4f5991e807dae44701865305fcf30dbf` |
 | target module SHA-256 | `ecbc79d32f377be42f5df4699b2df605ae9fa3d3f0b16f73ac5d9b5c1016b696` |
 | `logs/ax_proof_state.json` SHA-256 | `a55478817a060d5d8686643a9e217ba65886430e99b52ec1f1bac9d6488bc621` |
