@@ -6,8 +6,8 @@
     "contract": "axiom.proof-ratchet-baseline.v1",
     "semantics": "exact-inventory-lock",
     "subject": {
-      "sha": "f7201d59fb95a6777f8ec2302f90071e40e3c375",
-      "tree": "0fe6d13a4031fc21385de553925825cea1478a02"
+      "sha": "a0eb9edd13605f36ea0b3a0ff3f11b378b4e5619",
+      "tree": "2ddbf60d36da39db94e2da34e0024d4562dc293b"
     },
     "scope": {
       "lockDigest": "9afe385145e2b0997fe4b0b366dd058df32851250b47351969858700d4e98fb1",
