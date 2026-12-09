@@ -2,6 +2,14 @@
 
 AGENTS.md + docs/agents/는 하나의 논리적 SSOT이다. 헌법 surface(사실·불변식·canonical location)는 AGENTS.md가 정의하고, docs/agents는 operational protocol만 담는다 — 규칙의 정본은 AGENTS.md, 실행 방법의 정본은 각 프로토콜 문서다.
 
+> **No-wait epoch note (ADR-0054, 2026-12-09)**: The one-time transition from
+> signed-approval admission to App-owned auto-admit is recorded in
+> `docs/adr/0054-no-wait-admission.md`. This protocol continues to govern any
+> subsequent change to the CI generation, validator, producer pins, or ruleset;
+> those remain coherent epoch cutovers and human-root changes, not in-place
+> patches. Ordinary PRs inside the new epoch flow through required checks and the
+> queue and do not require a per-PR signed approval comment.
+
 > **정본: AGENTS.md §2.5.** live 실행 경계의 in-place patch 금지와, 변경이 일관된 세대 전환(epoch cutover)으로 착지해야 한다는 헌법 불변식은 **AGENTS.md §2.5**가 정의한다. 이 문서는 그 착지를 수행하는 10단계 절차·CI 변경 범위 정의·판정 기준만 담으며, 불변식을 재정의하거나 변경하지 않는다.
 
 #### 용어 구분 — `ciGeneration` ≠ `executionEpoch`

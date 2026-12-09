@@ -110,6 +110,11 @@ type
     uapOutput*: UniversalPipelineResult
     summary*: FunctionVerificationSummary
     verified*: bool
+    ## Canonical CHC/Spacer inductive proof of a symbolic-bound loop: SOFT
+    ## TRUTH. Carried to stage 3 so the node is reported as
+    ## orchestrationInductiveValid (never Lean kernel orchestrationVerified)
+    ## and its certificate remains certZ3Candidate (not VKD-admissible).
+    inductiveValid*: bool = false
     timedOut*: bool
     skipReason*: ObligationSkipReason  ## canonical skip classification (DEBT#422)
     skipDetail*: string  ## detail payload for osrObligationTerminal (ogr reason); "" otherwise
@@ -522,17 +527,27 @@ proc stage2Budget*(
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence))
     if isUnboundedProved(irResult.verification):
-      # Spacer/CHC verified an inductive invariant for a symbolic-bound loop.
-      # Loop soundness is established by the CHC solver, so treat as verified
-      # (analogous to the Z3-unsat path) — no legacy UAP fallback needed.
-      # CHC-verified loops carry no Lean source (leanSource == ""), so Lean
-      # replay is intentionally skipped for this path.
+      # Spacer/CHC proved an inductive invariant for a symbolic-bound loop.
+      # The solver verdict is evidence at the obligation level, NOT Lean
+      # kernel acceptance: the node is SOFT TRUTH. It is reported as
+      # orchestrationInductiveValid and its certificate stays a
+      # certZ3Candidate (never certGreen, never canonical VKD), so it is
+      # never consumed as a verified hard-truth result. CHC loops carry no
+      # Lean source, so the empty-source Lean check is a no-op.
+      let inductiveChc = irResult.provenance == vpInductiveLoop
       let leanOk = runLeanVerification(irResult.leanSource, bareFuncName)
       var uapOutput = default(UniversalPipelineResult)
-      uapOutput.smtTrack.solverStatus = "sat"
+      uapOutput.smtTrack.solverStatus = if inductiveChc: "unsat" else: "sat"
       uapOutput.smtTrack.verified = true
+      if inductiveChc and irResult.smtScript.len > 0:
+        # Bind the real HORN solver input so the honest writer records
+        # z3Executed=true instead of a blank-input digest.
+        uapOutput.translation.smt2 = irResult.smtScript
       uapOutput.leanTrack.verified = leanOk
-      uapOutput.provenLayer = if leanOk: plkL4Judge else: plkL1Bmc
+      uapOutput.provenLayer =
+        if leanOk: plkL4Judge
+        elif inductiveChc: plkL2Pdr
+        else: plkL1Bmc
       let summary = FunctionVerificationSummary(
         functionName: uapReq.functionName,
         modulePath: uapReq.modulePath,
@@ -547,7 +562,7 @@ proc stage2Budget*(
       return BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: uapOutput,
-        summary: summary, verified: true,
+        summary: summary, verified: true, inductiveValid: inductiveChc,
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence))
@@ -759,16 +774,15 @@ proc stage3Proof*(
                  some(prev.obligationVerdict.get.kind)
                else:
                  none(ObligationGenerationResultKind)
-  let reportResult = buildFinalNodeReport(nodeId, uapReq, uapOutput, ovKind, prev.evidence)
+  let reportResult = buildFinalNodeReport(nodeId, uapReq, uapOutput, ovKind, prev.evidence,
+    inductiveValid = prev.inductiveValid)
   var finalReport = reportResult.report
   finalReport.complexity = prev.complexity
 
-  # P3b: Only orchestrationVerified (Lean kernel ACCEPT) is treated as
-  # a fully verified success. Z3-only/CHC candidate evidence is a success
-  # in the sense that evidence was produced, but it is NOT consumed as
-  # a verified result downstream. Both statuses enter the success path
-  # so the report is recorded and circuit-breaker logic runs; only
-  # orchestrationVerified triggers cert write.
+  # P3b: the stage-3 status enters the success path so the node report and
+  # its candidate certificate are recorded and the promotion classification
+  # runs. orchestrationInductiveValid (CHC/Spacer soft truth) is preserved
+  # as such; only certGreen promotion can label a node VERIFIED downstream.
   let isSuccess = finalReport.status in {orchestrationVerified, orchestrationInductiveValid}
 
   var ctx = ProvenOutput(
@@ -1289,8 +1303,13 @@ proc runBatchUapOrchestration*(
         let proven = stage3Proof(move(budgeted), vaultDir)
 
         if proven.verified:
-          # UAP success — store result and update circuit breaker
+          # UAP success: store result and update circuit breaker
           uapResults[nodeIdStr] = proven.uapOutput
+          # Soft-truth inductive nodes must never inherit the default
+          # Verified label if certificate persistence fails; the promotion
+          # classification below may still refine this provisional status.
+          if proven.report.status == orchestrationInductiveValid:
+            nodePromoStatus = orchestrationInductiveValid
           storeSummary(summaryCache, proven.summary)
 
           # Circuit Breaker: track verification success/failure
@@ -1309,7 +1328,7 @@ proc runBatchUapOrchestration*(
             break
 
           # Write certificate from main thread (I/O safety, single-threaded vault writes)
-          if proven.certInput.status == orchestrationVerified:
+          if proven.certInput.status in {orchestrationVerified, orchestrationInductiveValid}:
             let certDir = vaultDir
             var certLogLines: seq[string] = @[]
             let irHash = sha256Hex(proven.certInput.modulePath & proven.certInput.functionName & proven.certInput.sourceCode)
@@ -1383,6 +1402,17 @@ proc runBatchUapOrchestration*(
                   " — no semantic evidence; unverifiable/unsupported; cert retained, not a persist failure")
                 inc promoUnverifiableCount
                 nodePromoStatus = orchestrationNotVerifiable
+              elif certStatus == "certZ3Candidate" and
+                  attemptIR.provenance == vpInductiveLoop:
+                # Canonical CHC/Spacer inductive evidence: the Z3-only
+                # candidate certificate is retained but NOT promoted. The node
+                # keeps its honest soft-truth label instead of being flattened
+                # to not_verifiable; canonical VKD admission (certGreen-gated)
+                # stays closed.
+                logInfo("loop_driver", "node " & nodeIdStr &
+                  " - certZ3Candidate (CHC inductive) retained as soft truth; not promoted")
+                inc promoUnverifiableCount
+                nodePromoStatus = orchestrationInductiveValid
               elif isPromotionAllowedStatus(certStatus):
                 # Evidence-ready and status promotion-eligible → promote.
                 let promoRes = promoteToCanonical(candidatePath, candidateRoot = certDir)
