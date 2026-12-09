@@ -15,23 +15,27 @@ axiomLayer "domain"
 ##     post match a very narrow, by-construction satisfiable shape (below).
 ##   - ANY ambiguity → `none` → the caller keeps the generated (ogrGenerated)
 ##     path. This matcher NEVER asserts a false no-reachable-violation.
-##   - It is a POST-ONLY matcher: it only ever converts an okContractPost
-##     obligation to no-applicable. Other obligation kinds (div/index/loop)
-##     are unaffected because the body gate below excludes the constructs that
-##     would produce them.
+##   - It is a POST-ONLY matcher: it only ever matches an okContractPost. The
+##     generator separately excludes an okSafetyIndex only when the index leaf
+##     is backed by the same non-empty-guard proof; div/loop obligations are
+##     still excluded by the body gate.
 ##
 ## Matched shape (documented, design-change-sensitive):
-##   1. body: a single `if/else` where BOTH branches return a plain leaf:
-##        body = IF(G ? T : E), T and E each ∈ {irLit, irVar}  (leaf-only).
+##   1. body: a single `if/else` where BOTH branches return a leaf:
+##        body = IF(G ? T : E), T and E each ??{irLit, irVar} OR an
+##        index leaf `seq[0]` admitted ONLY when that branch's guard
+##        establishes `len(seq) > 0`.
 ##      The guard G is a single comparison atom or its negation (below).
-##      No loops, no nested if, no case, no casts, no div/rem/index/calls
-##      (except a permitted `len(S)` on the guard side), no recursion.
+##      No loops, no nested if, no case, no casts, no div/rem, no general
+##      calls (except a permitted `len(S)` on the guard side and the narrow
+##      index leaf above), no recursion.
 ##   2. post: exactly ONE top-level postcondition P. P is a disjunction of
 ##      clauses (left-nested boOr), or a single clause. Each clause C is:
-##        C = G_c ∧ (result == leaf_c)
+##        C = G_c ??(result == leaf_c)
 ##      where the comparison is boEq with one side the `result` var and the
-##      other side a plain leaf (irLit/irVar). Guard atoms are permitted
-##      only over `len(S)` or a bare integer var vs a literal.
+##      other side a leaf (irLit/irVar, or the same admitted index leaf).
+##      Guard atoms are permitted only over `len(S)` or a bare integer var
+##      vs a literal.
 ##   3. Matching: the two body branches (then guard=G, then leaf=T; else
 ##      guard=¬G, else leaf=E) must each correspond to a DISTINCT post
 ##      clause with equal normalized guard AND equal leaf. No clause
@@ -61,15 +65,44 @@ func unwrapOpCast(e: IRExpr): IRExpr {.raises: [].} =
   else:
     e
 
+func indexLeafBase(e: IRExpr): Option[string] {.raises: [].} =
+  ## The base sequence name of the narrow index leaf `seq[0]`, else none.
+  ## Only a literal-zero index is admitted; any other index is not a leaf.
+  let u = unwrapOpCast(e)
+  if u == nil or u.kind != irCall or u.callName != "[]" or u.callArgs.len != 2:
+    return none(string)
+  let base = unwrapOpCast(u.callArgs[0])
+  let idx = unwrapOpCast(u.callArgs[1])
+  if base == nil or base.kind != irVar: return none(string)
+  if idx == nil or idx.kind != irLit or idx.litVal != 0: return none(string)
+  some(base.varName)
+
 func leafStr(e: IRExpr): Option[string] {.raises: [].} =
-  ## Canonical string for a leaf: irLit -> "lit:<val>", irVar -> "var:<name>".
-  ## Anything else (binop, call, if, case, cast, ...) -> none.
+  ## Canonical string for a leaf: irLit -> "lit:<val>", irVar -> "var:<name>",
+  ## admitted index -> "index:<base>". Anything else -> none.
   let u = unwrapOpCast(e)
   if u == nil: return none(string)
   case u.kind
   of irLit:     some("lit:" & $u.litVal)
   of irVar:     some("var:" & u.varName)
+  of irCall:
+    let base = indexLeafBase(u)
+    if base.isSome: some("index:" & base.get) else: none(string)
   else:         none(string)
+
+func indexLeafBaseOf(leaf: string): Option[string] {.raises: [].} =
+  ## Inverse of the "index:<base>" leaf encoding.
+  if leaf.startsWith("index:") and leaf.len > "index:".len:
+    some(leaf["index:".len .. ^1])
+  else:
+    none(string)
+
+func guardEstablishesNonEmpty(guardStr, base: string): bool {.raises: [].} =
+  ## True only when the normalized branch guard contains the exact atom
+  ## `len:<base> > 0` (safe for the admitted `base[0]` index leaf).
+  for atom in guardStr.split('&'):
+    if atom == "len:" & base & ">0": return true
+  false
 
 # ---------------------------------------------------------------------------
 # Guard atom canonicalization (len-nonneg rewrite only)
@@ -341,6 +374,15 @@ func analyzePostByConstruction*(
   let gThenS = gThenNorm.get
   let gElseS = gElseNeg.get
 
+  # Index leaves are admitted only when their own branch guard proves the
+  # sequence non-empty; otherwise the matcher stays fail-closed.
+  let tBase = indexLeafBaseOf(tLeaf)
+  if tBase.isSome and not guardEstablishesNonEmpty(gThenS, tBase.get):
+    return none(PostSatisfactionProvenance)
+  let eBase = indexLeafBaseOf(eLeaf)
+  if eBase.isSome and not guardEstablishesNonEmpty(gElseS, eBase.get):
+    return none(PostSatisfactionProvenance)
+
   # Exactly two body branches and at least the clauses must be matchable.
   # Match then-branch: find a single unused clause with guard==gThenS and leaf==tLeaf.
   let iThen = findUnusedClause(clauses, gThenS, tLeaf)
@@ -363,6 +405,8 @@ func analyzePostByConstruction*(
   facts.add("else_leaf=" & eLeaf)
   facts.add("clauses=" & $clauses.len)
   facts.add("len_nonnneg_rewrite=admitted")
+  if tBase.isSome or eBase.isSome:
+    facts.add("index_leaf_guard=admitted")
   some(PostSatisfactionProvenance(
     derivationRule: "obs:postSatisfiedByConstruction",
     semanticFacts: facts))

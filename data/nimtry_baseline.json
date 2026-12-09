@@ -1,7 +1,7 @@
 {
   "version": 2,
   "created": "2026-12-06T00:09:57+09:00",
-  "total_violations": 4133,
+  "total_violations": 4134,
   "by_severity": {
     "warning": 3789,
     "error": 344
@@ -3540,6 +3540,13 @@
       "rule": "SOLID",
       "file": "src/verification/obligation/canonical_obligation_generator.nim",
       "detail": "[soc-surface-area] src/verification/obligation/canonical_obligation_generator.nim:147 function generateCanonicalObligations spans 83 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
+      "id": "a1ce50bf3eee17a3fbf7d54563cde47c1a295c71807a87f836525d0e4db8a903",
+      "rule": "SOLID",
+      "file": "src/verification/obligation/canonical_obligation_generator.nim",
+      "detail": "[soc-surface-area] src/verification/obligation/canonical_obligation_generator.nim:189 function generateCanonicalObligations spans 68 effective SLOC (max 50)",
       "severity": "warning"
     },
     {

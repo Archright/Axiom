@@ -1,13 +1,13 @@
 {
   "contract": "axiom.proof-ratchet-baseline.v1",
   "semantics": "exact-inventory-lock",
-  "inventoryDigest": "c7041db4c055ec76b646dc5b314480a561f5c7342ae8e6f2f11106b7a6c8b504",
+  "inventoryDigest": "fc52601b99b71fe8ea9057ed595af7f70ab08027dc8c1ece8888d246f370df3c",
   "inventory": {
     "contract": "axiom.proof-ratchet-baseline.v1",
     "semantics": "exact-inventory-lock",
     "subject": {
-      "sha": "4c628a6188729fc0aeb2f1f51e0f50efdeeb6da1",
-      "tree": "971f4fd64c37563c397e083dd9eba616276e301c"
+      "sha": "e8e1202f38d18ed0ea5459475253336a10b0611e",
+      "tree": "bcf11730b6fae1d47129f24056776972ec48ec43"
     },
     "scope": {
       "lockDigest": "9afe385145e2b0997fe4b0b366dd058df32851250b47351969858700d4e98fb1",
@@ -36,20 +36,20 @@
       ]
     },
     "counts": {
-      "requiredCount": 5,
-      "notRequiredCount": 0,
+      "requiredCount": 4,
+      "notRequiredCount": 9,
       "unresolvedDecisionCount": 0,
       "satisfiedCount": 2,
       "unsatisfiedCount": 1,
-      "pendingCount": 2,
-      "contestedCount": 2,
+      "pendingCount": 1,
+      "contestedCount": 1,
       "satisfiedByFresh": 2,
       "satisfiedByReused": 0,
-      "preSievedCount": 0,
-      "attemptedCount": 5,
-      "notAttemptedCount": 0,
+      "preSievedCount": 9,
+      "attemptedCount": 4,
+      "notAttemptedCount": 9,
       "freshExecutionCount": 3,
-      "executedCount": 5,
+      "executedCount": 4,
       "proofFailedCount": 1,
       "timeoutUnsatCount": 0,
       "reuseEligibleRowCount": 0,
@@ -79,6 +79,22 @@
         "satisfactionSource": "NONE"
       },
       {
+        "unitId": "src/core/orchestrator/orchestrator_topology_worker.nim::clampTimeoutMs",
+        "requirementDecision": "NOT_REQUIRED",
+        "verificationOutcome": "PENDING",
+        "consistency": "CONSISTENT",
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "PRE_SIEVED"
+      },
+      {
+        "unitId": "src/core/orchestrator/orchestrator_topology_worker.nim::timeoutDiagnosisForNode",
+        "requirementDecision": "NOT_REQUIRED",
+        "verificationOutcome": "PENDING",
+        "consistency": "CONSISTENT",
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "PRE_SIEVED"
+      },
+      {
         "unitId": "src/core/orchestrator/orchestrator_vault.nim::safeSpeedupRatioCore",
         "requirementDecision": "REQUIRED",
         "verificationOutcome": "UNSATISFIED",
@@ -95,19 +111,67 @@
         "satisfactionSource": "FRESH"
       },
       {
-        "unitId": "src/verification/analyzer/analyzer_shared_json.nim::firstBoolCore",
-        "requirementDecision": "REQUIRED",
+        "unitId": "src/core/topology/topology_engine.nim::findTopologyMetricIndex",
+        "requirementDecision": "NOT_REQUIRED",
         "verificationOutcome": "PENDING",
-        "consistency": "CONTESTED",
-        "executionEvidence": "ATTEMPTED",
-        "satisfactionSource": "NONE"
+        "consistency": "CONSISTENT",
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "PRE_SIEVED"
+      },
+      {
+        "unitId": "src/core/topology/topology_engine.nim::findTopologySymbolIndex",
+        "requirementDecision": "NOT_REQUIRED",
+        "verificationOutcome": "PENDING",
+        "consistency": "CONSISTENT",
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "PRE_SIEVED"
+      },
+      {
+        "unitId": "src/core/trusted/private/ir_to_smt_chunk3.nim::generateOverflowAssertions",
+        "requirementDecision": "NOT_REQUIRED",
+        "verificationOutcome": "PENDING",
+        "consistency": "CONSISTENT",
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "PRE_SIEVED"
+      },
+      {
+        "unitId": "src/core/trusted/private/ir_to_smt_chunk3.nim::generateOverflowDefines",
+        "requirementDecision": "NOT_REQUIRED",
+        "verificationOutcome": "PENDING",
+        "consistency": "CONSISTENT",
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "PRE_SIEVED"
+      },
+      {
+        "unitId": "src/core/vault/vault_manager_spec.nim::axiomSpecToJsonNode",
+        "requirementDecision": "NOT_REQUIRED",
+        "verificationOutcome": "PENDING",
+        "consistency": "CONSISTENT",
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "PRE_SIEVED"
+      },
+      {
+        "unitId": "src/gate/gate_rules_normalization.nim::normalizedEntries",
+        "requirementDecision": "NOT_REQUIRED",
+        "verificationOutcome": "PENDING",
+        "consistency": "CONSISTENT",
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "PRE_SIEVED"
+      },
+      {
+        "unitId": "src/verification/analyzer/analyzer_shared_json.nim::firstBoolCore",
+        "requirementDecision": "NOT_REQUIRED",
+        "verificationOutcome": "PENDING",
+        "consistency": "CONSISTENT",
+        "executionEvidence": "NOT_ATTEMPTED",
+        "satisfactionSource": "PRE_SIEVED"
       }
     ]
   },
   "provenance": {
     "workflow": "fresh-prove-observation",
-    "runId": "48064920164",
-    "runUrl": "https://github.com/Archright/Axiom/actions/runs/48064920164"
+    "runId": "48149208342",
+    "runUrl": "https://github.com/Archright/Axiom/actions/runs/48149208342"
   },
   "normalization": {
     "unitFields": [

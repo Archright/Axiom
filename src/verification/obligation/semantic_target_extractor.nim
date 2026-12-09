@@ -42,6 +42,7 @@ type
     predicate*: string       ## canonical string form (via canonicalizePredicate)
     proposition*: IRExpr     ## typed semantic proposition (authoritative)
     derivationRule*: string
+    dischargedByPath*: bool  ## index safety already implied by enclosing path
 
 # ---------------------------------------------------------------------------
 # Internal helpers — read operands back out of a guard expression
@@ -84,6 +85,43 @@ func guardIndexOperands(guard: IRExpr): (IRExpr, IRExpr) {.raises: [].} =
         return (ge.binLhs, lenCall.callArgs[0])
   (nil, nil)
 
+func isZeroLit(e: IRExpr): bool {.raises: [].} =
+  e != nil and e.kind == irLit and e.litVal == 0
+
+func isLenCallOf(e, seqExpr: IRExpr): bool {.raises: [].} =
+  e != nil and e.kind == irCall and e.callName == "len" and
+    e.callArgs.len == 1 and
+    canonicalizePredicate(e.callArgs[0]) == canonicalizePredicate(seqExpr)
+
+func pathEstablishesPositiveLen(path: seq[IRExpr]; seqExpr: IRExpr): bool {.raises: [].} =
+  ## True only when an enclosing path condition proves len(seqExpr) > 0 using
+  ## one of the literal forms len > 0, 0 < len, len >= 1, or 1 <= len.
+  for p in path:
+    if p == nil or p.kind != irBinOp: continue
+    case p.binOp
+    of boGt:
+      if isLenCallOf(p.binLhs, seqExpr) and isZeroLit(p.binRhs): return true
+    of boLt:
+      if isZeroLit(p.binLhs) and isLenCallOf(p.binRhs, seqExpr): return true
+    of boGe:
+      if isLenCallOf(p.binLhs, seqExpr) and p.binRhs != nil and
+         p.binRhs.kind == irLit and p.binRhs.litVal >= 1:
+        return true
+    of boLe:
+      if p.binLhs != nil and p.binLhs.kind == irLit and p.binLhs.litVal >= 1 and
+         isLenCallOf(p.binRhs, seqExpr):
+        return true
+    else:
+      discard
+
+func indexGuardDischargedByPath(site: GuardSite): bool {.raises: [].} =
+  ## The narrow by-construction case: a constant-zero index whose guard is
+  ## 0 <= 0 && 0 < len(seq), with len(seq) > 0 already in the path condition.
+  let (idx, seqExpr) = guardIndexOperands(site.guard)
+  if idx == nil or seqExpr == nil or not isZeroLit(idx):
+    return false
+  pathEstablishesPositiveLen(site.pathCondition, seqExpr)
+
 # ---------------------------------------------------------------------------
 # Safety candidate construction
 # ---------------------------------------------------------------------------
@@ -120,7 +158,8 @@ func makeIndexCandidate(site: GuardSite): ObligationCandidate {.raises: [].} =
     assumptions: site.pathCondition.mapIt(canonicalizePredicate(it)),
     predicate: canonicalizePredicate(site.guard),
     proposition: site.guard,
-    derivationRule: "obs:index"
+    derivationRule: "obs:index",
+    dischargedByPath: indexGuardDischargedByPath(site)
   )
 
 # ---------------------------------------------------------------------------
