@@ -56,7 +56,7 @@ func recentEntries*(rb: RingBuffer, n: int): seq[CommandContext] =
     let idx = (startIdx + i) mod RING_BUFFER_SIZE
     result.add(rb.entries[idx])
 
-proc loadFromDisk*(path: string): RingBuffer {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc loadFromDisk*(path: string): RingBuffer {.axiomDecision, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Load a RingBuffer from a JSON file. Fail-open: if the file doesn't exist
   ## or parsing fails, return an empty buffer.
   if not fileExists(path):
