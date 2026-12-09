@@ -924,7 +924,7 @@
     "src/core/gate/resource_limits.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fb416fcd3a23d5c1d148f123a807edecd748787b"
+      "sha": "99f1207d1ebf500bcb08b3ab61b78bcd853583ce"
     },
     "src/core/gate/state_ledger.nim": {
       "mode": "100644",
