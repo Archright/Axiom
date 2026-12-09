@@ -316,11 +316,9 @@ proc main() =
   # Presentation ratchet — everything outside the documented divergence layer.
   if serial.digest != parallel.digest:
     echo "=== NORMALIZED SERIAL ==="
-    for i, line in serial.normalized.splitLines():
-      echo i, ": ", line
+    echo serial.normalized
     echo "=== NORMALIZED PARALLEL ==="
-    for i, line in parallel.normalized.splitLines():
-      echo i, ": ", line
+    echo parallel.normalized
     echo "=== END NORMALIZED OUTPUT ==="
   doAssert serial.digest == parallel.digest,
     "DETERMINISM VIOLATION (normalized output): serial=" & serial.digest &
