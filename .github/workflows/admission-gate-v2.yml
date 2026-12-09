@@ -329,7 +329,12 @@ jobs:
         # d6cf8a61's action.yml blob is
         # 159c432f9615314a4a175d941f60244047d544a2, re-derivable via
         # `git rev-parse d6cf8a61:.github/actions/setup-axiom-toolchain/action.yml`.
-        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@d6cf8a6123fea5459a0f52fe699730213b24c2f8
+        # #692 A_VERIFY Nimble-closure cutover rotated the pin to
+        # 70eb6f01bfe37aeb62c080e999c8fa3630bb2ba1 (fixed commit; the same
+        # action commit carries the closure guard, test namespace, and
+        # regression evidence). The pin is judged as a blob at that SHA, not
+        # against a moving origin/main.
+        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@70eb6f01bfe37aeb62c080e999c8fa3630bb2ba1
         with:
           provision-scope: 'nim'
           cache-save-enabled: 'false'
