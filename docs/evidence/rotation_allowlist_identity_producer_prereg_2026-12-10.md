@@ -11,7 +11,7 @@ PR #1180 (`workstream/697-phase1a-identity-producers`, head `8e64e277`, base
 `524e2c60`) was admitted at the PR venue but its merge-group trial was denied by
 `verdict / admission-check`.
 
-- merge-group run: `48586241470`
+- The merge-group workflow run identifier is `48586241470`.
 - candidate/merge-group head: `51fb83991a4d80b738e57dd89b9b42111a2e6bf2`
 - `reasonCode`: `ROT_ALLOWLIST`
 - `qualification`: `NONE`
@@ -34,7 +34,7 @@ Measured `rotationCheck.changed` (8 paths):
 
 | changed path | current basis | result |
 |---|---|---|
-| `config/trusted_checker_closure.json` | rotation pin@B key | IN |
+| `config/trusted_checker_closure.json` | The rotation pin is anchored at key B, so this path is already allowed | IN |
 | `docs/evidence/697_phase1a_identity_producer_probe_2026-12-10.md` | none | **OUT** |
 | `docs/spec/workunit_fingerprint_cas_contract.md` | none | **OUT** |
 | `src/generated/type_registry_metadata.json` | A6 registration | IN |
