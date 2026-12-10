@@ -165,7 +165,7 @@ proc main() =
     try:
       removeDir(repo)
     except CatchableError:
-      discard
+      discard  # axiom:best-effort(temporary repository cleanup failure is non-fatal; test result already recorded)
 
   createDir(repo / "src")
   writeFile(repo / "src" / "b.nim", "const b* = 1\n")

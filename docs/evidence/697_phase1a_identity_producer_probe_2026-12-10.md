@@ -1,6 +1,6 @@
 # #697 Phase 1a — identity producer probe and fold decision (2026-12-10)
 
-**Status**: observation record. Not a product-contract amendment.
+**Status**: This document reports observations only and does not modify any contract.
 
 **Base**: `origin/main = caf128e302547db5692ee209a2b0caeb9d666649`
 (`workstream/697-phase1a-identity-producers`).
