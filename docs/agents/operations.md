@@ -131,8 +131,8 @@ MCP server selection rules and Allowlist Gate requirements are enforced by `src/
 | Layer | Meaning |
 |---|---|
 | pre-push | local admissibility of the pushed OID (early feedback) |
-| PR review | trust-surface exception: human manual merge (MUST-T2; the mechanical arm-refusal gate ended with the arm-auto lane — 2026-10-03) |
-| merge trigger | GitHub merge queue via required check — normal path: operator arms with the GitHub primitive `gh pr merge <N> --auto` (Axiom in-CLI arm-auto lane removed 2026-10-03 — decision-authority unification); trust-surface PRs → MUST-T2 manual merge |
+| PR review | trust-surface exception: hard-fail App reason → human manual/break-glass merge (MUST-T2; the mechanical arm-refusal gate ended with the arm-auto lane — 2026-10-03); mismatch-only App reasons → App auto-admit + normal queue (ADR-0054 §4) |
+| merge trigger | GitHub merge queue via required check — normal path: operator arms with the GitHub primitive `gh pr merge <N> --auto` (Axiom in-CLI arm-auto lane removed 2026-10-03 — decision-authority unification); hard-fail trust-surface PRs → MUST-T2 manual merge; mismatch-only trust-surface PRs → normal queue |
 
 (`branch-push CI` / `PR checks` / `main CI` 레이어는 CI=0 cutover, 2026-09-20으로 소멸)
 
@@ -144,12 +144,12 @@ ax git sync                          # local branch maintenance sync (§2.8; not
 bin/axiom-gate commit -m "..."       # L2 gated commit (never raw git commit)
 git push -u origin <branch>          # pre-push exact-OID admissibility runs here
 gh pr create --base main --head <branch>   # immediately
-gh pr merge <N> --auto --match-head-commit <head>   # arm via GitHub primitive (trust-surface PR → MUST-T2 manual merge, do not arm)
+gh pr merge <N> --auto --match-head-commit <head>   # arm via GitHub primitive (hard-fail trust-surface PR → MUST-T2 manual merge, do not arm; mismatch-only trust-surface PR → normal queue)
 # if trust-surface changes are pushed after arming → `gh pr merge <N> --disable-auto` → manual path (accepted-residual window per rules_workflow §2.8 MUST-T1a)
 # merge eligibility per review policy (GitHub native MERGE commit, rules_workflow §2.8 — ratified Verdict B)
 ```
 
-**Auto-merge arm evidence**: `gh pr view <N> --json autoMergeRequest` (≠ null) or GraphQL `pullRequest(number: N) { isInMergeQueue }` = true — either suffices (`gh pr view --json` exposes no queue field). Trust-surface PRs: MUST-T2 human manual merge — do not arm (the mechanical arm-refusal gate was the arm-auto lane, removed 2026-10-03).
+**Auto-merge arm evidence**: `gh pr view <N> --json autoMergeRequest` (≠ null) or GraphQL `pullRequest(number: N) { isInMergeQueue }` = true — either suffices (`gh pr view --json` exposes no queue field). Hard-fail trust-surface PRs: MUST-T2 human manual merge — do not arm (the mechanical arm-refusal gate was the arm-auto lane, removed 2026-10-03). Mismatch-only trust-surface PRs are auto-admitted by the App and use the normal queue (ADR-0054 §4, executed #1169, #1181).
 
 **Intent-driven procedure selection** (`Procedure = f(Intent)`):
 | Intent | Path |

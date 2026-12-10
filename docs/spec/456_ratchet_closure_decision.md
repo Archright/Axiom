@@ -14,6 +14,12 @@
 > `docs/agents/authority_invariant_protocol.md` (§2.6). Normative epoch rules:
 > AGENTS.md §2.5 / §2.6; `docs/adr/0042-trust-epoch-closure-split.md`;
 > `config/trusted_writer_set.json` pathSetDigest contract comment.
+>
+> **Predicate note (2026-12-10, #1184)**: the quoted manifest purpose in §F12 is
+> historical. Under ADR-0054 §4, plain App-manifest paths are mismatch-only
+> auto-admit. The load-bearing hard fail for option (A) is
+> `tws_protected_field:pathSetDigest` in `config/trusted_writer_set.json`, so
+> the break-glass/epoch lane conclusion below still holds.
 
 ---
 

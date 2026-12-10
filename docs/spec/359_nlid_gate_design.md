@@ -14,6 +14,14 @@ shape), ADR-0044 (the Script allowlist this extends), and
 **Class**: research/design. Nothing here authorizes a workflow or policy activation;
 those are separate break-glass / epoch acts (see §5).
 
+> **Lane note (2026-12-10, #1184)**: this design predates ADR-0054. The
+> "App-17 break-glass + epoch rotation" lane in §5.2 applies only to a change
+> that triggers a `tws_*` hard fail (writer-set protected fields, producer pins,
+> producer identity). A change confined to the plain manifest paths listed in
+> that table (including `publication-integrity.yml` and the manifest file
+> itself) now produces only `mismatch:<path>`, is auto-admitted by the App, and
+> lands through the normal merge queue.
+
 > **Implementation status (2026-12-01, PR-1; updated PR-2).** The evaluator implements
 > the mode matrix, `--mode tree` (full in-scope set from the provenance SSOT), the
 > deterministic tree digest (`binding.treeSha` + `binding.treeDigestSha256`), Migration

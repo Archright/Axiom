@@ -71,7 +71,9 @@ message: Merge pull request #1154 from Archright/chore/no-wait-policy-advisory-2
 | Stage 3 App deploy | version `0bbc2323-3cde-4306-8308-6e0c45f0bcc2`, health rev `2026-12-09.3-auto-admit` |
 | Disposable preflight probe | PR `#1149`, head `156aab5a605d76679218a64d80bb65ef4b89fb3a`, App `admission-check` success with `auto_admitted=true` and `reasons=mismatch:config/policy/merge_admission.json`; PR closed, not merged |
 
-TWS producer pins verified by the App (ADR-0054 §5):
+TWS producer pins verified by the App (ADR-0054 §5). The table below is the
+2026-12-09 record-time snapshot, preserved as historical; the current pins and
+the rotation procedure are in the §7 addendum.
 
 | Path | Blob SHA |
 |---|---|
@@ -138,3 +140,30 @@ gh api repos/Archright/Axiom/actions/runs/48269592775 \
   required" until a human-root TWS pin ceremony admits the wording-only edit.
 - This evidence file and the linked docs are themselves not merge authority;
   they record the landing above.
+
+## 7. Addendum (2026-12-10) — TWS pin rotation and elan installer
+
+The §2 pin table is historical. The App has since rotated the setup-action
+producer pin twice: the §2 snapshot `4bcae077c41975cbc777045f76ffae271955c3f1`
+was superseded by `f927e6af39742ba64dbe1a1639c21b66683b3b22`, which was in turn
+superseded by the current `49bd76e8ba620eaf825fb676b63acb0b01f393d1`, deployed
+as App rev `2026-12-10.2-tws-rotate-49bd` (App `5795152`). The other three TWS
+pins are unchanged.
+
+The rotation was exercised by PR #1181 (head
+`f8a0e0614d94de60c9de98a2bf9ccc08aa19a398`, merged at
+`524e2c60e924759c37d3f61fea57cce0d4c03da3`). Before the App redeploy the PR
+hard-failed `tws_pin_mismatch:.github/actions/setup-axiom-toolchain/action.yml`;
+after the redeploy the App auto-admitted it and the PR landed through the normal
+merge queue with no break-glass:
+
+- PR venue: check-run `149254419736`, `success`, `auto_admitted=true`,
+  `reasons=mismatch:.github/actions/setup-axiom-toolchain/action.yml`.
+- `merge_group` venue on `G=524e2c60`: check-run `149268038781`, `success`,
+  `auto_admitted=true`, `reasons=mismatch:.github/actions/setup-axiom-toolchain/action.yml`.
+
+The production setup action now installs Lean via the immutable
+`leanprover/elan` v4.5.0 release tarball with the official per-arch SHA-256
+digests, not `elan-init.sh`; the pin values and update procedure are in
+`docs/agents/axiom_admission_verifier_ops.md` §8. This addendum adds current
+state only; it does not rewrite the 2026-12-09 observations above.
