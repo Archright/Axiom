@@ -1302,27 +1302,41 @@ runs:
           printf 'import Lake\n' > "$d/Probe.lean"
           ( cd "$d" && "$HOME/.elan/bin/lean" Probe.lean >/dev/null 2>&1 )
         }
-        # Same bounded-retry recipe as the choosenim init.sh fetch above:
-        # --retry alone never retries exit 35/52/56 transport errors (curl
-        # docs — --retry-all-errors, >= 7.71.0); small script, so the full
-        # recipe incl. time caps applies.
-        elan_init_sha256=a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53
-        # Download OUTSIDE the workspace (same discipline as the choosenim
-        # init.sh fetch above): a working-tree-root installer file is flagged
-        # as an unknown root entry by tools/ci/validate_root_manifest.nim on a
-        # cold A-layer miss (the elan step only runs when lean is not a warm
-        # cache hit), so elan-init.sh left in the repo root fails the static
-        # gate. $RUNNER_TEMP keeps the installer off the validated tree.
-        elan_init="$RUNNER_TEMP/elan-init.sh"
+        # elan-init.sh is a moving artifact: it downloads the release pointed to
+        # by `latest`, and its body changes whenever upstream re-publishes.
+        # Use the immutable v4.5.0 release tarball instead and pin the GitHub
+        # release asset's official sha256 digest (REST assets[].digest).
+        # The tarball is ~5.3MB, so this follows the Z3 release-asset retry
+        # recipe (no 20s cap; the small-script cap would fail on ordinary
+        # bandwidth). The extracted elan-init installs the pinned Lean
+        # toolchain; check_lake_probe below still fail-closes on a
+        # non-functional install.
+        elan_version="4.5.0"
+        if [ "$(uname -m)" = "aarch64" ]; then
+          elan_asset="elan-aarch64-unknown-linux-gnu.tar.gz"
+          elan_sha256="bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695"
+        else
+          elan_asset="elan-x86_64-unknown-linux-gnu.tar.gz"
+          elan_sha256="797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4"
+        fi
+        # Download/extract OUTSIDE the workspace (same discipline as the
+        # choosenim init.sh fetch above): a working-tree-root installer file is
+        # flagged as an unknown root entry by tools/ci/validate_root_manifest.nim
+        # on a cold A-layer miss, so $RUNNER_TEMP keeps it off the validated tree.
+        elan_tar="$RUNNER_TEMP/elan.tar.gz"
+        elan_dir="$RUNNER_TEMP/elan-install"
         curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
-          --retry-max-time 5 --connect-timeout 3 --max-time 20 \
-          https://elan.lean-lang.org/elan-init.sh -o "$elan_init"
-        if ! printf '%s  %s\n' "$elan_init_sha256" "$elan_init" | sha256sum -c -; then
-          echo "::error::elan-init.sh sha256 mismatch — refusing to execute unverified installer." >&2
+          "https://github.com/leanprover/elan/releases/download/v${elan_version}/${elan_asset}" -o "$elan_tar"
+        if ! printf '%s  %s\n' "$elan_sha256" "$elan_tar" | sha256sum -c -; then
+          echo "::error::${elan_asset} sha256 mismatch — refusing to execute unverified installer." >&2
           exit 1
         fi
-        chmod +x "$elan_init"
-        "$elan_init" -y --default-toolchain leanprover/lean4:v4.33.0
+        rm -rf "$elan_dir"
+        mkdir -p "$elan_dir"
+        tar -xzf "$elan_tar" -C "$elan_dir"
+        chmod +x "$elan_dir/elan-init"
+        "$elan_dir/elan-init" -y --default-toolchain leanprover/lean4:v4.33.0
+        rm -rf "$elan_dir" "$elan_tar"
         # Fail closed: ax prove Phase-3B lean-verify runs `lake build` on an
         # `import Lake` module; without a working Lake module every shard fails.
         if ! check_lake_probe; then
