@@ -371,7 +371,8 @@ Phase A:
 - [x] Merge command with explicit head match; merge commit `M_A`.
 - [x] Immediate restore and readback (`bypass_actors=[]`, `enforcement=active`,
       normalized config identical).
-- [x] Four-way state check at `M_A`; main push CI green.
+- [x] The four-way state check at `M_A` passed, and the push CI on the `main`
+      branch also passed.
 - [x] No merge-group claim.
 
 Phase B:
