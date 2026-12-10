@@ -38,7 +38,7 @@
   // NOTE: this file carries full-line `//` documentation comments (like
   // config/executor_authority.json) — the verifier strips them before parsing.
   "trustedWriterWorkflow": ".github/workflows/certificate-mint.yml",
-  "trustedAdmissionWorkflowSha": "7844139201f847ba8e2a339adbb75024bfef7d63",
+  "trustedAdmissionWorkflowSha": "a85001b90d2310dcc4e6b9ea1a04514bad4619d9",
   //
   // #385 R3 / ADR-0049 Amendment A1 (audited rotation 2, 2026-12-07): the
   // exact measured job-level contents:write holders. R3 is exact equality in

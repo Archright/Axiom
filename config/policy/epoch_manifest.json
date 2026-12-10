@@ -1,5 +1,5 @@
 {
-  "ciEpochId": "N+21",
+  "ciEpochId": "N+22",
   "implementedSlices": [
     "SL-08",
     "SL-09",
@@ -27,6 +27,6 @@
     "SL-15",
     "SL-18"
   ],
-  "productionExecutionPin": "7844139201f847ba8e2a339adbb75024bfef7d63",
+  "productionExecutionPin": "a85001b90d2310dcc4e6b9ea1a04514bad4619d9",
   "mode": "ci-migration"
 }
