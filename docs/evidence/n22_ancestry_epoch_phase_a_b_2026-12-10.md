@@ -1,8 +1,9 @@
-# N+22 ancestry epoch -- Phase A/B plan and authority chain (2026-12-10)
+# N+22 ancestry epoch -- Phase A/B plan and execution record (2026-12-10)
 
-- **Status**: Phase 0 authority and plan evidence. This document changes no source,
-  workflow, config, ruleset, gate, or epoch state. It records a decision and an
-  execution plan; it claims no landing.
+- **Status**: Phase 0 authority/plan evidence plus the post-landing execution
+  record in §11. The plan sections were written before execution; §11 records the
+  observed Phase A/B landings. This document itself changes no source, workflow,
+  config, ruleset, gate, or epoch state.
 - **Decision**: `docs/adr/0055-n22-ancestry-epoch.md` (N+22).
 - **Issue**: #1168 -- S1 ancestry three-state contract and
   `CANDIDATE_MERGE_BASE_UNRESOLVED`.
@@ -13,14 +14,15 @@
 
 ## §0. What this record does not claim
 
-- It does not claim that Phase A or Phase B has executed.
-- It does not claim the App will accept Phase A or Phase B. Phase A's refusal is
-  expected and is recorded at execution; Phase B's acceptance is observed at the
-  merge-group venue and is not asserted in advance.
+- The plan sections (§4-§5) were written before execution. §11 is the
+  post-execution record and the only execution claim in this document.
+- The plan did not assert App acceptance in advance. §11 records the observed
+  Phase A refusal and Phase B acceptance, each bounded to its check run and
+  commit.
 - It does not reuse #333's App verdict, #1169's verdict, or any closed-PR state as
   acceptance evidence for N+22.
-- It does not claim that no ruleset rotation or TWS rotation is needed. Phase A
-  requires a temporary ruleset bypass window and a writer-set rotation.
+- The Phase A transaction included a temporary ruleset bypass window and a
+  writer-set update; §11 records both and their restore state.
 - It does not claim that `B0` remains main until Phase A starts. `B0` is a frozen
   observation anchor; Phase A re-derives at `B_new`.
 
@@ -358,27 +360,30 @@ lane: it is the normal queue path.
 
 ## §8. Evidence checklist
 
+All items below are satisfied by §11; the checkboxes are retrospective.
+
 Phase A:
 
-- [ ] `B_new` recorded; `B0` ancestor check passes; pre-state is N+21 / `784413920...`.
-- [ ] MUST-T2a approval text/date/PR/head recorded before the merge command.
-- [ ] Queue-empty proof and both ruleset pre-snapshots (normalized sha256).
-- [ ] App refusal verbatim.
-- [ ] Merge command with explicit head match; merge commit `M_A`.
-- [ ] Immediate restore and readback (`bypass_actors=[]`, `enforcement=active`,
+- [x] `B_new` recorded; `B0` ancestor check passes; pre-state is N+21 / `784413920...`.
+- [x] MUST-T2a approval text/date/PR/head recorded before the merge command.
+- [x] Queue-empty proof and both ruleset pre-snapshots (normalized sha256).
+- [x] App refusal verbatim.
+- [x] Merge command with explicit head match; merge commit `M_A`.
+- [x] Immediate restore and readback (`bypass_actors=[]`, `enforcement=active`,
       normalized config identical).
-- [ ] Four-way state check at `M_A`; main push CI green.
-- [ ] No merge-group claim.
+- [x] The four-way state check at `M_A` passed, and the push CI on the `main`
+      branch also passed.
+- [x] No merge-group claim.
 
 Phase B:
 
-- [ ] PR head and three-line diff to `M_A` recorded.
-- [ ] App PR-venue result recorded.
-- [ ] Merge-group run id for `G`; App check-run summary (`auto_admitted`, reasons,
+- [x] PR head and three-line diff to `M_A` recorded.
+- [x] App PR-venue result recorded.
+- [x] Merge-group run id for `G`; App check-run summary (`auto_admitted`, reasons,
       ledger).
-- [ ] All required contexts `success`.
-- [ ] Merge commit `M_B`; four-way state check at `M_B`.
-- [ ] First-acceptance statement, bounded to the observed `G`/`M_B`.
+- [x] All required contexts `success`.
+- [x] Merge commit `M_B`; four-way state check at `M_B`.
+- [x] First-acceptance statement, bounded to the observed `G`/`M_B`.
 
 ## §9. Non-goals
 
@@ -525,3 +530,95 @@ gh api 'repos/Archright/Axiom/commits/1760add8e9a0a92c3b9bad0e4e3e662f2a78d974/c
   --jq '.check_runs[] | select(.app.id==5795152) | {conclusion,summary:.output.summary}'
 gh api repos/Archright/Axiom/actions/runs/48490148396
 ```
+
+## §11. Execution record (post-landing, 2026-12-10)
+
+**Recorded:** 2026-12-10 after `M_B` landed. Values below are observed from
+git and GitHub, not predictions.
+
+### 11.1 Phase A (`M_A`)
+
+- `B_new = a85001b90d2310dcc4e6b9ea1a04514bad4619d9`.
+- PR #1177 head `e98cabc2f359fc9535621982d1f43ddb87f400fc`.
+- App preflight refusal: check run `149063361011`
+  (`axiom-admission-verifier`) reported `trust_surface=FAIL`, `touched=4`,
+  `manifest_touched=3`,
+  `reasons=mismatch:.github/workflows/admission-check.yml,mismatch:config/policy/epoch_manifest.json,tws_protected_field:trustedAdmissionWorkflowSha`,
+  and `auto_admitted=false`. The same summary carried `conclusion=failure` from
+  unrelated gateway jobs (see 11.3).
+- MUST-T2a verbatim approval was recorded before the merge at
+  `2026-12-10T20:42:34+09:00` in
+  `C:/Users/wintr/AppData/Local/Temp/opencode/must_t2a_phase_a_1177.txt`.
+- The queue was empty: GraphQL `mergeQueue(branch: main)` returned no entries,
+  and no in-progress `merge_group` run existed.
+- Rulesets: `27097366` pre-version `61895025`, temporary bypass version
+  `62043834`, restore version `62044046`; `27525972` pre-version `61895027`,
+  temporary bypass version `62043862`, restore version `62044063`. The temporary
+  actor was `User 53123826` with `always`. Post-restore readback for both:
+  `bypass_actors=[]`, `current_user_can_bypass=never`. Normalized SHA-256
+  (excluding `version_id`/`updated_at`) was equal before and after:
+  `27097366 = cda8d9617b471b9c0db7a5041fbd56e7a1e548bfc6b292122a3838c21ab08698`;
+  `27525972 = 7845642f281b57b5adeb37508aca71dfaaca12ce828cefe92ed3c41287ace2bd`.
+- Merge: `PUT /repos/Archright/Axiom/pulls/1177/merge` with explicit head
+  `e98cabc2...`; `M_A = d691392dc87c0b74954f45671063cc9c673d04b0`, parents
+  `caf128e302547db5692ee209a2b0caeb9d666649` + `e98cabc2...`, merged at
+  `2026-12-10T11:45:14Z`.
+- `M_A` four-way state: `blob(admission-check.yml)=a85001b9...`;
+  `ciEpochId=N+22`; `productionExecutionPin=a85001b9...`;
+  `trustedAdmissionWorkflowSha=a85001b9...`. `B0` is an ancestor.
+- `M_A` diff vs `caf128e3...` was exactly these four files:
+  `.github/workflows/admission-check.yml`,
+  `config/policy/epoch_manifest.json`, `config/trusted_writer_set.json`, and
+  `tests/ci/test_sl02_consumer_binding.nim`. Main push CI at `M_A`: 3/3
+  workflow runs `success`.
+- Phase A produced no `merge_group` run and is not an N+22 merge-group
+  acceptance.
+
+### 11.2 Phase B (`M_B`)
+
+- PR #1178 head `702b73e587ce3a97caa7c596944f788a211cc645`; diff vs `M_A` was
+  only `.github/workflows/admission-gate-v2.yml`, 3 insertions / 3 deletions.
+- Caller pins at the PR head and at `M_B` are `M_A` (`d691392d...`) at lines
+  `543`, `608`, and `781`.
+- Local gates: `check-epoch-transaction` PASS; TWS verify PASS; YAML parse OK;
+  `git diff --check` clean; `local-verify-static-ci` PASS 26/26.
+- App PR-venue preflight: check run `149134310828`,
+  `run=48541430532 attempt=1 conclusion=success`, `trust_surface=PASS`,
+  `touched=1`, `manifest_touched=1`,
+  `reasons=mismatch:.github/workflows/admission-gate-v2.yml`,
+  `auto_admitted=true`, `reasons=none`, `ledger=not-required(preflight venue)`.
+- Normal queue: PR node `PR_kwDOVrjQLc8AAAABVvVrsA` was enqueued with
+  `expectedHeadOid=702b73e5...`; queue entry
+  `MQE_lQDOVrjQLc8AAAABVvVrsM4ABZYozgTELXk` entered `QUEUED`.
+- First N+22 merge-group acceptance: `G = M_B =
+  1e18f0a8a44f3ba1a3c2847bdf5689e42bea6660`; `base=d691392d...`;
+  `pr_head=702b73e5...`; workflow run `48542496979` succeeded. App merge-group
+  check run `149137935988` reported `auto_admitted=true`,
+  `trust_surface=PASS`, `manifest_ref=d691392d`, `touched=16`,
+  `reasons=mismatch:.github/workflows/admission-gate-v2.yml`, `ledger=PASS`
+  (1 entry bound to base/pr_head), and `reasons=none`.
+- Required contexts on `G`: `admission-check` (App and Actions),
+  `axiom-operational-slice`, `bsec-integrity`, `generation-acceptance`,
+  `publication-integrity`, `readiness-verdict`, and
+  `verify-trusted-writer-set` were all `completed/success`.
+- `M_B` parents `d691392d...` + `702b73e5...`, merged
+  `2026-12-10T12:14:49Z`; `origin/main = M_B`. Diff vs `M_A`: only the
+  caller-pin workflow file.
+- `M_B` four-way state: `blob(admission-check.yml)=a85001b9...`;
+  `ciEpochId=N+22`; `productionExecutionPin=a85001b9...`;
+  `trustedAdmissionWorkflowSha=a85001b9...`; caller pins = `M_A`; `B0` and
+  `M_A` are ancestors. Main push CI at `M_B`: 3/3 workflow runs `success`.
+- Post-Phase-B rulesets remained `bypass_actors=[]` and
+  `current_user_can_bypass=never`; Phase B did not mutate rulesets.
+
+### 11.3 External non-blocking observation
+
+`.github/actions/setup-axiom-toolchain/action.yml:1309` pins
+`elan_init_sha256=a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53`;
+upstream currently serves
+`4e745b036b1b79a11c88efd607032cf10bf81ed51eada7a8428078975cb26727`. This
+failed the Phase A PR's `gateway / candidate-build-arm` job (run
+`48520983653`, job `149064024217`) and is unrelated to #1168. Phase B's
+gateway skipped `candidate-build-arm`, so Phase B did not depend on that pin.
+The external hash mismatch remains a follow-up outside this issue; no Phase B
+break-glass was used.
