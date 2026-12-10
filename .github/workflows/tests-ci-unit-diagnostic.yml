@@ -172,3 +172,16 @@ jobs:
             --nimcache:build/nimcache/tests_ci_unit_diag_pub_decode \
             -o:build/tests_ci_unit_diag/test_publication_decode \
             tests/ci/test_publication_decode.nim
+      - name: "Diagnostic: elan installer pin contract (test_elan_installer_pin)"
+        # Static contract for the v4.5.0 release-asset pin. The gateway lane
+        # exercises the installer end to end on every PR; this step pins the
+        # bytes (version, arch assets, SHA256, no moving bootstrap/latest URL)
+        # so a future re-pin cannot silently reintroduce the transitive latest
+        # download. Failure is a RED diagnostic signal; it does not gate merges.
+        run: |
+          set -euo pipefail
+          mkdir -p build/tests_ci_unit_diag
+          nim c -r --hints:off --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath \
+            --nimcache:build/nimcache/tests_ci_unit_diag_elan \
+            -o:build/tests_ci_unit_diag/test_elan_installer_pin \
+            tests/ci/test_elan_installer_pin.nim
