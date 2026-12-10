@@ -76,18 +76,18 @@ likely to change between runs of the same work unit on different runners.
 The `WorkUnitFingerprint` composes existing primitives from
 `src/verification/obligation/identity.nim`:
 
-- **`CanonicalExecutionBundle`** (line 177) and its fingerprint function
-  `canonicalExecutionBundleFingerprint` (line 188) produce `toolchainDigest`.
+- **`CanonicalExecutionBundle`** (line 209) and its fingerprint function
+  `canonicalExecutionBundleFingerprint` (line 220) produce `toolchainDigest`.
   The bundle covers: `axiomExecutableDigest`, `axiomSourceDigest`, `leanVersion`,
   `z3Version`, `lakeVersion`, `nimVersion`, `dependencyDigests`, `runtimeDigest`,
-  `evaluationImplementationDigest` (lines 178–186).
+  `evaluationImplementationDigest` (lines 210??18).
 
-- **`ExecutionContract`** (line 106) and its digest function
-  `executionContractDigest` (line 141) produce `contractDigest`. The contract
+- **`ExecutionContract`** (line 138) and its digest function
+  `executionContractDigest` (line 173) produce `contractDigest`. The contract
   covers: `invocation`, `platform`, `workdir`, `allowedEnv` (sorted by name),
-  `fsBoundary`, `networkPolicy`, `mountedInputs`, `resourcePolicy` (lines 107–114).
+  `fsBoundary`, `networkPolicy`, `mountedInputs`, `resourcePolicy` (lines 139??46).
 
-- **`ExecutionIdentity`** (line 212, function `executionIdentity`) computes
+- **`ExecutionIdentity`** (line 391, function `executionIdentity`) computes
   `SHA256(inputIdentity + executionContractDigest + bundleFingerprint)`. The
   `WorkUnitFingerprint` extends this pattern by adding `sourceClosureDigest` and
   `executionConfigDigest` as additional inputs to the outer hash.
@@ -121,6 +121,51 @@ from the base configuration as invisible.
 
 This is readiness prerequisite 3a. It performs no CAS read, write, reuse, or
 promotion. Prerequisite 3b, the CAS reuse integration, remains deferred.
+
+### 2.5 Implementation status — Phase 1 producers (#697)
+
+The Phase 1 producer layer is implemented as a faithful projection of this
+contract. It does **not** wire any reuse path or emit a `ReuseRecord` yet; that
+integration remains a separate phase.
+
+- Typed inputs live in `src/verification/obligation/identity.nim`:
+  `SourceClosureDigest`, `ToolchainDigest`, `ContractDigest`,
+  `ExecutionConfigDigest`, `WorkUnitFingerprint` (line 259),
+  `WorkUnitIdentity` (line 262), the strict constructors,
+  `isCanonicalSha256Hex` (line 269), and `contractDigestOf` (line 302). Each
+  constructor accepts exactly 64 lowercase hex characters; an absent or
+  non-canonical input fails closed before any hash is computed.
+- The canonical formula and the typed composition live in the measurement site,
+  `src/verification/accounting/execution_context.nim`:
+  `computeWorkUnitFingerprint` (line 193), `workUnitFingerprint` (line 205), and
+  `makeWorkUnitIdentity` (line 214). `canonicalToolchainDigest` (line 140) and
+  `computeExecutionConfigDigest` (line 227) are the remaining pure composition
+  helpers. The formula was moved here to keep `identity.nim` within its
+  cohesion budget while remaining in a trusted-closure member.
+- `src/verification/canonical_cache.nim` keeps its existing CAS surface:
+  `WorkUnitFingerprint` is re-exported from `identity.nim` and
+  `computeWorkUnitFingerprint` (line 70) delegates to the canonical formula.
+  There is one formula and no duplicated semantic state.
+- `captureWorkUnitIdentity` composes four producers, each fail-closed:
+  - `captureSourceClosureDigest`: ADR-0017/P2 tree-derived closure via
+    `tested_tree_closure.deriveTestedTreeClosure`; a non-reusable closure is an
+    error (never a silent fallback to `nodeTf`).
+  - `captureToolchainDigest`: `lean_kernel_boundary.computeBundleDigest` supplies
+    the measured bundle composition and
+    `identity.canonicalExecutionBundleFingerprint` supplies the canonical
+    schema; an unmeasured component is an error.
+  - `captureContractDigest`: `contractDigestOf` /
+    `executionContractDigest`; the value is typed separately from the
+    per-work-unit execution config.
+  - `captureExecutionConfigDigest`: timeout, target bound, workdir assertion,
+    and sorted invocation parameters; it never reuses the contract digest.
+- Producer logic was folded into existing trusted-closure members rather than
+  adding a new module: folding avoids a trusted-closure membership change while
+  preserving the same semantic boundary. The closure pin is updated value-only.
+- AC4 coverage is `tests/unit/work_unit_identity_test.nim` (deterministic
+  fingerprints, all four input sensitivities, non-canonical rejection,
+  compile-time contract/config separation, and tree-derived source closure
+  sensitivity including an unrelated-file non-change).
 
 ---
 

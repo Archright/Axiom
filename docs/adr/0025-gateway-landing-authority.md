@@ -1459,3 +1459,36 @@ the decision leg.
 5. **Residual fact**: A18 restores only the landability of PR #1145. The CHC soft truth is not a green certificate and does not change VKD counting; the `orchestrationInductiveValid` VKD-counting follow-up remains separate. No translation-correctness or solver-completeness claim is added.
 
 **Approval record (slot)**: Amendment A18 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-09. Basis: the owner's explicit point-in-time selection "A18 amendment + break-glass" in this session, plus the measured PR #1145 merge_group admission-gate verdict (`ROT_ALLOWLIST`, 7 changed paths, exactly 1 outside, run `48254562441`).
+
+## Amendment A19 (2026-12-10)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by five enumerated paths, covering the Phase 1a work-unit identity producers of #697 PR-A. Decision binding. The main text is not rewritten; this amendment only appends.
+
+> Basis: the measured merge_group `verdict / admission-check` of PR #1180 (`workstream/697-phase1a-identity-producers`, head `8e64e277`, base `524e2c60`, candidate `51fb8399`, run `48586241470`). Its 8-path delta changes the two trusted closure members `src/verification/accounting/execution_context.nim` and `src/verification/obligation/identity.nim`, so the candidate is a ROTATION. Four paths were already allowed: `config/trusted_checker_closure.json` (rotation pin), `src/generated/type_registry_metadata.json` (A6), and the two closure members themselves. The verdict recorded `ROT_ALLOWLIST` on the remaining four paths; `oldAnchorOk` and `newAnchorOk` were both true, `allowlistOk=false`, `subjectDeltaZero=false`, and `delegatedToPlatform=true`.
+> Rotation subject: bind four CAS inputs (source closure, toolchain, execution contract, and per-work-unit execution config) into typed values and a deterministic `WorkUnitFingerprint`; every producer fails closed. The producer logic is folded into existing closure members, so no new module joins the trusted closure. `src/verification/canonical_cache.nim` is a compatibility shim that re-exports `identity.WorkUnitFingerprint` and delegates the string-form wrapper to the canonical formula in `execution_context.nim`; it carries no independent formula and is not a new trust surface. The registered test is the unit contract for the four input sensitivities and fail-closed behavior; the registered docs are the binding contract revision and the probe/fold evidence. No reuse-path wiring or VKD claim is part of this rotation.
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration)**: register the following five paths in `RotationAllowlistExtra`, in three classes.
+
+   **(a) The binding contract and its evidence**:
+
+   - `docs/spec/workunit_fingerprint_cas_contract.md`
+   - `docs/evidence/697_phase1a_identity_producer_probe_2026-12-10.md`
+   - `docs/evidence/rotation_allowlist_identity_producer_prereg_2026-12-10.md`
+
+   **(b) The enumerated compatibility shim** -- it delegates to the canonical formula and is not added to the trusted closure:
+
+   - `src/verification/canonical_cache.nim`
+
+   **(c) The unit contract**:
+
+   - `tests/unit/work_unit_identity_test.nim`
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` outside the enumerated shim remains outside the allowlist, and A19 adds no closure membership. Enumeration only, no globs (A4 rule): there is no prefix expansion of `docs/evidence/`, `docs/spec/`, `src/verification/`, or `tests/unit/`.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. Registering five paths in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry; A19 is therefore recorded as an authorization expansion of exactly five paths, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A19 rotation companion (Phase 1a identity producers)`): the measured 8-path delta qualifies; the A19 amendment delta qualifies; unregistered siblings under `docs/evidence/`, `docs/spec/`, `src/verification/` and `tests/unit/` still deny `ROT_ALLOWLIST` (exact string match, not a prefix); A19 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (lands in this same PR -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended `src/cli/merge_cli.nim` (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged.
+
+5. **Residual fact**: A19 restores only the landability of #1180. It does not wire reuse paths or emit `ReuseRecord` (PR-B), does not add `ax report --json` subject binding (PR-C), and does not change VKD counting or claim a cache hit. `canonical_cache.nim` remains non-member production code; the registration is bounded to this rotation and does not make it a trusted-closure member.
+
+**Approval record (slot)**: Amendment A19 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-10. Basis: the owner's session-level authorization for #697 PR landing (blanket approval for #697 PRs) plus the measured PR #1180 merge_group admission-gate verdict (`ROT_ALLOWLIST`, 8 changed paths, exactly 4 outside, run `48586241470`).

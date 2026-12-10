@@ -15,8 +15,10 @@ axiomLayer "infrastructure"
 ## exclude provenance (observedAt, timestamps, randomness).
 
 import std/[strutils, sequtils, algorithm, os]
+import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/trusted/semantic_profile
+import core/types/results
 import verification/pipeline_state_types
 
 # ---------------------------------------------------------------------------
@@ -234,6 +236,74 @@ func canonicalExecutionBundleFingerprint*(
     runtimeDigest & "|" &
     evaluationImplDigest
   )
+
+# ---------------------------------------------------------------------------
+# C1.3a WorkUnitFingerprint — typed CAS identity inputs
+# ---------------------------------------------------------------------------
+## The CAS fingerprint is SHA256(sourceClosureDigest_bytes ∥ toolchainDigest_bytes
+## ∥ contractDigest_bytes ∥ executionConfigDigest_bytes) (ADR-0018). The four
+## inputs are distinct types so the execution-contract digest cannot be passed
+## as the per-work-unit execution-config digest at a call site. The canonical
+## composition lives at the execution-context measurement site; these types stay
+## in a trusted-closure member so reuse paths can consume them without CAS storage.
+
+type
+  SourceClosureDigest* = distinct string
+    ## SHA-256 of the work unit's source closure (ADR-0017/P2).
+  ToolchainDigest* = distinct string
+    ## Canonical measured toolchain/bundle digest.
+  ContractDigest* = distinct string
+    ## `executionContractDigest` of the hermetic execution contract.
+  ExecutionConfigDigest* = distinct string
+    ## Per-work-unit execution configuration outside the ExecutionContract.
+  WorkUnitFingerprint* = distinct string
+    ## SHA-256 of the four raw 32-byte digests in lexicographic field order.
+
+  WorkUnitIdentity* = object
+    sourceClosureDigest*: SourceClosureDigest
+    toolchainDigest*: ToolchainDigest
+    contractDigest*: ContractDigest
+    executionConfigDigest*: ExecutionConfigDigest
+    fingerprint*: WorkUnitFingerprint
+
+func isCanonicalSha256Hex*(value: string): bool {.raises: [], axiomDecision.} =
+  ## A canonical digest is exactly 64 lowercase hexadecimal characters.
+  if value.len != 64:
+    return false
+  for c in value:
+    if not ((c >= '0' and c <= '9') or (c >= 'a' and c <= 'f')):
+      return false
+  true
+
+func newSourceClosureDigest*(hex: string): Result[SourceClosureDigest, string] {.
+    raises: [], axiomDecision.} =
+  if not isCanonicalSha256Hex(hex):
+    return err("sourceClosureDigest must be 64 lowercase hex characters")
+  ok(SourceClosureDigest(hex))
+
+func newToolchainDigest*(hex: string): Result[ToolchainDigest, string] {.
+    raises: [], axiomDecision.} =
+  if not isCanonicalSha256Hex(hex):
+    return err("toolchainDigest must be 64 lowercase hex characters")
+  ok(ToolchainDigest(hex))
+
+func newContractDigest*(hex: string): Result[ContractDigest, string] {.
+    raises: [], axiomDecision.} =
+  if not isCanonicalSha256Hex(hex):
+    return err("contractDigest must be 64 lowercase hex characters")
+  ok(ContractDigest(hex))
+
+func newExecutionConfigDigest*(hex: string): Result[ExecutionConfigDigest, string] {.
+    raises: [], axiomDecision.} =
+  if not isCanonicalSha256Hex(hex):
+    return err("executionConfigDigest must be 64 lowercase hex characters")
+  ok(ExecutionConfigDigest(hex))
+
+func contractDigestOf*(contract: ExecutionContract): ContractDigest {.raises: [].} =
+  ## Typed accessor for the execution-contract digest. The value is the same
+  ## `executionContractDigest`; the distinct type keeps it from being passed as
+  ## the per-work-unit execution-config digest.
+  ContractDigest(executionContractDigest(contract))
 
 # ---------------------------------------------------------------------------
 # C1.3b Dependency Digest Computation

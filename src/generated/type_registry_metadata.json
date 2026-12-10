@@ -109230,6 +109230,64 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[ToolchainDigest, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "canonicalToolchainDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[ToolchainDigest, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "ContractDigest",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "captureContractDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ContractDigest",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "ExecutionConfigDigest",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "captureExecutionConfigDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ExecutionConfigDigest",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "captureHeadTreeOid",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "ReuseVerificationContext",
       "module": "src/verification/accounting/execution_context.nim",
       "name": "captureReuseVerificationContext",
@@ -109238,6 +109296,132 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "ReuseVerificationContext",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[SourceClosureDigest, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "captureSourceClosureDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[SourceClosureDigest, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[ToolchainDigest, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "captureToolchainDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[ToolchainDigest, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[WorkUnitIdentity, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "captureWorkUnitIdentity",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[WorkUnitIdentity, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "ExecutionConfigDigest",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "computeExecutionConfigDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ExecutionConfigDigest",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "WorkUnitFingerprint",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "computeWorkUnitFingerprint",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "WorkUnitFingerprint",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "hexNibble",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List byte",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "hexToBytesLenient",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[byte]",
+      "smtSort": "(Seq byte)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "WorkUnitIdentity",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "makeWorkUnitIdentity",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "WorkUnitIdentity",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "WorkUnitFingerprint",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "workUnitFingerprint",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "WorkUnitFingerprint",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -114972,20 +115156,6 @@
       "returnType": "WorkUnitFingerprint",
       "smtSort": "Int",
       "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List byte",
-      "module": "src/verification/canonical_cache.nim",
-      "name": "hexToBytes",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[byte]",
-      "smtSort": "(Seq byte)",
-      "typeCategory": "seq"
     },
     {
       "hasAxiomHint": false,
@@ -130477,6 +130647,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "ContractDigest",
+      "module": "src/verification/obligation/identity.nim",
+      "name": "contractDigestOf",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ContractDigest",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/verification/obligation/identity.nim",
       "name": "evaluationImplementationDigest",
@@ -130515,6 +130699,81 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/obligation/identity.nim",
+      "name": "isCanonicalSha256Hex",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[ContractDigest, string]",
+      "module": "src/verification/obligation/identity.nim",
+      "name": "newContractDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[ContractDigest, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[ExecutionConfigDigest, string]",
+      "module": "src/verification/obligation/identity.nim",
+      "name": "newExecutionConfigDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[ExecutionConfigDigest, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[SourceClosureDigest, string]",
+      "module": "src/verification/obligation/identity.nim",
+      "name": "newSourceClosureDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[SourceClosureDigest, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[ToolchainDigest, string]",
+      "module": "src/verification/obligation/identity.nim",
+      "name": "newToolchainDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[ToolchainDigest, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,

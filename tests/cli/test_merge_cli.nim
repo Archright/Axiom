@@ -1764,6 +1764,95 @@ suite "adjudicateRotation -- Amendment A18 rotation companion (CHC Spacer soft t
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
 
+suite "adjudicateRotation -- Amendment A19 rotation companion (Phase 1a identity producers)":
+  # PR #1180's measured merge_group delta: two identity/execution-context
+  # closure members, the rotation pin, the A6 generated registry, and four
+  # companions outside the closure. A19 registers the four companions plus
+  # this amendment's prereg evidence and nothing else.
+  func a19Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a19b1\tsrc/cli/merge_cli.nim",
+      "100644 blob a19b2\tsrc/verification/accounting/execution_context.nim",
+      "100644 blob a19b3\tsrc/verification/obligation/identity.nim")
+  func a19PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a19h1\tsrc/cli/merge_cli.nim",
+      "100644 blob a19h2\tsrc/verification/accounting/execution_context.nim",
+      "100644 blob a19h3\tsrc/verification/obligation/identity.nim")
+
+  let a19Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/evidence/697_phase1a_identity_producer_probe_2026-12-10.md",
+    "docs/spec/workunit_fingerprint_cas_contract.md",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/accounting/execution_context.nim",
+    "src/verification/canonical_cache.nim",
+    "src/verification/obligation/identity.nim",
+    "tests/unit/work_unit_identity_test.nim"]
+
+  test "PR #1180's measured candidate delta (8 paths) -> ROTATION (allowlist OK)":
+    let b = a19Pin()
+    let h = a19PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a19Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A19's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a19Pin()
+    let h = a19PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      @["config/trusted_checker_closure.json",
+        "docs/adr/0025-gateway-landing-authority.md",
+        "docs/evidence/rotation_allowlist_identity_producer_prereg_2026-12-10.md",
+        "src/cli/merge_cli.nim",
+        "src/generated/type_registry_metadata.json",
+        "tests/cli/test_merge_cli.nim"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A19 admits enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a19Pin()
+    let h = a19PinH()
+    for sibling in @[
+      "docs/evidence/697_phase1a_other.md",
+      "docs/spec/workunit_fingerprint_cas_contract_extra.md",
+      "src/verification/canonical_cache_extra.nim",
+      "tests/unit/work_unit_identity_test_extra.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/verification/accounting/execution_context.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A19 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a19Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["src/verification/canonical_cache.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A19 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a19Pin()
+    let h = a19PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a19Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a19Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
+
 suite "adjudicateRotation — stale old anchor (③ → NOT-ADMIT, single deny point)":
   test "pin@B key present but != derived(B) → NONE (ROT_OLD_PIN)":
     let b = lineSet("100644 blob a1\tci/checker.mk")
@@ -2911,7 +3000,7 @@ suite "checker↔predicate equivalence — checker exit==0 ⇔ check.newAnchorOk
 # ---------------------------------------------------------------------------
 suite "RequiredWorkflowIds — the v1.19.0 path-identity mirror":
   test "every binding is a (job, workflowPath) pair with a workflow file path":
-    check RequiredWorkflowIds.len == 5
+    check RequiredWorkflowIds.len == 6
     for b in RequiredWorkflowIds:
       check b.jobName.len > 0
       check b.workflowPath.startsWith(".github/workflows/")
@@ -2923,7 +3012,7 @@ suite "RequiredWorkflowIds — the v1.19.0 path-identity mirror":
     jobs.sort()
     check jobs == @["axiom-operational-slice", "bsec-integrity",
                     "generation-acceptance", "publication-integrity",
-                    "readiness-verdict"]
+                    "readiness-verdict", "verify-trusted-writer-set"]
   test "no numeric workflow id remains as a binding (ids are observed-at records)":
     for b in RequiredWorkflowIds:
       check b.workflowPath != "381835906"

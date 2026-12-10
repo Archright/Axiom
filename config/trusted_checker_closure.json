@@ -214,7 +214,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c01429d2fc8da16d4d4a4ebbc18f5e965d3406f0"
+      "sha": "e10020804981477bba3d0859bfce631606f3aee9"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -3409,7 +3409,7 @@
     "src/verification/accounting/execution_context.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a116133aaf4f00ef8ab154d60e6048b6c082f381"
+      "sha": "e5e239d4b7193ed2e13ec30c2a4e6f5ef0192bb3"
     },
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
@@ -3864,7 +3864,7 @@
     "src/verification/obligation/identity.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "870d95bb4aa777e7c6864c06e8a7a44f656dc198"
+      "sha": "3557f257e1aba7f9c72d56435503650394cc3f96"
     },
     "src/verification/obligation/kernel_acceptance_authority.nim": {
       "mode": "100644",
