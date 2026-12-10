@@ -1306,7 +1306,9 @@ runs:
         # --retry alone never retries exit 35/52/56 transport errors (curl
         # docs — --retry-all-errors, >= 7.71.0); small script, so the full
         # recipe incl. time caps applies.
-        elan_init_sha256=a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53
+        # Re-pin method: curl -sSfL https://elan.lean-lang.org/elan-init.sh | sha256sum
+        # Pinned 2026-12-10 to the official installer served by elan.lean-lang.org.
+        elan_init_sha256=4e745b036b1b79a11c88efd607032cf10bf81ed51eada7a8428078975cb26727
         # Download OUTSIDE the workspace (same discipline as the choosenim
         # init.sh fetch above): a working-tree-root installer file is flagged
         # as an unknown root entry by tools/ci/validate_root_manifest.nim on a
