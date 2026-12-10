@@ -39,12 +39,13 @@
 3. **원장 결속을 확인한다**: subject-continuity 원장이 `(base, pr_head)`에 결속된 항목을 정확히 1개 얻었는지 본다.
 4. **`admission-check`를 PR head와 `G` 양쪽에 발행한다** — PR-venue는 preflight, `G`는 merge-admission 판정이다. 판정 조건(워크플로 path, 이벤트 venue, `head_sha`, `conclusion`)은 ADR-0041 §1의 네 조건을 그대로 따른다.
 
-> **Erratum (2026-12-10, #1184)**: 위 비교는 "불일치 = 거부"라는 역사적 서술이다.
-> 실행된 predicate는 `config/trusted_writer_set.json`을 제외한 plain manifest path의
-> 차이를 `mismatch:<path>`로 보고하고, 모든 사유가 `mismatch:`일 때 App이
-> `auto_admitted=true`로 정상 merge queue 착지를 허용한다(ADR-0054 §4; 실행
-> #1169/#1181). writer-set path는 closure 비교이며 `tws_*` 사유는 hard fail이다.
-> manifest `purpose` 자체의 변경도 plain-path mismatch로 auto-admit된다.
+> **Erratum (2026-12-10, #1184)**: the comparison above is the historical "difference = deny" description.
+> The executed predicate reports a plain manifest path difference (all paths except
+> `config/trusted_writer_set.json`) as `mismatch:<path>`, and when every reason starts
+> with `mismatch:` the App sets `auto_admitted=true` and allows the normal merge queue
+> to land it (ADR-0054 §4; executed #1169/#1181). The writer-set path is closure-checked
+> and `tws_*` reasons are hard fails. A change to the manifest `purpose` itself is also
+> a plain-path mismatch and auto-admits.
 
 ### 3.1 판정 대상 결속 (verdict-subject binding) — HARD
 
@@ -158,7 +159,7 @@ Coverage never weakens a violation verdict. `PASS` requires `subjects > 0`, `unr
 - **App의 완료 시점 결속은 미해결 외부 결함이다(#256)**: App은 run 완료 시점의 현재 PR head에 판정을 발행하므로, 그 판정이 실행 주체와 어긋날 수 있다(§3.1 위반, §4 실측). 이 저장소는 §5의 판정 귀속 검사로 이를 관측하고 관측 결과를 기록한다. App 소스도 설치 토큰도 없으므로 **이 저장소는 이 결함을 수리할 수 없다** — 수리는 App 소유자(§6)의 몫이며, §4의 임시 우회책은 수리를 대체하지 않는다.
 - **The external App defect is tracked only at issue #256**: the debt Issue is the single lifecycle record (ADR-0052); there is no second registry or status.
 - **ruleset `27097366` bypass window (2026-11-21, observation record)**: history version `58912954` (2026-11-21T07:58:16Z) had `bypass_actors` = `[{actor_type: OrganizationAdmin, bypass_mode: pull_request}]`, and version `58913011` (07:59:24Z) restored it to `[]`. PR #309 merged inside that window, at 07:58:46Z, with merge commit `858710ae6f590d7dae06646142e79851dda10721`. On the same PR head `41c02cf096a934cbe1d7e94b96e8adbb2feb0ae6`, `admission-check` (App 5795152, check-run `136777708112`) had already completed as `failure` at 07:48:37Z. These values are facts observed through the ruleset history API and the check-runs API; this document does not judge intent.
-- 이 App 계약은 다음 잔여를 닫지 않는다: 같은 저장소 PR이 쓰기 잡을 추가하는 경로(§1.2/§11.4), 나머지 6 contexts의 producer가 Actions `15368`인 표면([docs/evidence/free_authority_migration_phase0_proof.md](../evidence/free_authority_migration_phase0_proof.md) §12.4). 둘 다 계획 항목이다.
+- This App contract does not close the following residuals: a same-repository PR adding a write job (§1.2/§11.4), and the surface where the producer of the other 6 contexts is Actions `15368` ([docs/evidence/free_authority_migration_phase0_proof.md](../evidence/free_authority_migration_phase0_proof.md) §12.4). Both are planned items.
 
 ## 8. TWS producer pin rotation and elan installer pin (2026-12-10)
 
