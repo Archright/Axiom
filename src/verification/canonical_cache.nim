@@ -27,20 +27,17 @@ import core/json/json_utils
 import core/trusted/axiom_pragmas_lite
 import core/types/results
 import core/utils/io_utils
+import verification/accounting/execution_context
+import verification/obligation/identity
 import std/[json, os, strutils, options]
 
 # ---------------------------------------------------------------------------
 # Types
 # ---------------------------------------------------------------------------
 
-type
-  WorkUnitFingerprint* = distinct string
-    ## SHA-256 hex digest of SHA256(sourceClosureDigest_bytes ∥ toolchainDigest_bytes
-    ## ∥ contractDigest_bytes ∥ executionConfigDigest_bytes).
-    ## Each constituent digest is the raw 32-byte SHA-256 output (not hex-encoded)
-    ## at the point of concatenation. The final fingerprint is the hex encoding
-    ## of SHA256(serialized). Field order is lexicographic.
+export identity.WorkUnitFingerprint
 
+type
   CasPromotionStatus* = enum
     psPending       ## Entry exists but has not been reviewed
     psAuthoritative ## Entry has been reviewed and approved by a human
@@ -70,44 +67,13 @@ const
 # Pure computations (func)
 # ---------------------------------------------------------------------------
 
-const hexVal: array[256, byte] = block:
-  ## Byte-lookup table for hex decoding. Non-hex characters map to 0.
-  var t: array[256, byte]
-  for i in 0 .. 255:
-    t[i] = 0
-  for i in 0 .. 9:
-    t[ord('0') + i] = i.byte
-  for i in 0 .. 5:
-    t[ord('a') + i] = (10 + i).byte
-    t[ord('A') + i] = (10 + i).byte
-  t
-
-func hexToBytes*(hex: string): seq[byte] {.raises: [].} =
-  ## Decode a hex string to a byte sequence.
-  ## Requires an even-length hex string; returns empty seq on odd length.
-  if hex.len mod 2 != 0:
-    return @[]
-  result = newSeq[byte](hex.len div 2)
-  for i in 0 ..< hex.len div 2:
-    let hi = hexVal[ord(hex[i * 2])]
-    let lo = hexVal[ord(hex[i * 2 + 1])]
-    result[i] = (hi shl 4 or lo).byte
-
 func computeWorkUnitFingerprint*(
   sourceClosureDigest, toolchainDigest, contractDigest, executionConfigDigest: string
 ): WorkUnitFingerprint {.raises: [].} =
-  ## Compute WorkUnitFingerprint = SHA256(sourceClosureDigest_bytes ∥ toolchainDigest_bytes
-  ## ∥ contractDigest_bytes ∥ executionConfigDigest_bytes).
-  ## Each constituent digest is the raw 32-byte SHA-256 output (not hex-encoded)
-  ## at the point of concatenation. The final fingerprint is the hex encoding
-  ## of SHA256(serialized).
-  ## Field order is lexicographic: sourceClosureDigest, toolchainDigest,
-  ## contractDigest, executionConfigDigest.
-  let raw = hexToBytes(sourceClosureDigest) &
-            hexToBytes(toolchainDigest) &
-            hexToBytes(contractDigest) &
-            hexToBytes(executionConfigDigest)
-  WorkUnitFingerprint(hash_kernel.sha256Hex(cast[string](raw)))
+  ## CAS API compatibility wrapper; the canonical formula and typed producers
+  ## live in the execution-context measurement site.
+  execution_context.computeWorkUnitFingerprint(
+    sourceClosureDigest, toolchainDigest, contractDigest, executionConfigDigest)
 
 func casSubdir*(ca: string): string {.inline, raises: [].} =
   ## The 2-char directory prefix (hash[:2]).
