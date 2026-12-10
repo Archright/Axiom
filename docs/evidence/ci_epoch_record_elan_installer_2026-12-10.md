@@ -131,7 +131,8 @@ pending App check-run at record time; it is not claimed as green here.
 
 ## 5. Short validation and production acceptance
 
-Short-validation requirements (satisfied on PR #1182):
+The short-validation requirements described below were satisfied on PR #1182
+during the recorded GitHub Actions runs:
 
 1. `tests-ci-unit-diagnostic` runs `test_elan_installer_pin` and reports PASS.
 2. At least one x64 runner and one aarch64 runner execute the updated action,
