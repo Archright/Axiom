@@ -181,23 +181,34 @@ deployed `TWS_PINS`, and verify the deployed generation with
 
 **Rotation procedure (human root, ADR-0054 §3/§5)**:
 
+**Human root vs executor**: the human root owns the decision and authorization to
+update the App pins and deploy. Execution may be delegated to an agent under a
+per-rotation, point-in-time approval (the #1181 precedent); evidence must name
+both the approval and the executor. This does not imply the Architect must type
+the keystrokes, and agent execution must never be recorded as human keystrokes.
+
 1. Change the producer on a branch and open a PR. The PR is expected to
    hard-fail `tws_pin_mismatch:<path>` (and `mismatch:<path>`) until the App is
    redeployed. Do not approve, bypass, or reclassify it.
-2. The Architect updates `TWS_PINS` in the out-of-repo Worker source
+2. The authorized executor updates `TWS_PINS` in the out-of-repo Worker source
    (`~/.config/axiom-verifier-app/worker/index.js`) to the new blob SHA read
    from `git rev-parse <head>:<path>` and bumps the `rev` string so the
-   generation is identifiable.
-3. Deploy the Worker (Wrangler, out-of-repo; ADR-0054 §3 App deployment is a
-   human root). Verify `GET /health` returns `ok=true`, the new `rev`,
-   `app_id=5795152`, and `mode=base-anchored`.
+   generation is identifiable, under the recorded human-root approval.
+3. The authorized executor deploys the Worker (Wrangler, out-of-repo; ADR-0054 §3
+   makes App deployment a human-root decision). Verify `GET /health` returns
+   `ok=true`, the new `rev`, `app_id=5795152`, and `mode=base-anchored`.
 4. Re-evaluate the App check on the PR head. The expected result is
    `auto_admitted=true` with only `mismatch:<path>` reasons; the merge-group
    venue must likewise report mismatch-only. Land through the normal merge
    queue — no break-glass, no `--admin`, no MUST-T2a manual merge.
-5. Record the PR head, both App check-run summaries, the `merge_group` run id,
-   and the merge commit in `docs/evidence/`. A missing or failed redeploy is
-   fail-closed; the producer change does not land.
+5. Record the per-rotation approval, the executor, the PR head, both App
+   check-run summaries, the `merge_group` run id, and the merge commit in
+   `docs/evidence/`. A missing or failed redeploy is fail-closed; the producer
+   change does not land.
+
+During the rotation window, unrelated PRs whose subject tree still carries the
+old producer blob can hard-fail `tws_pin_mismatch` until they sync main; this is
+tracked by #1183 and must not be bypassed.
 
 **elan installer pin (inside the setup action)**: production uses the immutable
 `leanprover/elan` v4.5.0 release tarball, not the moving
