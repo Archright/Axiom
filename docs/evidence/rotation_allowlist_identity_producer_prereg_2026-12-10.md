@@ -1,6 +1,6 @@
 # Rotation allowlist preregistration -- Phase 1a identity producers (ADR-0025 Amendment A19)
 
-- Author: agent, under the owner's session-level authorization for #697 PR landing
+- Author: agent (the landing approval record is in section 6)
 - Decision: ADR-0025 Amendment A19 (finite amendment of A2 (i))
 - Code: `src/cli/merge_cli.nim` `RotationAllowlistExtra` +5 paths
 - Status: preregistration before landing; the merge-group measurement below is complete
@@ -113,6 +113,6 @@ formula and carries no independent identity logic.
 ## 6. Landing record (slot)
 
 - PR: `#1180`
-- Delegation: owner's session-level authorization for #697 PR landing
+- Approver: wintrover; Approval date: 2026-12-11; Basis: the owner's explicit point-in-time approval for this Slice 0 landing of PR #1180 in the 2026-12-11 session (no blanket or standing approval), plus the measured merge_group verdict (run `48586241470`).
 - Expected command: `gh pr merge 1180 --merge` after the new head is green
 - Expected path: `TRUST_SURFACE_MODIFIED` -> dry-run exit 0 -> normal queue
