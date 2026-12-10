@@ -92,10 +92,16 @@ and a procedure that compares the commit to the blob directly is wrong.
 ### 2.2 No pull-request venue can admit the epoch transaction
 
 `config/policy/trust_surface_manifest.json:3` defines the execution surface that
-must be byte-identical between a merge-group commit `G` and its base `B_mg`, and
-states that a PR altering a listed path "cannot receive the independent verifier's
-admission-check; such changes require the audited break-glass lane and an explicit
-epoch rotation."
+the App checks by Git blob between a merge-group commit `G` and its base `B_mg`
+(and, at the PR venue, over touched listed paths against the merge base). The
+executed predicate is not "any listed-path change is refused": every listed path
+except `config/trusted_writer_set.json` is a plain path whose difference yields
+only `mismatch:<path>`, which ADR-0054 §4 auto-admits and which lands through the
+normal merge queue. The writer-set path is closure-checked; its protected fields
+(`tws_protected_field`, `tws_closure_*`), the four producer pins (`tws_pin_*`),
+and the `verify-trusted-writer-set` identity (`tws_check_*`) are hard fails. The
+earlier "any listed path requires break-glass and epoch rotation" purpose prose
+was reconciled to this predicate under #1184.
 
 Phase A necessarily moves three listed paths:
 `.github/workflows/admission-check.yml` (`:9`),

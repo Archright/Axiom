@@ -614,6 +614,14 @@ check 실패이고 merge queue가 병합을 차단한다. 이것이 결정 #20(b
 - https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 - https://git-scm.com/docs/git-diff
 
+> **Current-state note (2026-12-10, #1184)**: the "App refuses `admission-check`
+> for any manifest-path change → operator break-glass" statements in the v100 and
+> v108 appendices below are historical. Under ADR-0054, a change confined to
+> plain App-manifest paths is mismatch-only auto-admit and lands through the
+> normal merge queue; the human-root/break-glass lane remains for `tws_*` hard
+> fails (writer-set protected fields, TWS producer pins and producer identity).
+> See `docs/spec/merge_admission_controller.md` §6.
+
 ## 부록 — v100 개정 (2026-11-17, Free Authority Migration bootstrap)
 
 **배경**: Organization ruleset 상실로 `admission-check` required context의 생산자가

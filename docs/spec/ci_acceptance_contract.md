@@ -141,7 +141,7 @@ A failed attempt whose evidence carries one of:
 
 | Signature | Meaning |
 |---|---|
-| `TRUST_SURFACE_MODIFIED` | The PR touches the admission trust surface; manual merge lane required by policy. |
+| `TRUST_SURFACE_MODIFIED` | The PR touches the local advisory trust-surface list; under ADR-0054 §6 this is an observation, not merge-admission authority. It does not demand per-PR approval and does not deny a landing the App and ruleset admit. |
 | `ROT_ALLOWLIST` | Rotation companion path outside the allowlist; policy refusal. |
 | `INVALID_INPUT` + an explicit refusal marker | Subject-pin/document refusal (exit 3): `SUBJECT_REGISTRY_UNAVAILABLE`, `SUBJECT_PIN_REJECTED`, `DOCUMENT_INVALID`, `DOCUMENT_ABSENT`, `C_OUT_OVERLAY_REFUSAL`, `CARRIER_UNCONSTRUCTIBLE`, `SIZING_REFUSAL`, `REM_REFUSAL`, or the words `subject-pin` / `subject pin` / `document invalid` / `document absent` / `refusal` in the same evidence. |
 

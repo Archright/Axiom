@@ -39,6 +39,14 @@
 3. **원장 결속을 확인한다**: subject-continuity 원장이 `(base, pr_head)`에 결속된 항목을 정확히 1개 얻었는지 본다.
 4. **`admission-check`를 PR head와 `G` 양쪽에 발행한다** — PR-venue는 preflight, `G`는 merge-admission 판정이다. 판정 조건(워크플로 path, 이벤트 venue, `head_sha`, `conclusion`)은 ADR-0041 §1의 네 조건을 그대로 따른다.
 
+> **Erratum (2026-12-10, #1184)**: the comparison above is the historical "difference = deny" description.
+> The executed predicate reports a plain manifest path difference (all paths except
+> `config/trusted_writer_set.json`) as `mismatch:<path>`, and when every reason starts
+> with `mismatch:` the App sets `auto_admitted=true` and allows the normal merge queue
+> to land it (ADR-0054 §4; executed #1169/#1181). The writer-set path is closure-checked
+> and `tws_*` reasons are hard fails. A change to the manifest `purpose` itself is also
+> a plain-path mismatch and auto-admits.
+
 ### 3.1 판정 대상 결속 (verdict-subject binding) — HARD
 
 `One execution → One immutable execution identity → One corresponding check-run → One subject-bound verdict → One terminal state`. 검증 실행의 신원은 생성 시 결정하고 결과 발행이 끝날 때까지 변경하지 않는다.
@@ -151,4 +159,77 @@ Coverage never weakens a violation verdict. `PASS` requires `subjects > 0`, `unr
 - **App의 완료 시점 결속은 미해결 외부 결함이다(#256)**: App은 run 완료 시점의 현재 PR head에 판정을 발행하므로, 그 판정이 실행 주체와 어긋날 수 있다(§3.1 위반, §4 실측). 이 저장소는 §5의 판정 귀속 검사로 이를 관측하고 관측 결과를 기록한다. App 소스도 설치 토큰도 없으므로 **이 저장소는 이 결함을 수리할 수 없다** — 수리는 App 소유자(§6)의 몫이며, §4의 임시 우회책은 수리를 대체하지 않는다.
 - **The external App defect is tracked only at issue #256**: the debt Issue is the single lifecycle record (ADR-0052); there is no second registry or status.
 - **ruleset `27097366` bypass window (2026-11-21, observation record)**: history version `58912954` (2026-11-21T07:58:16Z) had `bypass_actors` = `[{actor_type: OrganizationAdmin, bypass_mode: pull_request}]`, and version `58913011` (07:59:24Z) restored it to `[]`. PR #309 merged inside that window, at 07:58:46Z, with merge commit `858710ae6f590d7dae06646142e79851dda10721`. On the same PR head `41c02cf096a934cbe1d7e94b96e8adbb2feb0ae6`, `admission-check` (App 5795152, check-run `136777708112`) had already completed as `failure` at 07:48:37Z. These values are facts observed through the ruleset history API and the check-runs API; this document does not judge intent.
-- 이 App 계약은 다음 잔여를 닫지 않는다: 같은 저장소 PR이 쓰기 잡을 추가하는 경로(§1.2/§11.4), 나머지 6 contexts의 producer가 Actions `15368`인 표면([docs/evidence/free_authority_migration_phase0_proof.md](../evidence/free_authority_migration_phase0_proof.md) §12.4). 둘 다 계획 항목이다.
+- This App contract does not close the following residuals: a same-repository PR adding a write job (§1.2/§11.4), and the surface where the producer of the other 6 contexts is Actions `15368` ([docs/evidence/free_authority_migration_phase0_proof.md](../evidence/free_authority_migration_phase0_proof.md) §12.4). Both are planned items.
+
+## 8. TWS producer pin rotation and elan installer pin (2026-12-10)
+
+**Dated live snapshot** — App id `5795152`, `GET /health` rev
+`2026-12-10.2-tws-rotate-49bd`, `mode=base-anchored`; pins read from the
+out-of-repo Worker `TWS_PINS`:
+
+| Path | App pin (2026-12-10) |
+|---|---|
+| `.github/workflows/trusted-writer-set.yml` | `e5099f829b6bff7a7a2c4b83aad5c4589c077c15` |
+| `.github/actions/setup-axiom-toolchain/action.yml` | `49bd76e8ba620eaf825fb676b63acb0b01f393d1` |
+| `tools/ci/verify_trusted_writer_set.sh` | `dbe92fa27c9757ee4c83c915cae31717d046735e` |
+| `tools/ci/trusted_writer_set_gate.nim` | `b1aafb50a3b9e02725cf61076938b26b6f673f67` |
+
+This table is an observation, not the authority. The authority is the deployed
+Worker source. Verify a pin with `git rev-parse origin/main:<path>` against the
+deployed `TWS_PINS`, and verify the deployed generation with
+`curl -sSf https://axiom-admission-verifier.wintrover.workers.dev/health`.
+
+**Rotation procedure (human root, ADR-0054 §3/§5)**:
+
+**Human root vs executor**: the human root owns the decision and authorization to
+update the App pins and deploy. Execution may be delegated to an agent under a
+per-rotation, point-in-time approval (the #1181 precedent); evidence must name
+both the approval and the executor. This does not imply the Architect must type
+the keystrokes, and agent execution must never be recorded as human keystrokes.
+
+1. Change the producer on a branch and open a PR. The PR is expected to
+   hard-fail `tws_pin_mismatch:<path>` (and `mismatch:<path>`) until the App is
+   redeployed. Do not approve, bypass, or reclassify it.
+2. The authorized executor updates `TWS_PINS` in the out-of-repo Worker source
+   (`~/.config/axiom-verifier-app/worker/index.js`) to the new blob SHA read
+   from `git rev-parse <head>:<path>` and bumps the `rev` string so the
+   generation is identifiable, under the recorded human-root approval.
+3. The authorized executor deploys the Worker (Wrangler, out-of-repo; ADR-0054 §3
+   makes App deployment a human-root decision). Verify `GET /health` returns
+   `ok=true`, the new `rev`, `app_id=5795152`, and `mode=base-anchored`.
+4. Re-evaluate the App check on the PR head. The expected result is
+   `auto_admitted=true` with only `mismatch:<path>` reasons; the merge-group
+   venue must likewise report mismatch-only. Land through the normal merge
+   queue — no break-glass, no `--admin`, no MUST-T2a manual merge.
+5. Record the per-rotation approval, the executor, the PR head, both App
+   check-run summaries, the `merge_group` run id, and the merge commit in
+   `docs/evidence/`. A missing or failed redeploy is fail-closed; the producer
+   change does not land.
+
+During the rotation window, unrelated PRs whose subject tree still carries the
+old producer blob can hard-fail `tws_pin_mismatch` until they sync main; this is
+tracked by #1183 and must not be bypassed.
+
+**elan installer pin (inside the setup action)**: production uses the immutable
+`leanprover/elan` v4.5.0 release tarball, not the moving
+`https://elan.lean-lang.org/elan-init.sh`:
+
+| Arch | Asset | SHA-256 |
+|---|---|---|
+| x86_64 | `elan-x86_64-unknown-linux-gnu.tar.gz` | `797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4` |
+| aarch64 | `elan-aarch64-unknown-linux-gnu.tar.gz` | `bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695` |
+
+Lean toolchain pin: `leanprover/lean4:v4.33.0`. Update procedure: read
+`assets[].digest` from the official GitHub release API, update `elan_version`,
+`elan_asset`, and both hashes in
+`.github/actions/setup-axiom-toolchain/action.yml`, keep `sha256sum -c` and the
+functional `check_lake_probe`, then run the TWS producer pin rotation above
+because the action blob changes. Historical
+`docs/evidence/h4_routing_workflow_draft.yml` still shows `elan-init.sh` and is
+marked historical.
+
+References: GitHub Docs, "Events that trigger workflows — `merge_group`"
+<https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group>;
+"Managing a merge queue"
+<https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue>;
+elan v4.5.0 release <https://github.com/leanprover/elan/releases/tag/v4.5.0>.

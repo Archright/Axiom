@@ -1,5 +1,12 @@
 # h4-routing-measure — H4 라우팅 스윕 측정 워크플로 (DRAFT — 비집행 설계)
 #
+# ⚠ HISTORICAL DRAFT (2026-11): the elan bootstrap below fetches the moving
+# https://elan.lean-lang.org/elan-init.sh. This file is preserved as a design
+# record and is not executed. Production uses
+# .github/actions/setup-axiom-toolchain/action.yml, which installs the immutable
+# leanprover/elan v4.5.0 release tarball and verifies the official per-arch
+# SHA-256 digest. Do not copy this bootstrap into a live workflow.
+#
 # ⚠ 설계 산출물 전용: docs/evidence/ 아래에 두며 `.github/`에 두지 않는다
 # (ratchet/required-check 등록 전까지). 이 YAML은 GitHub에서 실행되지 않는다 —
 # 등록 시점에 h4_routing_protocol.md §6 시퀀싱 + s2_protocol.md runbook을 따른다.

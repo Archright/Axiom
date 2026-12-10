@@ -79,6 +79,15 @@ The first two lists govern the lane of this decision. Zero hits in the third aff
 
 The contract compares **per-path blobs rather than a manifest revision number**, and reads the baseline from `B_mg`, never from `G`.
 
+> **Post-ADR-0054 note (2026-12-10, #1184)**: the quoted `:3` predicate above
+> and the break-glass/epoch lane requirement stated in §0.1 (step 3), §3.2, and
+> §4 are historical. Under ADR-0054 §4, a change confined to plain manifest paths
+> (including `.github/workflows/certificate-mint.yml`) produces only
+> `mismatch:<path>`, is auto-admitted by the App, and lands through the normal
+> merge queue; the break-glass/epoch lane applies only when a `tws_*` hard fail
+> is actually triggered (writer-set protected fields, producer pins/identity).
+> This note does not rewrite the recorded 2026-11-23 decision.
+
 ### 2.5 Measured App Verdict -- Verbatim #293 Output
 
 App verdict quoted by issue #384 (verbatim):

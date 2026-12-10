@@ -3,6 +3,13 @@
 > **Status**: Design record (research/design only). Adopts no execution-boundary change, edits no
 > workflow, policy, or evaluator. It proposes one weighting and the exact minimal diff for a future
 > change that must land through the break-glass lane.
+>
+> **Lane note (2026-12-10, #1184)**: this record predates ADR-0054.
+> `.github/workflows/publication-integrity.yml` is a plain App-manifest path,
+> so a future change confined to it now produces only `mismatch:<path>` and
+> lands through the normal merge queue, not the break-glass lane. A change that
+> also touches `config/trusted_writer_set.json` protected fields or the TWS
+> producer pins would still hard-fail and use the human-root lane.
 > **Date**: 2026-11-30. **Issue**: #600 (`perf(publication-integrity): license-scan shard imbalance`).
 > **Complements**: #421 (`docs/spec/publication_integrity_env_tail_measurement_2026-11-30.md`).
 > **Measurement inputs**: the issue's n=3 run table, plus the per-shard `shard_files.txt` /

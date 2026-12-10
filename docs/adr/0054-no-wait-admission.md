@@ -98,6 +98,13 @@ validator. The following remain hard fails and can never auto-admit:
 `tree_truncated`, `tws_*`, `tws_closure_sha_not_bound`,
 `touched_paths_incomplete`, and all execution/identity/error reasons.
 
+A change confined to plain manifest paths — every listed path except
+`config/trusted_writer_set.json` — produces only `mismatch:` surface reasons at
+both venues and therefore auto-admits. The writer-set path is closure-checked;
+its protected fields (`tws_protected_field`, `tws_closure_*`), the four producer
+pins (`tws_pin_*`), and the `verify-trusted-writer-set` check-run identity
+(`tws_check_*`) are hard fails.
+
 ### 5. TWS producer closure pins
 
 The App pins these paths and byte-exact blob SHAs:
@@ -108,6 +115,21 @@ The App pins these paths and byte-exact blob SHAs:
 | `.github/actions/setup-axiom-toolchain/action.yml` | `4bcae077c41975cbc777045f76ffae271955c3f1` |
 | `tools/ci/verify_trusted_writer_set.sh` | `dbe92fa27c9757ee4c83c915cae31717d046735e` |
 | `tools/ci/trusted_writer_set_gate.nim` | `b1aafb50a3b9e02725cf61076938b26b6f673f67` |
+
+The table above is the acceptance-time snapshot (2026-12-09), not the live App
+pin table. The live authority is the deployed Worker's `TWS_PINS`. As of
+2026-12-10 the App runs rev `2026-12-10.2-tws-rotate-49bd`; the setup-action pin
+moved through `f927e6af39742ba64dbe1a1639c21b66683b3b22` and is now
+`49bd76e8ba620eaf825fb676b63acb0b01f393d1` (merge of PR #1181 at
+`524e2c60e924759c37d3f61fea57cce0d4c03da3`). The other three pins are unchanged.
+The rotation and elan-installer procedures are in
+`docs/agents/axiom_admission_verifier_ops.md` §8.
+
+A producer-pin rotation is not itself a break-glass event: before the redeploy
+the producer PR hard-fails `tws_pin_mismatch:<path>`; after the redeploy the
+same PR produces only `mismatch:<path>` and lands through the normal merge queue
+(executed #1181). This is distinct from a change to the writer-set protected
+fields, which stays a hard fail and uses the audited break-glass/epoch lane.
 
 The App additionally verifies the `verify-trusted-writer-set` check-run identity:
 check name, App/Actions identity (`15368`), workflow path, `head_sha`, event

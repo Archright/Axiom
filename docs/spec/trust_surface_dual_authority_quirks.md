@@ -517,3 +517,17 @@ of a policy whose binding control lives outside the repository on those paths.
 The ledger (`data/ci_optimization/trust_surface_divergence/ledger.json`) still
 ratchets: unregistered divergence and dead entries both fail, so a path cannot
 drift out of FROZEN silently or stay registered after the App stops protecting it.
+
+## Addendum — 2026-12-10 (#1184): plain manifest paths are mismatch-only auto-admit
+
+Q2's consequence ("the App refuses and demands break-glass") and Q3's "cannot
+land without break-glass" describe the pre-ADR-0054 predicate and are preserved
+as history. Under ADR-0054 §4 (executed #1169 and #1181), a change confined to
+plain manifest paths — every listed path except `config/trusted_writer_set.json`
+— produces only `mismatch:<path>` surface reasons, the App sets
+`auto_admitted=true`, and the change lands through the normal merge queue.
+Break-glass remains the lane only for `tws_*` hard-fail classes (writer-set
+protected fields, the four producer pins, `verify-trusted-writer-set` identity)
+and structural/read failures. The manifest `purpose` prose was reconciled to
+this predicate under #1184; the current rotation procedure is in
+`docs/agents/axiom_admission_verifier_ops.md` §8.
