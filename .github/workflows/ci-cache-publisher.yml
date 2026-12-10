@@ -220,7 +220,7 @@ jobs:
       # to the target tree's action.yml, because the consumer (local action at the
       # base/build tree) derives its key from that body. A stale pin silently
       # produces a different b-key.
-      TOOLCHAIN_PIN: 70eb6f01bfe37aeb62c080e999c8fa3630bb2ba1
+      TOOLCHAIN_PIN: 524e2c60e924759c37d3f61fea57cce0d4c03da3
     steps:
       - name: "Guard: run identity + fork (path gate) / lane artifact presence (lane gate) — fail-closed → skip"
         id: guard
@@ -453,7 +453,7 @@ jobs:
         # This step writes only $GITHUB_OUTPUT, so no payload can be poisoned by
         # body/key divergence.
         # Maintenance: a PR that edits action.yml bumps this pin in the same PR.
-        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@70eb6f01bfe37aeb62c080e999c8fa3630bb2ba1
+        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@524e2c60e924759c37d3f61fea57cce0d4c03da3
         with:
           keygen-only: 'true'
           cache-build-source: ${{ steps.verify.outputs.build_sha }}
@@ -665,7 +665,7 @@ jobs:
         # Pinned-revision body (same rationale as the lane keygen above). The key
         # derives from the base tree's workspace hashes, so it stays
         # byte-identical to what base consumers request.
-        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@70eb6f01bfe37aeb62c080e999c8fa3630bb2ba1
+        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@524e2c60e924759c37d3f61fea57cce0d4c03da3
         with:
           keygen-only: 'true'
           cache-build-source: ${{ steps.verify-base.outputs.base_sha }}
