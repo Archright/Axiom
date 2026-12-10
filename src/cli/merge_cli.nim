@@ -802,7 +802,32 @@ const
     # path below is the real-`runIrPipeline` regression test companion.
     # Enumeration only -- no globs (A4 rule); non-member production src/
     # remains outside (A2 (i)). Authority: ADR-0025 Amendment A18.
-    "tests/unit/test_chc_pipeline_preservation.nim"]
+    "tests/unit/test_chc_pipeline_preservation.nim",
+    # Amendment A19 (2026-12-10, Phase 1a work-unit identity producers): the
+    # rotation subject binds four CAS inputs into a deterministic
+    # `WorkUnitFingerprint`. `identity.nim` and `execution_context.nim` are
+    # already closure members; the closure pin and the A6 generated registry
+    # are already allowed. The five paths below are the remaining companions:
+    # - `docs/spec/workunit_fingerprint_cas_contract.md` is the binding contract
+    #   revision for the producer/consumer split;
+    # - `docs/evidence/697_phase1a_identity_producer_probe_2026-12-10.md` is the
+    #   probe/fold evidence, and the rotation-allowlist prereg is this
+    #   amendment's own evidence (same class as the A6 prereg);
+    # - `src/verification/canonical_cache.nim` is a compatibility shim: it
+    #   re-exports `identity.WorkUnitFingerprint` and delegates the string-form
+    #   wrapper to the canonical formula in `execution_context.nim`. It carries
+    #   no independent formula, is not added to the trusted closure, and is not
+    #   a new trust surface;
+    # - `tests/unit/work_unit_identity_test.nim` is the unit contract for the
+    #   four input sensitivities and fail-closed behavior.
+    # Enumeration only -- no globs (A4 rule); non-member production src/
+    # remains outside except the enumerated compatibility shim (A2 (i)).
+    # Authority: ADR-0025 Amendment A19.
+    "docs/evidence/697_phase1a_identity_producer_probe_2026-12-10.md",
+    "docs/evidence/rotation_allowlist_identity_producer_prereg_2026-12-10.md",
+    "docs/spec/workunit_fingerprint_cas_contract.md",
+    "src/verification/canonical_cache.nim",
+    "tests/unit/work_unit_identity_test.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
