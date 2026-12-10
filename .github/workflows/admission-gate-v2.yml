@@ -540,7 +540,7 @@ jobs:
       pull-requests: read
       id-token: write
       attestations: write
-    uses: Archright/Axiom/.github/workflows/admission-check.yml@19aaf84c066c199fa5c80578954296cafd3f57c5
+    uses: Archright/Axiom/.github/workflows/admission-check.yml@d691392dc87c0b74954f45671063cc9c673d04b0
     with:
       stage: attest
       baseSha: ${{ needs.anchor-resolve.outputs.B_STAR || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
@@ -605,7 +605,7 @@ jobs:
       baseArtifactId: ${{ needs.attest.outputs.baseArtifactId }}
       baseArtifactDigest: ${{ needs.attest.outputs.baseArtifactDigest }}
       baseManifestSha256: ${{ needs.attest.outputs.baseManifestSha256 }}
-      expectedSignerDigest: "19aaf84c066c199fa5c80578954296cafd3f57c5"
+      expectedSignerDigest: "d691392dc87c0b74954f45671063cc9c673d04b0"
 
   # ──────────────────────────────────────────────────────────────
   # mint-publish — certificate-mint callee wrapper (SL-04, epoch N+5 promotion).
@@ -778,7 +778,7 @@ jobs:
       pull-requests: read
       id-token: write
       attestations: write
-    uses: Archright/Axiom/.github/workflows/admission-check.yml@19aaf84c066c199fa5c80578954296cafd3f57c5
+    uses: Archright/Axiom/.github/workflows/admission-check.yml@d691392dc87c0b74954f45671063cc9c673d04b0
     with:
       stage: verdict
       baseSha: ${{ needs.anchor-resolve.outputs.B_STAR || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
