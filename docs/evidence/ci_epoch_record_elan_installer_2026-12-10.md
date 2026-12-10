@@ -113,13 +113,25 @@ break-glass lane is the landing authority.
   epoch binding target changed; catalog / manifest / engine / pin aligned).
 - `git diff --check`: PASS.
 
-Not yet performed: the end-to-end action run in GitHub Actions and the arm64
-runner observation. Those are short-validation and production-acceptance
-requirements below.
+Short validation was performed on PR #1182 after the branch and freeze tag
+were pushed. Observed:
+
+| Check | Result |
+|---|---|
+| `tests-ci-unit-diagnostic` run `48574798808` / job `149252297453` | PASS; `test_elan_installer_pin` 5/5, including the moving-URL absence assertions |
+| x64 `axiom-operational-slice` run `48574798690` / job `149252297089` | PASS; `elan-x86_64-unknown-linux-gnu.tar.gz: OK`; `info: default toolchain set to 'leanprover/lean4:v4.33.0'` |
+| aarch64 `gateway / candidate-build-arm` run `48574799034` / job `149253442969` on `ubuntu-24.04-arm` | PASS; `elan-aarch64-unknown-linux-gnu.tar.gz: OK`; `info: default toolchain set to 'leanprover/lean4:v4.33.0'`; candidate build OK |
+| `static-gates`, `bsec-integrity`, `publication-integrity`, `repository-surface`, `generation-acceptance`, `readiness-*` | PASS |
+| `gateway / gateway-shard (0..7)`, `gateway / ci-bootstrap`, `gateway / gateway-identity-gate`, `gateway / proof-reconcile` | PASS |
+| `attest / admission-check`, `verdict / admission-check`, `mint-prepare / prepare`, `mint-publish / publish` | PASS |
+
+No `sha256 mismatch`, `unsupported runner architecture`, or `releases/latest`
+fetch appeared in the action logs. `admission-check` still has a separate
+pending App check-run at record time; it is not claimed as green here.
 
 ## 5. Short validation and production acceptance
 
-Short validation on the cutover PR:
+Short-validation requirements (satisfied on PR #1182):
 
 1. `tests-ci-unit-diagnostic` runs `test_elan_installer_pin` and reports PASS.
 2. At least one x64 runner and one aarch64 runner execute the updated action,
@@ -164,8 +176,9 @@ Production acceptance after landing:
 1. PR number, final head SHA, base `main` SHA, action commit SHA, and the exact
    pin diff.
 2. Short-validation run IDs and the x64/arm64 action observations.
-3. App `admission-check` denial reason and the architect's point-in-time
-   MUST-T2 approval (message + timestamp) before any break-glass command.
+3. App `admission-check` verdict or denial reason and the architect's
+   point-in-time MUST-T2 approval (message + timestamp) before any break-glass
+   command.
 4. Ruleset snapshots and bypass actor/mode, the merge command, the restore
    command, and the post-restore readback.
 5. Post-merge pin readback on `main` and the `#1180` rebase/rerun evidence.
@@ -173,7 +186,9 @@ Production acceptance after landing:
 ## 8. Landing status
 
 **DRAFT / PRE-MERGE.** No break-glass command has been executed by the agent.
-The action commit and this record are prepared on `ci/elan-installer-v450`;
-the freeze tag and branch are local until pushed. Landing requires the
-architect's specific, point-in-time MUST-T2 authorization. On landing, append
-the merge commit, break-glass audit references, and post-merge observation.
+The action commit and this record are on `ci/elan-installer-v450`; the branch
+and freeze tag are pushed, and PR #1182 is open as a draft. All workflow checks
+observed above are green; the independent App `admission-check` check-run was
+still pending at record time. Landing requires the architect's specific,
+point-in-time MUST-T2 authorization. On landing, append the merge commit,
+break-glass audit references, and post-merge observation.
