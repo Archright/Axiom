@@ -73,14 +73,16 @@ and observations are recorded in
 
 ### 2.1 Current four-way state (N+21)
 
-| Artifact | Location | Value |
-|---|---|---|
-| `ciEpochId` | `config/policy/epoch_manifest.json:2` | `"N+21"` |
-| `productionExecutionPin` | `config/policy/epoch_manifest.json:30` | `7844139201f847ba8e2a339adbb75024bfef7d63` |
-| `trustedAdmissionWorkflowSha` | `config/trusted_writer_set.json:41` | `7844139201f847ba8e2a339adbb75024bfef7d63` |
-| `blob(admission-check.yml)` at `origin/main` | `git rev-parse origin/main:.github/workflows/admission-check.yml` | `7844139201f847ba8e2a339adbb75024bfef7d63` |
-| Admission caller pins (two `uses:`) | `.github/workflows/admission-gate-v2.yml:543`, `:781` | `19aaf84c066c199fa5c80578954296cafd3f57c5` |
-| Signer digest | `.github/workflows/admission-gate-v2.yml:608` | `19aaf84c066c199fa5c80578954296cafd3f57c5` |
+The N+21 four-way state is measured directly at `origin/main`. The epoch id is
+`N+21` (`config/policy/epoch_manifest.json:2`). The production execution pin is
+`7844139201f847ba8e2a339adbb75024bfef7d63`
+(`config/policy/epoch_manifest.json:30`). The trusted admission workflow SHA is
+the same value (`config/trusted_writer_set.json:41`). The blob of
+`admission-check.yml` at `origin/main` is also the same value; the command
+`git rev-parse origin/main:.github/workflows/admission-check.yml` prints it. The
+two Admission caller pins are `19aaf84c066c199fa5c80578954296cafd3f57c5`
+(`.github/workflows/admission-gate-v2.yml:543` and `:781`), and the signer digest
+is the same commit (`:608`).
 
 The commit pin and the blob are different objects by construction:
 `blob(19aaf84c:...admission-check.yml) = 784413920...`, while the `uses:` ref is

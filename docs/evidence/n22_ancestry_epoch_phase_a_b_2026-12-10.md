@@ -89,7 +89,8 @@ reasons=none
 ledger=not-required(preflight venue)
 ```
 
-Merge-group App check-run on `G = 1760add8` (the queue-built commit):
+The App check-run at the merge-group venue, on the queue-built commit
+`G = 1760add8e9a0a92c3b9bad0e4e3e662f2a78d974`, was:
 
 ```text
 G=1760add8e9a0a92c3b9bad0e4e3e662f2a78d974
@@ -215,8 +216,8 @@ Its file shape is used only to size the re-derivation:
   the re-derivation selects; the #333 reference used
   `tests/ci/test_sl02_consumer_binding.nim`.
 
-If the re-derived content requires a slice-catalog, gate, or path-set change,
-stop: ADR-0055 does not authorize it.
+Stop if the re-derived content would need a slice-catalog change, a gate change,
+or a path-set change. ADR-0055 does not authorize any of those changes.
 
 ### 4.3 Expected App refusal
 
