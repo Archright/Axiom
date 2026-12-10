@@ -1,16 +1,17 @@
 {
-  "vkdFixed4": "0.0000",
-  "timestamp": "c56dcec66085b68467472ec6218ab05f0e931f1bf0ba34842d1e92c3deb0adb7",
-  "totalFunctions": 40,
-  "verifiedFunctions": 0,
-  "vkdScore": 0.0,
-  "coverageRatio": 0.0,
-  "rigorScore": 0.0,
+  "vkdFixed4": "0.0333",
+  "timestamp": "98e6c410f8164eb439aec0510a7a19dcc79063583aa4cbfebbc34a03a83ff33c",
+  "totalFunctions": 30,
+  "verifiedFunctions": 1,
+  "vkdScore": 0.03333333333333333,
+  "coverageRatio": 0.03333333333333333,
+  "rigorScore": 0.1,
   "soundnessMode": "safe",
   "tierDistribution": {
     "none": 1,
-    "z3-verified": 4,
-    "lean-verified": 2
+    "z3-verified": 3,
+    "lean-verified": 1,
+    "dual-verified": 1
   },
   "certificatesByTier": {
     "none": [
@@ -18,13 +19,14 @@
     ],
     "z3-verified": [
       "calcDynamicTimeoutCore",
-      "safeSpeedupRatioCore",
       "clampTimeoutMs",
-      "proximityScore"
+      "safeSpeedupRatioCore"
     ],
     "lean-verified": [
-      "normalizeMaxWorkers",
       "firstBoolCore"
+    ],
+    "dual-verified": [
+      "normalizeMaxWorkers"
     ]
   },
   "topSourceModules": [
@@ -34,10 +36,6 @@
     },
     {
       "module": "src/core/orchestrator/orchestrator_api.nim",
-      "count": 1
-    },
-    {
-      "module": "src/core/topology/topology_dependency.nim",
       "count": 1
     },
     {
@@ -53,20 +51,20 @@
       "count": 1
     }
   ],
-  "kernelTotal": 40,
-  "kernelExemptTotal": 17,
-  "vksTotal": 23,
-  "kernelVerified": 0,
+  "kernelTotal": 30,
+  "kernelExemptTotal": 12,
+  "vksTotal": 18,
+  "kernelVerified": 1,
   "metrics": {
     "vkd": {
-      "verified": 0,
-      "total": 23,
-      "ratio": 0.0
+      "verified": 1,
+      "total": 18,
+      "ratio": 0.05555555555555555
     },
     "rawKernelCoverage": {
-      "verified": 0,
-      "total": 40,
-      "ratio": 0.0
+      "verified": 1,
+      "total": 30,
+      "ratio": 0.03333333333333333
     },
     "ogr": 1.0
   }
