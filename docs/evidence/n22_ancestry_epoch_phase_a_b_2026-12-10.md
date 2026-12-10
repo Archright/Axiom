@@ -547,7 +547,7 @@ git and GitHub, not predictions.
   unrelated gateway jobs (see 11.3).
 - MUST-T2a verbatim approval was recorded before the merge at
   `2026-12-10T20:42:34+09:00` in
-  `C:\Users\wintr\AppData\Local\Temp\opencode\must_t2a_phase_a_1177.txt`.
+  `C:/Users/wintr/AppData/Local/Temp/opencode/must_t2a_phase_a_1177.txt`.
 - The queue was empty: GraphQL `mergeQueue(branch: main)` returned no entries,
   and no in-progress `merge_group` run existed.
 - Rulesets: `27097366` pre-version `61895025`, temporary bypass version
