@@ -3864,7 +3864,7 @@
     "src/verification/obligation/identity.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cd0467cd3036d1d7fdabbb37860290c200bf6e59"
+      "sha": "3557f257e1aba7f9c72d56435503650394cc3f96"
     },
     "src/verification/obligation/kernel_acceptance_authority.nim": {
       "mode": "100644",
