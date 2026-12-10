@@ -55,6 +55,19 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           path: .tws-base
 
+      # The TWS script is also the PR-time toolchain-pin atomicity host (#1185).
+      # The candidate checkout is shallow, so fetch the exact pinned commit by
+      # SHA before the gate; a missing/unfetchable pin is fail-closed.
+      - name: Fetch toolchain pin commit for atomicity guard (#1185)
+        run: |
+          set -euo pipefail
+          CACHE_WF=".github/workflows/ci-cache-publisher.yml"
+          PIN="$(sed -nE 's/^[[:space:]]*TOOLCHAIN_PIN:[[:space:]]*([0-9a-f]{40})[[:space:]]*(#.*)?$/\1/p' "$CACHE_WF" | head -n1)"
+          [[ "$PIN" =~ ^[0-9a-f]{40}$ ]] || { echo "TOOLCHAIN_PIN missing or malformed (fail-closed)" >&2; exit 2; }
+          if ! git cat-file -e "${PIN}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$PIN"
+          fi
+
       # jq is preinstalled on the runner - the script's only non-git dependency.
       - name: "Verify TrustedWriterSet equality (tools/ci/verify_trusted_writer_set.sh)"
         run: |

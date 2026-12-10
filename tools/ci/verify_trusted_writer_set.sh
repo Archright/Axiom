@@ -328,6 +328,91 @@ elif [ "$OBSERVED_JOB_COUNT" -gt 0 ]; then
   printf '%s\n' "$OBSERVED_JOBS" | sed 's/^/  /'
 fi
 
+
+# ── 3d. Toolchain pin atomicity (#1185) — the cache publisher's
+# `TOOLCHAIN_PIN` and every actual `setup-axiom-toolchain` `uses:` ref must
+# point at the same action tree as the candidate, and the pinned commit must
+# carry the same action tree as the PR/merge-group base. This script is the
+# required, TWS-pinned host, so a PR that changes the action body without
+# rotating the pin fails before landing.
+#
+# Scope: ci-cache-publisher.yml only. admission-gate-v2.yml invokes the action
+# with provision-scope:nim; its Lean/elan body is not executed there, so its
+# older pin is intentionally outside this atomicity contract (derived from the
+# step's provision scope, not a hard-coded path allowlist).
+TOOLCHAIN_WORKFLOW=".github/workflows/ci-cache-publisher.yml"
+TOOLCHAIN_ACTION_DIR=".github/actions/setup-axiom-toolchain"
+PIN_FAIL=0
+CACHE_WF_BODY="$(git show "HEAD:$TOOLCHAIN_WORKFLOW" 2>/dev/null || true)"
+if [ -z "$CACHE_WF_BODY" ]; then
+  echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_workflow_missing:$TOOLCHAIN_WORKFLOW (fail closed)" >&2
+  PIN_FAIL=1
+else
+  PIN_LINES="$(printf '%s\n' "$CACHE_WF_BODY" | grep -E '^[[:space:]]*TOOLCHAIN_PIN:[[:space:]]*' || true)"
+  PIN_COUNT="$(printf '%s\n' "$PIN_LINES" | grep -c . || true)"
+  if [ "$PIN_COUNT" -ne 1 ]; then
+    echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_line_count:$PIN_COUNT (expected 1, fail closed)" >&2
+    PIN_FAIL=1
+  else
+    TOOLCHAIN_PIN="$(printf '%s\n' "$PIN_LINES" | sed -E 's/^[[:space:]]*TOOLCHAIN_PIN:[[:space:]]*//; s/[[:space:]]+#.*$//' | tr -d '"' | tr -d "'" | tr -d '[:space:]')"
+    if ! is_oid "$TOOLCHAIN_PIN"; then
+      echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_malformed:${TOOLCHAIN_PIN:-<empty>}" >&2
+      PIN_FAIL=1
+    else
+      USES_ALL="$(printf '%s\n' "$CACHE_WF_BODY" | grep -E '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+.*setup-axiom-toolchain@' || true)"
+      USES_COUNT="$(printf '%s\n' "$USES_ALL" | grep -c . || true)"
+      USES_VALID="$(printf '%s\n' "$USES_ALL" | grep -E '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+.*setup-axiom-toolchain@[0-9a-f]{40}([[:space:]]|$)' || true)"
+      USES_VALID_COUNT="$(printf '%s\n' "$USES_VALID" | grep -c . || true)"
+      if [ "$USES_COUNT" -eq 0 ] || [ "$USES_COUNT" -ne "$USES_VALID_COUNT" ]; then
+        echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_uses_ref_malformed:$USES_COUNT/$USES_VALID_COUNT (fail closed)" >&2
+        PIN_FAIL=1
+      else
+        USES_REFS="$(printf '%s\n' "$USES_VALID" | sed -E 's/.*setup-axiom-toolchain@([0-9a-f]{40}).*/\1/' | sort -u)"
+        USES_REF_COUNT="$(printf '%s\n' "$USES_REFS" | grep -c . || true)"
+        USES_REFS_FLAT="$(printf '%s\n' "$USES_REFS" | tr '\n' ',')"
+        USES_REFS_FLAT="${USES_REFS_FLAT%,}"
+        if [ "$USES_REF_COUNT" -ne 1 ] || [ "$USES_REFS" != "$TOOLCHAIN_PIN" ]; then
+          echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_uses_ref_mismatch:${USES_REFS_FLAT:-<none>} != $TOOLCHAIN_PIN (fail closed)" >&2
+          PIN_FAIL=1
+        fi
+      fi
+      if ! git cat-file -e "${TOOLCHAIN_PIN}^{commit}" 2>/dev/null; then
+        echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_commit_unreadable:$TOOLCHAIN_PIN (fetch the pin before this gate, fail closed)" >&2
+        PIN_FAIL=1
+      else
+        PIN_TREE="$(git rev-parse "$TOOLCHAIN_PIN:$TOOLCHAIN_ACTION_DIR" 2>/dev/null || true)"
+        HEAD_TREE="$(git rev-parse "HEAD:$TOOLCHAIN_ACTION_DIR" 2>/dev/null || true)"
+        if [ -z "$PIN_TREE" ] || [ -z "$HEAD_TREE" ]; then
+          echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_action_tree_missing (pin=${PIN_TREE:-<none>} head=${HEAD_TREE:-<none>}, fail closed)" >&2
+          PIN_FAIL=1
+        elif [ "$PIN_TREE" != "$HEAD_TREE" ]; then
+          echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_action_tree_mismatch:pin=$PIN_TREE head=$HEAD_TREE (rotate the pin with the action body)" >&2
+          PIN_FAIL=1
+        fi
+        if [ -d .tws-base ]; then
+          BASE_TREE="$(git -C .tws-base rev-parse "HEAD:$TOOLCHAIN_ACTION_DIR" 2>/dev/null || true)"
+          if [ -z "$BASE_TREE" ]; then
+            echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_base_tree_unreadable (fail closed)" >&2
+            PIN_FAIL=1
+          elif [ "$PIN_TREE" != "$BASE_TREE" ]; then
+            echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_not_in_base:pin=$PIN_TREE base=$BASE_TREE (a PR cannot self-pin)" >&2
+            PIN_FAIL=1
+          fi
+        elif [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME:-}" = "merge_group" ]; then
+          echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_base_missing (PR/merge_group requires .tws-base, fail closed)" >&2
+          PIN_FAIL=1
+        fi
+      fi
+    fi
+  fi
+fi
+if [ "$PIN_FAIL" -eq 0 ]; then
+  echo "verify_trusted_writer_set: OK — toolchain pin $TOOLCHAIN_PIN is atomic with $TOOLCHAIN_ACTION_DIR"
+else
+  echo "verify_trusted_writer_set: FAIL (toolchain pin atomicity violated — fail closed)" >&2
+  exit 1
+fi
+
 if [ "$MISMATCH" -ne 0 ]; then
   echo "verify_trusted_writer_set: FAIL (exact TrustedWriterSet equality violated — fail closed)" >&2
   exit 1

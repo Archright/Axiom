@@ -203,10 +203,43 @@ proc freshFixture(tag: string): string =
   createDir(result / ".github" / "workflows")
   createDir(result / "config")
 
+const FixtureAction =
+  "name: setup\n" &
+  "runs:\n" &
+  "  using: composite\n" &
+  "  steps:\n" &
+  "    - run: echo\n"
+
+proc cachePublisherWith(pin, ref1, ref2: string): string =
+  result = "name: cache\n" &
+    "on: workflow_call\n" &
+    "permissions:\n" &
+    "  contents: read\n" &
+    "env:\n" &
+    "  TOOLCHAIN_PIN: " & pin & "\n" &
+    "jobs:\n" &
+    "  publish:\n" &
+    "    runs-on: ubuntu-latest\n" &
+    "    steps:\n" &
+    "      - uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@" & ref1 & "\n" &
+    "      - uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@" & ref2 & "\n"
+
+proc fixtureCachePublisher(pin: string): string =
+  cachePublisherWith(pin, pin, pin)
+
+proc commitAll(root, msg: string) =
+  discard runGit(root, "add -A")
+  discard runGit(root, "commit -q -m " & quoteShell(msg))
+
 proc writeFixture(root, certSrc, admSrc: string, jobs: seq[string],
                   includeField: bool) =
   ## A self-contained repo: one top-level writer + job-level writes + an
-  ## admission-check.yml whose committed blob is the declared sha.
+  ## admission-check.yml whose committed blob is the declared sha. The first
+  ## commit is the toolchain pin commit; the second carries the cache publisher
+  ## and the TWS declaration.
+  createDir(root / ".github" / "actions" / "setup-axiom-toolchain")
+  writeFile(root / ".github" / "actions" / "setup-axiom-toolchain" / "action.yml",
+            FixtureAction)
   writeFile(root / ".github" / "workflows" / "certificate-mint.yml", certSrc)
   writeFile(root / ".github" / "workflows" / "admission-gate-v2.yml", admSrc)
   writeFile(root / ".github" / "workflows" / "admission-check.yml",
@@ -215,6 +248,9 @@ proc writeFixture(root, certSrc, admSrc: string, jobs: seq[string],
   discard runGit(root, "config user.email tws-fixture@example.invalid")
   discard runGit(root, "config user.name tws-fixture")
   discard runGit(root, "config commit.gpgsign false")
+  discard runGit(root, "add -A")
+  discard runGit(root, "commit -q -m fixture-base")
+  let pin = runGit(root, "rev-parse HEAD")
   let sha = runGit(root, "hash-object .github/workflows/admission-check.yml")
   var node = %*{
     "schemaVersion": "axiom.trusted-writer-set.v1",
@@ -224,6 +260,8 @@ proc writeFixture(root, certSrc, admSrc: string, jobs: seq[string],
   if includeField:
     node["trustedWriterJobs"] = %jobs
   writeFile(root / "config" / "trusted_writer_set.json", node.pretty & "\n")
+  writeFile(root / ".github" / "workflows" / "ci-cache-publisher.yml",
+            fixtureCachePublisher(pin))
   discard runGit(root, "add -A")
   discard runGit(root, "commit -q -m fixture")
 
@@ -473,3 +511,81 @@ suite "trusted_writer_set_gate — shell fixture":
     let (outp, code) = runShellGate(root, false)
     check code == 1
     check "tws_job_not_declared:" & AdmissionPath & "#extra-writer" in outp
+
+suite "toolchain pin atomicity (#1185)":
+  test "baseline pin matches the action tree":
+    let root = freshFixture("pin_ok")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, RealJobs, true)
+    let (outp, code) = runShellGate(root, true)
+    check code == 0
+    check "toolchain pin" in outp
+
+  test "stale pin after an action body change fails":
+    let root = freshFixture("pin_stale")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, RealJobs, true)
+    writeFile(root / ".github" / "actions" / "setup-axiom-toolchain" / "action.yml",
+              FixtureAction & "# changed\n")
+    commitAll(root, "change-action")
+    let (outp, code) = runShellGate(root, true)
+    check code == 1
+    check "toolchain_pin_action_tree_mismatch" in outp
+
+  test "rotating the pin with the action body passes":
+    let root = freshFixture("pin_rotate")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, RealJobs, true)
+    writeFile(root / ".github" / "actions" / "setup-axiom-toolchain" / "action.yml",
+              FixtureAction & "# changed\n")
+    commitAll(root, "change-action")
+    let newPin = runGit(root, "rev-parse HEAD")
+    writeFile(root / ".github" / "workflows" / "ci-cache-publisher.yml",
+              fixtureCachePublisher(newPin))
+    commitAll(root, "rotate-pin")
+    let (outp, code) = runShellGate(root, true)
+    check code == 0
+    check "toolchain pin" in outp
+
+  test "a missing pin commit fails closed":
+    let root = freshFixture("pin_missing")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, RealJobs, true)
+    let missing = "1".repeat(40)
+    writeFile(root / ".github" / "workflows" / "ci-cache-publisher.yml",
+              fixtureCachePublisher(missing))
+    commitAll(root, "missing-pin")
+    let (outp, code) = runShellGate(root, true)
+    check code == 1
+    check "toolchain_pin_commit_unreadable" in outp
+
+  test "a mismatched uses ref fails":
+    let root = freshFixture("pin_uses_mismatch")
+    defer: removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, RealJobs, true)
+    let pin = runGit(root, "rev-parse HEAD")
+    writeFile(root / ".github" / "workflows" / "ci-cache-publisher.yml",
+              cachePublisherWith(pin, pin, "2".repeat(40)))
+    commitAll(root, "mismatch-uses")
+    let (outp, code) = runShellGate(root, true)
+    check code == 1
+    check "toolchain_pin_uses_ref_mismatch" in outp
+
+  test "a PR cannot self-pin against the base action tree":
+    let root = freshFixture("pin_self")
+    defer:
+      discard runGit(root, "worktree remove --force .tws-base")
+      removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, RealJobs, true)
+    let base = runGit(root, "rev-list --max-parents=0 HEAD")
+    discard runGit(root, "worktree add .tws-base " & base)
+    writeFile(root / ".github" / "actions" / "setup-axiom-toolchain" / "action.yml",
+              FixtureAction & "# changed\n")
+    commitAll(root, "change-action")
+    let newPin = runGit(root, "rev-parse HEAD")
+    writeFile(root / ".github" / "workflows" / "ci-cache-publisher.yml",
+              fixtureCachePublisher(newPin))
+    commitAll(root, "self-pin")
+    let (outp, code) = runShellGate(root, true)
+    check code == 1
+    check "toolchain_pin_not_in_base" in outp
