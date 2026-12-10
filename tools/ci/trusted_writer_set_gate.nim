@@ -36,17 +36,33 @@
 ##    are listed in `KnownUnconstrainedWorkflows`; any NEW instance FAILS.
 ## R5 admission identity — when `--admission-blob <sha>` is supplied the value
 ##    must equal `trustedAdmissionWorkflowSha` (the caller derives it with
-##    `git rev-parse HEAD:.github/workflows/admission-check.yml`, keeping this
-##    binary free of git dependencies).
+##    `git rev-parse HEAD:.github/workflows/admission-check.yml`, keeping the
+##    default judgment free of git dependencies).
+## R6 toolchain-pin atomicity — Slice 1 (#1185), `--toolchain-pin-atomicity`.
+##    The cache publisher's TOOLCHAIN_PIN, parsed from actual (non-comment)
+##    `.github/workflows/ci-cache-publisher.yml` lines, must be a full 40-hex
+##    commit; every actual `uses: ...setup-axiom-toolchain@<ref>` in that file
+##    must equal it; and the action tree OID + `action.yml` blob at the pin
+##    must equal the candidate checkout's
+##    `.github/actions/setup-axiom-toolchain`. The caller proves reachability
+##    by fetching the pin commit from origin and passes it via `--pin-commit`;
+##    this mode then resolves the objects with git and fails closed on any
+##    missing/unreadable pin, commit, tree, or action body.
+##    Scope is the cache-publisher pin only. `admission-gate-v2.yml`'s
+##    `provision-scope: nim` pin is intentionally outside this contract (the
+##    old action's Lean/elan step is gated on `provision-scope == 'full'`), so
+##    no path exception is encoded.
 ##
 ## Effective-permission semantics (GitHub): a job-level `permissions:` block
 ## REPLACES the workflow-level block entirely; scopes it does not name are
 ## `none`. `read-all`/`write-all` are shorthands; `{}` grants nothing.
 ##
 ## Exit codes: 0 PASS · 1 VIOLATION · 2 configuration/environment error.
-## Deterministic: same tree → same verdict. No network. No writes.
+## Deterministic: same tree → same verdict. No network.
+## The default judgment writes nothing; `--toolchain-pin-atomicity` only reads
+## git objects (the caller performs the single network fetch).
 
-import std/[algorithm, json, os, sequtils, strutils]
+import std/[algorithm, json, os, osproc, sequtils, strutils]
 
 # Effect-marker pragma, declared locally like every other tool in this tree
 # (tools/hermetic_build.nim:59, tools/cas_promote.nim:28) — `axiomEffect` is a
@@ -64,6 +80,11 @@ const
   ## triggered), and their effective token scope is the repository default —
   ## unobservable from the tree. A NEW workflow in this class fails (R4).
   KnownUnconstrainedWorkflows* = ["byo-agent-selftest.yml", "byo-agent.yml"]
+
+  ## Slice 1 (#1185) — the only workflow whose toolchain pin this gate judges.
+  PublisherWorkflowRel* = ".github/workflows/ci-cache-publisher.yml"
+  ToolchainActionDirRel* = ".github/actions/setup-axiom-toolchain"
+  ToolchainActionFileRel* = ToolchainActionDirRel & "/action.yml"
 
 type
   ContentsPerm* = enum
@@ -95,6 +116,32 @@ type
     notes*: seq[string]
     topWriters*: seq[string]
     jobWriters*: seq[string]
+
+  ToolchainPinScan* = object
+    pin*: string           ## the one actual TOOLCHAIN_PIN value (non-comment)
+    usesRefs*: seq[string] ## sorted unique refs in setup-axiom-toolchain@<ref>
+    errors*: seq[string]
+
+  ToolchainPinFacts* = object
+    pinCommit*: string
+    candidateCommit*: string
+    pinTree*: string
+    headTree*: string
+    pinAction*: string
+    headAction*: string
+    errors*: seq[string]
+
+  ToolchainPinVerdict* = object
+    ok*: bool
+    reasons*: seq[string]
+    pin*: string
+    usesRefs*: seq[string]
+    pinCommit*: string
+    candidateCommit*: string
+    pinTree*: string
+    headTree*: string
+    pinAction*: string
+    headAction*: string
 
 # ── line scanning ────────────────────────────────────────────────────────────
 
@@ -353,6 +400,99 @@ func judge*(scans: seq[WorkflowScan], declared: DeclaredWriterSet,
   result.reasons.sort()
   result.ok = result.reasons.len == 0
 
+# ── toolchain-pin atomicity (Slice 1 / #1185) ───────────────────────────────
+
+func isFullHexOid*(s: string): bool {.raises: [].} =
+  s.len == 40 and s.allIt(it in HexDigits)
+
+func unquoteScalar(v: string): string {.raises: [].} =
+  let t = v.strip()
+  if t.len >= 2 and
+     ((t[0] == '\'' and t[^1] == '\'') or (t[0] == '"' and t[^1] == '"')):
+    return t[1 .. ^2]
+  result = t
+
+func scanToolchainPublisher*(src: string): ToolchainPinScan {.raises: [].} =
+  ## Parse the ACTUAL cache-publisher toolchain pin and `uses:` refs.
+  ## YAML comments are stripped before matching (a commented-out pin cannot
+  ## satisfy the contract). Only `setup-axiom-toolchain@<ref>` values are
+  ## collected — local `./.github/actions/setup-axiom-toolchain` refs carry no
+  ## remote revision and are not this pin's consumers.
+  const Marker = "setup-axiom-toolchain@"
+  var pins: seq[string] = @[]
+  for raw in src.splitLines():
+    let line = stripComment(raw)
+    var t = line.strip()
+    if t.len == 0:
+      continue
+    if t.startsWith("- "):
+      t = t[2 .. ^1].strip()
+    if t.startsWith("TOOLCHAIN_PIN:"):
+      let v = unquoteScalar(t["TOOLCHAIN_PIN:".len .. ^1])
+      if v.len > 0:
+        pins.add v
+    elif t.startsWith("uses:"):
+      let v = unquoteScalar(t["uses:".len .. ^1])
+      let idx = v.find(Marker)
+      if idx >= 0:
+        result.usesRefs.add v[idx + Marker.len .. ^1].strip()
+
+  var uniqPins: seq[string] = @[]
+  for p in pins:
+    if p notin uniqPins:
+      uniqPins.add p
+  if pins.len == 0:
+    result.errors.add("toolchain_pin_missing")
+  elif uniqPins.len > 1:
+    result.errors.add("toolchain_pin_ambiguous:" & uniqPins.join(","))
+  else:
+    result.pin = uniqPins[0]
+  if result.pin.len > 0 and not isFullHexOid(result.pin):
+    result.errors.add("toolchain_pin_not_40_hex:" & result.pin)
+
+  result.usesRefs.sort()
+  var uniqRefs: seq[string] = @[]
+  for r in result.usesRefs:
+    if r notin uniqRefs:
+      uniqRefs.add r
+  result.usesRefs = uniqRefs
+  if result.usesRefs.len == 0:
+    result.errors.add("toolchain_uses_ref_missing")
+  for r in result.usesRefs:
+    if not isFullHexOid(r):
+      result.errors.add("toolchain_uses_ref_not_40_hex:" & r)
+    elif result.pin.len > 0 and r != result.pin:
+      result.errors.add("toolchain_uses_ref_drift:" & r & "!=pin:" & result.pin)
+  result.errors.sort()
+
+func judgeToolchainPinAtomicity*(scan: ToolchainPinScan,
+                                 facts: ToolchainPinFacts): ToolchainPinVerdict {.raises: [].} =
+  ## Pure judgment over the parsed pin/refs and the git-resolved OIDs.
+  ## The tree OID comparison is the strong form (any file in the action dir);
+  ## the action.yml blob comparison keeps the diagnostic aligned with the
+  ## publisher's b-key input. Both must match.
+  result.pin = scan.pin
+  result.usesRefs = scan.usesRefs
+  result.pinCommit = facts.pinCommit
+  result.candidateCommit = facts.candidateCommit
+  result.pinTree = facts.pinTree
+  result.headTree = facts.headTree
+  result.pinAction = facts.pinAction
+  result.headAction = facts.headAction
+  for e in scan.errors:
+    result.reasons.add e
+  for e in facts.errors:
+    result.reasons.add e
+  if scan.errors.len == 0 and facts.errors.len == 0:
+    if facts.pinTree != facts.headTree:
+      result.reasons.add("toolchain_action_tree_drift:pin:" & facts.pinTree &
+                         ":head:" & facts.headTree)
+    if facts.pinAction != facts.headAction:
+      result.reasons.add("toolchain_action_yml_drift:pin:" & facts.pinAction &
+                         ":head:" & facts.headAction)
+  result.reasons.sort()
+  result.ok = result.reasons.len == 0
+
 # ── I/O boundary ─────────────────────────────────────────────────────────────
 
 proc loadDeclaredSet*(root: string): DeclaredWriterSet {.axiomEffect: IoEffect,
@@ -388,6 +528,70 @@ proc loadWorkflows(root: string): seq[WorkflowScan] {.axiomEffect: IoEffect,
     let rel = WorkflowsDirRel & "/" & p.split('/')[^1]
     result.add(scanWorkflow(rel, readFile(p)))
 
+proc runGit(root: string; args: seq[string]): tuple[ok: bool, output: string]
+    {.axiomEffect: IoEffect, raises: [].} =
+  ## Read-only git invocation (`cat-file` / `rev-parse`). The caller performs
+  ## the one network operation (fetch) so this helper never mutates the repo.
+  var cmd = "git -C " & quoteShell(root)
+  for a in args:
+    cmd.add " " & quoteShell(a)
+  try:
+    let r = execCmdEx(cmd)
+    result.ok = r.exitCode == 0
+    result.output = r.output.strip()
+  except CatchableError as e:
+    result.ok = false
+    result.output = e.msg
+
+proc gitResolvePath(root, rev, path: string): string
+    {.axiomEffect: IoEffect, raises: [].} =
+  let r = runGit(root, @["rev-parse", "--verify", rev & ":" & path])
+  if r.ok and isFullHexOid(r.output):
+    result = r.output
+
+proc resolveToolchainPinFacts*(root, pin, pinCommit, candidateRev: string): ToolchainPinFacts
+    {.axiomEffect: IoEffect, raises: [].} =
+  ## Resolve the pin commit + the action tree/blob at (pin, candidate).
+  ## Reachability is proven by the caller's `git fetch --depth=1 origin <pin>`
+  ## (GitHub only serves a SHA reachable from a ref); this function additionally
+  ## requires the object to resolve to a commit, so a typo cannot pass.
+  result.pinCommit = pinCommit
+  if not isFullHexOid(pin):
+    result.errors.add("toolchain_pin_not_40_hex:" & pin)
+    return
+  if pinCommit.len == 0:
+    result.errors.add("toolchain_pin_commit_missing")
+    return
+  if pinCommit != pin:
+    result.errors.add("toolchain_pin_commit_mismatch:" & pinCommit & "!=pin:" & pin)
+    return
+  let pinCommitOk = runGit(root, @["cat-file", "-e", pin & "^{commit}"])
+  if not pinCommitOk.ok:
+    result.errors.add("toolchain_pin_commit_unreadable:" & pin)
+    return
+  let candidate = runGit(root, @["rev-parse", "--verify", candidateRev & "^{commit}"])
+  if not candidate.ok or not isFullHexOid(candidate.output):
+    result.errors.add("toolchain_candidate_unreadable:" & candidateRev)
+    return
+  result.candidateCommit = candidate.output
+
+  result.pinTree = gitResolvePath(root, pin, ToolchainActionDirRel)
+  result.headTree = gitResolvePath(root, result.candidateCommit, ToolchainActionDirRel)
+  result.pinAction = gitResolvePath(root, pin, ToolchainActionFileRel)
+  result.headAction = gitResolvePath(root, result.candidateCommit, ToolchainActionFileRel)
+  if result.pinTree.len == 0:
+    result.errors.add("toolchain_pin_tree_unreadable:" & pin & ":" & ToolchainActionDirRel)
+  if result.headTree.len == 0:
+    result.errors.add("toolchain_head_tree_unreadable:" & result.candidateCommit &
+                      ":" & ToolchainActionDirRel)
+  if result.pinAction.len == 0:
+    result.errors.add("toolchain_pin_action_yml_unreadable:" & pin & ":" &
+                      ToolchainActionFileRel)
+  if result.headAction.len == 0:
+    result.errors.add("toolchain_head_action_yml_unreadable:" & result.candidateCommit &
+                      ":" & ToolchainActionFileRel)
+  result.errors.sort()
+
 proc emit(line: string) {.axiomEffect: IoEffect, raises: [].} =
   try:
     stdout.writeLine(GateName & ": " & line)
@@ -402,13 +606,91 @@ proc usage() {.axiomEffect: IoEffect, raises: [].} =
   try:
     stderr.writeLine("usage: " & GateName & " [--root <dir>] [--base <dir>] " &
                      "[--admission-blob <sha>] [--json]")
+    stderr.writeLine("       " & GateName & " [--root <dir>] --print-toolchain-pin")
+    stderr.writeLine("       " & GateName & " [--root <dir>] --toolchain-pin-atomicity " &
+                     "--pin-commit <sha> [--candidate <rev>] [--json]")
   except IOError: discard  # axiom:best-effort("usage text is advisory — the exit code carries the failure")
+
+proc readPublisherSource(root: string): tuple[ok: bool, src: string, err: string]
+    {.axiomEffect: IoEffect, raises: [].} =
+  let path = root / PublisherWorkflowRel
+  try:
+    if not fileExists(path):
+      return (false, "", "publisher workflow missing: " & PublisherWorkflowRel)
+    result = (true, readFile(path), "")
+  except CatchableError as e:
+    result = (false, "", "cannot read publisher workflow: " & e.msg)
+
+proc toolchainPinMode(root: string; pinCommit, candidateRev: string; asJson: bool): int
+    {.axiomEffect: IoEffect, raises: [].} =
+  let loaded = readPublisherSource(root)
+  if not loaded.ok:
+    emitErr("configuration error — " & loaded.err & " (fail closed)")
+    return 2
+  let scan = scanToolchainPublisher(loaded.src)
+  let facts = resolveToolchainPinFacts(root, scan.pin, pinCommit, candidateRev)
+  let verdict = judgeToolchainPinAtomicity(scan, facts)
+  if asJson:
+    let obj = %*{
+      "mode": "toolchain-pin-atomicity",
+      "ok": verdict.ok,
+      "reasons": verdict.reasons,
+      "pin": verdict.pin,
+      "usesRefs": verdict.usesRefs,
+      "pinCommit": verdict.pinCommit,
+      "candidateCommit": verdict.candidateCommit,
+      "pinTree": verdict.pinTree,
+      "headTree": verdict.headTree,
+      "pinActionYml": verdict.pinAction,
+      "headActionYml": verdict.headAction,
+    }
+    echo obj.pretty()
+  else:
+    emit("toolchain pin: " & (if scan.pin.len > 0: scan.pin else: "<missing>"))
+    emit("setup-axiom-toolchain uses refs: " & $verdict.usesRefs.len)
+    for r in verdict.usesRefs:
+      emit("  " & r)
+    emit("pin commit: " & (if verdict.pinCommit.len > 0: verdict.pinCommit else: "<missing>"))
+    emit("candidate commit: " & (if verdict.candidateCommit.len > 0: verdict.candidateCommit else: "<missing>"))
+    emit("action tree pin/head: " &
+         (if verdict.pinTree.len > 0: verdict.pinTree else: "<missing>") & "/" &
+         (if verdict.headTree.len > 0: verdict.headTree else: "<missing>"))
+    emit("action.yml pin/head: " &
+         (if verdict.pinAction.len > 0: verdict.pinAction else: "<missing>") & "/" &
+         (if verdict.headAction.len > 0: verdict.headAction else: "<missing>"))
+    if verdict.ok:
+      emit("PASS — cache-publisher toolchain pin is atomic with the candidate action tree")
+    else:
+      for r in verdict.reasons:
+        emitErr("VIOLATION — " & r)
+      emitErr("FAIL — cache-publisher toolchain pin is not atomic (fail closed)")
+  result = if verdict.ok: 0 else: 1
+
+proc printToolchainPin(root: string): int {.axiomEffect: IoEffect, raises: [].} =
+  let loaded = readPublisherSource(root)
+  if not loaded.ok:
+    emitErr("configuration error — " & loaded.err & " (fail closed)")
+    return 2
+  let scan = scanToolchainPublisher(loaded.src)
+  if scan.errors.len > 0:
+    for e in scan.errors:
+      emitErr("VIOLATION — " & e)
+    return 1
+  try:
+    stdout.writeLine(scan.pin)
+  except IOError:
+    return 2
+  result = 0
 
 proc main(): int {.axiomEffect: IoEffect, raises: [].} =
   var root = "."
   var baseDir = ""
   var admissionBlob = ""
   var asJson = false
+  var printPin = false
+  var toolchainMode = false
+  var pinCommit = ""
+  var candidateRev = "HEAD"
   let args = commandLineParams()
   var i = 0
   while i < args.len:
@@ -425,12 +707,33 @@ proc main(): int {.axiomEffect: IoEffect, raises: [].} =
       if i + 1 >= args.len:
         usage(); return 2
       admissionBlob = args[i + 1]; i += 2
+    of "--print-toolchain-pin":
+      printPin = true; i += 1
+    of "--toolchain-pin-atomicity":
+      toolchainMode = true; i += 1
+    of "--pin-commit":
+      if i + 1 >= args.len:
+        usage(); return 2
+      pinCommit = args[i + 1]; i += 2
+    of "--candidate":
+      if i + 1 >= args.len:
+        usage(); return 2
+      candidateRev = args[i + 1]; i += 2
     of "--json":
       asJson = true; i += 1
     of "--help", "-h":
       usage(); return 0
     else:
       usage(); return 2
+
+  if printPin and toolchainMode:
+    usage(); return 2
+  if printPin:
+    return printToolchainPin(root)
+  if toolchainMode:
+    return toolchainPinMode(root, pinCommit, candidateRev, asJson)
+  if pinCommit.len > 0 or candidateRev != "HEAD":
+    usage(); return 2
 
   var declared: DeclaredWriterSet
   var scans, baseScans: seq[WorkflowScan]

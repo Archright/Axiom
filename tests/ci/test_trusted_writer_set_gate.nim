@@ -16,7 +16,7 @@
 ##   * delta mode (base vs head) flags a job that gained write (R2), and a
 ##     declared `trustedWriterJobs` set must match exactly (R3).
 
-import std/[json, os, osproc, strutils, unittest]
+import std/[json, os, osproc, sequtils, strutils, unittest]
 
 import ../../tools/ci/trusted_writer_set_gate
 
@@ -473,3 +473,209 @@ suite "trusted_writer_set_gate — shell fixture":
     let (outp, code) = runShellGate(root, false)
     check code == 1
     check "tws_job_not_declared:" & AdmissionPath & "#extra-writer" in outp
+
+# ── Slice 1 (#1185): cache-publisher toolchain-pin atomicity ─────────────────
+
+const
+  PinA = "1111111111111111111111111111111111111111"
+  PinB = "2222222222222222222222222222222222222222"
+
+func actionBody(tag: string): string =
+  "name: setup-axiom-toolchain\n" &
+  "description: fixture " & tag & "\n" &
+  "runs:\n" &
+  "  using: composite\n" &
+  "  steps:\n" &
+  "    - run: echo " & tag & "\n" &
+  "      shell: bash\n"
+
+func publisherSrc(pin, usesRef: string): string =
+  "name: cache-publisher\n" &
+  "on:\n" &
+  "  workflow_run:\n" &
+  "    workflows: [ci]\n" &
+  "env:\n" &
+  "  TOOLCHAIN_PIN: " & pin & "\n" &
+  "jobs:\n" &
+  "  publish:\n" &
+  "    runs-on: ubuntu-latest\n" &
+  "    steps:\n" &
+  "      - name: setup\n" &
+  "        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@" & usesRef & "\n"
+
+proc freshActionFixture(tag: string): string =
+  result = getTempDir() / ("tws_tpin_" & tag & "_" & $getCurrentProcessId())
+  if dirExists(result):
+    removeDir(result)
+  createDir(result / ".github" / "workflows")
+  createDir(result / ".github" / "actions" / "setup-axiom-toolchain")
+  discard runGit(result, "init -q")
+  discard runGit(result, "config user.email tws-tpin@example.invalid")
+  discard runGit(result, "config user.name tws-tpin")
+  discard runGit(result, "config commit.gpgsign false")
+
+proc writeAction(root, body: string) =
+  writeFile(root / ".github" / "actions" / "setup-axiom-toolchain" / "action.yml", body)
+
+proc writePublisher(root, pin, usesRef: string) =
+  writeFile(root / PublisherWorkflowRel, publisherSrc(pin, usesRef))
+
+proc commitAll(root, msg: string): string =
+  discard runGit(root, "add -A")
+  discard runGit(root, "commit -q -m " & msg)
+  result = runGit(root, "rev-parse HEAD")
+
+proc judgeTree(root: string; pinCommit = ""): ToolchainPinVerdict =
+  let scan = scanToolchainPublisher(readFile(root / PublisherWorkflowRel))
+  let commit = if pinCommit.len > 0: pinCommit else: scan.pin
+  let facts = resolveToolchainPinFacts(root, scan.pin, commit, "HEAD")
+  judgeToolchainPinAtomicity(scan, facts)
+
+proc seedActionRepo(root: string): string =
+  ## c1 carries body v1 + a placeholder pin (a commit cannot pin its own sha);
+  ## c2 is the steady state that pins c1. Returns c1.
+  writeAction(root, actionBody("v1"))
+  writePublisher(root, PinA, PinA)
+  discard commitAll(root, "v1")
+  result = runGit(root, "rev-parse HEAD")
+  writePublisher(root, result, result)
+  discard commitAll(root, "pin-v1")
+
+suite "trusted_writer_set_gate — toolchain pin scan":
+  test "scan: parses the actual pin and uses ref, ignoring comments":
+    let src = "env:\n" &
+              "  # TOOLCHAIN_PIN: " & PinA & "\n" &
+              "  TOOLCHAIN_PIN: " & PinB & " # actual\n" &
+              "jobs:\n" &
+              "  j:\n" &
+              "    steps:\n" &
+              "      # - uses: o/setup-axiom-toolchain@" & PinA & "\n" &
+              "      - name: x\n" &
+              "        uses: o/setup-axiom-toolchain@" & PinB & "\n"
+    let s = scanToolchainPublisher(src)
+    check s.errors.len == 0
+    check s.pin == PinB
+    check s.usesRefs == @[PinB]
+
+  test "scan: missing, ambiguous, and malformed pins fail closed":
+    check "toolchain_pin_missing" in scanToolchainPublisher("jobs:\n  j:\n").errors
+    let amb = scanToolchainPublisher(
+      "env:\n  TOOLCHAIN_PIN: " & PinA & "\n  TOOLCHAIN_PIN: " & PinB & "\n" &
+      "steps:\n  - name: x\n    uses: o/setup-axiom-toolchain@" & PinA & "\n")
+    check amb.errors.anyIt(it.startsWith("toolchain_pin_ambiguous"))
+    let bad = scanToolchainPublisher(
+      "env:\n  TOOLCHAIN_PIN: main\nsteps:\n  - name: x\n" &
+      "    uses: o/setup-axiom-toolchain@main\n")
+    check bad.errors.anyIt(it.startsWith("toolchain_pin_not_40_hex"))
+
+  test "scan: uses refs must be 40-hex and equal the pin":
+    let drift = scanToolchainPublisher(
+      "env:\n  TOOLCHAIN_PIN: " & PinA & "\nsteps:\n  - name: x\n" &
+      "    uses: o/setup-axiom-toolchain@" & PinB & "\n")
+    check drift.errors.anyIt(it.startsWith("toolchain_uses_ref_drift"))
+    let missing = scanToolchainPublisher("env:\n  TOOLCHAIN_PIN: " & PinA & "\njobs:\n  j:\n")
+    check "toolchain_uses_ref_missing" in missing.errors
+    let nonhex = scanToolchainPublisher(
+      "env:\n  TOOLCHAIN_PIN: " & PinA & "\nsteps:\n  - name: x\n" &
+      "    uses: o/setup-axiom-toolchain@main\n")
+    check nonhex.errors.anyIt(it.startsWith("toolchain_uses_ref_not_40_hex"))
+
+  test "scan: inline list-item uses is read, not silently skipped":
+    let s = scanToolchainPublisher(
+      "env:\n  TOOLCHAIN_PIN: " & PinA & "\nsteps:\n" &
+      "  - uses: o/setup-axiom-toolchain@" & PinA & "\n")
+    check s.errors.len == 0
+    check s.usesRefs == @[PinA]
+
+suite "trusted_writer_set_gate — toolchain pin atomicity":
+  test "steady state: an older pin with the same action body passes":
+    let root = freshActionFixture("steady")
+    defer: removeDir(root)
+    let c1 = seedActionRepo(root)
+    let v = judgeTree(root)
+    check v.ok
+    check v.pin == c1
+    check v.pinTree == v.headTree
+    check v.pinAction == v.headAction
+
+  test "stale pin: a changed action body fails with tree and yml drift":
+    let root = freshActionFixture("stale")
+    defer: removeDir(root)
+    discard seedActionRepo(root)
+    writeAction(root, actionBody("v2"))
+    discard commitAll(root, "body-v2")
+    let v = judgeTree(root)
+    check not v.ok
+    check v.reasons.anyIt(it.startsWith("toolchain_action_tree_drift"))
+    check v.reasons.anyIt(it.startsWith("toolchain_action_yml_drift"))
+
+  test "rotation: pinning the commit that carries the body passes":
+    let root = freshActionFixture("rotate_ok")
+    defer: removeDir(root)
+    discard seedActionRepo(root)
+    writeAction(root, actionBody("v2"))
+    let bodyCommit = commitAll(root, "body-v2")
+    writePublisher(root, bodyCommit, bodyCommit)
+    discard commitAll(root, "pin-v2")
+    let v = judgeTree(root)
+    check v.ok
+    check v.pin == bodyCommit
+    check v.pinTree == v.headTree
+
+  test "rotation: pinning a pre-change commit still fails":
+    let root = freshActionFixture("rotate_stale")
+    defer: removeDir(root)
+    let c1 = seedActionRepo(root)
+    writeAction(root, actionBody("v2"))
+    discard commitAll(root, "body-v2")
+    let v = judgeTree(root, c1)
+    check not v.ok
+    check v.reasons.anyIt(it.startsWith("toolchain_action_yml_drift"))
+
+  test "pin commit missing or mismatched fails closed":
+    let root = freshActionFixture("missing")
+    defer: removeDir(root)
+    writeAction(root, actionBody("v1"))
+    writePublisher(root, PinA, PinA)
+    discard commitAll(root, "v1")
+    let missing = resolveToolchainPinFacts(root, PinB, PinB, "HEAD")
+    check missing.errors.anyIt(it.startsWith("toolchain_pin_commit_unreadable"))
+    let mismatch = resolveToolchainPinFacts(root, PinA, PinB, "HEAD")
+    check mismatch.errors.anyIt(it.startsWith("toolchain_pin_commit_mismatch"))
+
+  test "merge_group: a stale pin fails after main advances the action body":
+    let root = freshActionFixture("mq_stale")
+    defer: removeDir(root)
+    discard seedActionRepo(root)
+    let baseBranch = runGit(root, "rev-parse --abbrev-ref HEAD")
+    discard runGit(root, "checkout -q -b feature")
+    writeAction(root, actionBody("v2"))
+    discard commitAll(root, "feature-body")
+    discard runGit(root, "checkout -q " & baseBranch)
+    writeFile(root / "docs.txt", "advance\n")
+    discard commitAll(root, "advance")
+    discard runGit(root, "checkout -q feature")
+    discard runGit(root, "merge -q --no-ff -m mq " & baseBranch)
+    let v = judgeTree(root)
+    check not v.ok
+    check v.reasons.anyIt(it.startsWith("toolchain_action_yml_drift"))
+
+  test "merge_group: a rotation commit on the PR branch passes the merged tree":
+    let root = freshActionFixture("mq_rotate")
+    defer: removeDir(root)
+    discard seedActionRepo(root)
+    let baseBranch = runGit(root, "rev-parse --abbrev-ref HEAD")
+    discard runGit(root, "checkout -q -b feature")
+    writeAction(root, actionBody("v2"))
+    let bodyCommit = commitAll(root, "feature-body")
+    writePublisher(root, bodyCommit, bodyCommit)
+    discard commitAll(root, "feature-pin")
+    discard runGit(root, "checkout -q " & baseBranch)
+    writeFile(root / "docs.txt", "advance\n")
+    discard commitAll(root, "advance")
+    discard runGit(root, "checkout -q feature")
+    discard runGit(root, "merge -q --no-ff -m mq " & baseBranch)
+    let v = judgeTree(root)
+    check v.ok
+    check v.pin == bodyCommit
+    check v.pinTree == v.headTree

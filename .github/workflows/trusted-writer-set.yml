@@ -82,6 +82,36 @@ jobs:
             --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath \
             -o:build/trusted_writer_set_gate tools/ci/trusted_writer_set_gate.nim
 
+      # Slice 1 (#1185): mutation tests prove the guard FAILs on a stale pin and
+      # PASSes on a correct rotation before it is trusted against the real tree.
+      - name: Mutation-test the toolchain-pin guard (Slice 1 / #1185)
+        run: |
+          set -euo pipefail
+          nim c -r --hints:off \
+            --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath \
+            --nimcache:build/nimcache/tws_gate_mutation \
+            -o:build/test_trusted_writer_set_gate \
+            tests/ci/test_trusted_writer_set_gate.nim
+
+      # Slice 1 (#1185): the cache publisher's TOOLCHAIN_PIN must be the action
+      # tree the candidate build uses. Reachability is proven by fetching the
+      # pin by SHA (GitHub serves a SHA only when it is reachable from a ref);
+      # the gate then re-verifies the commit object and compares the action tree
+      # + action.yml blob at the pin vs HEAD. pull_request and merge_group both
+      # run this, so a base advance that invalidates the pin fails the PR/queue.
+      - name: Guard cache-publisher toolchain-pin atomicity (Slice 1 / #1185)
+        run: |
+          set -euo pipefail
+          PIN="$(./build/trusted_writer_set_gate --root . --print-toolchain-pin)"
+          if ! printf '%s' "$PIN" | grep -Eqx '[0-9a-f]{40}'; then
+            echo "cache-publisher TOOLCHAIN_PIN is not a 40-hex commit (fail-closed): '$PIN'" >&2
+            exit 1
+          fi
+          git fetch --depth=1 --no-tags origin "$PIN"
+          git cat-file -e "${PIN}^{commit}"
+          ./build/trusted_writer_set_gate --root . --toolchain-pin-atomicity \
+            --pin-commit "$PIN" --candidate HEAD
+
       - name: Judge job-level writers (DEBT#557 — R1/R2/R4/R5)
         run: |
           set -euo pipefail
