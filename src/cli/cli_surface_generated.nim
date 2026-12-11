@@ -70,6 +70,14 @@ proc parseAxProveFlags*(args: seq[string]): Result[AxProveFlags, string] {.raise
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --plan")
       result.value.plan = args[i + 1]
       i += 2
+    of apBackend:
+      if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --backend")
+      result.value.backend = args[i + 1]
+      i += 2
+    of apFeatures:
+      if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --features")
+      result.value.features = args[i + 1]
+      i += 2
     of apProposals:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --proposals")
       result.value.proposals = args[i + 1]
@@ -93,6 +101,8 @@ proc axProveFlagsHelp*(): string {.raises: [].} =
   result &= "  --target                 string parameter\n"
   result &= "  --project                string parameter\n"
   result &= "  --plan                   string parameter\n"
+  result &= "  --backend                string parameter\n"
+  result &= "  --features               string parameter\n"
   result &= "  --proposals              string parameter\n"
   result &= "  --fresh                  bool parameter\n"
 

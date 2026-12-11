@@ -23,6 +23,12 @@
 # file's blob sha = TWS trustedAdmissionWorkflowSha = epoch_manifest
 # productionExecutionPin) advances in the same commit alongside ciEpochId
 # N+20 -> N+21.
+# epoch N+23 (2026-12-11, ADR-0056): the Kani C3 refutation lane
+# (src/cli/kani_lane_cli.nim) joins the trusted checker closure through
+# axiom_engine/report_cli. The derived closure PATH-SET grows by the new
+# module, so pathSetDigest changes; the S0-c epoch triple (this file's blob sha
+# = TWS trustedAdmissionWorkflowSha = epoch_manifest productionExecutionPin)
+# advances in the same commit alongside ciEpochId N+22 -> N+23.
 # admission-check — B-pinned check producer (GATE A)  [Phase B draft]
 #
 # GATE A: verifier program is built from BASE; PR tree is data only.

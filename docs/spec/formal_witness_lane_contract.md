@@ -196,6 +196,12 @@ claim/run-verdict/display authorities; no upstream write; no source
 modification or stubbing; no Kani/CBMC/Miri in runtime or CI; no removal or
 weakening of the replay lane's terminal.
 
+This non-goal governs this lane and every other lane except the separate,
+explicitly selected C3 refutation backend in
+`docs/spec/kani_c3_refutation_contract.md` (ADR-0056). That backend is not part
+of this lane, is never selected implicitly, and does not promote any Phase E
+artifact.
+
 ## 7. Documentation (Documentation-First)
 
 - Kani book (soundness, unwinding, status, unstable options):

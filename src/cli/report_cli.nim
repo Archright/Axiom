@@ -2,6 +2,7 @@ import core/trusted/layer_declaration
 axiomLayer "presentation"
 {.push raises: [CatchableError].}
 import cli/cli_types
+import cli/kani_lane_cli
 import cli/shared/proof_hydration
 import cli/upstream_report_cli
 import core/axiom_pragmas
@@ -421,6 +422,9 @@ proc runReportCli*(args: seq[string]): Result[AxCommandCliResult, string] {.rais
     return err(stateRes.error)
 
   let stateJson = stateRes.get()
+  let kaniEvidenceError = validateKaniStateRawEvidence(stateJson)
+  if kaniEvidenceError.len > 0:
+    return err("kani raw instrument evidence rejected: " & kaniEvidenceError)
   if "--canonical-digest" in args:
     return runCanonicalDigestCli(args)
   # ── v1 report JSON contract (Phase 5): schema identity ───────────────────

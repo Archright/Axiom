@@ -9,14 +9,14 @@
 # the artifact upload only widens execution (evidence survives a failure).
 # Producers: `tools/ci/run_manifest.jq` + Makefile `verify-contract-release-e2e-full`.
 #
-# DAG: `axiom-operational-slice` and `static-gates` are PARALLEL lanes (no
-# `needs:` between them). `readiness-payload` joins the PRODUCER only, because
-# every step it runs consumes producer artifacts and nothing else, so its work
-# starts the moment the producer's uploads exist. `readiness-verdict` is the only
-# required context this file contributes and the single join over the whole
-# graph: it asserts both dependencies by positive equality and republishes the
-# decision. It computes nothing, so it costs seconds rather than the payload's
-# 160-175 s.
+# DAG: `axiom-operational-slice`, `static-gates`, and `kani-c3-refutation` are
+# PARALLEL lanes (no `needs:` between them). `readiness-payload` joins the
+# PRODUCER only, because every step it runs consumes producer artifacts and
+# nothing else, so its work starts the moment the producer's uploads exist.
+# `readiness-verdict` is the only required context this file contributes and the
+# single join over the whole graph: it asserts all dependencies by positive
+# equality and republishes the decision. It computes nothing, so it costs
+# seconds rather than the payload's 160-175 s.
 # A check added to a lane is absorbed by the join's wait - it costs the max of
 # the DAG, not the sum. A check added to a job that sits between evidence and
 # verdict extends the merge queue's wall clock by its full duration. That is the
@@ -572,6 +572,190 @@ jobs:
           set -euo pipefail
           make local-verify-static-ci
 
+  # kani-c3-refutation - the SPEC-SERDE-ISF64-AP refutation lane (ADR-0056).
+  # A sibling lane (no needs:) so it runs on the workflow's existing
+  # pull_request / merge_group / main-push / workflow_dispatch triggers and is
+  # joined by readiness-verdict's positive-equality guard. It publishes no
+  # required context; the required context count stays seven and admission-check
+  # / VS-0 is not touched. The job exits 0 only when the checked-in fixture
+  # produces the documented FAIL and the pure evidence gate validates it; a
+  # PASS, INCONCLUSIVE, Kani/tool-identity mismatch, missing raw export, witness
+  # failure, or any non-1 process exit fails closed. The witness control runs in
+  # an isolated state root and must not rewrite the C3 state/evidence bytes.
+  kani-c3-refutation:
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-axiom-toolchain
+        timeout-minutes: 15
+        with:
+          cache-build-source: ${{ github.sha }}
+      - name: Build the release verifier (ci-compile authority)
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          make ci-compile -j4
+      - name: Restore tracked build metadata after make build
+        timeout-minutes: 2
+        run: git restore src/generated/build_metadata.json
+      - name: Provision the pinned Kani instrument toolchain
+        timeout-minutes: 10
+        env:
+          RUSTUP_MAX_RETRIES: "3"
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2026-08-21-x86_64-unknown-linux-gnu --profile minimal
+          rustup run nightly-2026-08-21-x86_64-unknown-linux-gnu rustc --version
+      - name: Prove the C3 refutation (expected FAIL, fail-closed)
+        timeout-minutes: 20
+        env:
+          AXIOM_STATE_DIR: ${{ runner.temp }}/kani-c3-state
+        run: |
+          set -euo pipefail
+          fail() { echo "KANI C3 PROVE FAIL: $1" >&2; exit 1; }
+          mkdir -p "$AXIOM_STATE_DIR/logs"
+          set +e
+          bin/ax prove --backend kani \
+            --project tests/fixtures/rust/kani/serde_json_c3 \
+            --target harnesses::c3_documented_iff \
+            --features arbitrary_precision \
+            > "$AXIOM_STATE_DIR/logs/prove.log" 2>&1
+          prove_exit=$?
+          set -e
+          cat "$AXIOM_STATE_DIR/logs/prove.log"
+          [ "$prove_exit" -eq 1 ] || fail "ax prove exited $prove_exit (expected 1)"
+          grep -q 'KANI_C3=FAIL' "$AXIOM_STATE_DIR/logs/prove.log" || fail "prove log does not report KANI_C3=FAIL"
+          [ -f "$AXIOM_STATE_DIR/logs/ax_proof_state.json" ] || fail "ax_proof_state.json missing"
+          [ -f "$AXIOM_STATE_DIR/logs/kani-c3/evidence.json" ] || fail "evidence.json missing"
+          [ -f "$AXIOM_STATE_DIR/logs/kani-c3/c3-schema.json" ] || fail "raw Kani JSON missing"
+      - name: Re-read the persisted state through ax report (expected exit 1)
+        timeout-minutes: 5
+        env:
+          AXIOM_STATE_DIR: ${{ runner.temp }}/kani-c3-state
+        run: |
+          set -euo pipefail
+          fail() { echo "KANI C3 REPORT FAIL: $1" >&2; exit 1; }
+          set +e
+          bin/ax report --json \
+            --state-file "$AXIOM_STATE_DIR/logs/ax_proof_state.json" \
+            > "$AXIOM_STATE_DIR/logs/report.json" 2> "$AXIOM_STATE_DIR/logs/report.err"
+          report_exit=$?
+          set -e
+          cat "$AXIOM_STATE_DIR/logs/report.err"
+          [ "$report_exit" -eq 1 ] || fail "ax report exited $report_exit (expected 1)"
+          [ -s "$AXIOM_STATE_DIR/logs/report.json" ] || fail "report.json is empty"
+      - name: Witness control in an isolated state root
+        timeout-minutes: 20
+        env:
+          AXIOM_STATE_DIR: ${{ runner.temp }}/kani-c3-witness
+        run: |
+          set -euo pipefail
+          fail() { echo "KANI C3 WITNESS FAIL: $1" >&2; exit 1; }
+          C3_STATE="$RUNNER_TEMP/kani-c3-state/logs/ax_proof_state.json"
+          C3_EVIDENCE="$RUNNER_TEMP/kani-c3-state/logs/kani-c3/evidence.json"
+          C3_STATE_SHA="$(sha256sum "$C3_STATE" | cut -d' ' -f1)"
+          C3_EVIDENCE_SHA="$(sha256sum "$C3_EVIDENCE" | cut -d' ' -f1)"
+          [ "$AXIOM_STATE_DIR" != "$RUNNER_TEMP/kani-c3-state" ] || fail "witness state root is not isolated"
+          rm -rf "$AXIOM_STATE_DIR"
+          mkdir -p "$AXIOM_STATE_DIR/logs"
+          set +e
+          bin/ax prove --backend kani \
+            --project tests/fixtures/rust/kani/serde_json_c3 \
+            --target harnesses::c3_witness_2p64 \
+            --features arbitrary_precision \
+            > "$AXIOM_STATE_DIR/logs/prove.log" 2>&1
+          prove_exit=$?
+          set -e
+          cat "$AXIOM_STATE_DIR/logs/prove.log"
+          [ "$prove_exit" -eq 1 ] || fail "witness ax prove exited $prove_exit (expected 1)"
+          grep -q 'KANI_CONTROL=SUCCESS' "$AXIOM_STATE_DIR/logs/prove.log" || fail "witness did not report KANI_CONTROL=SUCCESS"
+          WITNESS_STATE="$AXIOM_STATE_DIR/logs/kani-witness/ax_proof_state.json"
+          WITNESS_EVIDENCE="$AXIOM_STATE_DIR/logs/kani-witness/evidence.json"
+          [ -f "$WITNESS_STATE" ] || fail "witness state missing"
+          [ -f "$WITNESS_EVIDENCE" ] || fail "witness evidence missing"
+          jq -e '
+            .runOutcome.verdict == "INCONCLUSIVE" and
+            .runOutcome.gateVerdict == "FAIL" and
+            .runOutcome.verificationComplete == false and
+            .runAccounting.requiredCount == 1 and
+            .runAccounting.unsatisfiedCount == 0 and
+            .runAccounting.attemptedCount == 1 and
+            .runAccounting.proofFailedCount == 0 and
+            (.runAccounting.anomalies | length) == 0 and
+            (.runAccounting.units | length) == 1 and
+            .runAccounting.units[0].verificationOutcome == "PENDING"
+          ' "$WITNESS_STATE" >/dev/null || fail "witness state is not the documented INCONCLUSIVE control"
+          jq -e '
+            .harness == "harnesses::c3_witness_2p64" and
+            .canonicalVerdict == "INCONCLUSIVE" and
+            .gateVerdict == "FAIL" and
+            .verificationComplete == false and
+            .proofFailedCount == 0
+          ' "$WITNESS_EVIDENCE" >/dev/null || fail "witness evidence is not the documented INCONCLUSIVE control"
+          set +e
+          bin/ax report --json --state-file "$WITNESS_STATE" \
+            > "$AXIOM_STATE_DIR/logs/report.json" 2> "$AXIOM_STATE_DIR/logs/report.err"
+          report_exit=$?
+          set -e
+          cat "$AXIOM_STATE_DIR/logs/report.err"
+          [ "$report_exit" -eq 1 ] || fail "witness ax report exited $report_exit (expected 1)"
+          jq -e '
+            .runOutcome.verdict == "INCONCLUSIVE" and
+            .runOutcome.verificationComplete == false and
+            .runAccounting.proofFailedCount == 0 and
+            (.runAccounting.anomalies | length) == 0
+          ' "$AXIOM_STATE_DIR/logs/report.json" >/dev/null || fail "witness report is not the documented INCONCLUSIVE control"
+          echo "KANI C3 WITNESS: INCONCLUSIVE control preserved; C3 state/evidence unchanged"
+          [ "$(sha256sum "$C3_STATE" | cut -d' ' -f1)" = "$C3_STATE_SHA" ] || fail "witness control overwrote the C3 state"
+          [ "$(sha256sum "$C3_EVIDENCE" | cut -d' ' -f1)" = "$C3_EVIDENCE_SHA" ] || fail "witness control overwrote the C3 evidence"
+      - name: Validate C3 refutation evidence (fail-closed)
+        timeout-minutes: 10
+        env:
+          AXIOM_STATE_DIR: ${{ runner.temp }}/kani-c3-state
+        run: |
+          set -euo pipefail
+          fail() { echo "KANI C3 EVIDENCE GATE FAIL: $1" >&2; exit 1; }
+          mkdir -p build/nimcache/kani_c3_evidence_gate
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off \
+            --nimcache:build/nimcache/kani_c3_evidence_gate \
+            -o:bin/kani_c3_evidence_gate \
+            tools/ci/kani_c3_evidence_gate.nim
+          bin/kani_c3_evidence_gate \
+            --repo-root . \
+            --state-root "$RUNNER_TEMP/kani-c3-state" \
+            --state "$RUNNER_TEMP/kani-c3-state/logs/ax_proof_state.json" \
+            --report "$RUNNER_TEMP/kani-c3-state/logs/report.json" \
+            --evidence "$RUNNER_TEMP/kani-c3-state/logs/kani-c3/evidence.json" \
+            --overlay config/claims/serde_isf64_ap.json || fail "evidence gate rejected the expected FAIL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        timeout-minutes: 5
+        with:
+          name: kani-c3-refutation-evidence
+          path: |
+            ${{ runner.temp }}/kani-c3-state/logs/ax_proof_state.json
+            ${{ runner.temp }}/kani-c3-state/logs/prove.log
+            ${{ runner.temp }}/kani-c3-state/logs/report.json
+            ${{ runner.temp }}/kani-c3-state/logs/report.err
+            ${{ runner.temp }}/kani-c3-state/logs/kani-c3/evidence.json
+            ${{ runner.temp }}/kani-c3-state/logs/kani-c3/c3-schema.json
+            ${{ runner.temp }}/kani-c3-state/logs/kani-c3/kani-output.log
+            ${{ runner.temp }}/kani-c3-witness/logs/kani-witness/ax_proof_state.json
+            ${{ runner.temp }}/kani-c3-witness/logs/prove.log
+            ${{ runner.temp }}/kani-c3-witness/logs/report.json
+            ${{ runner.temp }}/kani-c3-witness/logs/report.err
+            ${{ runner.temp }}/kani-c3-witness/logs/kani-witness/evidence.json
+            ${{ runner.temp }}/kani-c3-witness/logs/kani-witness/witness-schema.json
+            ${{ runner.temp }}/kani-c3-witness/logs/kani-witness/kani-output.log
+          retention-days: 14
+          overwrite: true
+
   # readiness-payload - DEBT#537 closure: the R1-R8 evidence -> evaluator ->
   # verdict -> exit chain, executed as WORK instead of as the required context.
   # The required context is `readiness-verdict` at the end of this file (the 7th
@@ -852,20 +1036,21 @@ jobs:
   # below always executes and names the reason, and it can never turn a failed
   # lane into a green verdict. The assertion is a `run:` guard, not an `if:`.
   #
-  # static-gates is a dependency because the DAG has to carry the gate set's
-  # verdict into a REQUIRED context, and this job is that context. That is no
-  # longer a serialization of the gate lane with the payload: this job starts
-  # when the LAST of (payload, gate set) ends, so whichever lane is shorter is
-  # absorbed by the other instead of being added to it.
+  # static-gates and kani-c3-refutation are dependencies because the DAG has to
+  # carry each lane's verdict into a REQUIRED context, and this job is that
+  # context. That is no longer a serialization of those lanes with the payload:
+  # this job starts when the LAST of (payload, gate set, Kani C3 refutation)
+  # ends, so whichever lane is shorter is absorbed by the other instead of being
+  # added to it. The Kani lane publishes no separate required context.
   readiness-verdict:
-    needs: [readiness-payload, static-gates]
+    needs: [readiness-payload, static-gates, kani-c3-refutation]
     if: ${{ !cancelled() }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
-      - name: "Dependency verdict: both dependencies must have run and passed"
+      - name: "Dependency verdict: all dependencies must have run and passed"
         # Positive equality, never a denylist: needs.<job>.result is one of
         # success / failure / cancelled / skipped, and only `success` means the
         # dependency actually ran and passed. The platform reports a skipped job
@@ -875,13 +1060,18 @@ jobs:
           set -euo pipefail
           r='${{ needs.readiness-payload.result }}'
           g='${{ needs.static-gates.result }}'
-          echo "dependency verdicts: readiness-payload=$r static-gates=$g"
+          k='${{ needs.kani-c3-refutation.result }}'
+          echo "dependency verdicts: readiness-payload=$r static-gates=$g kani-c3-refutation=$k"
           if [ "$r" != "success" ]; then
             echo "BLOCKED: readiness-payload result is '$r' (required: success) - the readiness evidence chain did not run or did not pass"
             exit 1
           fi
           if [ "$g" != "success" ]; then
             echo "BLOCKED: static-gates result is '$g' (required: success) - the declared static gate set did not run or did not pass"
+            exit 1
+          fi
+          if [ "$k" != "success" ]; then
+            echo "BLOCKED: kani-c3-refutation result is '$k' (required: success) - the expected FAIL evidence did not validate"
             exit 1
           fi
       - name: Restore the readiness decision artifact (same run, needs-scoped)

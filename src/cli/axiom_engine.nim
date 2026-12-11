@@ -11,6 +11,7 @@ import cli/payload_bridge
 import cli/proof_gate
 import cli/proposition_intake
 import cli/queue_limit
+import cli/kani_lane_cli
 import cli/rust_lane_cli
 import cli/verdict_display
 import cli/shared/baseline_snapshot_core
@@ -7549,6 +7550,15 @@ proc runAxiomEngineCli*(
   if flagsRes.isErr():
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: flagsRes.error))
   var flags = flagsRes.get()
+  if flags.backend.len > 0 and flags.backend notin ["charon", "kani"]:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT,
+      msg: "[AXIOM] --backend must be one of: charon, kani"))
+  if flags.backend == "kani" and flags.project.len == 0:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT,
+      msg: "[AXIOM] --backend kani requires --project <cargo-harness>"))
+  if flags.backend != "kani" and flags.features.len > 0:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT,
+      msg: "[AXIOM] --features is only valid with --backend kani"))
   # ── BYO-Agent propositions intake (docs/spec/byo_agent_proposition_contract.md) ──
   # A fail-closed intake gate, not an engine lane: validate the propositions
   # document → resolve its lane-form specIds against the committed catalog
@@ -7594,18 +7604,27 @@ proc runAxiomEngineCli*(
     if not dirExists(projectAbs):
       return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: "[AXIOM] --project requires an existing directory: " & flags.project))
     # D4 P2: AXIOM_STATE_DIR pairing (inlined env read — proc-budget rule).
-    let stateRoot = block:
-      let v = getEnv("AXIOM_STATE_DIR", "")
-      if v.len > 0: v.strip() else: ""
-    if stateRoot.len == 0:
-      stderr.writeLine("[AXIOM] --project requires AXIOM_STATE_DIR (fail-closed, §10.3): no state written")
-      quit(1)
+    let stateRootRes = requireProjectStateRoot(getEnv("AXIOM_STATE_DIR", ""))
+    if stateRootRes.isErr():
+      return err(stateRootRes.error)
+    let stateRoot = stateRootRes.get()
     # Rust subject lane (feat/rust-lane-live-cli): a Cargo.toml subject is
     # served by the pinned-charon → existing-issuance chain and the ENTIRE
     # Nim pipeline is skipped — the lane returns the report document and the
     # pinned exit projection itself. --project absent or a non-cargo subject
     # never enters this branch (zero behavior change).
     if fileExists(projectAbs / "Cargo.toml"):
+      if flags.backend == "kani":
+        let kaniRes = runKaniLaneCli(projectAbs, stateRoot, flags.target,
+                                    flags.features)
+        if kaniRes.isErr():
+          return err(kaniRes.error)
+        let kani = kaniRes.get()
+        return ok(ProofReport(
+          outputJson: kani.outputJson,
+          logLines: kani.logLines,
+          exitCode: kani.exitCode,
+          emitJson: not isatty(stdout)))
       let laneRes = runRustLaneCli(projectAbs, stateRoot, flags.target)
       if laneRes.isErr():
         return err(laneRes.error)
@@ -7627,6 +7646,9 @@ proc runAxiomEngineCli*(
         logLines: laneLogs,
         exitCode: lane.exitCode,
         emitJson: not isatty(stdout)))
+    if flags.backend == "kani":
+      return err(CliError(kind: CliOutcome.INVALID_INPUT,
+        msg: "[AXIOM] --backend kani requires a Cargo.toml subject: " & projectAbs))
     let subjRes = buildVerificationSubject(projectAbs)
     if subjRes.isErr():
       return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: "[AXIOM] subject load failed: " & subjRes.error))

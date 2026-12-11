@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bdaf2509d9b58f6947b1c2ecdddcaee188441714"
+      "sha": "c1bf98f8a95dccd6aaec0754572088d25e265540"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -109,12 +109,12 @@
     "src/cli/cli_surface_generated.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "83ab8850bfcfc89585807019df71a7998ba8e040"
+      "sha": "acaa8abcd221d1d5b0eb9630bdc31e46bd1a5665"
     },
     "src/cli/cli_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "88d9f9c9443d7b746f4426cd58891de60908733c"
+      "sha": "b23ba7f419cac336900b1c39a812d969886340e4"
     },
     "src/cli/commands/command_registry.nim": {
       "mode": "100644",
@@ -186,6 +186,11 @@
       "type": "blob",
       "sha": "4b96a07186f531ce31a054362ed6876b64b5933e"
     },
+    "src/cli/kani_lane_cli.nim": {
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5ab290f1d921e6b7dbf7598bc606bdbdeb79364d"
+    },
     "src/cli/landing_cli.nim": {
       "mode": "100644",
       "type": "blob",
@@ -249,7 +254,7 @@
     "src/cli/report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "de26c7cb9aebb29a9a4a8ded33d6522d68a55144"
+      "sha": "d00f676dff44c4d414274da5eb7d3c2fb45483e1"
     },
     "src/cli/report_format.nim": {
       "mode": "100644",
