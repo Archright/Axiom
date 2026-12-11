@@ -12,6 +12,19 @@ import core/types/certificate_types
 import verification/cert_writer
 import verification/proof_state_builder
 
+template withHermeticJournalRoot(dir: string; body: untyped) =
+  ## DECISION-0673: `activeJournalRoot()` resolves AXIOM_STATE_DIR before the
+  ## repo anchor, so the writer's batch-uap-loop mint and this test's journal
+  ## reads only meet when the state dir points at the scenario's repo root.
+  ## Point it at `dir` for the writer call, then restore the caller's setting.
+  let prevStateDir = getEnv("AXIOM_STATE_DIR", "")
+  putEnv("AXIOM_STATE_DIR", dir)
+  try:
+    body
+  finally:
+    if prevStateDir.len > 0: putEnv("AXIOM_STATE_DIR", prevStateDir)
+    else: delEnv("AXIOM_STATE_DIR")
+
 proc expect(cond: bool; msg: string) =
   if not cond:
     echo "  FAIL: " & msg
@@ -31,18 +44,20 @@ proc main() =
   createDir(repo / "trusted")
 
   var logLines: seq[string] = @[]
-  let ok = writeCertificateFromUapResult(
-    certDir = repo / ".axiom" / "vault",
-    modulePath = "src/mod.nim",
-    functionName = "f",
-    sourceCode = "func f(x:int):int = x",
-    leanKernelVerified = true,
-    smtlib2 = "(set-logic QF_BV)",
-    solverStatus = "unsat",
-    logLines = logLines,
-    irHash = "wave5ir",
-    verifiedClaim = none(VerifiedClaim),
-    semanticProfileId = "SPV1")
+  var ok = false
+  withHermeticJournalRoot(repo):
+    ok = writeCertificateFromUapResult(
+      certDir = repo / ".axiom" / "vault",
+      modulePath = "src/mod.nim",
+      functionName = "f",
+      sourceCode = "func f(x:int):int = x",
+      leanKernelVerified = true,
+      smtlib2 = "(set-logic QF_BV)",
+      solverStatus = "unsat",
+      logLines = logLines,
+      irHash = "wave5ir",
+      verifiedClaim = none(VerifiedClaim),
+      semanticProfileId = "SPV1")
   expect(ok, "Wave 5 writer succeeds: " & logLines.join("; "))
 
   let certPath = repo / ".axiom" / "vault" / "wave5ir.json"
@@ -58,9 +73,10 @@ proc main() =
   expect(idsRes.ok, "writer journal ids available")
   # A2/S2-rev.4: a naked leanKernelVerified flag (no bound leanProposition) is
   # lean-evidence-unbound, so the Z3-only tier status is emitted (never certGreen).
-  # The batch-uap-loop certificate projection is journaled at the repo root
-  # (commitCertificateVerification routes via repoRootForPath); the z3out record
-  # journals under the certDir-relative journal.
+  # DECISION-0673: the batch-uap-loop certificate projection is journaled at the
+  # active journal root (AXIOM_STATE_DIR first — pinned to `repo` by
+  # withHermeticJournalRoot); the z3out record journals under the certDir-relative
+  # journal.
   expect(idsRes.value.len == 1, "writer emits exactly one batch-uap-loop commit")
   let commitId = idsRes.value[0]
   let journalCommitPath = commitPath(repo, commitId)

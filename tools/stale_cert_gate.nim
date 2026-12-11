@@ -14,7 +14,10 @@ axiomLayer "tools"
 ##   2. For each cert with a modulePath + sourceHash, reads the STAGED source via
 ##      `git show :<modulePath>` (the index content being committed) [index mode],
 ##      computes computeStableSourceFingerprint(stagedSource) and compares to
-##      cert.sourceHash.
+##      cert.sourceHash. In index mode the check is change-scoped: a cert is
+##      judged only when its modulePath or the cert file itself is staged.
+##      Pre-existing staleness in unstaged modules is not introduced by this
+##      commit; `--worktree` retains the global all-certificate check.
 ##      Mismatch OR missing sourceHash (legacy) → STALE (fail flag).
 ##      `git show` failure (file not in index) → fail-closed stale.
 ##   3. Sanity-check that data/baseline.json still parses.
@@ -94,6 +97,34 @@ proc wline(msg: string) {.raises: [].} =
 ## the CURRENT staged source hash for the same module. Otherwise reconciliation
 ## has nothing authoritative to project (rpoNoCurrentEvidence) and the correct
 ## next step is to re-run the verifier for the affected symbol first.
+proc stagedPaths(): tuple[paths: seq[string], ok: bool] {.raises: [].} =
+  ## Index paths touched by the commit. ok=false is fail-closed at the caller:
+  ## the caller then checks every certificate instead of narrowing scope.
+  result = (@[], false)
+  try:
+    let (outp, code) = execCmdEx("git diff --cached --name-only")
+    if code != 0:
+      return
+    var paths: seq[string]
+    for line in outp.splitLines():
+      let p = line.strip()
+      if p.len > 0:
+        paths.add(p)
+    result = (paths, true)
+  except CatchableError:
+    return
+
+func certInCommitScope*(modulePath, certPath: string; staged: openArray[string];
+                        useWorktree: bool): bool {.raises: [].} =
+  ## Index mode is change-scoped: judge a cert only when its module or the
+  ## cert file is staged. --worktree keeps the global all-certificate check.
+  if useWorktree:
+    return true
+  for p in staged:
+    if p == modulePath or p == certPath:
+      return true
+  false
+
 proc findFreshReferenceCert(modulePath, stagedHash: string): string {.raises: [CatchableError].} =
   ## Returns the file name of a tracked cert in the reference vault whose
   ## modulePath matches AND whose sourceHash equals the current staged hash.
@@ -128,7 +159,8 @@ proc failMsg(path, fnName, reason: string; stagedHash: string) {.raises: [].} =
       "run 'ax cert reconcile --apply'"
   wline("STALE: " & path & "::" & fnName & " — " & reason & "; " & guid)
 
-proc checkCertificate(certPath: string; useWorktree: bool) {.raises: [].} =
+proc checkCertificate(certPath: string; useWorktree: bool;
+                      staged: openArray[string]; stagedOk: bool) {.raises: [].} =
   var node: JsonNode
   try:
     node = readJsonFileNode(certPath)
@@ -156,7 +188,12 @@ proc checkCertificate(certPath: string; useWorktree: bool) {.raises: [].} =
     failMsg(relModule, functionName, "unexpected modulePath (not under src/)", "")
     return
 
-  let (staged, ok) =
+  let relCert = certPath.replace("\\", "/")
+  if not useWorktree and stagedOk and
+      not certInCommitScope(relModule, relCert, staged, false):
+    return
+
+  let (stagedSource, ok) =
     if useWorktree:
       readWorktreeSource(relModule)
     else:
@@ -170,7 +207,7 @@ proc checkCertificate(certPath: string; useWorktree: bool) {.raises: [].} =
     failMsg(relModule, functionName, reason, "")
     return
 
-  let currentHash = computeStableSourceFingerprint(staged)
+  let currentHash = computeStableSourceFingerprint(stagedSource)
   if currentHash != sourceHash:
     let reason =
       if useWorktree:
@@ -212,10 +249,19 @@ proc main() =
     wline("WARN: " & certDir & " missing — nothing to check")
     quit(0)
 
+  var staged: seq[string]
+  var stagedOk = true
+  if not useWorktree:
+    let (paths, ok) = stagedPaths()
+    staged = paths
+    stagedOk = ok
+    if not ok:
+      wline("WARN: cannot read staged paths — checking all certificates (fail-closed)")
+
   for path in walkFiles(joinPath(certDir, "*.json")):
     if extractFilename(path) == "manifest.json":
       continue
-    checkCertificate(path, useWorktree)
+    checkCertificate(path, useWorktree, staged, stagedOk)
 
   if failFlag:
     quit(1)
