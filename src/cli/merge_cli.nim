@@ -877,7 +877,24 @@ const
     # Enumeration only -- no globs (A4 rule); non-member production src/
     # remains outside (A2 (i)). Authority: ADR-0025 Amendment A22.
     "docs/evidence/rotation_allowlist_c1b_prereg_2026-12-12.md",
-    "docs/spec/execution_accounting_contract.md"]
+    "docs/spec/execution_accounting_contract.md",
+    # Amendment A23 (2026-12-12, #696 tail-position ckIfStmt wire support):
+    # the rotation subject extends the certified-subset wire codec
+    # (`src/verification/ast_wire.nim`, closure member) and its independent
+    # Lean reference extractor to the tail-position value form that
+    # `convertIfExprCanon` already lowers loss-free. The closure pin, A6
+    # generated registry, and `merge_cli` are already allowed. The four paths
+    # below are the remaining companions:
+    # - the independent Lean extractor (INV-4 requires a separate update);
+    # - the real differential fixture + unit wire contract;
+    # - the Phase 3.75 supported-kind row revision;
+    # - this amendment's prereg evidence.
+    # Enumeration only -- no globs (A4 rule); non-member production src/
+    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A23.
+    "docs/evidence/rotation_allowlist_ckifstmt_wire_prereg_2026-12-12.md",
+    "docs/spec/certification_continuity_contract.md",
+    "proofs/IR/ReferenceExtractor.lean",
+    "tests/verification/test_extraction_agreement.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

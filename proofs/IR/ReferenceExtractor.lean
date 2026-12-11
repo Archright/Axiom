@@ -32,8 +32,9 @@
     (Nim spellings), prefix operators - (bvNeg) and not (not_), calls
     (irCall; self-name → irRecCall), let/var/const single-name bindings,
     assignment-to-identifier (name "result" → body expression), return
-    statements, single-branch early-return if statements, function defs with
-    formal params (int-family/bool/string type names only).
+    statements, single-branch early-return if statements, tail-position
+    value-form if statements (required else, single-expression branch bodies),
+    function defs with formal params (int-family/bool/string type names only).
 
   EXIT CODES (worker contract, shared with ircheck --check-file):
     0 = AST decoded + extraction succeeded + IR encoded, output written
@@ -382,6 +383,19 @@ private partial def extractExpr (env : List (String × IRType)) (fnName : String
       | some argEs =>
         if name == fnName then some (IRExpr.recCall argEs)
         else some (IRExpr.call name argEs)
+  | .ifStmt cond thenN elseN =>
+      -- Tail-position value form: the wire codec only emits this shape when
+      -- the if is the final statement of a statement list and has an else
+      -- arm, so `rest` is the next conditional arm or the else expression.
+      match extractExpr env fnName cond with
+      | none => none
+      | some condE =>
+        match extractExpr env fnName thenN with
+        | none => none
+        | some thenE =>
+          match extractExpr env fnName elseN with
+          | none => none
+          | some elseE => some (IRExpr.ifThenElse condE thenE elseE)
   | .nilLit => some (IRExpr.lit 0)
   | _ => none
 
@@ -432,11 +446,23 @@ private partial def convertStmtsCore (env : List (String × IRType)) (fnName : S
             | some retE =>
               match restNode with
               | .stmtList restStmts =>
+                -- Early-return shape: the remainder after the if becomes the
+                -- else continuation with FRESH bindings.
                 match convertStmtsCore env fnName restStmts [] none with
                 | none => none
                 | some elseE =>
                   some (wrapBindings acc (IRExpr.ifThenElse condE retE elseE))
-              | _ => none
+              | _ =>
+                -- Tail-position value form: `rest` is the next elif arm or
+                -- the else expression. It can only be the list's last
+                -- statement (the wire codec enforces this), so no remaining
+                -- statement may follow.
+                if rest.isEmpty then
+                  match extractExpr env fnName restNode with
+                  | none => none
+                  | some elseE =>
+                    some (wrapBindings acc (IRExpr.ifThenElse condE retE elseE))
+                else none
       -- Bare expression statement → the running body expression (the
       -- canonical extractor's "last statement wins" behaviour; the wire
       -- carries only supported expression nodes here).
