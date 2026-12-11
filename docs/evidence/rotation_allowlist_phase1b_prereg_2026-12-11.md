@@ -111,7 +111,7 @@ measurement, not an implicit approval.
 
 ## 6. Landing record (slot)
 
-- PR: to be assigned
+- PR: #1201
 - Approver: wintrover; Approval date: 2026-12-11; Basis: the owner's explicit
   point-in-time approval for this PR-B landing in the 2026-12-11 session (no
   blanket or standing approval).
