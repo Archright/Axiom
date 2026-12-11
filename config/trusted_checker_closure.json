@@ -254,7 +254,7 @@
     "src/cli/report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "389c406fc56adc83630791244cb1a0fe6d5d39d2"
+      "sha": "906bd2fc94bb7d6fa0823e06c1980e1df9deb757"
     },
     "src/cli/report_format.nim": {
       "mode": "100644",
@@ -3939,7 +3939,7 @@
     "src/verification/obligation/verification_decision_authority.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3485179836381d43876e039994f0d9487e39e5f8"
+      "sha": "23dd77ee2c242fc1857d20685b6c290ad503b685"
     },
     "src/verification/obligation/verification_result_interpreter.nim": {
       "mode": "100644",
