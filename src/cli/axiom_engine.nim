@@ -602,7 +602,7 @@ proc runBatchVerification*(
   externalCandidates: seq[ExternalIrEntry] = @[];
   jrpcErrclassDomain: Option[JrpcErrclassDomain] = none(JrpcErrclassDomain);
   subjectRepoRoot: string = "";
-  targetVkd: string = ""
+  targetVkd: string = ""; certDir: string = ""; workUnitIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity](); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext()
 ): Result[ProofReport, string] {.raises: [Exception, IOEffect], axiomEffect: IOEffect, tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
   ## Full 4-layer pipeline path via batch UAP orchestrator.
   ## IO Shell: evaluates gates, delegates pure computation to computeGateAssessment.
@@ -733,7 +733,7 @@ proc runBatchVerification*(
     skipIrPipeline = false,
     kernelTotal = kernelScope.kernelTotal,
     targetVkd = targetVkd,
-    fresh = task.fresh
+    fresh = task.fresh, certDir = certDir, sourceRoot = subjectRepoRoot, workUnitIdentities = workUnitIdentities, reuseContext = reuseContext
   )
 
   # R8 persist leg: accumulate canonical-vault promotion failures from every
@@ -890,7 +890,7 @@ proc runBatchVerification*(
         sharedIrMemoCache = sharedIrCache,
         kernelTotal = kernelScope.kernelTotal,
         targetVkd = targetVkd,
-        fresh = task.fresh
+        fresh = task.fresh, certDir = certDir, sourceRoot = subjectRepoRoot, workUnitIdentities = workUnitIdentities, reuseContext = reuseContext
       )
       persistFailures &= batchReport.persistFailures
       irPipelineFailures &= batchReport.irPipelineFailures
@@ -1056,7 +1056,7 @@ proc runBatchVerification*(
     orchestrationNodeReports: batchReport.orchestrationReport.nodeReports
   ))
 
-proc captureRunReuseContext*(): ReuseVerificationContext {.
+proc captureRunReuseContext*(repoRoot: string = ""): ReuseVerificationContext {.
   raises: [CatchableError], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Current reuse-verification context (execution path). Delegates to the ONE
@@ -1065,7 +1065,7 @@ proc captureRunReuseContext*(): ReuseVerificationContext {.
   ## against a later reader on the same host by construction rather than by two
   ## copies of the same contract staying in sync. Fail-closed: a component that
   ## cannot be measured stays empty and no reuse record can match it.
-  captureReuseVerificationContext()
+  captureReuseVerificationContext(repoRoot)
 
 proc verifyReuseArtifacts(waves: seq[JsonNode]) {.
   raises: [CatchableError], axiomEffect: IOEffect,
@@ -6024,6 +6024,8 @@ type
     verifiedFuncsInitial*: HashSet[string]
     excludedUnits*: HashSet[string]
     declaredRequired*: seq[string]
+    workUnitIdentities*: Table[string, WorkUnitIdentity]
+    reuseContext*: ReuseVerificationContext
 
   WaveOutcome* = object
     ## What the wave loop produced. An object rather than a tuple: the caller
@@ -6112,7 +6114,9 @@ proc runOneWave(inputs: WaveInputs; engine: var AxiomEngine; frontier: seq[Sorte
 
   let vaultLoadStartMs = getMonoTime().ticks
   let verifiedAxioms = loadVerifiedAxiomsFromProofVault(
-    inputs.certDir, inputs.contentResolver, inputs.analysis)
+    inputs.certDir, inputs.contentResolver, inputs.analysis,
+    expectedIdentities = inputs.workUnitIdentities,
+    reuseContext = inputs.reuseContext)
   logStage(skCertificate, "", "vault-load-axioms completed", elapsedMs=int((getMonoTime().ticks - vaultLoadStartMs) div 1_000_000))
   promoteVerifiedDependencies(state, verifiedSet, inputs.internSnapshot, verifiedAxioms)
 
@@ -6129,7 +6133,10 @@ proc runOneWave(inputs: WaveInputs; engine: var AxiomEngine; frontier: seq[Sorte
     externalCandidates = inputs.externalCandidates,
     jrpcErrclassDomain = inputs.jrpcErrclassDomain,
     subjectRepoRoot = inputs.sourceRoot,
-    targetVkd = inputs.targetVkd)
+    targetVkd = inputs.targetVkd,
+    certDir = inputs.certDir,
+    workUnitIdentities = inputs.workUnitIdentities,
+    reuseContext = inputs.reuseContext)
   if verifyRes.isErr():
     return WaveStepOutcome(ok: false, errMsg: verifyRes.error)
 
@@ -6140,7 +6147,9 @@ proc runOneWave(inputs: WaveInputs; engine: var AxiomEngine; frontier: seq[Sorte
 
   let rehydrateStartMs = getMonoTime().ticks
   let rehydratedSet = hydrateVerifiedSetFromProofVault(inputs.certDir, inputs.internSnapshot,
-    inputs.analysis, inputs.contentResolver, inputs.kernelScope)
+    inputs.analysis, inputs.contentResolver, inputs.kernelScope,
+    expectedIdentities = inputs.workUnitIdentities,
+    reuseContext = inputs.reuseContext)
   logStage(skCertificate, "", "vault-rehydrate completed", elapsedMs=int((getMonoTime().ticks - rehydrateStartMs) div 1_000_000))
 
   WaveStepOutcome(
@@ -6499,6 +6508,11 @@ type
     discoveredBeyond*: seq[string]
       ## §13.1: units dispatched in a later wave that declaredRequired did not
       ## declare (dependency-fixpoint discovery), accumulated post-start.
+    workUnitIdentities*: Table[string, WorkUnitIdentity]
+      ## Per-subject full identity captured ONCE from the subject root, keyed
+      ## `modulePath::functionName`. Missing => no reuse (fail-closed).
+    reuseContext*: ReuseVerificationContext
+      ## Measured execution context paired with `workUnitIdentities`.
 
 func registryPayloadFor(prepared: PreparedRun; specRelPath: string): Option[CapabilityPayload] {.
     raises: [].} =
@@ -6670,7 +6684,9 @@ func makeWaveInputs(prepared: PreparedRun; task: ProofTask; planPath: string): W
     targetVkd: prepared.targetVkd,
     verifiedFuncsInitial: prepared.verifiedFuncsInitial,
     excludedUnits: prepared.excludedUnits,
-    declaredRequired: prepared.declaredRequired
+    declaredRequired: prepared.declaredRequired,
+    workUnitIdentities: prepared.workUnitIdentities,
+    reuseContext: prepared.reuseContext
   )
 
 proc buildPostLoopProjections(closureJson, crossValidationJson,
@@ -6701,12 +6717,32 @@ proc hydrateRunVault(prepared: var PreparedRun; bundle: TopologyCliAnalysisBundl
   prepared.contentResolver = buildCacheResolver(sourceCache)
   prepared.kernelScope = loadKernelScope(resolveScopeLockPath(), failClosed = true)
   let vaultHydrateStartMs = getMonoTime().ticks
+  prepared.reuseContext = captureRunReuseContext(sourceRoot)
+  try:
+    let runCtxRes = captureWorkUnitRunContext(sourceRoot)
+    if runCtxRes.isErr:
+      logInfo("axiom_engine", "work-unit identity unavailable; vault reuse disabled: " &
+        runCtxRes.error)
+    else:
+      let runCtx = runCtxRes.get()
+      for node in bundle.analysis.state.nodes:
+        if node.modulePath.len == 0:
+          continue
+        let idRes = captureWorkUnitIdentityForEntry(runCtx, node.modulePath)
+        if idRes.isOk:
+          prepared.workUnitIdentities[node.modulePath & "::" & node.functionName] =
+            idRes.get()
+  except CatchableError as e:
+    prepared.workUnitIdentities.clear()
+    logInfo("axiom_engine", "work-unit identity capture failed; vault reuse disabled: " & e.msg)
   if fresh:
     prepared.verifiedSet = initVerifiedSet(bundle.analysis.verificationQueue.len)
     logInfo("axiom_engine", "[fresh] vault verified-set hydration bypassed — frontier is the full scope")
   else:
     prepared.verifiedSet = hydrateVerifiedSetFromProofVault(prepared.certDir,
-      prepared.internSnapshot, bundle.analysis, prepared.contentResolver, prepared.kernelScope)
+      prepared.internSnapshot, bundle.analysis, prepared.contentResolver, prepared.kernelScope,
+      expectedIdentities = prepared.workUnitIdentities,
+      reuseContext = prepared.reuseContext)
   logStage(skCertificate, "", "vault-hydrate completed", elapsedMs=int((getMonoTime().ticks - vaultHydrateStartMs) div 1_000_000))
   # I-F: capture universe digest at pipeline start for freshness guard.
   # Re-derive at closure-evaluation time; if they differ → closureComplete=false.

@@ -98,7 +98,7 @@ type
     refactorTrigger*: RefactorTask
     hasRefactorTrigger*: bool
     ## VS-1: the shared pre-sieve/blocked decision (stages.decidePreSieveNode),
-    ## computed once in stage1CacheCheck and consumed by the driver below —
+    ## computed once in stage1CacheCheck and consumed by the driver below --
     ## the driver re-derives nothing, so the sequential and parallel paths
     ## cannot diverge on the admission rule.
     preSieveDecision*: PreSieveNodeDecision
@@ -168,7 +168,7 @@ func normalizeScopeModulePathAt(rawPath, cwd: string): string {.
 
 proc normalizeScopeModulePath*(rawPath: string): string {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Repo-relative module-path normalization for IR-result attribution —
+  ## Repo-relative module-path normalization for IR-result attribution --
   ## mirrors scopeRelativeModulePath (axiom_engine vault sync): kernel entries
   ## registered via {.axiom.} carry line-info filenames that may be absolute,
   ## while node ids and synthesized overlay entries carry repo-relative paths.
@@ -176,7 +176,7 @@ proc normalizeScopeModulePath*(rawPath: string): string {.
   ## attribution — fail-closed direction: unmatched evidence never attaches).
   ## A bare subject-relative module name ("absval.nim") IS a module identity:
   ## external subjects are discovered by file name and the external
-  ## materializer records exactly that sourcePath, so it passes through —
+  ## materializer records exactly that sourcePath, so it passes through --
   ## attribution still requires the normalized path to equal the node's
   ## module, so a foreign non-module string keeps failing to attach.
   var cwd = ""
@@ -189,7 +189,7 @@ proc normalizeScopeModulePath*(rawPath: string): string {.
 func scopeIrEntriesToRequiredKeys*(entries: seq[ValidatedIrEntry];
     requiredKeys: HashSet[string]; cwd: string): seq[ValidatedIrEntry] {.
     raises: [], tags: [].} =
-  ## Execution-scoping slice (admissible_candidate_selection §5: `--limit` is
+  ## Execution-scoping slice (admissible_candidate_selection 짠5: `--limit` is
   ## the proof-attempt budget; the VKD ratchet widens only the FETCH).
   ## Preserves the pool's deterministic order and drops nothing else: an entry
   ## is kept iff its (module, name) identity is a required precompute key.
@@ -246,7 +246,7 @@ proc stage1CacheCheck*(
     summarySnapshot: SummaryCache;
     budget: var ProofBudget;
     ioAxiomCount: int;
-    irResultMap: Table[string, IrPipelineResult] = initTable[string, IrPipelineResult]()
+    irResultMap: Table[string, IrPipelineResult] = initTable[string, IrPipelineResult](); expectedIdentity: Option[WorkUnitIdentity] = none(WorkUnitIdentity); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext()
 ): CachedPayload {.raises: [CatchableError, IOEffect], axiomEffect: IOEffect, tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
   ## Stage 1: Cache check — type-directed proof, pre-sieve, UAP request
   ## construction, and summary cache lookup. Returns CachedPayload with
@@ -296,7 +296,7 @@ proc stage1CacheCheck*(
   let nestingDepth = sieveResult.topoMetric.nestingDepth
 
   # ── VS-1: the ONE shared admission decision ──────────────────────────
-  # stages.decidePreSieveNode encodes the full pre-sieve/blocked rule —
+  # stages.decidePreSieveNode encodes the full pre-sieve/blocked rule --
   # deterministic threshold relaxation, the WP4-j C4 fatal-only gate, and
   # the P4 disproof carve-out — and is the SAME rule the parallel worker
   # applies (loop_depth_scheduler stage-5). It is computed once here and
@@ -367,7 +367,7 @@ proc stage1CacheCheck*(
   let cacheKey = makeCacheKey(uapReq.modulePath, uapReq.functionName)
   if summarySnapshot.hasKey(cacheKey):
     let cached = summarySnapshot[cacheKey]
-    if cached.checksum == nodeTf:
+    if cached.checksum == nodeTf and summaryReusable(cached, expectedIdentity, reuseContext):
       return CachedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, nodeTf: nodeTf,
@@ -452,6 +452,7 @@ proc stage2Budget*(
   let uapReq = prev.uapReq
   let nodeTf = prev.nodeTf
 
+
   # Check IR pipeline results for short-circuit (claim-scoped — module+name,
   # never the bare name alone)
   let bareFuncName = extractBareFuncName(nodeId)
@@ -460,7 +461,7 @@ proc stage2Budget*(
   if irResult.funcName.len > 0:
     # S2 rev.4: canonical-success terminal branch — FORWARD-ONLY. The typed
     # CanonicalLeanEvidence object is created exactly once inside
-    # executeCanonicalVerification (after genuine kernel ACCEPT → bindReceipt →
+    # executeCanonicalVerification (after genuine kernel ACCEPT -> bindReceipt ->
     # KAA), so its EXISTENCE is the verified state. stage2 does not re-derive
     # verified=true from backend/provenance tag patterns here; it propagates
     # the immutable evidence object downstream. Z3 evidence is forwarded only
@@ -815,6 +816,57 @@ proc verifyInfrastructure*(): bool {.axiomEffect: IOEffect, tags: [AxiomIOEffect
   logInfo("loop_driver", "Axiom Pre-flight: Sandbox probe successful")
   true
 
+proc cachedReuseReport(
+  nodeId: SorterNodeId;
+  nodeTf: string;
+  summary: FunctionVerificationSummary;
+  workUnitIdentities: Table[string, WorkUnitIdentity];
+  reuseContext: ReuseVerificationContext
+): Option[OrchestrationNodeReport] {.raises: [].} =
+  let nodeIdStr = sorterNodeIdString(nodeId)
+  if not workUnitIdentities.hasKey(nodeIdStr):
+    return none(OrchestrationNodeReport)
+  let reuseRecord = summaryReuseRecord(
+    summary, nodeTf, workUnitIdentities.getOrDefault(nodeIdStr), reuseContext)
+  some(OrchestrationNodeReport(
+    nodeId: nodeId,
+    status: orchestrationProofFailed,
+    cacheHit: true,
+    subjectFingerprint: nodeTf,
+    reuseRecord: reuseRecord,
+    evidenceLogJson: "CACHE-HIT: full work-unit identity + certificate artifact"
+  ))
+
+proc summaryWithCertificateArtifact(
+  summary: FunctionVerificationSummary;
+  writtenCertPath: string;
+  wroteOk: bool;
+  workUnitIdentities: Table[string, WorkUnitIdentity];
+  nodeIdStr: string
+): FunctionVerificationSummary {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result = summary
+  if not wroteOk:
+    return
+  result.artifactRef = writtenCertPath
+  try:
+    let certBytes = readFile(writtenCertPath)
+    result.contentDigest = sha256Hex(certBytes)
+    let evidence = certificateArtifactEvidence(parseJson(certBytes))
+    result.recordedStatus =
+      if evidence.verified: "verified" else: evidence.status
+    result.leanCompilerVerified = evidence.leanCompilerVerified
+    result.artifactVerified = evidence.verified
+  except CatchableError:
+    result.artifactVerified = false
+    result.leanCompilerVerified = false
+  if workUnitIdentities.hasKey(nodeIdStr):
+    let wi = workUnitIdentities.getOrDefault(nodeIdStr)
+    result.workUnitFingerprint = string(wi.fingerprint)
+    result.sourceClosureDigest = string(wi.sourceClosureDigest)
+    result.toolchainDigest = string(wi.toolchainDigest)
+    result.contractDigest = string(wi.contractDigest)
+    result.workUnitExecutionConfigDigest = string(wi.executionConfigDigest)
+
 proc runBatchUapOrchestration*(
   initialState: SorterState;
   requests: seq[OrchestrationProofRequest];
@@ -828,8 +880,8 @@ proc runBatchUapOrchestration*(
   sharedIrMemoCache: Table[string, IrPipelineResult] = initTable[string, IrPipelineResult]();
   skipIrPipeline: bool = false;
   kernelTotal: int = 0;
-  targetVkd: string = "";
-  fresh: bool = false
+  targetVkd: string = ""; fresh: bool = false; certDir: string = ""; sourceRoot: string = "";
+  workUnitIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity](); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext()
 ): BatchUapReport {.raises: [CatchableError, IOEffect], axiomEffect: IOEffect, tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
   if not verifyInfrastructure():
     logError("loop_driver", "Pre-flight check failed. Set AXIOM_SKIP_SOLVER_CHECK=1 to bypass.")
@@ -860,8 +912,7 @@ proc runBatchUapOrchestration*(
       ## from a legacy caller implies supplied. Falling through on an empty
       ## supplied scope would re-run the entire pool the upper layer sliced
       ## away.
-      logInfo("loop_driver", "batch-uap: IR pipeline — using " & $preComputedIrResults.len &
-        " pre-computed results (parallel path)")
+      logInfo("loop_driver", "batch-uap: IR pipeline — using " & $preComputedIrResults.len & " pre-computed results (parallel path)")
       let irResults = preComputedIrResults
       for irResult in irResults:
         if irResult.funcName.len > 0:
@@ -1005,6 +1056,7 @@ proc runBatchUapOrchestration*(
   # one z3 pipe.
   z3EnsurePersistentPool(workerCount)
 
+
   # Step 1: Incremental verification — skip already-proven nodes
   if fresh:
     ## Fresh mode: no earlier proof result may satisfy a candidate. The global
@@ -1025,7 +1077,7 @@ proc runBatchUapOrchestration*(
   # Step 2b: Content-Addressed Certificate Hydration Pre-Pass
   # Delegated to certificate_hydration_runner to keep this module under the
   # 500-line limit.
-  runCertificateHydrationPrePass(state, plan, requests, report, progressSink, fresh)
+  runCertificateHydrationPrePass(state, plan, requests, report, progressSink, fresh, certDir, sourceRoot, workUnitIdentities, reuseContext)
 
   # Step 3: Process by dependency depth (topological order)
   let effectiveNodeLimit = requests.len
@@ -1100,15 +1152,7 @@ proc runBatchUapOrchestration*(
           for ds in disprovedNodeStrs:
             disprovedNodes.incl(ds)
           parallelResult = runParallelDepthBatchUap(
-            state, report, uapResults, sortedDepthItems, obligationBearingNodes,
-            disprovedNodes, obligationAttemptCounts,
-            requests,
-            vaultDir, topologyAnalysis, maxRounds, budget, ogrAttemptedCount,
-            leanstralFailureStreak, circuitBroken, circuitBreakerThreshold,
-            tfSourceCache, tfMemo, ioAxiomTable.len, blockThreshold,
-            workerCount, progressSink,
-            collectedRefactorTasks
-          )
+            state, report, uapResults, sortedDepthItems, obligationBearingNodes, disprovedNodes, obligationAttemptCounts, requests, vaultDir, topologyAnalysis, maxRounds, budget, ogrAttemptedCount, leanstralFailureStreak, circuitBroken, circuitBreakerThreshold, tfSourceCache, tfMemo, ioAxiomTable.len, blockThreshold, workerCount, progressSink, collectedRefactorTasks, workUnitIdentities, reuseContext)
         except CatchableError as e:
           raise (ref CatchableError)(msg: e.msg)
         depthFailed = not parallelResult
@@ -1120,6 +1164,7 @@ proc runBatchUapOrchestration*(
       var verifiedIds = computeVerifiedIds(report.nodeReports)
       for item in depthItems:
         let nodeIdStr = sorterNodeIdString(item.nodeId)
+
 
         # Check if already verified by cache — O(1) lookup
         if string(item.nodeId) in verifiedIds:
@@ -1146,9 +1191,9 @@ proc runBatchUapOrchestration*(
         var unverified = UnverifiedInput(
           item: item, nodeIdStr: nodeIdStr,
           matchingReq: matchingReq, parts: parts, nodeTf: nodeTf)
-        var cached = stage1CacheCheck(move(unverified),
-          vaultDir, topologyAnalysis, blockThreshold, maxRounds,
-          state, summaryCache, budget, ioAxiomTable.len, irResultMap)
+        var cached = stage1CacheCheck(move(unverified), vaultDir, topologyAnalysis, blockThreshold, maxRounds, state, summaryCache, budget, ioAxiomTable.len, irResultMap,
+          expectedIdentity = (if workUnitIdentities.hasKey(nodeIdStr): some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)),
+          reuseContext = reuseContext)
 
         # ── P6: obligation attempt accounting ──────────────
         # A node counts as attempted when its generated obligations are
@@ -1178,11 +1223,15 @@ proc runBatchUapOrchestration*(
 
         # Handle stage 1 early exits
         if cached.verified and cached.cacheHit:
-          # Summary cache hit
+          # Summary cache hit — only reachable with a full identity + concrete
+          # certificate artifact (stage1CacheCheck fails closed otherwise).
           uapResults[nodeIdStr] = buildCachedResult(nodeTf,
             cached.summary, nodeIdStr)
           inc report.executionStats.cacheHitCount
           inc report.executionStats.solverInvocationCount
+          let reuseReport = cachedReuseReport(item.nodeId, nodeTf, cached.summary, workUnitIdentities, reuseContext)
+          if reuseReport.isSome:
+            report.nodeReports.add(reuseReport.get())
           if progressSink != nil:
             progressSink(nodeIdStr, "CACHE-HIT")
           continue
@@ -1310,7 +1359,6 @@ proc runBatchUapOrchestration*(
           # classification below may still refine this provisional status.
           if proven.report.status == orchestrationInductiveValid:
             nodePromoStatus = orchestrationInductiveValid
-          storeSummary(summaryCache, proven.summary)
 
           # Circuit Breaker: track verification success/failure
           if proven.summary.provenLayer in {
@@ -1328,6 +1376,7 @@ proc runBatchUapOrchestration*(
             break
 
           # Write certificate from main thread (I/O safety, single-threaded vault writes)
+          var summaryForStore = proven.summary
           if proven.certInput.status in {orchestrationVerified, orchestrationInductiveValid}:
             let certDir = vaultDir
             var certLogLines: seq[string] = @[]
@@ -1346,11 +1395,14 @@ proc runBatchUapOrchestration*(
               leanProposition = proven.certInput.leanProposition,
               negativeTestResult = false,
               obligationVerdict = proven.certInput.obligationVerdict,
-              evidence = proven.certInput.evidence
+              evidence = proven.certInput.evidence,
+              workUnitIdentity = (if workUnitIdentities.hasKey(nodeIdStr): some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity))
             )
+            let writtenCertPath = certDir / (irHash & ".json")
+            summaryForStore = summaryWithCertificateArtifact(summaryForStore, writtenCertPath, wroteOk, workUnitIdentities, nodeIdStr)
             if not wroteOk:
               # R8 persist leg: the verified node produced NO durable certificate
-              # artifact (journalled cert write failed). This is a persist FAIL —
+              # artifact (journalled cert write failed). This is a persist FAIL --
               # the old best-effort `discard` is forbidden; the in-memory verdict
               # alone does not constitute persistence.
               persistFailures.add(nodeIdStr & ": certificate write failed for " & certDir / (irHash & ".json"))
@@ -1364,7 +1416,7 @@ proc runBatchUapOrchestration*(
               # surfaced in the batch report → prove report/exit — never silently
               # swallowed. A genuinely unverifiable node (no promotable cert)
               # stays a verification failure, NOT a persist failure.
-              let candidatePath = certDir / (irHash & ".json")
+              let candidatePath = writtenCertPath
               var certStatus = ""
               var certNode: JsonNode = nil
               try:
@@ -1394,7 +1446,7 @@ proc runBatchUapOrchestration*(
                 inc promoNoObligationCount
                 nodePromoStatus = orchestrationNoObligation
               elif not hasSemanticEvidence(certNode):
-                # No semantic evidence (no Z3 passed, no Lean verified) →
+                # No semantic evidence (no Z3 passed, no Lean verified) --
                 # unverifiable/unsupported. NOT a persist failure — the
                 # symbol has nothing to prove, but that is not a structural
                 # failure of the pipeline.
@@ -1438,6 +1490,7 @@ proc runBatchUapOrchestration*(
                 inc promoUnverifiableCount
                 nodePromoStatus = orchestrationNotVerifiable
 
+          storeSummary(summaryCache, summaryForStore)
           # P4: Apply the promotion classification to the node report
           # so the status label is honest about the promotion outcome
           # (verified/failed/noObligation/unverifiable), not just the

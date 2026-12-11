@@ -75,19 +75,23 @@ func canonicalExecutionContractForRun*(repoRoot: string): ExecutionContract {.ra
     resourcePolicy = contractResourcePolicy
   )
 
-proc captureReuseVerificationContext*(): ReuseVerificationContext {.
+proc captureReuseVerificationContext*(repoRoot: string = ""): ReuseVerificationContext {.
   raises: [CatchableError], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Current reuse-verification context (execution path AND read path). The
   ## measured canonical execution-bundle fingerprint uses the same Lean
   ## resolution as the kernel check, so both sides of a comparison resolve the
   ## same binary (QUIRK(DEBT#427): an elan shim may point elsewhere).
+  ## `repoRoot` is the subject root; empty preserves the process-cwd behavior
+  ## for the read path. Producer and consumer MUST pass the same root or the
+  ## execution-contract digest will not match.
+  let contractRoot = if repoRoot.len > 0: repoRoot else: getCurrentDir()
   let leanCmd = getAxiomEnv(evLeanCmd, "")
   let resolvedCmd = if leanCmd.len > 0: leanCmd else: "lake env lean"
   let leanPath = try: resolveLeanBinaryPath() except CatchableError: ""
   let lakePath = findExe("lake")
   let bundleFp = computeBundleDigest(leanPath, lakePath, bundleDigestTimeoutMs, resolvedCmd)
-  let configDigest = executionContractDigest(canonicalExecutionContractForRun(getCurrentDir()))
+  let configDigest = executionContractDigest(canonicalExecutionContractForRun(contractRoot))
   let toolchainIdentity = captureToolchainIdentity()
   result = ReuseVerificationContext(
     executionBundleFingerprint: bundleFp,
@@ -193,14 +197,11 @@ func hexToBytesLenient(value: string): seq[byte] {.raises: [], axiomDecision.} =
 func computeWorkUnitFingerprint*(
   sourceClosureDigest, toolchainDigest, contractDigest, executionConfigDigest: string
 ): WorkUnitFingerprint {.raises: [].} =
-  ## SHA256(raw32(source) ∥ raw32(toolchain) ∥ raw32(contract) ∥ raw32(config)).
+  ## Delegates to the ONE canonical composition in `obligation/identity`.
   ## Callers that hold typed inputs should use `workUnitFingerprint` below; this
   ## string form is kept for the existing CAS API.
-  let raw = hexToBytesLenient(sourceClosureDigest) &
-            hexToBytesLenient(toolchainDigest) &
-            hexToBytesLenient(contractDigest) &
-            hexToBytesLenient(executionConfigDigest)
-  WorkUnitFingerprint(sha256Hex(cast[string](raw)))
+  WorkUnitFingerprint(canonicalWorkUnitFingerprint(
+    sourceClosureDigest, toolchainDigest, contractDigest, executionConfigDigest))
 
 func workUnitFingerprint*(
   source: SourceClosureDigest;
@@ -290,6 +291,65 @@ func captureExecutionConfigDigest*(
   computeExecutionConfigDigest(
     timeoutMs, maxTargets, contractWorkdirRole, @[])
 
+type
+  WorkUnitRunContext* = object
+    ## Run-level identity measurements shared by every work unit. Toolchain
+    ## capture is expensive and host-global; the source closure stays per
+    ## entry. Fail-closed: a component that could not be measured is absent
+    ## (the capture returns an error and no identity is emitted).
+    repoRoot*: string
+    treeOid*: string
+    toolchainDigest*: ToolchainDigest
+    contractDigest*: ContractDigest
+    executionConfigDigest*: ExecutionConfigDigest
+
+proc captureWorkUnitRunContext*(
+  repoRoot: string;
+  timeoutMs: int = bundleDigestTimeoutMs;
+  maxTargets: int = 1
+): Result[WorkUnitRunContext, string] {.
+  raises: [CatchableError, OSError, Exception], axiomDecision, axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Measure the run-level half of the work-unit identity ONCE per run. The
+  ## per-entry source closure is added by `captureWorkUnitIdentityForEntry`.
+  ## Fail-closed: a dirty tracked worktree means the tested tree OID and the
+  ## source bytes under it disagree; no identity may be emitted from that state.
+  let dirty = runGitOrErr(repoRoot, "status --porcelain --untracked-files=no")
+  if dirty.isErr:
+    return err("captureWorkUnitRunContext: cannot inspect worktree: " & dirty.error)
+  if dirty.get.strip.len > 0:
+    return err("captureWorkUnitRunContext: dirty tracked worktree; " &
+      "refusing to bind a source closure to a tree that does not contain it")
+  let tree = captureHeadTreeOid(repoRoot)
+  if tree.isErr:
+    return err(tree.error)
+  let toolchain = captureToolchainDigest(repoRoot)
+  if toolchain.isErr:
+    return err(toolchain.error)
+  ok(WorkUnitRunContext(
+    repoRoot: repoRoot,
+    treeOid: tree.get,
+    toolchainDigest: toolchain.get,
+    contractDigest: captureContractDigest(repoRoot),
+    executionConfigDigest: captureExecutionConfigDigest(timeoutMs, maxTargets)))
+
+proc captureWorkUnitIdentityForEntry*(
+  ctx: WorkUnitRunContext;
+  entryPath: string
+): Result[WorkUnitIdentity, string] {.
+  raises: [CatchableError, OSError, Exception], axiomDecision, axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Compose one work unit's full identity from the shared run context and its
+  ## own source closure. No partial identity is returned.
+  let source = captureSourceClosureDigest(ctx.repoRoot, ctx.treeOid, entryPath)
+  if source.isErr:
+    return err(source.error)
+  ok(makeWorkUnitIdentity(
+    source.get,
+    ctx.toolchainDigest,
+    ctx.contractDigest,
+    ctx.executionConfigDigest))
+
 proc captureWorkUnitIdentity*(
   repoRoot, entryPath: string;
   timeoutMs: int = bundleDigestTimeoutMs;
@@ -298,20 +358,12 @@ proc captureWorkUnitIdentity*(
   raises: [CatchableError, OSError, Exception], axiomDecision, axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Phase 1a producer entry point: all four CAS inputs, or an error. The
-  ## caller must not emit a reuse record from a partial identity.
-  let tree = captureHeadTreeOid(repoRoot)
-  if tree.isErr:
-    return err(tree.error)
-  let source = captureSourceClosureDigest(repoRoot, tree.get, entryPath)
-  if source.isErr:
-    return err(source.error)
-  let toolchain = captureToolchainDigest(repoRoot)
-  if toolchain.isErr:
-    return err(toolchain.error)
-  ok(makeWorkUnitIdentity(
-    source.get,
-    toolchain.get,
-    captureContractDigest(repoRoot),
-    captureExecutionConfigDigest(timeoutMs, maxTargets)))
+  ## caller must not emit a reuse record from a partial identity. Callers that
+  ## bind many entries should capture the run context once and use
+  ## `captureWorkUnitIdentityForEntry` instead.
+  let runCtx = captureWorkUnitRunContext(repoRoot, timeoutMs, maxTargets)
+  if runCtx.isErr:
+    return err(runCtx.error)
+  captureWorkUnitIdentityForEntry(runCtx.get(), entryPath)
 
 {.pop.}

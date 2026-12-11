@@ -17,6 +17,36 @@ type
     orchestrationNotVerifiable,          ## P3: obligation generation could not produce a verifiable obligation (terminal, detail preserved)
     orchestrationNoObligation            ## P4: symbol has no verification obligation (certNoObligation status); not a failure
 
+  ReuseRecordContext* = object
+    ## Run-level reuse context projected into core (strings only; core must
+    ## not import the verification accounting module).
+    executionBundleFingerprint*: string
+    executionConfigDigest*: string
+    toolchainIdentity*: string
+    validatedAtEpoch*: string
+
+  NodeReuseRecord* = object
+    ## Full work-unit reuse record carried by a cache-hit node report. The
+    ## fields mirror the canonical JSON contract consumed by
+    ## run_accounting.verifyReuseRecord; `hasRecord=true` is the only signal
+    ## that the row carries a usable record.
+    hasRecord*: bool
+    subjectFingerprint*: string
+    workUnitFingerprint*: string
+    sourceClosureDigest*: string
+    toolchainDigest*: string
+    contractDigest*: string
+    workUnitExecutionConfigDigest*: string
+    executionBundleFingerprint*: string
+    executionConfigDigest*: string
+    toolchainIdentity*: string
+    artifactRef*: string
+    contentDigest*: string
+    artifactVerified*: bool
+    recordedStatus*: string
+    leanCompilerVerified*: bool
+    validatedAtEpoch*: string
+
   OrchestrationNodeReport* = object
     nodeId*: SorterNodeId
     dependencyDepth*: int
@@ -37,6 +67,8 @@ type
     complexity*: float = 0.0  ## Cyclomatic complexity for VKD metric
     assuranceTier*: string = ""  ## Phase 1 Tier semantics: "z3-verified"|"dual-verified"|"lean-verified"|"none"|"k-induction"|"uf-abstract"|"" (unresolved)
     tierResolution*: string = ""  ## "resolved" | "unavailable" — whether assuranceTier was determinable from evidence
+    subjectFingerprint*: string = ""  ## current transitive source fingerprint of the row
+    reuseRecord*: NodeReuseRecord = NodeReuseRecord()  ## full cache-reuse basis (hasRecord=false = none)
 
   OrchestrationNodeExecutionStat* = object
     nodeId*: SorterNodeId

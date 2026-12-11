@@ -226,30 +226,25 @@ proc primeTransitiveFingerprintCache*(
   vaultDir: string;
   progressSink: OrchestrationProgressSink
 ) {.axiom, axiomImpl.} =
-  var hydrationCache: Table[string, VaultHydrationRecord]
+  ## Phase 1b/B1: an AxiomSpec is an unsigned self-assertion (no work-unit
+  ## identity / artifact digest), so it is NEVER a reuse authority. There is no
+  ## signed spec producer in this phase; keep the vault path as a cold artifact
+  ## reference only and force every unit through fresh execution.
   let nodeIndexTable = buildNodeIndexTable(state)
   let dependencyDepths = computeNodeDepths(state)
   let totalDepths = computeTotalDepths(dependencyDepths)
-
-  # --- BFS-restricted iteration: only nodes reachable from targets ---
   let nodeCount = state.nodes.len
-
-  # Collect target node indices from requests.
   var targetIndices: seq[int]
   for req in requests:
     let idx = findNodeIndex(nodeIndexTable, req.nodeId)
     if idx >= 0:
       targetIndices.add(idx)
-
-  # BFS downward through forward dependencies to collect the transitive
-  # dependency closure of all target nodes.
   var visited = newSeq[bool](nodeCount)
   var bfsQueue: seq[int]
   for tIdx in targetIndices:
     if not visited[tIdx]:
       visited[tIdx] = true
       bfsQueue.add(tIdx)
-
   var cursor = 0
   while cursor < bfsQueue.len:
     let nodeIdx = bfsQueue[cursor]
@@ -259,87 +254,22 @@ proc primeTransitiveFingerprintCache*(
       if depIdx >= 0 and not visited[depIdx]:
         visited[depIdx] = true
         bfsQueue.add(depIdx)
-
-  # bfsQueue now holds all transitively reachable node indices (BFS order).
-  # Sort by dependency depth ascending so dependencies are processed before
-  # dependents — required for correct vault hydration cascade.
   var reachableIndices = bfsQueue
   sort(reachableIndices, proc(a, b: int): int {.noSideEffect.} =
     dependencyDepths[a] - dependencyDepths[b]
   )
-
   let totalPrimingNodes = reachableIndices.len
   var primedCount = 0
   for nodeIdx in reachableIndices:
-    let depth = dependencyDepths[nodeIdx]
-    let node = state.nodes[nodeIdx]
-    let requestIdx = findRequestIndex(requests, node.id)
-    var ownValid = false
-    var vaultPath = ""
-    if requestIdx >= 0:
-      let hydration = hydrateVaultRecord(node, requests[requestIdx], vaultDir, hydrationCache)
-      vaultPath = hydration.vaultPath
-      if hydration.valid:
-        ownValid = true
-        promoteNodeToVault(
-          state,
-          node.id,
-          axiomFormula(hydration.spec.smtlib2)
-        )
-      else:
-        syncNodeAxiomFromVault(
-          state,
-          node.id,
-          vaultPath,
-          resolveProofFingerprint(requests[requestIdx])
-        )
-    else:
-      ownValid = false
-      setNodeStale(state, node.id, true)
-    var dependenciesValid = true
-    for dependencyId in node.dependencyIds:
-      let dependencyIdx = findNodeIndex(nodeIndexTable, dependencyId)
-      if dependencyIdx < 0 or state.nodes[dependencyIdx].isStale or
-          not stateHasVaultEntry(state, dependencyId):
-        dependenciesValid = false
-        break
-    let transitivelyValid = ownValid and dependenciesValid
-    setNodeStale(state, node.id, not transitivelyValid)
-    if transitivelyValid:
-      let injected = stateCollectDependencyAxioms(state, state.nodes[nodeIdx])
-      let requestObj = AxiomProofRequest(
-        nodeId: sorterNodeIdString(node.id),
-        ownSourceCode: requests[requestIdx].sourceCode,
-        stateValue: requests[requestIdx].stateValue,
-        inputDelta: requests[requestIdx].inputDelta,
-        dependencyAxioms: (if node.dependencyIds.len > 0: toGatewayDependencyAxioms(injected) else: @[]),
-        expectedSmtlib2: requests[requestIdx].expectedSmtlib2,
-        timeoutMs: requests[requestIdx].timeoutMs,
-        solverCommand: requests[requestIdx].solverCommand,
-        solverArgs: requests[requestIdx].solverArgs,
-        injectContradiction: requests[requestIdx].injectContradiction
-      )
-      let nodeReport = OrchestrationNodeReport(
-        nodeId: node.id,
-        dependencyDepth: depth,
-        usesDependencyVault: node.dependencyIds.len > 0,
-        readsDependencySource: false,
-        injectedAxioms: injected,
-        status: orchestrationVerified,
-        vaultPath: vaultPath,
-        cacheHit: true,
-        smtlib2: buildInjectedSmtlib2(requestObj)
-      )
-      addNodeReport(report, progressSink, nodeReport, totalDepths, 0, 0)
-      addNodeExecutionStat(report, node.id, depth, 0'i64, 0'i64, true, orchestrationVerified, 0)
+    setNodeStale(state, state.nodes[nodeIdx].id, true)
     inc primedCount
     emitProgress(progressSink, OrchestrationProgressEvent(
       kind: orchestrationPrimingProgress,
-      dependencyDepth: depth,
+      dependencyDepth: dependencyDepths[nodeIdx],
       totalDepths: totalDepths,
       activeNodeCount: primedCount,
       workerCount: totalPrimingNodes,
-      nodeId: node.id,
+      nodeId: state.nodes[nodeIdx].id,
       status: orchestrationVerified,
       cacheHit: false,
       primedCount: primedCount

@@ -23,6 +23,18 @@ type
     complexityClass*: FunctionComplexityClass
     vacuityProven*: bool
     vkdFixed4*: string
+    ## Phase 1b: full work-unit identity + concrete certificate artifact. A
+    ## summary without both is a dependency hint, never a reusable cache hit.
+    workUnitFingerprint*: string
+    sourceClosureDigest*: string
+    toolchainDigest*: string
+    contractDigest*: string
+    workUnitExecutionConfigDigest*: string
+    artifactRef*: string
+    contentDigest*: string
+    artifactVerified*: bool
+    recordedStatus*: string
+    leanCompilerVerified*: bool
 
   SummaryCache* = Table[string, FunctionVerificationSummary]
 func makeCacheKey*(modulePath, functionName: string): string {.raises: [].} =

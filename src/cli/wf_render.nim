@@ -387,6 +387,29 @@ func jsonAxiomArray(values: seq[AxiomFormula]): JsonNode {.raises: [].} =
   result = newJArray()
   for value in values:
     result.add(newJString(axiomFormulaString(value)))
+func jsonReuseRecord(record: NodeReuseRecord): JsonNode {.raises: [].} =
+  %*{
+    "subjectFingerprint": record.subjectFingerprint,
+    "workUnitFingerprint": record.workUnitFingerprint,
+    "sourceClosureDigest": record.sourceClosureDigest,
+    "toolchainDigest": record.toolchainDigest,
+    "contractDigest": record.contractDigest,
+    "workUnitExecutionConfigDigest": record.workUnitExecutionConfigDigest,
+    "executionBundleFingerprint": record.executionBundleFingerprint,
+    "executionConfigDigest": record.executionConfigDigest,
+    "toolchainIdentity": record.toolchainIdentity,
+    "artifactRef": record.artifactRef,
+    "contentDigest": record.contentDigest,
+    "artifactVerified": record.artifactVerified,
+    "recordedStatus": record.recordedStatus,
+    "leanCompilerVerified": record.leanCompilerVerified,
+    "validatedAtEpoch": record.validatedAtEpoch
+  }
+func withNodeReuseIdentity(nodeJson: JsonNode; nodeReport: OrchestrationNodeReport): JsonNode {.raises: [].} =
+  nodeJson["subjectFingerprint"] = %nodeReport.subjectFingerprint
+  if nodeReport.reuseRecord.hasRecord:
+    nodeJson["reuseRecord"] = jsonReuseRecord(nodeReport.reuseRecord)
+  nodeJson
 func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFunctions: int = 0): JsonNode {.raises: [CatchableError].} =
   let finalState = report.finalState
   var rawVerified = 0
@@ -467,7 +490,7 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
         inc tierCounts[nodeReport.assuranceTier]
       else:
         tierCounts[nodeReport.assuranceTier] = 1
-    nodeReports.add(%*{
+    nodeReports.add(withNodeReuseIdentity(%*{
       "nodeId": sorterNodeIdString(nodeReport.nodeId),
       "label": verifyWorkflowLabelFromNodeId(finalState, nodeReport.nodeId),
       "dependencyDepth": nodeReport.dependencyDepth,
@@ -485,7 +508,7 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
       "evidenceLogJson": nodeReport.evidenceLogJson,
       "assuranceTier": nodeReport.assuranceTier,
       "tierResolution": nodeReport.tierResolution
-    })
+    }, nodeReport))
   let verifiedCount = int(computeVerified(rawVerified, inductiveValidCount, vacuousCount))
   let nodeExecutionStats = newJArray()
   for nodeStat in report.executionStats.nodeStats:

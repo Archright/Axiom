@@ -1,8 +1,8 @@
 {
   "generatorVersion": 2,
-  "generatedAt": "2026-12-08T10:32:22Z",
-  "commitCount": 1886,
-  "gitHash": "07afbaf",
+  "generatedAt": "2026-12-11T10:53:18Z",
+  "commitCount": 2070,
+  "gitHash": "9d31ea4",
   "hooksPath": ".githooks",
   "z3Version": "4.13.3",
   "glibcVersion": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
@@ -53,6 +53,7 @@
     "cli/git_cli.nim",
     "cli/install_ax_cas.nim",
     "cli/io_cli.nim",
+    "cli/kani_lane_cli.nim",
     "cli/landing_cli.nim",
     "cli/lean_verify_cmd.nim",
     "cli/lifecycle.nim",
@@ -1454,8 +1455,8 @@
     "validate_runners.nim",
     "verification_auditor_gate.nim"
   ],
-  "featureManifestMtime": 1796715688,
-  "newestFeatureMtime": 1796715690,
+  "featureManifestMtime": 1796972766,
+  "newestFeatureMtime": 1796972774,
   "nimblePackage": "axiom",
   "nimVersion": "Nim Compiler Version 2.2.10 [Linux: amd64]"
 }

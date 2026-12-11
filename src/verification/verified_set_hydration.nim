@@ -25,10 +25,72 @@ import core/types/certificate_types
 import core/types/verification_tier
 import core/proof/proof_integrity   # KernelScopeInfo, symbolInKernelScope
 import core/trusted/authoritative_hydration
+import core/verified_axioms/verified_axioms
+import verification/accounting/run_accounting
+import verification/certificate_identity
+import verification/obligation/identity
 
 func isVerifiedCertificateStatus(status: string): bool {.inline.} =
   status == "certGreen" or status == "certVerifiedAxiom" or
   status == "certLeanVerified" or status == "certDualVerified"
+
+func certIdentityMatches*(
+  node: JsonNode;
+  expectedIdentity: Option[WorkUnitIdentity];
+  ctx: ReuseVerificationContext
+): bool {.raises: [].} =
+  ## Fail-closed Phase 1b gate: a certificate is reuse-capable only when it
+  ## carries the same signed full WorkUnitIdentity as the current unit AND the
+  ## current reuse context is measured. Legacy specs/certs without the marker
+  ## never match.
+  if expectedIdentity.isNone:
+    return false
+  let certIdentity = reuseIdentityFromCert(node)
+  if certIdentity.isNone:
+    return false
+  let expected = expectedIdentity.get()
+  let actual = certIdentity.get()
+  if string(actual.sourceClosureDigest) != string(expected.sourceClosureDigest) or
+      string(actual.toolchainDigest) != string(expected.toolchainDigest) or
+      string(actual.contractDigest) != string(expected.contractDigest) or
+      string(actual.executionConfigDigest) != string(expected.executionConfigDigest) or
+      string(actual.fingerprint) != string(expected.fingerprint):
+    return false
+  ctx.executionBundleFingerprint.len > 0 and
+    ctx.executionConfigDigest.len > 0 and
+    ctx.toolchainIdentity.len > 0 and
+    ctx.currentEpoch.len > 0
+
+func certAxiomLinked*(node: JsonNode): bool {.raises: [].} =
+  ## certVerifiedAxiom is trust, not Z3/Lean evidence. It is admissible only
+  ## with the registry-linked identity required by the certificate hard gate.
+  let axiomId = node.getOrDefault("axiomId").getStr("")
+  let axiomVersion = node.getOrDefault("axiomVersion").getStr("")
+  let axiomHash = node.getOrDefault("axiomHash").getStr("")
+  if axiomId.len == 0 or axiomVersion.len == 0 or axiomHash.len == 0:
+    return false
+  if not verifyAxiomHash(axiomId, axiomHash):
+    return false
+  let axiomOpt = lookupAxiom(axiomId)
+  axiomOpt.isSome and axiomOpt.get().axiomVersion == axiomVersion
+
+func certificateReuseEvidenceAccepted(
+  node: JsonNode;
+  expectedIdentity: Option[WorkUnitIdentity];
+  ctx: ReuseVerificationContext
+): bool {.raises: [].} =
+  if not certIdentityMatches(node, expectedIdentity, ctx):
+    return false
+  let status = node.getOrDefault("status").getStr("")
+  if status == "certVerifiedAxiom" and not certAxiomLinked(node):
+    return false
+  if not statusConsistentWithEvidence(node):
+    return false
+  if status == "certDualVerified":
+    let ev = certificateEvidenceFromJson(node)
+    if not (ev.z3Passed and ev.leanVerified):
+      return false
+  true
 
 proc moduleContentForHydration(
   modulePath: string;
@@ -108,6 +170,8 @@ proc certificateAccepted(
   node: JsonNode;
   analysis: TopologyAnalysis;
   contentResolver: ModuleContentResolver;
+  expectedIdentity: Option[WorkUnitIdentity];
+  reuseContext: ReuseVerificationContext;
   config: HydrationConfig = defaultHydrationConfig
 ): bool {.raises: [], axiomEffect: IOEffect, tags: [RootEffect, AxiomIOEffect, IOEffect].} =
   let modulePath = node.getOrDefault("modulePath").getStr("")
@@ -119,15 +183,15 @@ proc certificateAccepted(
   if not isVerifiedCertificateStatus(status):
     return false
 
+  if not certificateReuseEvidenceAccepted(node, expectedIdentity, reuseContext):
+    return false
+
   let solverMeta = node.getOrDefault("solverMeta")
   let leanVerified = (
     not solverMeta.isNil and
     solverMeta.kind == JObject and
     solverMeta.getOrDefault("leanCompilerVerified").getBool(false)
   )
-  # P0 invariant: certGreen without dual Z3∧Lean evidence must be rejected.
-  if not statusConsistentWithEvidence(node):
-    return false
 
   # Soundness Gatekeeper: Lean-only verification without vacuityProven is NOT sufficient.
   # leanCompilerVerified only means compilation success, not proof correctness.
@@ -178,39 +242,27 @@ proc hydrateVerifiedSetFromProofVault*(
   internPool: InternPoolSnapshot;
   analysis: TopologyAnalysis;
   contentResolver: ModuleContentResolver;
-  scope: KernelScopeInfo;              # NEW: SSOT kernel scope for VKD numerator alignment
-  claimsDir: string = ""               # Phase-5b: claim-authoritative source. When non-empty
-                                        # and claims exist, this path wins over the legacy
-                                        # certificate scan. Claim→ClaimStore→VerifiedSet is
-                                        # authoritative; Certificate→VerifiedSet is the
-                                        # deprecated fallback being phased out.
+scope: KernelScopeInfo;              # NEW: SSOT kernel scope for VKD numerator alignment
+  claimsDir: string = "";              # Retained for source compatibility; PR-B DISABLES
+                                        # claim-based reuse. Claims carry no work-unit
+                                        # identity, so they cannot establish a cache hit.
+  expectedIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity]();
+  reuseContext: ReuseVerificationContext = defaultReuseVerificationContext()
 ): VerifiedSet {.raises: [], axiomEffect: IOEffect, tags: [RootEffect, AxiomIOEffect, IOEffect].} =
   ## Scan ``vaultDir/*.json`` and populate a VerifiedSet of nodes whose
-  ## certificates are valid. Legacy v1 certificates without sourceHash are
-  ## accepted through a migration bridge.
-  ##
-  ## When ``claimsDir`` is non-empty, the claim-authoritative path is tried
-  ## first: if any PROVED claims are found, the certificate scan is skipped
-  ## entirely and the claim-derived VerifiedSet is returned immediately.
-  ## This makes the Claim the authoritative source of "verified" status.
-  ## The certificate-based path remains as the fallback when no claims exist
-  ## (backward-compatible default).
+  ## certificates carry the SAME full WorkUnitIdentity as the current run.
+  ## Legacy v1/v2 certificates, unsigned specs, and claims are NOT reusable:
+  ## they have no signed work-unit identity and are cold evidence only.
   ##
   ## Certificates for node IDs not present in the current source tree are
   ## silently ignored (stale historical artifacts).
   result = initVerifiedSet(analysis.verificationQueue.len)
 
-  # Claim-authoritative branch (Phase-5b): if claims exist, they win.
-  if claimsDir.len > 0:
-    let (claimStore, claimVerified) = hydrateVerifiedSetFromClaims(claimsDir)
-    if claimVerified.len > 0:
-      for subjectId in claimVerified:
-        let nodeIdOpt = nodeIdForSorter(internPool, sorterNodeId(subjectId))
-        if nodeIdOpt.isSome:
-          result.incl(nodeIdOpt.get())
-      return result
+  # PR-B: claim reuse is deliberately disabled. `claimsDir` is retained only
+  # for caller compatibility; it never contributes a verified unit here.
+  discard claimsDir
 
-  if vaultDir.len == 0:
+  if vaultDir.len == 0 or expectedIdentities.len == 0:
     return result
 
   let pattern = joinPath(vaultDir, "*.json")
@@ -228,7 +280,19 @@ proc hydrateVerifiedSetFromProofVault*(
     let node = nodeOpt.get()
     if node.kind != JObject:
       continue
-    if not certificateAccepted(node, analysis, contentResolver):
+    let modulePath = node.getOrDefault("modulePath").getStr("")
+    let functionName = node.getOrDefault("functionName").getStr("")
+    if modulePath.len == 0 or functionName.len == 0:
+      continue
+    let subjectKey = modulePath & "::" & functionName
+    let nodeIdOpt = nodeIdForSorter(internPool, sorterNodeId(subjectKey))
+    if nodeIdOpt.isNone:
+      continue
+    let expected = if expectedIdentities.hasKey(subjectKey):
+      some(expectedIdentities.getOrDefault(subjectKey))
+    else:
+      none(WorkUnitIdentity)
+    if not certificateAccepted(node, analysis, contentResolver, expected, reuseContext):
       continue
 
     # SSOT kernel filter: only include certificates whose symbol is in the
@@ -240,17 +304,14 @@ proc hydrateVerifiedSetFromProofVault*(
     if scope.kernelSymbols.len > 0 and not symbolInKernelScope(node, scope):
       continue
 
-    let modulePath = node.getOrDefault("modulePath").getStr("")
-    let functionName = node.getOrDefault("functionName").getStr("")
-    let nodeIdOpt = nodeIdForSorter(internPool, sorterNodeId(modulePath & "::" & functionName))
-    if nodeIdOpt.isNone:
-      continue
     result.incl(nodeIdOpt.get())
 
 proc vaultCertAxiom(
   node: JsonNode;
   analysis: TopologyAnalysis;
-  contentResolver: ModuleContentResolver
+  contentResolver: ModuleContentResolver;
+  expectedIdentities: Table[string, WorkUnitIdentity];
+  reuseContext: ReuseVerificationContext
 ): Option[tuple[key: string, smtlib2: string]] {.raises: [], axiomEffect: IOEffect, tags: [RootEffect, AxiomIOEffect, IOEffect].} =
   ## Validate a single vault certificate as a reusable axiom: it must be a
   ## verified status, evidence-consistent, source-matched (I-D), lean-verified,
@@ -261,8 +322,17 @@ proc vaultCertAxiom(
   let functionName = node.getOrDefault("functionName").getStr("")
   if modulePath.len == 0 or functionName.len == 0:
     return none(tuple[key: string, smtlib2: string])
+  let subjectKey = modulePath & "::" & functionName
+  let expectedIdentity = if expectedIdentities.hasKey(subjectKey):
+    some(expectedIdentities.getOrDefault(subjectKey))
+  else:
+    none(WorkUnitIdentity)
   let status = node.getOrDefault("status").getStr("")
   if not isVerifiedCertificateStatus(status):
+    return none(tuple[key: string, smtlib2: string])
+  if not certIdentityMatches(node, expectedIdentity, reuseContext):
+    return none(tuple[key: string, smtlib2: string])
+  if status == "certVerifiedAxiom" and not certAxiomLinked(node):
     return none(tuple[key: string, smtlib2: string])
   if not statusConsistentWithEvidence(node):
     return none(tuple[key: string, smtlib2: string])
@@ -285,7 +355,9 @@ proc vaultCertAxiom(
 proc loadVerifiedAxiomsFromProofVault*(
   vaultDir: string;
   contentResolver: ModuleContentResolver;
-  analysis: TopologyAnalysis = TopologyAnalysis()
+  analysis: TopologyAnalysis = TopologyAnalysis();
+  expectedIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity]();
+  reuseContext: ReuseVerificationContext = defaultReuseVerificationContext()
 ): Table[string, AxiomFormula] {.raises: [], axiomEffect: IOEffect, tags: [RootEffect, AxiomIOEffect, IOEffect].} =
   ## Scan ``vaultDir/*.json`` and build a node-id → axiom table for verified
   ## certificates that contain an ``smtlib2`` field. This lets the engine
@@ -310,7 +382,8 @@ proc loadVerifiedAxiomsFromProofVault*(
     let nodeOpt = readJsonFile(path)
     if nodeOpt.isNone:
       continue
-    let axiomOpt = vaultCertAxiom(nodeOpt.get(), analysis, contentResolver)
+    let axiomOpt = vaultCertAxiom(nodeOpt.get(), analysis, contentResolver,
+      expectedIdentities, reuseContext)
     if axiomOpt.isSome:
       result[axiomOpt.get().key] = axiomFormula(axiomOpt.get().smtlib2)
 

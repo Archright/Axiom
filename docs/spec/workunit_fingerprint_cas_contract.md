@@ -122,11 +122,39 @@ from the base configuration as invisible.
 This is readiness prerequisite 3a. It performs no CAS read, write, reuse, or
 promotion. Prerequisite 3b, the CAS reuse integration, remains deferred.
 
-### 2.5 Implementation status — Phase 1 producers (#697)
+### 2.5 Implementation status — Phase 1a producers + Phase 1b reuse binding (#697)
 
-The Phase 1 producer layer is implemented as a faithful projection of this
-contract. It does **not** wire any reuse path or emit a `ReuseRecord` yet; that
-integration remains a separate phase.
+The Phase 1a producer layer is a faithful projection of this contract. Phase 1b
+wires the full `WorkUnitIdentity` into the certificate, summary-cache, and node
+report paths. A reuse decision is made only when all four CAS inputs and the
+composed fingerprint are present and match the current run.
+
+Phase 1b binding:
+
+- A certificate that carries a full identity adds the signed extension fields
+  `reuseContract = "workunit-v1"`, `sourceClosureDigest`, `toolchainDigest`,
+  `contractDigest`, `workUnitExecutionConfigDigest`, and
+  `workUnitFingerprint` to the v3 certificate identity projection. Legacy and
+  strict-only certificates keep their existing 13/16-field identity unchanged;
+  stripping or adding the marker breaks the identity recompute (fail-closed).
+- A process-local summary is reusable only when it carries the same full
+  identity, a concrete certificate `artifactRef`, a canonical `contentDigest`,
+  `artifactVerified = true`, `recordedStatus = "verified"`, and
+  `leanCompilerVerified = true`. A summary without all of these is a dependency
+  hint, never a cache hit.
+- `NodeReuseRecord` carries the full identity, the run-level execution context,
+  the artifact reference/content digest, and the terminal evidence flags. The
+  canonical accounting consumer (`run_accounting.verifyReuseRecord`) still
+  applies its five conditions unchanged; the full `WorkUnitFingerprint` gates
+  whether a record is emitted, not the accounting condition set.
+- Hydration is fail-closed: a legacy certificate (no marker), a malformed
+  extension, an absent expected identity, an unmeasured reuse context, or any
+  CAS-input mismatch produces a cache miss and re-execution.
+- `AxiomSpec` carries the same identity fields for the vault-spec path. A spec
+  without a full identity never hydrates. There is currently no Phase 1b writer
+  that emits the identity fields into a spec, so the spec path remains disabled
+  in practice until a signed spec artifact producer is added; the spec document
+  itself is not a signed authority.
 
 - Typed inputs live in `src/verification/obligation/identity.nim`:
   `SourceClosureDigest`, `ToolchainDigest`, `ContractDigest`,

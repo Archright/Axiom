@@ -19,6 +19,7 @@ import core/trusted/claim_store_persist
 import core/trusted/claim_authority
 import core/trusted/assurance_profile
 import core/proof/proof_integrity
+import core/axiom_pragmas
 import verification/verified_set_hydration
 
 func makeHydrationSymbol(
@@ -141,7 +142,7 @@ suite "AuthoritativeHydration":
   ])
   let snapshot = buildSnapshot(analysis)
 
-  test "claim-authoritative path returns ONLY proved subject when claimsDir is set":
+  test "claims are cold evidence in PR-B: claimed subjects are NOT reused":
     let tmpDir = getTempDir() / ("axiom_claim_auth_" & $getCurrentProcessId())
     discard existsOrCreateDirOpt(tmpDir)
 
@@ -160,7 +161,7 @@ suite "AuthoritativeHydration":
     let provedNodeId = nodeIdForSorter(snapshot, sorterNodeId("src/authoritative.nim::proved"))
     let unknownNodeId = nodeIdForSorter(snapshot, sorterNodeId("src/authoritative.nim::unknown"))
 
-    check provedNodeId.isSome and verified.contains(provedNodeId.get())
+    check provedNodeId.isSome and not verified.contains(provedNodeId.get())
     check unknownNodeId.isNone or not verified.contains(unknownNodeId.get())
 
     removeDir(tmpDir)

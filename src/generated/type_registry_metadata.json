@@ -13568,6 +13568,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/wf_render.nim",
+      "name": "jsonReuseRecord",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/wf_render.nim",
       "name": "layerOutcomeLabel",
@@ -13799,6 +13813,20 @@
       "returnType": "int",
       "smtSort": "Int",
       "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/wf_render.nim",
+      "name": "withNodeReuseIdentity",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": true,
@@ -109726,6 +109754,36 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[WorkUnitIdentity, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "captureWorkUnitIdentityForEntry",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[WorkUnitIdentity, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[WorkUnitRunContext, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "captureWorkUnitRunContext",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[WorkUnitRunContext, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "ExecutionConfigDigest",
       "module": "src/verification/accounting/execution_context.nim",
       "name": "computeExecutionConfigDigest",
@@ -110443,6 +110501,20 @@
       "resultConstraintTemplate": "(>= (seq.len result) 0)",
       "returnType": "seq[JsonNode]",
       "smtSort": "(Seq JsonNode)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/verification/accounting/run_accounting.nim",
+      "name": "workUnitIdentityReasons",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
       "typeCategory": "seq"
     },
     {
@@ -113461,6 +113533,36 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/batch_uap/certificate_hydration_runner.nim",
+      "name": "attemptCertificateHydration",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/batch_uap/certificate_hydration_runner.nim",
+      "name": "prepareCertificateHydration",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/batch_uap/certificate_hydration_runner.nim",
@@ -113474,6 +113576,21 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option JsonNode",
+      "module": "src/verification/batch_uap/certificate_hydration_runner.nim",
+      "name": "trustedHydrationCertificate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[JsonNode]",
+      "smtSort": "(Option JsonNode)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,
@@ -114221,6 +114338,52 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "applyCertificateArtifactEvidence",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "applyWorkUnitIdentity",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "OrchestrationNodeReport",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "cachedSummaryNodeReport",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "OrchestrationNodeReport",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
       "name": "depthWorker",
       "negativeConstraints": [
         "result does not exist in this function's scope",
@@ -114283,6 +114446,22 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "reclassifyCertNoObligation",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
       "name": "runParallelDepthBatchUap",
       "negativeConstraints": [
         "result does not exist in this function's scope",
@@ -114293,6 +114472,35 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[wroteOk: bool, path: string]",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "writeParallelCertificate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[wroteOk: bool, path: string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option OrchestrationNodeReport",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "cachedReuseReport",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[OrchestrationNodeReport]",
+      "smtSort": "(Option OrchestrationNodeReport)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,
@@ -114434,6 +114642,20 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "ProvenOutput",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "FunctionVerificationSummary",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "summaryWithCertificateArtifact",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "FunctionVerificationSummary",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -117199,6 +117421,22 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/cert_writer.nim",
+      "name": "attachWorkUnitIdentity",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/cert_writer.nim",
@@ -117619,6 +117857,48 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "NodeReuseRecord",
+      "module": "src/verification/certificate_hydration.nim",
+      "name": "certReuseRecord",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "NodeReuseRecord",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "CertificateArtifactEvidence",
+      "module": "src/verification/certificate_hydration.nim",
+      "name": "certificateArtifactEvidence",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "CertificateArtifactEvidence",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[nodeId: string, record: CertificateHydrationRecord]",
+      "module": "src/verification/certificate_hydration.nim",
+      "name": "certificateHydrationRecord",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[nodeId: string, record: CertificateHydrationRecord]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/verification/certificate_hydration.nim",
       "name": "collectTransitiveSourceHashes",
@@ -117720,6 +118000,35 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/certificate_hydration.nim",
+      "name": "summaryReusable",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "NodeReuseRecord",
+      "module": "src/verification/certificate_hydration.nim",
+      "name": "summaryReuseRecord",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "NodeReuseRecord",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/verification/certificate_identity.nim",
       "name": "compV3Identity",
@@ -117730,6 +118039,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option WorkUnitIdentity",
+      "module": "src/verification/certificate_identity.nim",
+      "name": "reuseIdentityFromCert",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[WorkUnitIdentity]",
+      "smtSort": "(Option WorkUnitIdentity)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,
@@ -130972,6 +131296,20 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/verification/obligation/identity.nim",
+      "name": "canonicalWorkUnitFingerprint",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/obligation/identity.nim",
       "name": "canonicalizeEnvValue",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -131153,6 +131491,17 @@
       "returnType": "Result[ToolchainDigest, string]",
       "smtSort": "Int",
       "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/verification/obligation/identity.nim",
+      "name": "nibble",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
     },
     {
       "hasAxiomHint": false,
@@ -147901,6 +148250,36 @@
       "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/verified_set_hydration.nim",
+      "name": "certAxiomLinked",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/verified_set_hydration.nim",
+      "name": "certIdentityMatches",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/verified_set_hydration.nim",
       "name": "certPassesStrictnessMode",
       "negativeConstraints": [
         "result >= 0 is invalid — Bool is not numeric",
@@ -147932,6 +148311,21 @@
       "leanType": "Bool",
       "module": "src/verification/verified_set_hydration.nim",
       "name": "certificateAccepted",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/verified_set_hydration.nim",
+      "name": "certificateReuseEvidenceAccepted",
       "negativeConstraints": [
         "result >= 0 is invalid — Bool is not numeric",
         "Use '(= result true) or (= result false)' instead"
