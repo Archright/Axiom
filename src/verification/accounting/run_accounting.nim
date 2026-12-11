@@ -29,11 +29,13 @@
 ##   projections of (CanonicalRunResult, PreRunContext) — the last-wave
 ##   document is never a data source anywhere.
 ##
-## Read path (restored state): this module owns the two PURE halves only —
-## revalidateRestoredStateIdentity (identity re-measurement, §15.3),
-## demoteRestoredReusedUnits (drop the REUSED satisfactions it cannot
-## establish) and runAccountingFromJson (re-hydrate the persisted
-## `runAccounting` block). The verdict on the restored state is decided by
+## Read path (restored state): this module owns the PURE halves only —
+## revalidateRestoredStateIdentity (state-level identity re-measurement,
+## §15.3 (b)(c)(e)), the row-level half of demoteRestoredReusedUnits (drop the
+## REUSED satisfactions whose persisted subject/reuseRecord binding it cannot
+## establish, §15.3 (a)-(e)) and runAccountingFromJson (re-hydrate the
+## persisted `runAccounting` block). The verdict on the restored state is
+## decided by
 ## verification_decision_authority.evaluateRestoredStateRunOutcome — this
 ## module still never derives a gate verdict (§17.1).
 
@@ -368,6 +370,50 @@ func verifyReuseRecord*(row: JsonNode; ctx: ReuseVerificationContext): ReuseVeri
   result.ok = result.reasons.len == 0
 
 # ---------------------------------------------------------------------------
+# Read-path subject binding — the per-row half of the §15.3 conditions
+# ---------------------------------------------------------------------------
+## `verifyReuseRecord` is the per-row verifier, but the persisted
+## `runAccounting` unit rows do not carry `subjectFingerprint`/`reuseRecord`.
+## The persisted `nodeReports` rows do (PR-B emits them via wf_render, and they
+## are the same rows the reducer consumed at execution time), so the read path
+## re-verifies the REUSED units against those rows. A missing cache-hit row, a
+## missing record, or any §15.3 mismatch is fail-closed — never a satisfaction.
+
+func persistedCacheHitRows(
+  stateJson: JsonNode;
+  unitId: string
+): seq[JsonNode] {.raises: [].} =
+  ## Persisted node-report rows for `unitId` that claim a cache hit. Only these
+  ## carry the subject fingerprint + reuse record the §15.3 basis is read from.
+  result = @[]
+  if stateJson.isNil or stateJson.kind != JObject: return
+  let rows = stateJson{"nodeReports"}
+  if rows.isNil or rows.kind != JArray: return
+  for row in rows.elems:
+    if row.isNil or row.kind != JObject: continue
+    if safeGetStr(row, "nodeId") != unitId: continue
+    if not safeGetBool(row, "cacheHit"): continue
+    result.add(row)
+
+func restoredReuseBindingReasons(
+  stateJson: JsonNode;
+  unitId: string;
+  ctx: ReuseVerificationContext
+): seq[string] {.raises: [].} =
+  ## Per-unit §15.3 (a)-(e) re-verification against the persisted row(s).
+  ## Mirrors the reducer's per-unit rule: every cache-hit row must pass; a unit
+  ## with no persisted cache-hit row has no basis at all.
+  let rows = persistedCacheHitRows(stateJson, unitId)
+  if rows.len == 0:
+    return @["no persisted cache-hit row binds the REUSED unit"]
+  var reasons: seq[string] = @[]
+  for row in rows:
+    for reason in verifyReuseRecord(row, ctx).reasons:
+      if reason notin reasons: reasons.add(reason)
+  reasons.sort()
+  result = reasons
+
+# ---------------------------------------------------------------------------
 # Execution identity envelope — the state-level half of the §15.3 conditions
 # ---------------------------------------------------------------------------
 ## `verifyReuseRecord` re-verifies a REUSE ROW against the current context. A
@@ -487,12 +533,24 @@ func projectRawCompleteness(acc: RunAccounting): RunOutcome {.raises: [].} =
 
 func demoteRestoredReusedUnits*(
   stateJson: JsonNode;
-  reval: RestoredStateRevalidation
+  reval: RestoredStateRevalidation;
+  ctx: ReuseVerificationContext
 ): int {.raises: [].} =
-  ## Demotion half of the restored-state fail-closed projection: every
-  ## REUSED-sourced SATISFIED unit of a state whose identity could NOT be
-  ## re-validated against the current context (§15.3) loses its satisfaction →
-  ## PENDING + ssNone + anomaly.
+  ## Demotion half of the restored-state fail-closed projection.
+  ##
+  ## STATE-LEVEL: every REUSED-sourced SATISFIED unit of a state whose execution
+  ## identity could NOT be re-validated against the current context (§15.3
+  ## (b)(c)(e)) loses its satisfaction → PENDING + ssNone + anomaly.
+  ##
+  ## ROW-LEVEL (PR-C): even when the state envelope IS established, a REUSED
+  ## unit stays satisfied only when the persisted document still backs it — a
+  ## cache-hit node report row for the unit whose `subjectFingerprint` equals
+  ## the `reuseRecord.subjectFingerprint` and whose record passes the full
+  ## §15.3 re-verification against `ctx`. A missing row/record or any mismatch
+  ## demotes that unit (fail-closed). The persisted `runAccounting` unit row
+  ## does not carry this evidence, so it is read from the document's
+  ## `nodeReports` — the same rows the reducer consumed at execution time; no
+  ## duplicate state is persisted.
   ##
   ## NO VERDICT IS WRITTEN HERE. The run verdict/basis/gateVerdict belong to
   ## verification_decision_authority (INV-X1 inversion, contract §9): this
@@ -505,26 +563,27 @@ func demoteRestoredReusedUnits*(
   ## cache-derived, so a real fresh execution keeps its SATISFIED row and its
   ## place in FreshExecutionObservedSet.
   ##
-  ## The returned count is the deciding observable of the read path: 0 means the
-  ## state carried no REUSED satisfaction at all, which is exactly the case a
-  ## reused-vs-fresh fixture cannot reach (and the case in which the demotion
-  ## says nothing about the verdict).
+  ## The returned count is the deciding observable of the read path: 0 means
+  ## nothing was demoted, which is exactly the case a reused-vs-fresh fixture
+  ## cannot reach on an established envelope (and the case in which the
+  ## demotion says nothing about the verdict).
   result = 0
-  if reval.established:
-    ## Nothing to fail closed: an established re-validation is the ONE path that
-    ## preserves the state exactly as recorded (contract §17.1). Encoding it
-    ## here keeps the projection total instead of relying on every caller to
-    ## remember the branch.
-    return
   if stateJson.isNil or stateJson.kind != JObject: return
   let ra = stateJson{"runAccounting"}
   if ra.isNil or ra.kind != JObject: return
   let units = ra{"units"}
+  var bindingAnomalies: seq[string] = @[]
   if not units.isNil and units.kind == JArray:
     for row in units.elems:
       if row.isNil or row.kind != JObject: continue
       if row{"satisfactionSource"}.getStr("") != $ssReused: continue
       if row{"verificationOutcome"}.getStr("") != $voSatisfied: continue
+      if reval.established:
+        let uid = safeGetStr(row, "unitId")
+        let reasons = restoredReuseBindingReasons(stateJson, uid, ctx)
+        if reasons.len == 0: continue
+        bindingAnomalies.add("REUSED basis not established for unit " & uid &
+          " (" & reasons.join("; ") & ")")
       row["verificationOutcome"] = %($voPending)
       row["satisfactionSource"] = %($ssNone)
       inc result
@@ -538,9 +597,13 @@ func demoteRestoredReusedUnits*(
     ra["satisfiedCount"] = %max(0, safeGetInt(ra, "satisfiedCount") - result)
     ra["satisfiedByReused"] = %max(0, safeGetInt(ra, "satisfiedByReused") - result)
     ra["pendingCount"] = %(safeGetInt(ra, "pendingCount") + result)
-  ra["anomalies"] = %appendSortedUniqueAnomaly(
-    ra{"anomalies"},
-    "restored state identity not re-validated — " & reval.reasons.join("; "))
+  if reval.established:
+    for anomaly in bindingAnomalies:
+      ra["anomalies"] = %appendSortedUniqueAnomaly(ra{"anomalies"}, anomaly)
+  else:
+    ra["anomalies"] = %appendSortedUniqueAnomaly(
+      ra{"anomalies"},
+      "restored state identity not re-validated — " & reval.reasons.join("; "))
 
 func decisionFromStr(s: string): RequirementDecision {.raises: [].} =
   case s

@@ -331,15 +331,24 @@ func restoredStateFactGateActive(stateJson: JsonNode): bool {.raises: [].} =
 
 func evaluateRestoredStateRunOutcome*(
   stateJson: JsonNode;
-  reval: RestoredStateRevalidation
+  reval: RestoredStateRevalidation;
+  ctx: ReuseVerificationContext
 ): JsonNode {.raises: [].} =
   ## Restored-state read path — the §17 decision, owned by this module.
   ## Mutates and returns `stateJson`: demotes the REUSED satisfactions the
-  ## re-validation could not establish, then writes the authority-decided
+  ## re-validation could not establish (state-level (b)(c)(e) and per-row
+  ## (a)-(e) subject/reuseRecord binding), then writes the authority-decided
   ## `runOutcome` block (raw completeness projections + verdict/basis/
   ## gateVerdict) beside the re-validation telemetry.
+  ##
+  ## An ESTABLISHED envelope with nothing demoted requires no new decision: the
+  ## document is returned exactly as recorded (the behavior the read path had
+  ## before row-level binding). Only a demotion or an unbound envelope feeds a
+  ## fresh decision here.
   if stateJson.isNil or stateJson.kind != JObject: return stateJson
-  let demoted = demoteRestoredReusedUnits(stateJson, reval)
+  let demoted = demoteRestoredReusedUnits(stateJson, reval, ctx)
+  if reval.established and demoted == 0:
+    return stateJson
   let outcome = makeRunOutcomeVerdict(
     runAccountingFromJson(stateJson{"runAccounting"}),
     NoObligationProvenance(universeEnumerated: false, source: restoredStateSource),

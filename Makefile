@@ -153,6 +153,8 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/test_axiom_impl_void.
                   tests/unit/test_rust_lane_coverage_line.nim \
                   tests/unit/test_binop_unsigned.nim \
                   tests/unit/test_language_ban_gate.nim \
+                  tests/unit/test_layer_enforcement_expiry.nim \
+                  tests/unit/test_stale_cert_gate_scope.nim \
                   tests/unit/test_release_version_gate.nim \
                   tests/unit/test_rust_guard_attempt.nim \
                   tests/gateway/rust_lane_cli_acceptance_test.nim \

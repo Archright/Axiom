@@ -96440,6 +96440,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/gate/runners/layer_enforcement_gate.nim",
+      "name": "dateFormExpired",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/gate/runners/layer_enforcement_gate.nim",
       "name": "denyTrace",
@@ -110241,6 +110256,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "List JsonNode",
+      "module": "src/verification/accounting/run_accounting.nim",
+      "name": "persistedCacheHitRows",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[JsonNode]",
+      "smtSort": "(Seq JsonNode)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "RunOutcome",
       "module": "src/verification/accounting/run_accounting.nim",
       "name": "projectRawCompleteness",
@@ -110293,6 +110322,20 @@
       "returnType": "JsonNode",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/verification/accounting/run_accounting.nim",
+      "name": "restoredReuseBindingReasons",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
     },
     {
       "hasAxiomHint": false,
