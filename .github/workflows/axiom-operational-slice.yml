@@ -675,8 +675,8 @@ jobs:
           cat "$AXIOM_STATE_DIR/logs/prove.log"
           [ "$prove_exit" -eq 1 ] || fail "witness ax prove exited $prove_exit (expected 1)"
           grep -q 'KANI_CONTROL=SUCCESS' "$AXIOM_STATE_DIR/logs/prove.log" || fail "witness did not report KANI_CONTROL=SUCCESS"
-          WITNESS_STATE="$AXIOM_STATE_DIR/logs/ax_proof_state.json"
-          WITNESS_EVIDENCE="$AXIOM_STATE_DIR/logs/kani-c3/evidence.json"
+          WITNESS_STATE="$AXIOM_STATE_DIR/logs/kani-witness/ax_proof_state.json"
+          WITNESS_EVIDENCE="$AXIOM_STATE_DIR/logs/kani-witness/evidence.json"
           [ -f "$WITNESS_STATE" ] || fail "witness state missing"
           [ -f "$WITNESS_EVIDENCE" ] || fail "witness evidence missing"
           jq -e '
@@ -746,13 +746,13 @@ jobs:
             ${{ runner.temp }}/kani-c3-state/logs/kani-c3/evidence.json
             ${{ runner.temp }}/kani-c3-state/logs/kani-c3/c3-schema.json
             ${{ runner.temp }}/kani-c3-state/logs/kani-c3/kani-output.log
-            ${{ runner.temp }}/kani-c3-witness/logs/ax_proof_state.json
+            ${{ runner.temp }}/kani-c3-witness/logs/kani-witness/ax_proof_state.json
             ${{ runner.temp }}/kani-c3-witness/logs/prove.log
             ${{ runner.temp }}/kani-c3-witness/logs/report.json
             ${{ runner.temp }}/kani-c3-witness/logs/report.err
-            ${{ runner.temp }}/kani-c3-witness/logs/kani-c3/evidence.json
-            ${{ runner.temp }}/kani-c3-witness/logs/kani-c3/c3-schema.json
-            ${{ runner.temp }}/kani-c3-witness/logs/kani-c3/kani-output.log
+            ${{ runner.temp }}/kani-c3-witness/logs/kani-witness/evidence.json
+            ${{ runner.temp }}/kani-c3-witness/logs/kani-witness/witness-schema.json
+            ${{ runner.temp }}/kani-c3-witness/logs/kani-witness/kani-output.log
           retention-days: 14
           overwrite: true
 

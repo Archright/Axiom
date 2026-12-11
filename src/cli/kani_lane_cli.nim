@@ -590,7 +590,7 @@ proc persistKaniArtifacts*(statePath, evidencePath: string;
       if hadEvidence and oldEvidence.len > 0:
         try:
           writeFile(evidencePath, oldEvidence)
-        except CatchableError:
+        except CatchableError: # axiom:best-effort(rollback restore is best-effort; the original commit error is returned)
           discard
       elif fileExists(evidencePath):
         removeFile(evidencePath)
@@ -813,7 +813,7 @@ proc runKaniLaneCli*(projectAbs, stateRoot, target, features: string):
   var reuseContext = defaultReuseVerificationContext()
   try:
     reuseContext = captureReuseVerificationContext()
-  except CatchableError:
+  except CatchableError: # axiom:best-effort(reuse context capture is optional; canonical state still records defaults)
     discard
   if failureReason.len == 0 and not isWitness:
     let assertion = exactAssertionMetadata(parsed, target)
