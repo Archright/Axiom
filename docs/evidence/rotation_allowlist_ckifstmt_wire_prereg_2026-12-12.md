@@ -33,6 +33,8 @@ Already-allowed companions:
 
 A23 companions (the only outside paths):
 
+- `.github/workflows/axiom-operational-slice.yml`
+- `data/proof_ratchet_baseline.json`
 - `proofs/IR/ReferenceExtractor.lean`
 - `tests/verification/test_extraction_agreement.nim`
 - `docs/spec/certification_continuity_contract.md`
@@ -40,7 +42,7 @@ A23 companions (the only outside paths):
 
 ## Expected admission measurement
 
-The merge-group `ROT_ALLOWLIST` verdict must report exactly these four outside
+The merge-group `ROT_ALLOWLIST` verdict must report exactly these six outside
 paths and `allowlistOk=true`. An unexpected outside path is a new measurement
 requiring explicit correction before landing.
 
@@ -59,7 +61,15 @@ requiring explicit correction before landing.
   → `eaAgree` with Nim/Lean digest
   `7b58b9bcf88de23aa6ed759e3fdad6699323ac3d9d3ac654fca22ec032e11bea`.
 - `AXIOM_ALLOW_TYPE_REGISTRY_WRITE=1 bin/hermetic_build` regenerates the A6
-  registry for the four new helper symbols; the checked-in registry is committed.
+  registry for the new helper symbols; the checked-in registry is committed.
+- The fresh full-scope negative-control state measured after the change:
+  `proveExit=1`, `reportExit=1`, `verdict=FAIL`, `gateVerdict=FAIL`,
+  `verified=3`, `failed=1`; `fresh_prove_verdict` stays `UNKNOWN` (exit 3,
+  neutral) with counts `required=4`, `proved=3`, `unknown=10` and closure
+  `completedCount=3` / 18. `proof_ratchet --emit-baseline` re-emitted
+  `data/proof_ratchet_baseline.json`; the pinned fields in
+  `.github/workflows/axiom-operational-slice.yml` are updated in the same
+  generation (UPDATE-CONDITION #696 / DEBT#547).
 - The closure pin is re-anchored from the same generation with
   `bin/reanchor_pin --ref HEAD --write`, and `bin/reanchor_pin --ref HEAD`
   afterwards must report `OK no-drift`.

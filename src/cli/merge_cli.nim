@@ -883,14 +883,18 @@ const
     # (`src/verification/ast_wire.nim`, closure member) and its independent
     # Lean reference extractor to the tail-position value form that
     # `convertIfExprCanon` already lowers loss-free. The closure pin, A6
-    # generated registry, and `merge_cli` are already allowed. The four paths
+    # generated registry, and `merge_cli` are already allowed. The six paths
     # below are the remaining companions:
     # - the independent Lean extractor (INV-4 requires a separate update);
     # - the real differential fixture + unit wire contract;
-    # - the Phase 3.75 supported-kind row revision;
+    # - the Phase 3.75 supported-kind note (ASCII-only addendum);
+    # - the operational-slice pinned fresh-prove counts and the re-emitted
+    #   exact-inventory baseline (UPDATE-CONDITION #696 / DEBT#547);
     # - this amendment's prereg evidence.
     # Enumeration only -- no globs (A4 rule); non-member production src/
     # remains outside (A2 (i)). Authority: ADR-0025 Amendment A23.
+    ".github/workflows/axiom-operational-slice.yml",
+    "data/proof_ratchet_baseline.json",
     "docs/evidence/rotation_allowlist_ckifstmt_wire_prereg_2026-12-12.md",
     "docs/spec/certification_continuity_contract.md",
     "proofs/IR/ReferenceExtractor.lean",
