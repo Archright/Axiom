@@ -30,7 +30,7 @@ axiomLayer "verification"
 ## Fail-closed: a component that cannot be measured stays empty, so no reuse
 ## record and no restored state can match it.
 
-import std/[algorithm, os, strutils]
+import std/[algorithm, json, os, strutils]
 import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/types/results
@@ -121,6 +121,39 @@ proc captureHeadTreeOid*(repoRoot: string): Result[string, string] {.
   if not isHexLen(oid, 40):
     return err("captureHeadTreeOid: HEAD^{tree} is not a 40-hex tree OID: '" & oid & "'")
   ok(oid)
+
+const runSubjectSchema* = "axiom.run-subject.v1"
+  ## State-root provenance envelope: the Git subject a run was bound to.
+
+proc captureRunSubject*(repoRoot: string): Result[JsonNode, string] {.
+  raises: [CatchableError, OSError, Exception], axiomDecision, axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## The run-level Git subject, measured once at prove start. This is the
+  ## commit/tree pair the state document records; it is provenance for the
+  ## read path, not a replacement for the per-unit source closure. Any
+  ## unmeasured or non-canonical component fails closed, and a dirty tracked
+  ## worktree is not bound to a tree that does not contain its bytes.
+  let dirty = runGitOrErr(repoRoot, "status --porcelain --untracked-files=no")
+  if dirty.isErr:
+    return err("captureRunSubject: cannot inspect worktree: " & dirty.error)
+  if dirty.get.strip.len > 0:
+    return err("captureRunSubject: dirty tracked worktree; refusing to bind the run to a tree that does not contain it")
+  let commit = runGitOrErr(repoRoot, "rev-parse HEAD")
+  if commit.isErr:
+    return err("captureRunSubject: " & commit.error)
+  let tree = runGitOrErr(repoRoot, "rev-parse HEAD^{tree}")
+  if tree.isErr:
+    return err("captureRunSubject: " & tree.error)
+  let commitOid = commit.get.strip()
+  let treeOid = tree.get.strip()
+  if not isHexLen(commitOid, 40):
+    return err("captureRunSubject: HEAD is not a 40-hex commit OID: '" & commitOid & "'")
+  if not isHexLen(treeOid, 40):
+    return err("captureRunSubject: HEAD^{tree} is not a 40-hex tree OID: '" & treeOid & "'")
+  ok(%*{
+    "schemaVersion": runSubjectSchema,
+    "commit": commitOid,
+    "tree": treeOid})
 
 proc captureSourceClosureDigest*(
   repoRoot, treeOid, entryPath: string

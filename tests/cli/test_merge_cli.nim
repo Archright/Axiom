@@ -3244,3 +3244,104 @@ suite "adjudicateRotation -- Amendment A20 rotation companion (Phase 1b reuse hy
     let anchored = adjudicateRotation(h, b, h, some(b), some(h), a20Delta)
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
+
+suite "adjudicateRotation -- Amendment A21 rotation companion (PR-C subject binding)":
+  # PR-C's locally enumerated delta: five existing closure members, the rotation
+  # pin, the A6 generated registry, four already-allowed companions, the A21
+  # prereg, and three test companions outside the closure. A21 registers the
+  # prereg, the design-doc denominator correction, and the two tests.
+  func a21Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a21b01\tsrc/cli/axiom_engine.nim",
+      "100644 blob a21b02\tsrc/cli/merge_cli.nim",
+      "100644 blob a21b03\tsrc/cli/report_cli.nim",
+      "100644 blob a21b04\tsrc/verification/accounting/execution_context.nim",
+      "100644 blob a21b05\tsrc/verification/report_engine.nim")
+  func a21PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a21h01\tsrc/cli/axiom_engine.nim",
+      "100644 blob a21h02\tsrc/cli/merge_cli.nim",
+      "100644 blob a21h03\tsrc/cli/report_cli.nim",
+      "100644 blob a21h04\tsrc/verification/accounting/execution_context.nim",
+      "100644 blob a21h05\tsrc/verification/report_engine.nim")
+
+  let a21Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/evidence/rotation_allowlist_c1_prereg_2026-12-11.md",
+    "docs/spec/697_cache_recovery_design.md",
+    "src/cli/axiom_engine.nim",
+    "src/cli/merge_cli.nim",
+    "src/cli/report_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/accounting/execution_context.nim",
+    "src/verification/report_engine.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/report_engine_test.nim",
+    "tests/unit/test_bug_attribution_display.nim",
+    "tests/unit/test_certificate_lifecycle_v3_test.nim",
+    "tests/unit/work_unit_identity_test.nim"]
+
+  test "PR-C's local candidate delta (15 paths) -> ROTATION (allowlist OK)":
+    let b = a21Pin()
+    let h = a21PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a21Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A21's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a21Pin()
+    let h = a21PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      @["config/trusted_checker_closure.json",
+        "docs/adr/0025-gateway-landing-authority.md",
+        "docs/evidence/rotation_allowlist_c1_prereg_2026-12-11.md",
+        "docs/spec/697_cache_recovery_design.md",
+        "src/cli/merge_cli.nim",
+        "tests/cli/test_merge_cli.nim",
+        "tests/unit/test_bug_attribution_display.nim",
+        "tests/unit/test_certificate_lifecycle_v3_test.nim"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A21 admits enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a21Pin()
+    let h = a21PinH()
+    for sibling in @[
+      "docs/evidence/rotation_allowlist_c1_other.md",
+      "docs/spec/697_cache_recovery_design_extra.md",
+      "tests/unit/test_bug_attribution_display_extra.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/cli/axiom_engine.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A21 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a21Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["tests/unit/test_bug_attribution_display.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A21 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a21Pin()
+    let h = a21PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a21Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a21Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0

@@ -2984,6 +2984,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "resolveRunSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/axiom_engine.nim",
       "name": "resolveScopeLockPath",
@@ -109709,6 +109723,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[JsonNode, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "captureRunSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JsonNode, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[SourceClosureDigest, string]",
       "module": "src/verification/accounting/execution_context.nim",
       "name": "captureSourceClosureDigest",
@@ -139348,6 +139377,34 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/verification/report_engine.nim",
+      "name": "attachRunSubjectStatus",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "RunSubjectStatus",
+      "module": "src/verification/report_engine.nim",
+      "name": "compareRunSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "RunSubjectStatus",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Int",
       "module": "src/verification/report_engine.nim",
       "name": "computeReportExitCode",
@@ -139370,6 +139427,20 @@
       "returnType": "Result[JsonNode, string]",
       "smtSort": "Int",
       "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[ok: bool; commit, tree: string]",
+      "module": "src/verification/report_engine.nim",
+      "name": "parseRunSubjectFields",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[ok: bool; commit, tree: string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,

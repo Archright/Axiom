@@ -438,9 +438,9 @@ proc runReportCli*(args: seq[string]): Result[AxCommandCliResult, string] {.rais
     return err("report schemaVersion '" & existingVersion & "' != contract '" & axiomReportSchemaVersion & "' — report state was produced by an incompatible Axiom version")
 
   let repoRoot = findRepoRoot()
-  if not fileExists(repoRoot / ".axiom_root"):
-    return err("ax report must be executed within an Axiom repository worktree. " &
-               "Set AXIOM_ROOT env var or run from project root.")
+  if not fileExists(repoRoot / ".axiom_root"): return err("ax report must be executed within an Axiom repository worktree. Set AXIOM_ROOT env var or run from project root.")
+
+  discard attachRunSubjectStatus(stateJson, repoRoot)
 
   # ── Phase 3 single-canonical-wire (docs/spec/verification_density.md) ────
   # metrics.vkd is the ONLY user-facing VKD exposure and must equal the direct

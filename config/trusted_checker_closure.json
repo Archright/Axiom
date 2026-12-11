@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "832401b973cdcd544786f6166db6a193a697176c"
+      "sha": "f483105435352b2a4f745e7099761c910e8dc034"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "dd4a643a5cbb9baada488f9094b84bf8e862fea6"
+      "sha": "742218fc479fcc36132d6130a4f6c7e75258d8fd"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -254,7 +254,7 @@
     "src/cli/report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d00f676dff44c4d414274da5eb7d3c2fb45483e1"
+      "sha": "5ff41f2c1b3871069b5f5b302957175d0c85f17e"
     },
     "src/cli/report_format.nim": {
       "mode": "100644",
@@ -3414,7 +3414,7 @@
     "src/verification/accounting/execution_context.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c0220a90f8e721f25d700bc879c8d333779d488a"
+      "sha": "0d2d435fb0fb04a43946623f5d944be69771981e"
     },
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
@@ -4134,7 +4134,7 @@
     "src/verification/report_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f6bb2485a5cbcc622e6ef358bef4cc7cfd80756a"
+      "sha": "72f146371eeee939297416b5e2ceaa3cb825643a"
     },
     "src/verification/reporter.nim": {
       "mode": "100644",
