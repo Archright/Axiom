@@ -7203,8 +7203,7 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
     projections, displayContainer,
     (if findingEvidence.len > 0: findingEvidence else: nil),
     freshnessMarker,
-    waves.unitEvidence,
-    runSubject)
+    waves.unitEvidence, runSubject)
   if persisted.isErr():
     return err(persisted.error)
   ok(persisted.get)
@@ -7219,6 +7218,15 @@ proc canonicalProofExitCode(priorExit: int; reportJson: JsonNode): int {.
     requirePerfectAsi = getAxiomEnv(evRequirePerfectAsi) == "1",
     continueOnError = getAxiomEnv(evContinueOnError) == "1")
 
+proc resolveRunSubject(repoRoot: string): JsonNode {.
+    raises: [Exception, IOEffect], axiomEffect: IOEffect,
+    tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  let res = captureRunSubject(repoRoot)
+  if res.isErr:
+    logInfo("axiom_engine", "run subject unavailable; report will read UNBOUND: " &
+      res.error)
+  if res.isOk: res.get else: nil
+
 proc runProofPipeline*(
   task: ProofTask;
   cwdOverride: string;
@@ -7229,20 +7237,14 @@ proc runProofPipeline*(
   ## Refusals keep their class across the boundary: prepare-phase document
   ## refusals stay INVALID_INPUT; wave/engine failures become INTERNAL_ERROR.
   let sourceRoot = if cwdOverride.len > 0: cwdOverride else: getCurrentDir()
-  let runSubjectRes = captureRunSubject(sourceRoot)
-  let runSubject =
-    if runSubjectRes.isOk: runSubjectRes.get else: nil
-  if runSubjectRes.isErr:
-    logInfo("axiom_engine", "run subject unavailable; report will read UNBOUND: " &
-      runSubjectRes.error)
+  let runSubject = resolveRunSubject(sourceRoot)
   let prepareStartMs = getMonoTime().ticks
   let preparedRes = prepareProofRun(task, sourceRoot, shortcutStatePathOverride)
   if preparedRes.isErr():
     return err(preparedRes.error)
   logStage(skCliEntry, "", "prepare completed", elapsedMs=int((getMonoTime().ticks - prepareStartMs) div 1_000_000))
   var prepared = preparedRes.get()
-  var verifiedSet = prepared.verifiedSet
-  var frontier = prepared.frontier
+  var verifiedSet = prepared.verifiedSet; var frontier = prepared.frontier
 
   let waveInputs = makeWaveInputs(prepared, task, planPath)
   let wavesStartMs = getMonoTime().ticks
