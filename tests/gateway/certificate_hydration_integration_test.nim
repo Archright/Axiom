@@ -8,6 +8,8 @@
 
 import std/[unittest, os, json, tables, options, times, strutils]
 import verification/certificate_hydration
+import verification/accounting/run_accounting
+import verification/obligation/identity
 import core/proof/source_fingerprint
 import core/sorter/sorter_core
 import core/orchestrator/orchestrator_request_types
@@ -22,7 +24,39 @@ proc makeTempDir(): string =
   createDir(dir)
   dir
 
+let
+  testSourceClosure = repeat('a', 64)
+  testToolchain = repeat('b', 64)
+  testContract = repeat('c', 64)
+  testExecutionConfig = repeat('d', 64)
+  testWorkUnitFingerprint = repeat('e', 64)
+  testBundleFingerprint = repeat('f', 64)
+  testContractFingerprint = repeat('1', 64)
+  testContentDigest = repeat('9', 64)
+  testIdentity = WorkUnitIdentity(
+    sourceClosureDigest: SourceClosureDigest(testSourceClosure),
+    toolchainDigest: ToolchainDigest(testToolchain),
+    contractDigest: ContractDigest(testContract),
+    executionConfigDigest: ExecutionConfigDigest(testExecutionConfig),
+    fingerprint: WorkUnitFingerprint(testWorkUnitFingerprint))
+  testCtx = ReuseVerificationContext(
+    executionBundleFingerprint: testBundleFingerprint,
+    executionConfigDigest: testContractFingerprint,
+    toolchainIdentity: "test-toolchain",
+    currentEpoch: "test-epoch",
+    verifierBuildId: "test-build",
+    platform: "linux-amd64")
+
 proc writeCert(dir: string; name: string; data: JsonNode) =
+  if not data.hasKey("reuseContract"):
+    data["reuseContract"] = %"workunit-v1"
+    data["sourceClosureDigest"] = %testSourceClosure
+    data["toolchainDigest"] = %testToolchain
+    data["contractDigest"] = %testContract
+    data["workUnitExecutionConfigDigest"] = %testExecutionConfig
+    data["workUnitFingerprint"] = %testWorkUnitFingerprint
+    data["executionBundleFingerprint"] = %testBundleFingerprint
+    data["executionContractDigest"] = %testContractFingerprint
   writeFile(dir / name, pretty(data))
 
 proc makeNodeRequest(nodeId: SorterNodeId; sourceCode: string): OrchestrationProofRequest =
@@ -106,7 +140,7 @@ suite "topological hydration — all nodes hydrate":
 
     # Depth 0: C (leaf, no deps)
     check allDependenciesInVerifiedSet(@[], verifiedNodes) == true
-    let certC = findHydratableCertificate(certs, sorterNodeIdString(nodeIdC), reqC)
+    let certC = findHydratableCertificate(certs, sorterNodeIdString(nodeIdC), reqC, expectedIdentity = some(testIdentity), ctx = testCtx)
     check certC.isSome()
     check certC.get().winningStrategy == "manual"
     verifiedNodes[sorterNodeIdString(nodeIdC)] = true
@@ -115,7 +149,7 @@ suite "topological hydration — all nodes hydrate":
     # Depth 1: B (depends on C)
     let nodeBDeps = @[nodeIdC]
     check allDependenciesInVerifiedSet(nodeBDeps, verifiedNodes) == true
-    let certB = findHydratableCertificate(certs, sorterNodeIdString(nodeIdB), reqB)
+    let certB = findHydratableCertificate(certs, sorterNodeIdString(nodeIdB), reqB, expectedIdentity = some(testIdentity), ctx = testCtx)
     check certB.isSome()
     check certB.get().status == "certVerifiedAxiom"
     verifiedNodes[sorterNodeIdString(nodeIdB)] = true
@@ -124,7 +158,7 @@ suite "topological hydration — all nodes hydrate":
     # Depth 2: A (depends on B)
     let nodeADeps = @[nodeIdB]
     check allDependenciesInVerifiedSet(nodeADeps, verifiedNodes) == true
-    let certA = findHydratableCertificate(certs, sorterNodeIdString(nodeIdA), reqA)
+    let certA = findHydratableCertificate(certs, sorterNodeIdString(nodeIdA), reqA, expectedIdentity = some(testIdentity), ctx = testCtx)
     check certA.isSome()
     check certA.get().winningStrategy == "tautology"
     verifiedNodes[sorterNodeIdString(nodeIdA)] = true
@@ -185,7 +219,7 @@ suite "topological hydration — dependency gate":
     var hydratedCount = 0
 
     # Depth 0: C hydrates
-    let certC = findHydratableCertificate(certs, sorterNodeIdString(nodeIdC), reqC)
+    let certC = findHydratableCertificate(certs, sorterNodeIdString(nodeIdC), reqC, expectedIdentity = some(testIdentity), ctx = testCtx)
     check certC.isSome()
     verifiedNodes[sorterNodeIdString(nodeIdC)] = true
     inc hydratedCount
@@ -193,7 +227,7 @@ suite "topological hydration — dependency gate":
     # Depth 1: B — sourceHash mismatch (simulate stale cert)
     # Create a request with different source to trigger mismatch
     let staleReqB = makeNodeRequest(nodeIdB, "func transform(y): return y * 3")  # changed source
-    let certBStale = findHydratableCertificate(certs, sorterNodeIdString(nodeIdB), staleReqB)
+    let certBStale = findHydratableCertificate(certs, sorterNodeIdString(nodeIdB), staleReqB, expectedIdentity = some(testIdentity), ctx = testCtx)
     check certBStale.isNone()  # sourceHash mismatch → not hydratable
     # B is NOT added to verified set
 
@@ -226,7 +260,7 @@ suite "topological hydration — dependency gate":
     # C has no dependencies, so it hydrates regardless
     var verifiedNodes = initTable[string, bool]()
     check allDependenciesInVerifiedSet(@[], verifiedNodes) == true
-    let certC = findHydratableCertificate(certs, sorterNodeIdString(nodeIdC), reqC)
+    let certC = findHydratableCertificate(certs, sorterNodeIdString(nodeIdC), reqC, expectedIdentity = some(testIdentity), ctx = testCtx)
     check certC.isSome()
     verifiedNodes[sorterNodeIdString(nodeIdC)] = true
 
@@ -235,7 +269,7 @@ suite "topological hydration — dependency gate":
     let reqB = makeNodeRequest(nodeIdB, SrcB)
     let nodeBDeps = @[nodeIdC]
     check allDependenciesInVerifiedSet(nodeBDeps, verifiedNodes) == true  # deps OK
-    let certB = findHydratableCertificate(certs, sorterNodeIdString(nodeIdB), reqB)
+    let certB = findHydratableCertificate(certs, sorterNodeIdString(nodeIdB), reqB, expectedIdentity = some(testIdentity), ctx = testCtx)
     check certB.isNone()  # no cert for B
 
     removeDir(tmpDir)
@@ -252,7 +286,7 @@ suite "topological hydration — edge cases":
     check certs.len == 0
 
     let reqA = makeNodeRequest(nodeIdA, SrcA)
-    let certA = findHydratableCertificate(certs, sorterNodeIdString(nodeIdA), reqA)
+    let certA = findHydratableCertificate(certs, sorterNodeIdString(nodeIdA), reqA, expectedIdentity = some(testIdentity), ctx = testCtx)
     check certA.isNone()
     removeDir(tmpDir)
 

@@ -31,8 +31,10 @@ import std/monotimes
 import std/os
 import std/sets
 import std/tables
+import verification/accounting/run_accounting
 import verification/certificate_hydration
 import verification/cert_writer
+import verification/obligation/identity
 import verification/batch_uap/private/request_builder
 import verification/batch_uap/private/types
 import verification/batch_uap/stages
@@ -72,6 +74,8 @@ type
     tfSourceCache: Table[string, string]
     ioAxiomCount: int
     summarySnapshot: SummaryCache
+    workUnitIdentities: Table[string, WorkUnitIdentity]
+    reuseContext: ReuseVerificationContext
     ## W3-E: Pre-seeded source file content cache (avoids per-worker readFile).
     sourceFileContentCache: Table[string, string]
     ## P3b mirror input: nodes whose scoped IR evidence carries generated
@@ -85,6 +89,7 @@ type
     ## consumes for the shared admission rule (stages.decidePreSieveNode).
     disprovedNodes: HashSet[string]
     blockThreshold: float
+
 
   ## Per-node result from parallel processing.  All value types — safe for
   ## channel sink-move across threads.
@@ -149,6 +154,81 @@ func derivationToJson*(node: DerivationNode): JsonNode {.raises: [].} =
 
 ## Body proc (non-gcsafe): all UAP pipeline, sieve, z3_pool calls happen here.
 ## Separated from the gcsafe wrapper to avoid transitive gcsafe check failures.
+func cachedSummaryNodeReport(
+  nodeId: SorterNodeId;
+  nodeTf: string;
+  cached: FunctionVerificationSummary;
+  expectedIdentity: WorkUnitIdentity;
+  ctx: ReuseVerificationContext
+): OrchestrationNodeReport {.raises: [].} =
+  let reuseRecord = summaryReuseRecord(cached, nodeTf, expectedIdentity, ctx)
+  OrchestrationNodeReport(
+    nodeId: nodeId,
+    status: orchestrationProofFailed,
+    cacheHit: true,
+    subjectFingerprint: nodeTf,
+    reuseRecord: reuseRecord,
+    evidenceLogJson: "CACHE-HIT: full work-unit identity + certificate artifact"
+  )
+
+proc applyCertificateArtifactEvidence(
+  summary: var FunctionVerificationSummary;
+  writtenCertPath: string
+) {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  try:
+    let certBytes = readFile(writtenCertPath)
+    summary.contentDigest = sha256Hex(certBytes)
+    let evidence = certificateArtifactEvidence(parseJson(certBytes))
+    summary.recordedStatus =
+      if evidence.verified: "verified" else: evidence.status
+    summary.leanCompilerVerified = evidence.leanCompilerVerified
+    summary.artifactVerified = evidence.verified
+  except CatchableError:
+    summary.artifactVerified = false
+    summary.leanCompilerVerified = false
+
+proc applyWorkUnitIdentity(
+  summary: var FunctionVerificationSummary;
+  workUnitIdentities: Table[string, WorkUnitIdentity];
+  nodeIdStr: string
+) {.raises: [].} =
+  if not workUnitIdentities.hasKey(nodeIdStr):
+    return
+  let wi = workUnitIdentities.getOrDefault(nodeIdStr)
+  summary.workUnitFingerprint = string(wi.fingerprint)
+  summary.sourceClosureDigest = string(wi.sourceClosureDigest)
+  summary.toolchainDigest = string(wi.toolchainDigest)
+  summary.contractDigest = string(wi.contractDigest)
+  summary.workUnitExecutionConfigDigest = string(wi.executionConfigDigest)
+
+proc reclassifyCertNoObligation*(
+    nodeReport: var OrchestrationNodeReport;
+    vaultDir: string;
+    irHash: string
+) {.raises: [CatchableError].}
+
+proc writeParallelCertificate(
+  vaultDir: string;
+  nodeIdStr: string;
+  res: var ParallelNodeResult;
+  workUnitIdentities: Table[string, WorkUnitIdentity]
+): tuple[wroteOk: bool, path: string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if not res.hasCertInput or res.certInput.status != orchestrationVerified:
+    return
+  var certLogLines: seq[string] = @[]
+  let ci = res.certInput
+  let wroteOk = writeCertificateFromUapResult(
+    vaultDir, ci.modulePath, ci.functionName, ci.sourceCode,
+    ci.kernelVerified, ci.smtlib2, ci.solverStatus, certLogLines,
+    irHash = ci.irHash, vacuityProven = ci.vacuityProven,
+    negativeTestResult = false,
+    workUnitIdentity = (if workUnitIdentities.hasKey(nodeIdStr):
+      some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)))
+  if wroteOk:
+    result.wroteOk = true
+    result.path = vaultDir / (ci.irHash & ".json")
+    reclassifyCertNoObligation(res.nodeReport, vaultDir, ci.irHash)
+
 proc processOneNodeParallelBody(
   item: SorterWorkItem;
   nodeTf: string;
@@ -174,7 +254,12 @@ proc processOneNodeParallelBody(
   let cacheKey = makeCacheKey(parts.modulePath, parts.functionName)
   if ctx.summarySnapshot.hasKey(cacheKey):
     let cached = ctx.summarySnapshot[cacheKey]
-    if cached.checksum == nodeTf:
+    let expectedIdentity =
+      if ctx.workUnitIdentities.hasKey(nodeIdStr):
+        some(ctx.workUnitIdentities.getOrDefault(nodeIdStr))
+      else:
+        none(WorkUnitIdentity)
+    if cached.checksum == nodeTf and summaryReusable(cached, expectedIdentity, ctx.reuseContext):
       res.uapResult = buildCachedResult(nodeTf, cached, nodeIdStr)
       res.hasUapResult = true
       res.cacheHit = true
@@ -186,12 +271,7 @@ proc processOneNodeParallelBody(
       # evidence; canonical accounting (run_accounting.nim) interprets the
       # (status, cacheHit=true) pair as a REUSED satisfaction (SATISFIED,
       # SatisfactionSource=REUSED, ExecutionEvidence=NOT_ATTEMPTED).
-      res.nodeReport = OrchestrationNodeReport(
-        nodeId: item.nodeId,
-        status: orchestrationProofFailed,
-        cacheHit: true,
-        evidenceLogJson: "CACHE-HIT: no kernel acceptance evidence"
-      )
+      res.nodeReport = cachedSummaryNodeReport(item.nodeId, nodeTf, cached, expectedIdentity.get(), ctx.reuseContext)
       return
 
   # Stage 4: Type-directed proof (Phase 0)
@@ -517,7 +597,9 @@ proc runParallelDepthBatchUap*(
   blockThreshold: float;                        ## VS-1: relaxed pre-sieve threshold
   workerCount: int;
   progressSink: BatchUapProgressSink;
-  collectedRefactorTasks: var seq[RefactorTask]
+  collectedRefactorTasks: var seq[RefactorTask];
+  workUnitIdentities: Table[string, WorkUnitIdentity];
+  reuseContext: ReuseVerificationContext
 ): bool {.raises: [CatchableError].} =  ## returns true to continue, false if depth failed
   # Build request lookup table for O(1) access
   let requestMap = buildRequestMap(requests)
@@ -569,6 +651,8 @@ proc runParallelDepthBatchUap*(
   ctx.tfSourceCache = tfSourceCache
   ctx.ioAxiomCount = ioAxiomCount
   ctx.summarySnapshot = summaryCache
+  ctx.workUnitIdentities = workUnitIdentities
+  ctx.reuseContext = reuseContext
 
   # W3-E: Pre-seed source file content cache from request data.
   var sourceFileContentCache = initTable[string, string]()
@@ -643,21 +727,12 @@ proc runParallelDepthBatchUap*(
 
     # Certificate write from the main thread (single-threaded vault I/O safety).
     # Workers never write certs — they only return `certInput`.
-    # VS-1 label parity: the write is followed by the SAME certNoObligation →
+    # VS-1 label parity: the write is followed by the SAME certNoObligation --
     # orchestrationNoObligation promotion-label reclassification the
     # sequential driver applies (loop_driver), BEFORE the progress label, the
     # log line, and the report row are emitted — every downstream consumer of
     # the node verdict sees the reclassified label on both lanes.
-    if results[idx].hasCertInput and results[idx].certInput.status == orchestrationVerified:
-      var certLogLines: seq[string] = @[]
-      let ci = results[idx].certInput
-      let wroteOk = writeCertificateFromUapResult(  # axiom:best-effort(main-thread cert persist per DEBT#415; in-memory report carries verdict, pipeline continues regardless)
-        vaultDir, ci.modulePath, ci.functionName, ci.sourceCode,
-        ci.kernelVerified, ci.smtlib2, ci.solverStatus, certLogLines,
-        irHash = ci.irHash, vacuityProven = ci.vacuityProven,
-        negativeTestResult = false)
-      if wroteOk:
-        reclassifyCertNoObligation(results[idx].nodeReport, vaultDir, ci.irHash)
+    let certWrite = writeParallelCertificate(vaultDir, sorterNodeIdString(item.nodeId), results[idx], workUnitIdentities)
 
     # Progress callback
     if progressSink != nil:
@@ -719,7 +794,12 @@ proc runParallelDepthBatchUap*(
 
       # Store summary
       if results[idx].hasSummary:
-        storeSummary(summaryCache, results[idx].summary)
+        var summary = results[idx].summary
+        if certWrite.wroteOk:
+          summary.artifactRef = certWrite.path
+          applyCertificateArtifactEvidence(summary, certWrite.path)
+          applyWorkUnitIdentity(summary, workUnitIdentities, sorterNodeIdString(item.nodeId))
+        storeSummary(summaryCache, summary)
 
       # Add node report
       report.nodeReports.add(results[idx].nodeReport)

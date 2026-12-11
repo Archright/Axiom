@@ -3106,3 +3106,141 @@ suite "adjudicateRotation - #456 gate closure membership (mutation proof)":
     check adj.check.newAnchorOk
     check not adj.check.genesis
     check adj.reasonCode.len == 0
+
+
+suite "adjudicateRotation -- Amendment A20 rotation companion (Phase 1b reuse hydration)":
+  # PR-B's locally enumerated delta: 15 existing closure members, the rotation
+  # pin, the A6 generated registry, four already-allowed companions, the A20
+  # prereg, and six test companions outside the closure. A20 registers the
+  # prereg plus the six tests and nothing else.
+  func a20Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a20b01\tsrc/cli/axiom_engine.nim",
+      "100644 blob a20b02\tsrc/cli/wf_render.nim",
+      "100644 blob a20b03\tsrc/core/orchestrator/orchestrator_report_types.nim",
+      "100644 blob a20b04\tsrc/core/orchestrator/orchestrator_vault.nim",
+      "100644 blob a20b05\tsrc/core/types/function_verification_summary.nim",
+      "100644 blob a20b06\tsrc/verification/accounting/execution_context.nim",
+      "100644 blob a20b07\tsrc/verification/accounting/run_accounting.nim",
+      "100644 blob a20b08\tsrc/verification/batch_uap/certificate_hydration_runner.nim",
+      "100644 blob a20b09\tsrc/verification/batch_uap/loop_depth_scheduler.nim",
+      "100644 blob a20b10\tsrc/verification/batch_uap/loop_driver.nim",
+      "100644 blob a20b11\tsrc/verification/cert_writer.nim",
+      "100644 blob a20b12\tsrc/verification/certificate_hydration.nim",
+      "100644 blob a20b13\tsrc/verification/certificate_identity.nim",
+      "100644 blob a20b14\tsrc/verification/obligation/identity.nim",
+      "100644 blob a20b15\tsrc/verification/verified_set_hydration.nim",
+      "100644 blob a20b16\tsrc/cli/merge_cli.nim")
+  func a20PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a20h01\tsrc/cli/axiom_engine.nim",
+      "100644 blob a20h02\tsrc/cli/wf_render.nim",
+      "100644 blob a20h03\tsrc/core/orchestrator/orchestrator_report_types.nim",
+      "100644 blob a20h04\tsrc/core/orchestrator/orchestrator_vault.nim",
+      "100644 blob a20h05\tsrc/core/types/function_verification_summary.nim",
+      "100644 blob a20h06\tsrc/verification/accounting/execution_context.nim",
+      "100644 blob a20h07\tsrc/verification/accounting/run_accounting.nim",
+      "100644 blob a20h08\tsrc/verification/batch_uap/certificate_hydration_runner.nim",
+      "100644 blob a20h09\tsrc/verification/batch_uap/loop_depth_scheduler.nim",
+      "100644 blob a20h10\tsrc/verification/batch_uap/loop_driver.nim",
+      "100644 blob a20h11\tsrc/verification/cert_writer.nim",
+      "100644 blob a20h12\tsrc/verification/certificate_hydration.nim",
+      "100644 blob a20h13\tsrc/verification/certificate_identity.nim",
+      "100644 blob a20h14\tsrc/verification/obligation/identity.nim",
+      "100644 blob a20h15\tsrc/verification/verified_set_hydration.nim",
+      "100644 blob a20h16\tsrc/cli/merge_cli.nim")
+
+  let a20Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/evidence/rotation_allowlist_phase1b_prereg_2026-12-11.md",
+    "docs/spec/workunit_fingerprint_cas_contract.md",
+    "src/cli/axiom_engine.nim",
+    "src/cli/merge_cli.nim",
+    "src/cli/wf_render.nim",
+    "src/core/orchestrator/orchestrator_report_types.nim",
+    "src/core/orchestrator/orchestrator_vault.nim",
+    "src/core/types/function_verification_summary.nim",
+    "src/generated/build_metadata.json",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/accounting/execution_context.nim",
+    "src/verification/accounting/run_accounting.nim",
+    "src/verification/batch_uap/certificate_hydration_runner.nim",
+    "src/verification/batch_uap/loop_depth_scheduler.nim",
+    "src/verification/batch_uap/loop_driver.nim",
+    "src/verification/cert_writer.nim",
+    "src/verification/certificate_hydration.nim",
+    "src/verification/certificate_identity.nim",
+    "src/verification/obligation/identity.nim",
+    "src/verification/verified_set_hydration.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/gateway/authoritative_hydration_integration_test.nim",
+    "tests/gateway/certificate_hydration_integration_test.nim",
+    "tests/gateway/certificate_hydration_test.nim",
+    "tests/gateway/verified_set_hydration_test.nim",
+    "tests/unit/cert_reconcile_test.nim",
+    "tests/unit/phase_x10_accounting_test.nim",
+    "tests/unit/test_verifier_build_identity.nim",
+    "tests/unit/work_unit_identity_test.nim"]
+
+  test "PR-B's local candidate delta (31 paths) -> ROTATION (allowlist OK)":
+    let b = a20Pin()
+    let h = a20PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a20Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A20's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a20Pin()
+    let h = a20PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      @["config/trusted_checker_closure.json",
+        "docs/adr/0025-gateway-landing-authority.md",
+        "docs/evidence/rotation_allowlist_phase1b_prereg_2026-12-11.md",
+        "src/cli/merge_cli.nim",
+        "src/generated/type_registry_metadata.json",
+        "tests/cli/test_merge_cli.nim"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A20 admits enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a20Pin()
+    let h = a20PinH()
+    for sibling in @[
+      "docs/evidence/rotation_allowlist_phase1b_other.md",
+      "tests/gateway/verified_set_hydration_test_extra.nim",
+      "tests/unit/cert_reconcile_test_extra.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/verification/verified_set_hydration.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A20 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a20Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["tests/gateway/certificate_hydration_test.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A20 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a20Pin()
+    let h = a20PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a20Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a20Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0

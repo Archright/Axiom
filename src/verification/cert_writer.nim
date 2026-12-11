@@ -235,6 +235,32 @@ func tierToCertStatus*(tier: VerificationTier,
   else:
     tierToCertStatus(tier)
 
+proc attachWorkUnitIdentity(
+  certJson: JsonNode;
+  workUnitIdentity: Option[WorkUnitIdentity]
+) {.raises: [CatchableError].} =
+  if workUnitIdentity.isNone:
+    return
+  let wi = workUnitIdentity.get()
+  let sourceClosure = string(wi.sourceClosureDigest)
+  let toolchainDigest = string(wi.toolchainDigest)
+  let contractDigest = string(wi.contractDigest)
+  let executionConfigDigest = string(wi.executionConfigDigest)
+  let fingerprint = string(wi.fingerprint)
+  if not (isCanonicalSha256Hex(sourceClosure) and
+      isCanonicalSha256Hex(toolchainDigest) and
+      isCanonicalSha256Hex(contractDigest) and
+      isCanonicalSha256Hex(executionConfigDigest) and
+      isCanonicalSha256Hex(fingerprint)):
+    raise newException(CatchableError,
+      "Phase 1b identity invariant violated: WorkUnitIdentity is not canonical")
+  certJson["reuseContract"] = newJString(WorkUnitReuseContractV1)
+  certJson["sourceClosureDigest"] = newJString(sourceClosure)
+  certJson["toolchainDigest"] = newJString(toolchainDigest)
+  certJson["contractDigest"] = newJString(contractDigest)
+  certJson["workUnitExecutionConfigDigest"] = newJString(executionConfigDigest)
+  certJson["workUnitFingerprint"] = newJString(fingerprint)
+
 proc writeCertificateFromUapResult*(
   certDir: string;
   modulePath: string;
@@ -254,7 +280,7 @@ proc writeCertificateFromUapResult*(
   obligationVerdict: Option[ObligationGenerationResultKind] = none(ObligationGenerationResultKind);
   kaa: Option[KernelAcceptanceAttestation] = none(KernelAcceptanceAttestation);
   evidence: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence);
-  rustBoundedClaim: Option[RustBoundedClaim] = none(RustBoundedClaim)
+  rustBoundedClaim: Option[RustBoundedClaim] = none(RustBoundedClaim); workUnitIdentity: Option[WorkUnitIdentity] = none(WorkUnitIdentity)
 ): bool {.axiomDecision(id = "DECISION-0628", reason = "Write guard for canonical path enforced before UAP certificate writing", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v32"), raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect]} =
   doAssert irHash.len > 0, "CAVA Integrity Violation: irHash cannot be empty"
   let canonicalDir = resolveCertificate(cvCanonicalRead)
@@ -481,7 +507,7 @@ proc writeCertificateFromUapResult*(
       certJson["axiomsUsed"] = axArr
     if smtlib2.len > 0:
       certJson["smtlib2"] = newJString(smtlib2)
-    certJson["irHash"] = %irHash
+    certJson["irHash"] = %irHash; attachWorkUnitIdentity(certJson, workUnitIdentity)
     certJson["translationVersion"] = newJString("axiom-ir-smt-v1")
     # P5 semantic binding: record the exact semantics contract (Nim semantics
     # profile) under which this claim is verified. This is the canonical
@@ -608,9 +634,9 @@ proc writeCertificateFromUapResult*(
       solverInputDigest: v3SolverInputDigestVal,
       solverResultDigest: v3SolverResultDigestVal,
       evidenceId: (if ev.isSome: ev.get().evidenceId else: ""),
-      completenessContract: certJson{"completenessContract"}.getStr(""),
-      completenessEvidenceKey: certJson{"completenessEvidenceKey"}.getStr(""),
-      completenessBindingDigest: certJson{"completenessBindingDigest"}.getStr("")
+      completenessContract: certJson{"completenessContract"}.getStr(""), completenessEvidenceKey: certJson{"completenessEvidenceKey"}.getStr(""), completenessBindingDigest: certJson{"completenessBindingDigest"}.getStr(""),
+      reuseContract: certJson{"reuseContract"}.getStr(""), sourceClosureDigest: certJson{"sourceClosureDigest"}.getStr(""), toolchainDigest: certJson{"toolchainDigest"}.getStr(""),
+      contractDigest: certJson{"contractDigest"}.getStr(""), workUnitExecutionConfigDigest: certJson{"workUnitExecutionConfigDigest"}.getStr(""), workUnitFingerprint: certJson{"workUnitFingerprint"}.getStr("")
     )))
     let commitRes = commitCertificateVerification(certDir, certJson, modulePath, functionName, solverStatus, irHash, effectiveLeanProposition, semanticProfileId)
     if commitRes.isOk:

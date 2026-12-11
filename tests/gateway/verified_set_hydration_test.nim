@@ -6,7 +6,7 @@
 ##   3. Legacy v1 certificates without sourceHash are accepted via migration bridge.
 ##   4. loadVerifiedAxiomsFromProofVault extracts smtlib2 formulas.
 
-import std/[unittest, os, json, options, tables]
+import std/[unittest, os, json, options, tables, strutils]
 import core/sorter/sorter_core
 import core/topology/topology_engine
 import core/topology/topology_types
@@ -16,7 +16,29 @@ import core/proof/proof_integrity
 import core/proof/source_fingerprint
 import core/utils/io_utils
 import core/axiom_pragmas
+import verification/accounting/run_accounting
+import verification/obligation/identity
 import verification/verified_set_hydration
+
+let
+  testSourceClosure = repeat('a', 64)
+  testToolchain = repeat('b', 64)
+  testContract = repeat('c', 64)
+  testExecutionConfig = repeat('d', 64)
+  testWorkUnitFingerprint = repeat('e', 64)
+  testIdentity = WorkUnitIdentity(
+    sourceClosureDigest: SourceClosureDigest(testSourceClosure),
+    toolchainDigest: ToolchainDigest(testToolchain),
+    contractDigest: ContractDigest(testContract),
+    executionConfigDigest: ExecutionConfigDigest(testExecutionConfig),
+    fingerprint: WorkUnitFingerprint(testWorkUnitFingerprint))
+  testCtx = ReuseVerificationContext(
+    executionBundleFingerprint: repeat('f', 64),
+    executionConfigDigest: repeat('1', 64),
+    toolchainIdentity: "test-toolchain",
+    currentEpoch: "test-epoch",
+    verifierBuildId: "test-build",
+    platform: "linux-amd64")
 
 func makeHydrationSymbol(
   modulePath, functionName: string
@@ -84,11 +106,19 @@ suite "VerifiedSetHydration":
       "solverMeta": {"leanCompilerVerified": true},
       "solverStatus": "unsat",
       "verificationTier": "lean-verified",
-      "vcHash": "dummy-vc-hash"
+      "vcHash": "dummy-vc-hash",
+      "reuseContract": "workunit-v1",
+      "sourceClosureDigest": testSourceClosure,
+      "toolchainDigest": testToolchain,
+      "contractDigest": testContract,
+      "workUnitExecutionConfigDigest": testExecutionConfig,
+      "workUnitFingerprint": testWorkUnitFingerprint
     }
     writeCert(tmpDir / "ok.json", cert)
     let resolver = makeContentResolver(moduleContent)
-    let verified = hydrateVerifiedSetFromProofVault(tmpDir, snapshot, analysis, resolver, testScope)
+    let verified = hydrateVerifiedSetFromProofVault(tmpDir, snapshot, analysis, resolver, testScope,
+      expectedIdentities = {"src/mod.nim::ok": testIdentity}.toTable,
+      reuseContext = testCtx)
     let nodeId = nodeIdForSorter(snapshot, sorterNodeId("src/mod.nim::ok"))
     check nodeId.isSome and verified.contains(nodeId.get())
     removeDir(tmpDir)
@@ -161,10 +191,18 @@ suite "VerifiedSetHydration":
       "sourceHash": contentHash,
       "smtlib2": "(assert true)",
       "solverStatus": "unsat",
-      "solverMeta": {"leanCompilerVerified": true}
+      "solverMeta": {"leanCompilerVerified": true},
+      "reuseContract": "workunit-v1",
+      "sourceClosureDigest": testSourceClosure,
+      "toolchainDigest": testToolchain,
+      "contractDigest": testContract,
+      "workUnitExecutionConfigDigest": testExecutionConfig,
+      "workUnitFingerprint": testWorkUnitFingerprint
     }
     writeCert(tmpDir / "ok.json", cert)
     let resolver = makeContentResolver(moduleContent)
-    let axioms = loadVerifiedAxiomsFromProofVault(tmpDir, resolver, TopologyAnalysis())
+    let axioms = loadVerifiedAxiomsFromProofVault(tmpDir, resolver, TopologyAnalysis(),
+      expectedIdentities = {"src/mod.nim::ok": testIdentity}.toTable,
+      reuseContext = testCtx)
     check axioms.hasKey("src/mod.nim::ok")
     removeDir(tmpDir)

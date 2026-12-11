@@ -19,7 +19,7 @@
 ##
 ## Run: nim c --hints:off --path:src -o:tmp/test_verifier_build_identity -r tests/unit/test_verifier_build_identity.nim
 
-import std/[os, strutils, json, sequtils, unittest]
+import std/[os, strutils, json, options, sequtils, unittest]
 import ../../src/core/trusted/verifier_build_identity
 import ../../src/core/crypto/hash_kernel
 import ../../src/verification/attestation_orchestrator
@@ -205,3 +205,39 @@ suite "verifier build identity (Phase 1B engineBuild)":
     var stripped = strictJson
     stripped.delete("completenessContract")
     check v3IdentityFromJson(stripped) == v3IdentityFromJson(legacyJson)
+
+  test "reuse marker extends identity and round-trips the full WorkUnitIdentity":
+    var legacy = V3IdentityState(
+      schemaVersion: "axiom.certificate.v3", modulePath: "src/m.nim",
+      functionName: "f", sourceHash: "s", irHash: "i", leanProposition: "p",
+      solverStatus: "unsat", status: "certGreen", winningStrategy: "lean-replay",
+      inputHash: "ih", solverInputDigest: "sid", solverResultDigest: "srd",
+      evidenceId: "e")
+    var reuse = legacy
+    reuse.reuseContract = WorkUnitReuseContractV1
+    reuse.sourceClosureDigest = repeat('a', 64)
+    reuse.toolchainDigest = repeat('b', 64)
+    reuse.contractDigest = repeat('c', 64)
+    reuse.workUnitExecutionConfigDigest = repeat('d', 64)
+    reuse.workUnitFingerprint = repeat('e', 64)
+    check compV3Identity(reuse) != compV3Identity(legacy)
+    let certJson = %*{
+      "schemaVersion": "axiom.certificate.v3", "modulePath": "src/m.nim",
+      "functionName": "f", "sourceHash": "s", "irHash": "i",
+      "leanProposition": "p", "solverStatus": "unsat", "status": "certGreen",
+      "winningStrategy": "lean-replay", "inputHash": "ih",
+      "solverInputDigest": "sid", "solverResultDigest": "srd",
+      "evidenceId": "e",
+      "reuseContract": WorkUnitReuseContractV1,
+      "sourceClosureDigest": repeat('a', 64),
+      "toolchainDigest": repeat('b', 64),
+      "contractDigest": repeat('c', 64),
+      "workUnitExecutionConfigDigest": repeat('d', 64),
+      "workUnitFingerprint": repeat('e', 64)
+    }
+    check v3IdentityFromJson(certJson) == compV3Identity(reuse)
+    check reuseIdentityFromCert(certJson).isSome
+    check string(reuseIdentityFromCert(certJson).get().fingerprint) == repeat('e', 64)
+    var withoutMarker = certJson
+    withoutMarker.delete("reuseContract")
+    check reuseIdentityFromCert(withoutMarker).isNone

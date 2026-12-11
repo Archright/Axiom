@@ -21,16 +21,32 @@ import std/options
 import std/tables
 import std/algorithm
 import std/strutils
+import core/crypto/hash_kernel
+import core/function_verification_summary
 import core/json/json_utils
 import core/proof/source_fingerprint
 import core/sorter/sorter_core
 import core/orchestrator/orchestrator_request_types
+import core/orchestrator/orchestrator_report_types
 import core/results
 import core/utils/io_utils
+import verification/accounting/run_accounting
+import verification/certificate_identity
+import verification/obligation/identity
+export identity.WorkUnitIdentity
+export run_accounting.ReuseVerificationContext, run_accounting.defaultReuseVerificationContext
 # axiomIoBoundary
 import core/axiom_pragmas
 
 type
+  CertificateArtifactEvidence* = object
+    ## Evidence read back from a certificate artifact that was just written.
+    ## `verified` is the terminal-verified predicate (Lean-backed green/axiom
+    ## status), NOT mere file existence or parse success.
+    status*: string
+    leanCompilerVerified*: bool
+    verified*: bool
+
   CertificateHydrationRecord* = object
     ## Value type holding the minimal fields needed for hydration decisions.
     modulePath*: string
@@ -43,6 +59,76 @@ type
     leanCompilerVerified*: bool
     certificatePath*: string
     trustCommitId*: string
+    ## Phase 1b: signed full work-unit identity (empty on legacy certs).
+    workUnitFingerprint*: string
+    sourceClosureDigest*: string
+    toolchainDigest*: string
+    contractDigest*: string
+    workUnitExecutionConfigDigest*: string
+    executionBundleFingerprint*: string
+    executionContractDigest*: string
+    contentDigest*: string
+
+func certificateArtifactEvidence*(node: JsonNode): CertificateArtifactEvidence {.raises: [].} =
+  ## Classify a written certificate's own persisted evidence. Used by the
+  ## summary-store path so a successful file write cannot by itself claim
+  ## `recordedStatus="verified"` or `leanCompilerVerified=true`.
+  if node.isNil or node.kind != JObject:
+    return
+  result.status = node.getOrDefault("status").getStr("")
+  let solverMeta = node.getOrDefault("solverMeta")
+  if not solverMeta.isNil and solverMeta.kind == JObject:
+    result.leanCompilerVerified =
+      solverMeta.getOrDefault("leanCompilerVerified").getBool(false)
+  result.verified = result.leanCompilerVerified and
+    (result.status == "certGreen" or result.status == "certVerifiedAxiom")
+
+proc certificateHydrationRecord(
+  node: JsonNode;
+  path: string
+): tuple[nodeId: string, record: CertificateHydrationRecord] {.
+  raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let modulePath = node.getOrDefault("modulePath").getStr("")
+  let functionName = node.getOrDefault("functionName").getStr("")
+  if modulePath.len == 0 or functionName.len == 0:
+    return
+  let solverMeta = node.getOrDefault("solverMeta")
+  let leanVerified = if not solverMeta.isNil and solverMeta.kind == JObject:
+    solverMeta.getOrDefault("leanCompilerVerified").getBool(false)
+  else:
+    false
+  let reuseIdentity = reuseIdentityFromCert(node)
+  var contentDigest = ""
+  try:
+    contentDigest = sha256Hex(readFile(path))
+  except CatchableError:
+    contentDigest = ""
+  result.nodeId = modulePath & "::" & functionName
+  result.record = CertificateHydrationRecord(
+    modulePath: modulePath,
+    functionName: functionName,
+    sourceHash: node.getOrDefault("sourceHash").getStr(""),
+    transitiveFingerprint: node.getOrDefault("transitiveFingerprint").getStr(""),
+    fingerprint: node.getOrDefault("fingerprint").getStr(""),
+    status: node.getOrDefault("status").getStr(""),
+    winningStrategy: node.getOrDefault("winningStrategy").getStr(""),
+    leanCompilerVerified: leanVerified,
+    certificatePath: path,
+    trustCommitId: node.getOrDefault("trustCommitId").getStr(""),
+    workUnitFingerprint: (if reuseIdentity.isSome:
+      string(reuseIdentity.get().fingerprint) else: ""),
+    sourceClosureDigest: (if reuseIdentity.isSome:
+      string(reuseIdentity.get().sourceClosureDigest) else: ""),
+    toolchainDigest: (if reuseIdentity.isSome:
+      string(reuseIdentity.get().toolchainDigest) else: ""),
+    contractDigest: (if reuseIdentity.isSome:
+      string(reuseIdentity.get().contractDigest) else: ""),
+    workUnitExecutionConfigDigest: (if reuseIdentity.isSome:
+      string(reuseIdentity.get().executionConfigDigest) else: ""),
+    executionBundleFingerprint: node.getOrDefault("executionBundleFingerprint").getStr(""),
+    executionContractDigest: node.getOrDefault("executionContractDigest").getStr(""),
+    contentDigest: contentDigest
+  )
 
 proc scanCertificateDir*(certDir: string): Table[string, CertificateHydrationRecord] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Scan ``certDir/*.json`` exactly once and build a table keyed by
@@ -66,27 +152,9 @@ proc scanCertificateDir*(certDir: string): Table[string, CertificateHydrationRec
       if nodeOpt.isNone: continue
       let node = nodeOpt.get()
       if node.kind != JObject: continue
-      let modulePath = node.getOrDefault("modulePath").getStr("")
-      let functionName = node.getOrDefault("functionName").getStr("")
-      if modulePath.len == 0 or functionName.len == 0: continue
-      let solverMeta = node.getOrDefault("solverMeta")
-      let leanVerified = if not solverMeta.isNil and solverMeta.kind == JObject:
-        solverMeta.getOrDefault("leanCompilerVerified").getBool(false)
-      else:
-        false
-      let nodeId = modulePath & "::" & functionName
-      result[nodeId] = CertificateHydrationRecord(
-        modulePath: modulePath,
-        functionName: functionName,
-        sourceHash: node.getOrDefault("sourceHash").getStr(""),
-        transitiveFingerprint: node.getOrDefault("transitiveFingerprint").getStr(""),
-        fingerprint: node.getOrDefault("fingerprint").getStr(""),
-        status: node.getOrDefault("status").getStr(""),
-        winningStrategy: node.getOrDefault("winningStrategy").getStr(""),
-        leanCompilerVerified: leanVerified,
-        certificatePath: path,
-        trustCommitId: node.getOrDefault("trustCommitId").getStr("")
-      )
+      let parsed = certificateHydrationRecord(node, path)
+      if parsed.nodeId.len == 0: continue
+      result[parsed.nodeId] = parsed.record
   except CatchableError:
     discard  # axiom:best-effort(ioboundary catch)
 
@@ -179,10 +247,97 @@ proc computeNodeTransitiveFingerprint*(
   var memo = initTable[string, string]()
   collectTransitiveSourceHashes(state, nodeIdStr, sourceCache, memo)
 
+func summaryReusable*(
+  summary: FunctionVerificationSummary;
+  expectedIdentity: Option[WorkUnitIdentity];
+  ctx: ReuseVerificationContext
+): bool {.raises: [], axiomDecision.} =
+  ## A process-local summary is a reusable cache hit only when it carries the
+  ## SAME full WorkUnitIdentity and a concrete certificate artifact verified on
+  ## write. No artifact → no hit (a dependency hint only).
+  if expectedIdentity.isNone:
+    return false
+  let expected = expectedIdentity.get()
+  if summary.workUnitFingerprint.len == 0 or
+      summary.workUnitFingerprint != string(expected.fingerprint):
+    return false
+  if summary.sourceClosureDigest != string(expected.sourceClosureDigest) or
+      summary.toolchainDigest != string(expected.toolchainDigest) or
+      summary.contractDigest != string(expected.contractDigest) or
+      summary.workUnitExecutionConfigDigest != string(expected.executionConfigDigest):
+    return false
+  if summary.artifactRef.len == 0 or
+      not isCanonicalSha256Hex(summary.contentDigest) or
+      not summary.artifactVerified or
+      summary.recordedStatus != "verified" or
+      not summary.leanCompilerVerified:
+    return false
+  ctx.executionBundleFingerprint.len > 0 and
+    ctx.executionConfigDigest.len > 0 and
+    ctx.toolchainIdentity.len > 0 and
+    ctx.currentEpoch.len > 0
+
+func summaryReuseRecord*(
+  summary: FunctionVerificationSummary;
+  nodeTf: string;
+  expectedIdentity: WorkUnitIdentity;
+  ctx: ReuseVerificationContext
+): NodeReuseRecord {.raises: [].} =
+  NodeReuseRecord(
+    hasRecord: true,
+    subjectFingerprint: nodeTf,
+    workUnitFingerprint: string(expectedIdentity.fingerprint),
+    sourceClosureDigest: string(expectedIdentity.sourceClosureDigest),
+    toolchainDigest: string(expectedIdentity.toolchainDigest),
+    contractDigest: string(expectedIdentity.contractDigest),
+    workUnitExecutionConfigDigest: string(expectedIdentity.executionConfigDigest),
+    executionBundleFingerprint: ctx.executionBundleFingerprint,
+    executionConfigDigest: ctx.executionConfigDigest,
+    toolchainIdentity: ctx.toolchainIdentity,
+    artifactRef: summary.artifactRef,
+    contentDigest: summary.contentDigest,
+    artifactVerified: summary.artifactVerified,
+    recordedStatus: summary.recordedStatus,
+    leanCompilerVerified: summary.leanCompilerVerified,
+    validatedAtEpoch: ctx.currentEpoch
+  )
+
+func certReuseRecord*(
+  cert: CertificateHydrationRecord;
+  currentTransitiveFingerprint: string;
+  expectedIdentity: WorkUnitIdentity;
+  ctx: ReuseVerificationContext
+): NodeReuseRecord {.raises: [].} =
+  ## Build the full node reuse record from a certificate that has already
+  ## passed `isCertificateHydratable`. The consumer's legacy
+  ## `executionConfigDigest` condition remains the execution-contract digest
+  ## carried by the certificate; the true per-work-unit config is recorded
+  ## separately as `workUnitExecutionConfigDigest`.
+  NodeReuseRecord(
+    hasRecord: true,
+    subjectFingerprint: currentTransitiveFingerprint,
+    workUnitFingerprint: string(expectedIdentity.fingerprint),
+    sourceClosureDigest: string(expectedIdentity.sourceClosureDigest),
+    toolchainDigest: string(expectedIdentity.toolchainDigest),
+    contractDigest: string(expectedIdentity.contractDigest),
+    workUnitExecutionConfigDigest: string(expectedIdentity.executionConfigDigest),
+    executionBundleFingerprint: cert.executionBundleFingerprint,
+    executionConfigDigest: cert.executionContractDigest,
+    toolchainIdentity: ctx.toolchainIdentity,
+    artifactRef: cert.certificatePath,
+    contentDigest: cert.contentDigest,
+    artifactVerified: true,
+    recordedStatus: "verified",
+    leanCompilerVerified: cert.leanCompilerVerified,
+    validatedAtEpoch: ctx.currentEpoch
+  )
+
 func isCertificateHydratable*(
   cert: CertificateHydrationRecord;
   request: OrchestrationProofRequest;
-  currentTransitiveFingerprint: string = ""
+  currentTransitiveFingerprint: string = "";
+  expectedIdentity: Option[WorkUnitIdentity] = none(WorkUnitIdentity);
+  ctx: ReuseVerificationContext = defaultReuseVerificationContext()
 ): bool {.raises: [].} =
   ## A certificate is hydratable only if ALL conditions hold:
   ##   1. Status is ``certGreen`` or ``certVerifiedAxiom``
@@ -191,11 +346,34 @@ func isCertificateHydratable*(
   ##   4. Transitive fingerprint (if present in cert and supplied by caller)
   ##      matches the current dependency closure
   ##   5. Source hash (legacy) matches the request source fingerprint
+  ##   6. Phase 1b: the certificate carries the SAME full WorkUnitIdentity as
+  ##      the current work unit, and the current reuse context is measured.
   if cert.status != "certGreen" and cert.status != "certVerifiedAxiom":
     return false
   if cert.winningStrategy.len == 0:
     return false
   if not cert.leanCompilerVerified:
+    return false
+  if expectedIdentity.isNone:
+    return false
+  let expected = expectedIdentity.get()
+  if cert.workUnitFingerprint.len == 0 or
+      cert.workUnitFingerprint != string(expected.fingerprint):
+    return false
+  if cert.sourceClosureDigest != string(expected.sourceClosureDigest) or
+      cert.toolchainDigest != string(expected.toolchainDigest) or
+      cert.contractDigest != string(expected.contractDigest) or
+      cert.workUnitExecutionConfigDigest != string(expected.executionConfigDigest):
+    return false
+  if cert.executionBundleFingerprint.len == 0 or
+      cert.executionBundleFingerprint != ctx.executionBundleFingerprint:
+    return false
+  if cert.executionContractDigest.len == 0 or
+      cert.executionContractDigest != ctx.executionConfigDigest:
+    return false
+  if ctx.toolchainIdentity.len == 0 or ctx.currentEpoch.len == 0:
+    return false
+  if cert.contentDigest.len == 0:
     return false
   # P0 invariant (statusConsistentWithEvidence) is enforced at the
   # shared helper / certificate_verifier read-path level; this typed-record
@@ -218,14 +396,17 @@ func findHydratableCertificate*(
   certs: Table[string, CertificateHydrationRecord];
   nodeIdStr: string;
   request: OrchestrationProofRequest;
-  currentTransitiveFingerprint: string = ""
+  currentTransitiveFingerprint: string = "";
+  expectedIdentity: Option[WorkUnitIdentity] = none(WorkUnitIdentity);
+  ctx: ReuseVerificationContext = defaultReuseVerificationContext()
 ): Option[CertificateHydrationRecord] {.raises: [].} =
   ## Look up ``nodeIdStr`` in the certificate table. Return ``some(cert)``
   ## if the certificate is hydratable, ``none`` otherwise.
   if not certs.hasKey(nodeIdStr):
     return none(CertificateHydrationRecord)
   let cert = certs.getOrDefault(nodeIdStr, CertificateHydrationRecord())
-  if isCertificateHydratable(cert, request, currentTransitiveFingerprint):
+  if isCertificateHydratable(cert, request, currentTransitiveFingerprint,
+      expectedIdentity, ctx):
     some(cert)
   else:
     none(CertificateHydrationRecord)

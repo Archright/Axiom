@@ -275,6 +275,33 @@ func isCanonicalSha256Hex*(value: string): bool {.raises: [], axiomDecision.} =
       return false
   true
 
+func canonicalWorkUnitFingerprint*(
+  sourceClosureDigest, toolchainDigest, contractDigest, executionConfigDigest: string
+): string {.raises: [], axiomDecision.} =
+  ## THE canonical WorkUnitFingerprint composition (ADR-0018 / contract §2.2):
+  ## SHA256(raw32(source) || raw32(toolchain) || raw32(contract) || raw32(config)).
+  ## Every caller composes through this one pure function. A non-canonical input
+  ## returns "" (fail-closed) rather than hashing lenient bytes.
+  if not (isCanonicalSha256Hex(sourceClosureDigest) and
+      isCanonicalSha256Hex(toolchainDigest) and
+      isCanonicalSha256Hex(contractDigest) and
+      isCanonicalSha256Hex(executionConfigDigest)):
+    return ""
+  func nibble(c: char): int {.raises: [].} =
+    if c >= '0' and c <= '9': ord(c) - ord('0')
+    else: ord(c) - ord('a') + 10
+  var raw = newString(128)
+  let parts = [sourceClosureDigest, toolchainDigest, contractDigest,
+    executionConfigDigest]
+  var outIdx = 0
+  for part in parts:
+    for i in 0 ..< 32:
+      let hi = nibble(part[i * 2])
+      let lo = nibble(part[i * 2 + 1])
+      raw[outIdx] = char((hi shl 4) or lo)
+      inc outIdx
+  sha256Hex(raw)
+
 func newSourceClosureDigest*(hex: string): Result[SourceClosureDigest, string] {.
     raises: [], axiomDecision.} =
   if not isCanonicalSha256Hex(hex):

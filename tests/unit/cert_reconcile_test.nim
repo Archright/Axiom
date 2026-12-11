@@ -14,6 +14,7 @@ import ../../src/core/trusted/trust_commit
 import ../../src/core/proof/source_fingerprint
 import ../../src/core/trusted/fingerprint_generator
 import ../../src/verification/certificate_identity
+import ../../src/verification/certificate_eligibility
 import ../../src/verification/certificate_verifier
 import ../../src/verification/canonical_certificate_payload
 import ../../src/verification/canonical_json
@@ -907,6 +908,77 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     check allResolved(@[resolvedProj, ambiguousProj]) == false
     check allResolved(@[resolvedProj, noevProj]) == false
     check allResolved(@[ambiguousProj, noevProj]) == false
+
+# ── (x) Phase 1b: reuse-bound certificate identity survives reconcile ──
+  test "reuse-bound cert keeps its extended identity and does not alias legacy":
+    let modulePath = "src/reuse_reconcile_test.nim"
+    let sourceContent = "proc reuseReconcileFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+    let irHash = "ir-hash-reuse-reconcile-001"
+    let leanProposition = "(assert true)"
+    let solverStatus = "unsat"
+    let sourceHash = computeStableSourceFingerprint(sourceContent)
+    let sourceClosureDigest = repeat('a', 64)
+    let toolchainDigest = repeat('b', 64)
+    let contractDigest = repeat('c', 64)
+    let executionConfigDigest = repeat('d', 64)
+    let workUnitFingerprint = repeat('e', 64)
+
+    let legacyCert = makeCertJson(modulePath, "reuseReconcileFn", sourceContent,
+                                  irHash, leanProposition, solverStatus)
+    var reuseCert = makeCertJson(modulePath, "reuseReconcileFn", sourceContent,
+                                 irHash, leanProposition, solverStatus)
+    reuseCert["reuseContract"] = %* WorkUnitReuseContractV1
+    reuseCert["sourceClosureDigest"] = %* sourceClosureDigest
+    reuseCert["toolchainDigest"] = %* toolchainDigest
+    reuseCert["contractDigest"] = %* contractDigest
+    reuseCert["workUnitExecutionConfigDigest"] = %* executionConfigDigest
+    reuseCert["workUnitFingerprint"] = %* workUnitFingerprint
+    reuseCert["identityDigest"] = %* compV3Identity(V3IdentityState(
+      schemaVersion: "axiom.certificate.v3",
+      modulePath: modulePath,
+      functionName: "reuseReconcileFn",
+      sourceHash: sourceHash,
+      irHash: irHash,
+      leanProposition: leanProposition,
+      solverStatus: solverStatus,
+      status: "certGreen",
+      winningStrategy: "lean-replay",
+      inputHash: "sha256:fixture-input",
+      solverInputDigest: "sha256:fixture-sinput",
+      solverResultDigest: "sha256:fixture-sresult",
+      reuseContract: WorkUnitReuseContractV1,
+      sourceClosureDigest: sourceClosureDigest,
+      toolchainDigest: toolchainDigest,
+      contractDigest: contractDigest,
+      workUnitExecutionConfigDigest: executionConfigDigest,
+      workUnitFingerprint: workUnitFingerprint))
+
+    # Eligibility and C4 promotion compare the FULL identity: a reuse-bound
+    # cert is never aliased to the legacy projection of the same base fields.
+    check verifyIdentityBinding(legacyCert).passed
+    check verifyIdentityBinding(reuseCert).passed
+    check v3IdentityFromJson(reuseCert) == reuseCert["identityDigest"].getStr()
+    check sameCanonicalIdentity(legacyCert, reuseCert) == false
+
+    # Reconcile reconstructs from the journal claim, re-signs, and closure
+    # re-verifies the SAME extended identity (extension fields survive).
+    let commitId = writeJournalRecord(testDir, reuseCert)
+    let commit = readCommit(testDir, commitId).value
+    let reconRes = reconstructCanonicalBytes(commit, commitId)
+    check reconRes.isOk()
+    let reconNode = parseJson(bytesToString(reconRes.value))
+    check reconNode["reuseContract"].getStr("") == WorkUnitReuseContractV1
+    check reconNode["sourceClosureDigest"].getStr("") == sourceClosureDigest
+    check reconNode["workUnitFingerprint"].getStr("") == workUnitFingerprint
+    check v3IdentityFromJson(reconNode) == reuseCert["identityDigest"].getStr()
+    check sameCanonicalIdentity(reconNode, reuseCert)
+
+    # Stripping the marker without recomputing breaks identity binding
+    # (fail-closed), so a reuse cert cannot be downgraded to legacy silently.
+    var stripped = parseJson(canonicalJsonString(reuseCert))
+    stripped.delete("reuseContract")
+    check verifyIdentityBinding(stripped).passed == false
 
 teardown()
 

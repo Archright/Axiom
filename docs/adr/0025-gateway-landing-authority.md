@@ -1492,3 +1492,35 @@ the decision leg.
 5. **Residual fact**: A19 restores only the landability of #1180. It does not wire reuse paths or emit `ReuseRecord` (PR-B), does not add `ax report --json` subject binding (PR-C), and does not change VKD counting or claim a cache hit. `canonical_cache.nim` remains non-member production code; the registration is bounded to this rotation and does not make it a trusted-closure member.
 
 **Approval record (slot)**: Amendment A19 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-11. Basis: the owner's explicit point-in-time approval for this Slice 0 landing of PR #1180 in the 2026-12-11 session (no blanket or standing approval), plus the measured PR #1180 merge_group admission-gate verdict (`ROT_ALLOWLIST`, 8 changed paths, exactly 4 outside, run `48586241470`).
+
+## Amendment A20 (2026-12-11)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by seven enumerated paths, covering the Phase 1b reuse-hydration work of #697 PR-B. Decision binding. The main text is not rewritten; this amendment only appends.
+
+> Basis: the local candidate delta of PR-B (`workstream/697-phase1b-reuse-hydration-v2`, base `9d31ea48a399a711fae441f550076278369ce3f4`). The delta changes 15 existing trusted-closure members -- the full work-unit identity/certificate gate, the runtime identity threading, the B1 AxiomSpec reuse removal, and the certificate-hydration runner -- so the candidate is a ROTATION. The already-allowed paths are those 15 closure members themselves, `config/trusted_checker_closure.json` (rotation pin), `src/generated/type_registry_metadata.json` (A6), `src/generated/build_metadata.json` (A8), `docs/spec/workunit_fingerprint_cas_contract.md` (A19), `tests/unit/phase_x10_accounting_test.nim` (A2), `tests/unit/work_unit_identity_test.nim` (A19), `src/cli/merge_cli.nim` (closure member; this amendment edits it), `tests/cli/test_merge_cli.nim` (A2 companion; this amendment edits it), and `docs/adr/**` (`RotationAdrGlob`). The merge_group `ROT_ALLOWLIST` verdict for this candidate must confirm exactly the seven registered companion paths; an unexpected outside path is a new measurement, not an implicit approval, and requires an explicit A20 correction before landing.
+> Rotation subject: make reuse authority the full work-unit identity (source closure, toolchain, execution contract, execution config, and work-unit fingerprint) plus a verified certificate artifact, with claims treated as cold evidence and unsigned `AxiomSpec` reuse removed. The identity is captured once per run and threaded through the engine, batch loop, and hydration runner; a missing or mismatched identity fails closed. No new module joins the trusted closure and no VKD/cache-hit claim is added by this rotation.
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration)**: register the following seven paths in `RotationAllowlistExtra`, in two classes.
+
+   **(a) The executable contracts of the changed members**:
+
+   - `tests/gateway/authoritative_hydration_integration_test.nim`
+   - `tests/gateway/certificate_hydration_integration_test.nim`
+   - `tests/gateway/certificate_hydration_test.nim`
+   - `tests/gateway/verified_set_hydration_test.nim`
+   - `tests/unit/cert_reconcile_test.nim`
+   - `tests/unit/test_verifier_build_identity.nim`
+
+   **(b) This amendment's preregistration evidence**:
+
+   - `docs/evidence/rotation_allowlist_phase1b_prereg_2026-12-11.md`
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` remains outside the allowlist, and A20 adds no production `src/` path. Enumeration only, no globs (A4 rule): there is no prefix expansion of `docs/evidence/`, `tests/gateway/`, or `tests/unit/`.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. Registering seven paths in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry; A20 is therefore recorded as an authorization expansion of exactly seven paths, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A20 rotation companion (Phase 1b reuse hydration)`): the local 31-path delta qualifies; the A20 amendment delta qualifies; unregistered siblings under `docs/evidence/`, `tests/gateway/`, and `tests/unit/` still deny `ROT_ALLOWLIST` (exact string match, not a prefix); A20 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (lands in this same PR -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended closure members (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged. It also refreshes the stale live-main pin entry for `src/cli/kani_lane_cli.nim`, which is not part of this PR's delta.
+
+5. **Residual fact**: A20 restores only the landability of PR-B. It does not add PR-C (`ax report --json` subject binding), PR-D/PR-E, or any VKD claim. The B1 AxiomSpec reuse removal is a code-contract change in existing closure members; it is not a new trust-surface membership. Claims remain cold evidence and no cache hit is claimed.
+
+**Approval record (slot)**: Amendment A20 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-11. Basis: the owner's explicit point-in-time approval for this PR-B landing in the 2026-12-11 session (no blanket or standing approval), subject to the merge_group `ROT_ALLOWLIST` measurement confirming exactly the seven companion paths.

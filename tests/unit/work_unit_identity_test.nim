@@ -196,6 +196,17 @@ proc main() =
   check "missing entry path fails closed":
     doAssert captureSourceClosureDigest(repo, tree3, "src/missing.nim").isErr()
 
+  check "canonical composition is the ONE fingerprint formula":
+    doAssert canonicalWorkUnitFingerprint(
+      sourceHex, toolHex, contractHex, configHex) == string(first.fingerprint)
+  check "non-canonical composition fails closed":
+    doAssert canonicalWorkUnitFingerprint(
+      "UPPER", toolHex, contractHex, configHex).len == 0
+
+  writeFile(repo / "src" / "a.nim", "import b\nconst a* = b + 99\n")
+  check "dirty tracked worktree yields no run identity":
+    doAssert captureWorkUnitRunContext(repo).isErr
+
   echo ""
   echo "passed: " & $passed & ", failed: " & $failed
   if failed > 0:

@@ -48,6 +48,7 @@ import core/sorter/sorter_core
 import core/metrics
 import core/types/asi_types
 import core/utils/constants
+import verification/obligation/identity
 
 # ---------------------------------------------------------------------------
 # Canonical 3-axis model (docs/spec/execution_accounting_contract.md)
@@ -302,14 +303,33 @@ func isSha256Hex(s: string): bool {.raises: [].} =
     if ch notin {'0'..'9', 'a'..'f', 'A'..'F'}: return false
   true
 
+func workUnitIdentityReasons(record: JsonNode): seq[string] {.raises: [].} =
+  let sourceClosure = safeGetStr(record, "sourceClosureDigest")
+  let toolchainDigest = safeGetStr(record, "toolchainDigest")
+  let contractDigest = safeGetStr(record, "contractDigest")
+  let workUnitConfigDigest = safeGetStr(record, "workUnitExecutionConfigDigest")
+  let recordedWorkUnitFingerprint = safeGetStr(record, "workUnitFingerprint")
+  if not (isCanonicalSha256Hex(sourceClosure) and
+      isCanonicalSha256Hex(toolchainDigest) and
+      isCanonicalSha256Hex(contractDigest) and
+      isCanonicalSha256Hex(workUnitConfigDigest) and
+      isCanonicalSha256Hex(recordedWorkUnitFingerprint)):
+    result.add("full work-unit identity missing/malformed")
+  else:
+    let recomposed = canonicalWorkUnitFingerprint(
+      sourceClosure, toolchainDigest, contractDigest, workUnitConfigDigest)
+    if recomposed.len == 0 or recomposed != recordedWorkUnitFingerprint:
+      result.add("work-unit fingerprint does not recompose from its CAS inputs")
+
 func verifyReuseRecord*(row: JsonNode; ctx: ReuseVerificationContext): ReuseVerificationResult {.
   raises: [].} =
   ## Per-row 5-condition REUSED basis verification (fail-closed).
   result.reasons = @[]
   let record = row{"reuseRecord"}
   if record.isNil or record.kind != JObject:
-    result.reasons.add("reuse record missing (count-only reuse row — excluded)")
+    result.reasons.add("reuse record missing (count-only reuse row - excluded)")
     return
+  result.reasons.add(workUnitIdentityReasons(record))
   # (a) subject identity
   let currentSubject = safeGetStr(row, "subjectFingerprint")
   let recordedSubject = safeGetStr(record, "subjectFingerprint")

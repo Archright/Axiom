@@ -41,6 +41,7 @@
 
 import std/[json, sequtils, strutils, unittest]
 import verification/accounting/run_accounting
+import verification/obligation/identity
 import verification/obligation/verification_decision_authority
 
 # ── Synthetic wave fixture helpers ─────────────────────────────────
@@ -83,6 +84,10 @@ const
   TestEpoch = "epoch-2026-01"
   TestDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   TestArtifact = "data/trusted/certificates/mod_a.cert"
+  TestSourceClosure = "1111111111111111111111111111111111111111111111111111111111111111"
+  TestToolchainDigest = "2222222222222222222222222222222222222222222222222222222222222222"
+  TestContractDigest = "3333333333333333333333333333333333333333333333333333333333333333"
+  TestWorkUnitConfig = "4444444444444444444444444444444444444444444444444444444444444444"
 
 proc reuseContext(): ReuseVerificationContext =
   ReuseVerificationContext(
@@ -106,7 +111,13 @@ proc makeReuseRecord(
      "contentDigest": contentDigest, "artifactVerified": artifactVerified,
      "toolchainIdentity": toolchain, "recordedStatus": recordedStatus,
      "leanCompilerVerified": leanCompilerVerified,
-     "validatedAtEpoch": epoch}
+     "validatedAtEpoch": epoch,
+     "sourceClosureDigest": TestSourceClosure,
+     "toolchainDigest": TestToolchainDigest,
+     "contractDigest": TestContractDigest,
+     "workUnitExecutionConfigDigest": TestWorkUnitConfig,
+     "workUnitFingerprint": canonicalWorkUnitFingerprint(
+       TestSourceClosure, TestToolchainDigest, TestContractDigest, TestWorkUnitConfig)}
 
 proc makeReuseRow(unitId, status, subjectFp: string; record: JsonNode): JsonNode =
   ## A parallel-style cache-hit row carrying the unit's CURRENT subject
@@ -650,7 +661,7 @@ suite "REUSED basis — 5-condition per-row re-verification":
     check acc.units[0].verificationOutcome == voPending
     check acc.units[0].satisfactionSource == ssNone
     check acc.anomalies.len == 1
-    check "reuse record missing (count-only reuse row — excluded)" in acc.anomalies[0]
+    check "reuse record missing (count-only reuse row - excluded)" in acc.anomalies[0]
     check not acc.runOutcome.verificationComplete
     let decided = evaluateRunOutcome(acc,
       NoObligationProvenance(universeEnumerated: true, source: "test"), false)

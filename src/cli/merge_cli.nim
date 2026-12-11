@@ -827,7 +827,27 @@ const
     "docs/evidence/rotation_allowlist_identity_producer_prereg_2026-12-10.md",
     "docs/spec/workunit_fingerprint_cas_contract.md",
     "src/verification/canonical_cache.nim",
-    "tests/unit/work_unit_identity_test.nim"]
+    "tests/unit/work_unit_identity_test.nim",
+    # Amendment A20 (2026-12-11, Phase 1b reuse hydration): the rotation
+    # subject changes existing trusted-closure members only -- the full
+    # work-unit identity/certificate gates, the runtime identity threading,
+    # the B1 AxiomSpec reuse removal, and the certificate hydration runner.
+    # The closure pin, the A6 generated registry, the A19 contract, the A2
+    # accounting test, and the A19 identity test are already allowed. The
+    # seven paths below are the measured companions outside that set:
+    # - four gateway tests for certificate hydration, verified-set hydration,
+    #   authoritative hydration, and the integration path;
+    # - the cert-reconcile and verifier-build-identity unit contracts;
+    # - this amendment's prereg evidence.
+    # Enumeration only -- no globs (A4 rule); non-member production src/
+    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A20.
+    "docs/evidence/rotation_allowlist_phase1b_prereg_2026-12-11.md",
+    "tests/gateway/authoritative_hydration_integration_test.nim",
+    "tests/gateway/certificate_hydration_integration_test.nim",
+    "tests/gateway/certificate_hydration_test.nim",
+    "tests/gateway/verified_set_hydration_test.nim",
+    "tests/unit/cert_reconcile_test.nim",
+    "tests/unit/test_verifier_build_identity.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
