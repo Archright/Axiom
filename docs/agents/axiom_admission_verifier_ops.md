@@ -206,9 +206,90 @@ the keystrokes, and agent execution must never be recorded as human keystrokes.
    `docs/evidence/`. A missing or failed redeploy is fail-closed; the producer
    change does not land.
 
-During the rotation window, unrelated PRs whose subject tree still carries the
-old producer blob can hard-fail `tws_pin_mismatch` until they sync main; this is
-tracked by #1183 and must not be bypassed.
+ADR-0054 Amendment 1 provides a bounded transition window for this case. Follow
+§8.1–§8.3; the previous pin is accepted only for main/base state inside the
+declared window, and unapproved producer changes remain hard fails.
+
+### 8.1 Transition sequence, window, and queue order
+
+ADR-0054 Amendment 1 authorizes the bounded TWS producer transition lane. The
+sequence is serial because the main ruleset uses `ALLGREEN` with
+`max_entries_to_build=1`; do not queue two entries at once.
+
+| Label | Meaning | Merge? |
+|---|---|---|
+| `X0` | ADR-0054 Amendment 1 + this runbook, docs-only; no producer change | yes, before App deployment |
+| `X1` | TWS producer change (comment-only in the gate) and `Px`; the actual rotation PR | yes |
+| `Y` | unrelated stale-base PR based on `04096492`; docs-only; no producer change | yes |
+| `N` | unapproved producer negative control; must fail `tws_pin_mismatch`/`tws_main_pin_mismatch` | no; close immediately |
+| `E` | final evidence, docs-only; based on the final main after X1 and Y | yes, after X1/Y merge SHAs are fixed |
+
+1. Merge X0 first. X0 is policy only; do not cite its docs-only App result as
+   transition evidence.
+2. Create X1 from X0 main and push the gate comment. Read
+   `Px = git rev-parse <X1-head>:tools/ci/trusted_writer_set_gate.nim`. Before
+   the App deploy, X1 must hard-fail `tws_pin_mismatch:tools/ci/trusted_writer_set_gate.nim`.
+3. Create Y from `04096492` with a docs-only change. Before the App deploy, Y
+   must hard-fail `tws_pin_mismatch` on its old producer blobs.
+4. Deploy the App with `C` = current main pins with gate `Px`; `P` = current main
+   pins (including gate `b1aafb50...`); `W.notAfter` = deploy time + 24h (never
+   more than 72h); bump `rev`. Verify `/health`.
+5. The App deployment does not create a new PR-head event for X1 or Y. Do **not**
+   use `gh run rerun` as recovery. Push a new non-producer commit to X1 and Y
+   (docs/comment only) so the new head triggers a fresh `pull_request` run and a
+   fresh App check. X1's gate blob must remain `Px`.
+6. X1 and Y must pass the App check after the new head event. Y's PR check uses
+   `B_pr = 04096492`; its subject producer is `P`/old, so `unchanged_base`
+   applies. After X1 lands, do not rebase Y; GitHub rebuilds a fresh `merge_group`
+   on the latest main, with `G^1 = X1 merge commit`.
+7. Create N from current main with an unapproved gate blob. Observe the hard
+   fail, then immediately `gh pr close <N> --delete-branch` and verify the branch
+   is 404. Do not queue N.
+8. Queue X1; observe its fresh `merge_group` and App success; merge. Then queue
+   Y; observe its fresh `merge_group` and App success; merge.
+9. Record the X1 and Y merge commit SHAs. Close the window after both land: set
+   `TWS_PREVIOUS_PINS = new Map()` and `TWS_TRANSITION_NOT_AFTER = 0`, bump `rev`,
+   deploy, and verify `/health`. This restores single-pin state; the unchanged-base
+   rule remains for stale PR heads, while the previous main pin is no longer
+   accepted.
+10. Create E from the final main after X1 and Y; include all evidence; merge it
+    last. Close #1183 only after E is merged and the ruleset readback is clean.
+
+### 8.2 Merge-group and check-run discovery
+
+Use the repository path and exact SHA; do not search only by branch name.
+
+```bash
+# The App check for a subject/group; filter the actual App, not the Actions duplicate.
+gh api "repos/Archright/Axiom/commits/<SHA>/check-runs?check_name=admission-check&app_id=5795152&per_page=100&filter=all"
+
+# The merge_group run for a known group commit.
+gh api "repos/Archright/Axiom/actions/runs?event=merge_group&head_sha=<G>&per_page=100"
+
+# Group/base proof: G must have exactly two parents; G^1 is the merge base.
+gh api repos/Archright/Axiom/git/commits/<G> --jq '{sha,parents:[.parents[].sha]}'
+
+# Queue entry identity while queued.
+gh api graphql -f query='{ repository(owner:"Archright", name:"Axiom") { pullRequest(number:<N>) { isInMergeQueue mergeQueueEntry { state position headCommit { oid } } } } }'
+```
+
+`filter=latest` is the default and can omit the App run; always use
+`filter=all` for admission evidence. `per_page=30` is also insufficient; use
+`per_page=100`.
+
+### 8.3 Cleanup and evidence
+
+- Negative control N: close and delete immediately after the expected failure;
+  record the failure before closing. A closed test PR is not main-state evidence.
+- Window cleanup: after X1 and Y merge, set `TWS_PREVIOUS_PINS` empty and
+  `TWS_TRANSITION_NOT_AFTER=0`, deploy, and verify health. Do not leave a
+  dual-pin state or an open-ended window.
+- Evidence file: record App id, current/previous `version_id`, health `rev`,
+  `C`, `P`, `W`, source hash, X0/X1/Y/N/E PR numbers and heads, `B_pr`, `G`,
+  `G^1`, run ids/attempts, check-run ids, conclusions, reasons, ledger, required
+  contexts, merge commits, cleanup version/rev, and UTC timestamps.
+- Verify ruleset readback: 7 contexts, `admission-check` App `5795152`,
+  `bypass_actors=[]`, `enforcement=active`, queue `ALLGREEN` max 1.
 
 **elan installer pin (inside the setup action)**: production uses the immutable
 `leanprover/elan` v4.5.0 release tarball, not the moving

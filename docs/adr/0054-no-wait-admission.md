@@ -203,3 +203,113 @@ recorded in `docs/evidence/`.
 - GitHub: <https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue>,
   <https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches>,
   <https://cli.github.com/manual/gh_pr_close>.
+
+## Amendment 1 (2026-12-11) — bounded TWS producer transition lane
+
+**Status**: Appended; the body above is not rewritten. This amendment records a
+decision; it does not claim execution. Execution evidence is separate.
+
+**Scope**: Amends §2 (authority), §4 (auto-admit predicate), §5 (TWS producer
+pins), and §8 (rollback). §1, §3, §6, and §7 are unchanged.
+
+**Authority**: `wintrover`, the repository's sole Architect, approved this
+amendment and the associated App deployment/rollback in the 2026-12-11 operator
+session recorded on issue #1183. App deployment, App rollback, and TWS pin
+updates remain human-root decisions under §3. Execution may be delegated to an
+agent only under a recorded point-in-time approval; evidence must name both the
+approval and the executor.
+
+**Decision binding**: issue #1183 and the plan recorded there. This amendment is
+the policy; the X0/X1/Y/N/E observations are execution evidence and belong in
+`docs/evidence/`, not in this ADR body.
+
+### A1.1 One authority
+
+GitHub ruleset/required checks/merge queue remain the merge enforcement
+authority. The App-owned `admission-check` remains the admission predicate. The
+deployed Worker's `TWS_PINS` and `TWS_PREVIOUS_PINS` are the only TWS producer pin
+authority. No repository file, PR, comment, workflow, or local cache is a TWS pin
+authority.
+
+### A1.2 Terms
+
+| Term | Definition |
+|---|---|
+| `C` | The deployed Worker's current `TWS_PINS`: one explicit blob SHA per TWS producer path. |
+| `P` | The deployed Worker's `TWS_PREVIOUS_PINS`: the immediately prior blob SHA per explicitly enumerated TWS producer path. It is a pin set, not a deployment generation. |
+| `W` | A declared absolute UTC window `[open, notAfter]`, set at deployment. Maximum 72 hours. `P` is accepted for main/base state only inside `W`. `W` never auto-extends. |
+| `B_pr` | The compare merge base used for the PR subject (`diffBase` in the App), not a live re-read of the PR base. |
+| `B_mg` | The merge-group base `G^1`; the App must use this base, never the queue ref suffix. |
+
+For paths not rotated, `P` may equal `C`; the set remains explicit and path
+scoped. No wildcard, glob, or inferred pin is permitted. An empty `P` and
+`notAfter = 0` means the lane is disabled and only `C` is accepted.
+
+### A1.3 Predicate
+
+For a PR subject or merge-group subject `G`:
+
+1. If the subject producer blob equals `C`, accept.
+2. If the subject producer blob equals `B_pr` (PR) or `B_mg` (`merge_group`), the
+   producer is unchanged relative to that base; accept as `unchanged_base`.
+3. Otherwise fail with `tws_pin_mismatch:<path>`.
+
+A changed subject is accepted only when it equals `C`. `P` is never accepted for
+a changed subject; a producer rollback therefore requires a new human-root App
+pin rotation.
+
+For main/base state:
+
+1. If the main/base producer blob equals `C`, accept.
+2. If it equals `P` and `now <= W.notAfter`, accept as `main_previous`.
+3. Otherwise fail with `tws_main_pin_mismatch:<path>`.
+
+Missing or truncated trees, unreadable base/main state, an unreadable TWS
+check-run, an expired or undeclared window, or an unknown pin are hard fails.
+The `tws_*` class can never auto-admit. `unchanged_base` and `main_previous` are
+audit detail, not surface reasons; they must not be used to weaken §4.
+
+The unchanged-base rule is relief for a stale PR head only. It does not admit a
+changed producer into `main`; merge-group evaluation remains authoritative. A
+PR-head pass that would change `main` to a non-current producer still fails at
+`merge_group` with `tws_pin_mismatch`.
+
+### A1.4 Venues, evidence, and cleanup
+
+The predicate applies to both `pull_request` and `merge_group`. The existing
+`verify-trusted-writer-set` check-run identity rules remain unchanged. The App
+must not accept a duplicate or non-App `admission-check` run as its evidence.
+
+A rotation must record: App id, current and previous version IDs, health `rev`,
+`C`, `P`, `W`, source hash, PR/base/head SHAs, `G` and `G^1`, run id/attempt,
+check-run id, conclusion, reasons, ledger, required contexts, merge commit, and
+UTC timestamps. A closed unmerged test PR is not main-state evidence.
+
+Cleanup after the rotation: set `P` empty and `notAfter = 0`, redeploy the App,
+verify `/health`, and verify that the previous pin now fails closed. The cleanup
+deployment is recorded separately. Closing the window early is permitted only
+after the producer PR and stale PR have landed; it is not automatic.
+
+### A1.5 Rollback
+
+Rollback restores the pre-lane App version and its single-pin behavior; it cannot
+undo merges already admitted. Rollback does not extend `W`. A retry requires a
+new approval, a new pre-state readback, and a new window. The rollback event,
+version IDs, health revision, affected landings, and timestamps must be recorded
+in `docs/evidence/`.
+
+### A1.6 Non-goals
+
+This amendment does not modify A19, ADR-0025, `trustedCheckerTreeClosure`,
+`RotationAllowlistExtra`, the repository-side `TRUST_SURFACE_MODIFIED` lane, the
+trust-surface manifest, the TWS writer-set protected fields, or any ruleset. It
+does not create a repository-side pin allowlist, a mutable pin store, a per-PR
+approval lane, a bypass actor, or a second rotation authority. It does not
+authorize `--admin`, direct `main` pushes, force-pushes, break-glass, secret
+discovery, or any change to `AGENTS.md` or the import-encapsulation gate.
+
+**Approval record**: Approver `wintrover` (owner, sole `@Archright/architect`),
+2026-12-11, basis: the operator instruction on issue #1183 granting full
+authority for the required App deployment/rollback and the bounded transition
+lane. Executor will be named in the evidence; agent execution is not recorded as
+human keystrokes.
