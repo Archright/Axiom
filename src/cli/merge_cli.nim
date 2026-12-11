@@ -847,7 +847,24 @@ const
     "tests/gateway/certificate_hydration_test.nim",
     "tests/gateway/verified_set_hydration_test.nim",
     "tests/unit/cert_reconcile_test.nim",
-    "tests/unit/test_verifier_build_identity.nim"]
+    "tests/unit/test_verifier_build_identity.nim",
+    # Amendment A21 (2026-12-11, PR-C subject binding): the rotation subject
+    # adds a state-root `runSubject` (measured commit + tree) and a read-path
+    # `subjectStatus` (match/mismatch/UNBOUND) without changing exit codes or
+    # reuse admission. The four touched closure members are already allowed;
+    # the A6 generated registry, the A7 report-engine test, the A19 identity
+    # test, `tests/cli/test_merge_cli.nim` (A2), and `docs/adr/**` are already
+    # allowed. The three paths below are the remaining companions:
+    # - the persistence test for the state-root envelope;
+    # - the live-denominator assertion in the v3 certificate lifecycle test;
+    # - the design-doc denominator correction (18, not the historical 23);
+    # - this amendment's prereg evidence.
+    # Enumeration only -- no globs (A4 rule); non-member production src/
+    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A21.
+    "docs/evidence/rotation_allowlist_c1_prereg_2026-12-11.md",
+    "docs/spec/697_cache_recovery_design.md",
+    "tests/unit/test_bug_attribution_display.nim",
+    "tests/unit/test_certificate_lifecycle_v3_test.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

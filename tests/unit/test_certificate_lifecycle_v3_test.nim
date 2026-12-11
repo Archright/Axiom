@@ -290,8 +290,8 @@ suite "START-C — v3 certificate lifecycle (generate → validate → persist �
         # VKD admission predicate admits it against the REAL scope lock
         let scope = loadKernelScope(repoRoot / "data" / "verification_scope.lock",
                                     failClosed = true)
-        check scope.kernelTotal == 40
-        check scope.vksTotal == 23
+        check scope.kernelTotal == 30
+        check scope.vksTotal == 18
         let entry = RuntimeAxiomEntry(
           name: functionName,
           sourcePath: modulePath,

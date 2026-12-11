@@ -29,6 +29,7 @@ const
   SchemaVersion = "1.0"
   DataDir = "data/benchmarks"
   OutputFile = DataDir / "identity_cost_probe.json"
+  ScopeLockPath = "data/verification_scope.lock"
 
 # ── Helpers ───────────────────────────────────────────────
 
@@ -39,6 +40,16 @@ proc ensureDir(path: string) =
   let dir = path.parentDir()
   if not dirExists(dir):
     createDir(dir)
+
+proc loadScopeTotals(path: string): tuple[kernelTotal, vksTotal: int] =
+  let lock = parseFile(path)
+  result.kernelTotal = lock["kernel_total"].getInt()
+  result.vksTotal = lock["vksTotal"].getInt()
+  let kernelSymbols = lock["kernel_symbols"].getElems().len
+  let kernelExempt = lock["kernel_exempt_symbols"].getElems().len
+  if kernelSymbols != result.kernelTotal or
+      result.vksTotal != result.kernelTotal - kernelExempt:
+    raise newException(ValueError, "verification scope lock is internally inconsistent")
 
 # ── computeSourceTreeHash (kernel delegation: src/core/utils/build_provenance.nim)
 #    Exact signature: proc computeSourceTreeHash*(srcDir: string): string
@@ -284,10 +295,9 @@ when isMainModule:
     })
 
   # ── Selected/Universe ratio ────────────────────────────
-  let vksTotal = 23
-  let universeTotal = 40
-  let selectedCount = 23
-  let universeCount = 40
+  let scopeTotals = loadScopeTotals(ScopeLockPath)
+  let selectedCount = scopeTotals.vksTotal
+  let universeCount = scopeTotals.kernelTotal
   let ratio = if universeCount > 0: selectedCount.float / universeCount.float else: 0.0
 
   # ── Build JSON output ──────────────────────────────────
@@ -307,7 +317,7 @@ when isMainModule:
       "selected": selectedCount,
       "universe": universeCount,
       "value": ratio,
-      "methodology": "VKS count (23 non-exempt kernel symbols from verification_scope.lock) divided by kernel_total (40). This is the Selected/Universe ratio achieved by the bounded run. VKS = kernel_symbols excluding exempt symbols."
+      "methodology": "VKS count (" & $selectedCount & " non-exempt kernel symbols from verification_scope.lock) divided by kernel_total (" & $universeCount & "). This is the Selected/Universe ratio achieved by the bounded run. VKS = kernel_symbols excluding exempt symbols."
     },
     "notes": notes
   }

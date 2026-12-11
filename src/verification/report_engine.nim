@@ -15,6 +15,7 @@ import core/utils/decision_algebra
 import verification/accounting/execution_context
 import verification/accounting/run_accounting
 import verification/obligation/verification_decision_authority
+import verification/semantic_set_derivation
 # axiomIoBoundary
 
 proc loadReportProofState*(stateFilePath: string): Result[JsonNode, string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -62,6 +63,67 @@ proc loadReportProofState*(stateFilePath: string): Result[JsonNode, string] {.ra
   # returned exactly as recorded, while unbound rows are demoted and re-decided
   # there — never in this module.
   ok(evaluateRestoredStateRunOutcome(stateJson, reval, currentCtx))
+
+type RunSubjectStatus* = object
+  matchesCurrent*: bool
+  reasons*: seq[string]
+
+func parseRunSubjectFields(n: JsonNode): tuple[ok: bool; commit, tree: string] {.raises: [].} =
+  if n.isNil or n.kind != JObject:
+    return
+  if n{"schemaVersion"}.getStr("") != runSubjectSchema:
+    return
+  result.commit = n{"commit"}.getStr("")
+  result.tree = n{"tree"}.getStr("")
+  result.ok = isHexLen(result.commit, 40) and isHexLen(result.tree, 40)
+
+func compareRunSubject*(recorded, current: JsonNode): RunSubjectStatus {.raises: [].} =
+  ## Pure read-path comparison. A missing or malformed recorded subject never
+  ## becomes a match; a missing current subject is an explicit unbound status.
+  let recordedFields = parseRunSubjectFields(recorded)
+  if recorded.isNil:
+    result.reasons.add("state carries no run subject")
+  elif not recordedFields.ok:
+    result.reasons.add("state run subject is not a valid " & runSubjectSchema & " envelope")
+  let currentFields = parseRunSubjectFields(current)
+  if current.isNil:
+    result.reasons.add("current run subject unmeasurable")
+  elif not currentFields.ok:
+    result.reasons.add("current run subject is not a valid " & runSubjectSchema & " envelope")
+  if recordedFields.ok and currentFields.ok:
+    if recordedFields.commit != currentFields.commit:
+      result.reasons.add("run subject commit mismatch")
+    if recordedFields.tree != currentFields.tree:
+      result.reasons.add("run subject tree mismatch")
+  result.matchesCurrent = result.reasons.len == 0
+
+proc attachRunSubjectStatus*(state: JsonNode; repoRoot: string): JsonNode {.
+  raises: [CatchableError], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Attach the read-path subject observation to a report document. The
+  ## recorded subject stays untouched; the status carries the current measured
+  ## subject and every reason it could not bind. Measurement failure is a
+  ## reported UNBOUND state, not an exception that erases the rest of the report.
+  var currentRes: Result[JsonNode, string]
+  try:
+    currentRes = captureRunSubject(repoRoot)
+  except Exception as e:
+    currentRes = Result[JsonNode, string](
+      ok: false, err: "current run subject measurement failed: " & e.msg)
+  let current =
+    if currentRes.isOk: currentRes.get else: nil
+  let comparison = compareRunSubject(state{"runSubject"}, current)
+  var status = newJObject()
+  status["matchesCurrent"] = %comparison.matchesCurrent
+  var reasons = newJArray()
+  for reason in comparison.reasons:
+    reasons.add(%reason)
+  if currentRes.isErr:
+    reasons.add(%currentRes.error)
+  status["reasons"] = reasons
+  status["current"] = if current.isNil: newJNull() else: current
+  state["subjectStatus"] = status
+  state
 
 func computeReportExitCode*(stateJson: JsonNode): int {.raises: [].} =
   ## Thin exit-axis projection over the single run-exit rule.

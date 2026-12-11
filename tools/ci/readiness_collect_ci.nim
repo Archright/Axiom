@@ -824,7 +824,7 @@ when isMainModule:
   let r4Fields = policyStrSeq(policy, "r4", "requiredFields")
   let r7Subjects = policyStrSeq(policy, "r7", "coverageSubjects")
   let r8Sequence = policyStrSeq(policy, "r8", "prepareSequenceCommands")
-  let vksSize = jInt(jObj(jObj(policy, "r7"), "vkdContract"), "vksSize", 23)
+  let vksSize = jInt(jObj(jObj(policy, "r7"), "vkdContract"), "vksSize", 18)
 
   # exit-code contract, read from policy r5.exitCodeContract (keys are code
   # strings, values name the class; never hardcoded here)

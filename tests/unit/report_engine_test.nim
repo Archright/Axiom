@@ -533,4 +533,66 @@ suite "restored REUSED subject binding (PR-C, §15.3 read path)":
     check state{"runOutcome"}{"basis"}.getStr() == $rbProven
     check state{"runAccounting"}{"satisfiedByFresh"}.getInt() == 2
 
+# Suite: run-subject read-path comparison
+# ---------------------------------------------------------------------------
+
+func runSubject(commit, tree: string; schema = "axiom.run-subject.v1"): JsonNode =
+  %*{"schemaVersion": schema, "commit": commit, "tree": tree}
+
+suite "run-subject read-path comparison":
+  let commitA = repeat('a', 40)
+  let commitB = repeat('b', 40)
+  let treeA = repeat('c', 40)
+  let treeB = repeat('d', 40)
+
+  test "matching commit and tree → bound":
+    let status = compareRunSubject(
+      runSubject(commitA, treeA), runSubject(commitA, treeA))
+    check status.matchesCurrent
+    check status.reasons.len == 0
+
+  test "missing recorded subject → unbound":
+    let status = compareRunSubject(nil, runSubject(commitA, treeA))
+    check not status.matchesCurrent
+    check status.reasons == @["state carries no run subject"]
+
+  test "malformed recorded subject → unbound":
+    let status = compareRunSubject(
+      runSubject(commitA, treeA, schema = "axiom.run-subject.v0"),
+      runSubject(commitA, treeA))
+    check not status.matchesCurrent
+    check status.reasons ==
+      @["state run subject is not a valid axiom.run-subject.v1 envelope"]
+
+  test "unmeasurable current subject → unbound":
+    let status = compareRunSubject(runSubject(commitA, treeA), nil)
+    check not status.matchesCurrent
+    check status.reasons == @["current run subject unmeasurable"]
+
+  test "commit mismatch → unbound":
+    let status = compareRunSubject(
+      runSubject(commitA, treeA), runSubject(commitB, treeA))
+    check not status.matchesCurrent
+    check status.reasons == @["run subject commit mismatch"]
+
+  test "tree mismatch → unbound":
+    let status = compareRunSubject(
+      runSubject(commitA, treeA), runSubject(commitA, treeB))
+    check not status.matchesCurrent
+    check status.reasons == @["run subject tree mismatch"]
+
+  test "commit and tree mismatch → both reasons":
+    let status = compareRunSubject(
+      runSubject(commitA, treeA), runSubject(commitB, treeB))
+    check not status.matchesCurrent
+    check status.reasons ==
+      @["run subject commit mismatch", "run subject tree mismatch"]
+
+  test "non-hex recorded subject → unbound":
+    let status = compareRunSubject(
+      runSubject("UPPER", treeA), runSubject(commitA, treeA))
+    check not status.matchesCurrent
+    check status.reasons ==
+      @["state run subject is not a valid axiom.run-subject.v1 envelope"]
+
 {.pop.}

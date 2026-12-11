@@ -1373,6 +1373,45 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
       let stateDoc = parseJson(readFile(statePath))
       check not stateDoc.hasKey("unitEvidenceRefs")
 
+  suite "runSubject — the state-document root provenance envelope":
+    test "renderPersist writes the provided runSubject at the state ROOT":
+      let fixture = scopeFixture()
+      let unitKey = fixture{"candidateB"}{"unit"}.getStr()
+      let runSubject = %*{
+        "schemaVersion": "axiom.run-subject.v1",
+        "commit": repeat('a', 40),
+        "tree": repeat('b', 40)}
+      let statePath = getTempDir() / ("ax_run_subject_" &
+        $getCurrentProcessId() & ".json")
+      defer:
+        try:
+          removeFile(statePath)
+        except CatchableError:
+          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+      let persisted = renderPersist(statePath, stateRunResult(unitKey),
+        %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
+        nil, nil, nil, nil, runSubject)
+      check persisted.isOk()
+      let stateDoc = parseJson(readFile(statePath))
+      check stateDoc{"runSubject"} == runSubject
+
+    test "renderPersist without runSubject writes no key (absence, never fabricated)":
+      let fixture = scopeFixture()
+      let unitKey = fixture{"candidateB"}{"unit"}.getStr()
+      let statePath = getTempDir() / ("ax_run_subject_absent_" &
+        $getCurrentProcessId() & ".json")
+      defer:
+        try:
+          removeFile(statePath)
+        except CatchableError:
+          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+      let persisted = renderPersist(statePath, stateRunResult(unitKey),
+        %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
+        nil, nil, nil, nil)
+      check persisted.isOk()
+      let stateDoc = parseJson(readFile(statePath))
+      check not stateDoc.hasKey("runSubject")
+
 # ---------------------------------------------------------------------------
 # §3 two-axis state model — display.propositions[] capability rollup
 # (machine-verification verdicts stay the closed 3-value set; the capability
