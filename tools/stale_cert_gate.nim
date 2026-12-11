@@ -11,7 +11,12 @@ axiomLayer "tools"
 ## Semantics:
 ##   1. Reads every committed proof cert JSON in src/verification/certificates/.
 ##      Skips `manifest.json` and the `type_mappings/` directory (non-recursive).
-##   2. For each cert with a modulePath + sourceHash, reads the STAGED source via
+##   2. Verifies identity-field presence, provenance digest binding, and
+##      attestation tamper-evidence. certGreen and work-unit certificates
+##      (workUnitFingerprint) require an Ed25519 attestation signature; legacy
+##      candidate/metadata-only attestation blocks are tolerated.
+##      Failure → INVALID.
+##   3. For each cert with a modulePath + sourceHash, reads the STAGED source via
 ##      `git show :<modulePath>` (the index content being committed) [index mode],
 ##      computes computeStableSourceFingerprint(stagedSource) and compares to
 ##      cert.sourceHash. In index mode the check is change-scoped: a cert is
@@ -20,8 +25,8 @@ axiomLayer "tools"
 ##      commit; `--worktree` retains the global all-certificate check.
 ##      Mismatch OR missing sourceHash (legacy) → STALE (fail flag).
 ##      `git show` failure (file not in index) → fail-closed stale.
-##   3. Sanity-check that data/baseline.json still parses.
-##   Exit 0 = all certs match staged source; exit 1 = stale detected.
+##   4. Sanity-check that data/baseline.json still parses.
+##   Exit 0 = all certs pass integrity and match staged source; exit 1 = failure.
 ##
 ## --worktree mode:
 ##   By default the gate reads the INDEX content (`git show :<path>`), which is
@@ -42,6 +47,7 @@ import std/json
 
 import core/proof/source_fingerprint
 import core/json/json_utils
+import infrastructure/certificate_attestation
 
 const CertDir = "src/verification/certificates"
 const BaselinePath = "data/baseline.json"
@@ -159,6 +165,78 @@ proc failMsg(path, fnName, reason: string; stagedHash: string) {.raises: [].} =
       "run 'ax cert reconcile --apply'"
   wline("STALE: " & path & "::" & fnName & " — " & reason & "; " & guid)
 
+proc certificateIntegrityProblem*(node: JsonNode): string {.raises: [].} =
+  ## Gate-facing composition: identity-field presence + provenance digest
+  ## binding + attestation policy. certGreen and work-unit certificates require
+  ## a valid Ed25519 attestation. Candidate/metadata-only attestation blocks are
+  ## not trust-bearing and are tolerated so historical certificates remain
+  ## readable.
+  block integrity:
+    if node.isNil or node.kind != JObject:
+      result = "certificate is not a JSON object"
+      break integrity
+
+    for field in ["identityDigest", "inputHash", "sourceHash", "irHash"]:
+      if node{field}.getStr("").len == 0:
+        result = "identity field '" & field & "' missing"
+        break integrity
+
+    let identityDigest = node{"identityDigest"}.getStr("")
+    let provenance = node{"provenance"}
+    if provenance.isNil:
+      result = "provenance block missing"
+      break integrity
+    if provenance.kind != JObject:
+      result = "provenance block is not a JSON object"
+      break integrity
+    let certificateDigest = provenance{"certificateDigest"}.getStr("")
+    if certificateDigest.len == 0:
+      result = "provenance.certificateDigest missing"
+      break integrity
+    if certificateDigest != identityDigest:
+      result = "identityDigest does not match provenance.certificateDigest"
+      break integrity
+    let journalCommitId = provenance{"journalCommitId"}.getStr("")
+    let trustCommitId = node{"trustCommitId"}.getStr("")
+    if journalCommitId.len > 0 and trustCommitId.len > 0 and
+        journalCommitId != trustCommitId:
+      result = "provenance.journalCommitId does not match trustCommitId"
+      break integrity
+
+    let workUnitFingerprint = node{"workUnitFingerprint"}.getStr("")
+    let requireAttestation = node{"status"}.getStr("") == "certGreen" or
+      workUnitFingerprint.len > 0
+    let attestation = node{"attestation"}
+    if attestation.isNil:
+      if requireAttestation:
+        result = "attestation block missing for certGreen/work-unit certificate"
+      break integrity
+    if attestation.kind != JObject:
+      result = "attestation block is not a JSON object"
+      break integrity
+
+    let algorithm = attestation{"algorithm"}.getStr("")
+    let signature = attestation{"signature"}.getStr("")
+    let publicKeyId = attestation{"publicKeyId"}.getStr("")
+    let legacyMetadata = algorithm.len == 0 and signature.len == 0 and
+      publicKeyId.len == 0
+    if legacyMetadata:
+      if requireAttestation:
+        result = "attestation signature missing for certGreen/work-unit certificate"
+      break integrity
+
+    if not requireAttestation:
+      break integrity
+
+    let verified = verifyCertificateAttestation(node)
+    if not verified.ok:
+      result = verified.err
+
+proc failIntegrityMsg(path, fnName, reason: string) {.raises: [].} =
+  failFlag = true
+  wline("INVALID: " & path & "::" & fnName & " — " & reason &
+    "; re-mint the certificate via the canonical path")
+
 proc checkCertificate(certPath: string; useWorktree: bool;
                       staged: openArray[string]; stagedOk: bool) {.raises: [].} =
   var node: JsonNode
@@ -172,6 +250,11 @@ proc checkCertificate(certPath: string; useWorktree: bool;
   let modulePath = node{"modulePath"}.getStr("")
   let sourceHash = node{"sourceHash"}.getStr("")
   let functionName = node{"functionName"}.getStr("")
+
+  let integrityProblem = certificateIntegrityProblem(node)
+  if integrityProblem.len > 0:
+    failIntegrityMsg(modulePath, functionName, integrityProblem)
+    return
 
   if sourceHash.len == 0:
     failMsg(modulePath, functionName, "cert missing sourceHash (legacy)", "")
