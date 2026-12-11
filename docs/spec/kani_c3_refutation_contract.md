@@ -160,7 +160,7 @@ ax prove --project <cargo-harness-project> \
 The lane builds raw canonical accounting and submits it to VDA. The lane must
 not assign `runOutcome.verdict`.
 
-| Observation description | Canonical accounting unit | Run outcome |
+| Observation description from the tool output | Canonical accounting unit submitted to VDA | Run outcome recorded by the report |
 |---|---|---|
 | Exact expected assertion failure | REQUIRED / UNSATISFIED / ATTEMPTED / fresh; `proofFailedCount=1` | `verdict=FAIL`, `basis=NONE`, `gateVerdict=FAIL`, `verificationComplete=false` |
 | Kani `Success` on the docs assertion | REQUIRED / PENDING / ATTEMPTED | `INCONCLUSIVE`; no positive claim, no PASS |
