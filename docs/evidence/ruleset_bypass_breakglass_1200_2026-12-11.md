@@ -40,7 +40,7 @@ The merge commit's first parent is `9d31ea48...`; the second parent is
 
 ## Pre-merge observation
 
-The PR-head checks were green, including:
+On the pull-request head, every observed check completed successfully before the break-glass window:
 
 - `admission-check` (App)
 - `verdict / admission-check`
