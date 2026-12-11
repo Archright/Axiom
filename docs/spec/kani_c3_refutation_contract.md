@@ -56,14 +56,14 @@ The harness file is `src/lib.rs`, line 41. A second harness,
 
 Admitted identities, read from the actual Kani `0.68.0` JSON export:
 
-| Instrument | Required identity |
-|---|---|
-| Kani | `0.68.0` |
-| CBMC | `6.11.0 (cbmc-6.11.0)` |
-| rustc (instrument) | `rustc 1.100.0-nightly (8925ea358 2026-08-20)` |
-| solver | `cadical` |
-| target | `x86_64-unknown-linux-gnu` |
-| JSON schema | `metadata.version == "1.0"` |
+| Instrument | Meaning | Required identity |
+|---|---|---|
+| Kani | model checker | `0.68.0` |
+| CBMC | bounded model checker backend | `6.11.0 (cbmc-6.11.0)` |
+| rustc (instrument) | Rust compiler used by Kani | `rustc 1.100.0-nightly (8925ea358 2026-08-20)` |
+| solver | SAT solver backend | `cadical` |
+| target | compilation target triple | `x86_64-unknown-linux-gnu` |
+| JSON schema | exported metadata schema | `metadata.version == "1.0"` |
 
 The instrument rustc is not the repository's host rustc. The identity recorded
 in the JSON `tools` block is authoritative for the instrument; a host
@@ -160,7 +160,7 @@ ax prove --project <cargo-harness-project> \
 The lane builds raw canonical accounting and submits it to VDA. The lane must
 not assign `runOutcome.verdict`.
 
-| Observation | Canonical unit | RunOutcome |
+| Observation description | Canonical accounting unit | Run outcome |
 |---|---|---|
 | Exact expected assertion failure | REQUIRED / UNSATISFIED / ATTEMPTED / fresh; `proofFailedCount=1` | `verdict=FAIL`, `basis=NONE`, `gateVerdict=FAIL`, `verificationComplete=false` |
 | Kani `Success` on the docs assertion | REQUIRED / PENDING / ATTEMPTED | `INCONCLUSIVE`; no positive claim, no PASS |
@@ -242,12 +242,12 @@ claim attribution or the replay lane's terminal.
 
 ## 11. Documentation
 
-- Kani release: https://github.com/model-checking/kani/releases/tag/kani-0.68.0
-- Kani JSON export RFC: https://github.com/model-checking/kani/tree/main/rfc
-- Kani `0.68.0` exit-code behavior: https://github.com/model-checking/kani/blob/kani-0.68.0/kani-driver/src/harness_runner.rs
-- Kani release-asset digest API: https://docs.github.com/en/rest/releases/assets?apiVersion=2022-11-28
-- CBMC license: https://github.com/diffblue/cbmc/blob/develop/LICENSE
-- Pinned `0.68.0` lane quirks: [docs/spec/kani_c3_refutation_quirks.md](docs/spec/kani_c3_refutation_quirks.md)
+- The official Kani release notes for version 0.68.0 are available at the [Kani releases page](https://github.com/model-checking/kani/releases/tag/kani-0.68.0).
+- The Kani JSON export format is documented in the [Kani RFC directory](https://github.com/model-checking/kani/tree/main/rfc).
+- The Kani 0.68.0 exit-code behavior is implemented in the [Kani harness runner](https://github.com/model-checking/kani/blob/kani-0.68.0/kani-driver/src/harness_runner.rs).
+- The GitHub release-asset digest API is documented in the [GitHub REST API reference](https://docs.github.com/en/rest/releases/assets?apiVersion=2022-11-28).
+- The CBMC license is available in the [CBMC repository](https://github.com/diffblue/cbmc/blob/develop/LICENSE).
+- The pinned 0.68.0 lane quirks are recorded in [docs/spec/kani_c3_refutation_quirks.md](docs/spec/kani_c3_refutation_quirks.md).
 - Claim overlay: `config/claims/serde_isf64_ap.json`
 - ADR: `docs/adr/0056-kani-c3-refutation-backend.md`
 

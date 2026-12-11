@@ -6,8 +6,10 @@ Recorded by: agent, from the in-session instruction quoted below.
 
 ## Instruction
 
-> 투두리스트 재정렬하고 병렬 서브에이전트로 모두 진행해.
-> 권한이 필요한 부분은 전면 승인한다.
+> Reorder the todo list and proceed with parallel subagents.
+> Fully approve the parts that require authority.
+
+(English translation; the in-session instruction was in Korean.)
 
 ## Approved decisions
 

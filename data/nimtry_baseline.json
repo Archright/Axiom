@@ -1,10 +1,10 @@
 {
   "version": 2,
-  "created": "2026-12-09T14:34:14+09:00",
-  "total_violations": 4133,
+  "created": "2026-12-11T15:23:01+09:00",
+  "total_violations": 4145,
   "by_severity": {
-    "warning": 3789,
-    "error": 344
+    "warning": 3800,
+    "error": 345
   },
   "violations": [
     {
@@ -50,10 +50,10 @@
       "severity": "warning"
     },
     {
-      "id": "b9ec05c444ea05b7304e9e6946fde40ce093f0d0f5caf3c1d9dc08dae38119bb",
+      "id": "0a8941fb0d83c3b77b3ecbc02e651ad6af04e718c29712d2f6d1983494882814",
       "rule": "SoC",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 108 imports (layer cli max 30)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 109 imports (layer cli max 30)",
       "severity": "warning"
     },
     {
@@ -67,161 +67,161 @@
       "id": "c35f7534a6853596cd08b5f87679ce2409223449b25505479c5cabfcd838b9a7",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:591 function runBatchVerification spans 354 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:592 function runBatchVerification spans 354 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "80a96172c053a47b1f69f784bb891c6f9d85752fd66566853a6785088f24ed22",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1359 function loadBase36OverlayDomain spans 63 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1360 function loadBase36OverlayDomain spans 63 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "a25793452eac0841ab288bbc3a1f581ef71162308c2c8cb6aea3b3b2c6d40441",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1508 function loadBase32RemOverlayDomain spans 61 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1509 function loadBase32RemOverlayDomain spans 61 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "ee1dd821873b72e36cc6b5eba8f9cdc3803fab0d2c3eef07f3504e16e7da0113",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1676 function validateCoutOverlayNode spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1677 function validateCoutOverlayNode spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "d45afc0564969851a7201888d3da982561d183b4d0bd03cbb642e62005ea8419",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1980 function validateTomlD2AgentOverlayNode spans 98 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:1981 function validateTomlD2AgentOverlayNode spans 98 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "406c7ddf57a37198c08d0c7310aea5b253a44445c5e8b2725e31aebb91baeb00",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:2461 function validateNimLibp2pBytesviewSliceOverlayNode spans 88 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:2462 function validateNimLibp2pBytesviewSliceOverlayNode spans 88 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "b404fab962dbe843c4970374248593b1bfead561bd825879274e433fc5b747be",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:2913 function validateSidecarOverlayNode spans 71 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:2914 function validateSidecarOverlayNode spans 71 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "31303824c513a84ff3f5ec33f6ad8d6902054fe836b394ce87aa7c3cd1a17de0",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:3320 function substituteParamUse spans 66 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:3321 function substituteParamUse spans 66 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4186b58f52180ebd94dc20151fca06a364f796bb86d8a8937058114992b49b80",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:3747 function validateJrpcErrclassOverlayNode spans 141 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:3748 function validateJrpcErrclassOverlayNode spans 141 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4fcfd5b0cd2c935796128aff758d0dc316e567319a484c6c410c5e72d6a6821e",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4033 function synthesizeJrpcErrclassCandidates spans 125 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4034 function synthesizeJrpcErrclassCandidates spans 125 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f79f881fad2162fde1301f81b45bada0245566c72c682cc4fb0b39f74ce2ca78",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4237 function synthesizeTomlD2AgentCandidate spans 122 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4238 function synthesizeTomlD2AgentCandidate spans 122 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "bf506c4b719aecfa9ba38ae8df9dfc81a9ac66378e3695f5cc6d5a6896d09399",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4420 function synthesizeNimLibp2pBytesviewSliceCandidate spans 121 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4421 function synthesizeNimLibp2pBytesviewSliceCandidate spans 121 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "51722c9e3aa69f190b516315efafe540420314e6ef03770859784489e363c584",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4607 function synthesizeNimSidecarCandidates spans 192 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4608 function synthesizeNimSidecarCandidates spans 192 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4c9bda5768ea5ce1f90d532efe0e74473757accbbb536f51c84212efae4f6458",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4824 function synthesizeBase36RelationalCandidate spans 144 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:4825 function synthesizeBase36RelationalCandidate spans 144 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "d8e734565445b1764098926501a478d31629d0b877b497fae8dbabf3164078ff",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5012 function synthesizeBase32RemRangeCandidate spans 168 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5013 function synthesizeBase32RemRangeCandidate spans 168 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a57c68ac9429521e5d8768d939e167720fa70ce06bc4e8b8f88e5edde3610ce",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5065 function findRemTerm spans 55 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5066 function findRemTerm spans 55 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "d72ae8dd60e478125c61fce5494574b5166984b6481b8105ea24801f232b574e",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5236 function synthesizeBase36CoutCandidate spans 119 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5237 function synthesizeBase36CoutCandidate spans 119 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "8f74c2349eeda0c8c8d690397ec9e3276ca707206809bf76d9108b1c2adba7f5",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5446 function publishExternalCandidate spans 52 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5447 function publishExternalCandidate spans 52 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "cb0ae314c6abb2f8425305a6a9d672fd3328f742875c5ad85aa0a00bb587e53a",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6178 function runVerificationWaves spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6179 function runVerificationWaves spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "23fcc011f268f0a75c14c48ad43e76bc0c22596ec4bc80435878641ffe5bb82a",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6705 function prepareProofRun spans 240 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6721 function prepareProofRun spans 240 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "a3fc4361c3d1a29b4f8206c908d88fdd111e29afd14ab66bc974ba8cb9cff192",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7017 function appendDisplayAndPersist spans 122 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7033 function appendDisplayAndPersist spans 122 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "9a25fa23ae9cdc0a3e0ae6f54b460b697884ad591912809bb6d153a1c6406b8a",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7164 function runProofPipeline spans 52 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7180 function runProofPipeline spans 52 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "9996f3a69c86631f70af206516fad13c32ceb3b96a9f441f3ec24c72bf26c8ad",
+      "id": "af3b6c83ad0fa8701b4762fe61645faac6f36ad0a6e09c87495a8b1f95521c41",
       "rule": "SOLID",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7526 function runAxiomEngineCli spans 175 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7542 function runAxiomEngineCli spans 197 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -264,6 +264,13 @@
       "rule": "SOLID",
       "file": "src/cli/check_spec_cli.nim",
       "detail": "[soc-surface-area] src/cli/check_spec_cli.nim:33 function runCheckSpec spans 54 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
+      "id": "a1d136af527554fc9155544262cffa0cce8c5001461d70e1fe8b5c89ab280b74",
+      "rule": "SOLID",
+      "file": "src/cli/cli_surface_generated.nim",
+      "detail": "[soc-surface-area] src/cli/cli_surface_generated.nim:31 function parseAxProveFlags spans 57 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -337,6 +344,34 @@
       "severity": "warning"
     },
     {
+      "id": "0f39b2627006f750135e7f1b54455a892ee575e3edef4c884fba4000ee2b5feb",
+      "rule": "SOLID",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[soc-surface-area] src/cli/kani_lane_cli.nim:198 function ensureKaniBundle spans 93 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
+      "id": "912d5db59c4fb75136e152d7794c34d7bf11d43de9e72b806c1fd240cc6628c1",
+      "rule": "SOLID",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[soc-surface-area] src/cli/kani_lane_cli.nim:342 function validateFailure spans 68 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
+      "id": "1681dc30db38f9949ed5d198e5005121784257bbfd5af7c027e7a8906b400ead",
+      "rule": "SOLID",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[soc-surface-area] src/cli/kani_lane_cli.nim:555 function persistKaniArtifacts spans 54 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
+      "id": "037c941f1a7673733f8cc31a86992ab492e13a8e917e9736b3c816784d8853c2",
+      "rule": "SOLID",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[soc-surface-area] src/cli/kani_lane_cli.nim:710 function runKaniLaneCli spans 158 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
       "id": "9ce89a02d57d5165a4527000e68b2e009fc7cf04526379a03ab9f2ec38e443b0",
       "rule": "SOLID",
       "file": "src/cli/landing_cli.nim",
@@ -361,42 +396,42 @@
       "id": "0c5bf0464591dbe046b25799753a927e2c6b130f5841328d5abdf26868ab40d5",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1556 function buildDryRunJson spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1566 function buildDryRunJson spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "e4ca3c0702acfc4e086b07baad788b133afe066c0882276d46c772b8fd255db1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1667 function MergeAdmissible spans 183 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1677 function MergeAdmissible spans 183 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "17ddc9a5787b9a8f7467d02a0e5097abf0ce6ae7f20a5c0ce93bdca7c0172f45",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2451 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2461 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a51bd1f888fc80a57efdf5f6eb2338e222aad1602a5a98a598e6880404590b1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3252 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3262 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f1ec63db9241e7af6e8acf7ab2d98a05046ab93ae78ccfbf5e77430b1dd8f8e1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3377 function runMergeCli spans 78 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3387 function runMergeCli spans 78 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0eac8ea82b2c013eb3b9d5cdb18ae05f4a44bcfea2025c38a9819a5e3d9e9195",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3529 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3539 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -431,7 +466,14 @@
       "id": "d427bb4ab011f300513e7e3cb2df841112ad56a9027b3430f7973ef22b0e682a",
       "rule": "SOLID",
       "file": "src/cli/report_cli.nim",
-      "detail": "[soc-surface-area] src/cli/report_cli.nim:186 function renderResilienceSummary spans 63 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/report_cli.nim:187 function renderResilienceSummary spans 63 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
+      "id": "0c914a1569c841d2efd70acb6d79ff555dc97efeb5ae5fd042e2f2dd2a15a88a",
+      "rule": "SOLID",
+      "file": "src/cli/report_cli.nim",
+      "detail": "[soc-surface-area] src/cli/report_cli.nim:401 function runReportCli spans 51 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -2895,14 +2937,14 @@
       "id": "1345b393147313db77d96ee3383a1ec0ab9a16eb52d141b063d3094f92a932c2",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:561 function runIrPipelineCore spans 857 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:574 function runIrPipelineCore spans 857 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "7aa398964007f27b250e952119356920029ae73d495624ef5ee4426e14755dc0",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:1951 function toProofCertificate spans 68 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:1976 function toProofCertificate spans 68 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4033,13 +4075,6 @@
       "severity": "warning"
     },
     {
-      "id": "164e034978eaff41f89d7f1f7af2a48ecf0a5f3b7ee79d51be96e2aa7b078949",
-      "rule": "SOLID",
-      "file": "src/verification/vault_manifest.nim",
-      "detail": "[soc-surface-area] src/verification/vault_manifest.nim:79 function atomicWriteManifest spans 53 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
       "id": "ccd7608df3e72a60dabdcd39a10dbe4183a4ccca7356bc3d7cce51ec548bc993",
       "rule": "SOLID",
       "file": "src/verification/verified_set_hydration.nim",
@@ -4323,14 +4358,14 @@
       "id": "903b6b8269d655f5540066fbcff1cffd4bf5a027551aac767e411f805b534ac1",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[solid-forbidden-calls] src/verification/batch_uap/ir_pipeline_runner.nim:312:31 calls concrete backend z3ExecPersistent from src/verification/batch_uap/ir_pipeline_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
+      "detail": "[solid-forbidden-calls] src/verification/batch_uap/ir_pipeline_runner.nim:317:31 calls concrete backend z3ExecPersistent from src/verification/batch_uap/ir_pipeline_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
       "severity": "error"
     },
     {
       "id": "903b6b8269d655f5540066fbcff1cffd4bf5a027551aac767e411f805b534ac1",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[solid-forbidden-calls] src/verification/batch_uap/ir_pipeline_runner.nim:339:31 calls concrete backend z3ExecPersistent from src/verification/batch_uap/ir_pipeline_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
+      "detail": "[solid-forbidden-calls] src/verification/batch_uap/ir_pipeline_runner.nim:344:31 calls concrete backend z3ExecPersistent from src/verification/batch_uap/ir_pipeline_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
       "severity": "error"
     },
     {
@@ -4432,10 +4467,10 @@
       "severity": "warning"
     },
     {
-      "id": "78f2bae4838ff71d41bc563048f3e70b7aa1b448f210775ada767925f267fa42",
+      "id": "d48062a79a30e32278da51bfb184171cb51b5de688e74936395503019ecc0477",
       "rule": "SOLID",
       "file": "src/cli/cli_surface_generated.nim",
-      "detail": "[solid-ocp] src/cli/cli_surface_generated.nim has 11 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
+      "detail": "[solid-ocp] src/cli/cli_surface_generated.nim has 13 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -7127,41 +7162,6 @@
       "severity": "error"
     },
     {
-      "id": "675f2f1b6970798a463d74520ea0b57ba80ed3d600e760b3db0f4169d7166bad",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/boundary_20999_tokenized.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_20999_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "97341794584fa26a4535c567a709dea635e3c3156e994c590bd5a87c9858fb39",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/boundary_21000_tokenized.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_21000_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "cf1e2f84bf4f180deca69aa34f18c6d22e4a439585bb6dc33424eef2d2719f0b",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/control_30000_token_free.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/control_30000_token_free.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "343cf9879dd8ce1e9eb6f6025ff7859cdc164215b614c9bb6bf391d4505a62cb",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/poison_21001_tokenized.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_21001_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "3d6f5c503f4fa5df2aea4c043d22381eb546f51ff79f45c5a5acac290143f950",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/poison_regression_25954.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_regression_25954.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
       "id": "5bac6c7d5533fda067755ce22e60be132080f26bc99fd8a5b34eebb741c712db",
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/workflow_lane_guard/lane_without_emission.yml",
@@ -7173,83 +7173,6 @@
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/workflow_lane_guard/lane_with_emission.yml",
       "detail": "[safety-language-ban] tests/fixtures/workflow_lane_guard/lane_with_emission.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "96d22bcccc02d0e5a202030f96177b58c178f778e9e27a250d18ad791d20b787",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "eb901d1f72ed948d337150090cf94fbfd2d079ece9051960122aa533e1adcc31",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "c31746b2c1c9a7cf1154297a31851d166cde3e9d45ed41450f141f7487fffe68",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt has disallowed extension '.txt'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "eea98961ad6c1f08dde641c0b022b927f6503f2215256b11e279ebef5bec30d0",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "4177049b523ab4adace4c2cfcb38a391eb0e4f488bc2c18a0fe9430821d0a7d2",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_u64_probe/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "c98865d0775d0036c5c8b0427a61c5952d810d80cf016b40de779204e19ae250",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "0c79bdc19e2d6519cf13a33026c594cdbfe25402b79629ab2d9b66c7d95c1621",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_rust_probe/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "fd05899726ea7e925f891dd6e8a0402c5dfc280d5b75096049481951ae0c5596",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "e61b2ded693acf528b9bdcbb3c3c00195647004611695f590834ea37b85e13f0",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "fed1dab33d987abb594bf3c20a6a6da02f289fa9228967a25845fff5d3d5d8d8",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/src/m1.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m1.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "58fa93c676e8ca0f927c27bd4a014d221cd1f43bcad6a250c79ceb9c60f531ba",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/src/m2.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m2.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
       "severity": "error"
     },
     {
@@ -7267,6 +7190,41 @@
       "severity": "error"
     },
     {
+      "id": "fd05899726ea7e925f891dd6e8a0402c5dfc280d5b75096049481951ae0c5596",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "58fa93c676e8ca0f927c27bd4a014d221cd1f43bcad6a250c79ceb9c60f531ba",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_impl_probe/src/m2.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m2.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "e61b2ded693acf528b9bdcbb3c3c00195647004611695f590834ea37b85e13f0",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_impl_probe/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "fed1dab33d987abb594bf3c20a6a6da02f289fa9228967a25845fff5d3d5d8d8",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_impl_probe/src/m1.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m1.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "bfb5d4f1d06c13ce88fe707670a1992178b96ea38ea3b66391537fb74b75ac6b",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_drift_probe/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_drift_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
       "id": "44d2ed6f709bb3146c496385159656eca796b985241dbfaf82f577491888d060",
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/rust/axiom_guard_probe/axiom_guard_probe.llbc",
@@ -7281,6 +7239,34 @@
       "severity": "error"
     },
     {
+      "id": "c98865d0775d0036c5c8b0427a61c5952d810d80cf016b40de779204e19ae250",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "0c79bdc19e2d6519cf13a33026c594cdbfe25402b79629ab2d9b66c7d95c1621",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_rust_probe/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "eea98961ad6c1f08dde641c0b022b927f6503f2215256b11e279ebef5bec30d0",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "4177049b523ab4adace4c2cfcb38a391eb0e4f488bc2c18a0fe9430821d0a7d2",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_u64_probe/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
       "id": "490483b6f7df245d5e36915a9b20a2a73d1c13d9e0997055c041a4b832d3df82",
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/rust/axiom_escape_probe/src/lib.rs",
@@ -7288,24 +7274,80 @@
       "severity": "error"
     },
     {
-      "id": "bfb5d4f1d06c13ce88fe707670a1992178b96ea38ea3b66391537fb74b75ac6b",
+      "id": "dcfc71995ebcdbb7114f0e317e6721645d87178e2c6b21fbc9028de3b2c3cc4c",
       "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_drift_probe/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_drift_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "file": "tests/fixtures/rust/kani/serde_json_c3/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/kani/serde_json_c3/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "675f2f1b6970798a463d74520ea0b57ba80ed3d600e760b3db0f4169d7166bad",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/boundary_20999_tokenized.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_20999_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "343cf9879dd8ce1e9eb6f6025ff7859cdc164215b614c9bb6bf391d4505a62cb",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/poison_21001_tokenized.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_21001_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "cf1e2f84bf4f180deca69aa34f18c6d22e4a439585bb6dc33424eef2d2719f0b",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/control_30000_token_free.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/control_30000_token_free.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "97341794584fa26a4535c567a709dea635e3c3156e994c590bd5a87c9858fb39",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/boundary_21000_tokenized.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_21000_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "3d6f5c503f4fa5df2aea4c043d22381eb546f51ff79f45c5a5acac290143f950",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/poison_regression_25954.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_regression_25954.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "eb901d1f72ed948d337150090cf94fbfd2d079ece9051960122aa533e1adcc31",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "96d22bcccc02d0e5a202030f96177b58c178f778e9e27a250d18ad791d20b787",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "c31746b2c1c9a7cf1154297a31851d166cde3e9d45ed41450f141f7487fffe68",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt has disallowed extension '.txt'. Use Nim (.nim) only.",
       "severity": "error"
     },
     {
       "id": "ff0bb3faee03651bad0cff9450627e5f16b27cda05ae43d18d0fd740fd173811",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[safety-proc-purity] newGateReporter (src/cli/axiom_engine.nim:306) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] newGateReporter (src/cli/axiom_engine.nim:307) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "49694305a376a499e1483b5224f1e4acdf44a0de7ac984301491903d9a2b28e0",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/axiom_engine.nim",
-      "detail": "[safety-proc-purity] report (src/cli/axiom_engine.nim:308) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] report (src/cli/axiom_engine.nim:309) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -7319,35 +7361,35 @@
       "id": "d77c84c2268afe9693a248f723031bc2a99eb154313291c85d45a3983407fcfa",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/cli_surface_generated.nim",
-      "detail": "[safety-proc-purity] validateAxProveFlags (src/cli/cli_surface_generated.nim:82) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] validateAxProveFlags (src/cli/cli_surface_generated.nim:90) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "19a87cc7a38339e9cb308a914f0a9b7a86352ec524ec620eadf208a8ac2cd3b9",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/cli_surface_generated.nim",
-      "detail": "[safety-proc-purity] axProveFlagsHelp (src/cli/cli_surface_generated.nim:86) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] axProveFlagsHelp (src/cli/cli_surface_generated.nim:94) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "99476ffc424a90c173b6eb62fd782d9d53799824b8e6630be4e4be506dc5f584",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/cli_surface_generated.nim",
-      "detail": "[safety-proc-purity] parseAxReportFlag (src/cli/cli_surface_generated.nim:103) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] parseAxReportFlag (src/cli/cli_surface_generated.nim:113) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "9dbb239a496543b977cfeb685cafeb14bbb150d932c3738c36ac4d64d5d28f34",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/cli_surface_generated.nim",
-      "detail": "[safety-proc-purity] validateAxReportFlags (src/cli/cli_surface_generated.nim:124) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] validateAxReportFlags (src/cli/cli_surface_generated.nim:134) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "34e35947ff6957d8410d329a7d1433b9bb6a87d27efeaef8c870bff9f27c98b5",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/cli_surface_generated.nim",
-      "detail": "[safety-proc-purity] axReportFlagsHelp (src/cli/cli_surface_generated.nim:128) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] axReportFlagsHelp (src/cli/cli_surface_generated.nim:138) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -7362,6 +7404,13 @@
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/debug_mode.nim",
       "detail": "[safety-proc-purity] cmdSelfTest (src/cli/debug_mode.nim:95) is proc but has no transitive I/O calls. Convert to func.",
+      "severity": "warning"
+    },
+    {
+      "id": "f5518c55eb4a463be3ecb8cb80b9fc911bc8463f71a6a7e562e1d6fa096d7ce9",
+      "rule": "SAFETY-proc-purity",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[safety-proc-purity] enrichEvidence (src/cli/kani_lane_cli.nim:636) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -17798,105 +17847,105 @@
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:305 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:310 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:333 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:338 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:376 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:381 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:561 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:574 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1538 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1562 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1561 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1586 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1602 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1627 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1642 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1667 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1694 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1719 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1705 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1730 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1734 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1759 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1788 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1813 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1839 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1864 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1896 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1921 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1909 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1934 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
@@ -20591,28 +20640,35 @@
       "id": "518a34e9614c9a56b8f0b4326cb545bfcc33ff6c1c91706c944cb77ff035913c",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/vault_manifest.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/vault_manifest.nim:41 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/vault_manifest.nim:69 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "518a34e9614c9a56b8f0b4326cb545bfcc33ff6c1c91706c944cb77ff035913c",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/vault_manifest.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/vault_manifest.nim:59 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/vault_manifest.nim:88 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "518a34e9614c9a56b8f0b4326cb545bfcc33ff6c1c91706c944cb77ff035913c",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/vault_manifest.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/vault_manifest.nim:79 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/vault_manifest.nim:115 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
-      "id": "52f7b5a2b10046ea3661fc8cb24a8143f11d1a592eb16f0bf8de4defeca737e1",
+      "id": "3b10e16c21822bac09b241700758a7117a9b0e7ad25c028fe3b02d54adbe3ba6",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/obligation_lowering_smt_let_test.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/obligation_lowering_smt_let_test.nim:295 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/unit/test_wpj2_phaseb.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_phaseb.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "ffb04eda5998d0a4774abba1c5ff6f7cdef1c1abe998bcb74a2f3b2097ac2085",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_type_registry_drift.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_type_registry_drift.nim:47 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -20630,6 +20686,48 @@
       "severity": "warning"
     },
     {
+      "id": "1204b97f68a4c3b25c757480ad5f648e8e6359b2ca8bad5580fb8e50efa766cb",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_proximity_score_canonical_spike.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_proximity_score_canonical_spike.nim:71 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "410c791bcc4946a7b98026aee51466bccd11c4f1957c0b3fd58586c3e1635aa5",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_obligation_ir.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_ir.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "acaddfad35d3477f9b819a3e9a60a8260e3c2d680f546d22b7db2cf9c87cb1fa",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_scope_lock_signature_binding.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_signature_binding.nim:380 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "4c6db1e361fa3b2ed27d8861cc9e73e7a740f111dbe30582dc16de59671f7328",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_obligation_execution_ledger.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_execution_ledger.nim:217 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "c89de955c27d906c94cc02a95691604355ad84b20a56ea8e64bedabfc902518a",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_obligation_metrics.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_metrics.nim:138 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "6df985880ff3e69c89bf17f4f8b8bd090d6b9b9e5409fdce68b83b1370e4a567",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_rule_suite_bypass_ledger.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_rule_suite_bypass_ledger.nim:685 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
       "id": "4d3072e5ddeb70cbd4c7b555d0e14eb081b5db865a3ff35703e3f7f7e9ff858f",
       "rule": "HYGIENE-when-isMainModule-in-test",
       "file": "tests/unit/test_d2_persist.nim",
@@ -20644,38 +20742,24 @@
       "severity": "warning"
     },
     {
-      "id": "4c6db1e361fa3b2ed27d8861cc9e73e7a740f111dbe30582dc16de59671f7328",
+      "id": "db917b2e8ac15d555217a9086d79cdfa302cbab13651bb278d8165106bf97990",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_execution_ledger.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_execution_ledger.nim:217 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/unit/test_wpj2_cde.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_cde.nim:261 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "410c791bcc4946a7b98026aee51466bccd11c4f1957c0b3fd58586c3e1635aa5",
+      "id": "52f7b5a2b10046ea3661fc8cb24a8143f11d1a592eb16f0bf8de4defeca737e1",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_ir.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_ir.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/unit/obligation_lowering_smt_let_test.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/obligation_lowering_smt_let_test.nim:295 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "c89de955c27d906c94cc02a95691604355ad84b20a56ea8e64bedabfc902518a",
+      "id": "caafc658821d2075678dc30021fbcf92cd61ebf3d4e267e50a927d26d4bd1451",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_metrics.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_metrics.nim:138 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "1204b97f68a4c3b25c757480ad5f648e8e6359b2ca8bad5580fb8e50efa766cb",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_proximity_score_canonical_spike.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_proximity_score_canonical_spike.nim:71 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "6df985880ff3e69c89bf17f4f8b8bd090d6b9b9e5409fdce68b83b1370e4a567",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_rule_suite_bypass_ledger.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_rule_suite_bypass_ledger.nim:685 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/unit/test_wpj4_ladder.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj4_ladder.nim:388 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -20686,38 +20770,17 @@
       "severity": "warning"
     },
     {
-      "id": "acaddfad35d3477f9b819a3e9a60a8260e3c2d680f546d22b7db2cf9c87cb1fa",
+      "id": "0c71947b7c78a8c956960277e29439ab4abf266d4cfc8b93828145e6f3908934",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_scope_lock_signature_binding.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_signature_binding.nim:380 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/gateway/nim_check_gate_feature_test.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/nim_check_gate_feature_test.nim:69 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "ffb04eda5998d0a4774abba1c5ff6f7cdef1c1abe998bcb74a2f3b2097ac2085",
+      "id": "0c71947b7c78a8c956960277e29439ab4abf266d4cfc8b93828145e6f3908934",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_type_registry_drift.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_type_registry_drift.nim:47 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "db917b2e8ac15d555217a9086d79cdfa302cbab13651bb278d8165106bf97990",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_wpj2_cde.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_cde.nim:261 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "3b10e16c21822bac09b241700758a7117a9b0e7ad25c028fe3b02d54adbe3ba6",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_wpj2_phaseb.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_phaseb.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "caafc658821d2075678dc30021fbcf92cd61ebf3d4e267e50a927d26d4bd1451",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_wpj4_ladder.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj4_ladder.nim:388 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/gateway/nim_check_gate_feature_test.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/nim_check_gate_feature_test.nim:70 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -20749,31 +20812,17 @@
       "severity": "warning"
     },
     {
-      "id": "0c71947b7c78a8c956960277e29439ab4abf266d4cfc8b93828145e6f3908934",
+      "id": "ba21bf14ff3521e16b46fdd559e295a25b2293d936548de77d25da45477b7a97",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/gateway/nim_check_gate_feature_test.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/nim_check_gate_feature_test.nim:69 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "0c71947b7c78a8c956960277e29439ab4abf266d4cfc8b93828145e6f3908934",
+      "id": "ba21bf14ff3521e16b46fdd559e295a25b2293d936548de77d25da45477b7a97",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/gateway/nim_check_gate_feature_test.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/nim_check_gate_feature_test.nim:70 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "c1b0acbee8678575a5c0486af3fed76e622ae0b525b0254e371aa2c7d0b8ad8c",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "c1b0acbee8678575a5c0486af3fed76e622ae0b525b0254e371aa2c7d0b8ad8c",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim:13 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim:13 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -20791,17 +20840,17 @@
       "severity": "warning"
     },
     {
-      "id": "ba21bf14ff3521e16b46fdd559e295a25b2293d936548de77d25da45477b7a97",
+      "id": "c1b0acbee8678575a5c0486af3fed76e622ae0b525b0254e371aa2c7d0b8ad8c",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "ba21bf14ff3521e16b46fdd559e295a25b2293d936548de77d25da45477b7a97",
+      "id": "c1b0acbee8678575a5c0486af3fed76e622ae0b525b0254e371aa2c7d0b8ad8c",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim:13 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim:13 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -22258,6 +22307,41 @@
       "rule": "EFFECT-transitive-io",
       "file": "src/cli/io_cli.nim",
       "detail": "[effect-transitive-io] runIoCli transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "1eb3d7c814a32950bd6ef245aece730b754d2ec1f599a7151689f4045a525a16",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[effect-transitive-io] ensureKaniBundle transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "a99567bc9611acac37e78cb087d0cd0bdc56e1a946b20caed0fbf7b250179528",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[effect-transitive-io] verifyRawKaniEvidence transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "deabd569860da0264a4b11af90e79539b44944498ac0e709929e4d0d703b1ce7",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[effect-transitive-io] validateKaniStateRawEvidence transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "742af8ece5d8fff2ce4b49c406a6dbaf109f7c7d18e852a1ac08d803bb900108",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[effect-transitive-io] persistKaniArtifacts transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "c195e2f4d43eee8087129b541dc90c64f1ea45015da5854e21d7b6c3d4b8b97a",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/kani_lane_cli.nim",
+      "detail": "[effect-transitive-io] runKaniProcess transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
     {
