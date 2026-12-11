@@ -93,12 +93,12 @@ Window: open `2026-12-11T09:04:47.0749568Z`, close
 
 Canonical main runs on merge commit `9d31ea48...`:
 
-| Run | Workflow | Result |
-|---|---|---|
-| `48750688154` | `axiom-operational-slice` | success: `kani-c3-refutation`, `static-gates`, `axiom-operational-slice`, `readiness-payload`, `readiness-verdict` |
-| `48750688602` | `fresh-prove-observation` | success |
-| `48750688144` | `trusted-writer-set` | success |
-| `48750685995` | CodeQL | success |
+```text
+48750688154  axiom-operational-slice  success: kani-c3-refutation, static-gates, axiom-operational-slice, readiness-payload, readiness-verdict
+48750688602  fresh-prove-observation  success
+48750688144  trusted-writer-set  success
+48750685995  CodeQL  success
+```
 
 Downloaded artifact `kani-c3-refutation-evidence` from run `48750688154`
 validated with the committed `bin/kani_c3_evidence_gate` after replacing only
