@@ -25,7 +25,7 @@ Status: final acceptance evidence. This is the docs-only E PR. Its merge SHA is 
 
 ## Lane deployment
 
-- App lane version: `8f1bccf1-7ad9-4d1c-8f51-b0789ef637f0`.
+- App lane build: `8f1bccf1-7ad9-4d1c-8f51-b0789ef637f0`.
 - App lane rev: `2026-12-11.2-tws-transition-1183`.
 - App lane source SHA-256: `5ebb64943d55861c15122473cb2c9a878c3ce5c2c37a96ccfe213d0537e14923`.
 - App tests: 44 PASS, including six transition cases.
@@ -99,7 +99,7 @@ Status: final acceptance evidence. This is the docs-only E PR. Its merge SHA is 
 
 ## Production cleanup
 
-- Cleanup App version: `a4b339b3-a3ad-48b0-969a-b12658a972da`.
+- Cleanup App build: `a4b339b3-a3ad-48b0-969a-b12658a972da`.
 - Cleanup rev: `2026-12-11.3-tws-transition-cleanup-1183`.
 - Cleanup source SHA-256: `d524f245bcd659cde7dd61f8d34d230ca9323b7157a6c01182aff61b8a969f81`.
 - Cleanup changed `TWS_PREVIOUS_PINS` to an empty map and `TWS_TRANSITION_NOT_AFTER` to `0`.
