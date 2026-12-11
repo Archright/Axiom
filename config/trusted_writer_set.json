@@ -38,7 +38,7 @@
   // NOTE: this file carries full-line `//` documentation comments (like
   // config/executor_authority.json) — the verifier strips them before parsing.
   "trustedWriterWorkflow": ".github/workflows/certificate-mint.yml",
-  "trustedAdmissionWorkflowSha": "a85001b90d2310dcc4e6b9ea1a04514bad4619d9",
+  "trustedAdmissionWorkflowSha": "5155055e93c2571d361fa8a5c2b3130426bc0e11",
   //
   // #385 R3 / ADR-0049 Amendment A1 (audited rotation 2, 2026-12-07): the
   // exact measured job-level contents:write holders. R3 is exact equality in
@@ -56,5 +56,5 @@
   // protected path). pathSetDigest anchors their PATH SET here. A value re-
   // anchor inside the anchored set keeps this digest unchanged; adding or
   // removing a path is a trust-surface change and requires an epoch rotation.
-  "pathSetDigest": "axiom.trusted-checker-closure.path-set.v1:3eac53b8f46ff66a940694918b71efefc69a534a11be27f12a90525a03455076"
+  "pathSetDigest": "axiom.trusted-checker-closure.path-set.v1:396182421007f430246f485fc081bdc7c39c4e0f21dc046919d1a07a96d27dc7"
 }
