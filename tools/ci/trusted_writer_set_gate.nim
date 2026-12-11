@@ -491,3 +491,4 @@ proc main(): int {.axiomEffect: IoEffect, raises: [].} =
 
 when isMainModule:
   quit(main())
+## Producer rotation anchor for issue #1183 (comment-only; no behavior change).
