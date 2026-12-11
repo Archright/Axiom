@@ -8,7 +8,7 @@
 ## 1. Local delta and exact blocked set
 
 PR-B (`workstream/697-phase1b-reuse-hydration-v2`, base
-`9dddba1525217da2fb33a1ef05b369f2927640c4`) changes existing trusted-closure
+`9d31ea48a399a711fae441f550076278369ce3f4`) changes existing trusted-closure
 members, so the candidate is a ROTATION. The locally enumerated delta has 31
 paths after this amendment's own files and the closure re-anchor are included.
 
@@ -29,7 +29,9 @@ Already allowed:
   `src/verification/certificate_identity.nim`,
   `src/verification/obligation/identity.nim`,
   `src/verification/verified_set_hydration.nim`;
-- `config/trusted_checker_closure.json` (rotation pin);
+- `config/trusted_checker_closure.json` (rotation pin; the re-anchor also
+  refreshes the stale live-main pin entry for `src/cli/kani_lane_cli.nim`,
+  which is not part of this PR's delta);
 - `src/generated/type_registry_metadata.json` (A6);
 - `src/generated/build_metadata.json` (A8);
 - `docs/spec/workunit_fingerprint_cas_contract.md` (A19);
