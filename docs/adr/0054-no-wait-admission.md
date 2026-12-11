@@ -202,7 +202,7 @@ recorded in `docs/evidence/`.
   <https://developers.cloudflare.com/workers/wrangler/system-environment-variables/>.
 - GitHub: <https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue>,
   <https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches>,
-  <https://cli.github.com/manual/gh_pr_close>.
+- GitHub CLI: [gh pr close manual](https://cli.github.com/manual/gh_pr_close).
 
 ## Amendment 1 (2026-12-11) — bounded TWS producer transition lane
 
