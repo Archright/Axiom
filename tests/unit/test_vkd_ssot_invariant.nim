@@ -7,35 +7,40 @@ import ../../src/cli/shared/baseline_snapshot_core
 # Phase 3 WS-C — SSOT VKD invariant test.
 #
 # Verifies that every VKD computation path is "kernel_symbols" (Set Membership)
-# based and converges on the same honest dual-metric value:
+# based and shares the same verification_scope.lock denominator:
 #   rawKernelCoverage = verified / kernel_total         (|K|)
 #   vkd               = verified / vksTotal (|VKS| = |K∖E|)
 #
-# Rationale: schema v3 verification_scope.lock distinguishes K (kernel_total=40),
-# E (kernel_exempt_symbols=17), and VKS (vksTotal = K−E = 23).
+# Post-#936 numerator authority is intentionally split: the engineering baseline
+# scans the tracked reference vault (src/verification/certificates), while the
+# canonical report path is TrustCommit-journal-driven and never reads that vault
+# (see proof_hydration.getCanonicalVkdMetrics). This test pins both facts and
+# fails if the shared denominator or either numerator drifts.
+#
+# Rationale: schema v3 verification_scope.lock distinguishes K (kernel_total=30),
+# E (kernel_exempt_symbols=12), and VKS (vksTotal = K−E = 18).
 # VKD = |VKS ∩ certGreen|.
 #
 # P0 (certGreen status-aliasing elimination): VKD admits ONLY genuinely
-# dual-verified (Z3 ∧ Lean) certGreen certificates. The 5 formerly mislabeled
-# certGreen certs were Z3-only and have been reclassified to certZ3Verified, so
-# VKD is now 0 (no dual-verified kernel cert). verifiedFunctions reflects only
-# evidence-derived certGreen certificates. The denominator stays |VKS| = 23.
+# dual-verified (Z3 ∧ Lean) certGreen certificates. verifiedFunctions reflects
+# only evidence-derived certGreen certificates. The denominator stays |VKS| = 18.
 #
-# This test is a deliberate *SSOT fragmentation detector*: if any path deviates
-# from the honest dual metric, the assert below fails, reporting fragmentation.
+# This test is a deliberate *denominator fragmentation detector*: if any path
+# deviates from the shared |VKS|/|K| contract, the asserts below fail.
 
 const
   StaticVaultDir = "src" / "verification" / "certificates"
   LockPath = "data" / "verification_scope.lock"
   CachePath = "logs" / "ax_proof_state.json"
   # Honest VKD: |deep-verified kernel symbols| / kernel_total.
-  # Honest dual-metric snapshot (schema v3 lock): K=40, E=17, VKS=23.
-  ExpectedKernelTotal = 40      # |K|                       (kernel_total)
-  ExpectedExemptTotal = 17      # |E|                       (kernel_exempt_symbols)
-  ExpectedProvableTotal = 23    # |VKS| = |K∖E|              (vksTotal)
-  ExpectedVerified = 0          # |VKD| = |VKS ∩ certGreen| (P0: dual-only)
-  ExpectedRawVkdFixed4 = "0.0000"   # 0 / 40 (exportAsiFixed4 4dp)
-  ExpectedProvableVkdFixed4 = "0.0000"  # 0 / 23
+  # Honest dual-metric snapshot (schema v3 lock): K=30, E=12, VKS=18.
+  ExpectedKernelTotal = 30      # |K|                       (kernel_total)
+  ExpectedExemptTotal = 12      # |E|                       (kernel_exempt_symbols)
+  ExpectedProvableTotal = 18    # |VKS| = |K∖E|              (vksTotal)
+  ExpectedBaselineVerified = 1  # reference-vault deep-verified kernel symbols
+  ExpectedCanonicalVerified = 0 # journal-admitted v1 full-cert certGreen symbols
+  ExpectedRawVkdFixed4 = "0.0333"   # 1 / 30 (exportAsiFixed4 4dp)
+  ExpectedProvableVkdFixed4 = "0.0000"  # 0 / 18 (journal authority)
 
 proc repoRoot(): string =
   ## Resolves the repository root at runtime (tests execute from the project root).
@@ -65,8 +70,9 @@ suite "VKD SSOT Invariant (Phase 3 WS-C)":
     let scope = loadKernelScope(repoRoot() / LockPath)
     let baseline = computeBaselineSnapshot(repoRoot() / StaticVaultDir, scope)
     # WS-B converged the baseline on kernel_symbols: numerator deep-verified kernel
-    # symbols (5), denominator kernel_total (40) — no longer 219/220 = 0.9955.
-    check baseline.verifiedFunctions == ExpectedVerified
+    # symbols from the tracked reference vault, denominator kernel_total — no
+    # longer 219/220 = 0.9955.
+    check baseline.verifiedFunctions == ExpectedBaselineVerified
     check baseline.totalFunctions == ExpectedKernelTotal
     check baseline.vkdFixed4 == ExpectedRawVkdFixed4
     # Dual-metric contract: kernelVerified is the SINGLE SSOT shared by both
@@ -75,10 +81,12 @@ suite "VKD SSOT Invariant (Phase 3 WS-C)":
     check baseline.kernelExemptTotal == ExpectedExemptTotal
     check baseline.vksTotal == ExpectedProvableTotal
 
-  test "canonical getCanonicalVkdMetrics converges on honest VKS metric (SSOT detector)":
+  test "canonical getCanonicalVkdMetrics shares the VKS denominator (SSOT detector)":
     removeCache()
     let canonical = getCanonicalVkdMetrics(repoRoot())
-    # The canonical VKD denominator is vksTotal (|VKS| = 23), so the
-    # VKD is 5/23. rawKernelCoverage (5/40) lives in baseline.
-    check canonical.verifiedCount == ExpectedVerified
+    # The canonical VKD denominator is vksTotal (|VKS| = 18). Its numerator is
+    # journal-admitted evidence, not the tracked reference vault, so it is 0/18
+    # while the engineering baseline is 1/30.
+    check canonical.verifiedCount == ExpectedCanonicalVerified
     check canonical.totalCount == ExpectedProvableTotal
+    check canonical.vkdFixed4 == ExpectedProvableVkdFixed4
