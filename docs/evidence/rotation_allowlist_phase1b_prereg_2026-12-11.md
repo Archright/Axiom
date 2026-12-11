@@ -44,8 +44,8 @@ Already allowed:
 
 The seven paths registered by A20:
 
-- `docs/evidence/rotation_allowlist_phase1b_prereg_2026-12-11.md` -- this
-  amendment's preregistration; result **OUT**.
+- This preregistration file itself (the seventh registered path); result
+  **OUT**.
 - `tests/gateway/authoritative_hydration_integration_test.nim` -- A2/B1
   contract test; result **OUT**.
 - `tests/gateway/certificate_hydration_integration_test.nim` -- A2/B1
