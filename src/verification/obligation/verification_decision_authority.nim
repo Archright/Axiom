@@ -205,6 +205,31 @@ const restoredStateSource* = "restored_state_read_path"
   ## provenance label for a restored state — deliberately NOT an enumeration
   ## provenance (see evaluateRestoredStateRunOutcome).
 
+func decideSatisfiedPass(
+  accounting: RunAccounting;
+  noObligation: NoObligationProvenance
+): tuple[verdict: RunVerdict, basis: RunVerdictBasis, conditions: seq[string]]
+    {.raises: [].} =
+  ## PASS-branch projection consumed only by `makeRunOutcomeVerdict` after the
+  ## §17.1/§17.2 binding preconditions have been established. Keeping the
+  ## branch here preserves the constructor's single production point while
+  ## keeping its decision tree within the architecture SLOC bound.
+  result.verdict = vrInconclusive
+  if accounting.requiredCount >= 1:
+    if accounting.satisfiedByFresh >= 1:
+      result.verdict = vrPass
+      result.basis = rbProven
+    elif accounting.satisfiedByReused >= 1:
+      result.verdict = vrPass
+      result.basis = rbReused
+      result.conditions = @[
+        "subjectFingerprint", "executionBundleFingerprint",
+        "executionConfigDigest", "artifactContentDigest", "toolchainIdentity"
+      ]
+  elif accounting.units.len >= 1 and noObligation.universeEnumerated:
+    result.verdict = vrPass
+    result.basis = rbNoObligation
+
 func makeRunOutcomeVerdict(
   accounting: RunAccounting;
   noObligation: NoObligationProvenance;
@@ -253,31 +278,16 @@ func makeRunOutcomeVerdict(
   elif accounting.unresolvedDecisionCount >= 1:
     # obligation enumeration incomplete → PASS impossible.
     result.verdict = vrInconclusive
-  elif identityBound and subjectBound and accounting.requiredCount >= 1:
-    if accounting.satisfiedByFresh >= 1:
-      result.verdict = vrPass
-      result.basis = rbProven
-    elif accounting.satisfiedByReused >= 1:
-      # REUSED is a provenance/basis, not a decision-maker: the per-row
-      # 5-condition re-verification (reducer) established the basis for every
-      # reuse row (rejected rows are PENDING and would have hit the branch
-      # above); VDA decides the final PASS here.
-      result.verdict = vrPass
-      result.basis = rbReused
-      result.reusedConditionsMet = @[
-        "subjectFingerprint", "executionBundleFingerprint",
-        "executionConfigDigest", "artifactContentDigest", "toolchainIdentity"
-      ]
-    else:
-      # unreachable under the reducer invariants (requiredCount ==
-      # satisfied+unsatisfied+pending) — fail-closed.
-      result.verdict = vrInconclusive
-  elif identityBound and subjectBound and accounting.units.len >= 1 and
-      noObligation.universeEnumerated:
-    # PASS(NO_OBLIGATION): non-empty universe ∧ every unit NOT_REQUIRED ∧
-    # enumeration completed (NoObligationProvenance).
-    result.verdict = vrPass
-    result.basis = rbNoObligation
+  elif identityBound and subjectBound:
+    # REUSED is a provenance/basis, not a decision-maker: the per-row
+    # 5-condition re-verification (reducer) established the basis for every
+    # reuse row (rejected rows are PENDING and would have hit the branch
+    # above); VDA decides the final PASS here. `decideSatisfiedPass`
+    # fail-closes an unreachable reducer-invariant violation.
+    let pass = decideSatisfiedPass(accounting, noObligation)
+    result.verdict = pass.verdict
+    result.basis = pass.basis
+    result.reusedConditionsMet = pass.conditions
   else:
     # empty universe, absent enumeration, or an UNBOUND identity/subject —
     # "0이라서 PASS" 금지, and an unbound state may not assert a PASS at all

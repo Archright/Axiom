@@ -397,6 +397,15 @@ func renderDashboardLines(stateJson: JsonNode): seq[string] {.raises: [].} =
   result.add("   - Coverage Ratio  : " & $vkdRatio)
   result.add("")
 
+proc bindReportRunSubject(stateJson: JsonNode; repoRoot: string): bool {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Attach the current run subject and re-decide the restored run outcome
+  ## under §17.2. Returns the bound flag the VDA applied.
+  discard attachRunSubjectStatus(stateJson, repoRoot)
+  result = stateJson{"subjectStatus"}{"matchesCurrent"}.getBool(false)
+  discard applyRestoredStateSubjectBinding(stateJson, result)
+
 ## Run Report Cli — thin wrapper for `ax report`.
 ## Business logic lives in verification/report_engine.nim.
 proc runReportCli*(args: seq[string]): Result[AxCommandCliResult, string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -441,9 +450,7 @@ proc runReportCli*(args: seq[string]): Result[AxCommandCliResult, string] {.rais
   let repoRoot = findRepoRoot()
   if not fileExists(repoRoot / ".axiom_root"): return err("ax report must be executed within an Axiom repository worktree. Set AXIOM_ROOT env var or run from project root.")
 
-  discard attachRunSubjectStatus(stateJson, repoRoot)
-  let subjectBound = stateJson{"subjectStatus"}{"matchesCurrent"}.getBool(false)
-  discard applyRestoredStateSubjectBinding(stateJson, subjectBound)
+  discard bindReportRunSubject(stateJson, repoRoot)
 
   # ── Phase 3 single-canonical-wire (docs/spec/verification_density.md) ────
   # metrics.vkd is the ONLY user-facing VKD exposure and must equal the direct
