@@ -22,6 +22,19 @@ import verification/cert_writer
 ##   * .z3out -> canonical JSON string "unsat" via solverInvocation "z3out"
 ##   * .v2.json -> canonical CertificateV2 JSON via solverInvocation "v2-verified"
 
+template withHermeticJournalRoot(dir: string; body: untyped) =
+  ## DECISION-0673: `activeJournalRoot()` resolves AXIOM_STATE_DIR before the
+  ## repo anchor, so the writer's batch-uap-loop mint and this test's journal
+  ## reads only meet when the state dir points at the scenario's temp root.
+  ## Point it at `dir` for the writer call, then restore the caller's setting.
+  let prevStateDir = getEnv("AXIOM_STATE_DIR", "")
+  putEnv("AXIOM_STATE_DIR", dir)
+  try:
+    body
+  finally:
+    if prevStateDir.len > 0: putEnv("AXIOM_STATE_DIR", prevStateDir)
+    else: delEnv("AXIOM_STATE_DIR")
+
 var failures = 0
 
 proc expect(cond: bool; msg: string) =
@@ -136,34 +149,35 @@ proc main() =
   let tmp = tmpBase()
   let writerClaim = noSpecClaim()
   var logLines: seq[string] = @[]
-  let ok = writeCertificateFromUapResult(
-    certDir = tmp,
-    modulePath = "src/mod.nim",
-    functionName = "f",
-    sourceCode = "func f(x:int):int = x",
-    leanKernelVerified = false,
-    smtlib2 = "(set-logic QF_BV)",
-    solverStatus = "unsat",
-    logLines = logLines,
-    irHash = "wave4ir",
-    verifiedClaim = some(writerClaim),
-    semanticProfileId = "SPV1")
-  expect(ok, "writer succeeds after sidecar migration: " & logLines.join("; "))
-  expect(fileExists(tmp / "wave4ir.json"), "writer emits canonical JSON certificate payload")
-  expect(not fileExists(tmp / "wave4ir.z3out"), "legacy .z3out sidecar removed")
-  expect(not fileExists(tmp / "wave4ir.v2.json"), "legacy .v2.json sidecar removed")
+  withHermeticJournalRoot(tmp):
+    let ok = writeCertificateFromUapResult(
+      certDir = tmp,
+      modulePath = "src/mod.nim",
+      functionName = "f",
+      sourceCode = "func f(x:int):int = x",
+      leanKernelVerified = false,
+      smtlib2 = "(set-logic QF_BV)",
+      solverStatus = "unsat",
+      logLines = logLines,
+      irHash = "wave4ir",
+      verifiedClaim = some(writerClaim),
+      semanticProfileId = "SPV1")
+    expect(ok, "writer succeeds after sidecar migration: " & logLines.join("; "))
+    expect(fileExists(tmp / "wave4ir.json"), "writer emits canonical JSON certificate payload")
+    expect(not fileExists(tmp / "wave4ir.z3out"), "legacy .z3out sidecar removed")
+    expect(not fileExists(tmp / "wave4ir.v2.json"), "legacy .v2.json sidecar removed")
 
-  let writerIdsRes = listCommitIds(tmp)
-  expect(writerIdsRes.ok, "writer journal ids available")
-  var writerCommits: seq[TrustCommit] = @[]
-  for id in writerIdsRes.value:
-    let c = readCommit(tmp, id)
-    expect(c.ok, "writer journal commit reads: " & id)
-    writerCommits.add(c.value)
-  expect(writerIdsRes.value.len >= 3, "writer journal contains at least batch-uap-loop + z3out + v2 commits")
-  expect(hasSolverInvocation(writerCommits, "z3out"), "writer emits z3out TrustCommit")
-  expect(hasSolverInvocation(writerCommits, "v2-verified"), "writer emits v2-verified TrustCommit")
-  expect(hasSolverInvocation(writerCommits, "batch-uap-loop"), "writer preserves existing UAP TrustCommit")
+    let writerIdsRes = listCommitIds(tmp)
+    expect(writerIdsRes.ok, "writer journal ids available")
+    var writerCommits: seq[TrustCommit] = @[]
+    for id in writerIdsRes.value:
+      let c = readCommit(tmp, id)
+      expect(c.ok, "writer journal commit reads: " & id)
+      writerCommits.add(c.value)
+    expect(writerIdsRes.value.len >= 3, "writer journal contains at least batch-uap-loop + z3out + v2 commits")
+    expect(hasSolverInvocation(writerCommits, "z3out"), "writer emits z3out TrustCommit")
+    expect(hasSolverInvocation(writerCommits, "v2-verified"), "writer emits v2-verified TrustCommit")
+    expect(hasSolverInvocation(writerCommits, "batch-uap-loop"), "writer preserves existing UAP TrustCommit")
 
   removeDir(tmp)
   removeDir(base)
