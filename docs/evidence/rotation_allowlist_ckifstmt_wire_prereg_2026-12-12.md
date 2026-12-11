@@ -54,6 +54,10 @@ requiring explicit correction before landing.
   - the real Lean differential agrees byte-for-byte on the tail value if;
   - all prior supported/unsupported/mutation/truncation/tamper vectors remain
     green.
+- The real source module was also driven through `runExtractionAgreement`:
+  `src/core/orchestrator/orchestrator_vault.nim::safeSpeedupRatioCore`
+  → `eaAgree` with Nim/Lean digest
+  `7b58b9bcf88de23aa6ed759e3fdad6699323ac3d9d3ac654fca22ec032e11bea`.
 - `AXIOM_ALLOW_TYPE_REGISTRY_WRITE=1 bin/hermetic_build` regenerates the A6
   registry for the four new helper symbols; the checked-in registry is committed.
 - The closure pin is re-anchored from the same generation with
