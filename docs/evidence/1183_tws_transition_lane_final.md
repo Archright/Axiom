@@ -25,13 +25,15 @@ Status: final acceptance evidence. This is the docs-only E PR. Its merge SHA is 
 
 ## Lane deployment
 
-- App lane build: `8f1bccf1-7ad9-4d1c-8f51-b0789ef637f0`.
-- App lane rev: `2026-12-11.2-tws-transition-1183`.
-- App lane source SHA-256: `5ebb64943d55861c15122473cb2c9a878c3ce5c2c37a96ccfe213d0537e14923`.
-- App tests: 44 PASS, including six transition cases.
-- Window: open `2026-12-11T06:31:56Z`; notAfter `2026-12-12T06:31:56Z`; epoch `1797057116`.
-- Lane current pins `C`: workflow `cf66728cf4d9d7f48069695921b58f52d4eeb2db`; action `49bd76e8ba620eaf825fb676b63acb0b01f393d1`; script `7ec8e9daf5eeb2f645cc0ce8c4493b8a7f9ddd48`; gate `937ce1f4103322de7bb45d556bbdbbe081b295bf`.
-- Lane previous pins `P`: workflow `cf66728cf4d9d7f48069695921b58f52d4eeb2db`; action `49bd76e8ba620eaf825fb676b63acb0b01f393d1`; script `7ec8e9daf5eeb2f645cc0ce8c4493b8a7f9ddd48`; gate `b1aafb50a3b9e02725cf61076938b26b6f673f67`.
+```
+App lane build: 8f1bccf1-7ad9-4d1c-8f51-b0789ef637f0
+App lane rev: 2026-12-11.2-tws-transition-1183
+App lane source SHA-256: 5ebb64943d55861c15122473cb2c9a878c3ce5c2c37a96ccfe213d0537e14923
+App tests: 44 PASS, including six transition cases
+Window: open 2026-12-11T06:31:56Z; notAfter 2026-12-12T06:31:56Z; epoch 1797057116
+Lane current pins C: workflow cf66728cf4d9d7f48069695921b58f52d4eeb2db; action 49bd76e8ba620eaf825fb676b63acb0b01f393d1; script 7ec8e9daf5eeb2f645cc0ce8c4493b8a7f9ddd48; gate 937ce1f4103322de7bb45d556bbdbbe081b295bf
+Lane previous pins P: workflow cf66728cf4d9d7f48069695921b58f52d4eeb2db; action 49bd76e8ba620eaf825fb676b63acb0b01f393d1; script 7ec8e9daf5eeb2f645cc0ce8c4493b8a7f9ddd48; gate b1aafb50a3b9e02725cf61076938b26b6f673f67
+```
 
 ## X0: policy admission
 
