@@ -864,7 +864,20 @@ const
     "docs/evidence/rotation_allowlist_c1_prereg_2026-12-11.md",
     "docs/spec/697_cache_recovery_design.md",
     "tests/unit/test_bug_attribution_display.nim",
-    "tests/unit/test_certificate_lifecycle_v3_test.nim"]
+    "tests/unit/test_certificate_lifecycle_v3_test.nim",
+    # Amendment A22 (2026-12-12, C1b fail-closed subject admission): the
+    # rotation subject adds a run-subject precondition to the VDA PASS rules
+    # (§17.2). The touched closure members (`axiom_engine`, `report_cli`,
+    # `report_engine`, `verification_decision_authority`, `merge_cli`) are
+    # already allowed by membership; the A6 registry, A7 report-engine test,
+    # A2 merge test, and `docs/adr/**` are already allowed. The two paths below
+    # are the remaining companions:
+    # - the §17.2 accounting-contract revision;
+    # - this amendment's prereg evidence.
+    # Enumeration only -- no globs (A4 rule); non-member production src/
+    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A22.
+    "docs/evidence/rotation_allowlist_c1b_prereg_2026-12-12.md",
+    "docs/spec/execution_accounting_contract.md"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
