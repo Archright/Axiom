@@ -150,8 +150,9 @@ All required contexts must succeed. The set is `admission-check`,
 
 The merge commit `M_B` must have two parents. The post-state must satisfy:
 
-- `blob(admission-check.yml) = productionExecutionPin =
-  trustedAdmissionWorkflowSha = 5155055e...`;
+- The value of `blob(admission-check.yml)` equals the
+  `productionExecutionPin` and the `trustedAdmissionWorkflowSha`; both are
+  `5155055e...`;
 - `ciEpochId = N+23`;
 - caller pins equal `M_A`;
 - `pathSetDigest` is unchanged;

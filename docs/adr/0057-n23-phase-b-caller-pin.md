@@ -63,8 +63,8 @@ N+23 Phase B is one normal-queue landing, `M_B`, with the following shape.
    enqueue still requires a point-in-time per-PR instruction from the operator.
 3. **Acceptance.** The `merge_group` run on the queue-built commit `G` is the
    first N+23 acceptance. The App must auto-admit with only
-   `mismatch:.github/workflows/admission-gate-v2.yml`, and the ledger must pass
-   with one entry bound to `(B_mg, pr_head)`. All required contexts must succeed.
+   `mismatch:.github/workflows/admission-gate-v2.yml`; the ledger must record
+   one entry bound to `(B_mg, pr_head)`. All required contexts must succeed.
    The merge commit `M_B` must have two parents and the four-way state must
    remain coherent, with caller pins equal to `M_A`.
 4. **Preconditions.** The four-way pre-state is re-read at the then-current
