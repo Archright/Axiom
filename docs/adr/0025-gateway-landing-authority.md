@@ -1524,3 +1524,32 @@ the decision leg.
 5. **Residual fact**: A20 restores only the landability of PR-B. It does not add PR-C (`ax report --json` subject binding), PR-D/PR-E, or any VKD claim. The B1 AxiomSpec reuse removal is a code-contract change in existing closure members; it is not a new trust-surface membership. Claims remain cold evidence and no cache hit is claimed.
 
 **Approval record (slot)**: Amendment A20 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-11. Basis: the owner's explicit point-in-time approval for this PR-B landing in the 2026-12-11 session (no blanket or standing approval), subject to the merge_group `ROT_ALLOWLIST` measurement confirming exactly the seven companion paths.
+
+## Amendment A21 (2026-12-11)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by four enumerated paths, covering the C1a observation-only subject binding of #697 PR-C. Decision binding. The main text is not rewritten; this amendment only appends.
+
+> Basis: the local candidate delta of PR-C (`workstream/697-c1-subject-binding`, base `d88844034f17a2d4ec61b514df1ef7e45d1c55a7`). The delta changes five existing trusted-closure members -- `axiom_engine` (persist envelope), `report_cli` (report attachment), `execution_context` (producer), `report_engine` (read-path comparison), and `merge_cli` (this amendment) -- so the candidate is a ROTATION. The already-allowed paths are those five closure members themselves, `config/trusted_checker_closure.json` (rotation pin), `src/generated/type_registry_metadata.json` (A6), `tests/unit/report_engine_test.nim` (A7), `tests/unit/work_unit_identity_test.nim` (A19), `tests/cli/test_merge_cli.nim` (A2 companion; this amendment edits it), and `docs/adr/**` (`RotationAdrGlob`). The merge_group `ROT_ALLOWLIST` verdict for this candidate must confirm exactly the four registered companion paths; an unexpected outside path is a new measurement, not an implicit approval, and requires an explicit A21 correction before landing.
+> Rotation subject: record the measured Git commit and tree at prove start, persist them at the state-document root as `axiom.run-subject.v1`, and attach a read-path `subjectStatus` with `matchesCurrent` and reasons. A missing, malformed, dirty-worktree, or unmeasurable subject is UNBOUND; it never changes the exit code, never fabricates a match, and never authorizes reuse. This is observation-only and does not claim VKD or cache hits.
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration)**: register the following four paths in `RotationAllowlistExtra`, in two classes.
+
+   **(a) The executable contracts of the changed members**:
+
+   - `tests/unit/test_bug_attribution_display.nim`
+   - `tests/unit/test_certificate_lifecycle_v3_test.nim`
+
+   **(b) This amendment's documentation companions**:
+
+   - `docs/spec/697_cache_recovery_design.md`
+   - `docs/evidence/rotation_allowlist_c1_prereg_2026-12-11.md`
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` remains outside the allowlist, and A21 adds no production `src/` path. Enumeration only, no globs (A4 rule): there is no prefix expansion of `docs/spec/`, `docs/evidence/`, or `tests/unit/`.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. Registering four paths in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry; A21 is therefore recorded as an authorization expansion of exactly four paths, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A21 rotation companion (PR-C subject binding)`): the local 15-path delta qualifies; the A21 amendment delta qualifies; unregistered siblings under `docs/spec/`, `docs/evidence/`, and `tests/unit/` still deny `ROT_ALLOWLIST` (exact string match, not a prefix); A21 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (lands in this same PR -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended closure members (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged.
+
+5. **Residual fact**: A21 restores only the landability of PR-C's C1a observation-only slice. It does not add C1b fail-closed admission, PR-D/PR-E, the C2 full-scope fresh-exit contract, or any VKD/cache-hit claim.
+
+**Approval record (slot)**: Amendment A21 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19/A20 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-11. Basis: the owner's explicit point-in-time approval of the C1a landing in the 2026-12-11 session (no blanket or standing approval), subject to the merge_group `ROT_ALLOWLIST` measurement confirming exactly the four companion paths.

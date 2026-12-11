@@ -6,6 +6,13 @@
 **Issue**: #697 (`DEBT#548`, `PRODUCT_TRUTH`, `high`, source `vs_perf_attr_2026-11-16`)
 **Related SSOT**: `docs/spec/strict_completeness_binding.md` §5.2a; `docs/spec/workunit_fingerprint_cas_contract.md` §6.1; `docs/spec/productization_contract.md` §6b and the v1 CLI Exit-State Contract; `docs/spec/verification_density.md`; `docs/evidence/vs_vkd1_current_engine_recovery_campaign_2026-11-13.md` §1.2/§4; `src/cli/cli_types.nim:182`; `src/cli/vkd_sync_cli.nim`; `.github/workflows/axiom-operational-slice.yml`; `Makefile:1437-1536`.
 
+> **Live-denominator note (2026-12-11)**: the live `data/verification_scope.lock`
+> is 18 VKS (`vksTotal=18`), not the historical 23 used throughout this
+> 2026-12-06 snapshot. The current arithmetic is 2 reachable + 16 unreachable.
+> Treat every `23` below as the historical 2026-11-16 measurement, not the live
+> denominator. The live authority is `18` in `data/verification_scope.lock`,
+> `data/baseline.json`, and `config/readiness_policy.json`.
+
 ---
 
 ## 0. Decision requested

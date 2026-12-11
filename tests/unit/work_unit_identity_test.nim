@@ -4,7 +4,7 @@
 ## accepted; contract/config confusion rejected by the type system;
 ## deterministic fingerprints; tree-derived source closure sensitivity.
 
-import std/[os, osproc, strutils, times]
+import std/[json, os, osproc, strutils, times]
 import core/crypto/hash_kernel
 import core/types/results
 import verification/obligation/identity
@@ -174,6 +174,21 @@ proc main() =
   let tree1 = commit(repo, "one")
   check "HEAD tree OID is 40-hex":
     doAssert must(captureHeadTreeOid(repo)).len == 40
+  let subject = must(captureRunSubject(repo))
+  check "run subject carries the canonical schema, commit and tree":
+    doAssert subject{"schemaVersion"}.getStr("") == runSubjectSchema
+    doAssert subject{"commit"}.getStr("") == git(repo, "rev-parse HEAD")
+    doAssert subject{"tree"}.getStr("") == tree1
+  check "non-git subject root fails closed":
+    let noGit = getTempDir() / ("axiom_no_git_" &
+      $getCurrentProcessId() & "_" & $epochTime().int)
+    createDir(noGit)
+    defer:
+      try:
+        removeDir(noGit)
+      except CatchableError:
+        discard  # axiom:best-effort(temporary directory cleanup failure is non-fatal)
+    doAssert captureRunSubject(noGit).isErr
   let closure1 = must(captureSourceClosureDigest(repo, tree1, "src/a.nim"))
   let closure1Again = must(captureSourceClosureDigest(repo, tree1, "src/a.nim"))
   check "closure digest is 64 lowercase hex":
@@ -206,6 +221,8 @@ proc main() =
   writeFile(repo / "src" / "a.nim", "import b\nconst a* = b + 99\n")
   check "dirty tracked worktree yields no run identity":
     doAssert captureWorkUnitRunContext(repo).isErr
+  check "dirty tracked worktree yields no run subject":
+    doAssert captureRunSubject(repo).isErr
 
   echo ""
   echo "passed: " & $passed & ", failed: " & $failed

@@ -442,6 +442,8 @@ proc runReportCli*(args: seq[string]): Result[AxCommandCliResult, string] {.rais
     return err("ax report must be executed within an Axiom repository worktree. " &
                "Set AXIOM_ROOT env var or run from project root.")
 
+  discard attachRunSubjectStatus(stateJson, repoRoot)
+
   # ── Phase 3 single-canonical-wire (docs/spec/verification_density.md) ────
   # metrics.vkd is the ONLY user-facing VKD exposure and must equal the direct
   # getCanonicalVkdMetrics projection: the numerator is admitted v1 full-cert

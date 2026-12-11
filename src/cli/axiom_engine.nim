@@ -1102,7 +1102,8 @@ proc renderPersist*(
   display: JsonNode = nil;
   findingEvidence: JsonNode = nil;
   freshness: JsonNode = nil;
-  unitEvidenceRefs: JsonNode = nil
+  unitEvidenceRefs: JsonNode = nil;
+  runSubject: JsonNode = nil
 ): Result[string, string] {.raises: [CatchableError].} =
   ## State-file projection: the post-loop persist writes
   ## projection(RunResult, PreRunContext) — the last-wave document is never
@@ -1118,6 +1119,8 @@ proc renderPersist*(
   ## (WaveOutcome.unitEvidence) — the run-scoped canonical-evidence set the
   ## Evidence Bundle v2 exporter selects from. Never a last-wave copy; nil =
   ## no block (a zero-wave run's empty union is still written as {}).
+  ## `runSubject` = the measured Git commit/tree provenance for this run,
+  ## persisted at the state document root; nil = not measured (never fabricated).
   let reportJson = renderLegacyReport(runResult, preRun, projections)
   if not display.isNil:
     reportJson["display"] = display
@@ -1127,6 +1130,8 @@ proc renderPersist*(
     reportJson["freshness"] = freshness
   if not unitEvidenceRefs.isNil:
     reportJson["unitEvidenceRefs"] = unitEvidenceRefs
+  if not runSubject.isNil:
+    reportJson["runSubject"] = runSubject
   persistAxProofState(statePath, reportJson)
 
 # DEBT#458 marker removed — canonical boundary installed (Phase X1): the wave
@@ -7068,7 +7073,7 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
 
 proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport;
     runResult: CanonicalRunResult; waves: WaveOutcome; projections: JsonNode;
-    sourceRoot: string): Result[string, string] {.
+    sourceRoot: string; runSubject: JsonNode = nil): Result[string, string] {.
     raises: [Exception, IOEffect], axiomEffect: IOEffect,
     tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
   ## Display v3 projection + state-file persist: the display iterates the
@@ -7198,7 +7203,8 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
     projections, displayContainer,
     (if findingEvidence.len > 0: findingEvidence else: nil),
     freshnessMarker,
-    waves.unitEvidence)
+    waves.unitEvidence,
+    runSubject)
   if persisted.isErr():
     return err(persisted.error)
   ok(persisted.get)
@@ -7223,6 +7229,12 @@ proc runProofPipeline*(
   ## Refusals keep their class across the boundary: prepare-phase document
   ## refusals stay INVALID_INPUT; wave/engine failures become INTERNAL_ERROR.
   let sourceRoot = if cwdOverride.len > 0: cwdOverride else: getCurrentDir()
+  let runSubjectRes = captureRunSubject(sourceRoot)
+  let runSubject =
+    if runSubjectRes.isOk: runSubjectRes.get else: nil
+  if runSubjectRes.isErr:
+    logInfo("axiom_engine", "run subject unavailable; report will read UNBOUND: " &
+      runSubjectRes.error)
   let prepareStartMs = getMonoTime().ticks
   let preparedRes = prepareProofRun(task, sourceRoot, shortcutStatePathOverride)
   if preparedRes.isErr():
@@ -7279,7 +7291,7 @@ proc runProofPipeline*(
   # file write, one cohesive tail (see appendDisplayAndPersist).
   let persistStartMs = getMonoTime().ticks
   let repersisted = appendDisplayAndPersist(prepared, proofReport, runResult,
-    waves, projections, sourceRoot)
+    waves, projections, sourceRoot, runSubject)
   if repersisted.isErr():
     return err(internalFailure(repersisted.error))
 
