@@ -44,15 +44,19 @@ Already allowed:
 
 The seven paths registered by A20:
 
-| changed path | why it is outside | result |
-|---|---|---|
-| `docs/evidence/rotation_allowlist_phase1b_prereg_2026-12-11.md` | this amendment's prereg | **OUT** |
-| `tests/gateway/authoritative_hydration_integration_test.nim` | A2/B1 contract test | **OUT** |
-| `tests/gateway/certificate_hydration_integration_test.nim` | A2/B1 contract test | **OUT** |
-| `tests/gateway/certificate_hydration_test.nim` | A2 contract test | **OUT** |
-| `tests/gateway/verified_set_hydration_test.nim` | A2 contract test | **OUT** |
-| `tests/unit/cert_reconcile_test.nim` | A2 contract test | **OUT** |
-| `tests/unit/test_verifier_build_identity.nim` | A2 contract test | **OUT** |
+- `docs/evidence/rotation_allowlist_phase1b_prereg_2026-12-11.md` -- this
+  amendment's preregistration; result **OUT**.
+- `tests/gateway/authoritative_hydration_integration_test.nim` -- A2/B1
+  contract test; result **OUT**.
+- `tests/gateway/certificate_hydration_integration_test.nim` -- A2/B1
+  contract test; result **OUT**.
+- `tests/gateway/certificate_hydration_test.nim` -- A2 contract test; result
+  **OUT**.
+- `tests/gateway/verified_set_hydration_test.nim` -- A2 contract test; result
+  **OUT**.
+- `tests/unit/cert_reconcile_test.nim` -- A2 contract test; result **OUT**.
+- `tests/unit/test_verifier_build_identity.nim` -- A2 contract test; result
+  **OUT**.
 
 No new module joins the trusted closure. The production `src/` paths in this
 delta are already closure members; the allowlist expansion is limited to test

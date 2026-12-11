@@ -141,7 +141,7 @@ proc attemptCertificateHydration(
     try:
       progressSink(nodeIdStr, "CERTIFICATE-HYDRATED")
     except CatchableError:
-      discard
+      discard  # axiom:best-effort(progress callback failure is non-fatal)
   true
 
 proc runCertificateHydrationPrePass*(

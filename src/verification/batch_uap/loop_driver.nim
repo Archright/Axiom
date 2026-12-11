@@ -189,7 +189,7 @@ proc normalizeScopeModulePath*(rawPath: string): string {.
 func scopeIrEntriesToRequiredKeys*(entries: seq[ValidatedIrEntry];
     requiredKeys: HashSet[string]; cwd: string): seq[ValidatedIrEntry] {.
     raises: [], tags: [].} =
-  ## Execution-scoping slice (admissible_candidate_selection 짠5: `--limit` is
+  ## Execution-scoping slice (admissible_candidate_selection §5: `--limit` is
   ## the proof-attempt budget; the VKD ratchet widens only the FETCH).
   ## Preserves the pool's deterministic order and drops nothing else: an entry
   ## is kept iff its (module, name) identity is a required precompute key.

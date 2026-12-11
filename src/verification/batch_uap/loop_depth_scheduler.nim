@@ -605,7 +605,7 @@ proc runParallelDepthBatchUap*(
   let requestMap = buildRequestMap(requests)
 
   # Filter items: skip already-verified, check budget, find requests
-  # Build HashSet once for O(1) "already verified" lookups (was O(N짼))
+  # Build HashSet once for O(1) "already verified" lookups (was O(N²))
   var verifiedIds: HashSet[string]
   for nr in report.nodeReports:
     if nr.status == orchestrationVerified:
