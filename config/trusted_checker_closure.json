@@ -189,7 +189,7 @@
     "src/cli/kani_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5ab290f1d921e6b7dbf7598bc606bdbdeb79364d"
+      "sha": "d4d2dda50b5765185e4cd6c3b2f4ca5e77c244d2"
     },
     "src/cli/landing_cli.nim": {
       "mode": "100644",
