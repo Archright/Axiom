@@ -404,7 +404,7 @@ proc bindReportRunSubject(stateJson: JsonNode; repoRoot: string): bool {.
   ## under §17.2. Returns the bound flag the VDA applied.
   discard attachRunSubjectStatus(stateJson, repoRoot)
   result = stateJson{"subjectStatus"}{"matchesCurrent"}.getBool(false)
-  discard applyRestoredStateSubjectBinding(stateJson, result)
+  discard applyRestoredStateSubjectBinding(stateJson, result)  # axiom:best-effort(applied in place; this helper returns the subject flag)
 
 ## Run Report Cli — thin wrapper for `ax report`.
 ## Business logic lives in verification/report_engine.nim.

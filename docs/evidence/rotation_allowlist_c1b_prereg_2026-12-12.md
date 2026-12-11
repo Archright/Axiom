@@ -1,4 +1,4 @@
-# Rotation allowlist preregistration — Amendment A22 (C1b subject admission)
+# Rotation allowlist preregistration for Amendment A22 (C1b subject admission)
 
 - Date: 2026-12-12
 - Base: `5088a160773e287bb2200b54ad69a7761c995ee5`
@@ -8,7 +8,7 @@
 
 ## Rotation subject
 
-A run-level PASS must satisfy both preconditions:
+Every run-level PASS requires both of the following preconditions to hold:
 
 1. execution-identity binding (existing §17.1), and
 2. run-subject binding (new §17.2): a measurable commit/tree was recorded by the run and, on the read path, still matches the current commit/tree.
@@ -19,10 +19,10 @@ An unbound PASS is demoted to `INCONCLUSIVE`, `gateVerdict=FAIL`, exit 1. Non-PA
 
 Closure members (changed; already allowed by membership):
 
-- `src/cli/axiom_engine.nim` — prove-side `subjectBound`
-- `src/cli/report_cli.nim` — read-path subject re-decision
-- `src/verification/obligation/verification_decision_authority.nim` — PASS precondition
-- `src/cli/merge_cli.nim` — A22 allowlist amendment
+- The prove path sets the `subjectBound` argument in `src/cli/axiom_engine.nim`.
+- The report read path re-decides the subject in `src/cli/report_cli.nim`.
+- The PASS precondition is enforced in `src/verification/obligation/verification_decision_authority.nim`.
+- The A22 allowlist amendment is in `src/cli/merge_cli.nim`.
 
 `src/verification/report_engine.nim` already supplies the C1a subject observation and is unchanged.
 

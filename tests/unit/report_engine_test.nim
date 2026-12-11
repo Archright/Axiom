@@ -462,12 +462,12 @@ suite "run-subject admission (VDA, §17.2 subject binding)":
 
   test "subject re-binding demotes a recorded PASS and preserves a match":
     let unboundState = freshOnlyState(executionIdentityToJson(currentCtx()))
-    discard applyRestoredStateSubjectBinding(unboundState, false)
+    discard applyRestoredStateSubjectBinding(unboundState, false)  # axiom:best-effort(applied in place; state is inspected below)
     check unboundState{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
     check unboundState{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
 
     let boundState = freshOnlyState(executionIdentityToJson(currentCtx()))
-    discard applyRestoredStateSubjectBinding(boundState, true)
+    discard applyRestoredStateSubjectBinding(boundState, true)  # axiom:best-effort(applied in place; state is inspected below)
     check boundState{"runOutcome"}{"verdict"}.getStr() == $vrPass
     check boundState{"runOutcome"}{"basis"}.getStr() == $rbProven
     check boundState{"runOutcome"}{"gateVerdict"}.getStr() == $gvPass

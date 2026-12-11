@@ -290,8 +290,8 @@ func makeRunOutcomeVerdict(
     result.reusedConditionsMet = pass.conditions
   else:
     # empty universe, absent enumeration, or an UNBOUND identity/subject —
-    # "0이라서 PASS" 금지, and an unbound state may not assert a PASS at all
-    # (§17.1 identity, §17.2 run subject).
+    # zero units never imply PASS, and an unbound state may not assert a PASS
+    # at all (§17.1 identity, §17.2 run subject).
     result.verdict = vrInconclusive
 
 proc evaluateRunOutcome*(
