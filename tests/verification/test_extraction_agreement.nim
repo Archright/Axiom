@@ -103,6 +103,17 @@ func fact3(n: int): int =
   n * fact3(n - 1)
 """
 
+## Tail-position value form (the #696 / safeSpeedupRatioCore shape): the if is
+## the function body's last statement, has a required else, and every branch
+## body is a single expression. Both extractors must lower the nested arms to
+## the same irIf tree (elif → nested else-if).
+const TailIfFx = """
+func speedupCore(serialBaselineMs: int64; wallMs: int64): int64 =
+  if wallMs <= 0'i64 or serialBaselineMs <= 0'i64: 100
+  elif (serialBaselineMs * 100) div wallMs < 100: 100
+  else: (serialBaselineMs * 100) div wallMs
+"""
+
 const FloatFx = """
 func flt(x: int): int =
   let y = 1.5
@@ -187,6 +198,8 @@ checkTrue("wire: subset fixture serializes ok", wireInc3.ok)
 checkTrue("wire: magic + version present", wireInc3.ok and wireInc3.bytes[0] == 0xA0'u8 and wireInc3.bytes[8] == 1'u8)
 let wirePred3 = serializeAstWire(canonOf(Pred3, "pred3"))
 checkTrue("wire: early-return-if fixture serializes ok", wirePred3.ok)
+let wireTailIf = serializeAstWire(canonOf(TailIfFx, "speedupCore"))
+checkTrue("wire: tail-position value-form ckIfStmt serializes ok", wireTailIf.ok)
 let wireFloat = serializeAstWire(canonOf(FloatFx, "flt"))
 checkVerdict("wire: unsupported -> awe check (float)", (if wireFloat.error == aweUnsupportedKind: eaUnsupported else: eaAgree), eaUnsupported)
 checkEq("wire: float kind recorded", wireFloat.kindName, "ckFloatLit")
@@ -222,6 +235,8 @@ if workerAvailable:
     rInc3.nimDigest.len > 0 and rInc3.nimDigest == rInc3.leanDigest)
   let rPred3 = runExtractionAgreement(Pred3, "pred3", ircheckBin, repoRoot, 60_000)
   checkVerdict("matching extraction (early-return-if) → eaAgree", rPred3.verdict, eaAgree)
+  let rTailIf = runExtractionAgreement(TailIfFx, "speedupCore", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (tail-position value if) → eaAgree", rTailIf.verdict, eaAgree)
   let rPar = runExtractionAgreement(ParFx, "parf", ircheckBin, repoRoot, 60_000)
   checkVerdict("matching extraction (single-child paren unwrap) → eaAgree", rPar.verdict, eaAgree)
 

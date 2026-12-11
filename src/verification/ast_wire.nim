@@ -20,12 +20,18 @@ axiomLayer "infrastructure"
 ##              ckCharLit (0x21), ckNilLit (0x22 → lit 0)
 ##   variables  ckIdent (0x1D, gensym-stripped)
 ##   structure  ckInfix (0x1E), ckPrefix (0x1F), ckCall (0x20)
-##   control    ckReturnStmt (0x17); ckIfStmt (0x18) ONLY in the early-return
-##              shape the canonical extractor truly handles (single ckElifBranch
-##              whose then-body is exactly [ckReturnStmt]; encoded at the
-##              STMT-LIST level as awIfStmt(cond, retVal, rest-stmtList) —
-##              the rest folds into the else branch exactly like
-##              convertBodyFromCanon(stmts, i+1))
+##   control    ckReturnStmt (0x17); ckIfStmt (0x18) in exactly two shapes the
+##              canonical extractor handles loss-free:
+##              (a) early-return (single ckElifBranch whose then-body is
+##                  exactly [ckReturnStmt]; encoded at the STMT-LIST level as
+##                  awIfStmt(cond, retVal, rest-stmtList) — the rest folds
+##                  into the else branch exactly like
+##                  convertBodyFromCanon(stmts, i+1)); and
+##              (b) tail-position value form — the LAST statement of a
+##                  statement list, with a required ckElse and every branch
+##                  body a single expression. Encoded as nested
+##                  awIfStmt(cond, thenExpr, next/else) exactly matching
+##                  convertIfExprCanon's right-associative build.
 ##   bindings   ckLetSection (0x13) / ckVarSection (0x14) / ckConstSection
 ##              (0x15): single-name ckIdentDefs ONLY (len == 3; name = child[0],
 ##              value = child[2], ckEmpty value → lit 0 — exactly what
@@ -61,11 +67,12 @@ axiomLayer "infrastructure"
 ##   floats (ckFloat*Lit), strings (ckStrLit family), ckSym, ckCaseStmt,
 ##   ckForStmt/ckWhileStmt, ckIfExpr in ANY shape (the canonical extractor
 ##   silently degrades stmtList-wrapped branch bodies to irLit(0) — lossy —
-##   so expression-form if is outside the agreement subset), multi-branch or
-##   non-early-return ckIfStmt, ckStmtListExpr/ckBlockExpr, multi-name
-##   identdefs (len > 3), and every remaining CanonKind. The Nim extractor's
-##   lossy paths must NEVER be silently wired: an unsupported node aborts the
-##   differential with EA_UNSUPPORTED.
+##   so expression-form if is outside the agreement subset), ckIfStmt outside
+##   the two shapes above (side-effect if without else, a value if that is not
+##   the tail statement, multi-statement branch bodies), ckStmtListExpr/
+##   ckBlockExpr, multi-name identdefs (len > 3), and every remaining
+##   CanonKind. The Nim extractor's lossy paths must NEVER be silently wired:
+##   an unsupported node aborts the differential with EA_UNSUPPORTED.
 ##
 ## WIRE LAYOUT (8-byte aligned, ir_binary_codec tag style):
 ##   magic 0xA0 (8-byte slot) · uint64 version (=1) · root node
@@ -193,6 +200,75 @@ func isEarlyReturnIfWire*(stmt: CanonNode): bool =
 func serializeNodeWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome
   ## Forward declaration (mutual recursion with serializeStmtListWire).
 
+func isElidedWireStmt(n: CanonNode): bool {.inline.} =
+  ## Statements the wire codec (and convertBodyFromCanon) treat as no-ops.
+  n.kind == ckDiscardStmt or
+    (n.kind == ckCommentStmt and n.children.len == 0)
+
+func singleExprValue(body: CanonNode; value: var CanonNode): bool =
+  ## A branch body that is exactly one expression (optionally surrounded by
+  ## elided discards/comments). Multi-statement bodies would require binding
+  ## propagation the expression wire has no node for, so they stay fail-closed.
+  if body.kind != ckStmtList:
+    if isElidedWireStmt(body):
+      return false
+    value = body
+    return true
+  var found = 0
+  for child in body.children:
+    if isElidedWireStmt(child):
+      continue
+    inc found
+    if found > 1:
+      return false
+    value = child
+  found == 1
+
+func isTailValueIfWire(stmt: CanonNode): bool =
+  ## Tail-position value form: ckIfStmt with one or more ckElifBranch arms and
+  ## a final ckElse, every arm body exactly one expression. This is the shape
+  ## convertBodyFromCanon hands to convertExprCanon as the list's last body.
+  if stmt.kind != ckIfStmt or stmt.children.len < 2:
+    return false
+  if isEarlyReturnIfWire(stmt):
+    return false
+  let lastIdx = stmt.children.len - 1
+  let last = stmt.children[lastIdx]
+  if last.kind != ckElse or last.children.len != 1:
+    return false
+  var value: CanonNode
+  if not singleExprValue(last.children[0], value):
+    return false
+  for i in 0 ..< lastIdx:
+    let br = stmt.children[i]
+    if br.kind != ckElifBranch or br.children.len != 2:
+      return false
+    if not singleExprValue(br.children[1], value):
+      return false
+  true
+
+func serializeTailValueIfWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
+  ## Encode the validated tail value if as nested awIfStmt documents. The
+  ## right-associative nesting mirrors convertIfExprCanon:
+  ##   if c1: v1 elif c2: v2 else: v3
+  ##   → awIfStmt(c1, v1, awIfStmt(c2, v2, v3)).
+  var value: CanonNode
+  for i in 0 ..< n.children.len - 1:
+    let br = n.children[i]
+    writeTagAligned(buf, awIfStmt)
+    let c = serializeNodeWire(buf, br.children[0])
+    if not c.ok:
+      return c
+    if not singleExprValue(br.children[1], value):
+      return failOutcome(aweUnsupportedKind, $br.kind)
+    let v = serializeNodeWire(buf, value)
+    if not v.ok:
+      return v
+  let last = n.children[n.children.len - 1]
+  if not singleExprValue(last.children[0], value):
+    return failOutcome(aweUnsupportedKind, $last.kind)
+  serializeNodeWire(buf, value)
+
 func serializeStmtListWire(buf: var seq[byte]; stmts: openArray[CanonNode]): SerializeOutcome =
   ## Serialize a statement list. Early-return ifs are encoded with their
   ## REMAINING statements folded into the else branch as an inner stmt list
@@ -206,8 +282,7 @@ func serializeStmtListWire(buf: var seq[byte]; stmts: openArray[CanonNode]): Ser
   ## statements plus that one if, and post-if statements live inside rest.
   var total = 0
   for child in stmts:
-    if child.kind == ckDiscardStmt or
-        (child.kind == ckCommentStmt and child.children.len == 0):
+    if isElidedWireStmt(child):
       continue
     inc total
     if child.kind == ckIfStmt and isEarlyReturnIfWire(child):
@@ -216,10 +291,14 @@ func serializeStmtListWire(buf: var seq[byte]; stmts: openArray[CanonNode]): Ser
   var i = 0
   while i < stmts.len:
     let child = stmts[i]
-    if child.kind == ckDiscardStmt or
-        (child.kind == ckCommentStmt and child.children.len == 0):
+    if isElidedWireStmt(child):
       inc i
       continue
+    if child.kind == ckIfStmt and isTailValueIfWire(child):
+      for j in i + 1 ..< stmts.len:
+        if not isElidedWireStmt(stmts[j]):
+          return failOutcome(aweUnsupportedKind, $stmts[j].kind)
+      return serializeTailValueIfWire(buf, child)
     if child.kind == ckIfStmt and isEarlyReturnIfWire(child):
       let branch = child.children[0]
       let thenBody = branch.children[1]
@@ -319,6 +398,20 @@ func serializeBindSectionWire(buf: var seq[byte]; n: CanonNode): SerializeOutcom
       if not r.ok: return r
   okOutcome()
 
+func serializeParWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
+  ## Bounded paren surface: a SINGLE-child ckPar unwraps to its content —
+  ## exactly the canonical extractor's rule (convertExprCanon: nnkPar →
+  ## convertExpr(n[0]); "a parenthesized expression denotes the same value
+  ## as its content"). Serializing the content is a faithful encoding of
+  ## that denotation (same principle as the ckDiscardStmt elision), and
+  ## both extractors compare the resulting IR byte-for-byte. A multi-child
+  ## ckPar has no single content expression and stays fail-closed, matching
+  ## the extractor's loss-marking there.
+  if n.children.len == 1:
+    serializeNodeWire(buf, n.children[0])
+  else:
+    failOutcome(aweUnsupportedKind, $n.kind)
+
 func serializeNodeWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   ## Serialize ONE supported canonical node into `buf`. The first error
   ## (with the offending kind name) is returned — callers abort the whole
@@ -358,23 +451,13 @@ func serializeNodeWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   of ckReturnStmt:
     serializeReturnWire(buf, n)
   of ckPar:
-    # Bounded paren surface: a SINGLE-child ckPar unwraps to its content —
-    # exactly the canonical extractor's rule (convertExprCanon: nnkPar →
-    # convertExpr(n[0]); "a parenthesized expression denotes the same value
-    # as its content"). Serializing the content is a faithful encoding of
-    # that denotation (same principle as the ckDiscardStmt elision), and
-    # both extractors compare the resulting IR byte-for-byte. A multi-child
-    # ckPar has no single content expression and stays fail-closed, matching
-    # the extractor's loss-marking there.
-    if n.children.len == 1:
-      serializeNodeWire(buf, n.children[0])
-    else:
-      failOutcome(aweUnsupportedKind, $n.kind)
+    serializeParWire(buf, n)
   of ckIfStmt, ckIfExpr:
-    # Statement-form ifs are only supported in the early-return shape, which
-    # is encoded at the STMT-LIST level (see serializeStmtListWire).
-    # Expression-form if is lossy in the canonical extractor (both frontends
-    # wrap branch bodies in ckStmtList → convertIfExprCanon emits irLit(0)).
+    # Statement-form ifs are handled at the STMT-LIST level: early-return and
+    # tail-position value shapes (see serializeStmtListWire). Reaching this
+    # node here means the shape is not one of those (or a value if is not the
+    # tail statement) — fail-closed. ckIfExpr remains lossy in the canonical
+    # extractor and is never wired.
     failOutcome(aweUnsupportedKind, $n.kind)
   else:
     failOutcome(aweUnsupportedKind, $n.kind)

@@ -613,3 +613,12 @@ merge-tree 출력은 git 버전·merge 구성·속성(merge driver)에 의존할
   부재; 액션 자체는 `git rev-parse`/`git archive`를 사용, action.yml:244/:248/:611).
   runner의 git은 이미지 암묵값이다 — GVP-1 하한은 Makefile 강제선 + 로컬 게이트가
   담당하고, CI 이미지 git의 부유는 §11.0 1차 방어 등식이 흡수한다.
+
+## Wire-set note (2026-12-12, #696)
+
+The Phase 3.75 supported-kind row above predates the tail-position value-form
+`ckIfStmt` extension. `src/verification/ast_wire.nim` now encodes that shape as
+nested `awIfStmt(cond, then, next/else)`, and `proofs/IR/ReferenceExtractor.lean`
+mirrors the rule. The real extraction differential is now 41 checks / 0 skipped
+and agrees byte-for-byte on `orchestrator_vault.nim::safeSpeedupRatioCore`.
+This note is the authoritative correction for the row above.

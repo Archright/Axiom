@@ -1,13 +1,13 @@
 {
   "contract": "axiom.proof-ratchet-baseline.v1",
   "semantics": "exact-inventory-lock",
-  "inventoryDigest": "081a81657168a81c5f0269f76786b17d321d150b9c5fcf3eae5887097beb194a",
+  "inventoryDigest": "70bc2a95bbc191889c2277735a54a590c6a1fd768abc1df4528f634ad963fc97",
   "inventory": {
     "contract": "axiom.proof-ratchet-baseline.v1",
     "semantics": "exact-inventory-lock",
     "subject": {
-      "sha": "a0eb9edd13605f36ea0b3a0ff3f11b378b4e5619",
-      "tree": "2ddbf60d36da39db94e2da34e0024d4562dc293b"
+      "sha": "da6eb3b3848656931d96d625983a3b4bcd084e18",
+      "tree": "eee17ba3c035b840539f7e669d93cbeaa0e46588"
     },
     "scope": {
       "lockDigest": "9afe385145e2b0997fe4b0b366dd058df32851250b47351969858700d4e98fb1",
@@ -39,18 +39,18 @@
       "requiredCount": 4,
       "notRequiredCount": 9,
       "unresolvedDecisionCount": 0,
-      "satisfiedCount": 2,
-      "unsatisfiedCount": 2,
+      "satisfiedCount": 3,
+      "unsatisfiedCount": 1,
       "pendingCount": 0,
       "contestedCount": 0,
-      "satisfiedByFresh": 2,
+      "satisfiedByFresh": 3,
       "satisfiedByReused": 0,
       "preSievedCount": 9,
       "attemptedCount": 4,
       "notAttemptedCount": 9,
       "freshExecutionCount": 4,
       "executedCount": 4,
-      "proofFailedCount": 2,
+      "proofFailedCount": 1,
       "timeoutUnsatCount": 0,
       "reuseEligibleRowCount": 0,
       "reuseRejectedRowCount": 0
@@ -97,10 +97,10 @@
       {
         "unitId": "src/core/orchestrator/orchestrator_vault.nim::safeSpeedupRatioCore",
         "requirementDecision": "REQUIRED",
-        "verificationOutcome": "UNSATISFIED",
+        "verificationOutcome": "SATISFIED",
         "consistency": "CONSISTENT",
         "executionEvidence": "ATTEMPTED",
-        "satisfactionSource": "NONE"
+        "satisfactionSource": "FRESH"
       },
       {
         "unitId": "src/core/topology/topology_dependency.nim::proximityScore",
