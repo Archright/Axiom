@@ -205,11 +205,37 @@ const restoredStateSource* = "restored_state_read_path"
   ## provenance label for a restored state — deliberately NOT an enumeration
   ## provenance (see evaluateRestoredStateRunOutcome).
 
+func decideSatisfiedPass(
+  accounting: RunAccounting;
+  noObligation: NoObligationProvenance
+): tuple[verdict: RunVerdict, basis: RunVerdictBasis, conditions: seq[string]]
+    {.raises: [].} =
+  ## PASS-branch projection consumed only by `makeRunOutcomeVerdict` after the
+  ## §17.1/§17.2 binding preconditions have been established. Keeping the
+  ## branch here preserves the constructor's single production point while
+  ## keeping its decision tree within the architecture SLOC bound.
+  result.verdict = vrInconclusive
+  if accounting.requiredCount >= 1:
+    if accounting.satisfiedByFresh >= 1:
+      result.verdict = vrPass
+      result.basis = rbProven
+    elif accounting.satisfiedByReused >= 1:
+      result.verdict = vrPass
+      result.basis = rbReused
+      result.conditions = @[
+        "subjectFingerprint", "executionBundleFingerprint",
+        "executionConfigDigest", "artifactContentDigest", "toolchainIdentity"
+      ]
+  elif accounting.units.len >= 1 and noObligation.universeEnumerated:
+    result.verdict = vrPass
+    result.basis = rbNoObligation
+
 func makeRunOutcomeVerdict(
   accounting: RunAccounting;
   noObligation: NoObligationProvenance;
   factGateActive: bool;
-  identityBound: bool = true
+  identityBound: bool = true;
+  subjectBound: bool = true
 ): RunOutcome {.raises: [].} =
   ## Private run-verdict constructor — the SINGLE run-level PASS production
   ## point (the KAA analogue of makeVerifiedDecision). Only the evaluate*
@@ -218,9 +244,12 @@ func makeRunOutcomeVerdict(
   ## `identityBound` is the read-path identity precondition (contract §17.1):
   ## `true` on the execution path, where the state was produced under the
   ## context measured now, and `revalidateRestoredStateIdentity(...).established`
-  ## on the read path. It gates the PASS branches ONLY — rules 1-6 and 10 are
-  ## facts of the run itself and stay reachable whatever the binding is, so an
-  ## unbound state can never obtain a MORE favourable verdict by hiding them.
+  ## on the read path. `subjectBound` is the run-subject precondition (§17.2):
+  ## the run recorded a measurable commit/tree and, on the read path, that
+  ## subject still matches the current one. Both gate the PASS branches ONLY —
+  ## rules 1-6 and 10 are facts of the run itself and stay reachable whatever
+  ## the binding is, so an unbound state can never obtain a MORE favourable
+  ## verdict by hiding them.
   result = RunOutcome(
     planComplete: accounting.runOutcome.planComplete,
     executionComplete: accounting.runOutcome.executionComplete,
@@ -249,49 +278,38 @@ func makeRunOutcomeVerdict(
   elif accounting.unresolvedDecisionCount >= 1:
     # obligation enumeration incomplete → PASS impossible.
     result.verdict = vrInconclusive
-  elif identityBound and accounting.requiredCount >= 1:
-    if accounting.satisfiedByFresh >= 1:
-      result.verdict = vrPass
-      result.basis = rbProven
-    elif accounting.satisfiedByReused >= 1:
-      # REUSED is a provenance/basis, not a decision-maker: the per-row
-      # 5-condition re-verification (reducer) established the basis for every
-      # reuse row (rejected rows are PENDING and would have hit the branch
-      # above); VDA decides the final PASS here.
-      result.verdict = vrPass
-      result.basis = rbReused
-      result.reusedConditionsMet = @[
-        "subjectFingerprint", "executionBundleFingerprint",
-        "executionConfigDigest", "artifactContentDigest", "toolchainIdentity"
-      ]
-    else:
-      # unreachable under the reducer invariants (requiredCount ==
-      # satisfied+unsatisfied+pending) — fail-closed.
-      result.verdict = vrInconclusive
-  elif identityBound and accounting.units.len >= 1 and noObligation.universeEnumerated:
-    # PASS(NO_OBLIGATION): non-empty universe ∧ every unit NOT_REQUIRED ∧
-    # enumeration completed (NoObligationProvenance).
-    result.verdict = vrPass
-    result.basis = rbNoObligation
+  elif identityBound and subjectBound:
+    # REUSED is a provenance/basis, not a decision-maker: the per-row
+    # 5-condition re-verification (reducer) established the basis for every
+    # reuse row (rejected rows are PENDING and would have hit the branch
+    # above); VDA decides the final PASS here. `decideSatisfiedPass`
+    # fail-closes an unreachable reducer-invariant violation.
+    let pass = decideSatisfiedPass(accounting, noObligation)
+    result.verdict = pass.verdict
+    result.basis = pass.basis
+    result.reusedConditionsMet = pass.conditions
   else:
-    # empty universe, absent enumeration, or an UNBOUND identity — "0이라서
-    # PASS" 금지, and an unbound state may not assert a PASS at all (§17.1).
+    # empty universe, absent enumeration, or an UNBOUND identity/subject —
+    # zero units never imply PASS, and an unbound state may not assert a PASS
+    # at all (§17.1 identity, §17.2 run subject).
     result.verdict = vrInconclusive
 
 proc evaluateRunOutcome*(
   accounting: RunAccounting;
   noObligation: NoObligationProvenance;
-  factGateActive: bool
+  factGateActive: bool;
+  subjectBound: bool = true
 ): RunOutcome {.raises: [].} =
   ## Run-level decision boundary (INV-X1 inversion): the ONLY authority that
   ## may produce a run-level PASS. Input = raw accounting state + universe
-  ## enumeration provenance + fact-gate signal. Execution path: the state was
-  ## produced under the context measured now, so the identity precondition of
-  ## §17.1 holds by construction.
-  makeRunOutcomeVerdict(accounting, noObligation, factGateActive, true)
+  ## enumeration provenance + fact-gate signal + run-subject binding. Execution
+  ## path: the state was produced under the context measured now, so the
+  ## identity precondition of §17.1 holds by construction; `subjectBound` is
+  ## false when the run could not record a measurable commit/tree (§17.2).
+  makeRunOutcomeVerdict(accounting, noObligation, factGateActive, true, subjectBound)
 
 # ---------------------------------------------------------------------------
-# Read path — restored state (contract §15.3 + §17.1)
+# Read path — restored state (contract §15.3 + §17.1 + §17.2)
 # ---------------------------------------------------------------------------
 ## A persisted run STATE is the other carrier of a verdict: a different process
 ## reads it back, possibly from a cache that outlived the run that produced it.
@@ -332,7 +350,8 @@ func restoredStateFactGateActive(stateJson: JsonNode): bool {.raises: [].} =
 func evaluateRestoredStateRunOutcome*(
   stateJson: JsonNode;
   reval: RestoredStateRevalidation;
-  ctx: ReuseVerificationContext
+  ctx: ReuseVerificationContext = defaultReuseVerificationContext();
+  subjectBound: bool = true
 ): JsonNode {.raises: [].} =
   ## Restored-state read path — the §17 decision, owned by this module.
   ## Mutates and returns `stateJson`: demotes the REUSED satisfactions the
@@ -341,27 +360,61 @@ func evaluateRestoredStateRunOutcome*(
   ## `runOutcome` block (raw completeness projections + verdict/basis/
   ## gateVerdict) beside the re-validation telemetry.
   ##
-  ## An ESTABLISHED envelope with nothing demoted requires no new decision: the
-  ## document is returned exactly as recorded (the behavior the read path had
-  ## before row-level binding). Only a demotion or an unbound envelope feeds a
-  ## fresh decision here.
+  ## The decision re-runs with both preconditions: the identity binding from
+  ## `reval.established` and the run-subject binding from `subjectBound`.
+  ## An established, subject-bound envelope with nothing demoted re-decides
+  ## to the same verdict without adding read-time telemetry.
   if stateJson.isNil or stateJson.kind != JObject: return stateJson
   let demoted = demoteRestoredReusedUnits(stateJson, reval, ctx)
-  if reval.established and demoted == 0:
-    return stateJson
   let outcome = makeRunOutcomeVerdict(
     runAccountingFromJson(stateJson{"runAccounting"}),
     NoObligationProvenance(universeEnumerated: false, source: restoredStateSource),
     restoredStateFactGateActive(stateJson),
-    reval.established)
-  var reasons = newJArray()
-  for reason in reval.reasons: reasons.add(%reason)
+    reval.established,
+    subjectBound)
   let outcomeJson = runOutcomeToJson(outcome)
-  outcomeJson["readTimeRevalidation"] = %*{
-    "established": reval.established,
-    "demotedReusedUnits": demoted,
-    "reasons": reasons
-  }
+  if not reval.established or demoted > 0 or not subjectBound:
+    var reasons = newJArray()
+    for reason in reval.reasons: reasons.add(%reason)
+    outcomeJson["readTimeRevalidation"] = %*{
+      "established": reval.established,
+      "demotedReusedUnits": demoted,
+      "reasons": reasons
+    }
+  stateJson["runOutcome"] = outcomeJson
+  result = stateJson
+
+func applyRestoredStateSubjectBinding*(
+  stateJson: JsonNode;
+  subjectBound: bool
+): JsonNode {.raises: [].} =
+  ## Read-path run-subject admission (§17.2): re-decide the restored state's
+  ## PASS branches with the run-subject precondition supplied by the report
+  ## path. The identity precondition already recorded by
+  ## evaluateRestoredStateRunOutcome is preserved; when that telemetry is absent
+  ## the state was returned established, so identity is bound.
+  ##
+  ## This function can only DEMOTE a PASS (subjectBound=false). It never
+  ## upgrades a state that the identity/accounting decision already rejected:
+  ## every non-PASS rule precedes the PASS branches, and the recorded identity
+  ## telemetry is carried forward. It does not re-demote REUSED units — the
+  ## identity read path already did that.
+  if stateJson.isNil or stateJson.kind != JObject: return stateJson
+  let prior = stateJson{"runOutcome"}
+  if prior.isNil or prior.kind != JObject: return stateJson
+  let revalidation = prior{"readTimeRevalidation"}
+  let identityBound =
+    if revalidation.isNil: true
+    else: revalidation{"established"}.getBool(false)
+  let outcome = makeRunOutcomeVerdict(
+    runAccountingFromJson(stateJson{"runAccounting"}),
+    NoObligationProvenance(universeEnumerated: false, source: restoredStateSource),
+    restoredStateFactGateActive(stateJson),
+    identityBound,
+    subjectBound)
+  let outcomeJson = runOutcomeToJson(outcome)
+  if not revalidation.isNil:
+    outcomeJson["readTimeRevalidation"] = revalidation
   stateJson["runOutcome"] = outcomeJson
   result = stateJson
 

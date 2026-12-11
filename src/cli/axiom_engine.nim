@@ -1222,6 +1222,19 @@ proc runLeanVerifyBlock(): tuple[json: JsonNode, errMsg: string] {.raises: [Exce
     "axiomsUsed": leanResult.axiomsUsed.len
   }, "")
 
+proc resolveLeanVerifyJson(): Result[JsonNode, string] {.
+    raises: [Exception, IOEffect], axiomEffect: IOEffect,
+    tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## WP2-a: external subject mode has no proofs/ directory, so the block is
+  ## skipped and the projection carries `nil`. Kept out of runProofPipeline so
+  ## its decision tree stays within the architecture SLOC bound.
+  if externalSubjectMode:
+    return ok(nil)
+  let (lvJson, lvErr) = runLeanVerifyBlock()
+  if lvErr.len > 0:
+    return err(lvErr)
+  ok(lvJson)
+
 type
   ExternalCandidateCensus* = ref object
     ## The one mutable accumulator the frontier eligibility gate writes to.
@@ -6552,7 +6565,8 @@ func adoptedSpecRefFor*(prepared: PreparedRun; unitKey: string):
   none(tuple[specRelPath, specId: string])
 
 proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOutcome;
-                              universeDigestStart: string): CanonicalRunResult {.
+                              universeDigestStart: string;
+                              subjectBound: bool = true): CanonicalRunResult {.
   raises: [Exception], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## ── X1 canonical boundary: CanonicalRunResult ──
@@ -6580,7 +6594,8 @@ proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOu
                         eligibilityObj.kind == JObject and eligibilityObj.len > 0,
     source: "canonical_ogr_eligibility")
   let factGateActive = result.executionEvidence.blockedNodes.len > 0
-  let runOutcome = evaluateRunOutcome(result.runAccounting, noObligationProvenance, factGateActive)
+  let runOutcome = evaluateRunOutcome(result.runAccounting, noObligationProvenance,
+    factGateActive, subjectBound)
   result.runOutcome = runOutcome  ## single verdict assignment — VDA only (INV-X1)
   let canonicalDigest = canonicalRunDigest(result)
 
@@ -7272,15 +7287,12 @@ proc runProofPipeline*(
   # ── POST-LOOP: crossValidation, canonical aggregation, projections, persist, ASI ──
   var crossValidationJson: JsonNode = runCrossValidation(waves.mergedRequestCount)
 
-  ## WP2-a: Skip lean-verify in external subject mode (no proofs/ directory).
-  var leanVerifyJson: JsonNode
-  if not externalSubjectMode:
-    let (lvJson, lvErr) = runLeanVerifyBlock()
-    if lvErr.len > 0:
-      return err(internalFailure(lvErr))
-    leanVerifyJson = lvJson
+  let leanVerifyRes = resolveLeanVerifyJson()
+  if leanVerifyRes.isErr():
+    return err(internalFailure(leanVerifyRes.error))
+  let leanVerifyJson = leanVerifyRes.get()
 
-  let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"}, prepared.reportJson{"census"}, waves, prepared.universeDigestStart)
+  let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"}, prepared.reportJson{"census"}, waves, prepared.universeDigestStart, subjectBound = not runSubject.isNil)
 
   let projections = buildPostLoopProjections(closureJson, crossValidationJson, leanVerifyJson,
     %*{"irPipelineFailures": waves.irPipelineFailures,
