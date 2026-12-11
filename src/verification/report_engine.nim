@@ -56,10 +56,13 @@ proc loadReportProofState*(stateFilePath: string): Result[JsonNode, string] {.ra
   let currentCtx = try: captureReuseVerificationContext()
                      except CatchableError: defaultReuseVerificationContext()
   let reval = revalidateRestoredStateIdentity(stateJson, currentCtx)
-  if reval.established:
-    ok(stateJson)
-  else:
-    ok(evaluateRestoredStateRunOutcome(stateJson, reval))
+  # PR-C: an established STATE envelope is necessary but not sufficient for a
+  # persisted REUSED satisfaction. The authority re-verifies each REUSED unit
+  # against its persisted subject/reuseRecord (the cache-hit node report row
+  # the reducer consumed); an established document with nothing demoted is
+  # returned exactly as recorded, while unbound rows are demoted and re-decided
+  # there — never in this module.
+  ok(evaluateRestoredStateRunOutcome(stateJson, reval, currentCtx))
 
 type RunSubjectStatus* = object
   matchesCurrent*: bool

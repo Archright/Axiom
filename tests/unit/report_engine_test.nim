@@ -29,6 +29,7 @@ import std/unittest
 
 import verification/report_engine
 import verification/accounting/run_accounting
+import verification/obligation/identity
 import verification/obligation/verification_decision_authority
 
 # ---------------------------------------------------------------------------
@@ -212,6 +213,84 @@ func reusedOnlyState(envelope: JsonNode): JsonNode =
     "runOutcome": runOutcomeBlock(vrPass, rbReused)
   }
 
+# ---------------------------------------------------------------------------
+# Persisted REUSED row-binding fixtures (PR-C: `ax report --json` subject binding)
+# ---------------------------------------------------------------------------
+## The persisted `runAccounting` unit row carries no subject/reuseRecord; the
+## read path must re-verify the unit against the persisted `nodeReports` row —
+## the same row the reducer consumed at execution time.
+
+const
+  BindingSubject = "transitive-source-fingerprint-mod-alpha-v7"
+  BindingSourceClosure = "1111111111111111111111111111111111111111111111111111111111111111"
+  BindingToolchainDigest = "2222222222222222222222222222222222222222222222222222222222222222"
+  BindingContractDigest = "3333333333333333333333333333333333333333333333333333333333333333"
+  BindingWorkUnitConfig = "4444444444444444444444444444444444444444444444444444444444444444"
+  BindingContentDigest = "abababababababababababababababababababababababababababababababab"
+
+func reuseRecordJson(subject: string): JsonNode =
+  %*{
+    "subjectFingerprint": subject,
+    "workUnitFingerprint": canonicalWorkUnitFingerprint(
+      BindingSourceClosure, BindingToolchainDigest, BindingContractDigest,
+      BindingWorkUnitConfig),
+    "sourceClosureDigest": BindingSourceClosure,
+    "toolchainDigest": BindingToolchainDigest,
+    "contractDigest": BindingContractDigest,
+    "workUnitExecutionConfigDigest": BindingWorkUnitConfig,
+    "executionBundleFingerprint": BundleFpCurrent,
+    "executionConfigDigest": ConfigDigest,
+    "toolchainIdentity": ToolchainId,
+    "artifactRef": "data/trusted/certificates/mod_alpha.cert",
+    "contentDigest": BindingContentDigest,
+    "artifactVerified": true,
+    "recordedStatus": "verified",
+    "leanCompilerVerified": true,
+    "validatedAtEpoch": ExecutionEpoch
+  }
+
+func singleReusedState(
+  envelope: JsonNode;
+  unitId: string;
+  recordSubject: string;
+  rowSubject = "";
+  withRow = true;
+  withRecord = true
+): JsonNode =
+  ## One REUSED-satisfied REQUIRED unit + the persisted cache-hit node report
+  ## row that is supposed to bind it. `rowSubject = ""` omits the row's
+  ## subjectFingerprint; withRow/withRecord remove the binding evidence.
+  result = %*{
+    "blockedNodes": [],
+    "runAccounting": {
+      "requiredCount": 1, "notRequiredCount": 0, "unresolvedDecisionCount": 0,
+      "satisfiedCount": 1, "unsatisfiedCount": 0, "pendingCount": 0,
+      "contestedCount": 0, "satisfiedByFresh": 0, "satisfiedByReused": 1,
+      "preSievedCount": 0, "attemptedCount": 0, "notAttemptedCount": 1,
+      "freshExecutionCount": 0, "executedCount": 1,
+      "proofFailedCount": 0, "timeoutUnsatCount": 0,
+      "reuseEligibleRowCount": 1, "reuseRejectedRowCount": 0,
+      "units": [unitRow(unitId, ssReused)],
+      "anomalies": [], "derivations": []
+    },
+    "runOutcome": runOutcomeBlock(vrPass, rbReused)
+  }
+  if not envelope.isNil:
+    result[executionIdentityKey] = envelope
+  if withRow:
+    var row = %*{"nodeId": unitId, "status": "failed", "cacheHit": true}
+    if rowSubject.len > 0:
+      row["subjectFingerprint"] = %rowSubject
+    if withRecord:
+      row["reuseRecord"] = reuseRecordJson(recordSubject)
+    result["nodeReports"] = %[row]
+
+func reusedUnitAfter(decided: JsonNode): JsonNode =
+  decided{"runAccounting"}{"units"}[0]
+
+func anomaliesText(decided: JsonNode): string =
+  decided{"runAccounting"}{"anomalies"}.pretty()
+
 func blockedState(envelope: JsonNode): JsonNode =
   ## Nothing was attempted and the run recorded blocked nodes (§17 rule 3).
   %*{
@@ -312,8 +391,8 @@ suite "restored-state run verdict (VDA, §17.1 identity binding)":
     let state = freshOnlyState(staleEnvelope())
     let reval = revalidateRestoredStateIdentity(state, currentCtx())
     check not reval.established
-    check demoteRestoredReusedUnits(state, reval) == 0
-    let decided = evaluateRestoredStateRunOutcome(state, reval)
+    check demoteRestoredReusedUnits(state, reval, currentCtx()) == 0
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
     check decided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
     check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
     check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
@@ -331,7 +410,7 @@ suite "restored-state run verdict (VDA, §17.1 identity binding)":
     let state = freshOnlyState(executionIdentityToJson(currentCtx()))
     let reval = revalidateRestoredStateIdentity(state, currentCtx())
     check reval.established
-    check demoteRestoredReusedUnits(state, reval) == 0
+    check demoteRestoredReusedUnits(state, reval, currentCtx()) == 0
     check state{"runOutcome"}{"verdict"}.getStr() == $vrPass
     check state{"runOutcome"}{"basis"}.getStr() == $rbProven
     check state{"runOutcome"}{"gateVerdict"}.getStr() == $gvPass
@@ -342,7 +421,7 @@ suite "restored-state run verdict (VDA, §17.1 identity binding)":
     let state = reusedOnlyState(staleEnvelope())
     let reval = revalidateRestoredStateIdentity(state, currentCtx())
     check not reval.established
-    let decided = evaluateRestoredStateRunOutcome(state, reval)
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
     check decided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
     check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
     check decided{"runOutcome"}{"verificationComplete"}.getBool() == false
@@ -362,12 +441,98 @@ suite "restored-state run verdict (VDA, §17.1 identity binding)":
     let state = blockedState(staleEnvelope())
     let reval = revalidateRestoredStateIdentity(state, currentCtx())
     check not reval.established
-    let decided = evaluateRestoredStateRunOutcome(state, reval)
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
     check decided{"runOutcome"}{"verdict"}.getStr() == $vrBlocked
     check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
     check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
 
 # ---------------------------------------------------------------------------
+# Suite: restored REUSED subject binding — `ax report --json` (PR-C, §15.3)
+# ---------------------------------------------------------------------------
+## An established state envelope is necessary but not sufficient: every REUSED
+## unit must also remain bound to the persisted cache-hit node report row that
+## carries its subjectFingerprint + reuseRecord. No row, no record, or any
+## mismatch is fail-closed PENDING — the persisted summary/state alone cannot
+## keep a REUSED satisfaction.
+
+suite "restored REUSED subject binding (PR-C, §15.3 read path)":
+
+  test "matching subject + reuse record → binding preserved, PASS(REUSED)":
+    let state = singleReusedState(
+      executionIdentityToJson(currentCtx()), "mod::alpha", BindingSubject,
+      rowSubject = BindingSubject)
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    check demoteRestoredReusedUnits(state, reval, currentCtx()) == 0
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
+    # Nothing is demoted, so the established document is returned exactly as
+    # recorded — no read-time re-decision is fabricated.
+    check decided{"runOutcome"}{"readTimeRevalidation"}.isNil
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrPass
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbReused
+    check reusedUnitAfter(decided){"verificationOutcome"}.getStr() == $voSatisfied
+    check reusedUnitAfter(decided){"satisfactionSource"}.getStr() == $ssReused
+
+  test "row subject differs from the reuse record → demoted, INCONCLUSIVE":
+    ## Condition (a): the row's current subject fingerprint must equal the
+    ## record's. A state envelope that still matches (b)(c)(e) cannot rescue it.
+    let state = singleReusedState(
+      executionIdentityToJson(currentCtx()), "mod::alpha", BindingSubject,
+      rowSubject = "different-current-subject")
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
+    check decided{"runOutcome"}{"readTimeRevalidation"}{"established"}.getBool()
+    check decided{"runOutcome"}{"readTimeRevalidation"}{"demotedReusedUnits"}.getInt() == 1
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
+    check reusedUnitAfter(decided){"verificationOutcome"}.getStr() == $voPending
+    check reusedUnitAfter(decided){"satisfactionSource"}.getStr() == $ssNone
+    check "subject fingerprint mismatch (a)" in anomaliesText(decided)
+    check "REUSED basis not established for unit mod::alpha" in anomaliesText(decided)
+
+  test "missing row subjectFingerprint → demoted (fail-closed)":
+    let state = singleReusedState(
+      executionIdentityToJson(currentCtx()), "mod::alpha", BindingSubject,
+      rowSubject = "")
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
+    check decided{"runOutcome"}{"readTimeRevalidation"}{"demotedReusedUnits"}.getInt() == 1
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check "subject fingerprint mismatch (a)" in anomaliesText(decided)
+
+  test "missing reuseRecord → demoted (count-only row never satisfies)":
+    let state = singleReusedState(
+      executionIdentityToJson(currentCtx()), "mod::alpha", BindingSubject,
+      rowSubject = BindingSubject, withRecord = false)
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
+    check decided{"runOutcome"}{"readTimeRevalidation"}{"demotedReusedUnits"}.getInt() == 1
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check "reuse record missing (count-only reuse row - excluded)" in anomaliesText(decided)
+
+  test "no persisted cache-hit row → demoted (no binding evidence)":
+    let state = singleReusedState(
+      executionIdentityToJson(currentCtx()), "mod::alpha", BindingSubject,
+      withRow = false)
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
+    check decided{"runOutcome"}{"readTimeRevalidation"}{"demotedReusedUnits"}.getInt() == 1
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check "no persisted cache-hit row binds the REUSED unit" in anomaliesText(decided)
+
+  test "fresh-only state needs no row binding — behavior unchanged":
+    let state = freshOnlyState(executionIdentityToJson(currentCtx()))
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    check demoteRestoredReusedUnits(state, reval, currentCtx()) == 0
+    check state{"runOutcome"}{"verdict"}.getStr() == $vrPass
+    check state{"runOutcome"}{"basis"}.getStr() == $rbProven
+    check state{"runAccounting"}{"satisfiedByFresh"}.getInt() == 2
+
 # Suite: run-subject read-path comparison
 # ---------------------------------------------------------------------------
 

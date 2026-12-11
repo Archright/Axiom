@@ -665,7 +665,16 @@ INV-X1 admits exactly one run-verdict writer. No read path may assign
 
 **The precondition.** §17's PASS rules (7 `PROVEN`, 8 `REUSED`, 9
 `NO_OBLIGATION`) additionally require the state to be **bound to the current
-execution identity** (`revalidateRestoredStateIdentity(...).established`):
+execution identity** (`revalidateRestoredStateIdentity(...).established`).
+For a REUSED satisfaction the state-level envelope is necessary but not
+sufficient: the persisted `runAccounting` unit row carries no subject/reuse
+record, so the read path re-verifies every REUSED unit against the persisted
+`nodeReports` cache-hit row(s) the reducer consumed at execution time —
+`row.subjectFingerprint == record.subjectFingerprint` plus the full §15.3
+record conditions against the current context. A missing row, a missing
+record, or any mismatch demotes that unit to PENDING (fail-closed); a fresh
+row is untouched. No second authority or duplicated semantic state is added:
+the row binding is the same §15.3 basis the reducer applied at execution time.
 
 - rules 1-6 and 10 are **unchanged**. A proof-level FAIL, a timeout, a PENDING
   unit, a contested or unresolved enumeration are facts of the run itself and
@@ -692,10 +701,12 @@ A restored state can never claim PASS(NO_OBLIGATION): rule 9 requires
 universe/OGR enumeration provenance, which the persisted document does not
 carry.
 
-**Read-path invariants.** The demotion is total: applied to an ESTABLISHED
-re-validation it is a no-op, so the established path returns the document
-exactly as recorded and a genuinely current fresh run still reads
-`PASS basis PROVEN`. The RAW completeness projections are re-derived from the
+**Read-path invariants.** The state-level demotion is total, and the row-level
+binding check is fail-closed: an ESTABLISHED envelope demotes exactly the
+REUSED units whose persisted subject/reuseRecord binding does not verify, so a
+genuinely current fresh run — and a warm run whose reuse basis is still
+persisted and current — reads exactly as recorded (`PASS basis PROVEN` /
+`PASS basis REUSED`). The RAW completeness projections are re-derived from the
 re-hydrated rows rather than read back from the document, so a demoted state
 cannot assert `verificationComplete` from a stale stored copy. Fail-closed
 re-hydration: a missing or malformed field reads as its zero value and an

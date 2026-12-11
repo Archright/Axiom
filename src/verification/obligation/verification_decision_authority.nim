@@ -350,29 +350,37 @@ func restoredStateFactGateActive(stateJson: JsonNode): bool {.raises: [].} =
 func evaluateRestoredStateRunOutcome*(
   stateJson: JsonNode;
   reval: RestoredStateRevalidation;
+  ctx: ReuseVerificationContext = defaultReuseVerificationContext();
   subjectBound: bool = true
 ): JsonNode {.raises: [].} =
   ## Restored-state read path — the §17 decision, owned by this module.
   ## Mutates and returns `stateJson`: demotes the REUSED satisfactions the
-  ## re-validation could not establish, then writes the authority-decided
+  ## re-validation could not establish (state-level (b)(c)(e) and per-row
+  ## (a)-(e) subject/reuseRecord binding), then writes the authority-decided
   ## `runOutcome` block (raw completeness projections + verdict/basis/
   ## gateVerdict) beside the re-validation telemetry.
+  ##
+  ## The decision re-runs with both preconditions: the identity binding from
+  ## `reval.established` and the run-subject binding from `subjectBound`.
+  ## An established, subject-bound envelope with nothing demoted re-decides
+  ## to the same verdict without adding read-time telemetry.
   if stateJson.isNil or stateJson.kind != JObject: return stateJson
-  let demoted = demoteRestoredReusedUnits(stateJson, reval)
+  let demoted = demoteRestoredReusedUnits(stateJson, reval, ctx)
   let outcome = makeRunOutcomeVerdict(
     runAccountingFromJson(stateJson{"runAccounting"}),
     NoObligationProvenance(universeEnumerated: false, source: restoredStateSource),
     restoredStateFactGateActive(stateJson),
     reval.established,
     subjectBound)
-  var reasons = newJArray()
-  for reason in reval.reasons: reasons.add(%reason)
   let outcomeJson = runOutcomeToJson(outcome)
-  outcomeJson["readTimeRevalidation"] = %*{
-    "established": reval.established,
-    "demotedReusedUnits": demoted,
-    "reasons": reasons
-  }
+  if not reval.established or demoted > 0 or not subjectBound:
+    var reasons = newJArray()
+    for reason in reval.reasons: reasons.add(%reason)
+    outcomeJson["readTimeRevalidation"] = %*{
+      "established": reval.established,
+      "demotedReusedUnits": demoted,
+      "reasons": reasons
+    }
   stateJson["runOutcome"] = outcomeJson
   result = stateJson
 
