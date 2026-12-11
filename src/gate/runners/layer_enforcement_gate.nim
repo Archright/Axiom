@@ -77,6 +77,17 @@ proc extractQuotedEntries(value: string): seq[string] =
 func isDateFormExpiry(expires: string): bool =
   expires.len == 10 and expires.count('-') == 2
 
+proc dateFormExpired*(expires: string; now: DateTime): bool {.raises: [].} =
+  ## A date-form expiry is inclusive: the exception remains valid through the
+  ## entire expiry date and expires when the local calendar date moves past it.
+  ## Unparseable dates grant nothing (fail closed).
+  try:
+    let expiry = times.parse(expires, "yyyy-MM-dd")
+    let currentDate = dateTime(now.year, now.month, now.monthday)
+    result = currentDate > expiry
+  except CatchableError:
+    result = true
+
 proc parsePairRegistry(lockPath: string): seq[(string, string)]
     {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Read the pair-level exception registry from the policy lock.
@@ -109,12 +120,7 @@ proc parsePairRegistry(lockPath: string): seq[(string, string)]
         continue
       let expires = fields[3].strip()
       if isDateFormExpiry(expires):
-        var expired = false
-        try:
-          expired = times.parse(expires, "yyyy-MM-dd") < times.now()
-        except CatchableError:
-          expired = true  # unparseable expiry grants nothing (fail closed)
-        if expired:
+        if dateFormExpired(expires, times.now()):
           logInfo("layer_enforcement_gate",
             GateTag & " expired pair exception dropped: " & fields[0].strip() &
             " -> " & fields[1].strip() & " (expires " & expires & ")")
