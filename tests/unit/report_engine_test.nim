@@ -430,4 +430,55 @@ suite "run-subject read-path comparison":
     check status.reasons ==
       @["state run subject is not a valid axiom.run-subject.v1 envelope"]
 
+# ---------------------------------------------------------------------------
+# Suite: run-subject admission (§17.2)
+# ---------------------------------------------------------------------------
+
+suite "run-subject admission (VDA, §17.2 subject binding)":
+
+  test "fresh PASS requires a bound subject on the execution path":
+    let acc = runAccountingFromJson(freshOnlyState(nil){"runAccounting"})
+    let bound = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: false), false)
+    check bound.verdict == vrPass
+    check bound.basis == rbProven
+    let unbound = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: false), false,
+      subjectBound = false)
+    check unbound.verdict == vrInconclusive
+    check unbound.basis == rbNone
+    check gateVerdictProjection(unbound) == gvFail
+
+  test "fresh PASS requires a bound subject on the restored-state path":
+    let state = freshOnlyState(executionIdentityToJson(currentCtx()))
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    let decided = evaluateRestoredStateRunOutcome(state, reval,
+      subjectBound = false)
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
+    check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
+    check decided{"runOutcome"}{"readTimeRevalidation"}{"established"}.getBool()
+
+  test "subject re-binding demotes a recorded PASS and preserves a match":
+    let unboundState = freshOnlyState(executionIdentityToJson(currentCtx()))
+    discard applyRestoredStateSubjectBinding(unboundState, false)
+    check unboundState{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check unboundState{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
+
+    let boundState = freshOnlyState(executionIdentityToJson(currentCtx()))
+    discard applyRestoredStateSubjectBinding(boundState, true)
+    check boundState{"runOutcome"}{"verdict"}.getStr() == $vrPass
+    check boundState{"runOutcome"}{"basis"}.getStr() == $rbProven
+    check boundState{"runOutcome"}{"gateVerdict"}.getStr() == $gvPass
+
+  test "subject binding never promotes a non-PASS fact":
+    let state = freshOnlyState(executionIdentityToJson(currentCtx()))
+    state["runAccounting"]["proofFailedCount"] = %1
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    let decided = evaluateRestoredStateRunOutcome(state, reval,
+      subjectBound = true)
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrFail
+    check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
+
 {.pop.}

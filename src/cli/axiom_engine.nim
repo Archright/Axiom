@@ -6552,7 +6552,8 @@ func adoptedSpecRefFor*(prepared: PreparedRun; unitKey: string):
   none(tuple[specRelPath, specId: string])
 
 proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOutcome;
-                              universeDigestStart: string): CanonicalRunResult {.
+                              universeDigestStart: string;
+                              subjectBound: bool = true): CanonicalRunResult {.
   raises: [Exception], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## ── X1 canonical boundary: CanonicalRunResult ──
@@ -6580,7 +6581,8 @@ proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOu
                         eligibilityObj.kind == JObject and eligibilityObj.len > 0,
     source: "canonical_ogr_eligibility")
   let factGateActive = result.executionEvidence.blockedNodes.len > 0
-  let runOutcome = evaluateRunOutcome(result.runAccounting, noObligationProvenance, factGateActive)
+  let runOutcome = evaluateRunOutcome(result.runAccounting, noObligationProvenance,
+    factGateActive, subjectBound)
   result.runOutcome = runOutcome  ## single verdict assignment — VDA only (INV-X1)
   let canonicalDigest = canonicalRunDigest(result)
 
@@ -7280,7 +7282,9 @@ proc runProofPipeline*(
       return err(internalFailure(lvErr))
     leanVerifyJson = lvJson
 
-  let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"}, prepared.reportJson{"census"}, waves, prepared.universeDigestStart)
+  let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"},
+    prepared.reportJson{"census"}, waves, prepared.universeDigestStart,
+    subjectBound = not runSubject.isNil)
 
   let projections = buildPostLoopProjections(closureJson, crossValidationJson, leanVerifyJson,
     %*{"irPipelineFailures": waves.irPipelineFailures,

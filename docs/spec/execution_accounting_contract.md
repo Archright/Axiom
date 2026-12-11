@@ -700,3 +700,35 @@ re-hydrated rows rather than read back from the document, so a demoted state
 cannot assert `verificationComplete` from a stale stored copy. Fail-closed
 re-hydration: a missing or malformed field reads as its zero value and an
 unrecognized axis string reads as that axis's bottom value.
+
+### 17.2 Run-subject binding precondition (C1b)
+
+The execution-identity precondition above is necessary but not sufficient for a
+run-level PASS: the run must also be tied to a measurable Git subject. The
+prove path records `axiom.run-subject.v1` (commit + tree) at proof start. A
+missing, malformed, or unmeasurable subject -- including a capture refused
+because tracked files are dirty -- makes `subjectBound=false`.
+
+On the read path, `subjectStatus.matchesCurrent` re-measures the current
+commit/tree and compares it with the recorded subject. A missing/malformed
+recorded subject, an unmeasurable current subject, or a commit/tree mismatch
+sets `subjectBound=false`.
+
+`makeRunOutcomeVerdict` gates the PASS rules (7 `PROVEN`, 8 `REUSED`, 9
+`NO_OBLIGATION`) on both preconditions:
+
+```
+PASS  ⇔  identityBound ∧ subjectBound ∧ (rule 7 ∨ rule 8 ∨ rule 9)
+```
+
+An unbound PASS is `INCONCLUSIVE` with `gateVerdict=FAIL` and exit 1. Rules 1-6
+and 10 are unchanged: a proof-level FAIL, timeout, PENDING unit, contested or
+unresolved enumeration remains a fact of the run, and the subject check cannot
+promote a non-PASS result. On the read path,
+`verification_decision_authority.applyRestoredStateSubjectBinding` re-decides
+the recorded outcome with the measured subject status and carries the prior
+identity re-validation telemetry forward; it never upgrades a state rejected by
+the identity/accounting decision.
+
+C1a's observation-only slice is therefore superseded: `subjectStatus` is not
+merely reported, it is an admission precondition for every PASS.

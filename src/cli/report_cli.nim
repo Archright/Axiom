@@ -25,6 +25,7 @@ import std/strutils
 import std/tables
 import std/times
 import verification/report_engine
+import verification/obligation/verification_decision_authority
 const
   axProofStatePath = "logs/ax_proof_state.json"
 
@@ -441,6 +442,8 @@ proc runReportCli*(args: seq[string]): Result[AxCommandCliResult, string] {.rais
   if not fileExists(repoRoot / ".axiom_root"): return err("ax report must be executed within an Axiom repository worktree. Set AXIOM_ROOT env var or run from project root.")
 
   discard attachRunSubjectStatus(stateJson, repoRoot)
+  let subjectBound = stateJson{"subjectStatus"}{"matchesCurrent"}.getBool(false)
+  discard applyRestoredStateSubjectBinding(stateJson, subjectBound)
 
   # ── Phase 3 single-canonical-wire (docs/spec/verification_density.md) ────
   # metrics.vkd is the ONLY user-facing VKD exposure and must equal the direct

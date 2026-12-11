@@ -3345,3 +3345,97 @@ suite "adjudicateRotation -- Amendment A21 rotation companion (PR-C subject bind
     let anchored = adjudicateRotation(h, b, h, some(b), some(h), a21Delta)
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
+
+suite "adjudicateRotation -- Amendment A22 rotation companion (C1b subject admission)":
+  # C1b's locally enumerated delta: four existing closure members (including the
+  # new VDA precondition), the rotation pin, the A6 generated registry, the A7
+  # report-engine test, the A2 merge test, and two A22 companion docs.
+  func a22Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a22b01\tsrc/cli/axiom_engine.nim",
+      "100644 blob a22b02\tsrc/cli/merge_cli.nim",
+      "100644 blob a22b03\tsrc/cli/report_cli.nim",
+      "100644 blob a22b04\tsrc/verification/obligation/verification_decision_authority.nim",
+      "100644 blob a22b05\tsrc/verification/report_engine.nim")
+  func a22PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a22h01\tsrc/cli/axiom_engine.nim",
+      "100644 blob a22h02\tsrc/cli/merge_cli.nim",
+      "100644 blob a22h03\tsrc/cli/report_cli.nim",
+      "100644 blob a22h04\tsrc/verification/obligation/verification_decision_authority.nim",
+      "100644 blob a22h05\tsrc/verification/report_engine.nim")
+
+  let a22Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/evidence/rotation_allowlist_c1b_prereg_2026-12-12.md",
+    "docs/spec/execution_accounting_contract.md",
+    "src/cli/axiom_engine.nim",
+    "src/cli/merge_cli.nim",
+    "src/cli/report_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/obligation/verification_decision_authority.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/report_engine_test.nim"]
+
+  test "C1b's local candidate delta (11 paths) -> ROTATION (allowlist OK)":
+    let b = a22Pin()
+    let h = a22PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a22Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A22's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a22Pin()
+    let h = a22PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      @["config/trusted_checker_closure.json",
+        "docs/adr/0025-gateway-landing-authority.md",
+        "docs/evidence/rotation_allowlist_c1b_prereg_2026-12-12.md",
+        "docs/spec/execution_accounting_contract.md",
+        "src/cli/merge_cli.nim",
+        "tests/cli/test_merge_cli.nim"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A22 admits enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a22Pin()
+    let h = a22PinH()
+    for sibling in @[
+      "docs/evidence/rotation_allowlist_c1b_other.md",
+      "docs/spec/execution_accounting_contract_extra.md",
+      "tests/unit/report_engine_extra.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/cli/axiom_engine.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A22 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a22Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["docs/spec/execution_accounting_contract.md"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A22 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a22Pin()
+    let h = a22PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a22Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a22Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
