@@ -22,7 +22,7 @@
 | PR base | `d591ebac3e2d9caefa51b51f3d5e2033be89befa` |
 | Merged at | `2026-12-11T15:44:26Z` |
 | `M_B` | `216704d9fe9621bd0a4207926ffac002b2716cb8` |
-| `M_B` parents | `d591ebac...` + `055c812d...` |
+| `M_B` parents | the PR base `d591ebac...` and the PR head `055c812d...` |
 | Files changed | `.github/workflows/admission-gate-v2.yml` only |
 | Diff shape | 3 insertions, 3 deletions |
 | Landing lane | Normal merge queue |
@@ -39,7 +39,7 @@ The payload changed only the three Admission caller references in
 
 | Location | Before | After |
 |---|---|---|
-| Line 543, callee pin | `d691392d...` | `9d31ea48...` |
+| Line 543, callee pin | changed from `d691392d...` | to `9d31ea48...` |
 | Line 608, `expectedSignerDigest` | `d691392d...` | `9d31ea48...` |
 | Line 781, verdict callee pin | `d691392d...` | `9d31ea48...` |
 
@@ -47,7 +47,7 @@ The payload changed only the three Admission caller references in
 
 Run at the activation head before opening PR #1205:
 
-- `make check-epoch-transaction`: PASS.
+- The epoch transaction check passed: `make check-epoch-transaction` returned PASS.
 - `tools/ci/verify_trusted_writer_set.sh`: PASS.
 - YAML parse: OK.
 - `git diff --check`: clean.
@@ -159,14 +159,12 @@ Post-state facts at `M_B`:
 | `M_A` ancestor | yes |
 | Main push CI | 4/4 runs success |
 
-Main push runs at `M_B`:
+At `M_B`, these push-venue runs completed successfully:
 
-| Run | Event | Result |
-|---|---|---|
-| `trusted-writer-set` `48816978095` | push | success |
-| `fresh-prove-observation` `48816978151` | push | success |
-| `axiom-operational-slice` `48816978022` | push | success |
-| `Push on main` `48816976347` | dynamic | success |
+- The trusted-writer-set push run `48816978095` succeeded.
+- The fresh-prove-observation push run `48816978151` succeeded.
+- The axiom-operational-slice push run `48816978022` succeeded.
+- The dynamic Push on main run `48816976347` succeeded.
 
 `M_B` is the N+23 execution acceptance. It does not promote readiness and does
 not create a trust-boundary row.
