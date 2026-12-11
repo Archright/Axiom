@@ -25,11 +25,11 @@ const
   ExpectedSubjectChecksum* =
     "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
   ExpectedSrcLibRsSha256* =
-    "f2d5175fc87b8f47ede2c2484bb2d4b10c4de7d19b6824d330a5fa1e3ead24d2"
+    "787781748057519862d86da3885419536774bf4b290856f6960f3e7613d3ee0d"
   ExpectedCargoTomlSha256* =
-    "c5e2f519cc3e469331c5a7f5166c522ba41ab07b1d0550804b4f5a67bd1b1299"
+    "4278775c067806042a8ea6adca4c165fc92e066e6b6899c1133c95ddc5cff8bb"
   ExpectedCargoLockSha256* =
-    "cfb032d78b2493cefb1205ea99d63ffa41ed359d3e3d9337ea2794fe2aeed339"
+    "1d6cfceb777a30a6ea22fcc49db04287b6635066f3e287e7a2470dba7d59600f"
   OverlayRel* = "config/claims/serde_isf64_ap.json"
   HexChars = {'0'..'9', 'a'..'f'}
 

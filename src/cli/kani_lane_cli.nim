@@ -187,12 +187,15 @@ func instrumentIdentity*(report: JsonNode): JsonNode {.raises: [].} =
     "schema": jStr(metadata, "version")
   }
 
+proc canonicalTextSha256(path: string): string {.raises: [CatchableError].} =
+  sha256Hex(readFile(path).replace("\r\n", "\n").replace("\r", "\n"))
+
 proc captureHarnessHashes(projectAbs: string): HarnessHashes {.
     raises: [CatchableError].} =
   HarnessHashes(
-    source: sha256Hex(readFile(projectAbs / "src" / "lib.rs")),
-    cargoToml: sha256Hex(readFile(projectAbs / "Cargo.toml")),
-    cargoLock: sha256Hex(readFile(projectAbs / "Cargo.lock"))
+    source: canonicalTextSha256(projectAbs / "src" / "lib.rs"),
+    cargoToml: canonicalTextSha256(projectAbs / "Cargo.toml"),
+    cargoLock: canonicalTextSha256(projectAbs / "Cargo.lock")
   )
 
 proc ensureKaniBundle(stateRoot: string; log: var seq[string]):

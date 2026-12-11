@@ -210,7 +210,9 @@ The persisted evidence records:
 
 - the claim id and overlay path;
 - subject `serde_json 1.0.154`; `Cargo.lock` package version and checksum;
-- harness source SHA-256 and the exact target/features;
+- harness source SHA-256 and the exact target/features; harness and Cargo file
+  hashes are computed over LF-canonical text, so a CRLF checkout yields the
+  same evidence;
 - Kani, CBMC, rustc, solver, and JSON schema identities from the JSON;
 - the raw JSON and log SHA-256, plus the expected assertion and location;
 - the bundle SHA-256 and the verification decision;
