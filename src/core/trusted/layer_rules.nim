@@ -15,8 +15,8 @@ axiomLayer "trusted.core.layer-rules"
 ##    exact form `architecture_policy.lock:27` (allowed_core_to_verification)
 ##    and the soc_queries.nim DIP-whitelist comparison use.
 ## 2. import 대상: canonical target = the token with `src/` prefix and
-##    trailing `.nim` removed → e.g. `import src/engine/profiler` →
-##    `engine/profiler`.
+##    trailing `.nim` removed → e.g. `import src/engine/task_dag` →
+##    `engine/task_dag`.
 ## 3. Asymmetry is INTENTIONAL: a source keeps `.nim` because it is a FILE
 ##    identity matched exactly against policy-lock entries; a target drops
 ##    `.nim` because it is a MODULE identity matched by prefix against
@@ -265,7 +265,6 @@ const
         # (verification_decision_authority.evaluateRunOutcome) to
         # reconstructed raw state (phase_x0 trajectory path).
         "verification/obligation/verification_decision_authority",
-        "engine/profiler",
         "gate/gate_types", "gate/topology_spec", "gate/helper_spec",
         "gate/proof_unit_catalog", "gate/slice_catalog",
         "gate/framework/topology_types"],
