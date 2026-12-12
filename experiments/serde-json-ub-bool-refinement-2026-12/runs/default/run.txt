@@ -1,0 +1,80 @@
+This record describes the Lean-only proof run that measured the bool false UB fallback refinement on the real serde_json subject, the function serde_json::number::Number::is_u64.
+
+The subject identity was measured as follows.
+
+```text
+  project: /tmp/axiom-serde-json
+  crate: serde_json 1.0.154
+  commit: f51fa15a7015c7d02817a46d2db44c899a0016e8
+  tree: a428bd2128316e398abdf3eec298a208833adf3c
+  module: src/number.rs
+  symbol: serde_json::number::Number::is_u64
+  cargoFeatures: []
+  signatureHash: 9623b8a23a4b7cea3ec8f18c1827d78f9729ca1edaee4114712b68327e90cd80
+```
+
+The proof inputs were the following files.
+
+```text
+  spec: experiments/serde-json-ub-bool-refinement-2026-12/axiom.specs.json
+  lock: experiments/serde-json-ub-bool-refinement-2026-12/inputs/verification_scope.isu64.lock
+  spec post: result == (self == 0)
+  lock vksRust: 1
+```
+
+The proof command and its environment variables are recorded below.
+
+```text
+  AXIOM_STATE_DIR=experiments/serde-json-ub-bool-refinement-2026-12/state_default
+  AXIOM_PROVE_VAULT_DIR=experiments/serde-json-ub-bool-refinement-2026-12/vault_default
+  AXIOM_CHARON_BIN=/home/wintr/.local/bin/charon
+  CARGO_NET_OFFLINE=true
+  ./bin/ax prove --project /tmp/axiom-serde-json \
+    --target serde_json::number::Number::is_u64
+```
+
+Result
+  exit: 0
+  verified: 1
+  failed: 0
+  unknown: 0
+  error: 0
+  coverage: total=2134 addressable=1 guardAttempted=0 verified=1 unknown=0
+  certificate: runs/default/cert_is_u64.json
+  irHash: a00f077bedac3a4f936b2826dd2e2b44cd280d01e735f4053172cc561037ac49
+  propositionHash: 07ad771a82ad3e9e5abd22bf48b88e33cc98604f8ac81f900f72c8eea09dc5a9
+  identityDigest: 9e31e267ca2f0a77d26ee5837af152abb670ef97d97e4a569ba70bbca0025daa
+  leanSourceHash: 39dc794ddd0a9acc20a85d569ae76ff12d3cf338a8410171c340c72bd6bce641
+  leanProposition:
+    forall (self : Int), ((0 <= self) and (self <= 18446744073709551615)) ->
+      ((is_u64 self) = (if (self = 0) then 1 else 0))
+
+The certified Lean source is reproduced below.
+
+```lean
+def is_u64 : Int → Int :=
+  fun self => (if (self = 0) then 1 else 0)
+
+theorem is_u64_post :
+  ∀ (self : Int), ((0 ≤ self) ∧ (self ≤ 18446744073709551615)) →
+    ((is_u64 self) = (if (self = 0) then 1 else 0)) := by
+  intro self h0
+  unfold is_u64
+  omega
+```
+
+Notes
+  The measured is_u64 body reads N::PosInt (tag 0) => true and
+  N::NegInt | N::Float (tags 1/2) => false through the v1.5 enum-tag
+  admission. The Switch collapse emits the UB fallback as bool false when
+  the continuation is the bool true constant; any value refines UB, so the
+  refinement is sound and yields the minimal tag predicate eq(self, 0).
+  The bool-false ite fold collapses the second target (false) against the
+  UB fallback (false) before the outer tag ite is built. The `not`-needing
+  inverted shape remains out-of-subset and fails closed.
+
+  This certificate proves the erased tag projection only: self is the
+  opaque enum discriminant (serde_json N: 0 PosInt, 1 NegInt, 2 Float),
+  not a reference address or payload. See docs/spec/rust_certified_subset.md
+  v1.6. Lean-only tier: Rust -> LLBC -> canonical is the declared trust
+  boundary; no Z3/CHC/CEGAR ran.
