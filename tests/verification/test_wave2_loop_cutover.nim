@@ -20,6 +20,12 @@ proc main() =
     discard
   discard existsOrCreateDirOpt(tmp)
 
+  # DECISION-0673: certificate writes and journal reads resolve the same
+  # activeJournalRoot(). Isolate it to `tmp` so this test cannot write into the
+  # product journal and list the wrong directory.
+  let prevStateDir = getEnv("AXIOM_STATE_DIR")
+  putEnv("AXIOM_STATE_DIR", tmp)
+
   var logLines: seq[string] = @[]
   let modulePath = "src/wave2/mod.nim"
   let functionName = "loopCandidate"
@@ -54,7 +60,7 @@ proc main() =
       let commitNode = parseJson(commitToJson(commit.value))
       let claimNode = parseJson(commit.value.claim)
       doAssert commitNode["kind"].getStr == "tcVerifiedProof"
-      doAssert claimNode["status"].getStr == "certRed"
+      doAssert claimNode["status"].getStr == "certNoObligation"
       doAssert claimNode["reason"].getStr == "unverified"
       doAssert claimNode["modulePath"].getStr == modulePath
       doAssert claimNode["functionName"].getStr == functionName
@@ -63,9 +69,10 @@ proc main() =
       doAssert not claimNode.hasKey("claimId")
       foundUapCommit = true
 
-  doAssert idsRes.value.len >= 2, "UAP loop cutover must produce batch-uap-loop + z3out TrustCommit journals"
+  doAssert idsRes.value.len >= 1, "UAP loop cutover must produce a batch-uap-loop TrustCommit journal"
   doAssert "batch-uap-loop" in solverInvocations, "journal includes batch-uap-loop solverInvocation"
-  doAssert "z3out" in solverInvocations, "journal includes z3out solverInvocation"
+  doAssert "z3out" notin solverInvocations,
+    "journal must not fabricate z3out when smtlib2 is empty (solverHasExecuted=false)"
 
   let commit = readCommit(tmp, idsRes.value[0])
   doAssert commit.ok, "read persisted UAP commit must succeed"
@@ -74,12 +81,22 @@ proc main() =
   doAssert commit.value.attestation.len > 0
   doAssert commit.value.certificateDigest == hash_kernel.sha256Hex(commit.value.claim)
   doAssert commit.value.evidenceId == computeEvidenceId(commit.value.claim, commit.value.solverInvocation, commit.value.certificateDigest)
-  doAssert commit.value.scopeDigest == hash_kernel.sha256Hex(modulePath & "|" & functionName & "|" & sourceCode & "|" & irHash)
+  doAssert commit.value.scopeDigest == certificateScopeDigestForPair(modulePath, functionName),
+    "scopeDigest must use the TrustCommit canonical scope authority"
   doAssert commit.value.configDigest.len > 0
   doAssert commit.value.parentCommit == none(string)
 
-  doAssert not fileExists(tmp / (irHash & ".json")), "legacy raw cert file must not be written"
+  let projectionPath = tmp / (irHash & ".json")
+  doAssert fileExists(projectionPath),
+    "v3 canonical certificate projection must accompany the TrustCommit journal"
+  let projection = parseJson(readFile(projectionPath))
+  doAssert projection["trustCommitId"].getStr == idsRes.value[0],
+    "projection must bind the authoritative TrustCommit id"
 
+  if prevStateDir.len == 0:
+    delEnv("AXIOM_STATE_DIR")
+  else:
+    putEnv("AXIOM_STATE_DIR", prevStateDir)
   try:
     removeDir(tmp)
   except CatchableError:
