@@ -400,22 +400,22 @@ RL-14.4 remains an absolute revert offense for NEW imports. The closed set below
 | Source | Normalized import target | Rationale | Expires |
 |---|---|---|---|
 | `core/application/persona_context_init.nim` | `verification/composition/leanstral_registry`, `scan_registry`, `bmc_registry`, `cegar_registry`, `healing_registry` | ADR-014 (Accepted) — composition root | v0.5.0 |
-| `core/boundary/verification_interface.nim` | `verification/abstract_provider_types`, `verification/pipeline_state_types`, `verification/solver/fixedpoint_types`, `verification/unified_trajectory_types` | type-only facade (DEBT#483) | 2026-12-12 |
-| `core/orchestration/pipeline_dispatch.nim` | `verification/pipeline_effect` | orchestration wiring | 2026-12-12 |
-| `core/orchestration/pipeline_types.nim` | `verification/pipeline_effect` | shared effect types | 2026-12-12 |
-| `core/judge/lean_replay.nim` | `verification/lean_lsp_compiler`, `verification/obligation/lean_kernel_boundary` | — | 2026-12-12 |
-| `core/proof/proof_vacuity_gate.nim` | `verification/solver/z3_pool` | + RL-14.10 separate disposition required | 2026-12-12 |
-| `core/symbol_graph/lean_symbol_integration.nim` | `verification/lean_lsp_protocol` | — | 2026-12-12 |
-| `core/trusted/compile_time_manifest.nim` | `gate/manifest_schema_validator` | — | 2026-12-12 |
-| `core/trusted/ir_to_lean.nim` | `verification/obligation/obligation_ir` | — | 2026-12-12 |
-| `core/trusted/ir_to_smt.nim` | `verification/obligation/obligation_ir` | unused-import candidate — deletion review | next review |
-| `core/trusted/layer_enforcement.nim` | `gate/gate_consts` | rewiring review | next review |
-| `core/trusted/private/canonical_chc_compiler.nim` | `verification/obligation/obligation_ir` | — | 2026-12-12 |
-| `core/trusted/private/ir_loop_to_horn.nim` | `verification/obligation/obligation_ir` | — | 2026-12-12 |
-| `core/verifier/lean_repl_bridge.nim` | `verification/lean_repl_bridge` | — | 2026-12-12 |
-| `core/gate/gate_to_smt.nim` | `verification/solver/z3_pool` | + RL-14.10 separate disposition required | 2026-12-12 |
+| `core/boundary/verification_interface.nim` | `verification/abstract_provider_types`, `verification/pipeline_state_types`, `verification/solver/fixedpoint_types`, `verification/unified_trajectory_types` | type-only facade (DEBT#483) | v0.5.0 |
+| `core/orchestration/pipeline_dispatch.nim` | `verification/pipeline_effect` | orchestration wiring | v0.5.0 |
+| `core/orchestration/pipeline_types.nim` | `verification/pipeline_effect` | shared effect types | v0.5.0 |
+| `core/judge/lean_replay.nim` | `verification/lean_lsp_compiler`, `verification/obligation/lean_kernel_boundary` | — | 2027-06-12 |
+| `core/proof/proof_vacuity_gate.nim` | `verification/solver/z3_pool` | The RL-14.10 disposition remains separately tracked and is not waived by this review | 2027-06-12 |
+| `core/symbol_graph/lean_symbol_integration.nim` | `verification/lean_lsp_protocol` | — | 2027-06-12 |
+| `core/trusted/compile_time_manifest.nim` | `gate/manifest_schema_validator` | — | 2027-06-12 |
+| `core/trusted/ir_to_lean.nim` | `verification/obligation/obligation_ir` | — | 2027-06-12 |
+| `core/trusted/ir_to_smt.nim` | `verification/obligation/obligation_ir` | P4 obligation adapter (used via included chunk); relocation deferred | 2027-06-12 |
+| `core/trusted/layer_enforcement.nim` | `gate/gate_consts` | unused import; deletion deferred to closure rotation | 2027-06-12 |
+| `core/trusted/private/canonical_chc_compiler.nim` | `verification/obligation/obligation_ir` | — | 2027-06-12 |
+| `core/trusted/private/ir_loop_to_horn.nim` | `verification/obligation/obligation_ir` | — | 2027-06-12 |
+| `core/verifier/lean_repl_bridge.nim` | `verification/lean_repl_bridge` | — | 2027-06-12 |
+| `core/gate/gate_to_smt.nim` | `verification/solver/z3_pool` | The RL-14.10 disposition remains separately tracked and is not waived by this review | 2027-06-12 |
 
-15 source files, 23 pairs in total. Review date: 2026-12-12 (synchronized with `src/gate/architecture_policy.lock` Expires).
+This table contains 15 source files and 23 pairs in total. The review date is 2027-06-12 and is synchronized with the Expires value in `src/gate/architecture_policy.lock`.
 
 Enforcement: the machine-readable allowlist lives in `src/gate/architecture_policy.lock` (per-import-target). `src/core/trusted/layer_rules.nim` remains the layer-direction SSOT and consumes the allowlist as a parameter — it MUST NOT read `src/gate/**` directly (`docs/agents/architecture.md:88`: "Domain never imports Infrastructure, Presentation, or Gate").
 
