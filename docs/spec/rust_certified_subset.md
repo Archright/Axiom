@@ -193,7 +193,7 @@ scope SSOT (bidirectional link: issue → this section, and this section → the
 | Issue | Disposition | Bounding clause in this document |
 |---|---|---|
 | #224 | Rust trust-boundary rows (`rustc→LLBC`, `LLBC→shared canonical`, `dual IR derivation`) are `exists:false` — RECORDED, not trusted; a declared trust assumption, not a defect to assert away | §2 (status update: `AxiomTrustBoundary` rows at `src/core/trusted/trust_boundary.nim:73-90`, register flip is a human-approval axis) and §3 `semanticCaveats` |
-| #226 | No whole-crate/batch verification mode; `--target` accepts exactly one match; multi-candidate runs cannot carry a §6c claim identity. The one-target claim scope is the declared v1 addressing model | §2 "Scope lock — `vks_rust`" (declared targets) and `docs/spec/productization_contract.md:317` (`--target` exactly-one usage) |
+| #226 | Declared v1 one-target addressing; multi-candidate execution is observed, but a run carries at most one §6c identity bundle. REOPENED as a contract-amendment work item by #981: the widening is declared in `docs/spec/productization_contract.md` §10.8 (batch = the declared `rust_targets` manifest; per-target identity, isolation, resume, aggregate report), with the implementing PR's acceptance obligations listed there | §10.8 (amendment) and §2 "Scope lock — `vks_rust`" (the manifest) |
 | #228 | Declared-subset coverage of a real crate is intentionally narrow (1 of 2,134 decls for serde_json); the closed subset is the scope choice, not a coverage promise | §1 (`u8`/`u32`/`bool`/enum-tag, straight-line, measured `Switch` only) and §3 `semanticCaveats` |
 | #492 | Inter-declaration propositions (a predicate relating two symbols' values) are unrepresentable in the closed spec grammar; the grammar is per-symbol by design | §1 v1 subset + §2 fail-closed codec boundary (one target ↔ one spec entry) |
 | #494 | Under the default declaration (no `features`) non-default-feature symbols are absent from the pinned extraction set, so a `--target` for them reports `NotFound or Ambiguous`; the extraction feature set is a declared input, not a name typo (feature-bearing declarations are admitted by the §2 `features` extension; body grammar admission is separate) | §2 "Scope lock — `vks_rust`" (`features`, uniform set, `claim.cargoFeatures`) and §2 target addressing |
@@ -376,6 +376,13 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
      `experiments/serde-json-contradiction-2026-12/runs/arbitrary-precision-2026-12-05.txt`).
      C4 (`float_roundtrip`) stays BLOCKED on #984; C8 stays UNRUN. No capability row is
      added and the v1.5 subset is unchanged.
+   - **Batch target manifest (amendment, 2026-12-13).** Without `--target`, the candidate set
+     is exactly this `rust_targets` array in declaration order — the lock is the batch
+     manifest, not an advisory list; no new flag and no separate manifest file are
+     introduced. Per-target identity, isolation, resume, and the aggregate report are declared
+     in `docs/spec/productization_contract.md` §10.8 (contract first; implementation
+     obligations are listed there). The §6c v3 sidecar path stays the single-target path;
+     batch per-target sidecars use the §10.8 isolation path.
    - **`signatureHash` is BOUND, not decorative (issue #223).** Shape validity alone admits
      ANY 64-char lowercase-hex string, so it certifies nothing. The digest is sha256 over
      the target's canonical declaration line (`rustSignatureDigest` /
