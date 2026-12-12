@@ -170,10 +170,11 @@ proc unreachableReason(symbol: string): string =
     "elNoObligation: nonTrivialObligationCount=0 (vs_vkd1 §2.2-B)"
   of "firstIntCore":
     "semantic.unresolved-fact: obligations=1 nonTrivial=1 (vs_vkd1 §2.2-C)"
-  of "firstBoolCore":
-    "uap-post-entry-no-promotion: certNoObligation/EA_UNSUPPORTED ckIfStmt (vs_vkd1 §2.2-D)"
-  of "calcDynamicTimeoutCore":
-    "uap-post-entry-no-promotion: certZ3Candidate (Z3-only, not promotion-eligible); node=orchestrationNotVerifiable (vs_vkd1 §2.2-D)"
+  of "firstBoolCore", "calcDynamicTimeoutCore":
+    if symbol == "calcDynamicTimeoutCore":
+      "uap-post-entry-no-promotion: certZ3Candidate (Z3-only, not promotion-eligible); node=orchestrationNotVerifiable (vs_vkd1 §2.2-D)"
+    else:
+      "uap-post-entry-no-promotion: certNoObligation/EA_UNSUPPORTED ckIfStmt (vs_vkd1 §2.2-D)"
   of "proximityScore":
     "out-of-scope: PR-E1 recovery excludes proximityScore (owner decision 2026-12-12)"
   else:
