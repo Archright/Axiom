@@ -8,10 +8,13 @@
 
 > **Live-denominator note (2026-12-11)**: the live `data/verification_scope.lock`
 > is 18 VKS (`vksTotal=18`), not the historical 23 used throughout this
-> 2026-12-06 snapshot. The current arithmetic is 2 reachable + 16 unreachable.
-> Treat every `23` below as the historical 2026-11-16 measurement, not the live
-> denominator. The live authority is `18` in `data/verification_scope.lock`,
-> `data/baseline.json`, and `config/readiness_policy.json`.
+> 2026-12-06 snapshot. Under the ratified PR-E1 scope the current arithmetic is
+> 1 reachable + 17 unreachable: `normalizeMaxWorkers` is the only re-provable
+> target, and `proximityScore` is UNREACHABLE/out-of-scope by the owner decision
+> of 2026-12-12. Treat every `23` below as the historical 2026-11-16
+> measurement, not the live denominator. The live authority is `18` in
+> `data/verification_scope.lock`, `data/baseline.json`, and
+> `config/readiness_policy.json`.
 
 ---
 

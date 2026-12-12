@@ -1626,3 +1626,26 @@ the decision leg.
 5. **Residual fact**: A24 ratifies only the #696 kernel-constant-resolution and path-guarded overflow rotation. It does not close #696 (fresh full-scope exit 0 and certificate re-prove remain separate evidence work), does not close #1208, and adds no PR-E, VKD, or cache-hit claim.
 
 **Approval record (slot)**: Amendment A24 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19/A20/A21/A22/A23 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-12. Basis: the owner's explicit point-in-time approval of the #696 calc rotation (A24 ADR record + A24 tests + baseline/workflow re-pin + reanchor) in the 2026-12-12 session (no blanket or standing approval), subject to the merge_group `ROT_ALLOWLIST` measurement confirming exactly the five companion paths.
+
+## Amendment A25 (2026-12-12)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by three enumerated paths, ratifying the PR-E1 VKD recovery rotation in #697 / DEBT#548. Decision binding. The main text is not rewritten; this amendment only appends.
+
+> Basis: PR-E1 adds `ax vkd recover` to the existing trusted-closure member `src/cli/vkd_sync_cli.nim`. The recovery command classifies the in-scope VKS symbols as ADMITTED/STALE/MISSING/UNREACHABLE, re-proves only reachable stale/missing targets through the real engine, writes a deterministic ledger under `build/vkd_recovery/`, and leaves `data/baseline.json` byte-identical unless `--update-baseline` is explicit. PR-E1 fixes only `normalizeMaxWorkers`; `proximityScore` is UNREACHABLE/out of scope by owner decision. The already-allowed paths are the closure members themselves, `config/trusted_checker_closure.json` (rotation pin), `src/generated/type_registry_metadata.json` (A6), `Makefile` (A2 companion), and `docs/adr/**` (`RotationAdrGlob`); this record also edits `tests/cli/test_merge_cli.nim` (A2 companion). The three registered companions are the recovery contract test, the preregistration evidence, and the aligned design note. This amendment was drafted as A24 and is renumbered A25 because A24 was allocated to #696 by PR #1225; the underlying owner approval is the same explicit 2026-12-12 point-in-time PR-E1 approval, not a new approval.
+> Rotation subject: add the additive `ax vkd recover` command to `src/cli/vkd_sync_cli.nim`. This amendment adds no full-scope fresh-prove exit 0, certificate re-prove claim beyond the scoped `normalizeMaxWorkers` target, PR-E2 CI epoch cutover, or cache-hit claim.
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration)**: register the following three paths in `RotationAllowlistExtra`:
+
+   - `docs/evidence/rotation_allowlist_vkd_recovery_prereg_2026-12-12.md`
+   - `docs/spec/697_cache_recovery_design.md`
+   - `tests/cli/test_vkd_recover.nim`
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` remains outside the allowlist, and A25 adds no new production `src/` path. Enumeration only, no globs (A4 rule): there is no prefix expansion of `docs/evidence/`, `docs/spec/`, or `tests/cli/`.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. Registering three paths in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry; A25 is therefore recorded as an authorization expansion of exactly three paths, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A25 rotation companion (VKD recovery)`): the PR-E1 eight-path delta qualifies; the A25 amendment delta qualifies; unregistered siblings under `docs/evidence/`, `docs/spec/`, `tests/cli/`, and non-member production `src/` still deny `ROT_ALLOWLIST` (exact string match, not a prefix); A25 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (lands in this same PR -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended closure members (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged.
+
+5. **Residual fact**: A25 ratifies only the PR-E1 `ax vkd recover` rotation. It does not close #697 (PR-E2 CI epoch cutover and post-merge `push(main)` observation remain), does not close #696 full-scope exit 0 or certificate re-prove, does not close #1208, and adds no new VKD/cache-hit claim.
+
+**Approval record (slot)**: Amendment A25 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19/A20/A21/A22/A23/A24 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-12. Basis: the owner's explicit point-in-time approval of PR-E1 (A24 ADR/allowlist/test registration) in the 2026-12-12 session, in response to the A24 authorization question (no blanket or standing approval). This is the same explicit 2026-12-12 owner approval, renumbered A25 because A24 was allocated to #696 by PR #1225; no new approval is claimed.
