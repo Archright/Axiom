@@ -6602,6 +6602,7 @@ func adoptedSpecRefFor*(prepared: PreparedRun; unitKey: string):
 
 proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOutcome;
                               universeDigestStart: string;
+                              reuseContext: ReuseVerificationContext;
                               subjectBound: bool = true): CanonicalRunResult {.
   raises: [Exception], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -6617,7 +6618,6 @@ proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOu
   ## run-level verdict is decided by VerificationDecisionAuthority ONLY
   ## (run_accounting preserves raw state and never derives a gate verdict).
   let runAccountingStartMs = getMonoTime().ticks
-  let reuseContext = captureRunReuseContext()
   verifyReuseArtifacts(waves.waveReports)
   result = buildCanonicalRunResult(waves.waveReports, eligibilityObj,
     waves.dispatchedPerWave, reuseContext)
@@ -7364,7 +7364,9 @@ proc runProofPipeline*(
     return err(internalFailure(leanVerifyRes.error))
   let leanVerifyJson = leanVerifyRes.get()
 
-  let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"}, prepared.reportJson{"census"}, waves, prepared.universeDigestStart, subjectBound = not runSubject.isNil)
+  let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"},
+    prepared.reportJson{"census"}, waves, prepared.universeDigestStart,
+    reuseContext = prepared.reuseContext, subjectBound = not runSubject.isNil)
 
   let projections = buildPostLoopProjections(closureJson, crossValidationJson, leanVerifyJson,
     %*{"irPipelineFailures": waves.irPipelineFailures,
