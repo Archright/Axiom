@@ -1068,6 +1068,46 @@ suite "llbc_to_canonical — inline fixtures (probe-independent positives)":
     check decoded.ok
     check validateRustCanonical(decoded.canonical) == rceNone
 
+  test "synthetic enum tag — UB fallback bool refinement collapses is_u64 " &
+      "to the tag predicate":
+    let path = currentSourcePath().parentDir / ".." / "fixtures" / "rust" /
+      "synth_enum_tag.synthetic.json"
+    var doc = parseJson(readFile(path))
+    doc["translated"]["fun_decls"][0]["item_meta"]["name"] = %*[
+      {"Ident": ["synth", 0]}, {"Ident": ["is_u64", 0]}
+    ]
+    doc["translated"]["fun_decls"][0]["body"]["Structured"]["body"]["statements"][4]["kind"]["Switch"]["data"]["branches"] = %*[
+      [{"Value": [10, [{"Integer": {"Signed": ["Isize", "0"]}}, nil]]}, 0],
+      [{"Value": [11, [{"Integer": {"Signed": ["Isize", "1"]}}, nil]]}, 1],
+      [{"Value": [12, [{"Integer": {"Signed": ["Isize", "2"]}}, nil]]}, 1]
+    ]
+    doc["translated"]["fun_decls"][0]["body"]["Structured"]["body"]["statements"][4]["kind"]["Switch"]["branches"][1]["statements"] = %*[
+      {"kind": {"Assign": [
+        {"kind": {"Local": 0}},
+        {"Use": [{"Const": {"Value": [20, [{"Bool": false},
+          {"Value": [2, {"Scalar": "Bool"}]}]]}}, "Yes"]}
+      ]}},
+      {"kind": "Return"}
+    ]
+    doc["translated"]["fun_decls"][0]["body"]["Structured"]["body"]["statements"][5]["kind"] = %*{
+      "Assign": [
+        {"kind": {"Local": 0}},
+        {"Use": [{"Const": {"Value": [21, [{"Bool": true},
+          {"Value": [2, {"Scalar": "Bool"}]}]]}}, "Yes"]}
+      ]
+    }
+    let r = llbcFunctionToCanonical(doc, "synth::is_u64")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.body.len == 2
+    check r.canonical.body[0].kind == rskAssign
+    check r.canonical.body[0].rvalue.kind == rrvExpr
+    let e = r.canonical.body[0].rvalue.expr
+    check e.kind == rexBinaryOp and e.form == rboEq
+    check e.lhs.kind == rexOperand and e.lhs.operand.place == "self"
+    check e.rhs.kind == rexOperand and e.rhs.operand.value == 0
+
   test "synthetic enum tag — &mut / negative integer patterns fail closed":
     let path = currentSourcePath().parentDir / ".." / "fixtures" / "rust" /
       "synth_enum_tag.synthetic.json"

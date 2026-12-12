@@ -1307,6 +1307,8 @@ func mkBinaryExpr(f: RustBinOpForm; l, r: RustExpr): RustExpr =
 
 func iteNormalize(cond, thenE, elseE: RustExpr): RustExpr =
   ## nil = the `not` form (outside the closed subset) — caller fails closed.
+  if isBoolConstExpr(thenE, false) and isBoolConstExpr(elseE, false):
+    return thenE
   if isBoolConstExpr(thenE, true) and isBoolConstExpr(elseE, false):
     return cond
   if isBoolConstExpr(thenE, true):
@@ -1623,7 +1625,10 @@ func evalCollapseSwitch(ctx: CollapseCtx; sw: JsonNode;
   var acc = evalCollapseBlock(ctx, fallbackStmts, 0, env, cont, err)
   if err.err != rceNone: return nil
   if acc == nil:
-    acc = cont  # UB fallback totalization (sound refinement)
+    # UB fallback totalization (sound refinement). Prefer the bool false
+    # refinement when the continuation is the bool true constant: any value
+    # refines UB, and this keeps a tag-predicate body in its minimal form.
+    acc = if isBoolConstExpr(cont, true): mkBoolConstExpr(false) else: cont
   let targetExprs = evalSwitchTargetExprs(ctx, targets, branchBlocks, env, cont,
                                           err)
   if err.err != rceNone: return nil
