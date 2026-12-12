@@ -1,6 +1,6 @@
 # #697 / DEBT#548 — Cache Invalidation Recovery and Reuse-Identity Completeness (Design)
 
-**Status**: ACCEPTED (2026-12-12) — scope-limited to PR-E1 (`normalizeMaxWorkers` only, `proximityScore` `UNREACHABLE`/out-of-scope) and a separate PR-E2 CI epoch cutover. D1–D5 ratified by ADR-0058. This document changes no code, gate, contract, or trust surface.
+**Status**: ACCEPTED (2026-12-12) — PR-E1 acceptance scope is `normalizeMaxWorkers`; `safeSpeedupRatioCore` is reachable but STALE in the reference vault (#1208) and may be attempted without becoming an exit-0 acceptance claim; `proximityScore` is `UNREACHABLE`/out-of-scope; PR-E2 is a separate CI epoch cutover. D1–D5 ratified by ADR-0058. This document changes no code, gate, contract, or trust surface.
 **Date**: 2026-12-06; scope ratification 2026-12-12.
 **Base**: analysis snapshot `origin/main = fee4330d8c57b63a220cee957d5bc5bd529959dd`; rebased onto `origin/main = 378b28d37dff9e55cf88b32ce7caae003961153a`
 **Issue**: #697 (`DEBT#548`, `PRODUCT_TRUTH`, `high`, source `vs_perf_attr_2026-11-16`)
@@ -8,13 +8,16 @@
 
 > **Live-denominator note (2026-12-11)**: the live `data/verification_scope.lock`
 > is 18 VKS (`vksTotal=18`), not the historical 23 used throughout this
-> 2026-12-06 snapshot. Under the ratified PR-E1 scope the current arithmetic is
-> 1 reachable + 17 unreachable: `normalizeMaxWorkers` is the only re-provable
-> target, and `proximityScore` is UNREACHABLE/out-of-scope by the owner decision
-> of 2026-12-12. Treat every `23` below as the historical 2026-11-16
-> measurement, not the live denominator. The live authority is `18` in
-> `data/verification_scope.lock`, `data/baseline.json`, and
-> `config/readiness_policy.json`.
+> 2026-12-06 snapshot. Under the ratified PR-E1 acceptance scope the current
+> arithmetic is 2 reachable + 16 unreachable: `normalizeMaxWorkers` is the only
+> re-provable exit-0 target; `safeSpeedupRatioCore` is reachable but STALE in the
+> reference vault (#1208) and is classified STALE, not UNREACHABLE;
+> `calcDynamicTimeoutCore` remains non-promotable (`certZ3Candidate`) and is
+> recorded UNREACHABLE with that truthful reason; `proximityScore` is
+> UNREACHABLE/out-of-scope by the owner decision of 2026-12-12. Treat every `23`
+> below as the historical 2026-11-16 measurement, not the live denominator. The
+> live authority is `18` in `data/verification_scope.lock`,
+> `data/baseline.json`, and `config/readiness_policy.json`.
 
 ---
 
@@ -332,6 +335,19 @@ Tests:
 | AC6 | new recovery test / scoped gate | stale state → `recover` restores FRESH/exit 0; ledger deterministic |
 | AC7 | `make test-fast-one T=tests/verification/test_kernel_reexecution.nim` and `T=tests/cli/test_evidence_bundle_v2.nim` | no regression |
 | AC8 | `axiom-operational-slice` on PR/merge group | required check passes; the stale→recovered step is deterministic |
+
+### 7.1 Closure evidence checklist (mechanical)
+
+Before #697 closes, record the evidence in `docs/evidence/697_vkd_recovery_acceptance_<YYYY-MM-DD>.md` and link it from a #697 closure comment. Common fields: landed commit/tree, observed `origin/main`, clean worktree, `bin/ax` sha256, engine build/source hash, and `data/verification_scope.lock`/`data/baseline.json` hashes.
+
+| AC | Observation source | Required evidence |
+|---|---|---|
+| AC5 | `make verify-contract-release-e2e-full` at the landed post-#1229 commit; clean clone/CI; no pre-seeded `AXIOM_STATE_DIR` | product exit 0; report `status=PASS`; `satisfactionSource=FRESH`; `verified>0`; `failed=timeout=0`; dual-verified target; kernel `Verify: PASS`; certGreen. Record the R5 `prove`/`report` exit 1 result separately; it is not an AC5 failure. |
+| AC6 | `make test-fast-one T=tests/cli/test_vkd_recover.nim`; manual stale-fixture `bin/ax vkd recover --max-targets 1 --timeout 120000 --json` | exit 0; ledger `RECOVERED`; `unresolved=0`; baseline unchanged; identical ledger digest on a second run. The scoped CI stale→recovered route is PR-E2, not PR-E1. |
+| AC7 | `make test-fast-one T=tests/verification/test_kernel_reexecution.nim` and `T=tests/cli/test_evidence_bundle_v2.nim` | 0 skipped; kernel bundle leg passes; record Nim/Lean/z3 versions. |
+| AC8 | `axiom-operational-slice` on `pull_request`, `merge_group`, and `push(main)` at the landed commit; PR-E2 stale→recovered step | all required contexts pass; PR-E2 step deterministically records stale→recovered. Until PR-E2 exists and `merge_group` is observed, AC8 is **incomplete** and #697 stays open. |
+
+Closure rule: if any row lacks a linked artifact/observation, #697 remains open. Do not substitute a PR-E1 `pull_request` run for AC8 `merge_group` evidence.
 
 ---
 

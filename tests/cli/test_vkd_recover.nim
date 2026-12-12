@@ -11,7 +11,6 @@ const
     "src/core/orchestrator/orchestrator_topology_worker.nim::calcDynamicTimeoutCore",
     "src/core/orchestrator/orchestrator_topology_worker.nim::clampTimeoutMs",
     "src/core/orchestrator/orchestrator_topology_worker.nim::timeoutDiagnosisForNode",
-    "src/core/orchestrator/orchestrator_vault.nim::safeSpeedupRatioCore",
     "src/core/sorter/sorter_core_index_table.nim::hasVaultEntry",
     "src/core/topology/topology_dependency.nim::proximityScore",
     "src/core/topology/topology_engine.nim::findTopologyMetricIndex",
@@ -98,6 +97,28 @@ suite "VKD recover":
       check ledger["summary"]["stale"].getInt(0) == 1
       check ledger["entries"][0]["classification"].getStr("") == "STALE"
       check ledger["entries"][0]["reason"].getStr("") == "sourceHash mismatch"
+
+  test "a reachable stale safeSpeedup certificate is STALE, not UNREACHABLE":
+    withState:
+      writeScope(root, @["src/core/orchestrator/orchestrator_vault.nim::safeSpeedupRatioCore"])
+      writeCert(root, "src/core/orchestrator/orchestrator_vault.nim",
+        "safeSpeedupRatioCore", "def456", "certGreen", "deadbeef")
+      check cmdVkdRecover(@["--max-targets", "0"]) == 1
+      let ledger = loadLedger(root)
+      check ledger["summary"]["unreachable"].getInt(0) == 0
+      check ledger["summary"]["stale"].getInt(0) == 1
+      check ledger["entries"][0]["classification"].getStr("") == "STALE"
+
+  test "calcDynamicTimeoutCore certZ3Candidate is UNREACHABLE with a truthful reason":
+    withState:
+      writeScope(root, @["src/core/orchestrator/orchestrator_topology_worker.nim::calcDynamicTimeoutCore"])
+      writeCert(root, "src/core/orchestrator/orchestrator_topology_worker.nim",
+        "calcDynamicTimeoutCore", "ghi789", "certZ3Candidate", "deadbeef")
+      check cmdVkdRecover(@["--max-targets", "0"]) == 0
+      let ledger = loadLedger(root)
+      check ledger["entries"][0]["classification"].getStr("") == "UNREACHABLE"
+      check "certZ3Candidate" in ledger["entries"][0]["reason"].getStr("")
+      check "EA_UNSUPPORTED" notin ledger["entries"][0]["reason"].getStr("")
 
   test "a dangling manifest entry does not hide an actual certificate":
     withState:
