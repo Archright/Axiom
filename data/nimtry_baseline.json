@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "created": "2026-12-13T00:02:51+09:00",
-  "total_violations": 4157,
+  "created": "2026-12-13T01:33:05+09:00",
+  "total_violations": 4168,
   "by_severity": {
-    "warning": 3812,
+    "warning": 3823,
     "error": 345
   },
   "violations": [
@@ -403,42 +403,42 @@
       "id": "0c5bf0464591dbe046b25799753a927e2c6b130f5841328d5abdf26868ab40d5",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1684 function buildDryRunJson spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1698 function buildDryRunJson spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "e4ca3c0702acfc4e086b07baad788b133afe066c0882276d46c772b8fd255db1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1795 function MergeAdmissible spans 183 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1809 function MergeAdmissible spans 183 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "17ddc9a5787b9a8f7467d02a0e5097abf0ce6ae7f20a5c0ce93bdca7c0172f45",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2579 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2593 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a51bd1f888fc80a57efdf5f6eb2338e222aad1602a5a98a598e6880404590b1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3380 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3394 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f1ec63db9241e7af6e8acf7ab2d98a05046ab93ae78ccfbf5e77430b1dd8f8e1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3505 function runMergeCli spans 78 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3519 function runMergeCli spans 78 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0eac8ea82b2c013eb3b9d5cdb18ae05f4a44bcfea2025c38a9819a5e3d9e9195",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3657 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3671 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -592,7 +592,21 @@
       "id": "c502b06e9b937c167aaa4f4d68114ede58beeb5cb39075806d78e74979a839b5",
       "rule": "SOLID",
       "file": "src/cli/vkd_sync_cli.nim",
-      "detail": "[soc-surface-area] src/cli/vkd_sync_cli.nim:31 function cmdVkdSync spans 63 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/vkd_sync_cli.nim:67 function cmdVkdSync spans 63 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
+      "id": "f2ea38ecd4038a31905efa4a82c6b6b07073d09b3550f4f78002cde5fedb80ca",
+      "rule": "SOLID",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[soc-surface-area] src/cli/vkd_sync_cli.nim:407 function parseRecoverArgs spans 51 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
+      "id": "dfa9242717833cc93b1ff89bb57936566ff858d4da99f27279917eb8ab841f89",
+      "rule": "SOLID",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[soc-surface-area] src/cli/vkd_sync_cli.nim:466 function cmdVkdRecover spans 129 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3525,14 +3539,14 @@
       "id": "225e9ad14ed16567a8ba6a5b097a0c302fccbda4f1e2da7bf6da0d7de2ee84a9",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1821 function extractFunDecl spans 99 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1826 function extractFunDecl spans 99 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "836ddda07672e1a38b9d822d24f6f5c6137de377e5f4176cf3e7eef861cfd0a3",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1955 function validateLlbcFileTable spans 130 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1960 function validateLlbcFileTable spans 130 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4548,6 +4562,13 @@
       "rule": "SOLID",
       "file": "src/cli/verify_cli.nim",
       "detail": "[solid-ocp] src/cli/verify_cli.nim has 10 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
+      "severity": "warning"
+    },
+    {
+      "id": "661e38aa179a9943b5d409e8dd2b6dfc171ebce9abea9a034758f98542c6d3bd",
+      "rule": "SOLID",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[solid-ocp] src/cli/vkd_sync_cli.nim has 17 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -7544,6 +7565,20 @@
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/upstream_report_cli.nim",
       "detail": "[safety-proc-purity] attempt (src/cli/upstream_report_cli.nim:1517) is proc but has no transitive I/O calls. Convert to func.",
+      "severity": "warning"
+    },
+    {
+      "id": "cc72bb18f990fa16e07b7aa3bb0f7003a081acd01d5b6b5abf6e52efb2d4b185",
+      "rule": "SAFETY-proc-purity",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[safety-proc-purity] unreachableReason (src/cli/vkd_sync_cli.nim:162) is proc but has no transitive I/O calls. Convert to func.",
+      "severity": "warning"
+    },
+    {
+      "id": "ec710b13bea4fc6097a05f00811f1e2da8860ebac234c53932669b39fc0ca7c1",
+      "rule": "SAFETY-proc-purity",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[safety-proc-purity] isResolved (src/cli/vkd_sync_cli.nim:359) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -19478,42 +19513,42 @@
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2216 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2221 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2259 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2264 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2360 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2365 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2399 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2404 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2420 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2425 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2462 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2467 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
@@ -22601,6 +22636,48 @@
       "rule": "EFFECT-transitive-io",
       "file": "src/cli/verify_cli.nim",
       "detail": "[effect-transitive-io] locateCert transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "ca15809218c5d4494070bcd7b1cfb3064695b64229e42bd0f4f73ff2269c104b",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[effect-transitive-io] normalizeVaultManifest transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "5d9deaf3dcbe77d2d326faffa3b79ce795611a9ba383f450fbc08c18dec7f348",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[effect-transitive-io] loadCertIndex transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "941ab4d3159d4890ca788c386e04bae1b3024daad1b71133ca60c6a8e4332b6e",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[effect-transitive-io] certSourceHashCurrent transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "ac77a58a25689c81ca6f5dab7039698005cfed5373ea7940659f3078f3b0f703",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[effect-transitive-io] classifySymbol transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "6dbaebcef113f0db0e6ba0c79164595d9d333c422c288c766ea074ddf651472e",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[effect-transitive-io] classifyAll transitively reaches I/O but lacks {.raises: [].}",
+      "severity": "warning"
+    },
+    {
+      "id": "8f4bfa99c1dcb23091757819382d5abfb3ed5fe1bbd0bb42b1fce09fc59a4148",
+      "rule": "EFFECT-transitive-io",
+      "file": "src/cli/vkd_sync_cli.nim",
+      "detail": "[effect-transitive-io] runRecoveryProof transitively reaches I/O but lacks {.raises: [].}",
       "severity": "warning"
     },
     {

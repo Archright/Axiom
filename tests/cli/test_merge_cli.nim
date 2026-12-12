@@ -2300,6 +2300,15 @@ suite "Rotation helpers — deriver lines / pin parsing":
     # so a pin rotation cannot land without it (PR #699 ROT_ALLOWLIST 실측).
     check rotationAllowlistOk("config/policy/epoch_manifest.json", pinB)
 
+  test "rotationAllowlistOk: A25 VKD recovery companions allowed (ADR-0025 A25, 2026-12-12)":
+    let pinB = some(lineSet("100644 blob a1\tci/checker.mk"))
+    check rotationAllowlistOk("tests/cli/test_vkd_recover.nim", pinB)
+    check rotationAllowlistOk(
+      "docs/evidence/rotation_allowlist_vkd_recovery_prereg_2026-12-12.md", pinB)
+    check rotationAllowlistOk("docs/spec/697_cache_recovery_design.md", pinB)
+    check not rotationAllowlistOk("tests/cli/unregistered_recovery_test.nim", pinB)
+    check not rotationAllowlistOk("src/cli/vkd_recovery_cli.nim", pinB)
+
 # ---------------------------------------------------------------------------
 # SL-02 wire path (ADR-0033) — TWS pin JSON → line-set → pure adjudication.
 # The consumer composition collectRotationInputs uses (:1132/:1155): pin@B
@@ -3623,5 +3632,99 @@ suite "adjudicateRotation -- Amendment A24 rotation companion (calc timeout kern
     check stale.qualification == rqRotation
     check stale.reasonCode == "ROT_NEW_PIN"
     let anchored = adjudicateRotation(h, b, h, some(b), some(h), a24Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
+
+suite "adjudicateRotation -- Amendment A25 rotation companion (VKD recovery)":
+  # PR-E1's locally enumerated delta: the vkd CLI and merge_cli closure
+  # members, the A6 generated registry, the Makefile test-unit registration,
+  # the recovery contract test, and the A25 preregistration evidence.
+  func a25Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a25b01\tsrc/cli/merge_cli.nim",
+      "100644 blob a25b02\tsrc/cli/vkd_sync_cli.nim")
+  func a25PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a25h01\tsrc/cli/merge_cli.nim",
+      "100644 blob a25h02\tsrc/cli/vkd_sync_cli.nim")
+
+  let a25Delta = @[
+    "Makefile",
+    "config/trusted_checker_closure.json",
+    "docs/evidence/rotation_allowlist_vkd_recovery_prereg_2026-12-12.md",
+    "docs/spec/697_cache_recovery_design.md",
+    "src/cli/merge_cli.nim",
+    "src/cli/vkd_sync_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "tests/cli/test_vkd_recover.nim"]
+
+  test "PR-E1's local candidate delta (8 paths) -> ROTATION (allowlist OK)":
+    let b = a25Pin()
+    let h = a25PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a25Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A25's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a25Pin()
+    let h = a25PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      a25Delta & @["docs/adr/0025-gateway-landing-authority.md",
+        "tests/cli/test_merge_cli.nim"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A25's three companions qualify individually":
+    let b = a25Pin()
+    let h = a25PinH()
+    for companion in @[
+      "docs/evidence/rotation_allowlist_vkd_recovery_prereg_2026-12-12.md",
+      "docs/spec/697_cache_recovery_design.md",
+      "tests/cli/test_vkd_recover.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/cli/vkd_sync_cli.nim", companion])
+      check adj.qualification == rqRotation
+      check adj.check.allowlistOk
+      check adj.reasonCode.len == 0
+
+  test "A25 admits enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a25Pin()
+    let h = a25PinH()
+    for sibling in @[
+      "docs/evidence/rotation_allowlist_vkd_recovery_other.md",
+      "src/cli/vkd_recovery_cli.nim",
+      "tests/cli/test_vkd_recover_extra.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/cli/vkd_sync_cli.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A25 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a25Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["docs/evidence/rotation_allowlist_vkd_recovery_prereg_2026-12-12.md"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A25 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a25Pin()
+    let h = a25PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a25Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a25Delta)
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0

@@ -920,7 +920,21 @@ const
     "docs/spec/obligation_semantics.md",
     "tests/trusted/test_ir_to_smt.nim",
     "tests/unit/kernel_const_resolution_test.nim",
-    "tests/unit/orchestrator_timeout_overflow_test.nim"]
+    "tests/unit/orchestrator_timeout_overflow_test.nim",
+    # Amendment A25 (2026-12-12, #697 PR-E1 VKD recovery): the rotation
+    # subject is the trusted-closure member `src/cli/vkd_sync_cli.nim`,
+    # which gains the additive `ax vkd recover` command. The generated
+    # type-registry projection and the Makefile are already allowed. The
+    # three paths below are the remaining companions: this amendment's
+    # prereg, the aligned design note, and the recovery contract test
+    # wired into `make test-unit`. Enumeration only -- no globs (A4 rule);
+    # non-member production src/ remains outside (A2 (i)). This record was
+    # drafted as A24 and renumbered A25 because A24 was allocated to #696 by
+    # PR #1225; the approval is the same explicit 2026-12-12 owner approval.
+    # Authority: ADR-0025 Amendment A25.
+    "docs/evidence/rotation_allowlist_vkd_recovery_prereg_2026-12-12.md",
+    "docs/spec/697_cache_recovery_design.md",
+    "tests/cli/test_vkd_recover.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
