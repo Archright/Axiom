@@ -1,13 +1,13 @@
 {
   "contract": "axiom.proof-ratchet-baseline.v1",
   "semantics": "exact-inventory-lock",
-  "inventoryDigest": "70bc2a95bbc191889c2277735a54a590c6a1fd768abc1df4528f634ad963fc97",
+  "inventoryDigest": "fa70ea3ae5f30905d224ad02bd01cb8c982f55493897047aea74c94e55c5a946",
   "inventory": {
     "contract": "axiom.proof-ratchet-baseline.v1",
     "semantics": "exact-inventory-lock",
     "subject": {
-      "sha": "da6eb3b3848656931d96d625983a3b4bcd084e18",
-      "tree": "eee17ba3c035b840539f7e669d93cbeaa0e46588"
+      "sha": "cfa231d0fca47619de6f4e51a6b1bf1488441494",
+      "tree": "33cd45ee9f272f48cb7e68f4d3a8c37d05c89623"
     },
     "scope": {
       "lockDigest": "9afe385145e2b0997fe4b0b366dd058df32851250b47351969858700d4e98fb1",
@@ -36,21 +36,21 @@
       ]
     },
     "counts": {
-      "requiredCount": 4,
-      "notRequiredCount": 9,
+      "requiredCount": 5,
+      "notRequiredCount": 8,
       "unresolvedDecisionCount": 0,
-      "satisfiedCount": 3,
-      "unsatisfiedCount": 1,
-      "pendingCount": 0,
+      "satisfiedCount": 4,
+      "unsatisfiedCount": 0,
+      "pendingCount": 1,
       "contestedCount": 0,
-      "satisfiedByFresh": 3,
+      "satisfiedByFresh": 4,
       "satisfiedByReused": 0,
-      "preSievedCount": 9,
-      "attemptedCount": 4,
-      "notAttemptedCount": 9,
+      "preSievedCount": 8,
+      "attemptedCount": 5,
+      "notAttemptedCount": 8,
       "freshExecutionCount": 4,
-      "executedCount": 4,
-      "proofFailedCount": 1,
+      "executedCount": 5,
+      "proofFailedCount": 0,
       "timeoutUnsatCount": 0,
       "reuseEligibleRowCount": 0,
       "reuseRejectedRowCount": 0
@@ -59,7 +59,7 @@
       "planComplete": true,
       "executionComplete": true,
       "verificationComplete": false,
-      "verdict": "FAIL"
+      "verdict": "INCONCLUSIVE"
     },
     "units": [
       {
@@ -73,18 +73,18 @@
       {
         "unitId": "src/core/orchestrator/orchestrator_topology_worker.nim::calcDynamicTimeoutCore",
         "requirementDecision": "REQUIRED",
-        "verificationOutcome": "UNSATISFIED",
+        "verificationOutcome": "PENDING",
         "consistency": "CONSISTENT",
         "executionEvidence": "ATTEMPTED",
         "satisfactionSource": "NONE"
       },
       {
         "unitId": "src/core/orchestrator/orchestrator_topology_worker.nim::clampTimeoutMs",
-        "requirementDecision": "NOT_REQUIRED",
-        "verificationOutcome": "PENDING",
+        "requirementDecision": "REQUIRED",
+        "verificationOutcome": "SATISFIED",
         "consistency": "CONSISTENT",
-        "executionEvidence": "NOT_ATTEMPTED",
-        "satisfactionSource": "PRE_SIEVED"
+        "executionEvidence": "ATTEMPTED",
+        "satisfactionSource": "FRESH"
       },
       {
         "unitId": "src/core/orchestrator/orchestrator_topology_worker.nim::timeoutDiagnosisForNode",

@@ -26,6 +26,19 @@ const
   leanFieldParseWindow* = 96  ## max chars to scan when parsing Lean property field names (the_judge_lean.nim)
   minDynamicTimeoutMs* = 5_000
   maxDynamicTimeoutMs* = 120_000
+  maxTimeoutDepthSteps* =
+    (maxDynamicTimeoutMs - minDynamicTimeoutMs + 9_999) div 10_000
+  maxTimeoutComplexityUnits* = 57_000 div 500
+
+  ## Kernel constants the axiom macro may inline into IR. The macro supplies
+  ## this table only on the kernel (NimNode) path; the CanonNode path remains
+  ## name-opaque so an external subject cannot inherit Axiom's values.
+  kernelConstEnv*: array[4, tuple[name: string, value: int64]] = [
+    (name: "minDynamicTimeoutMs", value: int64(minDynamicTimeoutMs)),
+    (name: "maxDynamicTimeoutMs", value: int64(maxDynamicTimeoutMs)),
+    (name: "maxTimeoutDepthSteps", value: int64(maxTimeoutDepthSteps)),
+    (name: "maxTimeoutComplexityUnits", value: int64(maxTimeoutComplexityUnits))
+  ]
   resourceSemaphoreTimeoutMs* = 30_000
   orchestrationWallClockTimeoutMs* = 600_000
   parallelDepthWallClockTimeoutMs* = 300_000

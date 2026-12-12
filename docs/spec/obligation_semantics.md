@@ -353,7 +353,7 @@ THEN obligation(kind=overflow, subject="no overflow at node",
      predicate="signed result stays within [low(int), high(int)]")
 ```
 
-- **emission**: `ir_to_smt_chunk3.collectOverflowGoals`가 본문의 각 checked-arithmetic 노드마다 `no_overflow_*`/`no_underflow_*` 술어를 생성하고, `irToSmtScript`는 이를 postcondition과 함께 부정된 BMC 질의의 conjunct로 넣는다: `(assert (let ((result ...)) (not (and <post> <goal1> ... <goalN>))))`. postcondition이 없으면 goal-only 질의 `(assert (not (and <goal1> ...)))`.
+- **emission**: `ir_to_smt_chunk3.collectOverflowGoals`가 본문의 각 checked-arithmetic 노드마다 `no_overflow_*`/`no_underflow_*` 술어를 생성하고, `irToSmtScript`는 이를 postcondition과 함께 부정된 BMC 질의의 conjunct로 넣는다: `(assert (let ((result ...)) (not (and <post> <goal1> ... <goalN>))))`. postcondition이 없으면 goal-only 질의 `(assert (not (and <goal1> ...)))`. 각 goal은 해당 노드가 **평가되는 control-flow path**로 guard된다 (`(=> path goal)`): `if`/`case`의 dead branch는 live overflow obligation이 아니다. `let` 값과 조건식은 enclosing path에서 평가된다.
 - **discharge**: solver는 (script의 precondition assert로부터) 각 goal을 도출해야 한다. 도출 불가 ⇒ 질의 `sat` ⇒ **미검증(fail-closed)**. overflow는 절대 가정되지 않는다.
 - **domain preconditions**: 의무의 주 discharge 경로는 `IRFuncDef.preConditions`다. 도메인 경계는 **리터럴로 고정된다** — 리터럴 수치가 폭 커밋이다 (base36 슬라이스: `0 ≤ n ∧ n ≤ 33297371974204966` = 64-bit `high(int) div 277`의 정확한 상한; `high(int) mod 277 = 225`, `encodedLength(n)·179` 마진 61. 32-bit는 7752648, 16-bit는 118). 경계 +1의 overflow는 커널 체크됨 (`proofs/IR/Denotation.lean` `base36_domain_tight`: `(MAX+1)·277 > int64Max`).
 - **scope**: 본문(body) arithmetic만 goal이 된다. precondition 내부 arithmetic은 solver 입력이며 goal이 아니다.
