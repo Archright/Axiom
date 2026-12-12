@@ -344,7 +344,7 @@
     "src/cli/vkd_sync_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7516baa9799e3bbb3356471a084867fe491ac49c"
+      "sha": "8836547dab2091c5d15a689f8105e42949981286"
     },
     "src/cli/wf_planning.nim": {
       "mode": "100644",
