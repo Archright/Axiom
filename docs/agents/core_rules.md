@@ -404,7 +404,7 @@ RL-14.4 remains an absolute revert offense for NEW imports. The closed set below
 | `core/orchestration/pipeline_dispatch.nim` | `verification/pipeline_effect` | orchestration wiring | 2027-01-12 |
 | `core/orchestration/pipeline_types.nim` | `verification/pipeline_effect` | shared effect types | 2027-01-12 |
 | `core/judge/lean_replay.nim` | `verification/lean_lsp_compiler`, `verification/obligation/lean_kernel_boundary` | — | 2027-01-12 |
-| `core/proof/proof_vacuity_gate.nim` | `verification/solver/z3_pool` | + RL-14.10 separate disposition required | 2027-01-12 |
+| `core/proof/proof_vacuity_gate.nim` | `verification/solver/z3_pool` | requires a separate RL-14.10 disposition; this renewal does not settle it | 2027-01-12 |
 | `core/symbol_graph/lean_symbol_integration.nim` | `verification/lean_lsp_protocol` | — | 2027-01-12 |
 | `core/trusted/compile_time_manifest.nim` | `gate/manifest_schema_validator` | — | 2027-01-12 |
 | `core/trusted/ir_to_lean.nim` | `verification/obligation/obligation_ir` | — | 2027-01-12 |
@@ -413,7 +413,7 @@ RL-14.4 remains an absolute revert offense for NEW imports. The closed set below
 | `core/trusted/private/canonical_chc_compiler.nim` | `verification/obligation/obligation_ir` | — | 2027-01-12 |
 | `core/trusted/private/ir_loop_to_horn.nim` | `verification/obligation/obligation_ir` | — | 2027-01-12 |
 | `core/verifier/lean_repl_bridge.nim` | `verification/lean_repl_bridge` | — | 2027-01-12 |
-| `core/gate/gate_to_smt.nim` | `verification/solver/z3_pool` | + RL-14.10 separate disposition required | 2027-01-12 |
+| `core/gate/gate_to_smt.nim` | `verification/solver/z3_pool` | requires a separate RL-14.10 disposition; this renewal does not settle it | 2027-01-12 |
 
 15 source files, 23 pairs in total. Review date: 2027-01-12 (extended from 2026-12-12 by architect approval on 2026-12-13 after the TTL expired; the DEBT#483 set remains unresolved and may only shrink before the new exit date; synchronized with `src/gate/architecture_policy.lock` Expires).
 
