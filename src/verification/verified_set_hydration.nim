@@ -26,7 +26,9 @@ import core/types/verification_tier
 import core/proof/proof_integrity   # KernelScopeInfo, symbolInKernelScope
 import core/trusted/authoritative_hydration
 import core/verified_axioms/verified_axioms
+import core/orchestrator/orchestrator_report_types
 import verification/accounting/run_accounting
+import verification/certificate_hydration
 import verification/certificate_identity
 import verification/obligation/identity
 
@@ -237,18 +239,114 @@ proc certificateAccepted(
   # They remain readable evidence, but are excluded from the trust input.
   return false
 
-proc hydrateVerifiedSetFromProofVault*(
+type
+  HydratedVerifiedSet* = object
+    ## Pre-frontier vault hydration result. `verified` is the existing bitset;
+    ## `reuseRows` carries one NodeReuseRecord-bearing report row per accepted
+    ## unit so the accounting reducer can observe the REUSED basis instead of
+    ## the unit vanishing from the run (workunit_fingerprint_cas_contract §2.5 Phase 1b (#697)).
+    verified*: VerifiedSet
+    reuseRows*: seq[OrchestrationNodeReport]
+  HydrationCandidate = tuple[
+    node: JsonNode,
+    subjectKey: string,
+    nodeId: NodeId,
+    sorterId: SorterNodeId]
+
+proc readHydrationCandidate(
+  path: string;
+  internPool: InternPoolSnapshot;
+  analysis: TopologyAnalysis;
+  contentResolver: ModuleContentResolver;
+  scope: KernelScopeInfo;
+  expectedIdentities: Table[string, WorkUnitIdentity];
+  reuseContext: ReuseVerificationContext
+): Option[HydrationCandidate] {.raises: [], axiomEffect: IOEffect, tags: [RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Parse one vault file and accept it only when it carries the current
+  ## work-unit identity and belongs to the SSOT kernel scope.
+  let nodeOpt = readJsonFile(path)
+  if nodeOpt.isNone:
+    return none(HydrationCandidate)
+  let node = nodeOpt.get()
+  if node.kind != JObject:
+    return none(HydrationCandidate)
+  let modulePath = node.getOrDefault("modulePath").getStr("")
+  let functionName = node.getOrDefault("functionName").getStr("")
+  if modulePath.len == 0 or functionName.len == 0:
+    return none(HydrationCandidate)
+  let subjectKey = modulePath & "::" & functionName
+  let nodeIdOpt = nodeIdForSorter(internPool, sorterNodeId(subjectKey))
+  if nodeIdOpt.isNone:
+    return none(HydrationCandidate)
+  let expected = if expectedIdentities.hasKey(subjectKey):
+    some(expectedIdentities.getOrDefault(subjectKey))
+  else:
+    none(WorkUnitIdentity)
+  if not certificateAccepted(node, analysis, contentResolver, expected, reuseContext):
+    return none(HydrationCandidate)
+  if scope.kernelSymbols.len > 0 and not symbolInKernelScope(node, scope):
+    return none(HydrationCandidate)
+  let nodeId = nodeIdOpt.get()
+  some((node: node, subjectKey: subjectKey, nodeId: nodeId,
+    sorterId: sorterNodeIdForNode(internPool, nodeId)))
+
+proc buildPreHydratedReuseRow(
+  node: JsonNode;
+  path: string;
+  analysis: TopologyAnalysis;
+  contentResolver: ModuleContentResolver;
+  sorterId: SorterNodeId;
+  expectedIdentity: WorkUnitIdentity;
+  reuseContext: ReuseVerificationContext;
+  sourceCache: var Table[string, string];
+  sourceCacheSeeded: var bool;
+  transitiveMemo: var Table[string, string]
+): Option[OrchestrationNodeReport] {.raises: [], axiomEffect: IOEffect, tags: [RootEffect, AxiomIOEffect, IOEffect].} =
+  ## One accepted certificate → its pre-frontier reuse row. none = the artifact
+  ## basis cannot be established (cache MISS; the unit re-executes in the wave).
+  var certRecord: CertificateHydrationRecord
+  try:
+    certRecord = certificateHydrationRecord(node, path).record
+  except CatchableError:
+    return none(OrchestrationNodeReport)
+  if certRecord.certificatePath.len == 0 or certRecord.contentDigest.len == 0:
+    return none(OrchestrationNodeReport)
+  if not sourceCacheSeeded:
+    sourceCache = initTable[string, string](analysis.state.nodes.len)
+    for analysisNode in analysis.state.nodes:
+      if analysisNode.modulePath.len == 0:
+        continue
+      let contentOpt = contentResolver(analysisNode.modulePath)
+      if contentOpt.isSome:
+        sourceCache[sorterNodeIdString(analysisNode.id)] =
+          computeStableSourceFingerprint(contentOpt.get())
+    sourceCacheSeeded = true
+  let currentTransitiveFingerprint = computeTransitiveFingerprintWithCaches(
+    analysis.state, sorterNodeIdString(sorterId), sourceCache, transitiveMemo)
+  some(OrchestrationNodeReport(
+    nodeId: sorterId,
+    status: orchestrationVerified,
+    cacheHit: true,
+    vaultPath: certRecord.certificatePath,
+    subjectFingerprint: currentTransitiveFingerprint,
+    reuseRecord: certReuseRecord(certRecord, currentTransitiveFingerprint,
+      expectedIdentity, reuseContext),
+    evidenceLogJson: "VERIFIED-SET-HYDRATION: " & certRecord.winningStrategy
+  ))
+
+proc hydrateVerifiedSetWithRows*(
   vaultDir: string;
   internPool: InternPoolSnapshot;
   analysis: TopologyAnalysis;
   contentResolver: ModuleContentResolver;
-scope: KernelScopeInfo;              # NEW: SSOT kernel scope for VKD numerator alignment
+  scope: KernelScopeInfo;
   claimsDir: string = "";              # Retained for source compatibility; PR-B DISABLES
                                         # claim-based reuse. Claims carry no work-unit
                                         # identity, so they cannot establish a cache hit.
   expectedIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity]();
-  reuseContext: ReuseVerificationContext = defaultReuseVerificationContext()
-): VerifiedSet {.raises: [], axiomEffect: IOEffect, tags: [RootEffect, AxiomIOEffect, IOEffect].} =
+  reuseContext: ReuseVerificationContext = defaultReuseVerificationContext();
+  collectReuseRows: bool = true
+): HydratedVerifiedSet {.raises: [], axiomEffect: IOEffect, tags: [RootEffect, AxiomIOEffect, IOEffect].} =
   ## Scan ``vaultDir/*.json`` and populate a VerifiedSet of nodes whose
   ## certificates carry the SAME full WorkUnitIdentity as the current run.
   ## Legacy v1/v2 certificates, unsigned specs, and claims are NOT reusable:
@@ -256,7 +354,14 @@ scope: KernelScopeInfo;              # NEW: SSOT kernel scope for VKD numerator 
   ##
   ## Certificates for node IDs not present in the current source tree are
   ## silently ignored (stale historical artifacts).
-  result = initVerifiedSet(analysis.verificationQueue.len)
+  ##
+  ## When ``collectReuseRows`` is true, every accepted certificate also yields
+  ## the pre-frontier NodeReuseRecord row (the unit left the frontier before the
+  ## wave loop, so this row is its only accounting observation). A certificate
+  ## whose artifact content digest cannot be established is treated as a cache
+  ## MISS (never a verified unit with no observable basis).
+  result.verified = initVerifiedSet(analysis.verificationQueue.len)
+  result.reuseRows = @[]
 
   # PR-B: claim reuse is deliberately disabled. `claimsDir` is retained only
   # for caller compatibility; it never contributes a verified unit here.
@@ -273,38 +378,48 @@ scope: KernelScopeInfo;              # NEW: SSOT kernel scope for VKD numerator 
   except CatchableError:
     return result
 
+  # Caches seeded from the caller's content resolver: the transitive
+  # fingerprint must describe the CURRENT source closure, never a disk/cwd
+  # fallback (the row's subjectFingerprint is an accounting input).
+  var sourceCache = initTable[string, string]()
+  var sourceCacheSeeded = false
+  var transitiveMemo = initTable[string, string]()
+
   for path in paths:
-    let nodeOpt = readJsonFile(path)
-    if nodeOpt.isNone:
+    let candidateOpt = readHydrationCandidate(path, internPool, analysis,
+      contentResolver, scope, expectedIdentities, reuseContext)
+    if candidateOpt.isNone:
       continue
-    let node = nodeOpt.get()
-    if node.kind != JObject:
-      continue
-    let modulePath = node.getOrDefault("modulePath").getStr("")
-    let functionName = node.getOrDefault("functionName").getStr("")
-    if modulePath.len == 0 or functionName.len == 0:
-      continue
-    let subjectKey = modulePath & "::" & functionName
-    let nodeIdOpt = nodeIdForSorter(internPool, sorterNodeId(subjectKey))
-    if nodeIdOpt.isNone:
-      continue
-    let expected = if expectedIdentities.hasKey(subjectKey):
-      some(expectedIdentities.getOrDefault(subjectKey))
-    else:
-      none(WorkUnitIdentity)
-    if not certificateAccepted(node, analysis, contentResolver, expected, reuseContext):
-      continue
+    let candidate = candidateOpt.get()
+    if collectReuseRows:
+      let rowOpt = buildPreHydratedReuseRow(candidate.node, path, analysis,
+        contentResolver, candidate.sorterId,
+        expectedIdentities.getOrDefault(candidate.subjectKey), reuseContext,
+        sourceCache, sourceCacheSeeded, transitiveMemo)
+      if rowOpt.isNone:
+        continue
+      let row = rowOpt.get()
+      if not hasVerifiedReuseBasis(row):
+        continue
+      result.reuseRows.add(row)
+    result.verified.incl(candidate.nodeId)
 
-    # SSOT kernel filter: only include certificates whose symbol is in the
-    # authoritative kernel scope (verification_scope.lock). This ensures the
-    # VKD numerator (verifiedSet.popcount()) is a subset of the kernel
-    # denominator (|Kernel|=44), preventing inflation from non-kernel certs.
-    # Uses Set-Membership against the SSOT, NOT the unreliable `kernel`
-    # JSON field (which is absent on legitimate kernel certs like normalizeMaxWorkers).
-    if scope.kernelSymbols.len > 0 and not symbolInKernelScope(node, scope):
-      continue
-
-    result.incl(nodeIdOpt.get())
+proc hydrateVerifiedSetFromProofVault*(
+  vaultDir: string;
+  internPool: InternPoolSnapshot;
+  analysis: TopologyAnalysis;
+  contentResolver: ModuleContentResolver;
+  scope: KernelScopeInfo;
+  claimsDir: string = "";
+  expectedIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity]();
+  reuseContext: ReuseVerificationContext = defaultReuseVerificationContext()
+): VerifiedSet {.raises: [], axiomEffect: IOEffect, tags: [RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Backward-compatible bitset-only hydration (no reuse rows). Used by the
+  ## wave loop's mid-run re-hydration, where newly written certificates were
+  ## already observed as fresh rows in the wave that wrote them.
+  hydrateVerifiedSetWithRows(vaultDir, internPool, analysis, contentResolver,
+    scope, claimsDir, expectedIdentities, reuseContext,
+    collectReuseRows = false).verified
 
 proc vaultCertAxiom(
   node: JsonNode;

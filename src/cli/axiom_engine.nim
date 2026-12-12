@@ -602,7 +602,8 @@ proc runBatchVerification*(
   externalCandidates: seq[ExternalIrEntry] = @[];
   jrpcErrclassDomain: Option[JrpcErrclassDomain] = none(JrpcErrclassDomain);
   subjectRepoRoot: string = "";
-  targetVkd: string = ""; certDir: string = ""; workUnitIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity](); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext()
+  targetVkd: string = ""; certDir: string = ""; workUnitIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity](); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext();
+  preHydratedRows: seq[OrchestrationNodeReport] = @[]
 ): Result[ProofReport, string] {.raises: [Exception, IOEffect], axiomEffect: IOEffect, tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
   ## Full 4-layer pipeline path via batch UAP orchestrator.
   ## IO Shell: evaluates gates, delegates pure computation to computeGateAssessment.
@@ -733,7 +734,8 @@ proc runBatchVerification*(
     skipIrPipeline = false,
     kernelTotal = kernelScope.kernelTotal,
     targetVkd = targetVkd,
-    fresh = task.fresh, certDir = certDir, sourceRoot = subjectRepoRoot, workUnitIdentities = workUnitIdentities, reuseContext = reuseContext
+    fresh = task.fresh, certDir = certDir, sourceRoot = subjectRepoRoot, workUnitIdentities = workUnitIdentities, reuseContext = reuseContext,
+    preHydratedRows = preHydratedRows
   )
 
   # R8 persist leg: accumulate canonical-vault promotion failures from every
@@ -890,7 +892,8 @@ proc runBatchVerification*(
         sharedIrMemoCache = sharedIrCache,
         kernelTotal = kernelScope.kernelTotal,
         targetVkd = targetVkd,
-        fresh = task.fresh, certDir = certDir, sourceRoot = subjectRepoRoot, workUnitIdentities = workUnitIdentities, reuseContext = reuseContext
+        fresh = task.fresh, certDir = certDir, sourceRoot = subjectRepoRoot, workUnitIdentities = workUnitIdentities, reuseContext = reuseContext,
+        preHydratedRows = preHydratedRows
       )
       persistFailures &= batchReport.persistFailures
       irPipelineFailures &= batchReport.irPipelineFailures
@@ -6044,6 +6047,11 @@ type
     declaredRequired*: seq[string]
     workUnitIdentities*: Table[string, WorkUnitIdentity]
     reuseContext*: ReuseVerificationContext
+    preHydratedReuseRows*: seq[OrchestrationNodeReport]
+      ## workunit_fingerprint_cas_contract §2.5 Phase 1b (#697): the pre-frontier vault-hydration rows (units that
+      ## left the frontier before wave 1). They are primed into the first wave
+      ## report so the accounting reducer observes their REUSED basis; a fully
+      ## pre-hydrated run has no wave and records them as one observation doc.
 
   WaveOutcome* = object
     ## What the wave loop produced. An object rather than a tuple: the caller
@@ -6118,7 +6126,8 @@ proc promoteVerifiedDependencies(state: var SorterState; verifiedSet: VerifiedSe
         promoteNodeToVault(state, node.id, verifiedAxioms[key])
 
 proc runOneWave(inputs: WaveInputs; engine: var AxiomEngine; frontier: seq[SorterNodeId];
-                verifiedSet: VerifiedSet; dispatchedThisWave: HashSet[string]): WaveStepOutcome {.
+                verifiedSet: VerifiedSet; dispatchedThisWave: HashSet[string];
+                includePreHydratedRows: bool = false): WaveStepOutcome {.
   raises: [Exception, IOEffect], axiomEffect: IOEffect,
   tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
   ## One wave: build the payload (plan-authoritative or full frontier),
@@ -6154,7 +6163,9 @@ proc runOneWave(inputs: WaveInputs; engine: var AxiomEngine; frontier: seq[Sorte
     targetVkd = inputs.targetVkd,
     certDir = inputs.certDir,
     workUnitIdentities = inputs.workUnitIdentities,
-    reuseContext = inputs.reuseContext)
+    reuseContext = inputs.reuseContext,
+    preHydratedRows = (if includePreHydratedRows:
+      inputs.preHydratedReuseRows else: @[]))
   if verifyRes.isErr():
     return WaveStepOutcome(ok: false, errMsg: verifyRes.error)
 
@@ -6258,6 +6269,26 @@ proc runVerificationWaves(inputs: WaveInputs; engine: var AxiomEngine;
       # subject-parse presence) still owes its single --target wave: the
       # candidates verify through the external-candidates lane alone.
       if not (inputs.task.target.len > 0 and inputs.externalCandidates.len > 0):
+        # workunit_fingerprint_cas_contract §2.5 Phase 1b (#697): a fully pre-hydrated run has no execution wave,
+        # but its pre-frontier rows are the run's only observation evidence.
+        # Record them as one (empty-dispatched) observation report so the
+        # accounting reducer sees the REUSED basis instead of the units
+        # vanishing from the run. No solver/batch is invoked here.
+        # Fail-closed: --fresh never primes, and only rows carrying a complete
+        # verified reuse basis are observed (never a speculative reuse row).
+        var verifiedRows: seq[OrchestrationNodeReport] = @[]
+        if not inputs.task.fresh:
+          for row in inputs.preHydratedReuseRows:
+            if hasVerifiedReuseBasis(row):
+              verifiedRows.add(row)
+        if verifiedRows.len > 0:
+          var preHydratedReport = OrchestrationReport()
+          preHydratedReport.nodeReports = verifiedRows
+          preHydratedReport.executionStats.cacheHitCount = verifiedRows.len
+          result.waveReports.add(jsonFromOrchestrationReport(
+            preHydratedReport, countKernelFunctions()))
+          result.dispatchedPerWave.add(@[])
+          result.mergedNodeReports.add(verifiedRows)
         break
 
     inc result.wavesExecuted
@@ -6265,7 +6296,8 @@ proc runVerificationWaves(inputs: WaveInputs; engine: var AxiomEngine;
     # before/after this wave) — X1 canonical boundary input.
     let dispatchedThisWave = claimWaveNodes(frontier, attempted)
 
-    let step = runOneWave(inputs, engine, frontier, verifiedSet, dispatchedThisWave)
+    let step = runOneWave(inputs, engine, frontier, verifiedSet,
+      dispatchedThisWave, includePreHydratedRows = result.wavesExecuted == 1)
     if not step.ok:
       result.errMsg = step.errMsg
       return result
@@ -6531,6 +6563,10 @@ type
       ## `modulePath::functionName`. Missing => no reuse (fail-closed).
     reuseContext*: ReuseVerificationContext
       ## Measured execution context paired with `workUnitIdentities`.
+    preHydratedReuseRows*: seq[OrchestrationNodeReport]
+      ## workunit_fingerprint_cas_contract §2.5 Phase 1b (#697): one reuse row per unit accepted by
+      ## pre-frontier vault hydration. Carried to the first wave / zero-wave
+      ## observation doc so the reducer accounts the unit.
 
 func registryPayloadFor(prepared: PreparedRun; specRelPath: string): Option[CapabilityPayload] {.
     raises: [].} =
@@ -6706,7 +6742,8 @@ func makeWaveInputs(prepared: PreparedRun; task: ProofTask; planPath: string): W
     excludedUnits: prepared.excludedUnits,
     declaredRequired: prepared.declaredRequired,
     workUnitIdentities: prepared.workUnitIdentities,
-    reuseContext: prepared.reuseContext
+    reuseContext: prepared.reuseContext,
+    preHydratedReuseRows: prepared.preHydratedReuseRows
   )
 
 proc buildPostLoopProjections(closureJson, crossValidationJson,
@@ -6757,12 +6794,19 @@ proc hydrateRunVault(prepared: var PreparedRun; bundle: TopologyCliAnalysisBundl
     logInfo("axiom_engine", "work-unit identity capture failed; vault reuse disabled: " & e.msg)
   if fresh:
     prepared.verifiedSet = initVerifiedSet(bundle.analysis.verificationQueue.len)
+    prepared.preHydratedReuseRows = @[]
     logInfo("axiom_engine", "[fresh] vault verified-set hydration bypassed — frontier is the full scope")
   else:
-    prepared.verifiedSet = hydrateVerifiedSetFromProofVault(prepared.certDir,
+    let hydrated = hydrateVerifiedSetWithRows(prepared.certDir,
       prepared.internSnapshot, bundle.analysis, prepared.contentResolver, prepared.kernelScope,
       expectedIdentities = prepared.workUnitIdentities,
       reuseContext = prepared.reuseContext)
+    prepared.verifiedSet = hydrated.verified
+    prepared.preHydratedReuseRows = hydrated.reuseRows
+    if prepared.preHydratedReuseRows.len > 0:
+      logInfo("axiom_engine", "vault-hydrate: " &
+        $prepared.preHydratedReuseRows.len &
+        " pre-frontier unit(s) carry reuse rows")
   logStage(skCertificate, "", "vault-hydrate completed", elapsedMs=int((getMonoTime().ticks - vaultHydrateStartMs) div 1_000_000))
   # I-F: capture universe digest at pipeline start for freshness guard.
   # Re-derive at closure-evaluation time; if they differ → closureComplete=false.
@@ -7078,6 +7122,34 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
   # Adaptive budget: scale with frontier size × MaxGasCostPerNode
   prepared.engine = initAxiomEngine(getMonoTime().ticks)
   prepared.reportJson = buildPreLoopReport(bundle, prepared.frontier, prepared.census)
+  # workunit_fingerprint_cas_contract §2.5 Phase 1b (#697): pre-frontier hydration rows are observed
+  # units. Classify each as a proof candidate where no classification exists so
+  # the canonical OGR required set accounts it (never override the census
+  # classification). Without this the unit would be UNRESOLVED and a warm run
+  # could never project PASS(REUSED) — the exact silent exclusion this phase
+  # closes.
+  if prepared.preHydratedReuseRows.len > 0:
+    var eligibilityObj = prepared.reportJson{"eligibility"}
+    if eligibilityObj.isNil or eligibilityObj.kind != JObject:
+      eligibilityObj = newJObject()
+      prepared.reportJson["eligibility"] = eligibilityObj
+    for row in prepared.preHydratedReuseRows:
+      # Fail-closed: only a verified cache hit whose complete reuse record was
+      # measured under THIS run's context may be admitted as a required proof
+      # candidate. A row with any missing/mismatched basis stays unclassified
+      # (never admitted on speculation).
+      if not hasVerifiedReuseBasis(row):
+        continue
+      if row.reuseRecord.executionBundleFingerprint !=
+          prepared.reuseContext.executionBundleFingerprint or
+          row.reuseRecord.executionConfigDigest !=
+            prepared.reuseContext.executionConfigDigest or
+          row.reuseRecord.toolchainIdentity != prepared.reuseContext.toolchainIdentity or
+          row.reuseRecord.validatedAtEpoch != prepared.reuseContext.currentEpoch:
+        continue
+      let unitId = sorterNodeIdString(row.nodeId)
+      if unitId.len > 0 and not eligibilityObj.hasKey(unitId):
+        eligibilityObj[unitId] = %"elProofCandidate"
   # §13.1: the pre-run snapshot document carries the declared set.
   prepared.reportJson["declaredRequired"] = %prepared.declaredRequired
   prepared.preRun = buildPreRunContext(prepared.reportJson)
