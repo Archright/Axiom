@@ -29,6 +29,14 @@
 # module, so pathSetDigest changes; the S0-c epoch triple (this file's blob sha
 # = TWS trustedAdmissionWorkflowSha = epoch_manifest productionExecutionPin)
 # advances in the same commit alongside ciEpochId N+22 -> N+23.
+# epoch N+24 (2026-12-13, ADR-0059): the admission-independents judge build
+# self-provisions the generated src/generated/build_env.nim from its tracked
+# .default (cold-bootstrap fallback) before the B-pinned judge compiles, so
+# the judge never depends on untracked workspace state (the B cache payload
+# cannot carry a gitignored file, and #1225 moved the judge import graph onto
+# src/core/utils/constants.nim). The S0-c epoch triple (this file's blob sha
+# = TWS trustedAdmissionWorkflowSha = epoch_manifest productionExecutionPin)
+# advances in the same commit alongside ciEpochId N+23 -> N+24.
 # admission-check — B-pinned check producer (GATE A)  [Phase B draft]
 #
 # GATE A: verifier program is built from BASE; PR tree is data only.
@@ -2871,6 +2879,27 @@ jobs:
           # merge_group → the frozen payload expression evaluates unchanged).
           ref: ${{ inputs.baseSha || github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           fetch-depth: 1
+
+      # ────────────────────────────────────────────────────────────────
+      # Generated-tree bootstrap (ADR-0059, epoch N+24): the attest judge
+      # build below runs `make bin/core_purity_gate`, which compiles with
+      # --skipParentCfg --skipProjCfg (ci/checker.mk NIM_TOOL_FLAGS) — so
+      # config/vendors.nims' cold bootstrap that materializes the gitignored
+      # src/generated/build_env.nim never runs here. Since #1225 the judge
+      # import graph reaches src/core/utils/constants.nim, which imports
+      # generated/build_env, so the build must not depend on an out-of-band
+      # workspace leftover (the B cache payload's save path list is version-
+      # bound and cannot carry it). Seed the documented canonical-bootstrap
+      # fallback from the tracked .default; an existing file is never
+      # overwritten. Data-only H tree is untouched (never seeded, never
+      # executed).
+      # ────────────────────────────────────────────────────────────────
+      - name: "[check] Seed generated build_env (cold-bootstrap fallback — ADR-0059)"
+        if: steps.venue.outputs.venue == 'landing'
+        run: |
+          set -euo pipefail
+          [ -f src/generated/build_env.nim ] || cp src/generated/build_env.nim.default src/generated/build_env.nim
+          test -f src/generated/build_env.nim
 
       # ────────────────────────────────────────────────────────────────
       # SLICE ENGINE (job2) — same authority + mapping as job1's
