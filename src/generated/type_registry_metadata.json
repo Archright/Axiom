@@ -78917,78 +78917,6 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/engine/profiler.nim",
-      "name": "emitProfileData",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "untyped",
-      "module": "src/engine/profiler.nim",
-      "name": "profileBlock",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "untyped",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "untyped",
-      "module": "src/engine/profiler.nim",
-      "name": "profileBlock",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "untyped",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "untyped",
-      "module": "src/engine/profiler.nim",
-      "name": "profileBlockImpl",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "untyped",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/engine/profiler.nim",
-      "name": "stableMetricKey",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "array[SolverMethod, int]",
       "module": "src/engine/proof_aggregator.nim",
@@ -83662,6 +83590,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/gate/gateway.nim",
+      "name": "runCorrectnessTests",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "tuple[output: string, exitCode: int]",
       "module": "src/gate/gateway.nim",
       "name": "runGateHookWithTimeout",
@@ -83750,21 +83693,6 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/gate/gateway.nim",
-      "name": "runMakeTest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -105429,48 +105357,6 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "JsonNode",
-      "module": "src/infrastructure/perf_provenance_io.nim",
-      "name": "existingMeasurements",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "JsonNode",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/infrastructure/perf_provenance_io.nim",
-      "name": "gitHeadCommit",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/infrastructure/perf_provenance_io.nim",
-      "name": "leanToolchainRef",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,

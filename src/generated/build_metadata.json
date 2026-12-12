@@ -1,9 +1,9 @@
 {
   "generatorVersion": 2,
-  "generatedAt": "2026-12-11T10:53:18Z",
-  "commitCount": 2070,
-  "gitHash": "9d31ea4",
-  "hooksPath": ".githooks",
+  "generatedAt": "2026-12-12T17:16:07Z",
+  "commitCount": 2158,
+  "gitHash": "e01408d",
+  "hooksPath": "",
   "z3Version": "4.13.3",
   "glibcVersion": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
   "sourceFileList": [
@@ -765,7 +765,6 @@
     "engine/dag_executor.nim",
     "engine/engine.nim",
     "engine/plan_executor.nim",
-    "engine/profiler.nim",
     "engine/proof_aggregator.nim",
     "engine/proof_certificate.nim",
     "engine/proof_injector.nim",
@@ -988,7 +987,6 @@
     "infrastructure/ir_binary_codec.nim",
     "infrastructure/logger.nim",
     "infrastructure/logging_facade.nim",
-    "infrastructure/perf_provenance_io.nim",
     "infrastructure/process_utils.nim",
     "infrastructure/provenance_probe.nim",
     "infrastructure/push_context.nim",
@@ -1455,8 +1453,8 @@
     "validate_runners.nim",
     "verification_auditor_gate.nim"
   ],
-  "featureManifestMtime": 1796972766,
-  "newestFeatureMtime": 1796972774,
+  "featureManifestMtime": 1797095343,
+  "newestFeatureMtime": 1797095344,
   "nimblePackage": "axiom",
   "nimVersion": "Nim Compiler Version 2.2.10 [Linux: amd64]"
 }

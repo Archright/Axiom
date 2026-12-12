@@ -240,16 +240,16 @@ proc runProcessStreaming*(executable: string, args: seq[string], workDir: string
   discard fcntl(fd, F_SETFL, originalFlags)
   p.close()
 
-proc runMakeTest(projectRoot: string): bool
+proc runCorrectnessTests(projectRoot: string): bool
   {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
-  logInfo("gateway", "[gateway] Phase 2c: Running make test (perf budget)...")
+  logInfo("gateway", "[gateway] Phase 2c: Running correctness tests (make test)...")
   let nimExe = getEnv("NIM_EXE", "nim")
   let (output, code) = execCmdEx("make " & quoteShell("NIM=" & nimExe) & " test",
                                   options = {poStdErrToStdOut}, workingDir = projectRoot)
   if code != 0:
-    logError("gateway", "[gateway] make test (perf budget) FAILED:\n" & output)
+    logError("gateway", "[gateway] make test (correctness) FAILED:\n" & output)
     return false
-  logInfo("gateway", "[gateway] make test (perf budget) PASSED")
+  logInfo("gateway", "[gateway] make test (correctness) PASSED")
   return true
 
 proc runSpecDriftCheck(projectRoot: string): bool
@@ -354,10 +354,10 @@ proc runCommitCommand(args: seq[string]): int
     return 1
   logTiming("Phase 2b (toolchain)", phase2bStart)
 
-  # ── Phase 2c: Perf Budget Check (make test) ──
+  # ── Phase 2c: Correctness Tests (make test) ──
   let phase2cStart = getMonoTime()
-  if not runMakeTest(projectRoot):
-    logError("gateway", "[gateway] make test (perf budget) failed — commit aborted")
+  if not runCorrectnessTests(projectRoot):
+    logError("gateway", "[gateway] make test (correctness) failed — commit aborted")
     return 1
   logTiming("Phase 2c (make test)", phase2cStart)
 

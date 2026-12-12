@@ -239,7 +239,7 @@ Architectural layer enforcement — defines the dependency DAG:
 | engine/ | `src/engine/` | core/, engine/ | src/cli/, mcp/, gate/, verification/ |
 | gate/ | `src/gate/` | core/, gate/, infrastructure/, shared_types/, src/cli/cli_types, verification/canonical_json | mcp/, engine/, verification/ |
 | cli/ | `src/cli/` | core/, verification/, engine/, gate/, infrastructure/, cli/, ui/ | — (top layer) |
-| tools/ | `tools/` | shared_types/, core/, src/cli/shared/, verification/lean_repl_bridge, verification/router, verification/symbolic_test_synth, engine/profiler, gate/gate_types, gate/topology_spec, gate/framework/topology_types | gate/, engine/, verification/ |
+| tools/ | `tools/` | shared_types/, core/, src/cli/shared/, verification/lean_repl_bridge, verification/router, verification/symbolic_test_synth, gate/gate_types, gate/topology_spec, gate/framework/topology_types | gate/, engine/, verification/ |
 | frontend/ | `src/frontend/` | core/, frontend/ | src/cli/, mcp/, gate/, verification/, engine/ |
 | mcp/ | `src/mcp/` | core/, verification/, infrastructure/, mcp/, personas/ | src/cli/, gate/ |
 | sieve/ | `src/sieve/` | core/, verification/, sieve/, infrastructure/ | src/cli/, gate/, engine/, mcp/ |

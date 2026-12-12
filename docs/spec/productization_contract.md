@@ -306,7 +306,7 @@ requiredFields는 policy(`r4.requiredFields`)에서: `claim, attestation, inputH
 
 > 개발자 머신에서 문서만으로 설치 → 실행 → 결과 재현이 **수동 개입 없이** 가능하다. 성능은 판정 대상 아님.
 >
-> **명확화 (2026-10-14, 성능 제외의 범위)**: "성능은 판정 대상 아님"은 **R1–R8 readiness 판정의 축에 한정**된 제외다 — 판정 축은 환경 간 재현 가능해야 하므로, 하드웨어 의존적인 wall-clock·처리량은 PASS/FAIL/UNKNOWN을 뒤집지 못한다. 이 제외가 성능 **최적화를 금지하는 것은 아니다**: 성능은 독립 트랙으로 예산·회귀 게이트(`data/benchmarks/perf_budget.json` + `make perf-check`)가 관리한다.
+> **Clarification (2026-10-14, scope of the performance exclusion)**: "performance is not a verdict axis" is limited to the **R1–R8 readiness verdict**. Verdict axes must be reproducible across environments, so hardware-dependent wall-clock and throughput cannot flip PASS/FAIL/UNKNOWN. This does not prohibit performance **optimization**: performance remains an independent track, but hardware-dependent wall-clock must not be promoted to a merge or verification verdict (ADR-0059).
 
 | key | 필수 | 의미 |
 |---|---|---|

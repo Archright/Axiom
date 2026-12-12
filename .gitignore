@@ -402,9 +402,6 @@ tools/coverage_floor_gate
 # Rebuild on demand: nim c -d:release -o:bin/ax_hygiene_fix tools/ax_hygiene_fix.nim
 tools/ax_hygiene_fix
 tools/semantic_merge_helper
-# Pre-built ELF binary removed from git tracking (§0.6b Source-First; same
-# precedent as tools/ax_hygiene_fix above). Rebuild on demand: nim c -r tools/ci/check_perf.nim
-tools/ci/check_perf
 
 # Compiled test binaries (no extension)
 tests/solver/mock_lean_repl
@@ -452,14 +449,6 @@ data/trusted/certificates/
 # Runtime metric-observation journal (append-only, written by gate metric
 # runs; measured values are regenerated per run — never tracked)
 data/debt/metric_observations.journal
-# Perf latest-run measurement — execution artifact, never tracked. Regenerated
-# in place by every `make test` / `make perf-check` run (tools/perf_measure.nim
-# latest mode + src/engine/profiler.nim emit); a fresh checkout has none until
-# the first run. Only approved baselines are versioned
-# (data/benchmarks/perf_baseline.json · perf_budget.json, explicit-only via
-# `make perf-baseline`) so baseline updates stay reviewable and the gate's
-# churn never sweeps into unrelated commits.
-data/benchmarks/perf_latest.json
 /nimcache/
 
 # L1-a P0 LTO screening local measurement output (host-generated, never tracked)

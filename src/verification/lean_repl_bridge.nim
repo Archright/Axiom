@@ -2,7 +2,6 @@ import std/[osproc, re, strutils, strformat, sequtils, options, streams, json]
 import core/trusted/axiom_pragmas
 import core/vault/vault_manager_spec
 import src/engine/proof_injector as pi
-import src/engine/profiler
 import core/ir/ir_types
 import core/ir/ir_to_lean as irlean_ssot
 import cas_promote
@@ -88,7 +87,7 @@ proc extractGoalFromFile*(filePath: string): Option[string] =
   return none(string)
 
 proc runLeanKernel*(leanFile: string; timeoutMs: int = 5000): ProofResult {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  profileBlock("Lean 4 Kernel Verification (" & leanFile & ")"):
+  block:
     try:
       # Use `lean` check mode (not --run)
       let p = startProcess(
@@ -326,7 +325,7 @@ proc runVerificationPipeline*(spec: AxiomSpec; leanFilePath: string; depth: int 
     return runLean4FormalProof(spec, leanFilePath, timeoutMs)
 
 proc runLeanWithZ3Fallback*(leanFile: string; leanTimeoutMs: int = 5000; z3TimeoutMs: int = 10000): HybridResult {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
-  profileBlock("Hybrid Lean+Z3 BMC Verification (" & leanFile & ")"):
+  block:
     let leanRes = runLeanKernel(leanFile, leanTimeoutMs)
     var z3Res: Z3BmcResult = zbrUnknown
     var z3Out = ""
