@@ -1,4 +1,24 @@
 {
+  "src/engine/profiler.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Deleted by the owner-approved wall-clock perf gate purge (2026-12-13, issue #350, ADR-0059). The ADR records the removed profiler instrumentation; remaining references are historical anchors (INVARIANT-DRP-3)."
+  },
+  "tools/perf_measure.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Deleted by the owner-approved wall-clock perf gate purge (2026-12-13, issue #350, ADR-0059). The ADR records the removed measurement entry point; remaining references are historical anchors (INVARIANT-DRP-3)."
+  },
+  "tools/perf_checker.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Deleted by the owner-approved wall-clock perf gate purge (2026-12-13, issue #350, ADR-0059). The ADR records the removed checker; remaining references are historical anchors (INVARIANT-DRP-3)."
+  },
+  "tools/ci/check_perf.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Deleted by the owner-approved wall-clock perf gate purge (2026-12-13, issue #350, ADR-0059). The ADR records the removed CI entry point; remaining references are historical anchors (INVARIANT-DRP-3)."
+  },
+  "tools/ci/perf_analyzer.nim": {
+    "policy": "HISTORICAL_ALLOWED",
+    "comment": "Deleted by the owner-approved wall-clock perf gate purge (2026-12-13, issue #350, ADR-0059). The ADR records the removed analyzer; remaining references are historical anchors (INVARIANT-DRP-3)."
+  },
   "src/gate/runners/documentation_first_gate_selftest.nim": {
     "policy": "HISTORICAL_ALLOWED",
     "comment": "Deleted by the owner-approved Stage 2 dead-gate purge (2026-12-08, DEBT#492; the Stage 2 PR body records the approval). Policy v116/v117 registered the path temporarily and v118 re-freezes it. Remaining references are historical anchors (INVARIANT-DRP-3)."
