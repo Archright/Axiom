@@ -3526,3 +3526,102 @@ suite "adjudicateRotation -- Amendment A23 rotation companion (ckIfStmt tail wir
     let anchored = adjudicateRotation(h, b, h, some(b), some(h), a23Delta)
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
+
+suite "adjudicateRotation -- Amendment A24 rotation companion (calc timeout kernel constants)":
+  # #696's locally enumerated delta: the six changed trusted-closure members,
+  # the rotation pin, the A6 generated registry, the A23 workflow/baseline
+  # companions, the obligation-semantics contract, the three unit/differential
+  # tests, and the A24 preregistration evidence.
+  func a24Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a24c01\tsrc/cli/merge_cli.nim",
+      "100644 blob a24c02\tsrc/core/orchestrator/orchestrator_topology_worker.nim",
+      "100644 blob a24c03\tsrc/core/trusted/ast_to_ir.nim",
+      "100644 blob a24c04\tsrc/core/trusted/axiom_pragmas_macros.nim",
+      "100644 blob a24c05\tsrc/core/trusted/private/ir_to_smt_chunk3.nim",
+      "100644 blob a24c06\tsrc/core/utils/constants.nim")
+  func a24PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a24h01\tsrc/cli/merge_cli.nim",
+      "100644 blob a24h02\tsrc/core/orchestrator/orchestrator_topology_worker.nim",
+      "100644 blob a24h03\tsrc/core/trusted/ast_to_ir.nim",
+      "100644 blob a24h04\tsrc/core/trusted/axiom_pragmas_macros.nim",
+      "100644 blob a24h05\tsrc/core/trusted/private/ir_to_smt_chunk3.nim",
+      "100644 blob a24h06\tsrc/core/utils/constants.nim")
+
+  let a24Delta = @[
+    ".github/workflows/axiom-operational-slice.yml",
+    "config/trusted_checker_closure.json",
+    "data/proof_ratchet_baseline.json",
+    "docs/evidence/rotation_allowlist_calc_timeout_kernel_const_prereg_2026-12-12.md",
+    "docs/spec/obligation_semantics.md",
+    "src/cli/merge_cli.nim",
+    "src/core/orchestrator/orchestrator_topology_worker.nim",
+    "src/core/trusted/ast_to_ir.nim",
+    "src/core/trusted/axiom_pragmas_macros.nim",
+    "src/core/trusted/private/ir_to_smt_chunk3.nim",
+    "src/core/utils/constants.nim",
+    "src/generated/type_registry_metadata.json",
+    "tests/trusted/test_ir_to_smt.nim",
+    "tests/unit/kernel_const_resolution_test.nim",
+    "tests/unit/orchestrator_timeout_overflow_test.nim"]
+
+  test "#696's local candidate delta (15 paths) -> ROTATION (allowlist OK)":
+    let b = a24Pin()
+    let h = a24PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a24Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A24's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a24Pin()
+    let h = a24PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      a24Delta & @["docs/adr/0025-gateway-landing-authority.md",
+        "tests/cli/test_merge_cli.nim"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A24 admits enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a24Pin()
+    let h = a24PinH()
+    for sibling in @[
+      "docs/evidence/rotation_allowlist_calc_timeout_kernel_const_other.md",
+      "docs/spec/obligation_semantics_extra.md",
+      "tests/trusted/test_ir_to_smt_extra.nim",
+      "tests/unit/kernel_const_resolution_test_extra.nim",
+      "tests/unit/orchestrator_timeout_overflow_test_extra.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/core/trusted/ast_to_ir.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A24 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a24Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["docs/evidence/rotation_allowlist_calc_timeout_kernel_const_prereg_2026-12-12.md"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A24 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a24Pin()
+    let h = a24PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a24Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a24Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0

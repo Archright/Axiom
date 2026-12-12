@@ -195,66 +195,112 @@ func overflowPredicate*(e: AnnotatedExpr): string {.axiomImpl, raises: [].} =
     of ocNone: ""
   else: ""
 
-func collectOverflowGoalsWalk(e: IRExpr; widthBits: int; acc: var seq[string]) {.raises: [].} =
+func conjoinOverflowPath(path, cond: string): string {.raises: [].} =
+  if path.len == 0: cond
+  elif cond.len == 0: path
+  else: "(and " & path & " " & cond & ")"
+
+func guardOverflowGoal(path, goal: string): string {.raises: [].} =
+  if path.len == 0: goal
+  else: "(=> " & path & " " & goal & ")"
+
+func collectOverflowCase(e: IRExpr; widthBits: int; path: string;
+                         acc: var seq[string]) {.raises: [].}
+func collectOverflowLoop(e: IRExpr; widthBits: int; path: string;
+                         acc: var seq[string]) {.raises: [].}
+
+func collectOverflowGoalsWalk(e: IRExpr; widthBits: int; path: string;
+                              acc: var seq[string]) {.raises: [].} =
   ## Pre-order walk: one overflow predicate per checked-arithmetic node.
   ## `widthBits` selects the annotation width (0 = the narrow/signed policy,
   ## 64 = the width-64 zero-extend branch) — the goal collection itself is
   ## form-agnostic.
+  ##
+  ## `path` is the SMT predicate under which the current subtree is evaluated.
+  ## Checked arithmetic in a dead branch is not a runtime obligation, so each
+  ## goal is emitted as `(=> path goal)`. Without this guard, a BMC model can
+  ## violate `no_overflow_*` in a branch the enclosing `ite` never selects.
   if e == nil:
     return
   case e.kind
   of irBinOp:
     let pred = overflowPredicate(annotateOverflow(e, widthBits))
     if pred.len > 0:
-      acc.add(pred)
-    collectOverflowGoalsWalk(e.binLhs, widthBits, acc)
-    collectOverflowGoalsWalk(e.binRhs, widthBits, acc)
+      acc.add(guardOverflowGoal(path, pred))
+    collectOverflowGoalsWalk(e.binLhs, widthBits, path, acc)
+    collectOverflowGoalsWalk(e.binRhs, widthBits, path, acc)
   of irUnaryOp:
-    collectOverflowGoalsWalk(e.unaryArg, widthBits, acc)
+    collectOverflowGoalsWalk(e.unaryArg, widthBits, path, acc)
   of irIf:
-    collectOverflowGoalsWalk(e.ifCond, widthBits, acc)
-    collectOverflowGoalsWalk(e.ifThen, widthBits, acc)
-    collectOverflowGoalsWalk(e.ifElse, widthBits, acc)
+    let cond = irExprToSmt(e.ifCond)
+    collectOverflowGoalsWalk(e.ifCond, widthBits, path, acc)
+    collectOverflowGoalsWalk(e.ifThen, widthBits,
+      conjoinOverflowPath(path, cond), acc)
+    if e.ifElse != nil:
+      collectOverflowGoalsWalk(e.ifElse, widthBits,
+        conjoinOverflowPath(path, "(not " & cond & ")"), acc)
   of irLet:
-    collectOverflowGoalsWalk(e.letVal, widthBits, acc)
-    collectOverflowGoalsWalk(e.letBody, widthBits, acc)
+    collectOverflowGoalsWalk(e.letVal, widthBits, path, acc)
+    collectOverflowGoalsWalk(e.letBody, widthBits, path, acc)
   of irCase:
-    collectOverflowGoalsWalk(e.caseScrutinee, widthBits, acc)
-    for br in e.caseBranches:
-      collectOverflowGoalsWalk(br.body, widthBits, acc)
-    if e.caseDefault != nil:
-      collectOverflowGoalsWalk(e.caseDefault, widthBits, acc)
+    collectOverflowCase(e, widthBits, path, acc)
   of irCall:
     for a in e.callArgs:
-      collectOverflowGoalsWalk(a, widthBits, acc)
+      collectOverflowGoalsWalk(a, widthBits, path, acc)
   of irRecCall:
     for a in e.recArgs:
-      collectOverflowGoalsWalk(a, widthBits, acc)
+      collectOverflowGoalsWalk(a, widthBits, path, acc)
   of irLoop:
-    for i in e.loopInits:
-      collectOverflowGoalsWalk(i, widthBits, acc)
-    collectOverflowGoalsWalk(e.loopCond, widthBits, acc)
-    if e.loopStep != nil:
-      collectOverflowGoalsWalk(e.loopStep, widthBits, acc)
-    collectOverflowGoalsWalk(e.loopBody, widthBits, acc)
-    for inv in e.loopInvariants:
-      collectOverflowGoalsWalk(inv, widthBits, acc)
-    if e.loopVariant != nil:
-      collectOverflowGoalsWalk(e.loopVariant, widthBits, acc)
+    collectOverflowLoop(e, widthBits, path, acc)
   of irCast:
-    collectOverflowGoalsWalk(e.castExpr, widthBits, acc)
+    collectOverflowGoalsWalk(e.castExpr, widthBits, path, acc)
   else:
     discard  # irLit, irFloatLit, irVar, irStringLit — leaves
+
+func collectOverflowCase(e: IRExpr; widthBits: int; path: string;
+                         acc: var seq[string]) {.raises: [].} =
+  let scrutinee = if e.caseScrutinee != nil: irExprToSmt(e.caseScrutinee)
+                  else: ""
+  collectOverflowGoalsWalk(e.caseScrutinee, widthBits, path, acc)
+  var patternEqs: seq[string]
+  for br in e.caseBranches:
+    let eq = "(= " & scrutinee & " " & irExprToSmt(irLit(br.pattern)) & ")"
+    patternEqs.add(eq)
+    collectOverflowGoalsWalk(br.body, widthBits,
+      conjoinOverflowPath(path, eq), acc)
+  if e.caseDefault != nil:
+    var defaultCond = ""
+    if patternEqs.len == 1:
+      defaultCond = "(not " & patternEqs[0] & ")"
+    elif patternEqs.len > 1:
+      defaultCond = "(not (or " & patternEqs.join(" ") & "))"
+    collectOverflowGoalsWalk(e.caseDefault, widthBits,
+      conjoinOverflowPath(path, defaultCond), acc)
+
+func collectOverflowLoop(e: IRExpr; widthBits: int; path: string;
+                         acc: var seq[string]) {.raises: [].} =
+  for i in e.loopInits:
+    collectOverflowGoalsWalk(i, widthBits, path, acc)
+  let cond = if e.loopCond != nil: irExprToSmt(e.loopCond) else: ""
+  collectOverflowGoalsWalk(e.loopCond, widthBits, path, acc)
+  let bodyPath = conjoinOverflowPath(path, cond)
+  if e.loopStep != nil:
+    collectOverflowGoalsWalk(e.loopStep, widthBits, bodyPath, acc)
+  collectOverflowGoalsWalk(e.loopBody, widthBits, bodyPath, acc)
+  for inv in e.loopInvariants:
+    collectOverflowGoalsWalk(inv, widthBits, path, acc)
+  if e.loopVariant != nil:
+    collectOverflowGoalsWalk(e.loopVariant, widthBits, path, acc)
 
 func collectOverflowGoals*(f: IRFuncDef): seq[string] {.raises: [].} =
   ## Overflow obligations of `f`'s body as raw SMT terms. Arithmetic inside
   ## preconditions is not walked: preconditions are solver input, not goals.
-  collectOverflowGoalsWalk(f.body, 0, result)
+  collectOverflowGoalsWalk(f.body, 0, "", result)
 
 func collectOverflowGoals*(f: IRFuncDef; widthBits: int): seq[string] {.raises: [].} =
   ## Width-aware overload: width-64 subjects emit the zero-extend `bvule`
   ## goal forms (the signed policy is inapplicable at width 64).
-  collectOverflowGoalsWalk(f.body, widthBits, result)
+  collectOverflowGoalsWalk(f.body, widthBits, "", result)
 
 # ---------------------------------------------------------------------------
 # Complete SMT-LIB2 script

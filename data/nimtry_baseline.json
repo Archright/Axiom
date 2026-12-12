@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-12-12T18:01:40+09:00",
+  "created": "2026-12-13T00:02:51+09:00",
   "total_violations": 4157,
   "by_severity": {
     "warning": 3812,
@@ -403,42 +403,42 @@
       "id": "0c5bf0464591dbe046b25799753a927e2c6b130f5841328d5abdf26868ab40d5",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1662 function buildDryRunJson spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1684 function buildDryRunJson spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "e4ca3c0702acfc4e086b07baad788b133afe066c0882276d46c772b8fd255db1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1773 function MergeAdmissible spans 183 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1795 function MergeAdmissible spans 183 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "17ddc9a5787b9a8f7467d02a0e5097abf0ce6ae7f20a5c0ce93bdca7c0172f45",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2557 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2579 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a51bd1f888fc80a57efdf5f6eb2338e222aad1602a5a98a598e6880404590b1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3358 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3380 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f1ec63db9241e7af6e8acf7ab2d98a05046ab93ae78ccfbf5e77430b1dd8f8e1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3483 function runMergeCli spans 78 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3505 function runMergeCli spans 78 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0eac8ea82b2c013eb3b9d5cdb18ae05f4a44bcfea2025c38a9819a5e3d9e9195",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3635 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3657 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -1516,49 +1516,49 @@
       "id": "d68e75041398d27dc367980ea8e3dfc00b9af9f46568781d1e92df66823e6744",
       "rule": "SOLID",
       "file": "src/core/trusted/ast_to_ir.nim",
-      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:180 function convertTypeCanon spans 61 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:184 function convertTypeCanon spans 61 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f5eefd1ad3a4980232308fe4c21a5aac17db5198581c763a06a7ebdbff522bf0",
       "rule": "SOLID",
       "file": "src/core/trusted/ast_to_ir.nim",
-      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:244 function convertType spans 52 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:248 function convertType spans 52 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "ec4ce5e171b7fa5efbbec93097debac124eb775e236ff39afe43d94d367862b3",
       "rule": "SOLID",
       "file": "src/core/trusted/ast_to_ir.nim",
-      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:728 function convertBodyFrom spans 316 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:741 function convertBodyFrom spans 316 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "bb8bbf3220b335bbb1670f27cc9ae584aefc9b93e869204dc08bf7c0d5ac0b8d",
       "rule": "SOLID",
       "file": "src/core/trusted/ast_to_ir.nim",
-      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:1120 function convertExprCanon spans 68 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:1133 function convertExprCanon spans 68 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "cd4660c5dcd4a8904f7bd3aa6c48a34f72272e0dafa1ffdb7935b75d448ac74a",
       "rule": "SOLID",
       "file": "src/core/trusted/ast_to_ir.nim",
-      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:1277 function convertBodyFromCanon spans 91 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:1290 function convertBodyFromCanon spans 91 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "9385b253b9fab328743f2307554201928368d4850bca4207afbe80d70a61b1ed",
       "rule": "SOLID",
       "file": "src/core/trusted/ast_to_ir.nim",
-      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:1491 function collectExternalCalls spans 51 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:1505 function collectExternalCalls spans 51 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "ff18758a70070897f43c90f98b059a9a415270375881b58d60f3942056419eb3",
       "rule": "SOLID",
       "file": "src/core/trusted/ast_to_ir.nim",
-      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:1613 function convertFuncDefCanon spans 51 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:1627 function convertFuncDefCanon spans 51 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -1803,7 +1803,7 @@
       "id": "1636512b8f2c613ebc25480d64ab9d80df2e041237068a62f7d01ffce0801778",
       "rule": "SOLID",
       "file": "src/core/trusted/private/ir_to_smt_chunk3.nim",
-      "detail": "[soc-surface-area] src/core/trusted/private/ir_to_smt_chunk3.nim:270 function irToSmtScript spans 105 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/trusted/private/ir_to_smt_chunk3.nim:316 function irToSmtScript spans 105 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -2962,10 +2962,10 @@
       "severity": "warning"
     },
     {
-      "id": "b8af447d779d3f182d4351a777e8689a2240bfec8bc3351ec9cf1349ce6a1e04",
+      "id": "0d6d48896bd0c985ba6a61c9cee5a5efd3eb2875476bca6037d8aa5407ac3d48",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/loop_driver.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:870 function runBatchUapOrchestration spans 661 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:870 function runBatchUapOrchestration spans 659 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -8215,28 +8215,28 @@
       "id": "499531c89e1aded537a3928e995b086922e0873f040da708809cd92ad404ba8a",
       "rule": "SAFETY-proc-purity",
       "file": "src/core/trusted/axiom_pragmas_macros.nim",
-      "detail": "[safety-proc-purity] hasAxiomPragma (src/core/trusted/axiom_pragmas_macros.nim:7) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] hasAxiomPragma (src/core/trusted/axiom_pragmas_macros.nim:9) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "f6096523d5af1fa805fa512405d9e1b1aa191f42c7254121c96c5f5e306c4c1c",
       "rule": "SAFETY-proc-purity",
       "file": "src/core/trusted/axiom_pragmas_macros.nim",
-      "detail": "[safety-proc-purity] extractAxiomStrings (src/core/trusted/axiom_pragmas_macros.nim:20) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] extractAxiomStrings (src/core/trusted/axiom_pragmas_macros.nim:22) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "4d86a74b44ed21bb2289362a7719a723cc685007386c317e8d4c7bc32996b5ee",
       "rule": "SAFETY-proc-purity",
       "file": "src/core/trusted/axiom_pragmas_macros.nim",
-      "detail": "[safety-proc-purity] extractParamIdent (src/core/trusted/axiom_pragmas_macros.nim:191) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] extractParamIdent (src/core/trusted/axiom_pragmas_macros.nim:193) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "3b89e4a252c763010782b47b44730f3344214b25d55c7e263a3a64e227cb9513",
       "rule": "SAFETY-proc-purity",
       "file": "src/core/trusted/axiom_pragmas_macros.nim",
-      "detail": "[safety-proc-purity] hasUnsupportedPatterns (src/core/trusted/axiom_pragmas_macros.nim:774) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] hasUnsupportedPatterns (src/core/trusted/axiom_pragmas_macros.nim:776) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {

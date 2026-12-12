@@ -1,6 +1,8 @@
 # nim-check: skip (include fragment — not an independent translation unit)
 axiomLayer "domain"
 
+import core/utils/constants
+
 template axiomGate*(gateId: static string) {.pragma.}
 template axiom*(val: untyped = "") {.pragma.}
 
@@ -704,7 +706,7 @@ macro axiomImpl*(def: untyped): untyped =
   let effectKind = Pure
 
   try:
-    var irDef = convertFuncDef(def)
+    var irDef = convertFuncDef(def, @kernelConstEnv)
     applyAxiomSpec(def, irDef)
     let bmcSkip = isBmcSkippable(irDef)
     let irStr = serializeIRFuncDef(irDef)
@@ -799,7 +801,7 @@ macro axiomTryImpl*(def: untyped): untyped =
         def[4][i] = ident"axiomOpaque"
   else:
     try:
-      var irDef = convertFuncDef(def)
+      var irDef = convertFuncDef(def, @kernelConstEnv)
       applyAxiomSpec(def, irDef)
       let irStr = serializeIRFuncDef(irDef)
       let irHash = computeIrDigest(irDef)

@@ -38,9 +38,9 @@ func calcDynamicTimeoutCore(
       requestTimeoutMs
     else:
       minDynamicTimeoutMs +
-      dependencyDepth * 10_000 +
-      min(impactedNodeCount, 6) * 6_000 +
-      min(complexityWeight * 500, 57_000)
+      (if dependencyDepth > maxTimeoutDepthSteps: maxTimeoutDepthSteps else: dependencyDepth) * 10_000 +
+      (if impactedNodeCount > 6: 6 else: impactedNodeCount) * 6_000 +
+      (if complexityWeight > maxTimeoutComplexityUnits: maxTimeoutComplexityUnits else: complexityWeight) * 500
   if rawTimeoutMs < minDynamicTimeoutMs: minDynamicTimeoutMs
   elif rawTimeoutMs > maxDynamicTimeoutMs: maxDynamicTimeoutMs
   else: rawTimeoutMs

@@ -898,7 +898,29 @@ const
     "docs/evidence/rotation_allowlist_ckifstmt_wire_prereg_2026-12-12.md",
     "docs/spec/certification_continuity_contract.md",
     "proofs/IR/ReferenceExtractor.lean",
-    "tests/verification/test_extraction_agreement.nim"]
+    "tests/verification/test_extraction_agreement.nim",
+    # Amendment A24 (2026-12-12, #696 calcDynamicTimeoutCore kernel constants
+    # + path-guarded overflow): the rotation subject resolves non-param/
+    # non-local kernel constants to literals in the trusted AST->IR lowering,
+    # emits path-guarded overflow goals in the trusted IR->SMT lowering, and
+    # inlines the timeout cap expressions so the overflow goals reference no
+    # unbound let-binding. The closure members (`ast_to_ir.nim`,
+    # `axiom_pragmas_macros.nim`, `ir_to_smt_chunk3.nim`, `constants.nim`,
+    # `orchestrator_topology_worker.nim`, `merge_cli.nim`), the rotation pin,
+    # the A6 generated registry, the A23 workflow/baseline, and
+    # `tests/cli/test_merge_cli.nim` (A2) are already allowed. The five paths
+    # below are the remaining companions:
+    # - the obligation-semantics contract addendum (path-guard semantics);
+    # - the three unit/differential contracts for the wire, kernel-constant,
+    #   and timeout-overflow behavior;
+    # - this amendment's prereg evidence.
+    # Enumeration only -- no globs (A4 rule); non-member production src/
+    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A24.
+    "docs/evidence/rotation_allowlist_calc_timeout_kernel_const_prereg_2026-12-12.md",
+    "docs/spec/obligation_semantics.md",
+    "tests/trusted/test_ir_to_smt.nim",
+    "tests/unit/kernel_const_resolution_test.nim",
+    "tests/unit/orchestrator_timeout_overflow_test.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

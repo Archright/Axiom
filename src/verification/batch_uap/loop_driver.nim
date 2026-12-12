@@ -1122,22 +1122,20 @@ proc runBatchUapOrchestration*(
     let newReportCount = report.nodeReports.len - depthPlan.primedReportCount
     if not shouldContinueDepth(newReportCount, depthPlan.effectiveNodeLimit, remainingFuel):
       break
-    let depthItems = depthPlan.depthToItems.getOrDefault(depth, @[])
+    # AGENT-D: Deterministic scheduler — sort depth items for deterministic parallel dispatch.
+    # Sort by nodeId string to guarantee identical processing order regardless of
+    # topological insertion order within the same dependency depth level.
+    let depthItems = depthPlan.depthToItems.getOrDefault(depth, @[]).sorted(
+      proc(a, b: SorterWorkItem): int =
+        cmp(sorterNodeIdString(a.nodeId), sorterNodeIdString(b.nodeId)))
     var depthFailed = false
     let depthStartMs = getMonoTime().ticks div 1_000_000
     var depthSolverMs = 0'i64
     var maxNodeMs = 0'i64
 
     if workerCount > 1 and depthItems.len > 1:
-      # AGENT-D: Deterministic scheduler — sort depth items for deterministic parallel dispatch.
-      # Sort by nodeId string to guarantee identical processing order regardless of
-      # topological insertion order within the same dependency depth level.
-      var sortedDepthItems = depthItems
-      sortedDepthItems.sort(proc(a, b: SorterWorkItem): int =
-        cmp(sorterNodeIdString(a.nodeId), sorterNodeIdString(b.nodeId))
-      )
       logInfo("loop_driver", "deterministic-scheduler: depth=" & $depth &
-        " items=" & $sortedDepthItems.len & " workers=" & $workerCount)
+        " items=" & $depthItems.len & " workers=" & $workerCount)
 
       # Phase 2: Parallel execution via createThread + Channel (deterministic order)
       let parallelStartMs = getMonoTime().ticks
@@ -1157,7 +1155,7 @@ proc runBatchUapOrchestration*(
           var obligationBearingNodes = initHashSet[string]()
           var obligationAttemptCounts = initTable[string, int]()
           var disprovedNodeStrs: seq[string] = @[]
-          for item in sortedDepthItems:
+          for item in depthItems:
             let itemNodeStr = sorterNodeIdString(item.nodeId)
             let itemIR = scopedIrResultForNode(irResultMap, itemNodeStr)
             if itemIR.funcName.len > 0:
@@ -1172,7 +1170,7 @@ proc runBatchUapOrchestration*(
           for ds in disprovedNodeStrs:
             disprovedNodes.incl(ds)
           parallelResult = runParallelDepthBatchUap(
-            state, report, uapResults, sortedDepthItems, obligationBearingNodes, disprovedNodes, obligationAttemptCounts, requests, vaultDir, topologyAnalysis, maxRounds, budget, ogrAttemptedCount, leanstralFailureStreak, circuitBroken, circuitBreakerThreshold, tfSourceCache, tfMemo, ioAxiomTable.len, blockThreshold, workerCount, progressSink, collectedRefactorTasks, workUnitIdentities, reuseContext)
+            state, report, uapResults, depthItems, obligationBearingNodes, disprovedNodes, obligationAttemptCounts, requests, vaultDir, topologyAnalysis, maxRounds, budget, ogrAttemptedCount, leanstralFailureStreak, circuitBroken, circuitBreakerThreshold, tfSourceCache, tfMemo, ioAxiomTable.len, blockThreshold, workerCount, progressSink, collectedRefactorTasks, workUnitIdentities, reuseContext)
         except CatchableError as e:
           raise (ref CatchableError)(msg: e.msg)
         depthFailed = not parallelResult

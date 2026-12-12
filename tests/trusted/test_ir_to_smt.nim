@@ -123,19 +123,21 @@ proc main() =
   # -- Test 8: Overflow defines and script with overflow preamble ---------------
   block:
     let defines = generateOverflowDefines()
-    doAssert defines.len == 6,
-      "Test 8: expected 6 overflow define-funs, got " & $defines.len
+    doAssert defines.len == 7,
+      "Test 8: expected 7 overflow define-funs, got " & $defines.len
     doAssert "(define-fun no_overflow_add" in defines[0],
       "Test 8: missing no_overflow_add define"
     doAssert "(define-fun no_underflow_add" in defines[1],
       "Test 8: missing no_underflow_add define"
-    doAssert "(define-fun no_overflow_mul" in defines[2],
+    doAssert "(define-fun no_overflow_add_u64" in defines[2],
+      "Test 8: missing no_overflow_add_u64 define"
+    doAssert "(define-fun no_overflow_mul" in defines[3],
       "Test 8: missing no_overflow_mul define"
-    doAssert "(define-fun no_underflow_mul" in defines[3],
+    doAssert "(define-fun no_underflow_mul" in defines[4],
       "Test 8: missing no_underflow_mul define"
-    doAssert "(define-fun no_overflow_sub" in defines[4],
+    doAssert "(define-fun no_overflow_sub" in defines[5],
       "Test 8: missing no_overflow_sub define"
-    doAssert "(define-fun no_underflow_sub" in defines[5],
+    doAssert "(define-fun no_underflow_sub" in defines[6],
       "Test 8: missing no_underflow_sub define"
     # Verify irToSmtScript with overflow defines
     let body = irBinOp(boAdd, irVar("x", irTypeBitVec64()),
@@ -156,6 +158,52 @@ proc main() =
     doAssert "(define-fun no_overflow_add" notin scriptPlain,
       "Test 8: plain script should not have overflow defines"
     echo "  Test 8 passed: overflow defines and script preamble"
+
+  # -- Test 8b: overflow goals are guarded by their control-flow path ----------
+  block:
+    let cond = irBinOp(boGt, irVar("x", irTypeBitVec64()), irLit(0))
+    let thenAdd = irBinOp(boAdd, irVar("a", irTypeBitVec64()),
+                          irVar("b", irTypeBitVec64()))
+    let elseAdd = irBinOp(boAdd, irVar("c", irTypeBitVec64()),
+                          irVar("d", irTypeBitVec64()))
+    let f = irFuncDef("branchy", @[
+      ("x", irTypeBitVec64()), ("a", irTypeBitVec64()),
+      ("b", irTypeBitVec64()), ("c", irTypeBitVec64()),
+      ("d", irTypeBitVec64())],
+      irTypeBitVec64(), irIf(cond, thenAdd, elseAdd))
+    let goals = collectOverflowGoals(f)
+    doAssert goals.len == 2,
+      "Test 8b: expected 2 branch overflow goals, got " & $goals
+    doAssert goals[0].startsWith("(=> (bvsgt x #x0000000000000000) (and (no_overflow_add a b)"),
+      "Test 8b: then-branch goal is not guarded, got: " & goals[0]
+    doAssert goals[1].startsWith("(=> (not (bvsgt x #x0000000000000000)) (and (no_overflow_add c d)"),
+      "Test 8b: else-branch goal is not guarded, got: " & goals[1]
+    echo "  Test 8b passed: branch overflow goals are path-guarded"
+
+  # -- Test 8c: case overflow goals are guarded by pattern and default paths ---
+  block:
+    let scrutinee = irVar("x", irTypeBitVec64())
+    let branchAdd = irBinOp(boAdd, irVar("a", irTypeBitVec64()),
+                            irVar("b", irTypeBitVec64()))
+    let defaultMul = irBinOp(boMul, irVar("c", irTypeBitVec64()),
+                             irVar("d", irTypeBitVec64()))
+    let body = irCase(scrutinee, @[
+      CaseBranch(pattern: 1, body: branchAdd),
+      CaseBranch(pattern: 2, body: branchAdd)], defaultMul)
+    let f = irFuncDef("casey", @[
+      ("x", irTypeBitVec64()), ("a", irTypeBitVec64()),
+      ("b", irTypeBitVec64()), ("c", irTypeBitVec64()),
+      ("d", irTypeBitVec64())], irTypeBitVec64(), body)
+    let goals = collectOverflowGoals(f)
+    doAssert goals.len == 3,
+      "Test 8c: expected 3 case overflow goals, got " & $goals
+    doAssert goals[0].startsWith("(=> (= x #x0000000000000001) (and (no_overflow_add a b)"),
+      "Test 8c: case branch 1 goal is not guarded, got: " & goals[0]
+    doAssert goals[1].startsWith("(=> (= x #x0000000000000002) (and (no_overflow_add a b)"),
+      "Test 8c: case branch 2 goal is not guarded, got: " & goals[1]
+    doAssert goals[2].startsWith("(=> (not (or (= x #x0000000000000001) (= x #x0000000000000002))) (no_overflow_mul c d)"),
+      "Test 8c: case default goal is not guarded, got: " & goals[2]
+    echo "  Test 8c passed: case overflow goals are path-guarded"
 
   # -- Test 9: floatLiteral fixed-point scaling --------------------------------
   block:

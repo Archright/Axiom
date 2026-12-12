@@ -26,6 +26,10 @@ type
     guardLoss*: int = 0   ## losses recorded while a guard/loop condition was open
     guardDepth*: int = 0  ## open guard regions; loss inside one fabricates a branch
     bindings*: seq[IRBinding] = @[]
+    kernelConsts*: seq[tuple[name: string; value: int64]] = @[]
+      ## Kernel-only compile-time constants supplied by the axiom macro.
+      ## The CanonNode path leaves this empty: an external subject may define
+      ## its own same-named const, so name-only resolution is not sound there.
 
 func initIrContext*(funcName: string, params: seq[IRFuncParam]): IrContext =
   result.funcName = funcName
@@ -440,13 +444,22 @@ func convertLiteral(n: NimNode): IRExpr =
     nil  ## not a literal kind — the dispatcher never routes one here
 
 func convertIdent(n: NimNode, ctx: var IrContext): IRExpr =
-  ## A name, and nothing more. There is no name-keyed table of constant values
-  ## here: the compiler owns that reading, and inlining a value keyed only by
-  ## name would state a value the source under translation never said — on the
-  ## CanonNode path, where a subject may define its own same-named `const`. A
-  ## constant the compiler has not folded therefore stays an unbound variable,
-  ## typed from the environment or defaulted to the kernel's bit-vector width.
+  ## A name, and nothing more -- except for kernel constants explicitly supplied
+  ## by the axiom macro. The CanonNode path supplies no table: an external
+  ## subject may define its own same-named `const`, so name-only resolution is
+  ## not sound there. A supplied entry is inlined only when the name is neither
+  ## a parameter nor a local binding; otherwise local shadowing wins.
   let name = stripGensym(n.strVal)
+  if name notin ctx.typeEnv:
+    var shadowed = false
+    for b in ctx.bindings:
+      if b.name == name:
+        shadowed = true
+        break
+    if not shadowed:
+      for kv in ctx.kernelConsts:
+        if kv.name == name:
+          return irLit(kv.value)
   irVar(name, ctx.typeEnv.getOrDefault(name, irTypeBitVec64()))
 
 func inferFieldAccessType(obj: IRExpr; fieldName: string): IRType =
@@ -1427,7 +1440,7 @@ func scopedLossEvidence(ctx: IrContext): (bool, bool) {.raises: [].} =
     if not b.lossFree: bindingsClean = false
   (clean, ctx.lossySeen and clean and bindingsClean)
 
-func convertFuncDef*(n: NimNode): IRFuncDef =
+func convertFuncDef*(n: NimNode; kernelConsts: seq[tuple[name: string; value: int64]] = @[]): IRFuncDef =
   ## Converts a Nim function/procedure definition AST node (nnkFuncDef | nnkProcDef)
   ## to IRFuncDef.
   ## nnkMethodDef is intentionally excluded: dynamic dispatch (vtable) is outside the static proposition-extraction scope.
@@ -1466,6 +1479,7 @@ func convertFuncDef*(n: NimNode): IRFuncDef =
   # Body (index 6)
   let bodyNode = n[6]
   var ctx = initIrContext(name, params)
+  ctx.kernelConsts = kernelConsts
   for u in unsignedNames: ctx.unsignedParams.incl(u)
   let body = convertBody(bodyNode, ctx)
   # Detect recursion
