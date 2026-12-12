@@ -123,6 +123,34 @@ type
     timeoutNodes*: seq[SorterNodeId]
     timeoutImpactNodes*: seq[SorterNodeId]
     executionStats*: OrchestrationExecutionStats
+
+func hasVerifiedReuseBasis*(row: OrchestrationNodeReport): bool {.raises: [].} =
+  ## Structural fail-closed gate for primed/pre-frontier reuse rows: only a
+  ## verified cache hit carrying a complete NodeReuseRecord may be admitted as
+  ## an observed REUSED candidate. A row with any missing basis component is
+  ## not primeable (the accounting reducer still re-verifies the record
+  ## against the current context; this gate keeps incomplete rows out of the
+  ## required/eligibility set in the first place).
+  row.status == orchestrationVerified and
+    row.cacheHit and
+    row.subjectFingerprint.len > 0 and
+    row.reuseRecord.hasRecord and
+    row.reuseRecord.subjectFingerprint == row.subjectFingerprint and
+    row.reuseRecord.workUnitFingerprint.len > 0 and
+    row.reuseRecord.sourceClosureDigest.len > 0 and
+    row.reuseRecord.toolchainDigest.len > 0 and
+    row.reuseRecord.contractDigest.len > 0 and
+    row.reuseRecord.workUnitExecutionConfigDigest.len > 0 and
+    row.reuseRecord.executionBundleFingerprint.len > 0 and
+    row.reuseRecord.executionConfigDigest.len > 0 and
+    row.reuseRecord.toolchainIdentity.len > 0 and
+    row.reuseRecord.artifactRef.len > 0 and
+    row.reuseRecord.contentDigest.len > 0 and
+    row.reuseRecord.artifactVerified and
+    row.reuseRecord.recordedStatus in ["verified", "inductive_valid"] and
+    row.reuseRecord.leanCompilerVerified and
+    row.reuseRecord.validatedAtEpoch.len > 0
+
 ## Node Failure Reason.
 func nodeFailureReason*(status: OrchestrationNodeStatus): string {.raises: [], axiom: ["(assert (and orchestrationVerified orchestrationProofFailed orchestrationVacuousContradiction orchestrationTimedOut orchestrationBlocked orchestrationPreSievedUnverifiable orchestrationSkippedByTheory orchestrationNotVerifiable orchestrationNoObligation))", "orchestrationVerified ∧ orchestrationProofFailed ∧ orchestrationVacuousContradiction ∧ orchestrationTimedOut ∧ orchestrationBlocked ∧ orchestrationPreSievedUnverifiable ∧ orchestrationSkippedByTheory ∧ orchestrationNotVerifiable ∧ orchestrationNoObligation"].} =
   case status

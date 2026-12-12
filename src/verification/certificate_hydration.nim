@@ -83,7 +83,7 @@ func certificateArtifactEvidence*(node: JsonNode): CertificateArtifactEvidence {
   result.verified = result.leanCompilerVerified and
     (result.status == "certGreen" or result.status == "certVerifiedAxiom")
 
-proc certificateHydrationRecord(
+proc certificateHydrationRecord*(
   node: JsonNode;
   path: string
 ): tuple[nodeId: string, record: CertificateHydrationRecord] {.

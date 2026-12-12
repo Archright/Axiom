@@ -7,6 +7,8 @@
 ##   4. loadVerifiedAxiomsFromProofVault extracts smtlib2 formulas.
 
 import std/[unittest, os, json, options, tables, strutils]
+import cli/wf_render
+import core/orchestrator/orchestrator_types
 import core/sorter/sorter_core
 import core/topology/topology_engine
 import core/topology/topology_types
@@ -18,6 +20,7 @@ import core/utils/io_utils
 import core/axiom_pragmas
 import verification/accounting/run_accounting
 import verification/obligation/identity
+import verification/obligation/verification_decision_authority
 import verification/verified_set_hydration
 
 let
@@ -68,6 +71,40 @@ proc writeCert(path: string; node: JsonNode) =
 proc makeContentResolver(content: string): ModuleContentResolver =
   result = proc(modulePath: string): Option[string] {.raises: [], noSideEffect.} =
     some(content)
+
+proc canonicalTestFingerprint(): string =
+  canonicalWorkUnitFingerprint(testSourceClosure, testToolchain,
+    testContract, testExecutionConfig)
+
+proc makeReuseIdentity(): WorkUnitIdentity =
+  WorkUnitIdentity(
+    sourceClosureDigest: SourceClosureDigest(testSourceClosure),
+    toolchainDigest: ToolchainDigest(testToolchain),
+    contractDigest: ContractDigest(testContract),
+    executionConfigDigest: ExecutionConfigDigest(testExecutionConfig),
+    fingerprint: WorkUnitFingerprint(canonicalTestFingerprint()))
+
+proc makeReuseCertificate(functionName, sourceHash: string): JsonNode =
+  %*{
+    "modulePath": "src/mod.nim",
+    "functionName": functionName,
+    "status": "certGreen",
+    "kernel": true,
+    "sourceHash": sourceHash,
+    "solverMeta": {"leanCompilerVerified": true},
+    "solverStatus": "unsat",
+    "verificationTier": "lean-verified",
+    "vcHash": "dummy-vc-hash",
+    "winningStrategy": "lean-replay",
+    "reuseContract": "workunit-v1",
+    "sourceClosureDigest": testSourceClosure,
+    "toolchainDigest": testToolchain,
+    "contractDigest": testContract,
+    "workUnitExecutionConfigDigest": testExecutionConfig,
+    "workUnitFingerprint": canonicalTestFingerprint(),
+    "executionBundleFingerprint": testCtx.executionBundleFingerprint,
+    "executionContractDigest": testCtx.executionConfigDigest
+  }
 
 suite "VerifiedSetHydration":
 
@@ -205,4 +242,46 @@ suite "VerifiedSetHydration":
       expectedIdentities = {"src/mod.nim::ok": testIdentity}.toTable,
       reuseContext = testCtx)
     check axioms.hasKey("src/mod.nim::ok")
+    removeDir(tmpDir)
+
+  test "pre-frontier hydration returns a row that satisfies verifyReuseRecord":
+    let tmpDir = getTempDir() / ("axiom_hydration_rows_" & $getCurrentProcessId())
+    discard existsOrCreateDirOpt(tmpDir)
+    writeCert(tmpDir / "ok.json", makeReuseCertificate("ok", contentHash))
+    let resolver = makeContentResolver(moduleContent)
+    let hydrated = hydrateVerifiedSetWithRows(tmpDir, snapshot, analysis, resolver,
+      testScope, expectedIdentities = {"src/mod.nim::ok": makeReuseIdentity()}.toTable,
+      reuseContext = testCtx)
+    let nodeId = nodeIdForSorter(snapshot, sorterNodeId("src/mod.nim::ok"))
+    check nodeId.isSome and hydrated.verified.contains(nodeId.get())
+    check hydrated.reuseRows.len == 1
+    check sorterNodeIdString(hydrated.reuseRows[0].nodeId) == "src/mod.nim::ok"
+    check hydrated.reuseRows[0].cacheHit
+    var report = OrchestrationReport()
+    report.nodeReports = hydrated.reuseRows
+    let wave = jsonFromOrchestrationReport(report)
+    let verdict = verifyReuseRecord(wave["nodeReports"][0], testCtx)
+    check verdict.ok
+    if not verdict.ok:
+      checkpoint("reasons: " & verdict.reasons.join("; "))
+    let runResult = buildCanonicalRunResult(@[wave],
+      %*{"src/mod.nim::ok": "elProofCandidate"}, @[newSeq[string]()], testCtx)
+    check runResult.runAccounting.satisfiedByReused == 1
+    let outcome = evaluateRunOutcome(runResult.runAccounting,
+      NoObligationProvenance(), false)
+    check outcome.verdict == vrPass
+    check outcome.basis == rbReused
+    removeDir(tmpDir)
+
+  test "pre-frontier hydration emits no row for a mismatched reuse identity":
+    let tmpDir = getTempDir() / ("axiom_hydration_rows_mismatch_" & $getCurrentProcessId())
+    discard existsOrCreateDirOpt(tmpDir)
+    writeCert(tmpDir / "ok.json", makeReuseCertificate("ok", contentHash))
+    let resolver = makeContentResolver(moduleContent)
+    let hydrated = hydrateVerifiedSetWithRows(tmpDir, snapshot, analysis, resolver,
+      testScope, expectedIdentities = {"src/mod.nim::ok": testIdentity}.toTable,
+      reuseContext = testCtx)
+    let nodeId = nodeIdForSorter(snapshot, sorterNodeId("src/mod.nim::ok"))
+    check hydrated.reuseRows.len == 0
+    check nodeId.isNone or not hydrated.verified.contains(nodeId.get())
     removeDir(tmpDir)

@@ -38258,6 +38258,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/orchestrator/orchestrator_report_types.nim",
+      "name": "hasVerifiedReuseBasis",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/core/orchestrator/orchestrator_report_types.nim",
       "name": "nodeFailureReason",
@@ -148493,6 +148508,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Option OrchestrationNodeReport",
+      "module": "src/verification/verified_set_hydration.nim",
+      "name": "buildPreHydratedReuseRow",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[OrchestrationNodeReport]",
+      "smtSort": "(Option OrchestrationNodeReport)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/verified_set_hydration.nim",
       "name": "certAxiomLinked",
@@ -148611,6 +148641,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "HydratedVerifiedSet",
+      "module": "src/verification/verified_set_hydration.nim",
+      "name": "hydrateVerifiedSetWithRows",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "HydratedVerifiedSet",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/verified_set_hydration.nim",
       "name": "isVerifiedCertificateStatus",
@@ -148650,6 +148694,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option HydrationCandidate",
+      "module": "src/verification/verified_set_hydration.nim",
+      "name": "readHydrationCandidate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[HydrationCandidate]",
+      "smtSort": "(Option HydrationCandidate)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,

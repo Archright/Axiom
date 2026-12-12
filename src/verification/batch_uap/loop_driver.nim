@@ -881,7 +881,8 @@ proc runBatchUapOrchestration*(
   skipIrPipeline: bool = false;
   kernelTotal: int = 0;
   targetVkd: string = ""; fresh: bool = false; certDir: string = ""; sourceRoot: string = "";
-  workUnitIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity](); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext()
+  workUnitIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity](); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext();
+  preHydratedRows: seq[OrchestrationNodeReport] = @[]
 ): BatchUapReport {.raises: [CatchableError, IOEffect], axiomEffect: IOEffect, tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
   if not verifyInfrastructure():
     logError("loop_driver", "Pre-flight check failed. Set AXIOM_SKIP_SOLVER_CHECK=1 to bypass.")
@@ -1002,6 +1003,25 @@ proc runBatchUapOrchestration*(
 
   var state = initialState
   var report = OrchestrationReport()
+  # workunit_fingerprint_cas_contract §2.5 Phase 1b (#697): pre-frontier vault hydration rows are
+  # primed observations (the same mechanism the certificate-hydration pre-pass
+  # uses). They carry the REUSED basis the accounting reducer must see and are
+  # excluded from the depth node limit by the primedReportCount snapshot below.
+  # Fresh mode never primes them (no prior result may satisfy a unit), and a row
+  # without a complete verified reuse basis recorded under this run's context is
+  # never primeable (fail-closed; no speculative reuse).
+  if not fresh:
+    for row in preHydratedRows:
+      if not hasVerifiedReuseBasis(row):
+        continue
+      if row.reuseRecord.executionBundleFingerprint !=
+          reuseContext.executionBundleFingerprint or
+          row.reuseRecord.executionConfigDigest != reuseContext.executionConfigDigest or
+          row.reuseRecord.toolchainIdentity != reuseContext.toolchainIdentity or
+          row.reuseRecord.validatedAtEpoch != reuseContext.currentEpoch:
+        continue
+      report.nodeReports.add(row)
+      inc report.executionStats.cacheHitCount
   var persistFailures: seq[string] = @[]  ## R8: promotable-cert promotion failures (persist FAIL accumulator)
   ## IR pipeline failures are verification failures of their own kernel units,
   ## NOT persist failures: R8's persist leg covers a VERIFIED node whose
