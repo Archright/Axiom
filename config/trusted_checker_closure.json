@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a39171b44a0da7f9ec97b2ed1ce45d43140e059a"
+      "sha": "8ac6ab54b43de140299e4945d3f877b5498d3943"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -1294,7 +1294,7 @@
     "src/core/orchestrator/orchestrator_topology_worker.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "62e06927e69c08e08520508c2e7a59393416c778"
+      "sha": "efc0072127021ea40c92853f26de891e8ed82f0a"
     },
     "src/core/orchestrator/orchestrator_types.nim": {
       "mode": "100644",
@@ -1939,7 +1939,7 @@
     "src/core/trusted/ast_to_ir.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7ec0edfdb8664349de5513c59194dc305108bd5c"
+      "sha": "36414c2d0ed4286af221e465b2061d1d21262825"
     },
     "src/core/trusted/authoritative_hydration.nim": {
       "mode": "100644",
@@ -1974,7 +1974,7 @@
     "src/core/trusted/axiom_pragmas_macros.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3e36be04ea86f593afbb9937162f3a18d20884ef"
+      "sha": "6529034043a11426bd6be91306970e896bf52a06"
     },
     "src/core/trusted/axiom_pragmas_procs.nim": {
       "mode": "100644",
@@ -2199,7 +2199,7 @@
     "src/core/trusted/private/ir_to_smt_chunk3.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "235c32a5cb5f4705a6c7d89d118d8995ecb2536d"
+      "sha": "95955bbc3e081f06de943e25092ff90ce6390685"
     },
     "src/core/trusted/private/loop_transition_lowering.nim": {
       "mode": "100644",
@@ -2629,7 +2629,7 @@
     "src/core/utils/constants.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0d3de4840adf0b1d2fe58a1b641df5b12a910ef7"
+      "sha": "f1a80995be23baf0b69e6ca8db43c39df85139f8"
     },
     "src/core/utils/debt_params.nim": {
       "mode": "100644",
