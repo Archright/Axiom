@@ -88,7 +88,7 @@ Measured on the #1214 candidate and recorded in the PR:
 
 | Check | Result |
 |---|---|
-| `lake build ircheck` | success |
+| Lean IR checker build (`lake build ircheck`) | completed with exit code 0 |
 | `tests/verification/test_extraction_agreement.nim` | 41 checks, 0 skipped; tail value-if `eaAgree`; `ckIfExpr` remains `EA_UNSUPPORTED` |
 | real source differential `safeSpeedupRatioCore` | `eaAgree`, Nim/Lean digest `7b58b9bcf88de23aa6ed759e3fdad6699323ac3d9d3ac654fca22ec032e11bea` |
 | `make check-arch` | no violations |
