@@ -1,7 +1,7 @@
 # #697 / DEBT#548 — Cache Invalidation Recovery and Reuse-Identity Completeness (Design)
 
-**Status**: DRAFT — planning only. This document changes no code, gate, contract, or trust surface.
-**Date**: 2026-12-06
+**Status**: ACCEPTED (2026-12-12) — scope-limited to PR-E1 (`normalizeMaxWorkers` only, `proximityScore` `UNREACHABLE`/out-of-scope) and a separate PR-E2 CI epoch cutover. D1–D5 ratified by ADR-0058. This document changes no code, gate, contract, or trust surface.
+**Date**: 2026-12-06; scope ratification 2026-12-12.
 **Base**: analysis snapshot `origin/main = fee4330d8c57b63a220cee957d5bc5bd529959dd`; rebased onto `origin/main = 378b28d37dff9e55cf88b32ce7caae003961153a`
 **Issue**: #697 (`DEBT#548`, `PRODUCT_TRUTH`, `high`, source `vs_perf_attr_2026-11-16`)
 **Related SSOT**: `docs/spec/strict_completeness_binding.md` §5.2a; `docs/spec/workunit_fingerprint_cas_contract.md` §6.1; `docs/spec/productization_contract.md` §6b and the v1 CLI Exit-State Contract; `docs/spec/verification_density.md`; `docs/evidence/vs_vkd1_current_engine_recovery_campaign_2026-11-13.md` §1.2/§4; `src/cli/cli_types.nim:182`; `src/cli/vkd_sync_cli.nim`; `.github/workflows/axiom-operational-slice.yml`; `Makefile:1437-1536`.

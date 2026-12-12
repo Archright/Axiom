@@ -1575,3 +1575,29 @@ the decision leg.
 5. **Residual fact**: A22 restores only the landability of the C1b fail-closed subject-admission slice. It does not add C1a rework, PR-D/PR-E, the C2 full-scope fresh-exit contract, or any VKD/cache-hit claim.
 
 **Approval record (slot)**: Amendment A22 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19/A20/A21 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-12. Basis: the owner's explicit point-in-time approval of the C1b plan in the 2026-12-12 session (no blanket or standing approval), subject to the merge_group `ROT_ALLOWLIST` measurement confirming exactly the two companion paths.
+
+## Amendment A23 (2026-12-12)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by six enumerated paths, ratifying the #696 tail-position `ckIfStmt` wire-support rotation that landed in PR #1214. Decision binding. The main text is not rewritten; this amendment only appends.
+
+> Basis: PR #1214 (`workstream/696-ckifstmt-tail-wire`, base `b5437739c568afd66dbe6f795f97e41f69d7b9b3`, merge `60b9e236bcacb670dbe793809e7d2b623fb037dc`). The delta changes the existing trusted-closure member `src/verification/ast_wire.nim` and the independent Lean reference extractor `proofs/IR/ReferenceExtractor.lean`; `src/cli/merge_cli.nim` (this amendment) and `config/trusted_checker_closure.json` are closure members/pin. The already-allowed paths are the two closure members themselves, `config/trusted_checker_closure.json` (rotation pin), `src/generated/type_registry_metadata.json` (A6), and `docs/adr/**` (`RotationAdrGlob`); this record also edits `tests/cli/test_merge_cli.nim` (A2 companion). The six registered companions are the independent Lean extractor, the differential/unit wire test, the continuity-contract addendum, the operational-slice pinned fresh-prove counts, the re-emitted exact-inventory baseline, and the preregistration evidence. The registration already landed in `RotationAllowlistExtra`; this record supplies the missing decision record and tests and does not widen the allowlist.
+> Rotation subject: extend the certified-subset wire codec and the independent Lean reference extractor to the tail-position value form of `ckIfStmt` -- the function body's last statement, a required `ckElse`, and one expression per branch -- while preserving early-return encoding, `ckIfExpr` rejection, fail-closed boundaries, and exit codes. This amendment adds no full-scope fresh-prove exit 0, certificate re-prove, VKD, or cache-hit claim.
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration)**: register the following six paths in `RotationAllowlistExtra`:
+
+   - `.github/workflows/axiom-operational-slice.yml`
+   - `data/proof_ratchet_baseline.json`
+   - `docs/evidence/rotation_allowlist_ckifstmt_wire_prereg_2026-12-12.md`
+   - `docs/spec/certification_continuity_contract.md`
+   - `proofs/IR/ReferenceExtractor.lean`
+   - `tests/verification/test_extraction_agreement.nim`
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` remains outside the allowlist, and A23 adds no new production `src/` path. Enumeration only, no globs (A4 rule): there is no prefix expansion of `.github/workflows/`, `data/`, `docs/evidence/`, `docs/spec/`, `proofs/`, or `tests/verification/`. The `.github/workflows/axiom-operational-slice.yml` registration is exact and does not authorize any other workflow path.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. Registering six paths in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry; A23 is therefore recorded as an authorization expansion of exactly six paths, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A23 rotation companion (ckIfStmt tail wire)`): the #1214 10-path delta qualifies; the A23 amendment delta qualifies; unregistered siblings under `.github/workflows/`, `data/`, `docs/evidence/`, `docs/spec/`, `proofs/`, and `tests/verification/` still deny `ROT_ALLOWLIST` (exact string match, not a prefix); A23 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (landed in PR #1214 -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended closure members (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged. This record adds the missing ADR entry and tests; it does not change the already-landed allowlist.
+
+5. **Residual fact**: A23 ratifies only the #1214 wire-set rotation. It does not close #696 (fresh full-scope prove and certificate re-prove remain separate evidence work), does not close #1208, and adds no PR-E, VKD, or cache-hit claim.
+
+**Approval record (slot)**: Amendment A23 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19/A20/A21/A22 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-12. Basis: the owner's explicit point-in-time approval of PR-E0 (A23 ADR record + A23 tests + #1214 epoch record) in the 2026-12-12 session (no blanket or standing approval). The six-path registration already landed in PR #1214; this record and its tests do not add or widen any path.

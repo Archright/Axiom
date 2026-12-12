@@ -6,3 +6,4 @@
 - Add jsonEscape() proc for proper JSON string escaping in agent_bypass_commit.nim
 - Fix broken JSON in data/bypass_audit.jsonl line 2 (literal newlines → \n)
 - Prevents shell injection via multiline commit messages"}
+{"ts":1797073800,"reason":"PR-E0 docs/test-only: pre-existing LeanKernelVerification perf regression (353290us vs 302646us baseline, +16.7%); owner-authorized break-glass","pubkey":"7C4B5B2EDC22D0B7","type":"agent-bypass-commit","commit_msg":"docs(697): record A23 rotation and #1214 CI epoch"}
