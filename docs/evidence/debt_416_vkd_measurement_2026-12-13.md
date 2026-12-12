@@ -14,7 +14,7 @@
 | `data/verification_scope.lock` | scope | `kernel_total=30`, `vksTotal=18`, `kernel_exempt_symbols=12` |
 | `config/readiness_policy.json` | `r7.vkdContract.vksSize` | `18` (`kernel 30 - exempt 12`) |
 
-Canonical VKD = **1/18**; raw kernel coverage = **1/30**.
+The canonical VKD measurement is one verified symbol out of eighteen, and the raw kernel coverage measurement is one verified symbol out of thirty.
 
 ## 2. Historical values (stale, preserved as history)
 
