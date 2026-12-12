@@ -56,6 +56,9 @@
 # D6 ledger-list reads are bounded and fail closed on exhaustion; admission-check
 # and release-ship install the canonical tier-2 libpcre pin. TWS/manifest
 # productionExecutionPin = admission-check blob 81829f82 (content commit A).
+# Epoch N+24 caller activation (2026-12-12, #1235 follow-up): both admission-check
+# calls @3c3093d8 — binds the core-purity build_env seed blob 5bd930f0; TWS and
+# epoch productionExecutionPin stay 5bd930f0. certificate-mint pin unchanged.
 # FORWARD (2026-09-29, recovery D3): repair PR #331/#332/#333/#334 landed —
 # return K to N+5 shape (both wrappers @c55f0482e — ircheck consumption + P3 mkdir
 # + libpcre3 parity prepare·publish). N+5 is incomplete until recovery E's acceptance green
@@ -540,7 +543,7 @@ jobs:
       pull-requests: read
       id-token: write
       attestations: write
-    uses: Archright/Axiom/.github/workflows/admission-check.yml@9d31ea48a399a711fae441f550076278369ce3f4
+    uses: Archright/Axiom/.github/workflows/admission-check.yml@3c3093d87d59aa8d59302ac0f9621c913b6f5a89
     with:
       stage: attest
       baseSha: ${{ needs.anchor-resolve.outputs.B_STAR || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
@@ -605,7 +608,7 @@ jobs:
       baseArtifactId: ${{ needs.attest.outputs.baseArtifactId }}
       baseArtifactDigest: ${{ needs.attest.outputs.baseArtifactDigest }}
       baseManifestSha256: ${{ needs.attest.outputs.baseManifestSha256 }}
-      expectedSignerDigest: "9d31ea48a399a711fae441f550076278369ce3f4"
+      expectedSignerDigest: "3c3093d87d59aa8d59302ac0f9621c913b6f5a89"
 
   # ──────────────────────────────────────────────────────────────
   # mint-publish — certificate-mint callee wrapper (SL-04, epoch N+5 promotion).
@@ -778,7 +781,7 @@ jobs:
       pull-requests: read
       id-token: write
       attestations: write
-    uses: Archright/Axiom/.github/workflows/admission-check.yml@9d31ea48a399a711fae441f550076278369ce3f4
+    uses: Archright/Axiom/.github/workflows/admission-check.yml@3c3093d87d59aa8d59302ac0f9621c913b6f5a89
     with:
       stage: verdict
       baseSha: ${{ needs.anchor-resolve.outputs.B_STAR || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
