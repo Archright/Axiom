@@ -7,7 +7,6 @@ import std/[os, options, strutils]
 import verification/lean_repl_bridge
 import personas/legislator
 import check_lean_vacuity_v2
-import src/engine/profiler
 
 type
   VCPipelineResult* = object
@@ -41,8 +40,7 @@ proc solveTheoremVC*(leanFilePath, theoremName: string): VCPipelineResult {.axio
       content = injectTactic(content, tactic)
       writeFile(leanFilePath, content)
 
-    let vcResult = profileBlock("Lean 4 Kernel Verification", 2000):
-      runLeanKernel(leanFilePath)
+    let vcResult = runLeanKernel(leanFilePath)
 
     case vcResult.status
     of psVerified:

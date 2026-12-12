@@ -745,7 +745,6 @@
     "src/engine/atomic_ops.nim": "infrastructure",
     "src/engine/dag_executor.nim": "infrastructure",
     "src/engine/engine.nim": "infrastructure",
-    "src/engine/profiler.nim": "infrastructure",
     "src/engine/proof_aggregator.nim": "domain",
     "src/engine/proof_certificate.nim": "domain",
     "src/engine/proof_injector.nim": "domain",

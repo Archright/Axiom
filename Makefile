@@ -114,7 +114,7 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/test_axiom_impl_void.
                   tests/unit/ast_to_ir_test.nim tests/unit/feature_manifest_determinism_test.nim \
                   tests/test_ir_generator.nim tests/test_ast_hash_whitespace.nim \
                   tests/test_axiom_ir.nim tests/test_best_effort_pragma.nim \
-                  tests/test_gate_macro.nim tests/test_profiler.nim tests/test_state_ledger.nim \
+                  tests/test_gate_macro.nim tests/test_state_ledger.nim \
                   tests/unit/test_debt_issue_reconciler.nim \
                   tests/unit/test_nimtry_sidecar_consistency.nim \
                   tests/unit/test_nimtry_repo_root.nim \
@@ -206,7 +206,7 @@ TESTS_FAST_UNIT += tests/unit/stage3_schema_identity_test.nim \
                    tests/unit/stage3_evidence_test.nim
 
 
-.PHONY: check-push-admissibility-integrity test perf-check bench-cost-probe verify-all meta-gate registry-check env-check doc-path-validator check-determinism check-mutation-harness check-decision-binding check-topology-drift check-decision-graph-drift check-git-purity check-manifest-consistency check-scope-consistency check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction check-merge-admission-cert-mirror sloc-verify check-quality-gate local-verify-static local-verify-static-full local-verify-static-ci check-toolchain-pin check-build-state-coherence check-binary-liveness local-verify-contract-exact check-mcp check-cert-integrity check-cert-integrity-fast check-readiness-start readiness-collect check-workflow-shell-syntax promote-assets promote-assets-apply test-fast test-fast-one test-fast-kernel check-docs-text test-panics-exit-contract perf-baseline clean-cache clean-test-cache clean-release-cache build verify-contract verify-contract-unit verify-contract-release-e2e ci-compile ci-bootstrap-cheap test-gateway-identity-gate gate-binaries validate-root-layout
+.PHONY: check-push-admissibility-integrity test bench-cost-probe verify-all meta-gate registry-check env-check doc-path-validator check-determinism check-mutation-harness check-decision-binding check-topology-drift check-decision-graph-drift check-git-purity check-manifest-consistency check-scope-consistency check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction check-merge-admission-cert-mirror sloc-verify check-quality-gate local-verify-static local-verify-static-full local-verify-static-ci check-toolchain-pin check-build-state-coherence check-binary-liveness local-verify-contract-exact check-mcp check-cert-integrity check-cert-integrity-fast check-readiness-start readiness-collect check-workflow-shell-syntax promote-assets promote-assets-apply test-fast test-fast-one test-fast-kernel check-docs-text test-panics-exit-contract clean-cache clean-test-cache clean-release-cache build verify-contract verify-contract-unit verify-contract-release-e2e ci-compile ci-bootstrap-cheap test-gateway-identity-gate gate-binaries validate-root-layout
 
 # ── Φ1: Build Metadata Prerequisite ──────────────────────────────────────────
 # build_metadata.json must exist before config.nims can staticRead it.
@@ -1647,31 +1647,6 @@ gate-binaries: $(GATE_LIVENESS_BINS) gate-runners bin/layer_enforcement_gate bin
 test:
 	@echo "[AXIOM GATE] Running E2E Verification Suite..."
 	@nim c -r tests/test_contract_pipeline.nim
-	@$(MAKE) perf-check
-
-# data/benchmarks/perf_latest.json is an untracked execution artifact
-# (gitignored): stage 1 regenerates it in place on every run, so repeated
-# gate runs leave `git status` clean. Only the baselines are versioned —
-# perf-baseline below stays the explicit-only writer of perf_baseline.json.
-#
-# Ordering is load-bearing: both stages below consume the artifact that
-# stage 1 writes, so neither may move ahead of the harness (nor be wired into
-# a target that runs without a measurement — a fail-closed checker on an
-# absent artifact is a guaranteed false red on every clean checkout).
-# perf-check is the sole in-tree caller of check-perf: without it the budget
-# validator is orphaned and rots (#350).
-perf-check:
-	@nim c -r tools/perf_measure.nim latest
-	@nim c -r tools/perf_checker.nim --baseline:data/benchmarks/perf_baseline.json --latest:data/benchmarks/perf_latest.json --max-regression:5.0
-	@$(MAKE) check-perf
-
-# perf-baseline은 EXPLICIT-ONLY다: 그 어떤 타깃도 이 타깃에 의존해서는 안 된다.
-# tools/perf_measure.nim baseline (min-of-5)으로 data/benchmarks/perf_baseline.json을
-# 재생성한다. 자동 복구 경로(CI 레인, make test, self-heal)로 연결되는 것은 금지다 —
-# 자동 갱신되는 baseline은 실제 회귀를 조용히 세탁한다(§0.9 theater).
-# baseline은 인간의 명시적 판단으로만 움직인다.
-perf-baseline:
-	@nim c -r tools/perf_measure.nim baseline
 
 bench-cost-probe:
 	@nim c -r --hints:off tools/benchmark_cost_probe.nim
@@ -1846,7 +1821,6 @@ test-unit:
 	@nim c -r tests/test_axiom_ir.nim
 	@nim c -r tests/test_best_effort_pragma.nim
 	@nim c -r tests/test_gate_macro.nim
-	@nim c -r tests/test_profiler.nim
 	@nim c -r tests/test_state_ledger.nim
 	@nim c -r tests/unit/feature_manifest_determinism_test.nim
 	@nim c -r tests/ci/test_derive_checker_closure.nim
@@ -1938,7 +1912,7 @@ test-workflow-jq-contracts: ## workflow jq 데이터 계약 셀프테스트 (라
 .PHONY: test-workflow-jq-contracts
 
 test-vc-pipeline:
-	@nim c -d:axiomProfile -r tests/test_vc_complete.nim
+	@nim c -r tests/test_vc_complete.nim
 
 check-vacuity:
 	@echo "[GATE] Running Vacuity Check on test fixtures..."
@@ -2035,7 +2009,7 @@ pre-commit: ## [Axiom v5.1] Compile-time overhead zero — all tools pre-built, 
 	@echo "✅ [Axiom v5.1] Pre-commit integrity fixed. Safe to git commit."
 
 # ── Φ2: Fail-Closed Paradigm Shift CI Scanners ──────────────────────────────────────────
-.PHONY: check-nim-theater check-lean-vacuity check-vacuity check-vacuity-simple check-perf doc-path-validator preflight-script-scan
+.PHONY: check-nim-theater check-lean-vacuity check-vacuity check-vacuity-simple doc-path-validator preflight-script-scan
 
 check-nim-theater: bin/check_nim_theater ## Static theater pattern scan (Nim code)
 	@echo "=== [Φ2a] Nim Theater Pattern Scan ==="
@@ -2088,9 +2062,6 @@ bin/doc_path_validator: tools/ci/doc_path_validator.nim $(SRC_LINKED_TOOL_SRCS)
 doc-path-validator: bin/doc_path_validator ## Validate documentation file path references (fail-closed; DEBT#403 FIXED)
 	@echo "=== [Φ2d] Doc Path Validator ==="
 	bin/doc_path_validator
-
-check-perf:
-	@$(NIM) c -r -o:bin/check_perf tools/ci/check_perf.nim
 
 bin/preflight_script_scan: tools/ci/preflight_script_scan.nim
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
