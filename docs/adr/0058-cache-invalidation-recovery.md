@@ -74,5 +74,5 @@ No baseline movement is authorized by this record.
 - `docs/spec/workunit_fingerprint_cas_contract.md`
 - `docs/spec/strict_completeness_binding.md` §5.2a
 - `docs/spec/verification_density.md`
-- issue #697 (`DEBT#548`), issue #672 (`DEBT#416`)
+- Tracking: #697 and #672.
 - ADR-0025 (rotation/closure), ADR-0053 (resource exhaustion), ADR-0057 (N+23)
