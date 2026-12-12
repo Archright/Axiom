@@ -720,6 +720,76 @@ a seeded lock declaring a `rust_targets[].module` it does not carry (a different
 fixture) with `INVALID_INPUT` (exit 3) -- a fail-closed observation of lock->file
 binding. This is evidence of the **product execution axis (#1-8)**, not a readiness GO; the registry `exists:false` stands, so **Rust lane = NOT READY**.
 
+### §10.8 Batch orchestration — declared-manifest mode (v1 amendment, 2026-12-13)
+
+Status: amendment enabling #981 (whole-crate / multi-target orchestration). Per ADR-0051
+§3-2, widening the #226 one-target scope requires a written amendment before implementation;
+this section is that amendment. It declares the contract and the acceptance obligations of
+the implementing PR, and claims no implementation. Until that PR lands, the observed behavior
+(multi-candidate execution with a single-target §6c identity only) remains an observation,
+not this contract.
+
+**1. Batch scope = the declared manifest.**
+- `--target <name>` is unchanged v1 addressing: exactly one match; a declared target is
+  issued, an undeclared target runs the declaration-free guard lane
+  (`rust_certified_subset.md` §4).
+- Without `--target`, the candidate set is exactly the lock's `rust_targets`
+  (`data/verification_scope.lock`, `rust_certified_subset.md` §2 scope lock), in declaration
+  order. The lock IS the target manifest; no separate manifest file and no new CLI flag are
+  introduced (R5, §7). The former implicit "all extractable declarations" scan was never
+  declared contract (v1 required exactly one target); undeclared symbols stay reachable only
+  through an explicit `--target` guard attempt.
+- An absent or empty `rust_targets` in batch mode fails closed (`INVALID_INPUT`).
+- `features` remains the lock-wide uniform extraction set — the batch feature identity;
+  per-target feature sets remain impossible by construction (§2 and §6c v3).
+
+**2. Identity.** A batch row's claim identity is the target identity
+`(module, symbol, sourceHash, irHash)` (§10.2, §6a). Certificate paths and state-root
+locations are pointers, never identity (paths are volatile, §6). `identityDigest` is
+per-issuance (it includes the engine build) and is not a batch key.
+
+**3. Execution isolation.** Per-target artifacts (execution workspace, §6c identity sidecar,
+per-target logs) live under a state root that is a deterministic function of
+`(projectAbs, module, symbol)`:
+`<AXIOM_STATE_DIR>/.axiom/rust-lane/<sha256Hex(projectAbs)[0..15]>/targets/<sha256Hex(module || 0x00 || symbol)>/`.
+One target's failure, stale artifact, or partial write MUST NOT change another target's
+identity or artifacts. Certificates stay in the shared project vault (content-addressed; the
+§6c v3 single-target sidecar path is unchanged). The vault is shared because certificate
+identity is content-addressed: per-target vaults would fragment the trust journal without
+adding isolation.
+
+**4. Resume.** A batch re-run MAY reuse an existing certificate instead of re-proving, only
+when the vault manifest row and the certificate agree with the current target on
+`(module, symbol, irHash, propositionHash)` and on the toolchain/extraction identity. A
+reused row reports its normal `status` and identity plus `"reused": true`; reuse changes no
+claim and no exit code. Any mismatch re-proves; an ambiguous or malformed existing artifact
+fails that target closed — never a silent skip.
+
+**5. Aggregate report.** The batch emits ONE `axiom.report.v1` document (no new
+schemaVersion). `targets[]` carries one row per DECLARED target in declaration order, each
+`{name, module, irHash, status, reason, reused?}`; `coverage.addressable` equals the declared
+batch size while `coverage.total` stays the measured raw declaration count; `summary` is
+unchanged. The status vocabulary and the exit code are the existing
+`axiom.rust-lane.exit.v1` (see the v1 CLI Exit-State Contract notes): `unknown` is
+unresolved (not success), `failed` is a verification failure, `error` is blocking. `unknown`
+(out-of-subset / guard) and `failed` (confirmed counterexample) remain distinguishable per
+row. A row is present for every declared target even when that target is out-of-subset or fails;
+the report is never truncated to successful rows.
+
+**6. Determinism.** Same (lock, subject tree, feature set, toolchain) ⇒ same row order, same
+per-row identity, same statuses; a clean full re-run is byte-stable after §6 volatile
+stripping, and a resumed run differs only in `reused` flags and timing fields.
+
+**7. Implementation acceptance (binding on the implementing PR).**
+1. One no-`--target` invocation over a multi-target declared lock emits one report with N
+   declared rows and, for every in-subset declared target, its own certificate and its own
+   §6c identity sidecar (path of §3).
+2. A re-run is deterministic (lock in == lock out, same identities) and resumable under §4.
+3. A deliberately failing target leaves passing rows' identity fields byte-identical.
+4. `unknown` and `failed` are distinguishable per row, and the exit code is unchanged.
+5. No new CLI flag, `schemaVersion`, or exit code is introduced; the R5 row for `--target`
+   is unchanged.
+
 ---
 
 ## §11. Upstream Reporting Surface — `ax report --upstream` (2026-10-31)
