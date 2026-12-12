@@ -2,16 +2,23 @@
 
 ## Status
 
-**Proposed — 2026-12-12.** This record fixes the decision shape and the ADR
-number for #697. It does not execute the recovery path, change a gate, or
-claim architect acceptance.
+**Accepted — 2026-12-12 (scope-limited).** This record fixes the decision shape
+and the ADR number for #697. It does not execute the recovery path or change a
+gate; landing the implementation still follows the normal PR, required checks,
+and merge-queue acceptance.
 
 **Authority.** The binding design source is
-`docs/spec/697_cache_recovery_design.md` (DRAFT), issue #697 (`DEBT#548`), and
-issue #672. ADR-0053 is already allocated to resource-exhaustion escalation and
-ADR-0057 to N+23 Phase B caller-pin activation; neither is this decision. This
-record is the next free number, **0058**. Architect ratification is still
-required before PR-E implementation is accepted.
+`docs/spec/697_cache_recovery_design.md` (ACCEPTED, scope-limited), issue #697
+(`DEBT#548`), and issue #672. ADR-0053 is already allocated to
+resource-exhaustion escalation and ADR-0057 to N+23 Phase B caller-pin
+activation; neither is this decision. This record is the next free number,
+**0058**.
+
+**Ratification.** Accepted by wintrover (owner, sole `@Archright/architect`) on
+2026-12-12, scope-limited to PR-E1 (`normalizeMaxWorkers` only, with
+`proximityScore` classified `UNREACHABLE`/out-of-scope) and a separate PR-E2 CI
+epoch cutover. The owner directed PR-E0 (A23 ADR/test/epoch record) to land
+first and #1208 to remain a separate post-PR-E task.
 
 ## Context
 

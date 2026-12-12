@@ -3439,3 +3439,90 @@ suite "adjudicateRotation -- Amendment A22 rotation companion (C1b subject admis
     let anchored = adjudicateRotation(h, b, h, some(b), some(h), a22Delta)
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
+
+suite "adjudicateRotation -- Amendment A23 rotation companion (ckIfStmt tail wire)":
+  # #1214's locally enumerated delta: the wire codec and merge_cli closure
+  # members, the rotation pin, the A6 generated registry, the workflow/baseline
+  # companions, the Lean extractor, the wire test, the contract addendum, and
+  # the A23 preregistration evidence.
+  func a23Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a23b01\tsrc/cli/merge_cli.nim",
+      "100644 blob a23b02\tsrc/verification/ast_wire.nim")
+  func a23PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a23h01\tsrc/cli/merge_cli.nim",
+      "100644 blob a23h02\tsrc/verification/ast_wire.nim")
+
+  let a23Delta = @[
+    ".github/workflows/axiom-operational-slice.yml",
+    "config/trusted_checker_closure.json",
+    "data/proof_ratchet_baseline.json",
+    "docs/evidence/rotation_allowlist_ckifstmt_wire_prereg_2026-12-12.md",
+    "docs/spec/certification_continuity_contract.md",
+    "proofs/IR/ReferenceExtractor.lean",
+    "src/cli/merge_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/ast_wire.nim",
+    "tests/verification/test_extraction_agreement.nim"]
+
+  test "#1214's local candidate delta (10 paths) -> ROTATION (allowlist OK)":
+    let b = a23Pin()
+    let h = a23PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a23Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A23's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a23Pin()
+    let h = a23PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      a23Delta & @["docs/adr/0025-gateway-landing-authority.md",
+        "tests/cli/test_merge_cli.nim"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A23 admits enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a23Pin()
+    let h = a23PinH()
+    for sibling in @[
+      ".github/workflows/axiom-operational-slice-other.yml",
+      "data/proof_ratchet_baseline_extra.json",
+      "docs/evidence/rotation_allowlist_ckifstmt_wire_other.md",
+      "docs/spec/certification_continuity_contract_extra.md",
+      "proofs/IR/ReferenceExtractorExtra.lean",
+      "tests/verification/test_extraction_agreement_extra.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/verification/ast_wire.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A23 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a23Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["docs/evidence/rotation_allowlist_ckifstmt_wire_prereg_2026-12-12.md"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A23 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a23Pin()
+    let h = a23PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a23Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a23Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
