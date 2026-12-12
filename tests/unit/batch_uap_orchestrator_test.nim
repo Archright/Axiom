@@ -14,6 +14,41 @@ import verification/batch_uap/ir_pipeline_runner
 import verification/batch_uap/loop_depth_scheduler
 import verification/batch_uap/loop_driver
 import verification/batch_uap/stages
+import verification/certificate_hydration
+
+proc reusableRowContext(): ReuseVerificationContext =
+  ReuseVerificationContext(
+    executionBundleFingerprint: "bundle-1",
+    executionConfigDigest: "contract-1",
+    toolchainIdentity: "toolchain-1",
+    currentEpoch: "epoch-1",
+    verifierBuildId: "build-1")
+
+proc reusableRow(): OrchestrationNodeReport =
+  let ctx = reusableRowContext()
+  OrchestrationNodeReport(
+    nodeId: sorterNodeId("src/mod.nim::ok"),
+    status: orchestrationVerified,
+    cacheHit: true,
+    subjectFingerprint: "tf-1",
+    reuseRecord: NodeReuseRecord(
+      hasRecord: true,
+      subjectFingerprint: "tf-1",
+      workUnitFingerprint: "wuf-1",
+      sourceClosureDigest: "sc-1",
+      toolchainDigest: "tc-1",
+      contractDigest: "cd-1",
+      workUnitExecutionConfigDigest: "ec-1",
+      executionBundleFingerprint: ctx.executionBundleFingerprint,
+      executionConfigDigest: ctx.executionConfigDigest,
+      toolchainIdentity: ctx.toolchainIdentity,
+      artifactRef: "cert.json",
+      contentDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      artifactVerified: true,
+      recordedStatus: "verified",
+      leanCompilerVerified: true,
+      validatedAtEpoch: ctx.currentEpoch),
+    evidenceLogJson: "VERIFIED-SET-HYDRATION: test")
 
 suite "BatchUapOrchestrator":
   test "runBatchUapOrchestration with empty requests returns empty report":
@@ -45,6 +80,28 @@ suite "BatchUapOrchestrator":
     let state = initSorterState(@[])
     let result = runBatchUapOrchestration(state, @[], "proof_vault")
     check result.uapResults.len == 0
+
+  test "pre-frontier hydration rows are primed into the report":
+    let prevSkip = getEnv("AXIOM_SKIP_SOLVER_CHECK")
+    putEnv("AXIOM_SKIP_SOLVER_CHECK", "1")
+    try:
+      let state = initSorterState(@[])
+      let incomplete = OrchestrationNodeReport(
+        nodeId: sorterNodeId("src/mod.nim::incomplete"),
+        status: orchestrationVerified,
+        cacheHit: true,
+        evidenceLogJson: "VERIFIED-SET-HYDRATION: no-record")
+      let result = runBatchUapOrchestration(state, @[], "proof_vault",
+        reuseContext = reusableRowContext(),
+        preHydratedRows = @[reusableRow(), incomplete])
+      check result.orchestrationReport.nodeReports.len == 1
+      check sorterNodeIdString(
+        result.orchestrationReport.nodeReports[0].nodeId) == "src/mod.nim::ok"
+      check result.orchestrationReport.nodeReports[0].cacheHit
+      check result.orchestrationReport.executionStats.cacheHitCount == 1
+    finally:
+      if prevSkip.len == 0: delEnv("AXIOM_SKIP_SOLVER_CHECK")
+      else: putEnv("AXIOM_SKIP_SOLVER_CHECK", prevSkip)
 
 suite "BatchUapOrchestrator — P4 disproof carve-out":
   ## A fatal pre-sieve block (the governed symbol is a template, so the
