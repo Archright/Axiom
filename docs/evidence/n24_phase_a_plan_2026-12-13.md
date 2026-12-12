@@ -77,11 +77,12 @@ execute the F1 epoch transaction (ADR-0059) instead of further cache work.
 
 ## 4. Phase A payload
 
-- `.github/workflows/admission-check.yml`: epoch N+24 comment block plus the
-  seed step in `admission-independents` after the B checkout:
-  `[ -f src/generated/build_env.nim ] || cp
-  src/generated/build_env.nim.default src/generated/build_env.nim`
-  (landing venue only; never overwrites; B tree only, H data-only untouched).
+- `.github/workflows/admission-check.yml`: epoch N+24 comment block plus a
+  seed step in `admission-independents` right after the B checkout. When the
+  generated file is absent, the step copies it from the tracked default
+  template; an existing file is never overwritten. It runs at the landing
+  venue only, touches the B executor tree only, and never touches the
+  data-only H tree.
 - `config/policy/epoch_manifest.json`: `ciEpochId` `N+23` -> `N+24`,
   `productionExecutionPin` ->
   `78819a2278925be38ecbca1cd3717d6fe3ea1966`.
