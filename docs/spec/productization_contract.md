@@ -773,7 +773,8 @@ unchanged. The status vocabulary and the exit code are the existing
 `axiom.rust-lane.exit.v1` (see the v1 CLI Exit-State Contract notes): `unknown` is
 unresolved (not success), `failed` is a verification failure, `error` is blocking. `unknown`
 (out-of-subset / guard) and `failed` (confirmed counterexample) remain distinguishable per
-row.
+row. A row is present for every declared target even when that target is out-of-subset or fails;
+the report is never truncated to successful rows.
 
 **6. Determinism.** Same (lock, subject tree, feature set, toolchain) ⇒ same row order, same
 per-row identity, same statuses; a clean full re-run is byte-stable after §6 volatile
