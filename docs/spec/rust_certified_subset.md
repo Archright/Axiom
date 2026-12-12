@@ -11,7 +11,10 @@
   **v1.5** (`feat/serde-json-stage2b-grammar`) adds the §1 enum-tag row — anonymous
   shared `&self` erased to an opaque `u64` tag, the measured `Deref`+`Field 0`+
   `Discriminant` read, non-negative integer `Switch` discriminants, and the measured
-  `Borrowck`+`UndefinedBehavior` fallback totalized to the continuation).
+  `Borrowck`+`UndefinedBehavior` fallback totalized to the continuation;
+  **v1.6** (`workstream/980-is-u64-ub-refinement`) refines that UB totalization at
+  the bool boundary — a UB fallback with the bool `true` continuation totalizes to
+  bool `false` — and folds `ite(c,false,false) → false`, adding no new grammar).
   Referenced as the Rust scope SSOT by
   `docs/spec/productization_contract.md:11,:15` (§1) and
   `docs/spec/provenance_contract_v3.md:164` (`subjectLanguage: "rust"`).
@@ -26,7 +29,7 @@
 |---|---|
 | `u8`, `u32`, `bool` | allowed **subject to width representation** (Axiom IR is `irtBitVec64` only — see `src/core/trusted/axiom_ir_types.nim:17`; use width-uniform Int-domain specs with range preconditions) |
 | `bool` expressions (**v1.4** — `feat/rust-escape-slice`) | `bool` parameters/returns ADMITTED; binary forms `Eq`, `Lt`, `And`, `Or` (`rwcBinOpEq=1`/`Lt=2`/`And=3`/`Or=4` — `src/verification/rust_ast_wire.nim:128-131`); `if`/`&&`/`||` ADMITTED only through the measured `Switch` collapse (`src/verification/llbc_to_canonical.nim:1066-1100,:1410`); Bool has no IR sort of its own — it is embedded as the Int value `ite(prop,1,0)` (`proofs/IR/RustReferenceExtractor.lean:450-452,:603-610`; `src/cli/rust_lane_cli.nim:177-195`); `rust_ast_wire` version 3 adds tags `rwExpr=0x24`/`rwExprOperand=0x25`/`rwExprBinaryOp=0x26`/`rwExprIte=0x27` (`src/verification/rust_ast_wire.nim:112-116`, version `3` at `:95`). Honest limit: ONLY the measured `Switch` shapes collapse; every other `Switch`/control-flow shape still fails closed (detail below) |
-| enum tag via anonymous `&self` (**v1.5** — `feat/serde-json-stage2b-grammar`) | ADMITTED only as an opaque discriminant read: an anonymous shared-reference parameter (`Ref` with `Shared` mutability; the measured `&self`) is erased to `u64`; the sole admitted projection is `Deref` then `Field 0` (the measured `self.n`), whose value is `Discriminant(self)` and canonicalizes to a copy of the base local. `PlaceMention`/`Borrowck(FakeRead)` validate the same tag place and emit no value. A non-negative integer `Switch` discriminant (`Isize`/`I8`/`I16`/`I32`/`I64`) collapses to equality conditions grouped per target and nested `ite`; the measured `Borrowck`+`UndefinedBehavior` fallback is bottom and totalized to the continuation (sound refinement). Honest limits: no payload, pointer/aliasing, `&mut`, named-lifetime, signed/negative-discriminant, or general memory semantics; the certificate claims only the tag/discriminant property, never the reference address. Bool one-pattern `Switch` keeps the v1.4 `and`/`or`/bare-cond shape. Detail below |
+| enum tag via anonymous `&self` (**v1.5** — `feat/serde-json-stage2b-grammar`) | ADMITTED only as an opaque discriminant read: an anonymous shared-reference parameter (`Ref` with `Shared` mutability; the measured `&self`) is erased to `u64`; the sole admitted projection is `Deref` then `Field 0` (the measured `self.n`), whose value is `Discriminant(self)` and canonicalizes to a copy of the base local. `PlaceMention`/`Borrowck(FakeRead)` validate the same tag place and emit no value. A non-negative integer `Switch` discriminant (`Isize`/`I8`/`I16`/`I32`/`I64`) collapses to equality conditions grouped per target and nested `ite`; the measured `Borrowck`+`UndefinedBehavior` fallback is bottom and totalized to the continuation (sound refinement; v1.6: a bool `true` continuation totalizes to bool `false`). Honest limits: no payload, pointer/aliasing, `&mut`, named-lifetime, signed/negative-discriminant, or general memory semantics; the certificate claims only the tag/discriminant property, never the reference address. Bool one-pattern `Switch` keeps the v1.4 `and`/`or`/bare-cond shape. Detail below |
 | `u64` (usize on the pinned x86_64 target) | **v1.2 — boundary + discharged-obligation `+`** (`work/u64-add-2026-11-02`): params/returns/constant values of width 64 are ADMITTED over the FULL domain `[0, 2^64−1]` — the IR literal representation is an explicit TWO-PART form: `IRExpr.litVal: int64` keeps the signed domain `[−2^63, 2^63−1]` (canonical signed reading — `src/core/trusted/axiom_ir.nim:90`) and the `irLit` node gains a separate u64-domain representation for `[2^63, 2^64−1]`; a value ≥ 2^63 lives ONLY in the u64-domain representation, never reinterpreted into `litVal`. Wire: the IR binary codec adds tag `0x0F` = `irLitU64` (8 bytes little-endian, direct) and invalidates the legacy `0x01` tag whenever the value's high bit would be set; `rust_ast_wire` moves version 1→2 with an 8-byte domain code (0=signed, 1=unsigned) — old decoders fail closed on both the Nim and the Lean sides. plain `+` on width-64 operands is ADMITTED where the no-overflow obligation is discharged — stated in the equivalent form `lhs+rhs ≤ 18446744073709551615` (≡ `lhs+rhs < 2^64`), discharged through the same obligation channel as u8/u32 and encoded soundly as the 65-bit zero-extend + unsigned `bvule` comparison of the §4 note (admission clause on the plain `+` row below). The discharge's extraction witness (`AddChecked` + `Assert{Overflow}`) holds under the DEFAULT charon flags and the default dev build profile (`charon cargo` builds like `cargo build` — overflow-checks on); release-profile `+` and `wrapping_*` share the `Add(Wrap)` encoding and are INDISTINGUISHABLE, so neither is admitted (rows below). Overflow-REACHABLE inputs remain out-of-subset per §3 (build-profile discretion — unchanged by this row) |
 | plain `+` | allowed only where the overflow obligation is discharged (`spOverflowObligationDischarged` — see `docs/spec/semantic_profile_verified_semantics.md:54-56`). On width-64 operands ADMITTED under the same discharge requirement (v1.2 — `work/u64-add-2026-11-02`; u8/u32 policy unchanged): the obligation is stated in the equivalent form `lhs+rhs ≤ 18446744073709551615` (≡ `lhs+rhs < 2^64`) and encoded soundly as a 65-bit zero-extend + unsigned `bvule` comparison against width-accurate constants (`src/core/trusted/private/ir_to_smt_chunk3.nim` — §4 note). The honest limit is unchanged — NO sound BV64-native substitute exists (a wrapped `boAdd` cannot witness the mathematical overflow; `boLe(boAdd(l,r),2^64−1)` passes on wrapped sums — unsound); the 65-bit zero-extend encoding IS the sound substitute. Wraparound/checked semantics for u64 (the `boRem` path per below) remain the declared follow-up — IR literal-domain widening has landed in v1.2, removing the int64-domain wall; the producer's named width-64 wall rejection reason (`src/verification/llbc_to_canonical.nim` — "…unrepresentable in the IR literal domain (int64)…") is PRESERVED in the source for regression tracking, but the width-64 path no longer emits it |
 | `wrapping_add` | EXCLUDED from v1 — exclusion reason (v1.2, `work/u64-add-2026-11-02`) is ENCODING INDISTINGUISHABILITY + scope choice, NOT implementability: the extraction witness for checked `+` is `AddChecked` under the DEFAULT charon flags (default dev build profile — overflow-checks on), while release-profile `+` and `wrapping_*` share the `Add(Wrap)` encoding and are INDISTINGUISHABLE — therefore neither is admitted. The `boRem` wraparound path remains feasible (see below — scope choice, not an open impossibility) |
@@ -37,7 +40,7 @@
 measured `Switch` shape admits exactly ONE bool pattern per `Switch` (the
 fallback is the other side) and normalizes `ite(cond,true,e) → or(cond,e)`,
 `ite(cond,e,false) → and(cond,e)`, `ite(cond,true,false) → cond`
-(`iteNormalize` — `src/verification/llbc_to_canonical.nim:1132-1143`). The
+(`iteNormalize` — `src/verification/llbc_to_canonical.nim:1308-1321`). The
 `not`-needing shape `ite(cond,false,true)`, integer patterns outside the v1.5
 non-negative discriminant set, `Panic` or any other statement kind inside a
 collapsed branch, a `Switch` after a return-place assignment, and a return
@@ -104,6 +107,27 @@ certificate `leanProposition`:
 `propositionHash`
 `3e732ab7aea46a54a520e68d5daa3684936c0379ed885bc64df9f4adcc959a5f`
 (`experiments/serde-json-stage2b-2026-12/runs/default/cert_is_f64.json`).
+
+**v1.6 UB fallback bool refinement and the measured `is_u64`
+(`workstream/980-is-u64-ub-refinement`).** The v1.5 collapse totalizes a measured
+`Borrowck`+`UndefinedBehavior` fallback to the continuation. v1.6 fixes the bool
+boundary of that totalization: when the fallback is UB and the continuation is
+the bool constant `true`, the collapsed accumulator is the bool constant
+`false`; any value refines UB, so this is a sound refinement, not an extra
+semantic claim. `iteNormalize` also folds an all-false ite to `false`; the
+`not`-needing `ite(c,false,true)` shape remains out-of-subset and fails closed
+(`src/verification/llbc_to_canonical.nim`
+— `iteNormalize` at `:1308`, `evalCollapseSwitch` UB fallback at `:1631`).
+Measured real subject (same identity): `serde_json::number::Number::is_u64` —
+source `N::PosInt(_) => true`, `N::NegInt(_) | N::Float(_) => false`; canonical
+bool body `eq(self,0)` (Bool is the Int embed `ite(eq(self,0),1,0)`); the
+certificate's `leanProposition` is the implication from
+`∀ (self : Int), ((0 ≤ self) ∧ (self ≤ 18446744073709551615))` to
+`((is_u64 self) = (if (self = 0) then 1 else 0))`; `irHash`
+`a00f077bedac3a4f936b2826dd2e2b44cd280d01e735f4053172cc561037ac49`;
+`propositionHash`
+`07ad771a82ad3e9e5abd22bf48b88e33cc98604f8ac81f900f72c8eea09dc5a9`
+(`experiments/serde-json-ub-bool-refinement-2026-12/runs/default/cert_is_u64.json`).
 
 **Width precondition — TWO conditions with DIFFERENT sources; do not conflate.**
 Axiom IR has a single machine-integer representation, `irtBitVec64`

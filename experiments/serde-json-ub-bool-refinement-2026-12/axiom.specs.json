@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "serde_json::number::Number::is_u64": {
+      "post": "result == (self == 0)",
+      "conditions": [
+        "self is the erased serde_json N tag: 0 PosInt, 1 NegInt, 2 Float",
+        "default features only (arbitrary_precision absent)",
+        "tag-only claim; no payload/memory/aliasing claim",
+        "the measured Borrowck+UndefinedBehavior fallback is totalized to bool false (any value refines UB)"
+      ]
+    }
+  }
+}
