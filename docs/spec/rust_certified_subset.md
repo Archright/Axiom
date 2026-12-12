@@ -353,6 +353,29 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
      owned by Cargo, not re-implemented here
      ([Cargo features](https://doc.rust-lang.org/cargo/reference/features.html),
      [`cargo build` feature selection](https://doc.rust-lang.org/cargo/commands/cargo-build.html#feature-selection));
+   - **Verdict scope — a `verified` verdict is feature-scoped, never feature-independent
+     (issue #982).** The declared feature set is part of the subject, not ambient build
+     configuration: `verified` binds exactly the enabled set the extraction ran with, so the
+     same target under another set is a DIFFERENT subject whose §6c identity differs in
+     `claim.cargoFeatures` — the identity axis records `not_equal`, never a silent overwrite
+     of the earlier verdict and never an equivalence claim between the two. An absent or empty
+     declared set means the crate's **default** feature set, not "no features": with no
+     feature options Cargo activates `default` for every selected package, features are
+     otherwise disabled unless `default` lists them, and under resolver 2 an explicit
+     `--features` selection applies to the packages selected on the command line
+     ([Cargo features](https://doc.rust-lang.org/stable/cargo/reference/features.html)). The
+     difference is behavioral, not cosmetic: serde_json declares `default = ["std"]`, while
+     `arbitrary_precision` stores `Number` as the exact JSON text (`String`),
+     `float_roundtrip` makes `f64 -> JSON -> f64` input-identical, and `preserve_order` backs
+     `Map` with insertion-ordered `IndexMap` instead of `BTreeMap`
+     ([serde_json](https://github.com/serde-rs/json)). The C3 serde_json `is_f64` campaign is
+     the recorded instance: the witness is `true` under `default` and `false` under
+     `arbitrary_precision`, and the `arbitrary_precision` proof run is grammar-refused rather
+     than silently reusing the default verdict
+     (`experiments/serde-json-contradiction-2026-12/CLASSIFICATION.md`,
+     `experiments/serde-json-contradiction-2026-12/runs/arbitrary-precision-2026-12-05.txt`).
+     C4 (`float_roundtrip`) stays BLOCKED on #984; C8 stays UNRUN. No capability row is
+     added and the v1.5 subset is unchanged.
    - **`signatureHash` is BOUND, not decorative (issue #223).** Shape validity alone admits
      ANY 64-char lowercase-hex string, so it certifies nothing. The digest is sha256 over
      the target's canonical declaration line (`rustSignatureDigest` /
