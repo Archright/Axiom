@@ -1,4 +1,4 @@
-serde_json is_u64 — UB fallback bool-false refinement proof run
+This record describes the Lean-only proof run that measured the bool false UB fallback refinement on the real serde_json subject, the function serde_json::number::Number::is_u64.
 
 The subject identity was measured as follows.
 
@@ -22,13 +22,16 @@ The proof inputs were the following files.
   lock vksRust: 1
 ```
 
-Command
+The proof command and its environment variables are recorded below.
+
+```text
   AXIOM_STATE_DIR=experiments/serde-json-ub-bool-refinement-2026-12/state_default
   AXIOM_PROVE_VAULT_DIR=experiments/serde-json-ub-bool-refinement-2026-12/vault_default
   AXIOM_CHARON_BIN=/home/wintr/.local/bin/charon
   CARGO_NET_OFFLINE=true
   ./bin/ax prove --project /tmp/axiom-serde-json \
     --target serde_json::number::Number::is_u64
+```
 
 Result
   exit: 0
@@ -46,7 +49,8 @@ Result
     forall (self : Int), ((0 <= self) and (self <= 18446744073709551615)) ->
       ((is_u64 self) = (if (self = 0) then 1 else 0))
 
-Lean source
+The certified Lean source is reproduced below.
+
 ```lean
 def is_u64 : Int → Int :=
   fun self => (if (self = 0) then 1 else 0)
