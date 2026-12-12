@@ -86,15 +86,15 @@ verdict that was not measured.
 
 Measured on the #1214 candidate and recorded in the PR:
 
-| Check | Result |
-|---|---|
-| Lean IR checker build (`lake build ircheck`) | completed with exit code 0 |
-| `tests/verification/test_extraction_agreement.nim` | 41 checks, 0 skipped; tail value-if `eaAgree`; `ckIfExpr` remains `EA_UNSUPPORTED` |
-| real source differential `safeSpeedupRatioCore` | `eaAgree`, Nim/Lean digest `7b58b9bcf88de23aa6ed759e3fdad6699323ac3d9d3ac654fca22ec032e11bea` |
-| `make check-arch` | no violations |
-| `tests/unit/test_type_registry_drift.nim` | pass |
-| `tests/cli/test_merge_cli.nim` | pass |
-| `make check-imports`, `bin/layer_enforcement_gate --strict` | pass |
+Each of the following checks completed on the #1214 candidate:
+
+- The Lean IR checker build command (`lake build ircheck`) completed with exit code 0.
+- The extraction-agreement test executed 41 checks with 0 skipped; the tail value-if result was `eaAgree`, and `ckIfExpr` remains `EA_UNSUPPORTED`.
+- The real-source differential for `safeSpeedupRatioCore` returned `eaAgree`, with Nim/Lean digest `7b58b9bcf88de23aa6ed759e3fdad6699323ac3d9d3ac654fca22ec032e11bea`.
+- The architecture check reported no violations.
+- The type-registry drift test passed.
+- The merge CLI test passed.
+- The import check and the strict layer-enforcement gate passed.
 
 ---
 
