@@ -1,7 +1,7 @@
 {
   "schema": "axiom.rule-suite-bypass-ledger.capture-manifest.v1",
-  "captured_at": "2026-12-07T02:50:45+09:00",
-  "captured_at_source": "operator capture 2026-12-07T02:50:45+09:00 immediately after the PR #1072 break-glass landing (event-bound collection per ledger README)",
+  "captured_at": "2026-12-13T06:23:06+09:00",
+  "captured_at_source": "event-bound collection immediately after the N+24 admission recovery landed (PR #1235 break-glass 2026-12-12T19:07:09Z, bypass event 5773593940); catches up every bypass row visible on the month feed since the 2026-12-07T02:50:45+09:00 capture",
   "feed": {
     "url": "https://api.github.com/repos/Archright/Axiom/rulesets/rule-suites",
     "ref": "refs/heads/main",
@@ -12,13 +12,13 @@
   },
   "raw": {
     "path": "raw/bypass_refs_heads_main.json",
-    "sha256": "4eff64ccfa4cb12fbfdbaabbd8e748c95259c3352f16a0eab12de492d9f0898a",
-    "rows": 75
+    "sha256": "60d2f378998b015c0752488ed4a2183e7aa71880dfd22336d4404a7c30511250",
+    "rows": 100
   },
   "ledger": {
     "path": "ledger.jsonl",
-    "sha256": "3fa5b3623d61e0e8e6731c6f2e7e3da4e44a852e8f7901c7cccea8b0c8d29c16",
-    "rows": 75
+    "sha256": "a00e2ffb7d52bd52ab96002a892e18929d70b48ef80b6638ca52e34713974e51",
+    "rows": 100
   },
   "symmetric_diff": {
     "raw_only": 0,

@@ -87,6 +87,7 @@ Extracted from AGENTS.md §0 to keep the root file under the 18,000-char context
 
 ---
 
+- **Merge-queue certificate rebuild deadlock (M-CR)**: `docs/spec/merge_queue_certificate_rebuild_quirks.md` (a discarded post-mint merge-group batch leaves a content-derived subject that a rebuilt batch can never reconcile — do not dequeue while a merge_group run exists; recover by a content amendment, never by mutating the ledger. Incident: PR #1239, 2026-12-12)
 ## §0.6 Static First Enforcement — Full Detail
 
 - `proc` is permitted ONLY at the outermost I/O boundary (CLI argument parsing, file reads, OS calls).
