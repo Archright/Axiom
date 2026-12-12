@@ -3084,6 +3084,15 @@ jobs:
             || fail "gate source absent at B (base carries no judge — never build the judge from H)"
           test -f data/core_purity_baseline.json \
             || fail "grandfather baseline absent at B"
+          # B's judge build uses --skipProjCfg, so config/vendors.nims cannot
+          # seed the gitignored generated file on a fresh base checkout. Seed
+          # only when absent; the tracked .default is sufficient for compiling
+          # the source scanner (the judge does not execute ax identity).
+          if [ ! -f src/generated/build_env.nim ]; then
+            test -f src/generated/build_env.nim.default \
+              || fail "build_env default absent at B"
+            cp src/generated/build_env.nim.default src/generated/build_env.nim
+          fi
           make bin/core_purity_gate >/dev/null || fail "judge build from B failed"
           test -x bin/core_purity_gate || fail "judge binary missing after build"
           bin/core_purity_gate --tree "$CANDIDATE_TREE" \
