@@ -22,6 +22,7 @@ import std/tables
 import std/times
 import core/axiom_pragmas
 import core/crypto/hash_kernel
+import core/parsers/safe_parsers
 import core/proof/source_fingerprint
 import core/types/results
 import cli/axiom_engine
@@ -219,18 +220,45 @@ proc normalizeVaultManifest(vaultDir: string) =
 proc loadCertIndex(vaultDir: string): Table[string, string] =
   result = initTable[string, string]()
   let manifestPath = vaultDir / "manifest.json"
-  if not fileExists(manifestPath):
+  if fileExists(manifestPath):
+    try:
+      let root = parseJson(readFile(manifestPath))
+      let entries = root.getOrDefault("entries")
+      if entries.kind == JArray:
+        for e in entries:
+          let modulePath = e.getOrDefault("modulePath").getStr("")
+          let functionName = e.getOrDefault("functionName").getStr("")
+          let irHash = e.getOrDefault("irHash").getStr("")
+          if modulePath.len > 0 and functionName.len > 0 and irHash.len > 0 and
+              fileExists(vaultDir / (irHash & ".json")):
+            result[modulePath & "::" & functionName] = irHash
+    except CatchableError:
+      discard  # axiom:best-effort(unreadable or malformed manifest is skipped; the actual certificate scan below supplies the visible set)
+  if not dirExists(vaultDir):
     return
-  let root = parseJson(readFile(manifestPath))
-  let entries = root.getOrDefault("entries")
-  if entries.kind != JArray:
-    return
-  for e in entries:
-    let modulePath = e.getOrDefault("modulePath").getStr("")
-    let functionName = e.getOrDefault("functionName").getStr("")
-    let irHash = e.getOrDefault("irHash").getStr("")
-    if modulePath.len > 0 and functionName.len > 0 and irHash.len > 0:
-      result[modulePath & "::" & functionName] = irHash
+  var actual = initTable[string, string]()
+  for kind, path in walkDir(vaultDir):
+    if kind != pcFile or not path.endsWith(".json"):
+      continue
+    try:
+      let node = parseJson(readFile(path))
+      if node.kind != JObject:
+        continue
+      let modulePath = node.getOrDefault("modulePath").getStr("")
+      let functionName = node.getOrDefault("functionName").getStr("")
+      if modulePath.len == 0 or functionName.len == 0:
+        continue
+      let irHash = path.extractFilename().changeFileExt("")
+      if irHash.len == 0:
+        continue
+      let key = modulePath & "::" & functionName
+      if not actual.hasKey(key) or irHash < actual[key]:
+        actual[key] = irHash
+    except CatchableError:
+      discard  # axiom:best-effort(unreadable or malformed certificate file is skipped from the informational scan)
+  for key, irHash in actual:
+    if not result.hasKey(key):
+      result[key] = irHash
 
 proc certSourceHashCurrent(cert: JsonNode; projectRoot: string): bool =
   let recorded = cert.getOrDefault("sourceHash").getStr("")
@@ -395,12 +423,12 @@ proc parseRecoverArgs(args: seq[string]): RecoverOptions =
         result.valid = false
         result.error = "--max-targets requires a value"
         return
-      try:
-        result.maxTargets = parseInt(args[i + 1])
-      except ValueError:
+      let parsedMaxTargets = strictParseInt(args[i + 1])
+      if parsedMaxTargets.isErr():
         result.valid = false
         result.error = "--max-targets must be an integer"
         return
+      result.maxTargets = parsedMaxTargets.get()
       if result.maxTargets < 0 or result.maxTargets > VkdRecoveryMaxTargetsLimit:
         result.valid = false
         result.error = "--max-targets must be between 0 and " & $VkdRecoveryMaxTargetsLimit
@@ -411,12 +439,12 @@ proc parseRecoverArgs(args: seq[string]): RecoverOptions =
         result.valid = false
         result.error = "--timeout requires a value"
         return
-      try:
-        result.timeoutMs = parseInt(args[i + 1])
-      except ValueError:
+      let parsedTimeout = strictParseInt(args[i + 1])
+      if parsedTimeout.isErr():
         result.valid = false
         result.error = "--timeout must be an integer"
         return
+      result.timeoutMs = parsedTimeout.get()
       if result.timeoutMs < 0 or result.timeoutMs > VkdRecoveryMaxTimeoutMs:
         result.valid = false
         result.error = "--timeout must be between 0 and " & $VkdRecoveryMaxTimeoutMs

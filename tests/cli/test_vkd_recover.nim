@@ -67,7 +67,7 @@ template withState(body: untyped) =
     try:
       removeDir(root)
     except CatchableError:
-      discard
+      discard  # axiom:best-effort(temp state directory cleanup is best-effort)
 
 suite "VKD recover":
   test "classifies every known barrier as UNREACHABLE and exits 0":
@@ -97,6 +97,24 @@ suite "VKD recover":
       let ledger = loadLedger(root)
       check ledger["summary"]["stale"].getInt(0) == 1
       check ledger["entries"][0]["classification"].getStr("") == "STALE"
+      check ledger["entries"][0]["reason"].getStr("") == "sourceHash mismatch"
+
+  test "a dangling manifest entry does not hide an actual certificate":
+    withState:
+      writeScope(root, @[ReachableSymbol])
+      writeCert(root, "src/core/orchestrator/orchestrator_api.nim",
+        "normalizeMaxWorkers", "abc123", "certGreen", "deadbeef")
+      let manifestPath = root / "src" / "verification" / "certificates" / "manifest.json"
+      var manifest = parseJson(readFile(manifestPath))
+      manifest["entries"].add %*{
+        "modulePath": "src/core/orchestrator/orchestrator_api.nim",
+        "functionName": "normalizeMaxWorkers",
+        "irHash": "deadbeef"}
+      writeFile(manifestPath, $manifest)
+      check cmdVkdRecover(@["--max-targets", "0"]) == 1
+      let ledger = loadLedger(root)
+      check ledger["summary"]["stale"].getInt(0) == 1
+      check ledger["summary"]["missing"].getInt(0) == 0
       check ledger["entries"][0]["reason"].getStr("") == "sourceHash mismatch"
 
   test "--update-baseline is rejected under CI without opt-in":
