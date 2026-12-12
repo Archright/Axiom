@@ -2300,11 +2300,12 @@ suite "Rotation helpers — deriver lines / pin parsing":
     # so a pin rotation cannot land without it (PR #699 ROT_ALLOWLIST 실측).
     check rotationAllowlistOk("config/policy/epoch_manifest.json", pinB)
 
-  test "rotationAllowlistOk: A24 VKD recovery companions allowed (ADR-0025 A24, 2026-12-12)":
+  test "rotationAllowlistOk: A25 VKD recovery companions allowed (ADR-0025 A25, 2026-12-12)":
     let pinB = some(lineSet("100644 blob a1\tci/checker.mk"))
     check rotationAllowlistOk("tests/cli/test_vkd_recover.nim", pinB)
     check rotationAllowlistOk(
       "docs/evidence/rotation_allowlist_vkd_recovery_prereg_2026-12-12.md", pinB)
+    check rotationAllowlistOk("docs/spec/697_cache_recovery_design.md", pinB)
     check not rotationAllowlistOk("tests/cli/unregistered_recovery_test.nim", pinB)
     check not rotationAllowlistOk("src/cli/vkd_recovery_cli.nim", pinB)
 

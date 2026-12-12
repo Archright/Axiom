@@ -1,7 +1,7 @@
-# Rotation allowlist prereg — PR-E1 VKD recovery (A24)
+# Rotation allowlist prereg — PR-E1 VKD recovery (A25)
 
 Date: 2026-12-12
-Authority: ADR-0025 Amendment A24
+Authority: ADR-0025 Amendment A25
 Workstream: #697 / DEBT#548 PR-E1
 Status: PRE-REGISTERED
 
@@ -24,7 +24,7 @@ The rotation subject and its generated projection are already admitted:
 - `Makefile` — already registered test-unit companion
 - `config/trusted_checker_closure.json` — rotation pin, re-anchored for the two changed closure members
 
-The remaining A24 companions are enumerated, not globbed:
+The remaining A25 companions are enumerated, not globbed:
 
 - `docs/spec/697_cache_recovery_design.md` — PR-E1 live-denominator note
   aligned to the ratified 1-reachable/17-unreachable scope
