@@ -221,16 +221,16 @@ All of the following runs were observed on `e01408dc` with event
 `merge_group`, attempt 1, and conclusion success; they were created at
 2026-12-12T15:27:16Z.
 
-| Workflow | Run ID | Conclusion |
-|---|---|---|
-| `admission-gate` | 48991495677 | success |
-| `axiom-operational-slice` | 48991495492 | success |
-| `bsec-integrity` | 48991495533 | success |
-| `generation-acceptance` | 48991495571 | success |
-| `observer-manifest-consistency` | 48991495576 | success |
-| `probe-merge-queue` | 48991495570 | success |
-| `publication-integrity` | 48991495507 | success |
-| `trusted-writer-set` | 48991495513 | success |
+The following merge-group workflow runs were observed on the landing commit:
+
+- The `admission-gate` workflow finished successfully with run ID 48991495677.
+- The `axiom-operational-slice` workflow finished successfully with run ID 48991495492.
+- The `bsec-integrity` workflow finished successfully with run ID 48991495533.
+- The `generation-acceptance` workflow finished successfully with run ID 48991495571.
+- The `observer-manifest-consistency` workflow finished successfully with run ID 48991495576.
+- The `probe-merge-queue` workflow finished successfully with run ID 48991495570.
+- The `publication-integrity` workflow finished successfully with run ID 48991495507.
+- The `trusted-writer-set` workflow finished successfully with run ID 48991495513.
 
 ### 5.2 Required contexts and App admission
 
