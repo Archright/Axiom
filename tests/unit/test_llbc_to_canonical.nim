@@ -1146,7 +1146,8 @@ proc withDecl(mutate: proc (fd: JsonNode)): JsonNode =
 
 suite "llbc_to_canonical — rejection matrix (fail-closed, nothing dropped)":
 
-  test "Call statement → rceUnsupportedGrammar naming the kind":
+  test "standalone Assert outside the checked-add pattern → " &
+      "rceUnsupportedGrammar naming the pattern":
     let r = llbcFunctionToCanonical(withStatements("""[
  {
   "kind": {
@@ -1189,6 +1190,119 @@ suite "llbc_to_canonical — rejection matrix (fail-closed, nothing dropped)":
     check not r.ok
     check r.error == rceUnsupportedGrammar
     check r.reason.contains("Assert outside the checked-add pattern")
+
+  test "Call statement → rceUnsupportedGrammar naming the kind":
+    let r = llbcFunctionToCanonical(withStatements("""[
+ {
+  "kind": {
+   "Call": {
+    "call": {
+     "func": {
+      "Regular": {
+       "kind": {
+        "Fun": 0
+       },
+       "generics": {
+        "regions": [],
+        "types": [],
+        "const_generics": [],
+        "trait_refs": []
+       }
+      }
+     },
+     "args": [
+      {
+       "Copy": {
+        "kind": {
+         "Local": 1
+        },
+        "ty": {
+         "Deduplicated": 4
+        }
+       }
+      }
+     ],
+     "dest": {
+      "kind": {
+       "Local": 0
+      },
+      "ty": {
+       "Deduplicated": 4
+      }
+     },
+     "safety": "Inherit"
+    },
+    "on_unwind": {
+     "span": {
+      "Deduplicated": 0
+     },
+     "id": 0,
+     "statements": [
+      {
+       "span": {
+        "Deduplicated": 0
+       },
+       "id": 0,
+       "kind": "UnwindResume",
+       "comments_before": []
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "kind": "Return"
+ }
+]"""), "synth_add")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("statement kind 'Call'")
+
+  test "Loop statement → rceUnsupportedGrammar naming the kind":
+    let r = llbcFunctionToCanonical(withStatements("""[
+ {
+  "kind": {
+   "Loop": {
+    "span": {
+     "Deduplicated": 0
+    },
+    "id": 0,
+    "statements": []
+   }
+  }
+ },
+ {
+  "kind": "Return"
+ }
+]"""), "synth_add")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("statement kind 'Loop'")
+    check r.reason.contains("outside the closed v1 grammar")
+
+  test "generic type parameter in declaration generics → " &
+      "rceUnsupportedGrammar naming the parameter (monomorphic only)":
+    let r = llbcFunctionToCanonical(withDecl(proc (fd: JsonNode) =
+      fd["generics"] = %*{
+        "regions": [],
+        "types": [
+          {
+           "index": 0,
+           "name": "T",
+           "variance": "Invariant"
+          }
+        ],
+        "const_generics": [],
+        "trait_clauses": [],
+        "regions_outlive": [],
+        "types_outlive": [],
+        "trait_type_constraints": []
+      }), "synth_add")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("generic parameter 'types'")
+    check r.reason.contains("monomorphic only")
 
   test "Return not last → rceMalformed (validation re-check after production)":
     let r = llbcFunctionToCanonical(withStatements("""[
