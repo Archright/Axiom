@@ -1206,10 +1206,15 @@ CHARON_ASSET_NAME      := charon-0.1.281-79801650-linux-x86_64.tar.gz
 CHARON_ASSET_URL       := https://github.com/Archright/Axiom/releases/download/$(CHARON_ASSET_TAG)/$(CHARON_ASSET_NAME)
 CHARON_ASSET_SHA256    := ff5054ce03d8ad8a93f05ca2ca8971ed8968b3ce3e6d3ec4b3bdf21013d7176c
 
+## §10.8 batch mode: without --target the candidate set is the scope lock's
+## DECLARED rust_targets (the lock IS the manifest; no new CLI flag). The
+## escape probe declares none of its symbols, so this live venue asserts the
+## fail-closed NOT-FOUND batch: six declared rows (declaration order), zero
+## guard attempts, zero certificates, exit 1 under axiom.rust-lane.exit.v1.
 RUST_LANE_PROJECT     := tests/fixtures/rust/axiom_escape_probe
 RUST_LANE_EXPECT_EXIT := 1
-RUST_LANE_COVERAGE    := coverage: total=2 addressable=2 guardAttempted=2 verified=0 unknown=2 error=0
-RUST_LANE_DONE        := done: verified=0/2 failed=0 unknown=2 error=0
+RUST_LANE_COVERAGE    := coverage: total=2 addressable=6 guardAttempted=0 verified=0 unknown=6 error=0
+RUST_LANE_DONE        := done: verified=0/6 failed=0 unknown=6 error=0
 RUST_LANE_LEAN_OLEAN  := proofs/.lake/build/lib/lean/IR/AxiomIRExpr.olean
 RUST_LANE_BUILD_STAMP := src/generated/build_metadata.json
 
