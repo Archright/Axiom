@@ -107,6 +107,7 @@
 import std/[algorithm, json, os, osproc, streams, strutils, unittest]
 import checksums/sha2
 import cli/rust_lane_cli as rustlane
+import core/utils/canonical_projection  # sortedCanonicalJson — §10.8 §3 binding
 import verification/llbc_to_canonical
 
 const
@@ -181,7 +182,10 @@ const
   KernelConfirmedPrefix = "spec declined by kernel; counterexample CONFIRMED"
   OutOfSubsetPrefix = "out-of-subset grammar (fail-closed): "
   CharonUnavailablePrefix = "pinned charon extraction unavailable ("
-  LaneDoneLine = "[AXIOM][rust-lane] done: verified=1/3 failed=1 unknown=1 error=0"
+  ## §10.8 batch default: the six declared rust_targets in declaration order —
+  ## add_u8 verified, the mutant CONFIRMED failed, the four cross-crate
+  ## declared targets fail-closed not-found unknowns.
+  LaneDoneLine = "[AXIOM][rust-lane] done: verified=1/6 failed=1 unknown=4 error=0"
   ## Guard-probe vocabulary — the declaration-free attempt reasons
   ## (rust_rust_pipeline contract; deterministic, no raw model values).
   GuardDischargedPrefix = "guard obligation discharged (proved: '"
@@ -585,6 +589,23 @@ proc runLane(repo, binary: string; extraEnv: seq[(string, string)] = @[];
           stateDir: env.stateDir, vaultDir: env.vaultDir,
           report: laneReport(env.stateDir))
 
+proc runLaneInEnv(repo, binary: string; env: LaneEnv;
+                  extraArgs: seq[string] = @[];
+                  charonBin: string = CharonBin;
+                  project: string = ProjectArg): LaneRun =
+  ## Same run contract as runLane, but against a CALLER-OWNED state root +
+  ## vault: the §10.8 §4 resume scenario needs the second run to observe the
+  ## first run's per-target sidecars and certificate.
+  putEnv("AXIOM_STATE_DIR", env.stateDir)
+  putEnv("AXIOM_PROVE_VAULT_DIR", env.vaultDir)
+  putEnv(CharonBinEnv, charonBin)
+  putEnv("AXIOM_LEDGER_LOCAL_GIT_DIR", env.ledgerDir)
+  delEnv("AXIOM_REQUIRE_PERFECT_ASI")
+  let cli = runCli(binary, @["prove", "--project", project] & extraArgs, repo)
+  LaneRun(exitCode: cli.exitCode, stdOut: cli.stdOut, stdErr: cli.stdErr,
+          stateDir: env.stateDir, vaultDir: env.vaultDir,
+          report: laneReport(env.stateDir))
+
 proc isVaultCertificate(path: string): bool =
   ## The vault also carries manifest.json — the derived {version, entries[]}
   ## inventory the lane syncs at issuance (#247). Only v3 certificate
@@ -768,8 +789,10 @@ suite "rust lane product-CLI — positive: add_u8 verified, cert minted (N=3 det
       # content-addressed binding: the vault filename IS the entry's irHash
       check splitFile(certPath).name == entry{"irHash"}.getStr()
 
-    test "trajectory report: add_u8 verified; mutant CONFIRMED kernel decline " &
-        "(failed); is_zero in-subset zero-goal guard — distinct verbatim reasons; summary 1/3":
+    test "trajectory report (§10.8 batch): SIX declared rows in declaration " &
+        "order — add_u8 verified; mutant CONFIRMED kernel decline (failed); " &
+        "the four cross-crate declared targets are fail-closed not-found " &
+        "unknowns; every row carries (module, irHash); summary 1/6":
       let rep = r1.report
       check not rep.isNil
       check rep{"schemaVersion"}.getStr() == "axiom.report.v1"
@@ -777,12 +800,32 @@ suite "rust lane product-CLI — positive: add_u8 verified, cert minted (N=3 det
       check rep{"charon"}{"ok"}.getBool() == true
       check rep{"charon"}{"pinned"}.getStr() == PinnedCharonIdentity
 
+      # §10.8 §1/§5 — the lock IS the batch manifest: one row per declared
+      # target, declaration order, never truncated to successful rows.
+      check rep{"targets"}.elems.len == 6
+      var names: seq[string] = @[]
+      for t in rep{"targets"}.elems:
+        names.add(t{"name"}.getStr())
+        check t{"module"}.getStr().len > 0
+        check not t{"irHash"}.isNil
+        check t{"irHash"}.kind == JString
+      check names == @[
+        "axiom_rust_probe::add_u8",
+        "axiom_rust_probe::add_u8_mutant",
+        "axiom_u64_probe::u64_echo",
+        "axiom_u64_probe::u64_seven_mutant",
+        "axiom_u64_probe::u64_add",
+        "axiom_u64_probe::u64_add_mutant"]
+
       let add = targetEntry(rep, "add_u8")
       check not add.isNil
       check add{"name"}.getStr() == "axiom_rust_probe::add_u8"
+      check add{"module"}.getStr() ==
+        "tests/fixtures/rust/axiom_rust_probe/src/lib.rs"
       check add{"status"}.getStr() == "verified"
       check add{"reason"}.getStr() == ""
       check add{"irHash"}.getStr().len == 64
+      check add{"reused"}.isNil
 
       let mutant = targetEntry(rep, "add_u8_mutant")
       check not mutant.isNil
@@ -797,14 +840,22 @@ suite "rust lane product-CLI — positive: add_u8 verified, cert minted (N=3 det
       check mutant{"status"}.getStr() == "failed"
       check mutant{"reason"}.getStr().startsWith(KernelConfirmedPrefix)
       check mutant{"reason"}.getStr().contains("counterexample CONFIRMED")
+      check mutant{"irHash"}.getStr().len == 64
 
-      let oos = targetEntry(rep, "is_zero")
-      check not oos.isNil
-      check oos{"status"}.getStr() == "unknown"
-      # v1.3 boolean Switch collapse: is_zero is now IN-subset (and(eq,eq));
-      # undeclared → the declaration-free guard attempt runs and finds zero
-      # mechanical goals (no checked arithmetic) — honest, non-claiming.
-      check oos{"reason"}.getStr() == GuardZeroGoals
+      # Declared symbols the extracted document does not carry are NOT
+      # silently dropped: each is a fail-closed not-found row (visible, with
+      # its declared module, and an EMPTY irHash — never a fabricated id).
+      for suffix in ["u64_echo", "u64_seven_mutant", "u64_add",
+                     "u64_add_mutant"]:
+        let row = targetEntry(rep, suffix)
+        check not row.isNil
+        check row{"module"}.getStr() ==
+          "tests/fixtures/rust/axiom_u64_probe/src/lib.rs"
+        check row{"status"}.getStr() == "unknown"
+        check row{"irHash"}.getStr() == ""
+        check row{"reason"}.getStr().startsWith(
+          "producer: subject canonical producer failed: ")
+        check row{"reason"}.getStr().contains("not found in fun_decls")
 
       check rep{"summary"}{"verified"}.getInt() == 1
       check rep{"summary"}{"timeoutCount"}.getInt() == 0
@@ -812,7 +863,8 @@ suite "rust lane product-CLI — positive: add_u8 verified, cert minted (N=3 det
       check rep{"summary"}{"statusCounts"}{"error"}.getInt() == 0
       check rep{"summary"}{"failedCount"}.getInt() >= 1
       check rep{"summary"}{"statusCounts"}{"failed"}.getInt() == 1
-      check rep{"summary"}{"statusCounts"}{"unknown"}.getInt() == 1
+      check rep{"summary"}{"statusCounts"}{"unknown"}.getInt() == 4
+      check rep{"coverage"}{"addressable"}.getInt() == 6
       check r1.stdErr.contains(LaneDoneLine)
       check r1.stdErr.contains("[AXIOM][rust-lane] verified: axiom_rust_probe::add_u8 → ")
 
@@ -828,12 +880,13 @@ suite "rust lane product-CLI — positive: add_u8 verified, cert minted (N=3 det
         check n[0] > 0 # the enumeration's addressable decls
         check n[0] >= 0 and n[1] >= 0
         # closure against the SAME measured denominator the coverage line
-        # reports (this suite runs without --target, so the enumeration's
-        # addressable set IS the selected candidate set here)
+        # reports. Under §10.8 batch mode the selected candidate set is the
+        # DECLARED manifest, so the enumeration's addressable count (`named`)
+        # and `coverage.addressable` are different numbers by construction.
         let total = r.report{"coverage"}{"total"}.getInt()
         check total > 0
         check n[0] + n[1] == total
-        check n[0] == r.report{"coverage"}{"addressable"}.getInt()
+        check r.report{"coverage"}{"addressable"}.getInt() == 6
       # The numbers are LOG-ONLY: the report document keeps its v1 shape.
       check r1.report{"coverage"}{"skipped"}.isNil
       check r1.report{"coverage"}{"named"}.isNil
@@ -981,9 +1034,12 @@ suite "rust lane product-CLI — charon absent: fail-closed extraction":
 # ── Suite 6: declaration-free guard obligations — axiom_guard_probe ─────────
 #
 # The guard-probe crate carries NO spec sidecar and NONE of its symbols are
-# declared in the scope lock's rust_targets (which lists only
-# axiom_rust_probe) — every target runs the DECLARATION-FREE guard-obligation
-# attempt, and nothing may claim:
+# declared in the scope lock's rust_targets (which lists the rust_probe/u64
+# targets). Under §10.8 the no-`--target` candidate set is the DECLARED
+# manifest — which does not contain these symbols — so the declaration-free
+# guard lane is addressed EXPLICITLY (one `--target` per symbol, the v1
+# undeclared-target usage). Each run keeps the v1 single-target row shape and
+# nothing may claim:
 #   offset — one guard goal (a+b<256): kernel-declined, z3 confirms a
 #            refuting candidate; counterexample confirmed by replay under
 #            the recorded overflow-checking profile (overflow-checks=on,
@@ -998,11 +1054,11 @@ suite "rust lane product-CLI — charon absent: fail-closed extraction":
 #   echo   — no arithmetic → zero mechanical goals (the attempt still ran)
 #   tri    — bool Switch collapsed to ite → zero mechanical goals (the
 #            is_zero shape, now in-subset)
-# The run is unknown-only with failedCount==0 ∧ verified==0. Under
-# axiom.rust-lane.exit.v1 an unresolved target is not a success, so the run
+# Every run is unknown-only with failedCount==0 ∧ verified==0. Under
+# axiom.rust-lane.exit.v1 an unresolved target is not a success, so each run
 # exits 1 — the declaration-free attempts established no claim. Zero
-# certificates, and the four reason strings are deterministic by contract
-# (N=3 equality below).
+# certificates, and the reason strings are deterministic by contract
+# (N=3 equality on the offset run).
 #
 # Project resolution (measured, not assumed): the committed in-repo fixture
 # when git tracks it (the --project argument of record), else — before the
@@ -1010,32 +1066,40 @@ suite "rust lane product-CLI — charon absent: fail-closed extraction":
 # (the input contract's D1 subject collector is git-ls-files based; an
 # untracked fixture fail-closes the LLBC↔source equivalence by design).
 
-suite "rust lane product-CLI — guard probe: declaration-free attempts (N=3 determinism)":
+suite "rust lane product-CLI — guard probe: declaration-free attempts (explicit --target, N=3 determinism)":
   if extractionReady:
-    let g1 = runLane(Repo, AxBin, project = GuardProject)
-    let g2 = runLane(Repo, AxBin, project = GuardProject)
-    let g3 = runLane(Repo, AxBin, project = GuardProject)
+    let offset1 = runLane(Repo, AxBin, project = GuardProject,
+                          extraArgs = @["--target", "offset"])
+    let offset2 = runLane(Repo, AxBin, project = GuardProject,
+                          extraArgs = @["--target", "offset"])
+    let offset3 = runLane(Repo, AxBin, project = GuardProject,
+                          extraArgs = @["--target", "offset"])
+    let bumpRun = runLane(Repo, AxBin, project = GuardProject,
+                          extraArgs = @["--target", "bump0"])
+    let echoRun = runLane(Repo, AxBin, project = GuardProject,
+                          extraArgs = @["--target", "echo"])
+    let triRun = runLane(Repo, AxBin, project = GuardProject,
+                         extraArgs = @["--target", "tri"])
 
-    test "×3 runs: exit 1 everywhere (unknown-only is unresolved); stdout " &
-        "empty; the pinned-charon log line":
-      for r in @[g1, g2, g3]:
+    test "×3 offset runs: exit 1 everywhere (unknown-only is unresolved); " &
+        "stdout empty; the pinned-charon log line":
+      for r in @[offset1, offset2, offset3]:
         check r.exitCode == 1
         check r.stdOut.len == 0
         check r.stdErr.contains("[AXIOM][rust-lane] charon pinned='" &
           PinnedCharonIdentity & "'")
         check r.stdErr.contains(
-          "[AXIOM][rust-lane] done: verified=0/4 failed=0 unknown=4 error=0")
+          "[AXIOM][rust-lane] done: verified=0/1 failed=0 unknown=1 error=0")
 
-    test "trajectory report: 4 targets, ALL unknown, the four expected " &
-        "reason classes (offset declined+sat, replay-CONFIRMED; bump0 " &
-        "discharged; echo zero-goals; tri zero-goals)":
-      let rep = g1.report
+    test "offset: ONE unknown target with the declined+sat, replay-CONFIRMED " &
+        "reason class":
+      let rep = offset1.report
       check not rep.isNil
       check rep{"schemaVersion"}.getStr() == "axiom.report.v1"
       check rep{"subjectLane"}.getStr() == "rust"
       check rep{"charon"}{"ok"}.getBool() == true
       check rep{"charon"}{"pinned"}.getStr() == PinnedCharonIdentity
-      check rep{"targets"}.elems.len == 4
+      check rep{"targets"}.elems.len == 1
 
       let offset = targetEntry(rep, "offset")
       check not offset.isNil
@@ -1057,46 +1121,62 @@ suite "rust lane product-CLI — guard probe: declaration-free attempts (N=3 det
       check not offReason.contains("confirmation unavailable")
       check not offReason.contains("Z3 confirms a refuting candidate exists")
 
+      check rep{"summary"}{"verified"}.getInt() == 0
+      check rep{"summary"}{"failedCount"}.getInt() == 0
+      check rep{"summary"}{"timeoutCount"}.getInt() == 0
+      check rep{"summary"}{"statusCounts"}{"verified"}.getInt() == 0
+      check rep{"summary"}{"statusCounts"}{"failed"}.getInt() == 0
+      check rep{"summary"}{"statusCounts"}{"unknown"}.getInt() == 1
+      check rep{"summary"}{"statusCounts"}{"error"}.getInt() == 0
+
+    test "bump0: one guard goal DISCHARGED by the kernel — non-claiming " &
+        "(undeclared), no certificate":
+      let rep = bumpRun.report
+      check not rep.isNil
+      check bumpRun.exitCode == 1
+      check bumpRun.stdOut.len == 0
+      check rep{"targets"}.elems.len == 1
       let bump = targetEntry(rep, "bump0")
       check not bump.isNil
       check bump{"name"}.getStr() == "axiom_guard_probe::bump0"
       check bump{"status"}.getStr() == "unknown"
       let bumpReason = bump{"reason"}.getStr()
       check bumpReason.contains("guard attempt: 1 goal(s)")
-      check bumpReason.contains("guard obligation discharged (proved: '")
+      check bumpReason.contains(GuardDischargedPrefix)
       check bumpReason.contains("kernel receipt, sorry-free")
       check bumpReason.contains("non-claiming — no certificate (undeclared)")
 
+    test "echo: no arithmetic → zero mechanical goals (the attempt ran)":
+      let rep = echoRun.report
+      check not rep.isNil
+      check echoRun.exitCode == 1
+      check echoRun.stdOut.len == 0
+      check rep{"targets"}.elems.len == 1
       let echoEntry = targetEntry(rep, "echo")
       check not echoEntry.isNil
       check echoEntry{"name"}.getStr() == "axiom_guard_probe::echo"
       check echoEntry{"status"}.getStr() == "unknown"
       check echoEntry{"reason"}.getStr() == GuardZeroGoals
 
+    test "tri: the bool Switch collapse stays in-subset; zero mechanical goals":
+      let rep = triRun.report
+      check not rep.isNil
+      check triRun.exitCode == 1
+      check triRun.stdOut.len == 0
+      check rep{"targets"}.elems.len == 1
       let tri = targetEntry(rep, "tri")
       check not tri.isNil
       check tri{"name"}.getStr() == "axiom_guard_probe::tri"
       check tri{"status"}.getStr() == "unknown"
-      # v1.3 boolean Switch collapse: `if a == b { a } else { b }` is now
-      # in-subset (ite); the guard attempt runs and finds zero checked-add
-      # goals.
       check tri{"reason"}.getStr() == GuardZeroGoals
 
-      check rep{"summary"}{"verified"}.getInt() == 0
-      check rep{"summary"}{"failedCount"}.getInt() == 0
-      check rep{"summary"}{"timeoutCount"}.getInt() == 0
-      check rep{"summary"}{"statusCounts"}{"verified"}.getInt() == 0
-      check rep{"summary"}{"statusCounts"}{"failed"}.getInt() == 0
-      check rep{"summary"}{"statusCounts"}{"unknown"}.getInt() == 4
-      check rep{"summary"}{"statusCounts"}{"error"}.getInt() == 0
-
-    test "NO certificate in the fresh vault — a discharged guard is " &
-        "non-claiming (undeclared), nothing mints":
-      for r in @[g1, g2, g3]:
+    test "NO certificate in any fresh vault — discharged guards and " &
+        "declined+sat attempts are non-claiming (undeclared), nothing mints":
+      for r in @[offset1, offset2, offset3, bumpRun, echoRun, triRun]:
         check vaultCertCount(r.vaultDir) == 0
 
-    test "N=3 determinism: identical {name,status} sets, identical reason " &
-        "strings (deterministic by contract), identical summary":
+    test "N=3 determinism (offset): identical {name,status} sets, identical " &
+        "reason strings (deterministic by contract), identical summary":
       proc runProjection(r: LaneRun): string =
         ## The deterministic lane projection: the sorted
         ## name|status|reason triples + the summary document.
@@ -1106,8 +1186,8 @@ suite "rust lane product-CLI — guard probe: declaration-free attempts (N=3 det
             t{"reason"}.getStr())
         triples.sort()
         triples.join("\n") & "\n--\n" & $r.report{"summary"}
-      check runProjection(g2) == runProjection(g1)
-      check runProjection(g3) == runProjection(g1)
+      check runProjection(offset2) == runProjection(offset1)
+      check runProjection(offset3) == runProjection(offset1)
 
 # ── Suite 7: impl-method identity — axiom_impl_probe (DEBT#510 closure) ──────
 #
@@ -1374,3 +1454,143 @@ suite "rust lane product-CLI — u64 boundary: echo verified, mutant " &
       check entry{"status"}.getStr() == "unknown"
       check entry{"reason"}.getStr() == GuardZeroGoals
       check rep{"summary"}{"statusCounts"}{"unknown"}.getInt() == 1
+
+# ── Suite 9: §10.8 batch orchestration — declared rows + per-target sidecar
+#    + resume ────────────────────────────────────────────────────────────────
+#
+# One no-`--target` invocation over the multi-target declared lock emits ONE
+# axiom.report.v1 with N=6 declared rows (declaration order), one certificate
+# for the proven target, and one §6c identity sidecar per target under
+# `<state>/.axiom/rust-lane/<sha256(projectAbs)[0:16]>/targets/<sha256(module
+# || 0x00 || symbol)>/`. The second run over the SAME state+vault re-proves
+# the failed target and REUSES the proven certificate (`reused: true`) — the
+# identity section is byte-identical (the §10.8 §6 deterministic projection).
+
+suite "rust lane product-CLI — §10.8 batch: declared rows, per-target sidecar, resume":
+  if extractionReady:
+    let env = freshLaneEnv(Repo)
+    let b1 = runLaneInEnv(Repo, AxBin, env)
+    let laneDir = env.stateDir / ".axiom" / "rust-lane" /
+      sha256Hex(absolutePath(Repo / ProjectArg))[0 ..< 16]
+    const BatchModule = "tests/fixtures/rust/axiom_rust_probe/src/lib.rs"
+    let addSidecarPath = laneDir / "targets" /
+      sha256Hex(BatchModule & "\x00" & "axiom_rust_probe::add_u8") /
+      "skreport-identity.json"
+    let mutantSidecarPath = laneDir / "targets" /
+      sha256Hex(BatchModule & "\x00" & "axiom_rust_probe::add_u8_mutant") /
+      "skreport-identity.json"
+    let addIdentity1 =
+      if fileExists(addSidecarPath): $parseFile(addSidecarPath){"identity"}
+      else: ""
+    let binding1 =
+      if fileExists(addSidecarPath):
+        parseFile(addSidecarPath){"binding"}{"payloadSha256"}.getStr()
+      else: ""
+    let b2 = runLaneInEnv(Repo, AxBin, env)
+
+    test "one invocation → ONE axiom.report.v1 with the six declared rows in " &
+        "declaration order, each carrying (module, irHash); coverage honesty":
+      let rep = b1.report
+      check not rep.isNil
+      check rep{"schemaVersion"}.getStr() == "axiom.report.v1"
+      check rep{"targets"}.elems.len == 6
+      var names: seq[string] = @[]
+      for t in rep{"targets"}.elems:
+        names.add(t{"name"}.getStr())
+        check t{"module"}.getStr().len > 0
+        check not t{"irHash"}.isNil
+      check names == @[
+        "axiom_rust_probe::add_u8",
+        "axiom_rust_probe::add_u8_mutant",
+        "axiom_u64_probe::u64_echo",
+        "axiom_u64_probe::u64_seven_mutant",
+        "axiom_u64_probe::u64_add",
+        "axiom_u64_probe::u64_add_mutant"]
+      # §10.8 §5 — addressable = declared batch size; total = the measured
+      # raw declaration count of the extracted fixture document (3).
+      check rep{"coverage"}{"addressable"}.getInt() == 6
+      check rep{"coverage"}{"total"}.getInt() == 3
+      check rep{"coverage"}{"guardAttempted"}.getInt() == 0
+      check b1.exitCode == 1
+      check b1.stdOut.len == 0
+
+    test "§10.8 §3: per-target sidecars under the per-target state roots; " &
+        "each binds the aggregate payload; no root identityBundleDigest":
+      check fileExists(addSidecarPath)
+      check fileExists(mutantSidecarPath)
+      let side = parseFile(addSidecarPath)
+      check side{"schemaVersion"}.getStr() == "axiom.skreport-identity.v3"
+      check side{"identity"}{"claim"}{"symbol"}.getStr() ==
+        "axiom_rust_probe::add_u8"
+      check side{"binding"}{"payloadSha256"}.getStr().len == 64
+      # the production-time binding chain of the FIRST run, recomputed purely
+      # over its final aggregate payload (the same §6c rule; the batch has no
+      # root digest). The sidecar was rewritten by the resume run, so this
+      # compares the captured first-run value.
+      check binding1 == sha256Hex(sortedCanonicalJson(b1.report))
+      check b1.report{"identityBundleDigest"}.isNil
+      # a declared-but-absent target has no measured subject identity → no
+      # sidecar (all-or-nothing per target, never a fabricated identity)
+      let u64Key = sha256Hex(
+        "tests/fixtures/rust/axiom_u64_probe/src/lib.rs" & "\x00" &
+        "axiom_u64_probe::u64_echo")
+      check not fileExists(laneDir / "targets" / u64Key /
+                           "skreport-identity.json")
+
+    test "§10.8 §4: the re-run reuses only the proven certificate — normal " &
+        "status + identity, `reused: true`; the failed target re-proves":
+      check b2.exitCode == 1
+      check not b2.report.isNil
+      check vaultCertCount(env.vaultDir) == 1
+      let add2 = targetEntry(b2.report, "add_u8")
+      check not add2.isNil
+      check add2{"status"}.getStr() == "verified"
+      check not add2{"reused"}.isNil
+      check add2{"reused"}.getBool() == true
+      check add2{"irHash"}.getStr() ==
+        targetEntry(b1.report, "add_u8"){"irHash"}.getStr()
+      let mutant2 = targetEntry(b2.report, "add_u8_mutant")
+      check not mutant2.isNil
+      check mutant2{"status"}.getStr() == "failed"
+      check mutant2{"reused"}.isNil # no certificate → a fresh proof
+      # a resumed run differs only in the `reused` flags: the identity
+      # section is byte-identical to the first production-time measurement.
+      check fileExists(addSidecarPath)
+      check $parseFile(addSidecarPath){"identity"} == addIdentity1
+
+    test "§10.8 §6: deterministic — row identity fields and summary identical " &
+        "across the two runs":
+      proc rowProjection(rep: JsonNode): string =
+        var parts: seq[string] = @[]
+        for t in rep{"targets"}.elems:
+          parts.add(t{"name"}.getStr() & "|" & t{"module"}.getStr() & "|" &
+            t{"irHash"}.getStr() & "|" & t{"status"}.getStr() & "|" &
+            t{"reason"}.getStr())
+        parts.join("\n")
+      check rowProjection(b2.report) == rowProjection(b1.report)
+      check b2.report{"summary"} == b1.report{"summary"}
+
+# ── Suite 10: §10.8 §1 — an empty declared manifest fails closed ───────────
+#
+# The refusal precedes extraction: no charon run, no certificate, no report —
+# the engine's INVALID_INPUT channel (exit 3). Needs no extraction toolchain.
+
+suite "rust lane product-CLI — §10.8 batch: empty declared manifest is INVALID_INPUT":
+  let env = freshLaneEnv(Repo)
+  writeFile(env.stateDir / "data" / "verification_scope.lock",
+            "{\n  \"rust_targets\": [],\n  \"vksRust\": 0\n}\n")
+  putEnv("AXIOM_STATE_DIR", env.stateDir)
+  putEnv("AXIOM_PROVE_VAULT_DIR", env.vaultDir)
+  putEnv(CharonBinEnv, "/nonexistent-charon") # never reached
+  let cli = runCli(AxBin, @["prove", "--project", ProjectArg], Repo)
+  delEnv(CharonBinEnv)
+  delEnv("AXIOM_STATE_DIR")
+  delEnv("AXIOM_PROVE_VAULT_DIR")
+
+  test "exit 3 (CliError INVALID_INPUT) before any extraction side effect":
+    check cli.exitCode == 3
+    check cli.stdOut.len == 0
+    check cli.stdErr.contains(
+      "batch mode (no --target) requires a non-empty declared rust_targets " &
+      "manifest (fail-closed)")
+    check vaultCertCount(env.vaultDir) == 0
