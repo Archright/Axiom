@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "fingerprint": "b016845825ff7a1130311d0ea6566655aca868a6f8332973d1e1fcbfe6383d6c",
+  "fingerprint": "fd521995ed6a87efdbd2eebbea412992652a5d62a310d8828a69308c75afe90d",
   "metadata": {
-    "contentHash": "sha256:9a7da3461c90404b4a63259c22262bddaddb5fc3e60e9654d9f90913bef684d8",
+    "contentHash": "sha256:6fbed29828def024946a1008fbda3ab5d5c1cba457ee9cd6cc0d4c925d3a557b",
     "digestContractVersion": 1
   },
   "entries": [
@@ -39,9 +39,9 @@
     {
       "modulePath": "src/core/orchestrator/orchestrator_vault.nim",
       "functionName": "safeSpeedupRatioCore",
-      "irHash": "4ec55e9c8e848346f5d876e9e54540a8944f499b9067af73769c526455c2aac4",
-      "fingerprint": "4f4247e069162341d944d6bad408241b6328ec33c2360bce4762a00a66c55a9c",
-      "contentHash": "sha256:564f4b07c524d4ef856bb9297eec7485027e5a6f923d4efd117408a66f30b67b",
+      "irHash": "9c1416451ef73acc30e06acdec9e95da6509f1b66db98e79f827883014d5472e",
+      "fingerprint": "eb3a3d264d9ca2272a5a15613d744e827af1e2fbef79d2ac03d26729cfa115a9",
+      "contentHash": "sha256:8189cc3f594b6f55e5829e650cae9ba04bd0b17eff0394f2ad201a88ed239a43",
       "status": "",
       "backend": "smt",
       "lifecycleStage": "canonical"
