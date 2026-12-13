@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "71c543fe3a65e74b667efc2ef796c6e6c73cb1a7"
+      "sha": "b2022d984ea1e1532449b32d299d8bcd2d757846"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
