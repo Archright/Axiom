@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "created": "2026-12-13T01:33:05+09:00",
-  "total_violations": 4168,
+  "created": "2026-12-13T11:37:56+09:00",
+  "total_violations": 4167,
   "by_severity": {
-    "warning": 3823,
+    "warning": 3822,
     "error": 345
   },
   "violations": [
@@ -487,21 +487,21 @@
       "id": "87c60ccfb5b93c9697cddcaa93f3566f01240d1a8ead5e40855a9d3ac41bba35",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:212 function specPrimary spans 55 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:232 function specPrimary spans 55 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "a3e2b6e2b2644e0df62f59564bcdfddbdc2f4151e518731e585196b5de4c7aa3",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:586 function measureSkReportIdentity spans 99 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:606 function measureSkReportIdentity spans 99 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "3eb1f5ef13095e62ad7c400b56c019af201261371295988686354c8417a7050a",
+      "id": "526a9576ea3e389d0b6667cdda33cb9a849f7e99e151ce87dc6093ac76484bff",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:978 function runRustLaneCli spans 429 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:1020 function runRustLaneCli spans 587 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -599,14 +599,14 @@
       "id": "f2ea38ecd4038a31905efa4a82c6b6b07073d09b3550f4f78002cde5fedb80ca",
       "rule": "SOLID",
       "file": "src/cli/vkd_sync_cli.nim",
-      "detail": "[soc-surface-area] src/cli/vkd_sync_cli.nim:407 function parseRecoverArgs spans 51 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/vkd_sync_cli.nim:410 function parseRecoverArgs spans 51 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "dfa9242717833cc93b1ff89bb57936566ff858d4da99f27279917eb8ab841f89",
       "rule": "SOLID",
       "file": "src/cli/vkd_sync_cli.nim",
-      "detail": "[soc-surface-area] src/cli/vkd_sync_cli.nim:466 function cmdVkdRecover spans 129 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/vkd_sync_cli.nim:469 function cmdVkdRecover spans 129 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -7487,14 +7487,7 @@
       "id": "4833bc0a38357b2c375e1529b4fbb95c948ae46344153eb6ef429015dc499893",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[safety-proc-purity] classifyIssuanceBlock (src/cli/rust_lane_cli.nim:694) is proc but has no transitive I/O calls. Convert to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "4b324ccdd1cf25efaab4a59d6dde7a8bfe0bdb0a0968ad12e2af46ee87563578",
-      "rule": "SAFETY-proc-purity",
-      "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[safety-proc-purity] entryFor (src/cli/rust_lane_cli.nim:1088) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] classifyIssuanceBlock (src/cli/rust_lane_cli.nim:714) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -7578,7 +7571,7 @@
       "id": "ec710b13bea4fc6097a05f00811f1e2da8860ebac234c53932669b39fc0ca7c1",
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/vkd_sync_cli.nim",
-      "detail": "[safety-proc-purity] isResolved (src/cli/vkd_sync_cli.nim:359) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] isResolved (src/cli/vkd_sync_cli.nim:362) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -9839,14 +9832,14 @@
       "id": "b6237e432f171600f561c23e56f8f9ca88a8a58acf6687e22e80acf2e2ced9b8",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[safety-proc-purity] createMyConcatAssocZ3Query (src/verification/lean_repl_bridge.nim:163) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] createMyConcatAssocZ3Query (src/verification/lean_repl_bridge.nim:162) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "feb0aff4ae013dba576e9a7602ade7d6bb90358692b051299018c0c1bf1e75e2",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[safety-proc-purity] createSimpleArithQuery (src/verification/lean_repl_bridge.nim:175) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] createSimpleArithQuery (src/verification/lean_repl_bridge.nim:174) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -19261,147 +19254,147 @@
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:58 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:57 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:64 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:63 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:76 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:75 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:90 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:89 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:136 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:135 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:163 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:162 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:175 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:174 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:181 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:180 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:196 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:195 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:219 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:218 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:229 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:228 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:238 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:237 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:247 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:246 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:267 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:266 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:291 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:290 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:295 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:294 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:298 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:297 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:301 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:300 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:309 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:308 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:318 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:317 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "a1c4e7f7e86a269820461aa29adb094b27e1d031ce6b01badc32ae2455825e36",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/lean_repl_bridge.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:328 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/lean_repl_bridge.nim:327 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {

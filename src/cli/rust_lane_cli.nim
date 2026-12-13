@@ -113,7 +113,8 @@ import core/trusted/axiom_pragmas
   # (also provides validateRustScopeSection — axiom_pragmas_procs is an
   # include fragment of core/axiom_pragmas, never imported directly)
 import core/trusted/env_access
-import core/trusted/env_types
+  # (re-exports env_types: EnvVar + getAxiomEnv; the direct import is
+  # redundant and pushes the layer import count past its anchored budget)
 import core/trusted/rust_canonical  # RustCanonical field access (params)
 import core/types/vkd_types  # initKernelRatio — the ratio SSOT constructor
 import core/context/run_context
@@ -1162,11 +1163,11 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
     RustLaneCliReport(outputJson: renderJsonMultiline(report),
                       logLines: log, exitCode: exitCode)
 
-  proc entryFor(name: string; status: string; reason: string): JsonNode {.
+  func entryFor(name: string; status: string; reason: string): JsonNode {.
       raises: [].} =
     %*{"name": %name, "status": %status, "reason": %reason}
 
-  proc declaredEntryFor(name: string; status: string; reason: string): JsonNode {.
+  func declaredEntryFor(name: string; status: string; reason: string): JsonNode {.
       raises: [].} =
     ## §10.8 §2/§5 — a batch row carries the declared identity tuple
     ## (module, irHash) next to the legacy row fields; a `--target` row keeps
