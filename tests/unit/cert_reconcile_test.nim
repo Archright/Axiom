@@ -633,6 +633,49 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     check proj.outcome == rpoAmbiguousEvidence
     check proj.variantCount == 2
 
+  test "raw record and attested promotion wrapper collapse to one substantive variant":
+    let modulePath = "src/promotion_dedupe_test.nim"
+    let sourceContent = "proc promotionDedupeFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+    let irHash = "ir-hash-promotion-dedupe-001"
+    let leanProposition = "(assert true)"
+    let solverStatus = "unsat"
+
+    let certJson = makeCertJson(modulePath, "promotionDedupeFn", sourceContent,
+                                irHash, leanProposition, solverStatus)
+    let rawCommit = writeJournalRecord(testDir, certJson)
+
+    # The promotion wrapper is the raw evidence plus journal-derived envelope
+    # fields.  It is not a conflicting truth and must not make reconcile
+    # ambiguous.
+    var promoted = parseJson($certJson)
+    promoted["trustCommitId"] = %* rawCommit
+    promoted["provenance"] = %*{
+      "journalCommitId": rawCommit,
+      "certificateDigest": certJson["identityDigest"].getStr("")
+    }
+    promoted["attestation"] = %*{
+      "authority": "axiom",
+      "journalRef": rawCommit,
+      "policyVersion": "axiom.certificate.v3"
+    }
+    let promotionCommit = writeJournalRecord(testDir, promoted)
+    check promotionCommit != rawCommit
+
+    let trackedCertPath = testDir / "tracked_promotion_dedupe.json"
+    writeFile(trackedCertPath, $certJson)
+
+    let sourceSnapshot = {modulePath: sourceContent}.toTable
+    let bucketsRes = buildClaimBuckets(testDir)
+    check bucketsRes.isOk()
+    let buckets = bucketsRes.value
+    check buckets.byClaimIdentity.getOrDefault(modulePath & "::promotionDedupeFn").len == 1
+    let projRes = projectReferenceCertificate(trackedCertPath, testDir, sourceSnapshot, testDir, buckets)
+    check projRes.isOk()
+    let proj = projRes.value
+    check proj.outcome == rpoResolved
+    check proj.journalCommitId == rawCommit
+
   # ── (o) purity — outcome independent of vault state ────────
   test "projectReferenceCertificate outcome is independent of existing vault state":
     let modulePath = "src/purity2_test.nim"

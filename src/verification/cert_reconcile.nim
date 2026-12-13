@@ -186,6 +186,52 @@ proc projectDefinition*(
 # Single-pass claim-bucket builder (O(J) index by claim identity)
 # ---------------------------------------------------------------------------
 
+func substantiveClaimKey(claim: JsonNode): string {.raises: [].} =
+  ## Identity of the certificate payload after removing journal-derived
+  ## envelope fields.  A promotion record is the same evidence as the raw
+  ## record it promotes: its attestation, provenance and trustCommitId are
+  ## transport/binding metadata, not a second truth.  Genuine variant fields
+  ## (solverStatus, identityDigest, sourceHash, ...) remain in the key, so
+  ## conflicting evidence still fails closed as ambiguous.
+  if claim.isNil or claim.kind != JObject:
+    return ""
+  var bare = newJObject()
+  for k, v in claim.pairs:
+    if k == "attestation" or k == "provenance" or k == "trustCommitId":
+      continue
+    bare[k] = v
+  sha256Hex(bytesToString(canonicalCertificateBytes(bare)))
+
+proc dedupeClaimBuckets(buckets: ClaimBuckets) {.raises: [CatchableError].} =
+  ## Collapse duplicate records that carry the same substantive certificate
+  ## payload (raw verification + its attested promotion wrapper).  Distinct
+  ## payloads remain separate entries so projectReferenceCertificate still
+  ## reports rpoAmbiguousEvidence.  Prefer the raw record; commit ids arrive
+  ## sorted, so ties deterministically keep the smallest id.
+  for _, entries in buckets.byClaimIdentity.mpairs:
+    var deduped: seq[ClaimBucketEntry]
+    var attested: seq[bool]
+    var seen = initTable[string, int]()
+    for entry in entries:
+      var claim: JsonNode
+      try:
+        claim = parseJson(entry.commit.claim)
+      except CatchableError:
+        deduped.add(entry)
+        continue
+      let key = substantiveClaimKey(claim)
+      let isAttested = claim.hasKey("attestation")
+      if seen.hasKey(key):
+        let idx = seen[key]
+        if not isAttested and attested[idx]:
+          deduped[idx] = entry
+          attested[idx] = false
+      else:
+        seen[key] = deduped.len
+        deduped.add(entry)
+        attested.add(isAttested)
+    entries = deduped
+
 proc buildClaimBuckets*(
   journalBaseDir: string
 ): Result[ClaimBuckets, ProjectionError] {.
@@ -232,6 +278,7 @@ proc buildClaimBuckets*(
       buckets.byClaimIdentity.mgetOrPut(key, @[]).add(
         ClaimBucketEntry(commit: rc.value, commitId: cid))
 
+  dedupeClaimBuckets(buckets)
   ok(buckets)
 
 # ---------------------------------------------------------------------------
