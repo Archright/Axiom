@@ -300,8 +300,6 @@ const
   ## rotation_allowlist_a5_prereg 동일 클래스),
   ## docs/evidence/ci_epoch_record_mg_evidence_gate_2026-10-17.md(§2.5 세대
   ## 기록 — s1-stale-base-repro 동일 클래스). 열거형만 — glob 없음(A4 규율).
-  ## 비멤버 production src/는 계속 밖(A2 (i)). data/benchmarks/perf_latest.json은
-  ## 버전 관리 밖의 실행 아티팩트(gitignored — perf-artifact policy)라 멤버가 아니다.
   RotationAllowlistExtra*: seq[string] = @[
     ".github/workflows/admission-check.yml",
     ".github/workflows/certificate-mint.yml",

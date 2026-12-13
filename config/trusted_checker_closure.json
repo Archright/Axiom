@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cf6ee036063f08ebcf5e3c3634e33860da098a07"
+      "sha": "c3e11adb03c05f14a28ea2415cef98687d5fd57d"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -2139,7 +2139,7 @@
     "src/core/trusted/layer_rules.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "17b30a8f86d2dfae3b9324da9a2daabda99fc2bc"
+      "sha": "4fa2fd9a114578d5fe00924641139cbab8e0b938"
     },
     "src/core/trusted/lean_goal.nim": {
       "mode": "100644",
