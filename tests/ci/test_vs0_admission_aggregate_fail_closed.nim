@@ -6,7 +6,7 @@
 ## context의 생산자다. 이 job의 실제 허용 집합은 "전부 success"가 아니다:
 ##
 ##   A1  All seven upstream jobs report `success` at a supported venue.
-##   A2  `anchor-resolve=skipped` + 나머지 6 `success` on `merge_group` only.
+##   A2  `anchor-resolve=skipped` and six other jobs succeed on `merge_group` only.
 ##   PRs additionally require the exact preflight job set and evidence of the
 ##   x64 compilation bound to B, H, P, tree, run, and attempt (#1244).
 ##
