@@ -336,12 +336,32 @@ and `custom` funnel into `Error::custom`, which calls `make_error(msg)`, whose
 the enum branch and returns `(0, 0)`. So the final `Error` value, the
 `Category`, and `(line, column)` are the same as the `from_str` path.
 
-The full `from_str::<Animal>` path and the `invalid_type` builder cannot be
-model-checked under Kani `0.68.0`: the float-to-decimal formatting path
-(`core::num::imp::flt2dec::strategy::grisu::format_shortest_opt`) explodes the
-symbolic execution and the run times out. This is a tool-intractability caveat,
-not a soundness claim about the subject. The abstraction is recorded in the
-claim overlay's `semanticCaveats`.
+The full `from_str::<Animal>` path and the `invalid_type` builder do not
+complete under Kani `0.68.0` within the measured budget: the run was stopped at
+`600 s` with no `--export-json` produced, which is recorded as
+`INFEASIBLE_WITHIN_600S` for this exact instrument, subject, harness, and
+budget, not as a general tool limit. The measured cost driver is the `serde_json` error-construction path, not
+parsing and not float formatting. Each variant below is a separate Cargo
+project sharing the same lockfile, default unwind 64 unless noted. The
+canonical harness that calls `deserialize_enum` then `Error::custom` with a
+fixed message completes in about sixteen seconds and reports one failing
+check. The full `serde_json::from_str::<Animal>` path does not complete in
+three hundred seconds. A harness that calls only
+`Error::invalid_type(Unexpected::UnitVariant, _)` with no parser at all also
+does not complete in three hundred seconds. A harness that builds a
+`format_args!` value and scans it with `rfind(" at line ")` does not complete
+in two hundred forty seconds. By contrast, `Error::custom` with a static
+string completes in about fifteen seconds, and a static `String` scanned by the
+same `rfind` completes in about thirteen seconds.
+
+The variants that contain no float formatting at all still fail to complete,
+while the static-string variants complete in seconds. The earlier attribution
+to the grisu `format_shortest_opt` float-to-decimal path is therefore not
+supported. The admitted harness remains on the `deserialize_enum` path because
+`Error::custom` with a static message is the cheap observation that reaches
+the same `make_error`/`parse_line_col` result. This is a tool-behaviour
+caveat, not a soundness claim about the subject. The abstraction is recorded
+in the claim overlay's `semanticCaveats`.
 
 ### 13.4 Admissibility rules
 
