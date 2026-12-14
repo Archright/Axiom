@@ -741,3 +741,119 @@ that is a separate Slice. Also, `merge-queue-rearm.yml` itself is not yet
 registered in the trust surface (registration requires a modification to
 `config/policy/trust_surface_manifest.json` = epoch rotation, so it is a
 separate approval matter).
+
+## Amendment G (2026-12-15): Phase 0 alpha ratified from native evidence; probe inertness recorded
+
+> **Nature**: decision-binding amendment (AGENTS.md section 0.10). The decision
+> authority is the repository owner (wintrover, sole member of the
+> @Archright/architect team), who approved the ratification of Phase 0 alpha and
+> required it to land as its own docs-only change, separate from the CI wiring
+> work. The body and Amendments A-F are not rewritten. This amendment appends
+> the alpha verdict and the measured state of the probe instrument.
+
+### G.1 What is ratified
+
+The alpha shape of the landing commit is ratified as the observed behavior of
+the platform queue on this repository:
+
+```text
+alpha: parents(L) == [B, H_PR]
+```
+
+Here L is the landing commit on main, B is the live main tip the queue group was
+built on (parent 1 of L), and H_PR is the final pull-request head commit
+(parent 2 of L). In addition the merge_group run head SHA equals L on every
+measured landing, so the tested candidate and the landed commit are the same
+object.
+
+The beta shape (`parent2(L) == G and tree(L) == tree(G)`) was not observed as a
+distinct case. When `G == L` a commit cannot be its own parent, so the literal
+beta predicate cannot hold; the testable native form is `parent2(L) == H_PR`,
+which is the alpha predicate. Beta therefore remains recorded and unexercised,
+not refuted, and no beta claim is made here.
+
+### G.2 Measurement basis
+
+The measurement uses the native procedure already landed for issue #1250 in
+`docs/evidence/ci_native_evidence_procedure_2026-12-15.md`, which defines B, H,
+G, and L from `git` on main plus the Actions API and answers the four Phase 0
+queries without the `merge-group-payload-*` artifacts.
+
+Measured landings, each with parent 1 equal to the live base and parent 2 equal
+to the pull-request head, and each with eight successful `merge_group` runs at
+that head. Each bullet below names the landing commit of a pull request, then
+the first parent, then the second parent.
+
+- Pull request #1257 landed as `02b2d9b571fa0f38b5e7cade30a37837144b3227`; first
+  parent `d37aa55cd939fe04d4539638612a1a4a9d63af9b`; second parent
+  `2a1d650680b2265da222f1abacfac3f9f35ceca6`.
+- Pull request #1261 landed as `2c6350d4c7790685b3b83646cc955b9206f94f5d`; first
+  parent `df0507d5eb0146bec6dd54428bb507dc256c803a`; second parent
+  `e664d0862a1ef56cd43786b1f8ef6a6e8824620a`.
+- Pull request #1263 landed as `50f903fbe4feda70b9c2a6167a49d8dd38df3d8e`; first
+  parent `2c6350d4c7790685b3b83646cc955b9206f94f5d`; second parent
+  `082c5967977a651265c614dbc80bbd069afbf74d`.
+- Pull request #1269 landed as `1ea694da4d1bd0fc063fa62632f35c1375512058`; first
+  parent `61c5587377a2b517a9c050f58a85a1d7ffcfaf94`; second parent
+  `2607787a6a3ba15a9a34c9ad1c8768b61fbd9437`.
+- Pull request #1271 landed as `58a25465066920f7650e9d3f611629b19a7538a8`; first
+  parent `580191e3e0e965b91eb2d73d03228ba78f584470`; second parent
+  `34700cae346147bb0b899eb5fb4c6dbf9470db14`.
+- Pull request #1273 landed as `7a48fc350cf43120cccbc84155dc94d1400927ea`; first
+  parent `58a25465066920f7650e9d3f611629b19a7538a8`; second parent
+  `47a855bb112da74c94c75ece7f9c3e9d36da2531`.
+
+For the #1269, #1271, and #1273 landings the second parent was also confirmed to
+be a single-parent commit whose only parent is parent 1 of the landing, which is
+the shape of a pull-request head commit rather than a group merge commit. The
+other three landings carry the same parent structure and their parents were read
+from the procedure record named above.
+
+### G.3 Probe instrument inertness (measured, not asserted)
+
+The Phase 0 plan named `probe-merge-queue.yml` as the designated instrument. It
+is structurally inert on this repository, for two independent reasons:
+
+1. The `probe-judge` job is gated on `github.event_name != 'merge_group'`, so it
+   is skipped on every `merge_group` event, and `merge_group` is the only event
+   that can capture a payload.
+2. The `push` and `pull_request` triggers are scoped to `branches:
+   [queue-probe]`, and that branch does not exist (`GET
+   /repos/Archright/Axiom/branches/queue-probe` returns 404). No run can reach
+   the judge through those triggers.
+
+Measured state: the workflow has 1018 runs and every one of them is a
+`merge_group` event. In a sample of twelve consecutive runs, `probe-capture`
+concluded `success` in all twelve and `probe-judge` concluded `skipped` in all
+twelve, so the `PROBE_VERDICT` line was never emitted.
+
+Consequence, stated plainly: the alpha verdict in G.1 rests on native evidence
+(git objects on main plus Actions run identity), not on probe output. The probe
+is not repaired by this amendment, and the Phase 0 plan text that names it as
+the instrument is not made true by this record. Repairing or retiring the probe
+is a separate change with its own approval.
+
+### G.4 What this amendment does not decide
+
+- It does not enable the merge queue on the main ruleset and does not change
+  required checks, bypass actors, merge method, or the epoch pin.
+- It does not ratify beta, does not pre-declare a landing shape for a future
+  platform change, and does not supersede Amendment F.
+- It does not mark the ADR status line as ACCEPTED. The status line is left
+  byte-identical because Phase 0 has one ratified shape and one unexercised
+  shape, and this record states exactly that rather than a broader claim.
+- Phase 0 stays open for beta and for the probe question, so the original
+  prohibition on declaring a general landing shape remains in force outside the
+  alpha case ratified here.
+
+### G.5 Residual limits
+
+- The sample above is six landings from a single repository state window; it is
+  not a statistical claim about platform behavior across other repositories or
+  future platform versions.
+- The `merge_group` run `pull_requests` field returned an empty list in the
+  procedure record, so the pull-request binding is taken from git parent 2
+  cross-checked against the pull-request head SHA, not from the run payload.
+- If a future landing has a different parent shape, the alpha ratification is
+  invalidated for that landing and the gamma path of the Decision section
+  applies, which requires an immediate stop and re-decision.
