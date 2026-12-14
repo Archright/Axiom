@@ -30,10 +30,20 @@ fundamentally different comparison semantics.
 **Definition A -- `config/policy/trust_surface_manifest.json`** (18 paths)
 
 ```
-"comparison": "blob-based: every path's Git blob SHA at G must equal its blob SHA at B_mg"
+"comparison": "blob-based REPORT, not a hidden admission predicate: ... a plain-path
+              mismatch alone does not deny admission — it is reported and the App
+              auto-admits when no hard-fail reason is present (ADR-0054 §4)"
 "readFrom": "B_mg (merge_group.base_sha), never from G"
 ```
 
+- **Amended 2026-12-14 (DEBT#579)**: the `comparison` key was reworded to state
+  that a plain-path blob difference is a **reported** `mismatch:<path>`, not an
+  unconditional must-equal admission requirement (ADR-0054 §4 auto-admit). The
+  version measured when this quirk was filed read `"blob-based: every path's Git
+  blob SHA at G must equal its blob SHA at B_mg"`. The App's executed semantics
+  were already report-then-admit; only the key's self-description was stale.
+  The divergence recorded here (two definitions, two enforcement points) is
+  unchanged by this wording fix.
 - `purpose` states that a change requires "the audited break-glass lane and an
   explicit epoch rotation".
 - It is a pure blob equality test: no allow-list, no field awareness, no version
