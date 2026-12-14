@@ -136,18 +136,15 @@ ready-for-review conversion was needed.
 | Queue enqueue | One GraphQL `enqueuePullRequest` attempt at 17:10:07 UTC returned type `UNPROCESSABLE` with message `Pull request is in draft and Pull request 3 of 7 required status checks are failing. Required status check "admission-check" is failing.` No retry was made. |
 | Timing summary | PR creation to failing x64 job completion was 160 seconds. PR creation to admission-gate conclusion was 224 seconds. The App admission check finished at 17:08:58 UTC. |
 
-Per-context producer identity from the check-runs readback on the PR head:
+The same check-runs readback gives the producer identity of every required context on the PR head. Each line below names one context, what it reported, which app produced it, and the check run id.
 
-| Required context name | Observed conclusion | Producing app | Check run id |
-|---|---|---|---|
-| admission-check | failure | axiom-admission-verifier, App 5795152 | 151843555267 |
-| admission-check | failure | github-actions, App 15368 | 151846354237 |
-| bsec-integrity | success | github-actions, App 15368 | 151843529145 |
-| generation-acceptance | success | github-actions, App 15368 | 151843527338 |
-| axiom-operational-slice | failure | github-actions, App 15368 | 151843528621 |
-| publication-integrity | success | github-actions, App 15368 | 151843940296 |
-| readiness-verdict | failure | github-actions, App 15368 | 151845128531 |
-| verify-trusted-writer-set | success | github-actions, App 15368 | 151843528328 |
+- The admission-check context concluded failure from two producers at once: the independent verifier app with id 5795152 produced check 151843555267, and the Actions verdict leg produced check 151846354237.
+- The bsec-integrity context concluded success from the Actions app at check 151843529145.
+- The generation-acceptance context concluded success from the Actions app at check 151843527338.
+- The axiom-operational-slice context concluded failure from the Actions app at check 151843528621.
+- The publication-integrity context concluded success from the Actions app at check 151843940296.
+- The readiness-verdict context concluded failure from the Actions app at check 151845128531.
+- The verify-trusted-writer-set context concluded success from the Actions app at check 151843528328.
 
 **Cleanup.** PR #1264 was closed without merge at 17:10:40 UTC (mergedAt is
 null), and the remote branch `tmp/1244-x64-compile-failure-control` was deleted.
