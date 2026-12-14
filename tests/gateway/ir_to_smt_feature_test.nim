@@ -8,10 +8,10 @@ import core/trusted/axiom_ir
 
 suite "IR to SMT-LIB2 Conversion":
 
-  test "irTypeToSmt maps bitvec64 to SMT-LIB2 BitVec":
+  test "irTypeToSmt returns the exact 64-bit SMT-LIB2 sort":
     let t = IRType(kind: irtBitVec64)
     let s = irTypeToSmt(t)
-    check s.find("BitVec 64") != -1
+    check s == "(_ BitVec 64)"
 
   test "irTypeToSmt maps bool to Bool":
     let t = IRType(kind: irtBool)
