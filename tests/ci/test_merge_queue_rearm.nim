@@ -137,6 +137,7 @@ d = yaml.safe_load(open(sys.argv[1]))
 print(json.dumps({
   'triggers': sorted(list((d.get(True) or d.get('on')).keys())),
   'concurrency': d.get('concurrency'),
+  'job_if': d['jobs']['rearm'].get('if','') or '',
   'steps': [s.get('name','') for s in d['jobs']['rearm']['steps']],
   'step_count': len(d['jobs']['rearm']['steps']),
   'run_bodies': [s.get('run','') for s in d['jobs']['rearm']['steps']],
@@ -291,6 +292,11 @@ print(json.dumps(on['workflow_run']))
     let group = shape["concurrency"]["group"].getStr
     check "github.event_name" in group
     check shape["concurrency"]["cancel-in-progress"].getBool == false
+
+  test "the rearm job refuses non-merge_group workflow_run wake-ups before runner allocation":
+    let jobIf = shape["job_if"].getStr
+    check "github.event_name != 'workflow_run'" in jobIf
+    check "workflow_run.event == 'merge_group'" in jobIf
 
   test "the rearm job never checks out the repository":
     check shape["uses"].getElems.allIt("checkout" notin it.getStr)

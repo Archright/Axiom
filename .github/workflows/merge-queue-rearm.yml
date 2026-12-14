@@ -234,6 +234,12 @@ concurrency:
 jobs:
   rearm:
     name: rearm
+    # A workflow_run wake-up is scoped at the JOB level so non-merge_group
+    # completions — notably pull_request venue completions of admission-gate —
+    # are skipped before runner allocation (issue #1249: ~50% of
+    # workflow_run wake-ups were pull_request and refused by condition 0).
+    # Condition 0 keeps its existing merge_group re-check as defense in depth.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'merge_group'
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 10
     permissions:
