@@ -940,13 +940,14 @@ const
     # C3 profile, the C3 state layout, and the C3 gate default are all
     # unchanged, and the new profile is selected explicitly. The closure pin,
     # the A6 generated type registry, the nimtry baseline, and the Makefile
-    # are already allowed. The nine paths below are the measured companions
-    # in the PR #1258 merge_group ROT_ALLOWLIST verdict -- the claim overlay
-    # binding the pinned serde_json 1.0.154 subject, the contract §13
-    # amendment, the three fixture files of the refutation harness pair, the
-    # two lane tests, the evidence gate's profile selector, and this
-    # rotation's local acceptance evidence. Enumeration only -- no globs
-    # (A4 rule); non-member production src/ remains outside (A2 (i)).
+    # are already allowed. The ten paths below are the rotation companions:
+    # the nine measured in the PR #1258 merge_group ROT_ALLOWLIST verdict --
+    # the claim overlay binding the pinned serde_json 1.0.154 subject, the
+    # contract §13 amendment, the three fixture files of the refutation
+    # harness pair, the two lane tests, the evidence gate's profile selector,
+    # and this rotation's local acceptance evidence -- plus this amendment's
+    # prereg record. Enumeration only -- no globs (A4 rule); non-member
+    # production src/ remains outside (A2 (i)).
     # Authority: ADR-0025 Amendment A26.
     "config/claims/serde_enum_line_1375.json",
     "docs/evidence/kani_enum_line_1375_local_acceptance_2026-12-14.md",

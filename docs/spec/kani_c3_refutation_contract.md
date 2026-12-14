@@ -39,7 +39,7 @@ no novelty claim.
 
 ## 2. Harness and instrument identity
 
-The only admitted harness is:
+For the `c3` profile, the only admitted harness is:
 
 ```
 harnesses::c3_documented_iff

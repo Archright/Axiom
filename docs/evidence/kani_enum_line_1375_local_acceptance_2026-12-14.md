@@ -2,8 +2,8 @@
 
 Scope: `docs/spec/kani_c3_refutation_contract.md` §13
 (SPEC-SERDE-ENUM-LINE-1375). This record is the local WSL2 acceptance
-authority for the second admitted Kani profile. CI/merge evidence is recorded
-separately; the CI lane does not replace this authority.
+authority for the second admitted Kani profile. The merge evidence is the
+PR #1258 merge commit; it does not replace this authority.
 
 ## Subject and instrument
 
@@ -126,7 +126,7 @@ instrument evidence row is rejected when validated under the C3 profile
 `tests/unit/kani_lane_contract_test.nim`,
 `tests/unit/kani_lane_runtime_test.nim`, and the new
 `tests/unit/kani_enum_line_1375_runtime_test.nim` (all registered in
-`TESTS_FAST_UNIT`) pass. The #1375 suite covers:
+`TESTS_FAST_UNIT`) all succeed on this tree, and the #1375 suite covers:
 
 - profile resolution by harness name; featureless profile rejects `--features`;
 - exact assertion/function/location/category admitted; wrong line, wrong

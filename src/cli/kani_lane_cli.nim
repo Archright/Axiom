@@ -58,9 +58,10 @@ const
 
 type
   KaniProfile* = object
-    ## One admitted Kani refutation profile. The lane is open only to the
-    ## closed set returned by `admittedKaniProfiles`; an unknown harness is
-    ## an invalid invocation, never a silently generalized lane.
+    ## One entry in the closed set of admitted Kani refutation profiles. The
+    ## lane is open only to that set returned by `admittedKaniProfiles`; an
+    ## unknown harness is an invalid invocation, never a silently generalized
+    ## lane.
     claimId*: string
     overlayPath*: string
     harness*: string
