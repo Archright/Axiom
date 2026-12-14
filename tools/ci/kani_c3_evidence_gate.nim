@@ -31,6 +31,17 @@ const
   ExpectedCargoLockSha256* =
     "1d6cfceb777a30a6ea22fcc49db04287b6635066f3e287e7a2470dba7d59600f"
   OverlayRel* = "config/claims/serde_isf64_ap.json"
+
+  # ── #1375 profile (SPEC-SERDE-ENUM-LINE-1375) ──────────────────────────
+  EnumLineClaimId* = "SPEC-SERDE-ENUM-LINE-1375"
+  EnumLineHarness* = "harnesses::issue_1375_enum_string_drops_position"
+  EnumLineFeatures* = ""
+  EnumLineExpectedAssertion* = "assertion failed: err.line() == 1"
+  EnumLineExpectedAssertionFile* = "src/lib.rs"
+  EnumLineExpectedAssertionLine* = "85"
+  EnumLineEvidenceSchema* = "axiom.kani-enum-line-1375-evidence.v1"
+  EnumLineOverlayRel* = "config/claims/serde_enum_line_1375.json"
+
   HexChars = {'0'..'9', 'a'..'f'}
 
   Sha256InitialHash: array[8, uint32] = [
@@ -145,6 +156,60 @@ func jArr(node: JsonNode; key: string): JsonNode {.raises: [].} =
     return nil
   value
 
+type
+  GateProfile = object
+    name: string
+    claimId: string
+    harness: string
+    features: string
+    expectedAssertion: string
+    expectedAssertionFile: string
+    expectedAssertionLine: string
+    evidenceSchema: string
+    overlayRel: string
+    srcLibRsSha256: string
+    cargoTomlSha256: string
+    cargoLockSha256: string
+
+func c3GateProfile(): GateProfile =
+  GateProfile(
+    name: "c3",
+    claimId: ClaimId,
+    harness: Harness,
+    features: Features,
+    expectedAssertion: ExpectedAssertion,
+    expectedAssertionFile: ExpectedAssertionFile,
+    expectedAssertionLine: ExpectedAssertionLine,
+    evidenceSchema: "axiom.kani-c3-evidence.v1",
+    overlayRel: OverlayRel,
+    srcLibRsSha256: ExpectedSrcLibRsSha256,
+    cargoTomlSha256: ExpectedCargoTomlSha256,
+    cargoLockSha256: ExpectedCargoLockSha256)
+
+func enumLineGateProfile(): GateProfile =
+  GateProfile(
+    name: "enum-line-1375",
+    claimId: EnumLineClaimId,
+    harness: EnumLineHarness,
+    features: EnumLineFeatures,
+    expectedAssertion: EnumLineExpectedAssertion,
+    expectedAssertionFile: EnumLineExpectedAssertionFile,
+    expectedAssertionLine: EnumLineExpectedAssertionLine,
+    evidenceSchema: EnumLineEvidenceSchema,
+    overlayRel: EnumLineOverlayRel,
+    srcLibRsSha256: "",
+    cargoTomlSha256: "",
+    cargoLockSha256: "")
+
+func resolveGateProfile(name: string): GateProfile =
+  case name
+  of "c3", "":
+    c3GateProfile()
+  of "enum-line-1375":
+    enumLineGateProfile()
+  else:
+    c3GateProfile()
+
 func jStr(node: JsonNode; key: string): string {.raises: [].} =
   if node.isNil or node.kind != JObject:
     return ""
@@ -152,6 +217,8 @@ func jStr(node: JsonNode; key: string): string {.raises: [].} =
   if value.isNil or value.kind != JString:
     return ""
   value.getStr()
+
+var activeProfile: GateProfile = c3GateProfile()
 
 func underRoot(path, root: string): bool {.raises: [].} =
   let p = normalizedPath(path)
@@ -166,7 +233,7 @@ func solverIsCadical(tools: JsonNode): bool {.raises: [].} =
     if jStr(solver, "name") == ExpectedSolver:
       return true
 
-func hasExpectedAssertionCheck(raw: JsonNode): bool {.raises: [].} =
+proc hasExpectedAssertionCheck(raw: JsonNode): bool {.raises: [].} =
   let results = jArr(jObj(raw, "verification_results"), "results")
   if results.isNil or results.len != 1:
     return false
@@ -176,15 +243,15 @@ func hasExpectedAssertionCheck(raw: JsonNode): bool {.raises: [].} =
   for check in checks.elems:
     if jStr(check, "status") != "Failure":
       continue
-    if jStr(check, "function") != Harness:
+    if jStr(check, "function") != activeProfile.harness:
       continue
-    if jStr(check, "description") != ExpectedAssertion:
+    if jStr(check, "description") != activeProfile.expectedAssertion:
       continue
     if jStr(check, "category") != "assertion":
       continue
     let location = jObj(check, "location")
-    if jStr(location, "file") == ExpectedAssertionFile and
-       jStr(location, "line") == ExpectedAssertionLine:
+    if jStr(location, "file") == activeProfile.expectedAssertionFile and
+       jStr(location, "line") == activeProfile.expectedAssertionLine:
       return true
 
 proc gateFail(message: string) {.noreturn.} =
@@ -199,7 +266,8 @@ proc usage() {.noreturn.} =
   stderr.writeLine(
     "usage: kani_c3_evidence_gate --repo-root <dir> --state-root <dir> " &
     "--state <ax_proof_state.json> --report <report.json> " &
-    "--evidence <evidence.json> [--overlay " & OverlayRel & "]")
+    "--evidence <evidence.json> " &
+    "[--profile c3|enum-line-1375] [--overlay <rel>]")
   quit(2)
 
 proc requireString(node: JsonNode; key, label: string): string =
@@ -277,11 +345,11 @@ proc rejectPositiveClaimKeys(doc: JsonNode; label: string) =
       gateFail(label & " carries positive-claim key '" & key & "'")
 
 proc validateEvidence(evidence: JsonNode) =
-  eqStr(evidence, "schemaVersion", "axiom.kani-c3-evidence.v1", "evidence")
-  eqStr(evidence, "claimId", ClaimId, "evidence")
+  eqStr(evidence, "schemaVersion", activeProfile.evidenceSchema, "evidence")
+  eqStr(evidence, "claimId", activeProfile.claimId, "evidence")
   eqStr(evidence, "backend", "kani-cbmc", "evidence")
-  eqStr(evidence, "harness", Harness, "evidence")
-  eqStr(evidence, "features", Features, "evidence")
+  eqStr(evidence, "harness", activeProfile.harness, "evidence")
+  eqStr(evidence, "features", activeProfile.features, "evidence")
   eqStr(evidence, "canonicalVerdict", "FAIL", "evidence")
   eqStr(evidence, "gateVerdict", "FAIL", "evidence")
   eqBool(evidence, "verificationComplete", false, "evidence")
@@ -292,11 +360,12 @@ proc validateEvidence(evidence: JsonNode) =
   eqStr(evidence, "attributionCeiling", "BUG_SUSPECTED", "evidence")
 
   let assertion = requireObject(evidence, "expectedAssertion", "evidence")
-  eqStr(assertion, "description", ExpectedAssertion,
+  eqStr(assertion, "description", activeProfile.expectedAssertion,
     "evidence.expectedAssertion")
-  eqStr(assertion, "file", ExpectedAssertionFile,
+  eqStr(assertion, "file", activeProfile.expectedAssertionFile,
     "evidence.expectedAssertion")
-  eqInt(assertion, "line", 41, "evidence.expectedAssertion")
+  eqInt(assertion, "line", parseInt(activeProfile.expectedAssertionLine),
+    "evidence.expectedAssertion")
 
   let bundle = requireObject(evidence, "bundle", "evidence")
   eqStr(bundle, "version", ExpectedBundleVersion, "evidence.bundle")
@@ -320,10 +389,16 @@ proc validateEvidence(evidence: JsonNode) =
   eqStr(instrument, "solver", ExpectedSolver, "evidence.instrument")
   eqStr(instrument, "schema", ExpectedSchema, "evidence.instrument")
 
-  let hashes = requireObject(evidence, "harnessHashes", "evidence")
-  eqStr(hashes, "srcLibRs", ExpectedSrcLibRsSha256, "evidence.harnessHashes")
-  eqStr(hashes, "cargoToml", ExpectedCargoTomlSha256, "evidence.harnessHashes")
-  eqStr(hashes, "cargoLock", ExpectedCargoLockSha256, "evidence.harnessHashes")
+  # The harness source hashes are only pinned for the C3 profile; the #1375
+  # fixture is a separate checked-in project with its own source bytes.
+  if activeProfile.srcLibRsSha256.len > 0:
+    let hashes = requireObject(evidence, "harnessHashes", "evidence")
+    eqStr(hashes, "srcLibRs", activeProfile.srcLibRsSha256,
+      "evidence.harnessHashes")
+    eqStr(hashes, "cargoToml", activeProfile.cargoTomlSha256,
+      "evidence.harnessHashes")
+    eqStr(hashes, "cargoLock", activeProfile.cargoLockSha256,
+      "evidence.harnessHashes")
 
   rejectPositiveClaimKeys(evidence, "evidence")
 
@@ -361,7 +436,7 @@ proc validateAccounting(doc: JsonNode; label: string) =
   if units.len != 1:
     gateFail(label & ".runAccounting.units expected 1 got " & $units.len)
   let unit = units.elems[0]
-  eqStr(unit, "unitId", ClaimId, label & ".runAccounting.units[0]")
+  eqStr(unit, "unitId", activeProfile.claimId, label & ".runAccounting.units[0]")
   eqStr(unit, "requirementDecision", "REQUIRED",
     label & ".runAccounting.units[0]")
   eqStr(unit, "verificationOutcome", "UNSATISFIED",
@@ -379,22 +454,23 @@ proc validateNodeReports(doc: JsonNode; label: string):
   if nodes.len != 1:
     gateFail(label & ".nodeReports expected 1 got " & $nodes.len)
   let node = nodes.elems[0]
-  eqStr(node, "nodeId", ClaimId, label & ".nodeReports[0]")
+  eqStr(node, "nodeId", activeProfile.claimId, label & ".nodeReports[0]")
   eqStr(node, "status", "failed", label & ".nodeReports[0]")
   eqBool(node, "cacheHit", false, label & ".nodeReports[0]")
 
   let assertion = requireObject(node, "assertion", label & ".nodeReports[0]")
-  eqStr(assertion, "function", Harness, label & ".nodeReports[0].assertion")
+  eqStr(assertion, "function", activeProfile.harness,
+    label & ".nodeReports[0].assertion")
   eqStr(assertion, "status", "Failure", label & ".nodeReports[0].assertion")
-  eqStr(assertion, "description", ExpectedAssertion,
+  eqStr(assertion, "description", activeProfile.expectedAssertion,
     label & ".nodeReports[0].assertion")
   eqStr(assertion, "category", "assertion",
     label & ".nodeReports[0].assertion")
   let location = requireObject(assertion, "location",
     label & ".nodeReports[0].assertion")
-  eqStr(location, "file", ExpectedAssertionFile,
+  eqStr(location, "file", activeProfile.expectedAssertionFile,
     label & ".nodeReports[0].assertion.location")
-  eqStr(location, "line", ExpectedAssertionLine,
+  eqStr(location, "line", activeProfile.expectedAssertionLine,
     label & ".nodeReports[0].assertion.location")
 
   let raw = requireObject(node, "rawInstrumentEvidence",
@@ -440,13 +516,15 @@ proc validateRawExport(raw: JsonNode) =
     gateFail("raw.verification_results.results expected 1 got " & $results.len)
   eqStr(results.elems[0], "status", "Failure",
     "raw.verification_results.results[0]")
-  eqStr(results.elems[0], "harness_id", Harness,
+  eqStr(results.elems[0], "harness_id", activeProfile.harness,
     "raw.verification_results.results[0]")
   if not hasExpectedAssertionCheck(raw):
-    gateFail("raw export lacks the exact C3 assertion at src/lib.rs:41")
+    gateFail("raw export lacks the exact assertion at " &
+      activeProfile.expectedAssertionFile & ":" &
+      activeProfile.expectedAssertionLine)
 
 proc setOption(key, value: string; repoRoot, stateRoot, statePath,
-    reportPath, evidencePath, overlayRel: var string) =
+    reportPath, evidencePath, overlayRel, profileName: var string) =
   case key
   of "repo-root":
     repoRoot = value
@@ -460,6 +538,8 @@ proc setOption(key, value: string; repoRoot, stateRoot, statePath,
     evidencePath = value
   of "overlay":
     overlayRel = value
+  of "profile":
+    profileName = value
   of "help":
     usage()
   else:
@@ -471,7 +551,8 @@ proc main() =
   var statePath = ""
   var reportPath = ""
   var evidencePath = ""
-  var overlayRel = OverlayRel
+  var overlayRel = ""
+  var profileName = ""
 
   var parser = initOptParser()
   var pending = ""
@@ -485,17 +566,23 @@ proc main() =
         usage()
       if parser.val.len > 0:
         setOption(parser.key, parser.val, repoRoot, stateRoot, statePath,
-          reportPath, evidencePath, overlayRel)
+          reportPath, evidencePath, overlayRel, profileName)
       else:
         pending = parser.key
     of cmdArgument:
       if pending.len == 0:
         usage()
       setOption(pending, parser.key, repoRoot, stateRoot, statePath,
-        reportPath, evidencePath, overlayRel)
+        reportPath, evidencePath, overlayRel, profileName)
       pending = ""
   if pending.len > 0:
     usage()
+
+  if profileName.len == 0:
+    profileName = "c3"
+  activeProfile = resolveGateProfile(profileName)
+  if overlayRel.len == 0:
+    overlayRel = activeProfile.overlayRel
 
   if repoRoot.len == 0 or stateRoot.len == 0 or statePath.len == 0 or
      reportPath.len == 0 or evidencePath.len == 0 or overlayRel.len == 0:
@@ -517,8 +604,8 @@ proc main() =
     gateFail("--report is outside --state-root")
   if not underRoot(evidenceAbs, stateRootAbs):
     gateFail("--evidence is outside --state-root")
-  if overlayRel != OverlayRel:
-    gateFail("--overlay must be exactly " & OverlayRel)
+  if overlayRel != activeProfile.overlayRel:
+    gateFail("--overlay must be exactly " & activeProfile.overlayRel)
 
   let evidence = loadJson(evidenceAbs, "evidence")
   let state = loadJson(stateAbs, "state")
@@ -593,11 +680,11 @@ proc main() =
   if not underRoot(overlayAbs, repoAbs):
     gateFail("claim overlay escapes --repo-root")
   let overlay = loadJson(overlayAbs, "claim overlay")
-  eqStr(overlay, "specId", ClaimId, "overlay")
+  eqStr(overlay, "specId", activeProfile.claimId, "overlay")
   eqStr(overlay, "requirementSourceStatus", "recordedDisclaiming", "overlay")
   eqStr(overlay, "attributionCeiling", "BUG_SUSPECTED", "overlay")
 
-  echo "KANI_C3_EVIDENCE_GATE: PASS"
+  echo "KANI_C3_EVIDENCE_GATE: PASS profile=" & activeProfile.name
   echo "verdict=FAIL gateVerdict=FAIL verificationComplete=false " &
     "required=1 unsatisfied=1 attempted=1 proofFailed=1 anomalies=0"
   echo "subject=" & ExpectedSubjectPackage & " " & ExpectedSubjectVersion &

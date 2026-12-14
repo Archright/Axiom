@@ -200,6 +200,7 @@ TESTS_FAST_UNIT += tests/unit/test_serde_isf64_replay_display.nim \
                    tests/verification/test_serde_preflight_fail_closed.nim
 TESTS_FAST_UNIT += tests/unit/kani_lane_contract_test.nim
 TESTS_FAST_UNIT += tests/unit/kani_lane_runtime_test.nim
+TESTS_FAST_UNIT += tests/unit/kani_enum_line_1375_runtime_test.nim
 
 TESTS_FAST_UNIT += tests/unit/stage3_schema_identity_test.nim \
                    tests/unit/stage3_workunit_binding_test.nim \

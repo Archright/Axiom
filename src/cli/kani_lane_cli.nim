@@ -17,6 +17,7 @@ import verification/accounting/run_accounting
 import verification/obligation/verification_decision_authority
 
 const
+  # ── C3 profile (#1374, ADR-0056 contract) ──────────────────────────────
   KaniClaimId* = "SPEC-SERDE-ISF64-AP"
   KaniClaimOverlayPath* = "config/claims/serde_isf64_ap.json"
   KaniC3Harness* = "harnesses::c3_documented_iff"
@@ -24,6 +25,20 @@ const
   KaniC3Feature* = "arbitrary_precision"
   KaniExpectedAssertion* =
     "assertion failed: n.is_f64() == !n.is_i64() && !n.is_u64()"
+  KaniExpectedAssertionFile* = "src/lib.rs"
+  KaniExpectedAssertionLine* = 41
+  # ── #1375 profile (enum unit-variant position drop) ────────────────────
+  KaniEnumLineClaimId* = "SPEC-SERDE-ENUM-LINE-1375"
+  KaniEnumLineOverlayPath* = "config/claims/serde_enum_line_1375.json"
+  KaniEnumLineHarness* =
+    "harnesses::issue_1375_enum_string_drops_position"
+  KaniEnumLineControlHarness* =
+    "harnesses::control_enum_string_yields_zero_position"
+  KaniEnumLineExpectedAssertion* = "assertion failed: err.line() == 1"
+  KaniEnumLineExpectedAssertionFile* = "src/lib.rs"
+  KaniEnumLineExpectedAssertionLine* = 85
+  KaniEnumLineEvidenceSchema* = "axiom.kani-enum-line-1375-evidence.v1"
+  # ── shared instrument identity ─────────────────────────────────────────
   KaniExpectedVersion* = "0.68.0"
   KaniExpectedTarget* = "x86_64-unknown-linux-gnu"
   KaniExpectedSchema* = "1.0"
@@ -42,6 +57,22 @@ const
   KaniCargoShimName* = "cargo-kani"
 
 type
+  KaniProfile* = object
+    ## One admitted Kani refutation profile. The lane is open only to the
+    ## closed set returned by `admittedKaniProfiles`; an unknown harness is
+    ## an invalid invocation, never a silently generalized lane.
+    claimId*: string
+    overlayPath*: string
+    harness*: string
+    controlHarness*: string
+    feature*: string          ## "" means: do not pass --features
+    expectedAssertion*: string
+    expectedAssertionFile*: string
+    expectedAssertionLine*: int
+    logsSubdir*: string       ## under <state>/logs
+    controlLogsSubdir*: string
+    evidenceSchema*: string
+
   KaniLaneCliReport* = object
     outputJson*: string
     logLines*: seq[string]
@@ -84,6 +115,54 @@ func jBool(node: JsonNode; key: string; fallback: bool = false): bool {.raises: 
     return fallback
   value.getBool()
 
+func c3Profile*(): KaniProfile {.raises: [].} =
+  KaniProfile(
+    claimId: KaniClaimId,
+    overlayPath: KaniClaimOverlayPath,
+    harness: KaniC3Harness,
+    controlHarness: KaniWitnessHarness,
+    feature: KaniC3Feature,
+    expectedAssertion: KaniExpectedAssertion,
+    expectedAssertionFile: KaniExpectedAssertionFile,
+    expectedAssertionLine: KaniExpectedAssertionLine,
+    logsSubdir: "kani-c3",
+    controlLogsSubdir: "kani-witness",
+    evidenceSchema: "axiom.kani-c3-evidence.v1")
+
+func enumLine1375Profile*(): KaniProfile {.raises: [].} =
+  KaniProfile(
+    claimId: KaniEnumLineClaimId,
+    overlayPath: KaniEnumLineOverlayPath,
+    harness: KaniEnumLineHarness,
+    controlHarness: KaniEnumLineControlHarness,
+    feature: "",
+    expectedAssertion: KaniEnumLineExpectedAssertion,
+    expectedAssertionFile: KaniEnumLineExpectedAssertionFile,
+    expectedAssertionLine: KaniEnumLineExpectedAssertionLine,
+    logsSubdir: "kani-1375",
+    controlLogsSubdir: "kani-1375-control",
+    evidenceSchema: KaniEnumLineEvidenceSchema)
+
+func admittedKaniProfiles(): seq[KaniProfile] {.raises: [].} =
+  @[c3Profile(), enumLine1375Profile()]
+
+func findKaniProfile*(target: string): tuple[found: bool, profile: KaniProfile]
+    {.raises: [].} =
+  for profile in admittedKaniProfiles():
+    if target == profile.harness or target == profile.controlHarness:
+      return (true, profile)
+  (false, KaniProfile())
+
+func isControlTarget(profile: KaniProfile; target: string): bool
+    {.raises: [].} =
+  profile.controlHarness.len > 0 and target == profile.controlHarness
+
+func expectedFeatureText(profile: KaniProfile): string {.raises: [].} =
+  if profile.feature.len == 0:
+    ""
+  else:
+    "kani lane requires exactly one feature: " & profile.feature
+
 func validateKaniFeatures*(features: string): string {.raises: [].} =
   var names: seq[string] = @[]
   for part in features.split(','):
@@ -92,6 +171,24 @@ func validateKaniFeatures*(features: string): string {.raises: [].} =
       names.add(name)
   if names.len != 1 or names[0] != KaniC3Feature:
     return "kani lane requires exactly one feature: " & KaniC3Feature
+  ""
+
+func validateProfileFeatures*(profile: KaniProfile; features: string): string
+    {.raises: [].} =
+  ## A profile with no cargo feature must be invoked without --features; a
+  ## profile with a feature requires exactly that one feature.
+  var names: seq[string] = @[]
+  for part in features.split(','):
+    let name = part.strip()
+    if name.len > 0:
+      names.add(name)
+  if profile.feature.len == 0:
+    if names.len > 0:
+      return "kani lane profile " & profile.claimId &
+        " does not take --features (got '" & features & "')"
+    return ""
+  if names.len != 1 or names[0] != profile.feature:
+    return "kani lane requires exactly one feature: " & profile.feature
   ""
 
 type
@@ -103,25 +200,31 @@ type
     evidencePath*: string
     kaniLogPath*: string
 
-func lanePaths*(stateRoot, target: string): KaniLanePaths {.raises: [].} =
-  if target == KaniWitnessHarness:
-    let logsDir = stateRoot / "logs" / "kani-witness"
-    KaniLanePaths(
-      statePath: logsDir / "ax_proof_state.json",
-      logsDir: logsDir,
-      targetDir: stateRoot / "logs" / "kani-witness-target",
-      jsonPath: logsDir / "witness-schema.json",
-      evidencePath: logsDir / "evidence.json",
-      kaniLogPath: logsDir / "kani-output.log")
-  else:
-    let logsDir = stateRoot / "logs" / "kani-c3"
-    KaniLanePaths(
-      statePath: stateRoot / "logs" / "ax_proof_state.json",
-      logsDir: logsDir,
-      targetDir: stateRoot / "logs" / "kani-c3-target",
-      jsonPath: logsDir / "c3-schema.json",
-      evidencePath: logsDir / "evidence.json",
-      kaniLogPath: logsDir / "kani-output.log")
+func lanePathsFor(stateRoot: string; profile: KaniProfile;
+    target: string): KaniLanePaths {.raises: [].} =
+  ## Control runs live in their own state/log tree so a control can never
+  ## overwrite the refutation evidence (and vice versa).
+  let subdir =
+    if isControlTarget(profile, target): profile.controlLogsSubdir
+    else: profile.logsSubdir
+  let logsDir = stateRoot / "logs" / subdir
+  KaniLanePaths(
+    statePath:
+      (if isControlTarget(profile, target): logsDir / "ax_proof_state.json"
+       else: stateRoot / "logs" / "ax_proof_state.json"),
+    logsDir: logsDir,
+    targetDir: stateRoot / "logs" / (subdir & "-target"),
+    jsonPath: logsDir / (if isControlTarget(profile, target):
+      "witness-schema.json" else: "c3-schema.json"),
+    evidencePath: logsDir / "evidence.json",
+    kaniLogPath: logsDir / "kani-output.log")
+
+func lanePaths*(stateRoot, target: string; profile: KaniProfile = KaniProfile()): KaniLanePaths {.raises: [].} =
+  var effective = profile
+  if effective.harness.len == 0:
+    let resolved = findKaniProfile(target)
+    effective = if resolved.found: resolved.profile else: c3Profile()
+  lanePathsFor(stateRoot, effective, target)
 
 proc requireProjectStateRoot*(stateDirValue: string):
     Result[string, CliError] {.raises: [].} =
@@ -342,7 +445,8 @@ func validateSuccess*(report: JsonNode; target: string): string {.raises: [], ax
         return "kani success result carries error_details.error_type"
   ""
 
-func validateFailure*(report: JsonNode; target: string): string {.raises: [], axiomDecision.} =
+func validateFailureFor(report: JsonNode; profile: KaniProfile;
+    target: string): string {.raises: [], axiomDecision.} =
   let envelope = validateEnvelope(report)
   if envelope.len > 0:
     return envelope
@@ -362,27 +466,49 @@ func validateFailure*(report: JsonNode; target: string): string {.raises: [], ax
     return "kani result status is not Failure"
   if jStr(runResultNode, "harness_id") != target:
     return "kani result harness_id mismatch"
+  if isControlTarget(profile, target):
+    return "a control harness must not be admitted as a refutation"
+  let expectedLine = $profile.expectedAssertionLine
   let checks = runResultNode{"checks"}
   var assertionSeen = false
   var locationSeen = false
+  var failureCheckCount = 0
+  var undeterminedSeen = false
+  var unwindFailureSeen = false
   if not checks.isNil and checks.kind == JArray:
     for check in checks.elems:
-      if jStr(check, "status") != "Failure":
+      let status = jStr(check, "status")
+      if status == "Undetermined":
+        undeterminedSeen = true
         continue
-      if jStr(check, "description") == KaniExpectedAssertion:
+      if status != "Failure":
+        continue
+      inc failureCheckCount
+      let category = jStr(check, "category")
+      if category == "unwind":
+        unwindFailureSeen = true
+      if jStr(check, "description") == profile.expectedAssertion:
         if jStr(check, "function") != target:
           continue
         assertionSeen = true
-        if jStr(check, "category") != "assertion":
-          return "expected c3 check category assertion not found"
+        if category != "assertion":
+          return "expected check category assertion not found"
         let location = check{"location"}
-        if jStr(location, "file") == "src/lib.rs" and
-           jStr(location, "line") == "41":
+        if jStr(location, "file") == profile.expectedAssertionFile and
+           jStr(location, "line") == expectedLine:
           locationSeen = true
+  if undeterminedSeen:
+    return "kani refutation carries an Undetermined check"
+  if unwindFailureSeen:
+    return "kani refutation carries an unwind failure check"
+  if failureCheckCount != 1:
+    return "kani refutation must carry exactly one failing check (got " &
+      $failureCheckCount & ")"
   if not assertionSeen:
-    return "expected c3 assertion failure not found"
+    return "expected assertion failure not found"
   if not locationSeen:
-    return "expected c3 assertion location src/lib.rs:41 not found"
+    return "expected assertion location " & profile.expectedAssertionFile &
+      ":" & expectedLine & " not found"
   let errors = report{"error_details"}
   var errorSeen = false
   if not errors.isNil and errors.kind == JArray:
@@ -410,8 +536,17 @@ func validateFailure*(report: JsonNode; target: string): string {.raises: [], ax
     return "expected cbmc cadical configuration not found"
   ""
 
-func exactAssertionMetadata*(report: JsonNode; target: string): JsonNode
-    {.raises: [], axiomDecision.} =
+func validateFailure*(report: JsonNode; target: string;
+    profile: KaniProfile = KaniProfile()): string {.raises: [], axiomDecision.} =
+  if profile.harness.len > 0:
+    return validateFailureFor(report, profile, target)
+  let resolved = findKaniProfile(target)
+  if not resolved.found:
+    return "unsupported --target: " & target
+  validateFailureFor(report, resolved.profile, target)
+
+func exactAssertionMetadataFor(report: JsonNode; profile: KaniProfile;
+    target: string): JsonNode {.raises: [], axiomDecision.} =
   if report.isNil or report.kind != JObject:
     return nil
   let results = report{"verification_results"}{"results"}
@@ -420,27 +555,41 @@ func exactAssertionMetadata*(report: JsonNode; target: string): JsonNode
   let checks = results.elems[0]{"checks"}
   if checks.isNil or checks.kind != JArray:
     return nil
+  let expectedLine = $profile.expectedAssertionLine
   for check in checks.elems:
     if jStr(check, "status") != "Failure":
       continue
     if jStr(check, "function") != target:
       continue
-    if jStr(check, "description") != KaniExpectedAssertion:
+    if jStr(check, "description") != profile.expectedAssertion:
       continue
     if jStr(check, "category") != "assertion":
       continue
     let location = check{"location"}
-    if jStr(location, "file") != "src/lib.rs" or
-       jStr(location, "line") != "41":
+    if jStr(location, "file") != profile.expectedAssertionFile or
+       jStr(location, "line") != expectedLine:
       continue
     return %*{
       "function": target,
       "status": "Failure",
-      "description": KaniExpectedAssertion,
+      "description": profile.expectedAssertion,
       "category": "assertion",
-      "location": {"file": "src/lib.rs", "line": "41"}
+      "location": {
+        "file": profile.expectedAssertionFile,
+        "line": expectedLine
+      }
     }
   nil
+
+func exactAssertionMetadata*(report: JsonNode; target: string;
+    profile: KaniProfile = KaniProfile()): JsonNode
+    {.raises: [], axiomDecision.} =
+  if profile.harness.len > 0:
+    return exactAssertionMetadataFor(report, profile, target)
+  let resolved = findKaniProfile(target)
+  if not resolved.found:
+    return nil
+  exactAssertionMetadataFor(report, resolved.profile, target)
 
 proc verifyRawKaniEvidence*(evidence: JsonNode):
     tuple[error: string, parsed: JsonNode] {.raises: [].} =
@@ -503,7 +652,15 @@ proc validateKaniStateRawEvidence*(stateJson: JsonNode): string
   for row in rows.elems:
     if row.isNil or row.kind != JObject:
       continue
-    if jStr(row, "nodeId") != KaniClaimId:
+    let nodeId = jStr(row, "nodeId")
+    var resolved = findKaniProfile(nodeId)
+    if not resolved.found:
+      # nodeIds are claim ids, not harnesses: resolve by claimId instead.
+      for profile in admittedKaniProfiles():
+        if profile.claimId == nodeId:
+          resolved = (true, profile)
+          break
+    if not resolved.found:
       continue
     let evidence = row{"rawInstrumentEvidence"}
     if evidence.isNil or evidence.kind != JObject:
@@ -514,22 +671,25 @@ proc validateKaniStateRawEvidence*(stateJson: JsonNode): string
     let target = jStr(evidence, "harness")
     if target.len == 0:
       return "raw instrument evidence harness missing"
-    if target != KaniC3Harness and target != KaniWitnessHarness:
+    if target != resolved.profile.harness and
+       target != resolved.profile.controlHarness:
       return "raw instrument evidence harness unsupported: " & target
     if jStr(row, "status") == "failed":
-      let outcome = validateFailure(verified.parsed, target)
+      let outcome = validateFailureFor(verified.parsed, resolved.profile, target)
       if outcome.len > 0:
         return "raw instrument outcome rejected: " & outcome
     return ""
   ""
 
-proc buildCanonicalState*(status: string; reuseContext: ReuseVerificationContext;
-    assertion: JsonNode = nil; rawEvidence: JsonNode = nil):
+proc buildCanonicalStateFor(profile: KaniProfile; status: string;
+    reuseContext: ReuseVerificationContext; assertion: JsonNode = nil;
+    rawEvidence: JsonNode = nil):
     tuple[runResult: CanonicalRunResult, reportJson: JsonNode] {.raises: [].} =
+  let claimId = profile.claimId
   var eligibility = newJObject()
-  eligibility[KaniClaimId] = %"ogrGenerated"
+  eligibility[claimId] = %"ogrGenerated"
   var row = newJObject()
-  row["nodeId"] = %KaniClaimId
+  row["nodeId"] = %claimId
   row["status"] = %status
   row["cacheHit"] = %false
   if not assertion.isNil:
@@ -542,7 +702,7 @@ proc buildCanonicalState*(status: string; reuseContext: ReuseVerificationContext
   wave["nodeReports"] = rows
   wave["summary"] = %*{"totalNodes": 1}
   var waves = @[wave]
-  var dispatched = @[@[KaniClaimId]]
+  var dispatched = @[@[claimId]]
   var runResult = buildCanonicalRunResult(
     waves, eligibility, dispatched, reuseContext)
   runResult.runOutcome = evaluateRunOutcome(
@@ -550,10 +710,18 @@ proc buildCanonicalState*(status: string; reuseContext: ReuseVerificationContext
   var preRun = newJObject()
   preRun["summary"] = %*{"totalNodes": 1}
   preRun["eligibility"] = eligibility
-  preRun["declaredRequired"] = %*[KaniClaimId]
+  preRun["declaredRequired"] = %*[claimId]
   let reportJson = renderLegacyReport(
     runResult, preRun, %*{"scopeObservability": %*{}})
   result = (runResult, reportJson)
+
+proc buildCanonicalState*(status: string; reuseContext: ReuseVerificationContext;
+    assertion: JsonNode = nil; rawEvidence: JsonNode = nil;
+    profile: KaniProfile = KaniProfile()):
+    tuple[runResult: CanonicalRunResult, reportJson: JsonNode] {.raises: [].} =
+  let effective = if profile.harness.len > 0: profile else: c3Profile()
+  buildCanonicalStateFor(effective, status, reuseContext, assertion,
+    rawEvidence)
 
 proc persistKaniArtifacts*(statePath, evidencePath: string;
     reportJson, evidence: JsonNode):
@@ -610,13 +778,13 @@ proc persistKaniArtifacts*(statePath, evidencePath: string;
       msg: "kani evidence persistence failed: " & e.msg))
   ok(statePath)
 
-func evidenceJson*(target, features, statePath, jsonPath, rawSha: string;
-                  processExit: int; runResult: CanonicalRunResult): JsonNode
-    {.raises: [].} =
+func evidenceJsonFor(profile: KaniProfile; target, features, statePath,
+    jsonPath, rawSha: string; processExit: int;
+    runResult: CanonicalRunResult): JsonNode {.raises: [].} =
   var evidence = newJObject()
-  evidence["schemaVersion"] = %"axiom.kani-c3-evidence.v1"
-  evidence["claimId"] = %KaniClaimId
-  evidence["claimOverlayPath"] = %KaniClaimOverlayPath
+  evidence["schemaVersion"] = %profile.evidenceSchema
+  evidence["claimId"] = %profile.claimId
+  evidence["claimOverlayPath"] = %profile.overlayPath
   evidence["backend"] = %"kani-cbmc"
   evidence["harness"] = %target
   evidence["features"] = %features
@@ -625,9 +793,9 @@ func evidenceJson*(target, features, statePath, jsonPath, rawSha: string;
   evidence["rawJsonSha256"] = %rawSha
   evidence["processExitCode"] = %processExit
   evidence["expectedAssertion"] = %*{
-    "description": KaniExpectedAssertion,
-    "file": "src/lib.rs",
-    "line": 41
+    "description": profile.expectedAssertion,
+    "file": profile.expectedAssertionFile,
+    "line": profile.expectedAssertionLine
   }
   evidence["canonicalVerdict"] = %($runResult.runOutcome.verdict)
   evidence["gateVerdict"] = %($gateVerdictProjection(runResult.runOutcome))
@@ -635,6 +803,17 @@ func evidenceJson*(target, features, statePath, jsonPath, rawSha: string;
   evidence["proofFailedCount"] = %runResult.runAccounting.proofFailedCount
   evidence["unitCount"] = %runResult.runAccounting.units.len
   result = evidence
+
+func evidenceJson*(target, features, statePath, jsonPath, rawSha: string;
+                  processExit: int; runResult: CanonicalRunResult;
+                  profile: KaniProfile = KaniProfile()): JsonNode
+    {.raises: [].} =
+  let effective = if profile.harness.len > 0: profile
+    else:
+      let resolved = findKaniProfile(target)
+      if resolved.found: resolved.profile else: c3Profile()
+  evidenceJsonFor(effective, target, features, statePath, jsonPath, rawSha,
+    processExit, runResult)
 
 proc enrichEvidence(evidence: var JsonNode; bundle: KaniBundle;
     hashes: HarnessHashes; subject, instrument: JsonNode) {.raises: [].} =
@@ -683,8 +862,9 @@ proc runKaniProcess(projectAbs, jsonPath, target, bundleBin,
     else:
       delEnv("RUSTUP_TOOLCHAIN")
   var args = @["kani"]
-  args.add("--features")
-  args.add(feature)
+  if feature.len > 0:
+    args.add("--features")
+    args.add(feature)
   args.add("--lib")
   args.add("--harness")
   args.add(target)
@@ -715,11 +895,13 @@ proc runKaniLaneCli*(projectAbs, stateRoot, target, features: string):
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   var log: seq[string] = @[]
-  if target != KaniC3Harness and target != KaniWitnessHarness:
+  let resolved = findKaniProfile(target)
+  if not resolved.found:
     return err(CliError(kind: INVALID_INPUT,
       msg: "[AXIOM][kani-lane] unsupported --target: " & target &
-           " (expected " & KaniC3Harness & " or " & KaniWitnessHarness & ")"))
-  let featureError = validateKaniFeatures(features)
+           " (expected one of the admitted Kani profile harnesses)"))
+  let profile = resolved.profile
+  let featureError = validateProfileFeatures(profile, features)
   if featureError.len > 0:
     return err(CliError(kind: INVALID_INPUT,
       msg: "[AXIOM][kani-lane] " & featureError))
@@ -746,7 +928,7 @@ proc runKaniLaneCli*(projectAbs, stateRoot, target, features: string):
   if bundleRes.isErr():
     return err(bundleRes.error)
   let bundle = bundleRes.get()
-  let paths = lanePaths(resolvedStateRoot, target)
+  let paths = lanePathsFor(resolvedStateRoot, profile, target)
   if not dirExists(paths.logsDir):
     createDir(paths.logsDir)
   if not dirExists(paths.targetDir):
@@ -762,7 +944,7 @@ proc runKaniLaneCli*(projectAbs, stateRoot, target, features: string):
     else:
       delEnv("CARGO_TARGET_DIR")
   let run = runKaniProcess(projectAbs, jsonPath, target, bundle.binDir,
-    bundle.toolchainVersion, KaniC3Feature, log)
+    bundle.toolchainVersion, profile.feature, log)
   if not run.started:
     return err(CliError(kind: INVALID_INPUT,
       msg: "[AXIOM][kani-lane] verified kani bundle driver unavailable"))
@@ -787,21 +969,21 @@ proc runKaniLaneCli*(projectAbs, stateRoot, target, features: string):
       failureReason = "kani json parse failed: " & e.msg
   else:
     failureReason = "kani json export missing"
-  let isWitness = target == KaniWitnessHarness
+  let isControl = isControlTarget(profile, target)
   let subject = subjectIdentity(lockText)
   let instrument = if parsed.isNil: newJObject() else: instrumentIdentity(parsed)
   if failureReason.len == 0:
     let envelopeError = validateEnvelope(parsed)
     if envelopeError.len > 0:
-      let label = if isWitness: "KANI_CONTROL" else: "KANI_C3"
+      let label = if isControl: "KANI_CONTROL" else: "KANI_C3"
       log.add("[AXIOM][kani-lane] " & label & "=INVALID envelope=" &
         envelopeError)
       return err(CliError(kind: INVALID_INPUT,
         msg: "[AXIOM][kani-lane] " & envelopeError))
-    if isWitness:
+    if isControl:
       failureReason = validateSuccess(parsed, target)
     else:
-      failureReason = validateFailure(parsed, target)
+      failureReason = validateFailureFor(parsed, profile, target)
   var rawSha = ""
   if raw.len > 0:
     rawSha = sha256Hex(raw)
@@ -818,19 +1000,19 @@ proc runKaniLaneCli*(projectAbs, stateRoot, target, features: string):
     reuseContext = captureReuseVerificationContext()
   except CatchableError: # axiom:best-effort(reuse context capture is optional; canonical state still records defaults)
     discard
-  if failureReason.len == 0 and not isWitness:
-    let assertion = exactAssertionMetadata(parsed, target)
+  if failureReason.len == 0 and not isControl:
+    let assertion = exactAssertionMetadataFor(parsed, profile, target)
     if assertion.isNil:
       return err(CliError(kind: INTERNAL_ERROR,
-        msg: "[AXIOM][kani-lane] exact C3 assertion metadata missing"))
-    let built = buildCanonicalState("failed", reuseContext, assertion,
-      rawEvidence)
+        msg: "[AXIOM][kani-lane] exact assertion metadata missing"))
+    let built = buildCanonicalStateFor(profile, "failed", reuseContext,
+      assertion, rawEvidence)
     if $built.runResult.runOutcome.verdict != "FAIL" or
        built.runResult.runAccounting.proofFailedCount != 1:
       return err(CliError(kind: INTERNAL_ERROR,
         msg: "[AXIOM][kani-lane] VDA did not decide canonical FAIL"))
-    var evidence = evidenceJson(target, KaniC3Feature, paths.statePath,
-      jsonPath, rawSha, run.exitCode, built.runResult)
+    var evidence = evidenceJsonFor(profile, target, profile.feature,
+      paths.statePath, jsonPath, rawSha, run.exitCode, built.runResult)
     enrichEvidence(evidence, bundle, beforeHashes, subject, instrument)
     evidence["kaniLogPath"] = %kaniLogPath
     evidence["kaniLogSha256"] = %kaniLogSha
@@ -846,16 +1028,17 @@ proc runKaniLaneCli*(projectAbs, stateRoot, target, features: string):
       outputJson: renderJsonMultiline(evidence),
       logLines: log,
       exitCode: runExitCode(projectRunOutcome(built.reportJson))))
-  if isWitness and failureReason.len == 0:
+  if isControl and failureReason.len == 0:
     log.add("[AXIOM][kani-lane] KANI_CONTROL=SUCCESS harness=" & target)
-  elif isWitness:
+  elif isControl:
     log.add("[AXIOM][kani-lane] KANI_CONTROL=INCONCLUSIVE reason=" & failureReason)
   else:
     log.add("[AXIOM][kani-lane] KANI_C3=INCONCLUSIVE reason=" & failureReason)
   log.add("[AXIOM][kani-lane] process-exit=" & $run.exitCode)
-  let built = buildCanonicalState("unknown", reuseContext, nil, rawEvidence)
-  var evidence = evidenceJson(target, KaniC3Feature, paths.statePath,
-    jsonPath, rawSha, run.exitCode, built.runResult)
+  let built = buildCanonicalStateFor(profile, "unknown", reuseContext, nil,
+    rawEvidence)
+  var evidence = evidenceJsonFor(profile, target, profile.feature,
+    paths.statePath, jsonPath, rawSha, run.exitCode, built.runResult)
   enrichEvidence(evidence, bundle, beforeHashes, subject, instrument)
   evidence["kaniLogPath"] = %kaniLogPath
   evidence["kaniLogSha256"] = %kaniLogSha
