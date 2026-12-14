@@ -252,27 +252,38 @@ jobs:
           set -euo pipefail
           AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/landing_observe_contract -o:build/landing_observe_contract tests/ci/test_landing_observe_acceptance.nim
           ./build/landing_observe_contract
-      - name: Contract G2 — make-probe tri-state adapter (real GNU Make subprocess)
-        # `make verify-contract` is the documented canonical local enforcement
-        # entrypoint (docs/spec/productization_contract_freeze_v1.md:132), and
-        # G2 (`verify-contract-unit`, Makefile:1037) includes this file, but no
-        # CI target runs G2 — so a stale EXISTS fixture (a purged Makefile
-        # target) lived undetected until a local run (AGENTS.md §0.9: a check no
-        # CI target executes is a declaration, not a check).
-        # This executes the real subprocess adapter against the committed
-        # Makefile, proving EXISTS / ABSENT / PROBE-ERROR on GNU Make. The probe
-        # runs `make -n <target>` (no recipe execution) and pins LC_ALL=C.
-        # Zero network, no artifact outside build/. Coherent generation
-        # (AGENTS.md §2.5): single atomic step addition to this workflow's
-        # existing job — the check identity is unchanged and this PR's own run
-        # of this check self-validates the new step.
+      - name: Contract G2 — full contract-preservation unit set (make verify-contract-unit)
+        # G2 is the Productization Contract Preservation unit bucket
+        # (CONTRACT_UNIT_TESTS in the Makefile): the canonical-outcome chain
+        # (resolveNodeOutcome, canonical outcome, canonicalVerifiedCount,
+        # evidence propagation, execution identity propagation, bundle digest),
+        # candidate eligibility, promotion semantics, certificate eligibility,
+        # proof state machine, doc-reference contract, and the make-probe
+        # tri-state adapter. Ten tests, one canonical target.
+        #
+        # Why it runs HERE: no tracked CI target executed the G2 set. The
+        # coverage matrix recorded G2 as local-only and this workflow's own
+        # comment admitted it (AGENTS.md §0.9: a check no CI target executes
+        # is a declaration, not a check). Running the real target inside this
+        # existing required job makes a contract regression fail the required
+        # axiom-operational-slice context, so the merge queue blocks it.
+        #
+        # This step replaces the earlier single-file make-probe step:
+        # test_make_probe_integration is one member of CONTRACT_UNIT_TESTS, so
+        # keeping both would compile and run it twice. The full target
+        # supersedes the narrower step and adds the other members; no other
+        # step is removed.
+        #
+        # Scope: the target invokes the already-provisioned nim compiler once
+        # per member; it writes only to the gitignored build/ nimcache and
+        # leaves test binaries under gitignored tests/ paths, so the later
+        # clean-tree assertions (workingTreeClean, captureRunSubject) stay
+        # satisfied. Zero network. Single atomic step change in this job
+        # (AGENTS.md §2.5); this PR's own run of axiom-operational-slice
+        # self-validates it.
         run: |
           set -euo pipefail
-          mkdir -p build/make_probe_contract
-          AXIOM_HERMETIC_BUILDING=1 nim c -r --hints:off \
-            --nimcache:build/nimcache/make_probe_contract \
-            -o:build/make_probe_contract/test_make_probe_integration \
-            tests/unit/test_make_probe_integration.nim
+          AXIOM_HERMETIC_BUILDING=1 make verify-contract-unit
       - name: "Fresh full-scope prove: exact inventory + pinned 4-state verdict (DEBT#549 / #698)"
         # The make step above runs a fresh full-scope `ax prove --fresh` under
         # AXIOM_STATE_DIR=build/tmp/r5_failure (Makefile R5 block) but accepts any
