@@ -5,10 +5,10 @@
 ## `admission-gate-v2.yml`의 aggregate job(`admission-check`)은 required check
 ## context의 생산자다. 이 job의 실제 허용 집합은 "전부 success"가 아니다:
 ##
-##   A1  7개 needed job 전부 `success` (event 무관)
-##   A2  `anchor-resolve=skipped` + 나머지 6 `success` + `EVENT_NAME`이 set이고
-##       `!= "pull_request"` (trigger set pin 덕분에 reachable event 중에서는
-##       merge_group과 동치)
+##   A1  All seven upstream jobs report `success` at a supported venue.
+##   A2  `anchor-resolve=skipped` + 나머지 6 `success` on `merge_group` only.
+##   PRs additionally require the exact preflight job set and evidence of the
+##   x64 compilation bound to B, H, P, tree, run, and attempt (#1244).
 ##
 ## A2 밖의 skip은 merge-group venue에서 조용한 green이 되고, A1만 고정하는
 ## 계약은 dead gate다. 이 파일은 (1) 구조 계약, (2) 실제 bash 실행 행동 matrix,
@@ -24,10 +24,11 @@
 ## 집합을 손으로 열거한 allow-list(A1/A2)와 집합 비교하고, 그 밖의 모든
 ## 조합·적대 토큰은 deny임을 단언한다.
 
-import std/[algorithm, os, osproc, strtabs, strutils, unittest]
+import std/[algorithm, json, os, osproc, strtabs, strutils, unittest]
 
 const
   WorkflowRel = ".github/workflows/admission-gate-v2.yml"
+  GatewayWorkflowRel = ".github/workflows/runner-pool-acceptance.yml"
   SliceWorkflowRel = ".github/workflows/axiom-operational-slice.yml"
   TrustManifestRel = "config/policy/trust_surface_manifest.json"
   SelfRel = "tests/ci/test_vs0_admission_aggregate_fail_closed.nim"
@@ -47,6 +48,15 @@ const
   ScopeSl09ReasonEnv = "SCOPE_SL09_REASON"
   SelectModeEnv = "SELECT_MODE"
   GatewayTestScopeEnv = "GATEWAY_TEST_SCOPE"
+  PrEnv = [
+    ("PR_BUILD", "${{ needs.gateway.outputs.pr_build }}"),
+    ("SELECT_TESTED_TREE", "${{ needs.gateway.outputs.tested_tree }}"),
+    ("SELECT_DECISION_HASH", "${{ needs.gateway.outputs.select_decision_hash }}"),
+    ("PR_BASE", "${{ github.event.pull_request.base.sha }}"),
+    ("PR_HEAD", "${{ github.event.pull_request.head.sha }}"),
+    ("PR_CANDIDATE", "${{ github.sha }}")
+  ]
+  PrExecutedJobs = "candidate-build-arm=skipped(pr_preflight),ci-bootstrap=success,gateway-identity-gate=skipped(pr_preflight),gateway-shard=skipped(pr_preflight),proof-reconcile=skipped(pr_preflight),select=success"
   ValidExecutedJobs = "candidate-build-arm=skipped(sl09_not_promoted),ci-bootstrap=success,gateway-identity-gate=skipped(sl09_not_promoted),gateway-shard=skipped(sl09_not_promoted),proof-reconcile=skipped(sl09_not_promoted),select=success"
   # Promoted (scope_sl09=true) no-selection lane set: mode=none → ci-bootstrap also skips;
   # gateway producers carry the explicit skipped(not_selected) token; proof-reconcile runs
@@ -170,8 +180,8 @@ def flush():
 
 
 def main():
-    if len(sys.argv) != 2:
-        emit("PARSE_ERROR", "usage: parse_workflow.py <workflow.yml>")
+    if len(sys.argv) != 3:
+        emit("PARSE_ERROR", "usage: parse_workflow.py <workflow.yml> <job>")
         flush()
         return 1
     path = sys.argv[1]
@@ -217,9 +227,9 @@ def main():
         return 1
     emit("JOB_KEYS", ",".join(sorted(str(key) for key in jobs.keys())))
 
-    job = jobs.get("admission-check")
+    job = jobs.get(sys.argv[2])
     if not isinstance(job, dict):
-        emit("PARSE_ERROR", "jobs.admission-check is not a mapping")
+        emit("PARSE_ERROR", "selected job is not a mapping")
         flush()
         return 1
     emit("NAME", scalar(job.get("name")))
@@ -275,11 +285,11 @@ proc ensureHelper() =
     createDir(TempDir)
     writeFile(HelperPath, PyHelper)
 
-proc parseWorkflow(workflowPath: string): WorkflowDoc =
+proc parseWorkflow(workflowPath: string; jobName = AggregateJob): WorkflowDoc =
   result.fields = newStringTable(modeCaseSensitive)
   result.env = newStringTable(modeCaseSensitive)
   ensureHelper()
-  let cmd = "python3 " & quoteShell(HelperPath) & " " & quoteShell(workflowPath)
+  let cmd = "python3 " & quoteShell(HelperPath) & " " & quoteShell(workflowPath) & " " & quoteShell(jobName)
   let r = execCmdEx(cmd)
   var sawOk = false
   var inRun = false
@@ -342,8 +352,7 @@ proc checkContract(workflowPath: string): seq[string] =
     result.add("PARSE " & doc.parseError)
     return
 
-  # trigger set 고정 — 이 pin이 `EVENT_NAME != "pull_request"`를 reachable
-  # event 안에서 merge_group과 동치로 만든다.
+  # Pin the trigger set in addition to the runtime venue check.
   var triggerKeys = doc.field("TRIGGERS").split(',')
   var sortedTriggers = triggerKeys
   sortedTriggers.sort()
@@ -387,7 +396,7 @@ proc checkContract(workflowPath: string): seq[string] =
   if doc.field("STEP_COE_COUNT") != "0":
     result.add("CONTINUE_ON_ERROR step " & doc.field("STEP_COE_COUNT"))
 
-  # env: 정확히 8키 (7 RESULT_* + EVENT_NAME), one-to-one mapping.
+  # Inputs are bound one-to-one to the expected GitHub events and job outputs.
   var envKeys = doc.field("ENV_KEYS").split(',')
   var sortedEnv = envKeys
   sortedEnv.sort()
@@ -399,6 +408,8 @@ proc checkContract(workflowPath: string): seq[string] =
   expectedEnv.add(ScopeSl09ReasonEnv)
   expectedEnv.add(SelectModeEnv)
   expectedEnv.add(GatewayTestScopeEnv)
+  for (key, _) in PrEnv:
+    expectedEnv.add(key)
   expectedEnv.sort()
   if sortedEnv != expectedEnv:
     result.add("ENV_KEYS " & $envKeys)
@@ -424,6 +435,9 @@ proc checkContract(workflowPath: string): seq[string] =
     result.add("ENV_SELECT_MODE '" & doc.env.getOrDefault(SelectModeEnv, "<missing>") & "'")
   if doc.env.getOrDefault(GatewayTestScopeEnv, "<missing>") != "${{ needs.gateway.outputs.gateway_test_scope }}":
     result.add("ENV_GATEWAY_TEST_SCOPE '" & doc.env.getOrDefault(GatewayTestScopeEnv, "<missing>") & "'")
+  for (key, expected) in PrEnv:
+    if doc.env.getOrDefault(key, "<missing>") != expected:
+      result.add("ENV_PR_BINDING " & key)
 
   let run = doc.runBody
   if "set -euo pipefail" notin run:
@@ -472,24 +486,50 @@ proc runAggregate(scriptPath: string; vars: openArray[(string, string)]): int =
   cmd.add " " & quoteShell(bashPath()) & " " & quoteShell(scriptPath)
   execCmdEx(cmd).exitCode
 
-proc successVars(): seq[(string, string)] =
+proc prBuildEvidence(): JsonNode =
+  %*{
+    "schema": "axiom/pr-x64-build/v1", "base": repeat('a', 40),
+    "head": repeat('b', 40), "candidate": repeat('c', 40), "tree": repeat('d', 40),
+    "run": "123", "attempt": "2", "arch": "X64", "recipe": repeat('e', 64),
+    "makefile": repeat('a', 64), "binary": repeat('f', 64),
+    "nim": "Nim Compiler Version 2.2.10", "lean": "Lean (version 4.33.0)",
+    "route": "bootstrap_compile", "aCacheHit": true, "bCacheHit": false,
+    "reusedBootstrap": false, "provenance": "verified"
+  }
+
+proc successVars(event = "merge_group"): seq[(string, string)] =
   result = @[]
   for job in NeededJobs:
     result.add((resultEnvName(job), "success"))
-  result.add((ExecutedJobsEnv, ValidExecutedJobs))
-  result.add((ScopeSl09Env, "false"))
-  result.add((ScopeSl09ReasonEnv, "sl09_not_promoted"))
-  result.add((SelectModeEnv, ""))
-  result.add((GatewayTestScopeEnv, ""))
+  if event == "pull_request":
+    result.add @[
+      (ExecutedJobsEnv, PrExecutedJobs), (ScopeSl09Env, "true"),
+      (ScopeSl09ReasonEnv, "sl09_promoted"), (SelectModeEnv, "full"), (GatewayTestScopeEnv, "ALL"),
+      ("PR_BUILD", $prBuildEvidence()), ("PR_BASE", repeat('a', 40)),
+      ("PR_HEAD", repeat('b', 40)), ("PR_CANDIDATE", repeat('c', 40)),
+      ("SELECT_TESTED_TREE", repeat('d', 40)), ("SELECT_DECISION_HASH", repeat('a', 64)),
+      ("GITHUB_RUN_ID", "123"), ("GITHUB_RUN_ATTEMPT", "2")
+    ]
+  else:
+    result.add @[
+      (ExecutedJobsEnv, ValidExecutedJobs), (ScopeSl09Env, "false"),
+      (ScopeSl09ReasonEnv, "sl09_not_promoted"), (SelectModeEnv, ""), (GatewayTestScopeEnv, "")
+    ]
+
+proc withEnv(vars: openArray[(string, string)]; key, value: string): seq[(string, string)] =
+  var found = false
+  for (name, current) in vars:
+    if name == key:
+      result.add((name, value))
+      found = true
+    else:
+      result.add((name, current))
+  if not found:
+    result.add((key, value))
 
 proc withPosition(vars: seq[(string, string)];
-                  job, value: string): seq[(string, string)] =
-  result = @[]
-  for (key, current) in vars:
-    if key == resultEnvName(job):
-      result.add((key, value))
-    else:
-      result.add((key, current))
+                   job, value: string): seq[(string, string)] =
+  withEnv(vars, resultEnvName(job), value)
 
 proc varsWith(executed, scope, reason: string;
                selectMode = ""; gatewayScope = ""): seq[(string, string)] =
@@ -734,7 +774,12 @@ const
         MintPublishCheckLine,
         "            || fail \"needed job 'mint-publish' result='$RESULT_MINT_PUBLISH' (expected 'success' — skipped/cancelled/failed must block, never green)\""
       ],
-      expects: @["RUN_CHECK"])
+      expects: @["RUN_CHECK"]),
+    Mutation(
+      id: "M16-pr-candidate-rebound-to-head",
+      replaces: @[(oldLine: "          PR_CANDIDATE: ${{ github.sha }}",
+                   newLine: "          PR_CANDIDATE: ${{ github.event.pull_request.head.sha }}")],
+      expects: @["ENV_PR_BINDING"])
   ]
 
 proc mutationById(id: string): Mutation =
@@ -796,7 +841,7 @@ try:
       check reasons.len > 0
       check reasons[0].startsWith("PARSE")
 
-    test "mutation matrix: M01–M15 전부 기대 사유로 검출된다":
+    test "mutation matrix rejects M01–M16 with the expected reasons":
       let src = readFile(RepoRoot / WorkflowRel)
       for m in Mutations:
         checkpoint(m.id)
@@ -827,7 +872,7 @@ try:
         for value in ResultValues:
           for event in Events:
             inc total
-            var vars = withPosition(successVars(), job, value)
+            var vars = withPosition(successVars(event), job, value)
             vars.add(("EVENT_NAME", event))
             if runAggregate(script, vars) == 0:
               passed.add(caseKey(job, value, event))
@@ -915,6 +960,87 @@ try:
       check runAggregate(script, varsWith(ValidExecutedJobsNotSelected,
         "false", "sl09_not_promoted", "none", "EMPTY")) != 0
 
+    test "PR preflight requires compilation even when no runtime work is selected":
+      let script = writeScript("aggregate_pr.sh", productionDoc().runBody)
+      let vars = withEnv(successVars("pull_request"), "EVENT_NAME", "pull_request")
+      for (mode, scope) in [("none", "EMPTY"), ("selected", "EMPTY"),
+                            ("selected", "ALL"), ("full", "ALL")]:
+        check runAggregate(script, withEnv(withEnv(vars, SelectModeEnv, mode),
+          GatewayTestScopeEnv, scope)) == 0
+
+      let warm = prBuildEvidence()
+      warm["bCacheHit"] = %true
+      warm["reusedBootstrap"] = %true
+      warm["route"] = %"ax_recompiled_after_reuse"
+      check runAggregate(script, withEnv(vars, "PR_BUILD", $warm)) == 0
+      warm["route"] = %"bootstrap_compile"
+      check runAggregate(script, withEnv(vars, "PR_BUILD", $warm)) != 0
+
+      for (variable, value) in [("PR_BUILD", ""), ("PR_BUILD", "null"),
+                                ("PR_BUILD", "{} {}"), ("SELECT_DECISION_HASH", ""),
+                                ("SELECT_TESTED_TREE", repeat('f', 40)),
+                                ("GITHUB_RUN_ATTEMPT", "3"), (SelectModeEnv, "none")]:
+        checkpoint(variable & "=" & value)
+        check runAggregate(script, withEnv(vars, variable, value)) != 0
+      for key in ["base", "head", "candidate", "tree", "run", "attempt", "arch",
+                  "binary", "recipe", "makefile", "nim", "lean", "provenance"]:
+        checkpoint(key)
+        let invalid = prBuildEvidence()
+        invalid[key] = %"wrong"
+        check runAggregate(script, withEnv(vars, "PR_BUILD", $invalid)) != 0
+
+    test "PR-only exclusions cannot stand in for a required job or landing evidence":
+      let script = writeScript("aggregate_venue_boundary.sh", productionDoc().runBody)
+      let pr = withEnv(successVars("pull_request"), "EVENT_NAME", "pull_request")
+      for invalid in [PrExecutedJobs.replace("ci-bootstrap=success", "ci-bootstrap=failure"),
+                      PrExecutedJobs.replace("ci-bootstrap=success", "ci-bootstrap=cancelled"),
+                      PrExecutedJobs.replace("ci-bootstrap=success", "ci-bootstrap=skipped"),
+                      PrExecutedJobs.replace("ci-bootstrap=success,", ""),
+                      PrExecutedJobs.replace("gateway-shard=skipped(pr_preflight)", "gateway-shard=skipped(not_selected)"),
+                      PrExecutedJobs.replace("gateway-shard=skipped(pr_preflight)", "gateway-shard=success"),
+                      PrExecutedJobs & ",ci-bootstrap=success"]:
+        check runAggregate(script, withEnv(pr, ExecutedJobsEnv, invalid)) != 0
+
+      let full = "candidate-build-arm=success,ci-bootstrap=success,gateway-identity-gate=success,gateway-shard=success,proof-reconcile=success,select=success"
+      let mg = promotedVars(full, "full", "ALL")
+      check runAggregate(script, mg) == 0
+      check runAggregate(script, withEnv(mg, "PR_BUILD", $prBuildEvidence())) != 0
+      check runAggregate(script, withEnv(mg, ExecutedJobsEnv, PrExecutedJobs)) != 0
+      for conclusion in ["failure", "cancelled", "skipped"]:
+        check runAggregate(script, withEnv(mg, ExecutedJobsEnv,
+          full.replace("gateway-shard=success", "gateway-shard=" & conclusion))) != 0
+
+    test "reusable gateway emits an exclusion only for jobs that actually skipped":
+      let doc = parseWorkflow(RepoRoot / GatewayWorkflowRel, "executed-jobs")
+      check doc.ok
+      let script = writeScript("gateway_executed_jobs.sh", doc.runBody)
+      let output = TempDir / "gateway-output.txt"
+      let summary = TempDir / "gateway-summary.txt"
+      let vars = @[
+        ("GITHUB_OUTPUT", output), ("GITHUB_STEP_SUMMARY", summary),
+        ("PR_PREFLIGHT", "true"), ("R_SELECT", "success"), ("R_CI_BOOTSTRAP", "success"),
+        ("R_CANDIDATE_BUILD_ARM", "skipped"), ("R_GATEWAY_SHARD", "skipped"),
+        ("R_GATEWAY_IDENTITY_GATE", "skipped"), ("R_PROOF_RECONCILE", "skipped"),
+        ("SCOPE_SL09", "true"), ("SELECT_MODE", "full"), ("GATEWAY_TEST_SCOPE", "ALL")
+      ]
+      writeFile(output, "")
+      check runAggregate(script, vars) == 0
+      check readFile(output).strip() == "executed_jobs=" & PrExecutedJobs
+      writeFile(output, "")
+      check runAggregate(script, withEnv(vars, "R_GATEWAY_SHARD", "failure")) == 0
+      check "gateway-shard=failure" in readFile(output)
+      writeFile(output, "")
+      check runAggregate(script, withEnv(vars, "PR_PREFLIGHT", "false")) == 0
+      check readFile(output).strip() == "executed_jobs=candidate-build-arm=skipped,ci-bootstrap=success,gateway-identity-gate=skipped,gateway-shard=skipped,proof-reconcile=skipped,select=success"
+
+      var release = withEnv(vars, "PR_PREFLIGHT", "false")
+      release = withEnv(release, "R_SELECT", "skipped")
+      for lane in ["R_CANDIDATE_BUILD_ARM", "R_GATEWAY_SHARD", "R_GATEWAY_IDENTITY_GATE"]:
+        release = withEnv(release, lane, "success")
+      writeFile(output, "")
+      check runAggregate(script, release) == 0
+      check readFile(output).strip() == "executed_jobs=candidate-build-arm=success,ci-bootstrap=success,gateway-identity-gate=success,gateway-shard=success,proof-reconcile=skipped,select=skipped"
+
     test "적대 토큰 20조합 (anchor + 비-anchor × 5토큰 × 2event)은 전부 deny":
       let doc = productionDoc()
       check doc.ok
@@ -925,7 +1051,7 @@ try:
         for token in AdversarialTokens:
           for event in Events:
             inc total
-            var vars = withPosition(successVars(), job, token)
+            var vars = withPosition(successVars(event), job, token)
             vars.add(("EVENT_NAME", event))
             let code = runAggregate(script, vars)
             if code != 0:
@@ -955,15 +1081,13 @@ try:
       var anchorSkipped = withPosition(successVars(), AnchorJob, "skipped")
       check runAggregate(script, anchorSkipped) != 0
 
-      # anchor=skipped + EVENT_NAME set-empty — `[ "" != "pull_request" ]`는
-      # 참이다(실측 bash 5.2). 계약 문구 그대로 "set이고 != pull_request"이므로
-      # allow이며, unset과 구분된다.
-      anchorSkipped.add(("EVENT_NAME", ""))
-      check runAggregate(script, anchorSkipped) == 0
+      # Only the two named venues can produce a verdict, including with all inputs present.
+      for unknown in ["", "workflow_dispatch", "workflow_call"]:
+        check runAggregate(script, withEnv(anchorSkipped, "EVENT_NAME", unknown)) != 0
 
       # 전부 success는 event와 무관하게 allow.
       for event in Events:
-        var vars = successVars()
+        var vars = successVars(event)
         vars.add(("EVENT_NAME", event))
         check runAggregate(script, vars) == 0
 
@@ -972,7 +1096,7 @@ try:
       let production = writeScript("aggregate_baseline.sh", productionDoc().runBody)
 
       # M06 — anchor skip + PR: production deny, mutant allow.
-      var anchorSkipPr = withPosition(successVars(), AnchorJob, "skipped")
+      var anchorSkipPr = withPosition(successVars("pull_request"), AnchorJob, "skipped")
       anchorSkipPr.add(("EVENT_NAME", "pull_request"))
       check runAggregate(production, anchorSkipPr) != 0
       check runAggregate(mutatedRunScript(mutationById("M06-anchor-event-removed")), anchorSkipPr) == 0
