@@ -153,11 +153,11 @@ Cross-checks:
 
 ### 4.2 Trees and query results
 
-| PR | tree(L) | tree(H) | Q1 G==L | Q2 parent1==B | Q3 parent2==H | Q4 tree(L)==tree(G) |
-|---|---|---|---|---|---|---|
-| #1257 | `eecba8c78b860d8c027b601b843ed7f1463744a6` | `eecba8c78b860d8c027b601b843ed7f1463744a6` | true | true | true | true (G==L) |
-| #1261 | `63c4baefdbdeef04da7c183fa45042e956471824` | `89e8a707e059d5d6b34ab07022e2439261cf9779` | true | true | true | true (G==L) |
-| #1263 | `586fa44d0dc3db5e3bb3d94f088e5d838c96054d` | `586fa44d0dc3db5e3bb3d94f088e5d838c96054d` | true | true | true | true (G==L) |
+For PR #1257, tree of L is `eecba8c78b860d8c027b601b843ed7f1463744a6` and tree of H is `eecba8c78b860d8c027b601b843ed7f1463744a6`. All four queries hold: G equals L, the first parent of L equals B, the second parent of L equals H, and tree of L equals tree of G.
+
+For PR #1261, tree of L is `63c4baefdbdeef04da7c183fa45042e956471824` and tree of H is `89e8a707e059d5d6b34ab07022e2439261cf9779`. All four queries hold: G equals L, the first parent of L equals B, the second parent of L equals H, and tree of L equals tree of G.
+
+For PR #1263, tree of L is `586fa44d0dc3db5e3bb3d94f088e5d838c96054d` and tree of H is `586fa44d0dc3db5e3bb3d94f088e5d838c96054d`. All four queries hold: G equals L, the first parent of L equals B, the second parent of L equals H, and tree of L equals tree of G.
 
 For PR #1261, `tree(L)` differs from `tree(H)` because L is the merge result
 computed on the newer base `df0507d5...` while H was authored on the older
@@ -179,10 +179,9 @@ gh api repos/Archright/Axiom/git/commits/<G> \
 
 Two measured unreachable group commits:
 
-| G | parents | tree | merge_group runs | outcome |
-|---|---|---|---|---|
-| `72f143e1477020e3da8f8f31f289bfc840c265b5` | `df0507d5eb0146bec6dd54428bb507dc256c803a`, `e664d0862a1ef56cd43786b1f8ef6a6e8824620a` | `63c4baefdbdeef04da7c183fa45042e956471824` | 8 runs at 2026-12-14T14:29:38Z | publication-integrity failed (run `49309500914`); the other 7 runs success |
-| `c07e1025e32b28c370735ac948846827af66552f` | `2c6350d4c7790685b3b83646cc955b9206f94f5d`, `082c5967977a651265c614dbc80bbd069afbf74d` | `586fa44d0dc3db5e3bb3d94f088e5d838c96054d` | 8 runs at 2026-12-14T15:21:19Z | admission-gate failed (run `49320531828`); the other 7 runs success |
+The first group commit, `72f143e1477020e3da8f8f31f289bfc840c265b5`, has parents `df0507d5eb0146bec6dd54428bb507dc256c803a` and `e664d0862a1ef56cd43786b1f8ef6a6e8824620a` and tree `63c4baefdbdeef04da7c183fa45042e956471824`. It was tested by 8 merge_group runs at 2026-12-14T14:29:38Z; the publication-integrity job failed in run `49309500914` and the other seven jobs succeeded.
+
+The second group commit, `c07e1025e32b28c370735ac948846827af66552f`, has parents `2c6350d4c7790685b3b83646cc955b9206f94f5d` and `082c5967977a651265c614dbc80bbd069afbf74d` and tree `586fa44d0dc3db5e3bb3d94f088e5d838c96054d`. It was tested by 8 merge_group runs at 2026-12-14T15:21:19Z; the admission-gate job failed in run `49320531828` and the other seven jobs succeeded.
 
 Neither SHA is an ancestor of `origin/main` (`git merge-base --is-ancestor`
 returns non-zero), and both are absent from local git (`git cat-file -e`
@@ -200,13 +199,8 @@ evaluated for an unlanded group without the payload artifact.
 An earlier audit comment on #1250 (2026-12-14, comment `7696505953`) recorded
 this row for PR #1257:
 
-| Field | Earlier audit value | Native-definition value |
-|---|---|---|
-| L | `02b2d9b571fa0f38b5e7cade30a37837144b3227` | `02b2d9b571fa0f38b5e7cade30a37837144b3227` |
-| G | `2a1d650680b2265da222f1abacfac3f9f35ceca6` | `02b2d9b571fa0f38b5e7cade30a37837144b3227` |
-| L == G | false | true |
-| parent2(L) == G | true | not the native form; parent2(L) == H is true |
-| tree(L) == tree(G) | true (`eecba8c7...`) | true trivially because G == L |
+- Earlier audit row: L is `02b2d9b571fa0f38b5e7cade30a37837144b3227`, G is `2a1d650680b2265da222f1abacfac3f9f35ceca6`, L equals G is false, the second parent of L equals G is true, and tree of L equals tree of G is true with tree `eecba8c78b860d8c027b601b843ed7f1463744a6`.
+- Native-definition row: L is `02b2d9b571fa0f38b5e7cade30a37837144b3227`, G is `02b2d9b571fa0f38b5e7cade30a37837144b3227`, L equals G is true, the second parent of L equals H is true with H `2a1d650680b2265da222f1abacfac3f9f35ceca6`, and tree of L equals tree of G is true because G equals L.
 
 This is a definition correction, stated factually:
 
