@@ -413,6 +413,220 @@ jobs:
           else
             echo "no $CERT_PATH (E2E did not reach certificate emission) — honest absence (collector measures null, fail-closed)"
           fi
+      - name: "PR-E2 stale -> recovered: scoped vkd recovery across two byte-identical cycles (#697 AC6/AC8)"
+        # AC6/AC8 of docs/spec/697_cache_recovery_design.md: the recovery surface
+        # (`ax vkd recover`) must restore a STALE scoped unit to RECOVERED/exit 0
+        # on a byte-identical replay, with the baseline untouched. PR-E1 proved
+        # the scoped prove path (AC5); this step exercises the recovery lifecycle
+        # itself on the same scoped target, in the same required check that runs
+        # on pull_request / merge_group / push(main), so the stale->recovered
+        # transition is recorded by the authority check rather than an offline
+        # measurement (AGENTS.md 0.9: a check no CI target executes is a
+        # declaration, not a check).
+        #
+        # Design (owner-approved A):
+        #   * One in-scope unit. The fixture state root gets a copy of the real
+        #     verification_scope.lock with `kernel_exempt_symbols` extended by
+        #     every kernel symbol except normalizeMaxWorkers, so kernel_total=30
+        #     and vksTotal=18 stay realistic (the prove/closure paths divide by
+        #     those fields) while exactly one unit is in scope. The state copy
+        #     wins scope resolution (repo_root.resolveEffectiveScopeLockPath).
+        #   * The fixture vault is seeded from the committed reference vault
+        #     (cert + manifest), then only the target cert's `sourceHash` is
+        #     overwritten with a fixed poison value. classifySymbol then reads
+        #     certGreen + sourceHash mismatch => STALE, without touching the
+        #     checkout (a tracked-tree edit would also trip captureRunSubject,
+        #     which refuses to bind a run to a dirty tracked worktree).
+        #   * Cycle 1: recover => RECOVERED, exit 0, unresolved=0, baseline
+        #     bytes unchanged. Cycle 2: restore the ENTIRE vault directory to the
+        #     seeded snapshot (not just the target cert: the proof also writes a
+        #     new irHash certificate, and leaving it would make cycle 2 start
+        #     ADMITTED instead of STALE), then recover again and require the
+        #     identityDigest to equal cycle 1's. A separate temp state root per
+        #     cycle keeps any per-state cache from crossing the boundary.
+        #   * `ax cert verify --kernel` must accept the recovered certificate:
+        #     recovery is only meaningful if the kernel replay agrees.
+        #
+        # No product code, CLI surface, ledger schema, or required-context change
+        # rides this step. It is a single atomic addition to an existing job
+        # (AGENTS.md 2.5), so this PR's own run of `axiom-operational-slice`
+        # self-validates it.
+        run: |
+          set -euo pipefail
+          fail() { echo "PR-E2 VKD RECOVERY FAIL: $1" >&2; exit 1; }
+
+          SYMBOL="src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers"
+          FN="normalizeMaxWorkers"
+          MODULE="src/core/orchestrator/orchestrator_api.nim"
+          POISON="0000000000000000000000000000000000000000000000000000000000000000"
+          REF_VAULT="src/verification/certificates"
+          BASE_STATE="$RUNNER_TEMP/pr-e2"
+          LOGS="logs/pr-e2-recovery"
+
+          rm -rf "$BASE_STATE" "$LOGS"
+          mkdir -p "$LOGS"
+
+          [ -f data/verification_scope.lock ] || fail "missing data/verification_scope.lock"
+          [ -f data/baseline.json ] || fail "missing data/baseline.json"
+          [ -f "$REF_VAULT/manifest.json" ] || fail "missing reference vault manifest"
+          # The prove path binds the run subject to HEAD only on a clean tracked
+          # worktree (execution_context.captureRunSubject); an unbound subject
+          # demotes every PASS branch to INCONCLUSIVE (contract 17.2), which would
+          # make recovery look broken for an unrelated reason. The e2e PASS
+          # assertion earlier in this job already depends on this same invariant,
+          # so this is a restatement, not a new assumption.
+          DIRTY_TRACKED="$(git status --porcelain --untracked-files=no)"
+          [ -z "$DIRTY_TRACKED" ] ||
+            fail "tracked worktree is dirty, cannot bind the run subject: $DIRTY_TRACKED"
+
+          BASELINE_SHA_BEFORE="$(sha256sum data/baseline.json | cut -d' ' -f1)"
+          SCOPE_SHA="$(sha256sum data/verification_scope.lock | cut -d' ' -f1)"
+
+          # ---- scoped fixture lock: one in-scope unit, realistic totals ----
+          jq --arg sym "$SYMBOL" '
+            .kernel_exempt_symbols = ([.kernel_symbols[] | select(. != $sym)]) |
+            .vksTotal = 1
+          ' data/verification_scope.lock > logs/pr-e2-scope.lock
+          [ "$(jq --arg sym "$SYMBOL" '[.kernel_symbols[] | select(. != $sym)] | length' data/verification_scope.lock)" = \
+            "$(jq '.kernel_exempt_symbols | length' logs/pr-e2-scope.lock)" ] ||
+            fail "scoped fixture lock does not exempt every non-target kernel symbol"
+          [ "$(jq -r '.kernel_total' logs/pr-e2-scope.lock)" = "30" ] ||
+            fail "fixture lock changed kernel_total (realism lost)"
+          [ "$(jq -r '.vksTotal' logs/pr-e2-scope.lock)" = "1" ] ||
+            fail "fixture lock in-scope count != 1"
+
+          # ---- seeded vault: committed reference vault, target STALE ----
+          seed_vault() {
+            local state="$1"
+            local vault="$state/src/verification/certificates"
+            local seed="$state/.vault-seed"
+            local irhash
+            mkdir -p "$vault" "$seed"
+            cp -a "$REF_VAULT"/. "$vault"/
+            irhash="$(jq -r --arg m "$MODULE" --arg f "$FN" \
+              '[.entries[] | select(.modulePath==$m and .functionName==$f) | .irHash] | .[0] // empty' \
+              "$vault/manifest.json")"
+            [ -n "$irhash" ] || fail "reference manifest has no entry for $MODULE::$FN"
+            [ -f "$vault/$irhash.json" ] || fail "reference vault is missing $irhash.json"
+            jq --arg h "$POISON" '.sourceHash = $h' "$vault/$irhash.json" > "$vault/$irhash.json.tmp"
+            mv "$vault/$irhash.json.tmp" "$vault/$irhash.json"
+            # The snapshot is what cycle 2 restores; taken AFTER the poison so
+            # both cycles start from byte-identical inputs.
+            cp -a "$vault"/. "$seed"/
+          }
+
+          seed_state() {
+            local state="$1"
+            mkdir -p "$state/data"
+            cp logs/pr-e2-scope.lock "$state/data/verification_scope.lock"
+            cp data/baseline.json "$state/data/baseline.json"
+            seed_vault "$state"
+          }
+
+          # ---- cycle 1: STALE -> RECOVERED ----
+          STATE1="$BASE_STATE/cycle1"
+          seed_state "$STATE1"
+          VAULT1="$STATE1/src/verification/certificates"
+
+          AXIOM_STATE_DIR="$STATE1" bin/ax vkd recover --max-targets 1 --timeout 120000 --json \
+            > "$LOGS/cycle1-ledger.json" 2> "$LOGS/cycle1.log" ||
+            { cat "$LOGS/cycle1.log"; fail "cycle 1 recover did not exit 0"; }
+          cat "$LOGS/cycle1.log"
+
+          jq -e --arg sym "$SYMBOL" \
+            '.schemaVersion == "axiom.vkd.recovery.v1" and
+             .summary.total == 1 and
+             .summary.recovered == 1 and .summary.unresolved == 0 and
+             .summary.admitted == 0 and .summary.stale == 0 and .summary.missing == 0 and
+             ([.entries[] | select(.symbol == $sym)] | length == 1) and
+             ([.entries[] | select(.symbol == $sym) | .classification] == ["RECOVERED"]) and
+             ([.entries[] | select(.symbol == $sym) | .proofAttempted] == [true])' \
+            "$LOGS/cycle1-ledger.json" >/dev/null ||
+            { jq . "$LOGS/cycle1-ledger.json"; fail "cycle 1 ledger is not a single RECOVERED proofAttempted entry"; }
+
+          BASELINE_SHA_AFTER="$(sha256sum data/baseline.json | cut -d' ' -f1)"
+          [ "$BASELINE_SHA_AFTER" = "$BASELINE_SHA_BEFORE" ] ||
+            fail "data/baseline.json changed (recovery must not move the ratchet implicitly)"
+
+          # The recovered certificate must replay through the kernel; recovery is
+          # not an admission if the kernel disagrees with the claim. Selection is
+          # poison-aware on purpose: `loadCertIndex` is last-entry-wins over the
+          # manifest, while `mergeResult` may APPEND a new irHash instead of
+          # updating the seeded one in place, so `.[0]` can hand back the seeded
+          # STALE certificate. The certificate that actually admits the unit is the
+          # one whose sourceHash is no longer the poison value (the ledger's
+          # RECOVERED classification already proves such a certificate exists).
+          mapfile -t CANDIDATES < <(jq -r --arg m "$MODULE" --arg f "$FN" \
+            '[.entries[] | select(.modulePath==$m and .functionName==$f) | .irHash] | .[]' \
+            "$VAULT1/manifest.json")
+          [ "${#CANDIDATES[@]}" -gt 0 ] || fail "recovered vault has no manifest entry for $MODULE::$FN"
+          CERT1=""
+          for h in "${CANDIDATES[@]}"; do
+            [ -f "$VAULT1/$h.json" ] || continue
+            if [ "$(jq -r '.sourceHash // ""' "$VAULT1/$h.json")" != "$POISON" ]; then
+              CERT1="$h"
+              break
+            fi
+          done
+          [ -n "$CERT1" ] ||
+            fail "no re-minted certificate for $MODULE::$FN (every candidate still carries the seeded stale sourceHash)"
+          bin/ax cert verify --kernel "$VAULT1/$CERT1.json" > "$LOGS/cycle1-kernel.out" 2>&1 ||
+            { cat "$LOGS/cycle1-kernel.out"; fail "kernel replay rejected the recovered certificate"; }
+          cat "$LOGS/cycle1-kernel.out"
+          cp "$VAULT1/$CERT1.json" "$LOGS/cycle1-certificate.json"
+
+          # ---- cycle 2: byte-identical replay -> identical ledger identity ----
+          STATE2="$BASE_STATE/cycle2"
+          mkdir -p "$STATE2/data"
+          cp logs/pr-e2-scope.lock "$STATE2/data/verification_scope.lock"
+          cp data/baseline.json "$STATE2/data/baseline.json"
+          mkdir -p "$STATE2/src/verification/certificates"
+          cp -a "$STATE1/.vault-seed"/. "$STATE2/src/verification/certificates"/
+          VAULT2="$STATE2/src/verification/certificates"
+
+          # Fresh state, seeded stale vault: the target must classify STALE again,
+          # proving the replay did not inherit cycle 1's ADMITTED evidence.
+          AXIOM_STATE_DIR="$STATE2" bin/ax vkd recover --max-targets 1 --timeout 120000 --json \
+            > "$LOGS/cycle2-ledger.json" 2> "$LOGS/cycle2.log" ||
+            { cat "$LOGS/cycle2.log"; fail "cycle 2 recover did not exit 0"; }
+          cat "$LOGS/cycle2.log"
+
+          jq -e \
+            '.summary.total == 1 and .summary.recovered == 1 and .summary.unresolved == 0' \
+            "$LOGS/cycle2-ledger.json" >/dev/null ||
+            { jq . "$LOGS/cycle2-ledger.json"; fail "cycle 2 ledger is not a single RECOVERED entry"; }
+
+          DIGEST1="$(jq -r '.identityDigest' "$LOGS/cycle1-ledger.json")"
+          DIGEST2="$(jq -r '.identityDigest' "$LOGS/cycle2-ledger.json")"
+          [ -n "$DIGEST1" ] && [ "$DIGEST1" != "null" ] || fail "cycle 1 ledger has no identityDigest"
+          if [ "$DIGEST1" != "$DIGEST2" ]; then
+            jq -S 'del(.generatedAt)' "$LOGS/cycle1-ledger.json" > "$LOGS/cycle1-normalized.json"
+            jq -S 'del(.generatedAt)' "$LOGS/cycle2-ledger.json" > "$LOGS/cycle2-normalized.json"
+            diff -u "$LOGS/cycle1-normalized.json" "$LOGS/cycle2-normalized.json" || true
+            fail "identityDigest differs across byte-identical cycles ($DIGEST1 != $DIGEST2)"
+          fi
+
+          [ "$(sha256sum data/baseline.json | cut -d' ' -f1)" = "$BASELINE_SHA_BEFORE" ] ||
+            fail "data/baseline.json changed during cycle 2"
+
+          jq -n -S \
+            --arg symbol "$SYMBOL" \
+            --arg scopeSha "$SCOPE_SHA" \
+            --arg baselineSha "$BASELINE_SHA_BEFORE" \
+            --arg identityDigest "$DIGEST1" \
+            --arg certificateIrHash "$CERT1" \
+            --arg certificateSha "$(sha256sum "$LOGS/cycle1-certificate.json" | cut -d' ' -f1)" \
+            --arg kernelOut "$(tr '\n' ' ' < "$LOGS/cycle1-kernel.out")" \
+            '{schemaVersion: "axiom.pr-e2-vkd-recovery-observation.v1",
+              symbol: $symbol, scopeLockSha256: $scopeSha,
+              baselineSha256: $baselineSha, baselineUntouched: true,
+              identityDigest: $identityDigest, cycles: 2,
+              deterministicReplay: true, certificateIrHash: $certificateIrHash,
+              certificateSha256: $certificateSha, kernelReplay: $kernelOut}' \
+            > "$LOGS/observation.json"
+          cat "$LOGS/observation.json"
+          echo "PR-E2 ASSERTION: OK - stale -> RECOVERED across two byte-identical cycles (identityDigest=$DIGEST1, baseline untouched, kernel replay PASS)"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -432,6 +646,14 @@ jobs:
             logs/verify_contract_e2e_failure_observation.json
             logs/fresh-prove-ratchet.json
             logs/fresh-prove-verdict.json
+            logs/pr-e2-scope.lock
+            logs/pr-e2-recovery/observation.json
+            logs/pr-e2-recovery/cycle1-ledger.json
+            logs/pr-e2-recovery/cycle2-ledger.json
+            logs/pr-e2-recovery/cycle1.log
+            logs/pr-e2-recovery/cycle2.log
+            logs/pr-e2-recovery/cycle1-kernel.out
+            logs/pr-e2-recovery/cycle1-certificate.json
           # upload-artifact v4+ artifacts are immutable and name-unique per run;
           # a re-run re-uploads this fixed name — overwrite replaces it
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
