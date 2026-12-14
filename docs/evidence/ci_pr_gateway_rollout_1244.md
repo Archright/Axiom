@@ -134,7 +134,7 @@ ready-for-review conversion was needed.
 | Required contexts | admission-check: failure. axiom-operational-slice: failure. readiness-verdict: failure. bsec-integrity: success. generation-acceptance: success. publication-integrity: success. verify-trusted-writer-set: success. See the per-context table below for check ids. |
 | Merge state | `mergeStateStatus` was `BLOCKED` with `mergeable` MERGEABLE on the draft head. |
 | Queue enqueue | One GraphQL `enqueuePullRequest` attempt at 17:10:07 UTC returned type `UNPROCESSABLE` with message `Pull request is in draft and Pull request 3 of 7 required status checks are failing. Required status check "admission-check" is failing.` No retry was made. |
-| Timing summary | PR creation to failing x64 job completion was 160 seconds. PR creation to admission-gate conclusion was 224 seconds. The App admission check finished at 17:08:58 UTC. |
+| Timing summary | PR creation to failing x64 job completion was 160 seconds. PR creation to admission-gate conclusion was 230 seconds; measured from the run creation at 17:05:08 UTC it was 224 seconds. The App admission check finished at 17:08:58 UTC. |
 
 The same check-runs readback gives the producer identity of every required context on the PR head. Each line below names one context, what it reported, which app produced it, and the check run id.
 
