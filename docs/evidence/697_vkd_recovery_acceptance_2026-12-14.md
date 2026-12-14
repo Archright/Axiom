@@ -54,8 +54,8 @@ record) is excluded; a fresh row stays FRESH; a full record yields
 
 ## 4. AC3 — per-path, per-input reuse identity
 
-**Observation source**: path-level hydration tests at `d37aa55c`
-(`tests/gateway/verified_set_hydration_test.nim`,
+The observation source is the set of path-level hydration tests at the landed
+commit `d37aa55c` (`tests/gateway/verified_set_hydration_test.nim`,
 `tests/gateway/certificate_hydration_test.nim`,
 `tests/gateway/authoritative_hydration_integration_test.nim`), which assert
 that mismatched identity yields no reuse row and a matching record yields a
@@ -82,17 +82,19 @@ sensitivity. File is 232 lines, 31 checks (upgraded from the 25-check record in
 **Observation source**: `axiom-operational-slice` job on `push(main)` at the
 landed commit, run `49259911011`, artifact `axiom-operational-slice-evidence`.
 
-| Field | Value |
-|---|---|
-| Product exit | `0` (`logs/verify_contract_e2e_report_exit.txt`) |
-| Report verdict / gate | `PASS` / `PASS` |
-| `summary.verified` | `1` (`normalizeMaxWorkers`), `verifiedRatio=0.0333` |
-| `failedCount` / `timeoutCount` | `0` / `0` |
-| Tier | `dual-verified` (`tierCounts.dual-verified=1`) |
-| Kernel | `[cert] Verify: PASS (kernel re-execution — lean=re-executed, observation bound, z3=unsat, leanchecker=passed)` |
-| Certificate | `status=certGreen`, `verificationTier=dual-verified`, irHash `e57ee9394d16b8dcb8a859eb205f59a55dc3926227dc2250a21448c8d5ebf200` |
-| `satisfactionSource` | `FRESH` (run-manifest `report.satisfactionSource`) |
-| Clean subject | run-manifest `sourceTree.gitHead=d37aa55c`, `subjectStatus.matchesCurrent=true` |
+The product returned exit code zero, and the report generator also returned
+exit code zero; both are recorded in `logs/verify_contract_e2e_report_exit.txt`.
+The report verdict is PASS and the gate verdict is PASS. The report counts
+exactly one verified unit (`normalizeMaxWorkers`), with a verified ratio of
+0.0333. There were zero failed units and zero timed-out units. The certificate
+carried the dual-verified tier, and the report recorded exactly one
+dual-verified count. The kernel replay printed `[cert] Verify: PASS
+(kernel re-execution — lean=re-executed, observation bound, z3=unsat,
+leanchecker=passed)`. The certificate status is `certGreen`, its verification
+tier is dual-verified, and its `irHash` is
+`e57ee9394d16b8dcb8a859eb205f59a55dc3926227dc2250a21448c8d5ebf200`.
+The run-manifest records `report.satisfactionSource=FRESH`, and its
+`sourceTree.gitHead` equals `d37aa55c` with `subjectStatus.matchesCurrent=true`.
 
 **R5 separate result** (recorded, not an AC5 failure per §7.1):
 `logs/verify_contract_e2e_failure_observation.json` reports
@@ -134,7 +136,8 @@ RECOVERED with an unchanged baseline and an identical ledger digest on replay.
 ("could not verify" is never a pass), not a test defect. The suite's
 non-checker assertions and the `test_evidence_bundle_v2` tamper matrix pass.
 
-**Recorded toolchain**: Nim `2.2.10`, Lean `4.33.0`, z3 `4.13.3`.
+The measurement environment used Nim version 2.2.10, Lean version 4.33.0, and
+z3 version 4.13.3, matching the run-manifest toolchain identity.
 
 **Known gap**: neither test is executed by a CI workflow
 (`grep` over `.github/workflows/`, `tools/ci/`, `Makefile` finds no invocation;
@@ -149,11 +152,13 @@ byte-identical ancestor record, not by a CI artifact.
 `merge_group`, and `push(main)` at `d37aa55c`. Step added by PR #1256 at
 `.github/workflows/axiom-operational-slice.yml:416`.
 
-| Venue | Run | Job | PR-E2 step | `identityDigest` |
-|---|---|---|---|---|
-| pull_request | `49257594073` | `151543090780` | success | `e226f6499b0a696299df9dc86cdb5acd97a9bf4d4966ebb4da97fdec1218e021` |
-| merge_group | `49258853476` | `151547393394` | success | `e226f649…` |
-| push(main) | `49259911011` | `151551004238` | success | `e226f649…` |
+The pull-request venue is run `49257594073` whose job is `151543090780`, and
+the PR-E2 step succeeded there with identity digest
+`e226f6499b0a696299df9dc86cdb5acd97a9bf4d4966ebb4da97fdec1218e021`.
+The merge-group venue is run `49258853476` whose job is `151547393394`, and the
+step succeeded there with the same identity digest `e226f649…`.
+The push-to-main venue is run `49259911011` whose job is `151551004238`, and the
+step succeeded there with the same identity digest `e226f649…`.
 
 All three logs contain:
 
