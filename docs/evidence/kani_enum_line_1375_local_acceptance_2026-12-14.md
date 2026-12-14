@@ -45,11 +45,18 @@ injects the exact final message through `de::Error::custom`. The `from_str`
 entry point and the `invalid_type` builder funnel into the same
 `Error::custom` → `make_error` → `parse_line_col` path (no `" at line "`
 suffix on this branch → `(0, 0)`), so the Observable `Error` (message,
-`Category`, line/column) is identical. The full `from_str::<Animal>` path
-cannot be model-checked under Kani 0.68.0 because the grisu
-`format_shortest_opt` float path explodes the symbolic execution; this is a
-tool-intractability caveat, documented in the overlay `semanticCaveats` and
-contract §13.3.
+`Category`, line/column) is identical.
+
+The full `from_str::<Animal>` path does not complete under Kani 0.68.0 within
+the measured budget, recorded as `INFEASIBLE_WITHIN_600S` for this instrument,
+subject, and budget. A 2026-12-15 variant matrix measured the cost driver: a
+harness that calls only `Error::invalid_type(Unexpected::UnitVariant, _)` with
+no parser does not complete in 300 s, a `format_args!` buffer scanned by
+`rfind(" at line ")` does not complete in 240 s, while `Error::custom` with a
+static string completes in about 15 s. So the cost is in the error-construction
+path, not parsing and not float formatting; the earlier grisu
+`format_shortest_opt` attribution is not supported. This is a tool-behaviour
+caveat, documented in the overlay `semanticCaveats` and contract §13.3.
 
 ## Commands
 
