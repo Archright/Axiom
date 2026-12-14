@@ -1,9 +1,11 @@
 # Verify-Contract Coverage Matrix and Dead-Reference Diagnosis
 
 Status: current-state observation at the Stage 2 purge (origin/main afb98349,
-2026-12-08) and the v118 re-freeze.
+2026-12-08), the v118 re-freeze, and the 2026-12-14 G2 CI promotion (origin/main
+3086c2ea).
 Revision: the first revision observed origin/main fac14eb1 (2026-12-07), before the
-owner-approved dead-gate purge. This revision records the post-purge state.
+owner-approved dead-gate purge. This revision records the post-purge state and the
+2026-12-14 change that moved G2 from local-only to CI-executed.
 Scope: the local Productization Contract Preservation entrypoint `make verify-contract`,
 its subtargets G1, G2, G4, G6 and G7, and the CI workflows that do and do not execute
 them.
@@ -21,16 +23,17 @@ out to G2, G1, G6/G4 and the G7 consumer in parallel. No tracked GitHub Actions
 workflow invokes this target. Its results therefore have developer-local authority
 only, and a local red result is not a merge-admission signal.
 
-The second surface is the pair of CI steps that the `axiom-operational-slice`
-workflow actually runs. The `axiom-operational-slice` job runs
-`make verify-contract-release-e2e-full` (G7-full, the producer). The `static-gates`
-job runs `make local-verify-static-ci`, which expands to the explicit
-`GATES_FAST` union `GATES_STATIC` list. These are the only two verify-contract-family
-commands that are executed by tracked CI.
+The second surface is the CI steps that the `axiom-operational-slice` workflow
+actually runs. The `axiom-operational-slice` job runs `make verify-contract-unit`
+(G2) and `make verify-contract-release-e2e-full` (G7-full, the producer). The
+`static-gates` job runs `make local-verify-static-ci`, which expands to the
+explicit `GATES_FAST` union `GATES_STATIC` list. These are the only
+verify-contract-family commands that are executed by tracked CI.
 
-G2 (`make verify-contract-unit`), G1 (`make verify-invariant-mutation`) and
-G6/G4 (`make verify-scenario-oracles`) are local-only. One G2 member test is run
-individually by a CI step, but the G2 target itself is not run by any CI job.
+G1 (`make verify-invariant-mutation`) and G6/G4 (`make verify-scenario-oracles`)
+are local-only. G2 was local-only until 2026-12-14, when the
+`axiom-operational-slice` job began executing `make verify-contract-unit`; the
+earlier single-file make-probe step was replaced by that target.
 
 The local G1 target failed for a specific and diagnosable reason in the first
 revision. The `tools/build_all_gates.nim` driver used to consult
@@ -58,9 +61,9 @@ The per-surface authority is therefore:
 - For CI-executed steps, the authority is the GitHub ruleset and merge queue that
   observe the workflow result for the `pull_request`, `merge_group` and `push`
   events.
-- For `make verify-contract` and its local-only subtargets, the authority is the
-  developer invoking the command. The result is evidence for the developer, not a
-  merge-admission verdict.
+- For `make verify-contract` and its remaining local-only subtargets (G1 and
+  G6/G4), the authority is the developer invoking the command. The result is
+  evidence for the developer, not a merge-admission verdict.
 - For gate sources discovered by `tools/build_all_gates.nim`, the authority is the
   local G1 build only. No CI step builds the full `build_all_gates` universe.
 
@@ -76,6 +79,8 @@ steps are:
 
 ```text
 job axiom-operational-slice
+  step "Contract G2 — full contract-preservation unit set (make verify-contract-unit)"
+    run: AXIOM_HERMETIC_BUILDING=1 make verify-contract-unit
   step "Prove, replay the same certificate through the kernel, assert the verdict"
     run: make verify-contract-release-e2e-full
 
@@ -84,22 +89,25 @@ job static-gates
     run: make local-verify-static-ci
 ```
 
-The following grep over every tracked workflow shows that no other verify-contract
-family command is invoked. Comment lines are included in the result because they
+The following grep over every tracked workflow shows which verify-contract family
+commands are invoked. Comment lines are included in the result because they
 document the same split.
 
 ```text
 $ grep -rn "verify-contract" .github/workflows/
-.github/workflows/axiom-operational-slice.yml:4:  Lean kernel via `make verify-contract-release-e2e-full` ...
-.github/workflows/axiom-operational-slice.yml:10: Producers: `tools/ci/run_manifest.jq` + Makefile ...
+.github/workflows/axiom-operational-slice.yml:4:# Lean kernel via `make verify-contract-release-e2e-full` — the certificate the
+.github/workflows/axiom-operational-slice.yml:10:# Producers: `tools/ci/run_manifest.jq` + Makefile `verify-contract-release-e2e-full`.
 .github/workflows/axiom-operational-slice.yml:174:        run: make verify-contract-release-e2e-full
-.github/workflows/axiom-operational-slice.yml:256:        # `make verify-contract` is the documented canonical local enforcement
-.github/workflows/axiom-operational-slice.yml:258:        # G2 (`verify-contract-unit`, Makefile:1037) includes this file, but no
+.github/workflows/axiom-operational-slice.yml:255:      - name: Contract G2 — full contract-preservation unit set (make verify-contract-unit)
+.github/workflows/axiom-operational-slice.yml:286:          AXIOM_HERMETIC_BUILDING=1 make verify-contract-unit
+.github/workflows/axiom-operational-slice.yml:324:          jq -e '.schemaVersion == "axiom.verify-contract-failure-observation.v1" and
 ```
 
-The workflow comment at lines 256 to 258 is itself an admission that no CI target
-runs G2. This document preserves that admission rather than converting it into an
-implied guarantee.
+Before 2026-12-14 the workflow comment at lines 256 to 258 admitted that no CI
+target ran G2, and this document preserved that admission. On 2026-12-14 that
+single-file make-probe step was replaced by the full `make verify-contract-unit`
+target in the same job, so the admission no longer applies to G2. No tracked
+workflow invokes `make verify-contract` itself.
 
 ## 4. Reference chain
 
@@ -188,8 +196,8 @@ coverage, the known local-only gap, and the required follow-up.
 
 | Target or gate | Local entrypoint | CI workflow and job | Authority | Current coverage | Known local-only gap | Required follow-up |
 |---|---|---|---|---|---|---|
-| `make verify-contract` | `make verify-contract` | None | Local developer only | Orchestrates G2, G1, G6/G4 and the G7 consumer locally | Not invoked by any tracked workflow; the G7 consumer needs proof artifacts and gate history | Decide whether any part should be promoted to CI |
-| G2 `make verify-contract-unit` | `make verify-contract-unit` | None as a target; one member test is run by a step in the `axiom-operational-slice` job | Local developer only | Runs the ten tests in `CONTRACT_UNIT_TESTS` | No CI target runs the full G2 set; the workflow comment at lines 256 to 258 acknowledges this | Promote full G2 to a CI step or record the local-only status in the product contract |
+| `make verify-contract` | `make verify-contract` | None | Local developer only | Orchestrates G2, G1, G6/G4 and the G7 consumer locally | Not invoked by any tracked workflow; the G7 consumer needs proof artifacts and gate history | Decide whether the local wrapper itself or the remaining local-only subtargets should be promoted to CI |
+| G2 `make verify-contract-unit` | `make verify-contract-unit` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` (executed since 2026-12-14) | GitHub ruleset and merge queue | Runs the ten tests in `CONTRACT_UNIT_TESTS` | None for the target itself; the local-only gap closed on 2026-12-14 | No further promotion is required for G2; `make verify-contract` itself remains local-only |
 | G1 `make verify-invariant-mutation` | `make verify-invariant-mutation` | None | Local developer only | Runs the mutation harness and the isolated `build_all_gates` universe; the post-purge run reports 81/0 | No CI target runs G1 | None for the purge; keep the universe green |
 | G6/G4 `make verify-scenario-oracles` | `make verify-scenario-oracles` | None | Local developer only | Runs the scenario oracles and the negative compile-reject oracle | Not invoked by any tracked workflow | Promote to CI or record local-only status |
 | G7-full `make verify-contract-release-e2e-full` | `make verify-contract-release-e2e-full` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` | GitHub ruleset and merge queue | CI-covered on pull request, merge group and push | None for the producer itself | None |
@@ -200,10 +208,10 @@ coverage, the known local-only gap, and the required follow-up.
 
 Two clarifications are material and are stated here to prevent overclaiming.
 
-First, the CI step in the `axiom-operational-slice` job that executes
-`tests/unit/test_make_probe_integration.nim` is a subset check. That file is a
-member of `CONTRACT_UNIT_TESTS`, but the step runs only that file. It does not make
-G2 a CI-covered target.
+First, before 2026-12-14 the CI step in the `axiom-operational-slice` job that
+executed `tests/unit/test_make_probe_integration.nim` was a subset check. That
+file is a member of `CONTRACT_UNIT_TESTS`, and the step ran only that file. Since
+2026-12-14 the step runs `make verify-contract-unit`, which executes every member.
 
 Second, `local-verify-static-ci` is a static-gate enforcer. Its gate list is the
 Makefile definition of `GATES_FAST` and `GATES_STATIC`. It is not the
@@ -235,16 +243,17 @@ was made to force a green local `make verify-contract`.
 
 ### 7.1 `make verify-contract` is not a CI entrypoint
 
-The grep in section 3 shows only `make verify-contract-release-e2e-full` and
-`make local-verify-static-ci` as executable `run:` lines. There is no
-`run: make verify-contract` anywhere. The canonical local wrapper is local-only.
+The grep in section 3 shows `make verify-contract-unit` (G2),
+`make verify-contract-release-e2e-full` (G7-full) and `make local-verify-static-ci`
+as executable `run:` lines. There is no `run: make verify-contract` anywhere. The
+canonical local wrapper is local-only.
 
-### 7.2 G2 is local-only
+### 7.2 G1 and G6/G4 are local-only; G2 is CI-executed
 
-No tracked workflow invokes `make verify-contract-unit`,
-`make verify-invariant-mutation` or `make verify-scenario-oracles`. The workflow
-comment at lines 256 to 258 explicitly says that no CI target runs G2. The only
-G2-member execution in CI is the single-file make-probe step.
+As of 2026-12-14 the `axiom-operational-slice` job runs
+`make verify-contract-unit`, so G2 is a CI-covered target. No tracked workflow
+invokes `make verify-invariant-mutation`, `make verify-scenario-oracles` or
+`make verify-contract` itself.
 
 ### 7.3 The G7 local status and history gap
 
@@ -364,9 +373,9 @@ paths (MODIFY/DELETE and future ADD are `SURFACE_FORBIDDEN`).
 Each item below is outside the scope of this change and is recorded so that the gap
 is not silently lost.
 
-1. Decide whether full G2 should be promoted to CI, or whether the product contract
-   should record G2 as a local-only developer check. Promotion must not add a
-   failing required check without first making the target deterministic in CI.
+1. G2 was promoted to CI on 2026-12-14 as a step in the existing required
+   `axiom-operational-slice` job, so no new required check was added. Decide
+   whether the `make verify-contract` wrapper, G1 or G6/G4 should be promoted next.
 2. Decide how the local G7 consumer obtains the gate history required by
    `ax status --json`. The producer already avoids the dependency, so the options
    are to generate history in the local path or to decouple status from the

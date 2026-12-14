@@ -249,9 +249,16 @@ the freeze):
 | Entry contract (launch requirements) | `docs/spec/productization_entry_contract_v1.md` |
 | v1 product profile / CLI contract | `docs/spec/productization_contract.md` |
 | Canonical enforcement interface | `make verify-contract` (Makefile) |
-| CI wiring | `.github/workflows/ci.yml` (verify-integration `run: make verify-contract`) |
+| CI wiring | `.github/workflows/axiom-operational-slice.yml`: job `axiom-operational-slice` runs `make verify-contract-unit` (G2, added 2026-12-14) and `make verify-contract-release-e2e-full` (G7-full); job `static-gates` runs `make local-verify-static-ci`. No tracked workflow invokes `make verify-contract` itself, so the section 4 single-invocation statement is not satisfied and remains tracked by #1252. |
 | GAP-C repair commit | `6a8e5830e` |
 | Prior prior verdict (re-open forbidden) | `docs/audit/productization_readiness_CONDITIONAL-GO_2026-08-17.md` / `productization_contract_preservation_PARTIALLY-ENFORCED_2026-08-23.md` |
+
+> **Anchor correction (2026-12-14)**: the `CI wiring` row previously named
+> `.github/workflows/ci.yml`, which the CI=0 cutover retired at `fa069d610`
+> (2026-09-16). The row now names the tracked workflow and commands that actually
+> run. This is an anchor correction only: it does not change sections 2, 3, 4 or 6,
+> and it does not assert that the section 4 single-invocation wiring is satisfied.
+> That remains open under #1252.
 
 ---
 

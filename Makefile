@@ -900,7 +900,11 @@ check-push-admissibility-integrity: bin/push_admission_integrity_gate ## Declare
 # Phase 0.5 (plan SSOT): make verify-contract = 유일한 canonical local entrypoint
 # for Productization Contract Preservation (GO 6조건 회귀 방어).
 # ENFORCED = G1 ∧ G2 ∧ G4 ∧ G6 ∧ G7 (G3 = Engineering Guard, G5 = 테스트 배선 미완료 — DEBT#432, 미포함).
-# CI는 개별 테스트를 나열하지 않고 run: make verify-contract 단일 호출점을 사용.
+# CI does not invoke the local `make verify-contract` wrapper. The tracked
+# axiom-operational-slice workflow runs `make verify-contract-unit` (G2) and
+# `make verify-contract-release-e2e-full` (G7-full), and the static-gates job
+# runs `make local-verify-static-ci`.
+# See docs/spec/verify_contract_coverage_matrix.md for the measured state.
 #
 # D1: verify-contract runs 4 subtargets in PARALLEL via &+wait (not runPool —
 # see rationale below).  verify-contract-serial preserves the serial baseline
