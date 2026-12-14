@@ -9,7 +9,7 @@ separately; the CI lane does not replace this authority.
 
 | Field | Value |
 |---|---|
-| Upstream issue | serde-rs/json#1375 |
+| Upstream issue | The reported defect is captured by the serde-rs/json issue number 1375 |
 | Subject | crates.io `serde_json 1.0.154` |
 | Lock checksum | `e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6` |
 | Pinned commit | `20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8` (tag `v1.0.154`) |
