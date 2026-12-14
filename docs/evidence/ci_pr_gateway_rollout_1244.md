@@ -138,7 +138,7 @@ ready-for-review conversion was needed.
 
 Per-context producer identity from the check-runs readback on the PR head:
 
-| Context | Conclusion | Producer | Check id |
+| Required context name | Observed conclusion | Producing app | Check run id |
 |---|---|---|---|
 | admission-check | failure | axiom-admission-verifier, App 5795152 | 151843555267 |
 | admission-check | failure | github-actions, App 15368 | 151846354237 |
