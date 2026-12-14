@@ -284,6 +284,36 @@ jobs:
         run: |
           set -euo pipefail
           AXIOM_HERMETIC_BUILDING=1 make verify-contract-unit
+      - name: "VKD recovery unit leg: wire tests/cli/test_vkd_recover.nim into a CI target (#697 / DEBT#548)"
+        # tests/cli/test_vkd_recover.nim is listed in `make test-unit`, which no
+        # CI target runs. The PR-E2 step in this job drives the live
+        # `ax vkd recover` CLI route, but the unit contract (classification
+        # reasons, exit codes, ledger schema, digest stability) still ran in no
+        # CI target. A check no CI target executes is a declaration, not a check
+        # (AGENTS.md 0.9), so it is executed here, in this existing required
+        # job: a unit regression now fails the required axiom-operational-slice
+        # context and the merge queue blocks it.
+        #
+        # Cost/structure: the test is in-process only. Every assertion calls
+        # cmdVkdRecover with --max-targets 0, so it never shells out to
+        # `ax prove`, and it seeds its own temp AXIOM_STATE_DIR. It needs no
+        # leanchecker, no lake build, no pre-seeded state root, and no network.
+        # bin/ax is already built earlier in this job (ci-compile) and only
+        # satisfies the tests/config.nims compile guard.
+        #
+        # TEST_FAST_ONE_OUT keeps the produced binary out of the frozen
+        # admission callee slot (ci/test_fast_one_slot.mk) and inside the
+        # gitignored build/ tree, so the later clean-tree assertions
+        # (workingTreeClean, captureRunSubject) stay satisfied.
+        #
+        # Single atomic step addition to this job's existing generation
+        # (AGENTS.md 2.5); the check identity is unchanged and this PR's own run
+        # of axiom-operational-slice self-validates the new step.
+        run: |
+          set -euo pipefail
+          AXIOM_HERMETIC_BUILDING=1 \
+            TEST_FAST_ONE_OUT="build/test-fast-one/vkd-recover" \
+            make test-fast-one T=tests/cli/test_vkd_recover.nim
       - name: "Fresh full-scope prove: exact inventory + pinned 4-state verdict (DEBT#549 / #698)"
         # The make step above runs a fresh full-scope `ax prove --fresh` under
         # AXIOM_STATE_DIR=build/tmp/r5_failure (Makefile R5 block) but accepts any
