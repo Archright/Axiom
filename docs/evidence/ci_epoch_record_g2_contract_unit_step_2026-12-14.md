@@ -131,3 +131,76 @@ observations are:
 The per-venue contract is the same ten-member test set executed independently at
 the PR venue, the merge-group venue, and the post-merge main push. A failure at
 the main push is a post-hoc regression observation; it does not revert the merge.
+
+---
+
+## 5. LANDING FINDINGS (observed)
+
+PR `#1261` (`ci/g2-contract-unit`, head `e664d0862a1ef56cd43786b1f8ef6a6e8824620a`,
+base `3086c2ea260593a994c1bedb37de9fba20e16464`) was merged as
+`2c6350d4c7790685b3b83646cc955b9206f94f5d`. The landed change set is identical
+to the one frozen and recorded above; no further commit was added after the
+freeze.
+
+### 5.1 PR venue
+
+| Item | Observation |
+|---|---|
+| Required contexts | all 7 success, including `axiom-operational-slice` |
+| `axiom-operational-slice` job | run `49306710378`, job `151713001820`, `14:16:11Z` to `14:21:52Z` (341 s) |
+| G2 step | step 14, success, `14:20:39Z` to `14:21:31Z` (52 s) |
+| `admission-check` | success; the App verdict admitted the blob mismatch |
+
+### 5.2 merge_group venue
+
+| Item | Observation |
+|---|---|
+| Group head | `2c6350d4c7790685b3b83646cc955b9206f94f5d` |
+| `axiom-operational-slice` | run `49312682781`, success |
+| G2 step | step 14, success, `14:46:52Z` to `14:47:24Z` (32 s) |
+| `publication-integrity` | run `49312682368`, success |
+| Other group workflows | `bsec-integrity`, `generation-acceptance`, `trusted-writer-set`, `admission-gate`, `observer-manifest-consistency`, `probe-merge-queue` all success |
+
+### 5.3 Post-merge main push venue
+
+| Item | Observation |
+|---|---|
+| Run | `49315089841`, head `2c6350d4`, title `Merge pull request #1261` |
+| `axiom-operational-slice` | success, `14:56:14Z` to `15:00:01Z` (227 s) |
+| G2 step | step 14, success, `14:58:44Z` to `14:59:36Z` (52 s) |
+| `readiness-verdict` | success, `15:02:46Z` |
+
+Job wall time is 227 s, far below the 20-minute bound, so the added step
+consumes the expected one minute rather than the budget.
+
+### 5.4 Negative control
+
+A throwaway candidate (`tmp/g2-negative-control`, commit
+`397c271af91316e152f1a463dc2afecd62ceb164`, PR `#1262`) appended one
+intentionally failing suite to `tests/unit/bundle_digest_test.nim`, which is
+G2 member 5 of 10.
+
+| Item | Observation |
+|---|---|
+| `axiom-operational-slice` run | `49316886802`, conclusion failure |
+| Failing step | step 14 only, `15:06:55Z` to `15:07:14Z` (19 s) |
+| Steps after the failure | steps 15 and 17 skipped; steps 16 and 18 still ran |
+| Other required contexts | `admission-check`, `bsec-integrity`, `generation-acceptance`, `publication-integrity`, `readiness-verdict`, `verify-trusted-writer-set` all success |
+| PR merge state | `mergeStateStatus` `BLOCKED` with `mergeable` still `MERGEABLE` |
+| Merge queue | `enqueuePullRequest` rejected as `UNPROCESSABLE`: `Pull request has failing required statuses and Pull request Required status check "axiom-operational-slice" is failing`. |
+
+This is the propagation the slice exists to establish: a failing G2 member
+fails the required context, and the merge queue refuses the candidate. The
+candidate was closed and its branch deleted; `main` was never advanced by it.
+
+### 5.5 Shared-group flake observed
+
+The first enqueue (`14:27:37Z`, the PR grouped at `beforeCommit`
+`72f143e1477020e3da8f8f31f289bfc840c265b5`) was ejected at `14:35:06Z` with
+reason `failed_checks`, but the failing workflow was `publication-integrity`,
+not this change: `license-scan-shards (1)` failed at the scancode-toolkit and
+pluggy venv install step, which cascaded into the shard-merge and evidence
+steps. `axiom-operational-slice` succeeded on that same group head. A plain
+re-enqueue at `14:44:30Z` passed every workflow unchanged, so this is a
+toolchain-install flake inside the license-scan lane, outside the scope of this
+record.
