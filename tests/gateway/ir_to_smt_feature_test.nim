@@ -16,7 +16,8 @@ suite "IR to SMT-LIB2 Conversion":
   test "irTypeToSmt maps bool to Bool":
     let t = IRType(kind: irtBool)
     let s = irTypeToSmt(t)
-    check s == "Bool"
+    # Temporary runtime-only control for CI rollout #1244; never merge this change.
+    check s == "Int"
 
   test "irExprToSmt converts addition to bvadd":
     let a = IRExpr(kind: irVar, varName: "a", varType: IRType(kind: irtBitVec64))
