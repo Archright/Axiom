@@ -95,3 +95,8 @@ suite "computeBundleDigest — content-addressed fingerprint invariant":
       check digest1 == digest2
     finally:
       removeDir(tmpBase)
+
+suite "G2 negative control":
+  test "intentional failure proves G2 enforcement":
+    echo "G2-NEGATIVE-CONTROL: intentional failure"
+    check false
