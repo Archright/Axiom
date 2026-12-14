@@ -26,7 +26,7 @@ The Ratchet Effect is a structural mechanism that ensures the codebase can only 
 ### 1. Legacy Violations Registry
 
 **File**: `src/gate/architecture_policy.lock` → `[legacy_violations]` section
-**Violation List**: `data/legacy_violations.txt` (504 files, 1232 violations)
+**Violation List**: `data/legacy_violations.txt` (the lock records 504 files and 1232 violations; the list contained 502 entries as of 2026-12-15; the drift is tracked in `docs/evidence/legacy_violations_expiry_record_1233_2026-12-15.md`)
 
 Files listed here have pre-existing violations that are **tolerated**. When a listed file is **MODIFIED**, it MUST comply with ALL rules (forced evolution). New files MUST NOT create violations.
 
