@@ -1,9 +1,8 @@
 # Rotation allowlist prereg — Kani enum-line #1375 profile (A26)
 
-Date: 2026-12-14
-Authority: ADR-0025 Amendment A26
-Workstream: SPEC-SERDE-ENUM-LINE-1375 (PR #1258)
-Status: PRE-REGISTERED
+This preregistration record is dated 2026-12-14. Its authority is ADR-0025
+Amendment A26. It covers the Kani enum-line profile workstream for pull request
+1258, and its status is pre-registered.
 
 ## Rotation subject
 
