@@ -2309,6 +2309,27 @@ suite "Rotation helpers — deriver lines / pin parsing":
     check not rotationAllowlistOk("tests/cli/unregistered_recovery_test.nim", pinB)
     check not rotationAllowlistOk("src/cli/vkd_recovery_cli.nim", pinB)
 
+  test "rotationAllowlistOk: A26 Kani enum-line companions allowed (ADR-0025 A26, 2026-12-14)":
+    let pinB = some(lineSet("100644 blob a1\tci/checker.mk"))
+    check rotationAllowlistOk("config/claims/serde_enum_line_1375.json", pinB)
+    check rotationAllowlistOk(
+      "docs/evidence/kani_enum_line_1375_local_acceptance_2026-12-14.md", pinB)
+    check rotationAllowlistOk(
+      "docs/evidence/rotation_allowlist_kani_1375_prereg_2026-12-14.md", pinB)
+    check rotationAllowlistOk("docs/spec/kani_c3_refutation_contract.md", pinB)
+    check rotationAllowlistOk(
+      "tests/fixtures/rust/kani/serde_json_1375/Cargo.lock", pinB)
+    check rotationAllowlistOk(
+      "tests/fixtures/rust/kani/serde_json_1375/Cargo.toml", pinB)
+    check rotationAllowlistOk(
+      "tests/fixtures/rust/kani/serde_json_1375/src/lib.rs", pinB)
+    check rotationAllowlistOk("tests/unit/kani_enum_line_1375_runtime_test.nim", pinB)
+    check rotationAllowlistOk("tests/unit/kani_lane_contract_test.nim", pinB)
+    check rotationAllowlistOk("tools/ci/kani_c3_evidence_gate.nim", pinB)
+    check not rotationAllowlistOk("config/claims/unregistered_claim.json", pinB)
+    check not rotationAllowlistOk(
+      "tests/fixtures/rust/kani/serde_json_1375/Cargo.unregistered", pinB)
+
 # ---------------------------------------------------------------------------
 # SL-02 wire path (ADR-0033) — TWS pin JSON → line-set → pure adjudication.
 # The consumer composition collectRotationInputs uses (:1132/:1155): pin@B
@@ -3726,5 +3747,109 @@ suite "adjudicateRotation -- Amendment A25 rotation companion (VKD recovery)":
     check stale.qualification == rqRotation
     check stale.reasonCode == "ROT_NEW_PIN"
     let anchored = adjudicateRotation(h, b, h, some(b), some(h), a25Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0
+
+suite "adjudicateRotation -- Amendment A26 rotation companion (Kani enum-line profile)":
+  # PR #1258's measured merge_group delta: the kani lane and merge_cli closure
+  # members, the closure pin, the A6 generated registry, the nimtry baseline,
+  # the Makefile registration, the nine ROT_ALLOWLIST-measured companions, and
+  # the A26 preregistration evidence.
+  func a26Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a26b01\tsrc/cli/merge_cli.nim",
+      "100644 blob a26b02\tsrc/cli/kani_lane_cli.nim")
+  func a26PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a26h01\tsrc/cli/merge_cli.nim",
+      "100644 blob a26h02\tsrc/cli/kani_lane_cli.nim")
+
+  let a26Companions = @[
+    "config/claims/serde_enum_line_1375.json",
+    "docs/evidence/kani_enum_line_1375_local_acceptance_2026-12-14.md",
+    "docs/evidence/rotation_allowlist_kani_1375_prereg_2026-12-14.md",
+    "docs/spec/kani_c3_refutation_contract.md",
+    "tests/fixtures/rust/kani/serde_json_1375/Cargo.lock",
+    "tests/fixtures/rust/kani/serde_json_1375/Cargo.toml",
+    "tests/fixtures/rust/kani/serde_json_1375/src/lib.rs",
+    "tests/unit/kani_enum_line_1375_runtime_test.nim",
+    "tests/unit/kani_lane_contract_test.nim",
+    "tools/ci/kani_c3_evidence_gate.nim"]
+
+  let a26Delta = @[
+    "Makefile",
+    "config/trusted_checker_closure.json",
+    "data/nimtry_baseline.json",
+    "src/cli/kani_lane_cli.nim",
+    "src/cli/merge_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "tests/cli/test_merge_cli.nim"] & a26Companions
+
+  test "PR #1258 candidate delta (17 paths) -> ROTATION (allowlist OK)":
+    let b = a26Pin()
+    let h = a26PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a26Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A26's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a26Pin()
+    let h = a26PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      a26Delta & @["docs/adr/0025-gateway-landing-authority.md"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A26's ten companions qualify individually":
+    let b = a26Pin()
+    let h = a26PinH()
+    for companion in a26Companions:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/cli/kani_lane_cli.nim", companion])
+      check adj.qualification == rqRotation
+      check adj.check.allowlistOk
+      check adj.reasonCode.len == 0
+
+  test "A26 admits enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a26Pin()
+    let h = a26PinH()
+    for sibling in @[
+      "config/claims/unregistered_claim.json",
+      "docs/spec/kani_c3_refutation_contract_v2.md",
+      "tests/fixtures/rust/kani/serde_json_1375/Cargo.extra",
+      "tests/unit/kani_enum_line_1375_extra_test.nim",
+      "tools/ci/kani_c3_evidence_gate_v2.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/cli/kani_lane_cli.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A26 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a26Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["config/claims/serde_enum_line_1375.json"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A26 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a26Pin()
+    let h = a26PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a26Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a26Delta)
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0

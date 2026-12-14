@@ -1649,3 +1649,35 @@ the decision leg.
 5. **Residual fact**: A25 ratifies only the PR-E1 `ax vkd recover` rotation. It does not close #697 (PR-E2 CI epoch cutover and post-merge `push(main)` observation remain), does not close #696 full-scope exit 0 or certificate re-prove, does not close #1208, and adds no new VKD/cache-hit claim.
 
 **Approval record (slot)**: Amendment A25 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19/A20/A21/A22/A23/A24 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-12. Basis: the owner's explicit point-in-time approval of PR-E1 (A24 ADR/allowlist/test registration) in the 2026-12-12 session, in response to the A24 authorization question (no blanket or standing approval). This is the same explicit 2026-12-12 owner approval, renumbered A25 because A24 was allocated to #696 by PR #1225; no new approval is claimed.
+
+## Amendment A26 (2026-12-14)
+
+**Scope**: finite amendment of A2 (i) -- expand the rotation companion set by ten enumerated paths, ratifying the SPEC-SERDE-ENUM-LINE-1375 rotation in PR #1258. Decision binding. The main text is not rewritten; this amendment only appends.
+
+> Basis: PR #1258 admits a second Kani refutation profile (`enum-line-1375`) into the existing lane entry point `src/cli/kani_lane_cli.nim`, which is a trusted-closure member. The change is additive: the profile is selected by `--profile enum-line-1375`, the default `c3` profile is unchanged, the C3 state layout is unchanged, and the C3 evidence gate default is unchanged. The profile refutes serde-rs/json issue 1375 -- the `deserialize_enum` string path at `src/de.rs:1897` omits `fix_position`, so an invalid unit variant reports `Error::line() == 0` instead of line 1. The profile is an admitted `BUG_SUSPECTED` refutation with the attribution ceiling and the observation-equivalence caveat recorded in `docs/spec/kani_c3_refutation_contract.md` §13. The already-allowed paths are the closure member itself, `config/trusted_checker_closure.json` (rotation pin), `src/generated/type_registry_metadata.json` (A6), `data/nimtry_baseline.json` (A2 companion), `Makefile` (A2 companion), and `docs/adr/**` (`RotationAdrGlob`); this record also edits `tests/cli/test_merge_cli.nim` (A2 companion).
+> Rotation subject: add the additive `enum-line-1375` Kani profile to `src/cli/kani_lane_cli.nim`. This amendment adds no new production `src/` path, does not change the C3 verdict surface, and makes no upstream-fix or soundness claim for the Kani observation-equivalence model.
+
+1. **Amendment (finite amendment of A2 (i) -- explicit enumeration)**: register the following ten paths in `RotationAllowlistExtra`:
+
+   - `config/claims/serde_enum_line_1375.json`
+   - `docs/evidence/kani_enum_line_1375_local_acceptance_2026-12-14.md`
+   - `docs/evidence/rotation_allowlist_kani_1375_prereg_2026-12-14.md`
+   - `docs/spec/kani_c3_refutation_contract.md`
+   - `tests/fixtures/rust/kani/serde_json_1375/Cargo.lock`
+   - `tests/fixtures/rust/kani/serde_json_1375/Cargo.toml`
+   - `tests/fixtures/rust/kani/serde_json_1375/src/lib.rs`
+   - `tests/unit/kani_enum_line_1375_runtime_test.nim`
+   - `tests/unit/kani_lane_contract_test.nim`
+   - `tools/ci/kani_c3_evidence_gate.nim`
+
+   The enumerated set is ten entries because the preregistration record is the amendment's own evidence object; the measured PR #1258 merge_group `ROT_ALLOWLIST` verdict named the other nine, and the tenth is the prereg this amendment registers, exactly as A25 registered its own prereg.
+
+2. **Scope bound**: A2 (i) is preserved -- non-member production `src/` remains outside the allowlist, and A26 adds no new production `src/` path. Enumeration only, no globs (A4 rule): there is no prefix expansion of `config/claims/`, `docs/evidence/`, `docs/spec/`, `tests/fixtures/`, `tests/unit/`, or `tools/ci/`.
+
+3. **Authorization delta -- an expansion, stated as one**: A2 (ii) establishes that clause (1) is evaluated only on the ROTATION path, so NORMAL-path classification is unchanged. Registering ten paths in `RotationAllowlistExtra` widens the set of paths a ROTATION candidate delta may carry; A26 is therefore recorded as an authorization expansion of exactly ten paths, not as a non-expansion. The bound is proven by the tests in `tests/cli/test_merge_cli.nim` (suite `adjudicateRotation -- Amendment A26 rotation companion (Kani enum-line profile)`): the PR #1258 measured delta qualifies; the A26 amendment delta qualifies; unregistered siblings under `config/claims/`, `docs/evidence/`, `docs/spec/`, `tests/fixtures/`, `tests/unit/`, and `tools/ci/` still deny `ROT_ALLOWLIST` (exact string match, not a prefix); A26 is inert on a NORMAL delta; and the same delta with a stale pin@H still records `ROT_NEW_PIN`.
+
+4. **Code companion change**: `src/cli/merge_cli.nim` `RotationAllowlistExtra` update (lands in this same PR -- it is a trustSurface member, so `TRUST_SURFACE_MODIFIED`), and re-anchoring the rotation's formal `trustedCheckerTreeClosure` for the amended closure members (item 4 match -- ADR-0025 section 7). The re-anchor is a value update: membership is unchanged.
+
+5. **Residual fact**: A26 ratifies only the PR #1258 `enum-line-1375` profile rotation. It does not assert an upstream fix in serde_json, does not make the full `from_str::<Animal>` path Kani-model-checkable (the grisu float symex limit stands), and adds no C3 verdict-surface, epoch, or soundness claim beyond the recorded `BUG_SUSPECTED` ceiling.
+
+**Approval record (slot)**: Amendment A26 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19/A20/A21/A22/A23/A24/A25 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-14. Basis: the owner's explicit point-in-time approval of the PR #1258 A26 amendment (allowlist registration + prereg + tests + reanchor) in the 2026-12-14 session, in response to the A26 authorization question (no blanket or standing approval).
