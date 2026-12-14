@@ -70,7 +70,7 @@ FROZEN 열거 대상과 근거:
 | `config/repository_surface.json` | 본 정책 자신 |
 | `config/trusted_writer_set.json` | `contents: write` 를 가질 수 있는 workflow 집합 (ADR-0022) |
 | `config/executor_authority.json` | mint-domain TrustedExecutorSet (ADR-0021 D7) |
-| `config/app_landing_binding.json` | 폐기된 Landing App CAS lane의 **역사 기록**이다 (ADR-0041). 런타임 변이 권위 아님 — live authority는 GitHub native MERGE + merge queue이며, `status: RETIRED`다. 이 행은 FROZEN 열거 대상이 아니다: `classes.FROZEN`·`frozenExceptions`에 등록되지 않으며 default PRODUCT로 해석된다 (DEBT#579 정정, 2026-12-14) |
+| `config/app_landing_binding.json` | Retired: **historical record** of the Landing App CAS lane (ADR-0041). It carries no runtime mutation authority (`status: RETIRED`; live authority is GitHub native MERGE + merge queue) and is **not** a FROZEN enumeration target: it is absent from `classes.FROZEN` and `frozenExceptions` and resolves to default PRODUCT (DEBT#579 correction, 2026-12-14). |
 | `config/publication_scope.json` | 발행 허용 범위 결합 |
 | `config/policy/**` | 정책 임계값·상태 기록 (epoch manifest, merge admission 등) |
 | `.github/**` | Owner 결정 #12의 trusted CI 정의(`.github/workflows/**`, `.github/actions/**`) + CODEOWNERS + Dependabot 위임 갱신 권위(#13(5)) |
