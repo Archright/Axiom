@@ -781,21 +781,33 @@ queries without the `merge-group-payload-*` artifacts.
 
 Measured landings, each with parent 1 equal to the live base and parent 2 equal
 to the pull-request head, and each with eight successful `merge_group` runs at
-that head:
+that head. Each bullet below names the landing commit of a pull request, then
+the first parent, then the second parent.
 
-| Landing | Parent 1 (B) | Parent 2 (H_PR) | merge_group runs at head |
-|---|---|---|---|
-| #1257 `02b2d9b571fa0f38b5e7cade30a37837144b3227` | `d37aa55cd939fe04d4539638612a1a4a9d63af9b` | `2a1d650680b2265da222f1abacfac3f9f35ceca6` | 8 |
-| #1261 `2c6350d4c7790685b3b83646cc955b9206f94f5d` | `df0507d5eb0146bec6dd54428bb507dc256c803a` | `e664d0862a1ef56cd43786b1f8ef6a6e8824620a` | 8 |
-| #1263 `50f903fbe4feda70b9c2a6167a49d8dd38df3d8e` | `2c6350d4c7790685b3b83646cc955b9206f94f5d` | `082c5967977a651265c614dbc80bbd069afbf74d` | 8 |
-| #1269 `1ea694da4d1bd0fc063fa62632f35c1375512058` | `61c5587377a2b517a9c050f58a85a1d7ffcfaf94` | `2607787a6a3ba15a9a34c9ad1c8768b61fbd9437` | 8 |
-| #1271 `58a25465066920f7650e9d3f611629b19a7538a8` | `580191e3e0e965b91eb2d73d03228ba78f584470` | `34700cae346147bb0b899eb5fb4c6dbf9470db14` | 8 |
-| #1273 `7a48fc350cf43120cccbc84155dc94d1400927ea` | `58a25465066920f7650e9d3f611629b19a7538a8` | `47a855bb112da74c94c75ece7f9c3e9d36da2531` | 8 |
+- Pull request #1257 landed as `02b2d9b571fa0f38b5e7cade30a37837144b3227`; first
+  parent `d37aa55cd939fe04d4539638612a1a4a9d63af9b`; second parent
+  `2a1d650680b2265da222f1abacfac3f9f35ceca6`.
+- Pull request #1261 landed as `2c6350d4c7790685b3b83646cc955b9206f94f5d`; first
+  parent `df0507d5eb0146bec6dd54428bb507dc256c803a`; second parent
+  `e664d0862a1ef56cd43786b1f8ef6a6e8824620a`.
+- Pull request #1263 landed as `50f903fbe4feda70b9c2a6167a49d8dd38df3d8e`; first
+  parent `2c6350d4c7790685b3b83646cc955b9206f94f5d`; second parent
+  `082c5967977a651265c614dbc80bbd069afbf74d`.
+- Pull request #1269 landed as `1ea694da4d1bd0fc063fa62632f35c1375512058`; first
+  parent `61c5587377a2b517a9c050f58a85a1d7ffcfaf94`; second parent
+  `2607787a6a3ba15a9a34c9ad1c8768b61fbd9437`.
+- Pull request #1271 landed as `58a25465066920f7650e9d3f611629b19a7538a8`; first
+  parent `580191e3e0e965b91eb2d73d03228ba78f584470`; second parent
+  `34700cae346147bb0b899eb5fb4c6dbf9470db14`.
+- Pull request #1273 landed as `7a48fc350cf43120cccbc84155dc94d1400927ea`; first
+  parent `58a25465066920f7650e9d3f611629b19a7538a8`; second parent
+  `47a855bb112da74c94c75ece7f9c3e9d36da2531`.
 
-For rows #1269, #1271, and #1273 the second parent was also confirmed to be a
-single-parent commit whose only parent is parent 1 of L, which is the shape of a
-pull-request head commit rather than a group merge commit. The remaining rows
-carry the same parent structure and are taken from the procedure record above.
+For the #1269, #1271, and #1273 landings the second parent was also confirmed to
+be a single-parent commit whose only parent is parent 1 of the landing, which is
+the shape of a pull-request head commit rather than a group merge commit. The
+other three landings carry the same parent structure and their parents were read
+from the procedure record named above.
 
 ### G.3 Probe instrument inertness (measured, not asserted)
 
