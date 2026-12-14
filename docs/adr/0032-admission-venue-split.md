@@ -99,6 +99,57 @@ check의 fail-closed 유지이며 착지 자격 판정의 변화가 아니다. "
   내 compile smoke 추가를 재검토한다 — 이는 (b)의 예산 절차이지 정본 판정의
   확장이 아니다.
 
+## Amendment: x64 candidate compile in PR gateway preflight (#1244)
+
+**Decision.** The Architect authorized the PR gateway change in #1244's operator
+session. This amends (b), (e), and the PR build consequence only for the existing
+`gateway` leg. Its `pull_request` route with `force_full=false` must compile and
+link the x64 candidate. The remaining admission legs retain their current PR
+checks. PR evidence cannot qualify a landing. The merge-group route still tests
+the selected ARM runtime scope on the actual candidate and retains the existing
+identity, reconciliation, certificate, and ledger rules. Manual dispatch and
+`force_full=true` retain their previous execution contracts.
+
+**Execution contract.** The existing x64 `ci-bootstrap` job runs on every PR,
+including when the selector requests no gateway tests. That job builds `bin/ax`
+once: the existing bootstrap recipe supplies it on the compile route; when the
+bootstrap instead verifies cached supply, `ci-compile-ax` rebuilds it from a
+clean output and compiler cache. Cache reuse is recorded as supply, never as
+proof of compilation. Keep the complete bootstrap artifact for its existing
+cache publisher when the original selector requested that artifact; the forced
+PR compile does not create a new cache publication path. Dependency-only
+installation on PRs does not install the root package or issue a cache stamp.
+PR-only builds do not emit A3 execution records. ARM build,
+shards, runtime identity, and proof reconciliation are explicitly excluded in the
+PR venue as `skipped(pr_preflight)`. A selector result is still required; its
+runtime work selection applies to the full venue, not to PR compilation.
+
+**Evidence contract.** The PR build evidence binds event base `B`, PR head `H`,
+actually checked-out synthetic merge commit `P`, its tree, workflow run and
+attempt, and the canonical compile recipe. The x64 job checks the candidate
+identity before compilation and binary provenance after it. The admission
+aggregate requires positive execution evidence, compares the candidate tree to
+the selector checkout, and requires the run's bound selector decision hash.
+Missing, failed, cancelled, or inconsistent records are errors. The standard
+Actions execution and App check remain observations of
+distinct stages; Actions success is not a substitute for the required App check.
+
+**Cutover and rollback.** Freeze the existing generation at `ae08ea5a` and keep
+the old gateway pin `08939ba9470d016f8033a34b2bc9e9245928df96` addressable.
+Commit the reusable source before pointing the caller at its full commit SHA.
+The caller pin and consumer/test contract activate together. The source commit
+can land first or be an addressable ancestor of the activation PR head. Roll
+back the caller pin and consumer contract together if needed. No live ruleset,
+App, TWS, or epoch pin changes.
+
+**Acceptance.** Compare at least five PR attempts per side, matched by selector
+class, for runner work and time to the last required check. Record queue dwell
+and ejections separately. Require rejected compile-failure evidence, rejected
+queue runtime-failure evidence, and a normal queue landing followed by the
+product build and certificate replay on the actual `main` merge SHA. Fewer than
+twenty comparable observations cannot support an SLO claim. This amendment
+records the decision; it does not assert that acceptance has occurred.
+
 ## References
 
 - `docs/adr/0027-queue-delegation.md` — merge_group 실행 경로·α subject identity.
@@ -109,5 +160,8 @@ check의 fail-closed 유지이며 착지 자격 판정의 변화가 아니다. "
   정본 기본값 불변의 코드 앵커.
 - `data/debt_registry.json:4148` — 암묵 skip으로 required check 무효 success가 된
   반례 선례(venue 분기에서 명시적 판정 라인이 필수인 이유).
+- GitHub: [reusable workflow configuration and caller context](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations),
+  [event SHA semantics](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows),
+  and [dependency caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
 - AGENTS.md §0.9(극장 금지)·§0.12(제품 계약 선행)·§2.3(merge-admission 관측
   계약)·§2.5(CI 세대 전환).

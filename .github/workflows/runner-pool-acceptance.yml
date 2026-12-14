@@ -68,6 +68,15 @@ on:
       executed_jobs:
         description: "Executed callee job set — sorted name=conclusion, SKIPPED never collapsed into SUCCESS"
         value: ${{ jobs['executed-jobs'].outputs.executed_jobs }}
+      pr_build:
+        description: "Evidence of x64 compilation on the PR synthetic merge commit; absent outside PR preflight"
+        value: ${{ jobs['ci-bootstrap'].outputs.pr_build }}
+      tested_tree:
+        description: "Tree identity from the selector checkout, independent of the bootstrap checkout"
+        value: ${{ jobs['select'].outputs.tested_tree }}
+      select_decision_hash:
+        description: "SHA-256 of the selector decision recorded for this run"
+        value: ${{ jobs['select'].outputs.decisionHash }}
       scope_sl09:
         description: "SL-09 execution scope authority ('true'|'false') measured from the epoch manifest at the executed tree"
         value: ${{ jobs['sl09-scope'].outputs.scope_sl09 }}
@@ -236,6 +245,7 @@ jobs:
       shards: ${{ steps.decide.outputs.shards }}
       ciBootstrap: ${{ steps.decide.outputs.ciBootstrap }}
       gatewayTestScope: ${{ steps.decide.outputs.gatewayTestScope }}
+      tested_tree: ${{ steps.tested-tree.outputs.tree }}
       # SL-09 scope fact (select path — B-tree based). Previously this step output
       # existed but was not *declared* as a job output, so the `needs.select.outputs.scope_sl09`
       # reference was always '' (persistent unconditional-false). The declaration reconciles the reference.
@@ -342,6 +352,7 @@ jobs:
       # invocation identity. SL-10 produce — shares the scope_sl10 gate
       # (does not fire when SL-10 is unlanded — preserves NO-FIRE without produce).
       - name: Publish testedTreeDigest (landing candidate tree)
+        id: tested-tree
         if: steps.slice-engine.outputs.scope_sl10 == 'true'
         run: |
           set -euo pipefail
@@ -352,6 +363,7 @@ jobs:
           }
           mkdir -p build/tested-tree-digest
           printf '%s' "$DIGEST" > build/tested-tree-digest/testedTreeDigest
+          echo "tree=$DIGEST" >> "$GITHUB_OUTPUT"
           echo "TESTED-TREE: testedTreeDigest=$DIGEST (HEAD=$(git rev-parse HEAD))"
 
       - name: Upload tested-tree-digest
@@ -604,6 +616,10 @@ jobs:
       - name: Run selector (--require-certain, exit 0/2 contract)
         if: steps.slice-engine.outputs.scope_sl10 == 'true'
         id: decide
+        env:
+          PR_PREFLIGHT: ${{ github.event_name == 'pull_request' && !(inputs.force_full || false) }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -u
           set +e
@@ -617,6 +633,9 @@ jobs:
             2) MODE=$(jq -r .mode decision.json); test "$MODE" = "full";;
             *) echo "FAIL: selector exit $rc (expected 0=CERTAIN / 2=UNCERTAIN)"; exit 1;;
           esac
+          if [ "$PR_PREFLIGHT" = 'true' ]; then
+            jq -e --arg b "$PR_BASE" --arg h "$PR_HEAD" '.base == $b and .head == $h' decision.json >/dev/null
+          fi
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "decision=$(jq -c . decision.json)" >> "$GITHUB_OUTPUT"
           echo "shards=$(jq -c .shards decision.json)" >> "$GITHUB_OUTPUT"
@@ -669,19 +688,43 @@ jobs:
   # basis — per-file sha256, build SHA (github.sha), toolchain version, recipe identity.
   # A3 conditional execution: workflow_call(force_full, select skipped) / select failure →
   # full fallback (all), mode=full → all, mode=selected → only via ciBootstrap flag,
-  # mode=none → skip.
+  # mode=none → skip. PRs always compile x64 regardless of A3 selection (#1244).
   # (GitHub treats SKIPPED as Success — success is grounded not in whether it skipped but in the decision
   # record, and re-confirmation is handled by proof-reconcile.)
   ci-bootstrap:
     needs: [select, sl09-scope]
-    if: ${{ always() && (needs.select.result != 'success' || needs.select.outputs.mode == 'full' || (needs.select.outputs.mode == 'selected' && needs.select.outputs.ciBootstrap == 'true')) }}
+    if: ${{ always() && ((github.event_name == 'pull_request' && !(inputs.force_full || false)) || needs.select.result != 'success' || needs.select.outputs.mode == 'full' || (needs.select.outputs.mode == 'selected' && needs.select.outputs.ciBootstrap == 'true')) }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 35
+    outputs:
+      pr_build: ${{ steps.pr-build.outputs.evidence }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target_sha || github.sha }}
           clean: false
+          persist-credentials: ${{ github.event_name != 'pull_request' || inputs.force_full }}
+
+      - name: Bind the PR build to the synthetic merge commit
+        id: pr-subject
+        if: github.event_name == 'pull_request' && !(inputs.force_full || false)
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_CANDIDATE: ${{ github.sha }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          for oid in "$PR_BASE" "$PR_HEAD" "$PR_CANDIDATE"; do
+            [[ "$oid" =~ ^[0-9a-f]{40}$ ]] || { echo "PR_X64_BUILD: invalid event SHA" >&2; exit 1; }
+          done
+          [ "$TARGET_SHA" = "$PR_CANDIDATE" ] && [ "$(git rev-parse HEAD)" = "$PR_CANDIDATE" ] \
+            || { echo "PR_X64_BUILD: checkout is not the requested PR merge commit" >&2; exit 1; }
+          # A shallow checkout carries the commit's parent headers, not the parent objects.
+          parents="$(git cat-file -p HEAD | awk 'NF == 0 { body=1 } !body && $1 == "parent" { print $2 }')"
+          [ "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")" ] \
+            || { echo "PR_X64_BUILD: synthetic commit parents do not match the PR event" >&2; exit 1; }
+          printf 'tree=%s\n' "$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
 
       # B-layer restore-only reader (ADR-0025 Amendment B): no job in this workflow
       # writes B — B's single writer is the external publisher
@@ -694,6 +737,11 @@ jobs:
         with:
           cache-save-enabled: 'false'
           cache-build-source: ${{ inputs.target_sha || github.sha }}
+          skip-nimble-install: ${{ github.event_name == 'pull_request' && !(inputs.force_full || false) }}
+
+      - name: Resolve PR build dependencies without compiling the root package
+        if: github.event_name == 'pull_request' && !(inputs.force_full || false)
+        run: nimble install -y --depsOnly
 
       # Toolchain-completeness smoke, before any artifact/cache broadcast. A
       # runner toolchain missing lib/lean/Lake.olean passes both `lean
@@ -781,16 +829,73 @@ jobs:
           fi
 
       - name: Compile bootstrap artifacts (gate_hook, precompile_gates, ax, install_ax_cas)
+        id: compile-bootstrap
         # AXIOM_S5_BUILD_SKIP=1 is set only when s5-gate passes all 4 kinds of probes
         # (the gate above is fail-closed). make uses this flag to
         # choose ci-compile's compile/skip branch, and the skip branch re-asserts provenance.
         env:
           AXIOM_S5_BUILD_SKIP: ${{ steps.s5-gate.outputs.s5-skip == 'true' && '1' || '0' }}
+          PR_PREFLIGHT: ${{ github.event_name == 'pull_request' && !(inputs.force_full || false) }}
         run: |
+          set -euo pipefail
           if [ "$AXIOM_S5_BUILD_SKIP" = "1" ]; then
             echo "[S5] B-verified supply reuse — 4-binary recompile skipped (verdicts recomputed downstream; cache is acceleration, never evidence)"
+          elif [ "$PR_PREFLIGHT" = "true" ]; then
+            rm -f bin/ax
+            rm -rf build/nimcache/ci-compile/ax
           fi
           make ci-compile -j4
+        timeout-minutes: 15
+
+      - name: Verify and record the x64 PR candidate compilation
+        id: pr-build
+        if: github.event_name == 'pull_request' && !(inputs.force_full || false)
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_CANDIDATE: ${{ github.sha }}
+          PR_TREE: ${{ steps.pr-subject.outputs.tree }}
+          BOOTSTRAP_OUTCOME: ${{ steps.compile-bootstrap.outcome }}
+          REUSED_BOOTSTRAP: ${{ steps.s5-gate.outputs.s5-skip == 'true' }}
+          A_CACHE_HIT: ${{ steps.setup-tc.outputs.a-cache-hit == 'true' }}
+          B_CACHE_HIT: ${{ steps.setup-tc.outputs.b-cache-hit == 'true' }}
+        run: |
+          set -euo pipefail
+          [ "$BOOTSTRAP_OUTCOME" = 'success' ] \
+            || { echo "PR_X64_BUILD: bootstrap build or supply verification did not succeed" >&2; exit 1; }
+          route=bootstrap_compile
+          if [ "$REUSED_BOOTSTRAP" = "true" ]; then
+            # The bootstrap verified supply, but did not compile ax in this run.
+            rm -f bin/ax
+            rm -rf build/nimcache/ci-compile/ax
+            make -f ci/checker.mk ci-compile-ax
+            route=ax_recompiled_after_reuse
+          fi
+          [ "$(git rev-parse HEAD)" = "$PR_CANDIDATE" ] && [ "$(git rev-parse HEAD^{tree})" = "$PR_TREE" ] \
+            || { echo "PR_X64_BUILD: checkout identity changed" >&2; exit 1; }
+          [ "$RUNNER_ARCH" = 'X64' ] && test -x bin/ax \
+            || { echo "PR_X64_BUILD: no executable x64 build output" >&2; exit 1; }
+          recipe="$(git show HEAD:ci/checker.mk | sha256sum | cut -d' ' -f1)"
+          makefile="$(git show HEAD:Makefile | sha256sum | cut -d' ' -f1)"
+          [ "$recipe" = "$(sha256sum ci/checker.mk | cut -d' ' -f1)" ] \
+            && [ "$makefile" = "$(sha256sum Makefile | cut -d' ' -f1)" ] \
+            || { echo "PR_X64_BUILD: checkout recipe differs from the candidate" >&2; exit 1; }
+          AXIOM_ROOT= bin/ax --check-provenance
+          evidence="$(jq -cn --arg base "$PR_BASE" --arg head "$PR_HEAD" \
+            --arg candidate "$PR_CANDIDATE" --arg tree "$PR_TREE" \
+            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg arch "$RUNNER_ARCH" \
+            --arg recipe "$recipe" --arg makefile "$makefile" \
+            --arg binary "$(sha256sum bin/ax | cut -d' ' -f1)" \
+            --arg nim "$(nim --version | sed -n '1p')" --arg lean "$(lean --version)" \
+            --arg route "$route" --argjson aCacheHit "$A_CACHE_HIT" --argjson bCacheHit "$B_CACHE_HIT" \
+            --argjson reusedBootstrap "$REUSED_BOOTSTRAP" \
+            '{schema:"axiom/pr-x64-build/v1",base:$base,head:$head,candidate:$candidate,tree:$tree,
+            run:$run,attempt:$attempt,arch:$arch,recipe:$recipe,makefile:$makefile,binary:$binary,
+            nim:$nim,lean:$lean,route:$route,aCacheHit:$aCacheHit,bCacheHit:$bCacheHit,
+            reusedBootstrap:$reusedBootstrap,provenance:"verified"}')"
+          printf 'evidence=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          printf 'PR_X64_BUILD: %s\n' "$evidence" | tee -a "$GITHUB_STEP_SUMMARY"
         timeout-minutes: 15
 
       # DEBT#502 fix (production absence — 1 of 3 leaks): ci-bootstrap did not
@@ -845,7 +950,7 @@ jobs:
       # artifacts are not produced, the executed set for proof-reconcile to compare is also
       # not produced (comparison holds only if both sides move under the same authority).
       - name: Emit executed record (A3 — binds this run to the decision)
-        if: needs.select.result == 'success' && needs.sl09-scope.outputs.scope_sl09 == 'true'
+        if: (github.event_name != 'pull_request' || inputs.force_full) && needs.select.result == 'success' && needs.sl09-scope.outputs.scope_sl09 == 'true'
         env:
           MODE: ${{ needs.select.outputs.mode }}
           DECISION_HASH: ${{ needs.select.outputs.decisionHash }}
@@ -856,7 +961,7 @@ jobs:
           EOF
 
       - name: Upload executed record
-        if: needs.select.result == 'success' && needs.sl09-scope.outputs.scope_sl09 == 'true'
+        if: (github.event_name != 'pull_request' || inputs.force_full) && needs.select.result == 'success' && needs.sl09-scope.outputs.scope_sl09 == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: executed-ci-bootstrap
@@ -872,6 +977,8 @@ jobs:
       # includes the entire B-payload (nimcache etc.) so the consumer PR gate gets warm restore
       # without a rebuild (ADR-0025 Amendment B — compute once/tree).
       - name: Upload bootstrap artifacts
+        # A build forced only by PR preflight does not widen lane cache publication.
+        if: github.event_name != 'pull_request' || inputs.force_full || needs.select.result != 'success' || needs.select.outputs.mode == 'full' || (needs.select.outputs.mode == 'selected' && needs.select.outputs.ciBootstrap == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload-bootstrap-artifacts
         with:
@@ -936,7 +1043,7 @@ jobs:
   # (lock-complete + first-save-wins). The cache key formula is the same as shard (semantics unchanged).
   candidate-build-arm:
     needs: [select, sl09-scope]
-    if: ${{ always() && needs.sl09-scope.outputs.scope_sl09 == 'true' && (needs.select.result != 'success' || needs.select.outputs.mode == 'full' || needs.select.outputs.gatewayTestScope == 'ALL') }}
+    if: ${{ always() && (github.event_name != 'pull_request' || inputs.force_full) && needs.sl09-scope.outputs.scope_sl09 == 'true' && (needs.select.result != 'success' || needs.select.outputs.mode == 'full' || needs.select.outputs.gatewayTestScope == 'ALL') }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).arm64 }}" ]
     timeout-minutes: 50
     steps:
@@ -1054,7 +1161,7 @@ jobs:
     # attributed execution job — does not fire when SL-09 is not settled (notYet) (NO-FIRE — no execution record).
     # The gate takes precedence regardless of select.success (even select-failure full fallback fires
     # SL-09 — restored after promotion).
-    if: ${{ always() && needs.sl09-scope.outputs.scope_sl09 == 'true' && (needs.select.result != 'success' || needs.select.outputs.mode == 'full' || needs.select.outputs.gatewayTestScope == 'ALL') }}
+    if: ${{ always() && (github.event_name != 'pull_request' || inputs.force_full) && needs.sl09-scope.outputs.scope_sl09 == 'true' && (needs.select.result != 'success' || needs.select.outputs.mode == 'full' || needs.select.outputs.gatewayTestScope == 'ALL') }}
     # P5/holdout adoption (c*=C3, t_train_protocol §5.1/§7.1): shard is HEAVY class —
     # ubuntu-24.04-arm. Same-arch constraint (h4 §4-b, maintained): x64 ci-bootstrap artifacts
     # cannot be executed by arm. Phase 2 item 9: the generation authority for arm candidate artifacts is
@@ -1224,7 +1331,7 @@ jobs:
     needs: [gateway-shard, select, sl09-scope]
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 15
-    if: ${{ always() && needs.sl09-scope.outputs.scope_sl09 == 'true' }}
+    if: ${{ always() && (github.event_name != 'pull_request' || inputs.force_full) && needs.sl09-scope.outputs.scope_sl09 == 'true' }}
     env:
       EXPECTED_GATEWAY_TESTS: ${{ needs.select.outputs.gatewayTestScope || 'ALL' }}
       # B4: binds the recorded derivation to THIS run's decision (same sha256
@@ -1312,7 +1419,7 @@ jobs:
     # the execution condition — even when bootstrap/shard skip (legs=0/partial), reconcile
     # fail-closed verifies executed==selected (A3 skip-itself verification).
     # On workflow_call(force_full)/select failure, select.result != success → self-skip maintained (existing contract unchanged).
-    if: ${{ always() && needs.select.result == 'success' && needs.sl09-scope.outputs.scope_sl09 == 'true' }}
+    if: ${{ always() && (github.event_name != 'pull_request' || inputs.force_full) && needs.select.result == 'success' && needs.sl09-scope.outputs.scope_sl09 == 'true' }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 15
     steps:
@@ -1423,6 +1530,8 @@ jobs:
   # leg granularity remains an unverified residual item (FUTURE).
   #
   # Skip reason tokens (SKIPPED and SUCCESS are never collapsed):
+  #   - PR preflight excludes four runtime lanes regardless of the selector.
+  #     Record skipped(pr_preflight) only if the actual job result is skipped.
   #   - SL-09 no-fire: a job bound by the SL-09 gate is skipped under scope_sl09=false
   #     → skipped(sl09_not_promoted). (This token is "the SL-09 scope fact", not the
   #     exhaustive skip reason — e.g., proof-reconcile may also be skipped because select did not run.)
@@ -1454,6 +1563,7 @@ jobs:
           SCOPE_SL09: ${{ needs.sl09-scope.outputs.scope_sl09 }}
           SELECT_MODE: ${{ needs.select.outputs.mode }}
           GATEWAY_TEST_SCOPE: ${{ needs.select.outputs.gatewayTestScope }}
+          PR_PREFLIGHT: ${{ github.event_name == 'pull_request' && !(inputs.force_full || false) }}
         run: |
           set -euo pipefail
           # The closure deriver resolves every command name statically, so this
@@ -1475,14 +1585,17 @@ jobs:
               exit 1
             fi
             entry="$entry_name=$entry_res"
-            if [ "$entry_res" = "skipped" ] && [ "$SCOPE_SL09" = "false" ]; then
+            if [ "$entry_res" = "skipped" ]; then
+              runtime_lane=false
               if [ "$entry_name" = "candidate-build-arm" ] || [ "$entry_name" = "gateway-shard" ] \
                  || [ "$entry_name" = "gateway-identity-gate" ] || [ "$entry_name" = "proof-reconcile" ]; then
-                entry="$entry_name=skipped(sl09_not_promoted)"
+                runtime_lane=true
               fi
-            fi
-            if [ "$entry_res" = "skipped" ] && [ "$SCOPE_SL09" = "true" ]; then
-              if [ "$entry_name" = "candidate-build-arm" ] || [ "$entry_name" = "gateway-shard" ]; then
+              if [ "$PR_PREFLIGHT" = "true" ] && [ "$runtime_lane" = "true" ]; then
+                entry="$entry_name=skipped(pr_preflight)"
+              elif [ "$SCOPE_SL09" = "false" ] && [ "$runtime_lane" = "true" ]; then
+                entry="$entry_name=skipped(sl09_not_promoted)"
+              elif [ "$SCOPE_SL09" = "true" ] && { [ "$entry_name" = "candidate-build-arm" ] || [ "$entry_name" = "gateway-shard" ]; }; then
                 # The two gateway producers fire only when the selector selects gateway
                 # tests (mode=full, or gatewayTestScope=ALL). When the select decision
                 # proves no gateway tests were selected, their skip is expected and must

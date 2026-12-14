@@ -446,11 +446,15 @@ byte-identity" does **not** hold on the current plan. The only real delegation l
   cannot be pinned with `uses:@sha`. **Non-delegable on Free** -- the only native fix
   (out-of-repo pinned required-workflow) is 403. The byte-identity of `admission-gate-v2.yml`
   itself is the sole defense against self-modification.
-- **C -- judgment input (read from B)**: `app_landing_binding.json`, `epoch_manifest.json`,
+- **C -- judgment input (read from B)**: `epoch_manifest.json`,
   `merge_admission.json`, `trust_surface_manifest.json`, `repository_surface.json`,
   `trusted_writer_set.json`. The current run reads all of them from **B**, so a change in the
   head is inert for this run. byte-identity is a **transition guard** that stops the change
-  from *landing* through the normal queue. Not replaceable by required-workflows/`@sha`, but
+  from *landing* through the normal queue. **Removed 2026-12-14 (DEBT#579)**:
+  `config/app_landing_binding.json` was listed here but is not a judgment input — no
+  tracked src/tools/tests code reads it and it is absent from both manifest `paths` and
+  merge `trustSurface`. With the lane retired (ADR-0041) the path carries no authority and
+  no byte-identity guard is needed for it. Not replaceable by required-workflows/`@sha`, but
   replaceable by a **monotonic self-amendment predicate** (the `repository_surface.json`
   `selfAmendment` contract is the precedent).
 - **D -- verifier source**: `tools/surface_guard.nim` (compiled from B -- inert this run and

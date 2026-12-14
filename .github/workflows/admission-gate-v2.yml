@@ -692,7 +692,7 @@ jobs:
     if: ${{ !cancelled() && needs.closure-deriver.result == 'success' }}
     permissions:
       contents: read
-    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@08939ba9470d016f8033a34b2bc9e9245928df96
+    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@97cce756ed2d96e8a5b7332dec2b76ac2fcb925d
     with:
       target_sha: ${{ github.sha }}
       force_full: false
@@ -805,9 +805,19 @@ jobs:
           SCOPE_SL09_REASON: ${{ needs.gateway.outputs.scope_sl09_reason }}
           SELECT_MODE: ${{ needs.gateway.outputs.select_mode }}
           GATEWAY_TEST_SCOPE: ${{ needs.gateway.outputs.gateway_test_scope }}
+          SELECT_DECISION_HASH: ${{ needs.gateway.outputs.select_decision_hash }}
+          SELECT_TESTED_TREE: ${{ needs.gateway.outputs.tested_tree }}
+          PR_BUILD: ${{ needs.gateway.outputs.pr_build }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_CANDIDATE: ${{ github.sha }}
         run: |
           set -euo pipefail
           fail() { echo "ADMISSION_GATE: FAIL — $1 (fail-closed)" >&2; exit 1; }
+          case "${EVENT_NAME:-}" in
+            pull_request|merge_group) ;;
+            *) fail "unsupported admission venue" ;;
+          esac
           # Stage 2: anchor-resolve is PR venue only — in PR only success
           # is allowed, and skip is allowed only in MG (non-PR) (a normal state where
           # there is no execution at all). Any other result is fail-closed.
@@ -846,68 +856,101 @@ jobs:
           esac
           [ "${SCOPE_SL09_REASON:-}" = "$EXPECT_SL09_REASON" ] \
             || fail "gateway scope_sl09_reason='${SCOPE_SL09_REASON:-}' != '$EXPECT_SL09_REASON' (fail-closed)"
-          EXPECTED_EXECUTED_NAMES="candidate-build-arm,ci-bootstrap,gateway-identity-gate,gateway-shard,proof-reconcile,select"
-          OBSERVED_EXECUTED_NAMES="$(printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | cut -d= -f1 | LC_ALL=C sort | paste -sd, -)"
-          [ "$OBSERVED_EXECUTED_NAMES" = "$EXPECTED_EXECUTED_NAMES" ] \
-            || fail "executed_jobs coverage mismatch (expected [$EXPECTED_EXECUTED_NAMES], observed [$OBSERVED_EXECUTED_NAMES])"
-          for EXECUTED_TOKEN in $(printf '%s' "$EXECUTED_JOBS" | tr ',' ' '); do
-            EXECUTED_NAME="${EXECUTED_TOKEN%%=*}"
-            EXECUTED_CONCL="${EXECUTED_TOKEN#*=}"
-            case "$EXECUTED_CONCL" in
-              success) : ;;
-              skipped)
-                [ "$EXECUTED_NAME" = "ci-bootstrap" ] \
-                  || fail "executed_jobs: '$EXECUTED_NAME' skipped without an epoch reason token (silent skip, fail-closed)" ;;
-              "skipped(sl09_not_promoted)")
-                [ "$SCOPE_SL09" = "false" ] \
-                  || fail "executed_jobs: '$EXECUTED_NAME' claims sl09_not_promoted while scope_sl09=true (contradiction, fail-closed)" ;;
-              "skipped(not_selected)")
-                # Post-promotion no-selection skip. Acceptable ONLY for the two gateway
-                # producers and ONLY when the select decision proves no gateway tests were
-                # selected (mode=none, or mode=selected without W8 → gatewayTestScope != ALL).
-                [ "$SCOPE_SL09" = "true" ] \
-                  || fail "executed_jobs: '$EXECUTED_NAME' claims not_selected while scope_sl09=$SCOPE_SL09 (contradiction, fail-closed)"
-                [ "$EXECUTED_NAME" = "candidate-build-arm" ] || [ "$EXECUTED_NAME" = "gateway-shard" ] \
-                  || fail "executed_jobs: '$EXECUTED_NAME' may not carry skipped(not_selected) (only candidate-build-arm/gateway-shard, fail-closed)"
-                if [ "$SELECT_MODE" = "none" ]; then
-                  :
-                elif [ "$SELECT_MODE" = "selected" ] && [ "$GATEWAY_TEST_SCOPE" != "ALL" ]; then
-                  :
-                else
-                  fail "executed_jobs: '$EXECUTED_NAME' claims skipped(not_selected) without a selector justification (select_mode='$SELECT_MODE' gateway_test_scope='$GATEWAY_TEST_SCOPE'; requires mode=none or selected without W8, fail-closed)"
-                fi ;;
-              *)
-                fail "executed_jobs: '$EXECUTED_NAME' has unrecognized conclusion '$EXECUTED_CONCL' (fail-closed)" ;;
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # Venue exclusions are neither selector evidence nor merge-group coverage.
+            PR_EXECUTED_JOBS="candidate-build-arm=skipped(pr_preflight),ci-bootstrap=success,gateway-identity-gate=skipped(pr_preflight),gateway-shard=skipped(pr_preflight),proof-reconcile=skipped(pr_preflight),select=success"
+            [ "$EXECUTED_JOBS" = "$PR_EXECUTED_JOBS" ] || fail "PR gateway execution set mismatch"
+            case "$SELECT_MODE:$GATEWAY_TEST_SCOPE" in
+              none:EMPTY|selected:EMPTY|selected:ALL|full:ALL) ;;
+              *) fail "missing or inconsistent PR selector scope" ;;
             esac
-          done
-          if [ "$SCOPE_SL09" = "false" ]; then
-            for SL09_LANE in candidate-build-arm gateway-shard gateway-identity-gate proof-reconcile; do
-              printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx "$SL09_LANE=skipped(sl09_not_promoted)" \
-                || fail "executed_jobs: SL-09 lane '$SL09_LANE' is not skipped(sl09_not_promoted) under scope_sl09=false (fail-closed)"
+            [[ "$SELECT_DECISION_HASH" =~ ^[0-9a-f]{64}$ ]] || fail "missing PR selector decision hash"
+            jq -es --arg base "$PR_BASE" --arg head "$PR_HEAD" --arg candidate "$PR_CANDIDATE" \
+              --arg tree "$SELECT_TESTED_TREE" --arg run "$GITHUB_RUN_ID" \
+              --arg attempt "$GITHUB_RUN_ATTEMPT" '
+              def oid: type == "string" and test("^[0-9a-f]{40}$");
+              def digest: type == "string" and test("^[0-9a-f]{64}$");
+              def counter: type == "string" and test("^[1-9][0-9]*$");
+              length == 1 and (.[0] |
+                .schema == "axiom/pr-x64-build/v1" and
+                (.base | oid) and .base == $base and (.head | oid) and .head == $head and
+                (.candidate | oid) and .candidate == $candidate and
+                (.tree | oid) and .tree == $tree and
+                (.run | counter) and .run == $run and (.attempt | counter) and .attempt == $attempt and
+                .arch == "X64" and .provenance == "verified" and
+                (.binary | digest) and (.recipe | digest) and (.makefile | digest) and
+                (.nim | type == "string" and startswith("Nim Compiler Version ")) and
+                (.lean | type == "string" and startswith("Lean (version ")) and
+                (.aCacheHit | type == "boolean") and (.bCacheHit | type == "boolean") and
+                ((.reusedBootstrap == false and .route == "bootstrap_compile") or
+                 (.reusedBootstrap == true and .bCacheHit == true and .route == "ax_recompiled_after_reuse")))
+              ' <<< "${PR_BUILD:-}" >/dev/null || fail "missing or unbound x64 PR compile evidence"
+            echo "[verdict] PR x64 compile evidence verified (selector=$SELECT_DECISION_HASH)"
+          else
+            [ -z "${PR_BUILD:-}" ] || fail "PR build evidence supplied to landing venue"
+            EXPECTED_EXECUTED_NAMES="candidate-build-arm,ci-bootstrap,gateway-identity-gate,gateway-shard,proof-reconcile,select"
+            OBSERVED_EXECUTED_NAMES="$(printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | cut -d= -f1 | LC_ALL=C sort | paste -sd, -)"
+            [ "$OBSERVED_EXECUTED_NAMES" = "$EXPECTED_EXECUTED_NAMES" ] \
+              || fail "executed_jobs coverage mismatch (expected [$EXPECTED_EXECUTED_NAMES], observed [$OBSERVED_EXECUTED_NAMES])"
+            for EXECUTED_TOKEN in $(printf '%s' "$EXECUTED_JOBS" | tr ',' ' '); do
+              EXECUTED_NAME="${EXECUTED_TOKEN%%=*}"
+              EXECUTED_CONCL="${EXECUTED_TOKEN#*=}"
+              case "$EXECUTED_CONCL" in
+                success) : ;;
+                skipped)
+                  [ "$EXECUTED_NAME" = "ci-bootstrap" ] \
+                    || fail "executed_jobs: '$EXECUTED_NAME' skipped without an epoch reason token (silent skip, fail-closed)" ;;
+                "skipped(sl09_not_promoted)")
+                  [ "$SCOPE_SL09" = "false" ] \
+                    || fail "executed_jobs: '$EXECUTED_NAME' claims sl09_not_promoted while scope_sl09=true (contradiction, fail-closed)" ;;
+                "skipped(not_selected)")
+                  # Post-promotion no-selection skip. Acceptable ONLY for the two gateway
+                  # producers and ONLY when the select decision proves no gateway tests were
+                  # selected (mode=none, or mode=selected without W8 → gatewayTestScope != ALL).
+                  [ "$SCOPE_SL09" = "true" ] \
+                    || fail "executed_jobs: '$EXECUTED_NAME' claims not_selected while scope_sl09=$SCOPE_SL09 (contradiction, fail-closed)"
+                  [ "$EXECUTED_NAME" = "candidate-build-arm" ] || [ "$EXECUTED_NAME" = "gateway-shard" ] \
+                    || fail "executed_jobs: '$EXECUTED_NAME' may not carry skipped(not_selected) (only candidate-build-arm/gateway-shard, fail-closed)"
+                  if [ "$SELECT_MODE" = "none" ]; then
+                    :
+                  elif [ "$SELECT_MODE" = "selected" ] && [ "$GATEWAY_TEST_SCOPE" != "ALL" ]; then
+                    :
+                  else
+                    fail "executed_jobs: '$EXECUTED_NAME' claims skipped(not_selected) without a selector justification (select_mode='$SELECT_MODE' gateway_test_scope='$GATEWAY_TEST_SCOPE'; requires mode=none or selected without W8, fail-closed)"
+                  fi ;;
+                *)
+                  fail "executed_jobs: '$EXECUTED_NAME' has unrecognized conclusion '$EXECUTED_CONCL' (fail-closed)" ;;
+              esac
             done
-          fi
-          if [ "$SCOPE_SL09" = "true" ]; then
-            # On the admission path select runs and succeeds, so proof-reconcile has a
-            # decision and MUST execute. A skipped proof-reconcile is the release-ship L2
-            # (force_full / select-skipped) contract, never an admission-aggregate state.
-            printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx 'proof-reconcile=success' \
-              || fail "executed_jobs: 'proof-reconcile' is not success under scope_sl09=true on the admission path (skipped is L2-only; fail-closed)"
-            NOT_SELECTED=0
-            if [ "$SELECT_MODE" = "none" ]; then
-              NOT_SELECTED=1
-            elif [ "$SELECT_MODE" = "selected" ] && [ "$GATEWAY_TEST_SCOPE" != "ALL" ]; then
-              NOT_SELECTED=1
-            fi
-            if [ "$NOT_SELECTED" = "1" ]; then
-              # The selector proves no gateway tests were selected, so neither gateway
-              # producer may claim success — a contradiction is fail-closed.
-              for NOT_SELECTED_LANE in candidate-build-arm gateway-shard; do
-                printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx "$NOT_SELECTED_LANE=skipped(not_selected)" \
-                  || fail "executed_jobs: selector proves no gateway tests selected but lane '$NOT_SELECTED_LANE' is not skipped(not_selected) (contradiction, fail-closed)"
+            if [ "$SCOPE_SL09" = "false" ]; then
+              for SL09_LANE in candidate-build-arm gateway-shard gateway-identity-gate proof-reconcile; do
+                printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx "$SL09_LANE=skipped(sl09_not_promoted)" \
+                  || fail "executed_jobs: SL-09 lane '$SL09_LANE' is not skipped(sl09_not_promoted) under scope_sl09=false (fail-closed)"
               done
             fi
+            if [ "$SCOPE_SL09" = "true" ]; then
+              # On the admission path select runs and succeeds, so proof-reconcile has a
+              # decision and MUST execute. A skipped proof-reconcile is the release-ship L2
+              # (force_full / select-skipped) contract, never an admission-aggregate state.
+              printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx 'proof-reconcile=success' \
+                || fail "executed_jobs: 'proof-reconcile' is not success under scope_sl09=true on the admission path (skipped is L2-only; fail-closed)"
+              NOT_SELECTED=0
+              if [ "$SELECT_MODE" = "none" ]; then
+                NOT_SELECTED=1
+              elif [ "$SELECT_MODE" = "selected" ] && [ "$GATEWAY_TEST_SCOPE" != "ALL" ]; then
+                NOT_SELECTED=1
+              fi
+              if [ "$NOT_SELECTED" = "1" ]; then
+                # The selector proves no gateway tests were selected, so neither gateway
+                # producer may claim success — a contradiction is fail-closed.
+                for NOT_SELECTED_LANE in candidate-build-arm gateway-shard; do
+                  printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx "$NOT_SELECTED_LANE=skipped(not_selected)" \
+                    || fail "executed_jobs: selector proves no gateway tests selected but lane '$NOT_SELECTED_LANE' is not skipped(not_selected) (contradiction, fail-closed)"
+                done
+              fi
+            fi
+            printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx 'select=success' \
+              || fail "executed_jobs: 'select' did not succeed on the admission caller path (fail-closed)"
           fi
-          printf '%s' "$EXECUTED_JOBS" | tr ',' '\n' | grep -qx 'select=success' \
-            || fail "executed_jobs: 'select' did not succeed on the admission caller path (fail-closed)"
           echo "[verdict] executed_jobs contract OK (scope_sl09=$SCOPE_SL09 reason=$SCOPE_SL09_REASON): $EXECUTED_JOBS"
           echo "[verdict] OK — anchor-resolve ∧ closure-deriver ∧ attest ∧ mint-prepare ∧ mint-publish ∧ verdict ∧ gateway callee succeeded"

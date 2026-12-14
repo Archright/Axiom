@@ -1,16 +1,17 @@
 {
   "schemaVersion": 1,
   "policyId": "axiom-landing-app-binding-v1",
-  "status": "READY",
-  "description": "Landing App identity binding — the runtime mutation authority for CAS landings (migration Phase B+C). Filled in by a GitHub org admin AFTER creating the GitHub App (user/org-admin action — an agent cannot create Apps via gh). The Landing App is the ONLY authority that mutates refs/heads/main via the updateRefs CAS path; this file is on the merge-admission trust surface, so a PR changing it denies auto-merge until manually re-reviewed.",
+  "status": "RETIRED",
+  "description": "Historical record of the retired Landing App identity binding (migration Phase B+C). The Landing App axiom-ci-elastic (app_id 4879411) is uninstalled and its updateRefs CAS lane is retired (ADR-0041); main is landed by GitHub native MERGE through the merge queue, and the normal-path actuator is GITHUB_TOKEN, never the Landing App installation token (src/cli/landing_cli.nim:33-38, :349-354). No tracked src/, tools/, or tests/ code reads this file, and it is absent from both config/policy/trust_surface_manifest.json `paths` and config/policy/merge_admission.json `trustSurface`, so it carries no live mutation authority. Kept only as the retained record of the dead lane the ADR follow-up (docs/adr/0041-free-authority-migration.md:40) asked to reconcile.",
   "app_id": "4879411",
   "installation_id": "160192931",
   "webhook_secret_ref": "PENDING",
   "pinned_deploy_commit": "52aa6e70a6c3783e22a3f05ccf2a34d07f348eb2",
   "notes": [
-    "Do NOT edit app_id/installation_id/webhook_secret_ref by hand-guessing — fill from the org-level App creation result + gh api installation query (checklist in the Phase B+C delivery report).",
-    "status transitions: PENDING_APP_CREATION -> READY when app_id + installation_id are populated by the admin; the Landing App CLI fails closed on any non-READY status.",
-    "webhook_secret_ref: fill with the secret-name reference used by the out-of-repo webhook bridge (never the secret value).",
-    "pinned_deploy_commit: the main-SHA the App's landing code is pinned to (deployment pinning; filled at first deploy)."
+    "RETIRED 2026-12-14 (DEBT#579): effective status is RETIRED. Nothing in this repository reads these fields, so 'status' is documentation, not an enforced switch — the former note claiming the Landing App CLI fails closed on a non-READY status was false (src/cli/landing_cli.nim never loads this file).",
+    "app_id/installation_id/webhook_secret_ref are retained verbatim as the historical record of the dead CAS lane; do not reuse them to reactivate the lane without a new ADR.",
+    "workflow: do NOT edit these values by hand-guessing — fill from the org-level App creation result + gh api installation query (checklist in the Phase B+C delivery report).",
+    "webhook_secret_ref: the secret-name reference used by the out-of-repo webhook bridge (never the secret value).",
+    "pinned_deploy_commit: the main-SHA the retired App's landing code was pinned to (deployment pinning; filled at first deploy)."
   ]
 }

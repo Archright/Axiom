@@ -25,13 +25,17 @@ classes; do not infer them from directory names.
 ## Required local verification and the landing path
 
 Every change must pass the required status checks on ruleset `27097366`
-(`admission-check`, `bsec-integrity`, `debt-registry-gate`,
-`generation-acceptance`, `axiom-operational-slice`, `publication-integrity`,
-`readiness-verdict`) and then land through the **GitHub merge queue** (the
-canonical landing is GitHub's native `MERGE` commit). Do not bypass required
-checks; a trust-surface change routes through the audited break-glass lane
-instead, with an explicit, recorded authorization and an epoch rotation where
-the policy requires one.
+(`admission-check`, `bsec-integrity`, `generation-acceptance`,
+`axiom-operational-slice`, `publication-integrity`, `readiness-verdict`,
+`verify-trusted-writer-set`) and then land through the **GitHub merge queue**
+(the canonical landing is GitHub's native `MERGE` commit). `admission-check` is
+published by the independent verifier App (id `5795152`); the other six are
+Actions-app contexts (`15368`). Do not bypass required checks. A trust-surface
+change is admitted by the same queue when its only App reasons are plain-path
+`mismatch:` entries (ADR-0054 §4 — the App auto-admits), while a hard-fail
+reason (for example a `tws_*` writer-set violation) takes the audited
+break-glass lane instead, with an explicit, recorded authorization and an epoch
+rotation where the policy requires one.
 
 ## Contributor License Agreement
 
