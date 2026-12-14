@@ -1,0 +1,53 @@
+{
+  "specId": "SPEC-SERDE-ENUM-LINE-1375",
+  "specOrigin": "soExplicit",
+  "ruleId": "serde-enum-line-col-contract",
+  "ruleVersion": "v1",
+  "contract": "docs/spec/kani_c3_refutation_contract.md",
+  "claimOwnership": {
+    "owner": "software-requirement",
+    "contract": "docs/spec/kani_c3_refutation_contract.md",
+    "adoptionRef": "docs/spec/kani_c3_refutation_contract.md",
+    "provenance": "Human architect explicitly adopted the SPEC-SERDE-ENUM-LINE-1375 refutation profile in-session on 2026-12-14 and authorized the §13 contract amendment; the adoption record is section 13 of docs/spec/kani_c3_refutation_contract.md."
+  },
+  "description": "Adopted documentation-contract proposition for serde_json Error::line()/column() position reporting on the enum unit-variant path. The pinned docs state that Error::line() is the one-based line number at which the error was detected and that characters in the first line of the input are in line 1. For the exact input r#\"\"Frog\"\"# deserialized as a two-tuple enum variant, the visitor rejects the unit variant; the error surfaces as 'invalid type: unit variant, expected tuple variant' with line()==0 and column()==0 instead of line()==1. The root cause is that the enum branch in src/de.rs (Some(b'\"') => visitor.visit_enum(UnitVariantAccess::new(self))) does not apply fix_position, while every sibling deserialize_* branch does. The requirement source is recordedDisclaiming (the docs' 'at which the error was detected' wording does not explicitly bind the enum unit-variant rejection path), so the attribution ceiling is BUG_SUSPECTED, not BUG_FOUND.",
+  "subject": {
+    "repository": "serde-rs/json (unmodified READ-ONLY clone at the pinned commit)",
+    "commit": "20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8",
+    "module": "src/de.rs",
+    "symbols": [
+      "serde_json::de::Deserializer::deserialize_enum",
+      "serde_json::de::UnitVariantAccess",
+      "serde_json::error::Error::line"
+    ],
+    "sourceLines": "1871-1903, 1897",
+    "blobSha256": "cb55666913c47d86130e7bd48a9c35081ea9a4bb0e2c45ab6429912d905629c5"
+  },
+  "canonicalSpecIR": [
+    "(=> (and (= input \"Frog\") (is-unit-variant-rejection input)) (= (error-line (from-str animal input)) 1))"
+  ],
+  "featureScope": "default (no cargo feature)",
+  "domain": "deserialize_enum over the exact JSON string input r#\"\"Frog\"\"# in the enum unit-variant rejection path",
+  "exactInput": {
+    "json_text": "\"Frog\"",
+    "rust_type": "Animal { Dog, Frog(String, Vec<isize>) }"
+  },
+  "requirementSourceStatus": "recordedDisclaiming",
+  "attributionCeiling": "BUG_SUSPECTED",
+  "semanticCaveats": [
+    "The proposition is the Error::line() documentation contract for the enum unit-variant rejection path, not a global correctness claim about serde_json position reporting.",
+    "The observation is one exact input, r#\"\"Frog\"\"#, at the pinned subject; it does not quantify over all enum inputs.",
+    "The admitted Kani harness calls Deserializer::deserialize_enum directly and injects the exact final message 'invalid type: unit variant, expected tuple variant' through de::Error::custom. The from_str::<Animal> entry point and the invalid_type builder are observation-equivalent at the Error boundary: both reach Error::custom with the same final message and therefore the same make_error/parse_line_col (0,0) result. The equivalence is argued from the pinned source (error.rs custom/invalid_type/make_error/parse_line_col) and is recorded in the contract.",
+    "The full from_str::<Animal> path cannot be verified under Kani 0.68.0: the float-to-decimal formatting path (grisu format_shortest_opt) explodes the symbolic execution. This is a tool-intractability caveat, not a soundness claim about the subject.",
+    "The docs wording 'at which the error was detected' does not explicitly bind the enum unit-variant rejection path, so the requirement source is recordedDisclaiming and the ceiling is BUG_SUSPECTED.",
+    "The evidence is a bounded model-checking refutation of a unit harness, not a proof of whole-module correctness and not a solver proof of the implementation body."
+  ],
+  "nonClaims": [
+    "NOT BUG_FOUND (no recordedBinding and no effective E1).",
+    "NOT a claim that serde_json position reporting is globally broken.",
+    "NOT a claim that upstream has acknowledged or accepted the proposition.",
+    "NOT a whole-module, all-inputs, or all-enum-shapes correctness claim.",
+    "NOT a formal proof of the arbitrary-precision or float-formatting paths.",
+    "NOT an upstream write; the report terminal is dry-run only."
+  ]
+}

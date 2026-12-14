@@ -932,7 +932,32 @@ const
     # Authority: ADR-0025 Amendment A25.
     "docs/evidence/rotation_allowlist_vkd_recovery_prereg_2026-12-12.md",
     "docs/spec/697_cache_recovery_design.md",
-    "tests/cli/test_vkd_recover.nim"]
+    "tests/cli/test_vkd_recover.nim",
+    # Amendment A26 (2026-12-14, SPEC-SERDE-ENUM-LINE-1375): the rotation
+    # subject is the trusted-closure member `src/cli/kani_lane_cli.nim`,
+    # which gains a second admitted Kani profile (`--profile
+    # enum-line-1375`) beside the default `c3`. The change is additive: the
+    # C3 profile, the C3 state layout, and the C3 gate default are all
+    # unchanged, and the new profile is selected explicitly. The closure pin,
+    # the A6 generated type registry, the nimtry baseline, and the Makefile
+    # are already allowed. The nine paths below are the measured companions
+    # in the PR #1258 merge_group ROT_ALLOWLIST verdict -- the claim overlay
+    # binding the pinned serde_json 1.0.154 subject, the contract §13
+    # amendment, the three fixture files of the refutation harness pair, the
+    # two lane tests, the evidence gate's profile selector, and this
+    # rotation's local acceptance evidence. Enumeration only -- no globs
+    # (A4 rule); non-member production src/ remains outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A26.
+    "config/claims/serde_enum_line_1375.json",
+    "docs/evidence/kani_enum_line_1375_local_acceptance_2026-12-14.md",
+    "docs/evidence/rotation_allowlist_kani_1375_prereg_2026-12-14.md",
+    "docs/spec/kani_c3_refutation_contract.md",
+    "tests/fixtures/rust/kani/serde_json_1375/Cargo.lock",
+    "tests/fixtures/rust/kani/serde_json_1375/Cargo.toml",
+    "tests/fixtures/rust/kani/serde_json_1375/src/lib.rs",
+    "tests/unit/kani_enum_line_1375_runtime_test.nim",
+    "tests/unit/kani_lane_contract_test.nim",
+    "tools/ci/kani_c3_evidence_gate.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

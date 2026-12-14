@@ -189,7 +189,7 @@
     "src/cli/kani_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d4d2dda50b5765185e4cd6c3b2f4ca5e77c244d2"
+      "sha": "6f6663acdbc0e53164c50d22bce76cbce7a0b0f7"
     },
     "src/cli/landing_cli.nim": {
       "mode": "100644",
@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c3e11adb03c05f14a28ea2415cef98687d5fd57d"
+      "sha": "3217765e7a8b09b9cd4709df18197d70fea99049"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",

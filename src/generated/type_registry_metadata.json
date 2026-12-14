@@ -6945,6 +6945,20 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List KaniProfile",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "admittedKaniProfiles",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[KaniProfile]",
+      "smtSort": "(Seq KaniProfile)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/kani_lane_cli.nim",
@@ -6958,6 +6972,36 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "buildCanonicalStateFor",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "KaniProfile",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "c3Profile",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "KaniProfile",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -7022,9 +7066,37 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "KaniProfile",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "enumLine1375Profile",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "KaniProfile",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "JsonNode",
       "module": "src/cli/kani_lane_cli.nim",
       "name": "evidenceJson",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "evidenceJsonFor",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -7052,6 +7124,48 @@
       "ignorable": false,
       "leanType": "JsonNode",
       "module": "src/cli/kani_lane_cli.nim",
+      "name": "exactAssertionMetadataFor",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "expectedFeatureText",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[found: bool, profile: KaniProfile]",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "findKaniProfile",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[found: bool, profile: KaniProfile]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/kani_lane_cli.nim",
       "name": "instrumentIdentity",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
@@ -7060,6 +7174,21 @@
       "returnType": "JsonNode",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "isControlTarget",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -7107,6 +7236,20 @@
       "leanType": "KaniLanePaths",
       "module": "src/cli/kani_lane_cli.nim",
       "name": "lanePaths",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "KaniLanePaths",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "KaniLanePaths",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "lanePathsFor",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -7255,6 +7398,20 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/cli/kani_lane_cli.nim",
+      "name": "validateFailureFor",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/kani_lane_cli.nim",
       "name": "validateKaniFeatures",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -7284,6 +7441,20 @@
       "leanType": "String",
       "module": "src/cli/kani_lane_cli.nim",
       "name": "validateLockSubject",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/kani_lane_cli.nim",
+      "name": "validateProfileFeatures",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],

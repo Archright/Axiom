@@ -244,6 +244,165 @@ checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
     "config/claims/serde_isf64_ap.json"
   doAssert evidence["features"].getStr == KaniC3Feature
 
+  # ── #1375 profile (SPEC-SERDE-ENUM-LINE-1375) ──────────────────────────
+  let resolved1375 = findKaniProfile(KaniEnumLineHarness)
+  doAssert resolved1375.found
+  doAssert resolved1375.profile.claimId == "SPEC-SERDE-ENUM-LINE-1375"
+  doAssert resolved1375.profile.feature == ""
+  doAssert not findKaniProfile(KaniEnumLineHarness).profile.controlHarness
+    .contains("documented_iff")
+  doAssert findKaniProfile("harnesses::nope").found == false
+  doAssert validateProfileFeatures(enumLine1375Profile(), "") == ""
+  doAssert validateProfileFeatures(enumLine1375Profile(), "arbitrary_precision")
+    .len > 0,
+    "a featureless profile must reject --features"
+  doAssert validateProfileFeatures(c3Profile(), "") .len > 0,
+    "the C3 profile must require arbitrary_precision"
+
+  proc enumLineFailureReport(): JsonNode =
+    %*{
+      "metadata": {
+        "version": KaniExpectedSchema,
+        "kani_version": KaniExpectedVersion,
+        "target": KaniExpectedTarget
+      },
+      "tools": {
+        "kani": KaniExpectedVersion,
+        "cbmc": KaniExpectedCbmc,
+        "rustc": KaniExpectedRustc,
+        "solvers": [{"name": "cadical", "version": nil}]
+      },
+      "verification_results": {
+        "summary": {"failed": 1, "successful": 0, "executed": 1},
+        "results": [{
+          "status": "Failure",
+          "harness_id": KaniEnumLineHarness,
+          "checks": [{
+            "function": KaniEnumLineHarness,
+            "status": "Failure",
+            "category": "assertion",
+            "description": KaniEnumLineExpectedAssertion,
+            "location": {"file": "src/lib.rs", "line": "85"}
+          }]
+        }]
+      },
+      "error_details": [{
+        "harness_id": KaniEnumLineHarness,
+        "error_type": "assertion_failure",
+        "exit_status": "properties_failed",
+        "failed_properties_type": "PanicsOnly",
+        "has_errors": true
+      }],
+      "cbmc": [{
+        "harness_id": KaniEnumLineHarness,
+        "configuration": {"solver": "cadical"}
+      }]
+    }
+
+  let enumLineFailure = enumLineFailureReport()
+  doAssert validateFailure(enumLineFailure, KaniEnumLineHarness) == "",
+    "the exact #1375 refutation must validate"
+  doAssert validateFailure(enumLineFailure, KaniC3Harness).len > 0,
+    "the #1375 report must not validate as the C3 target"
+
+  let enumLineCrossAssertion = enumLineFailureReport()
+  enumLineCrossAssertion["verification_results"]["results"][0]["checks"][0]["description"] =
+    %KaniExpectedAssertion
+  doAssert validateFailure(enumLineCrossAssertion, KaniEnumLineHarness).len > 0,
+    "the C3 assertion must not validate under the #1375 profile"
+
+  let enumLineWrongLine = enumLineFailureReport()
+  enumLineWrongLine["verification_results"]["results"][0]["checks"][0]["location"]["line"] =
+    %"41"
+  doAssert validateFailure(enumLineWrongLine, KaniEnumLineHarness).len > 0,
+    "a wrong assertion line must not validate"
+
+  let enumLineUndetermined = enumLineFailureReport()
+  enumLineUndetermined["verification_results"]["results"][0]["checks"] =
+    %*[
+      {"function": KaniEnumLineHarness, "status": "Undetermined",
+       "category": "assertion",
+       "description": KaniEnumLineExpectedAssertion,
+       "location": {"file": "src/lib.rs", "line": "85"}},
+      {"function": KaniEnumLineHarness, "status": "Failure",
+       "category": "assertion",
+       "description": KaniEnumLineExpectedAssertion,
+       "location": {"file": "src/lib.rs", "line": "85"}}
+    ]
+  doAssert validateFailure(enumLineUndetermined, KaniEnumLineHarness).len > 0,
+    "a refutation carrying an Undetermined check must be rejected"
+
+  let enumLineUnwind = enumLineFailureReport()
+  enumLineUnwind["verification_results"]["results"][0]["checks"] =
+    %*[
+      {"function": KaniEnumLineHarness, "status": "Failure",
+       "category": "assertion",
+       "description": KaniEnumLineExpectedAssertion,
+       "location": {"file": "src/lib.rs", "line": "85"}},
+      {"function": "memcmp", "status": "Failure",
+       "category": "unwind",
+       "description": "unwinding assertion loop 0",
+       "location": {"file": "src/lib.rs", "line": "85"}}
+    ]
+  doAssert validateFailure(enumLineUnwind, KaniEnumLineHarness).len > 0,
+    "a refutation carrying an unwind failure must be rejected"
+
+  let enumLineDoubleFailure = enumLineFailureReport()
+  enumLineDoubleFailure["verification_results"]["results"][0]["checks"] =
+    %*[
+      {"function": KaniEnumLineHarness, "status": "Failure",
+       "category": "assertion",
+       "description": KaniEnumLineExpectedAssertion,
+       "location": {"file": "src/lib.rs", "line": "85"}},
+      {"function": KaniEnumLineHarness, "status": "Failure",
+       "category": "assertion",
+       "description": "assertion failed: other",
+       "location": {"file": "src/lib.rs", "line": "86"}}
+    ]
+  doAssert validateFailure(enumLineDoubleFailure, KaniEnumLineHarness).len > 0,
+    "two failing checks must not be admitted as one refutation"
+
+  let enumLineAsControl = enumLineFailureReport()
+  enumLineAsControl["verification_results"]["results"][0]["harness_id"] =
+    %KaniEnumLineControlHarness
+  enumLineAsControl["error_details"][0]["harness_id"] = %KaniEnumLineControlHarness
+  enumLineAsControl["cbmc"][0]["harness_id"] = %KaniEnumLineControlHarness
+  doAssert validateFailure(enumLineAsControl, KaniEnumLineControlHarness).len > 0,
+    "a control harness must never be admitted as a refutation"
+
+  let enumLineAssertion = exactAssertionMetadata(enumLineFailure,
+    KaniEnumLineHarness)
+  doAssert not enumLineAssertion.isNil
+  doAssert enumLineAssertion["description"].getStr ==
+    KaniEnumLineExpectedAssertion
+  doAssert enumLineAssertion["location"]["line"].getStr == "85"
+
+  doAssert exactAssertionMetadata(enumLineFailure, KaniC3Harness).isNil
+
+  let enumLinePaths = lanePaths("/tmp/axiom-state", KaniEnumLineHarness)
+  doAssert enumLinePaths.logsDir == "/tmp/axiom-state/logs/kani-1375"
+  doAssert enumLinePaths.statePath == "/tmp/axiom-state/logs/ax_proof_state.json"
+  doAssert enumLinePaths.jsonPath ==
+    "/tmp/axiom-state/logs/kani-1375/c3-schema.json"
+  let enumLineControlPaths = lanePaths("/tmp/axiom-state",
+    KaniEnumLineControlHarness)
+  doAssert enumLineControlPaths.logsDir ==
+    "/tmp/axiom-state/logs/kani-1375-control"
+  doAssert enumLineControlPaths.statePath ==
+    "/tmp/axiom-state/logs/kani-1375-control/ax_proof_state.json"
+  doAssert enumLineControlPaths.statePath != enumLinePaths.statePath
+
+  let enumLineEvidence = evidenceJson(KaniEnumLineHarness, "",
+    enumLinePaths.statePath, enumLinePaths.jsonPath, "abc", 1,
+    failedRun.runResult)
+  doAssert enumLineEvidence["schemaVersion"].getStr ==
+    "axiom.kani-enum-line-1375-evidence.v1"
+  doAssert enumLineEvidence["claimId"].getStr == KaniEnumLineClaimId
+  doAssert enumLineEvidence["claimOverlayPath"].getStr ==
+    "config/claims/serde_enum_line_1375.json"
+  doAssert enumLineEvidence["features"].getStr == ""
+  doAssert enumLineEvidence["expectedAssertion"]["line"].getInt == 85
+
   echo "=== Kani C3 lane contract OK: exact FAIL / control INCONCLUSIVE ==="
 
 main()
