@@ -415,7 +415,7 @@ RL-14.4 remains an absolute revert offense for NEW imports. The closed set below
 | `core/verifier/lean_repl_bridge.nim` | `verification/lean_repl_bridge` | — | 2027-06-12 |
 | `core/gate/gate_to_smt.nim` | `verification/solver/z3_pool` | The RL-14.10 disposition remains separately tracked and is not waived by this review | 2027-06-12 |
 
-This table contains 15 source files and 23 pairs in total. The review date is 2027-06-12 and is synchronized with the Expires value in `src/gate/architecture_policy.lock`.
+This table contains 15 source files and 23 pairs in total. The review date is 2027-06-12 and is synchronized with the Expires value of the `[layer_edges]` pair registry in `src/gate/architecture_policy.lock`; the separate `[legacy_violations]` expiry (2026-12-12) is an informational value tracked independently in `docs/evidence/legacy_violations_expiry_record_1233_2026-12-15.md`.
 
 Enforcement: the machine-readable allowlist lives in `src/gate/architecture_policy.lock` (per-import-target). `src/core/trusted/layer_rules.nim` remains the layer-direction SSOT and consumes the allowlist as a parameter — it MUST NOT read `src/gate/**` directly (`docs/agents/architecture.md:88`: "Domain never imports Infrastructure, Presentation, or Gate").
 
