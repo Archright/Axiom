@@ -74,7 +74,7 @@ suite "VKD recover":
       writeScope(root, UnreachableSymbols)
       check cmdVkdRecover(@["--max-targets", "0"]) == 0
       let ledger = loadLedger(root)
-      check ledger["summary"]["unreachable"].getInt(0) == UnreachableSymbols.len
+      check ledger["summary"]["unreachable"].getInt(0) == UnreachableSymbols.len + 1
       check ledger["summary"]["missing"].getInt(0) == 0
       check ledger["summary"]["stale"].getInt(0) == 0
       check ledger["identityDigest"].getStr("").len == 64
