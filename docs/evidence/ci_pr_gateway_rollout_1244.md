@@ -96,3 +96,79 @@ gh run download 49218430175 -R "$R" --name axiom-operational-slice-evidence
 gh run view 49229336321 -R "$R" --job 151452010035 --log
 gh pr view 1247 -R "$R" --json state,mergedAt,mergeCommit
 ```
+
+## Hosted x64 compile-failure control (2026-12-15)
+
+**Goal.** Close the observation gap recorded in Failure controls above: a
+hosted x64 compile failure had never been observed because the local commit
+gate blocked broken source before it reached GitHub. This control deliberately
+pushes a broken candidate so the hosted PR venue itself is measured, with no
+product, authority, ruleset, or queue-setting change.
+
+**Procedure.** The throwaway branch `tmp/1244-x64-compile-failure-control` was
+based on `origin/main` at `50f903fbe4feda70b9c2a6167a49d8dd38df3d8e`. Exactly
+one line was added inside `runMain` in `src/cli/main.nim`:
+
+`let controlMismatch: int = "x64 compile control"`
+
+The commit was `2c17839978c10e88d9a71d3f3127535efd4a06e8` and was pushed on
+2026-12-14 at 17:04:38 UTC as draft [PR #1264](https://github.com/Archright/Axiom/pull/1264).
+This is intentional: the repository pre-commit gates are not installed in the
+WSL worktree used for the control (repo-local `core.hooksPath` is unset), so
+the earlier local block did not apply and the broken source could be pushed.
+The hosted run itself confirmed the same condition, printing
+`WARNING: Git hooks not installed (repo-local core.hooksPath is unset` during
+the build. The draft PR received pull_request runs immediately; no
+ready-for-review conversion was needed.
+
+**Observations.**
+
+| Observation | Evidence |
+|---|---|
+| Draft PR | [PR #1264](https://github.com/Archright/Axiom/pull/1264) was opened as draft at 17:05:02 UTC, head `2c17839978c10e88d9a71d3f3127535efd4a06e8`. |
+| Admission run | [Run 49343104742, attempt 1](https://github.com/Archright/Axiom/actions/runs/49343104742) was event `pull_request`, created and started at 17:05:08 UTC, concluded failure at 17:08:52 UTC. |
+| Failing job and step | Job 151844506688 `gateway / ci-bootstrap` failed (17:06:26 to 17:07:42 UTC) at step 8, `Compile bootstrap artifacts (gate_hook, precompile_gates, ax, install_ax_cas)`. |
+| Compiler error | `src/cli/main.nim(85, 30) Error: type mismatch: got 'string' for '"x64 compile control"' but expected 'int'` followed by `make: *** [ci/checker.mk:654: ci-compile-ax] Error 1` and exit code 2. |
+| Second failing workflow | [Run 49343104554](https://github.com/Archright/Axiom/actions/runs/49343104554) (axiom-operational-slice) concluded failure at 17:07:16 UTC; job 151843528621 step 6 `Build the release verifier (ci-compile authority)` failed, and job 151843529470 static-gates failed at the same step. |
+| Downstream readiness | readiness-payload job 151844630574 failed at step 4 (evidence restore), and readiness-verdict job 151845128531 failed at step 2 (dependency verdict). |
+| Required contexts | admission-check: failure. axiom-operational-slice: failure. readiness-verdict: failure. bsec-integrity: success. generation-acceptance: success. publication-integrity: success. verify-trusted-writer-set: success. See the per-context table below for check ids. |
+| Merge state | `mergeStateStatus` was `BLOCKED` with `mergeable` MERGEABLE on the draft head. |
+| Queue enqueue | One GraphQL `enqueuePullRequest` attempt at 17:10:07 UTC returned type `UNPROCESSABLE` with message `Pull request is in draft and Pull request 3 of 7 required status checks are failing. Required status check "admission-check" is failing.` No retry was made. |
+| Timing summary | PR creation to failing x64 job completion was 160 seconds. PR creation to admission-gate conclusion was 224 seconds. The App admission check finished at 17:08:58 UTC. |
+
+The same check-runs readback gives the producer identity of every required context on the PR head. Each line below names one context, what it reported, which app produced it, and the check run id.
+
+- The admission-check context concluded failure from two producers at once: the independent verifier app with id 5795152 produced check 151843555267, and the Actions verdict leg produced check 151846354237.
+- The bsec-integrity context concluded success from the Actions app at check 151843529145.
+- The generation-acceptance context concluded success from the Actions app at check 151843527338.
+- The axiom-operational-slice context concluded failure from the Actions app at check 151843528621.
+- The publication-integrity context concluded success from the Actions app at check 151843940296.
+- The readiness-verdict context concluded failure from the Actions app at check 151845128531.
+- The verify-trusted-writer-set context concluded success from the Actions app at check 151843528328.
+
+**Cleanup.** PR #1264 was closed without merge at 17:10:40 UTC (mergedAt is
+null), and the remote branch `tmp/1244-x64-compile-failure-control` was deleted.
+`origin/main` was `50f903fbe4feda70b9c2a6167a49d8dd38df3d8e` before the control
+and was the same value after cleanup. The rulesets, the seven required
+contexts, the App integration, and the queue settings were not modified.
+
+**Interpretation.** The hosted x64 compile failure was observed, and it
+propagated to three of the seven required contexts: `admission-check` (both the
+independent App producer and the Actions verdict leg), `axiom-operational-slice`
+and `readiness-verdict`. The PR was `BLOCKED`, and the queue enqueue was
+rejected with an UNPROCESSABLE response before any merge-group run could exist.
+The observation gap recorded in Failure controls is closed by this control, and
+the negative path is now measured end to end at the PR venue. This control does
+not attempt to measure the merge-group venue for a failing candidate, because
+the queue admitted nothing; that venue remains measured only by the PR #1247
+runtime failure and its ejection.
+
+**Reproduction.**
+
+```bash
+R=Archright/Axiom
+gh pr view 1264 -R "$R" --json state,closedAt,mergedAt
+gh run view 49343104742 -R "$R" --json status,conclusion,jobs
+gh run view 49343104742 -R "$R" --job 151844506688 --log
+gh api "repos/$R/commits/2c17839978c10e88d9a71d3f3127535efd4a06e8/check-runs?filter=all&per_page=100"
+```
