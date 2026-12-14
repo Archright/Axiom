@@ -132,7 +132,7 @@ drain queue  →  change ruleset  →  take snapshot  →  resume
 - ADR-0025는 이를 **비authoritative standby**로 정정했고, 불변식 1의 실행으로 CAS 경로
   (`updateRefs`/`beforeOid`/temp-ref)도 제거했다.
 - 그러므로 `config/app_landing_binding.json:5`의 "The Landing App is the **ONLY authority**
-  that mutates refs/heads/main" 서술은 **당시 사실과 불일치했다**. 본 문서는 그 서술을
+  that mutates refs/heads/main" 서술은 **현재 사실과 불일치한다**. 본 문서는 그 서술을
   사실로 재확정하지 않으며, 정정은 ADR-0025의 후속 개정 경로에 속한다.
   **Correction (2026-12-14, DEBT#579)**: that file is now `status: RETIRED` and
   describes the dead CAS lane (ADR-0041), so it no longer asserts live authority;
