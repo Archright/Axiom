@@ -1,4 +1,5 @@
 import std/[unittest, json, options, os, strutils, tempfiles]
+import ../../src/core/crypto/hash_kernel
 import ../../src/core/results
 import ../../src/core/utils/repo_root
 import ../../src/gate/runners/evidence_truth_boundary_gate
@@ -34,17 +35,27 @@ proc sinkReceipt(name: string): Result[LeanKernelCheckReceipt, string] =
 suite "KernelAcceptanceAuthority — bindReceipt() as sole KAA creation path":
 
   test "canonical sink issues a receipt for a real theorem (single issuance point)":
-    let res = sinkReceipt("axiomBoundaryTrivialA")
-    check res.isOk()
+    let source = trivialTheoremSource("axiomBoundaryTrivialA")
+    let res = canonicalLeanKernelCheck(source)
+    if res.isErr(): checkpoint(res.error)
+    require res.isOk()
     let receipt = res.get()
     check receipt.receiptTheoremIdentity == "axiomBoundaryTrivialA"
     check receipt.receiptExecutableDigest.len == 64
-    check receipt.receiptInputIdentity.len == 64
-    check receipt.receiptArtifactIdentity.len == 64
+    let sourceDigest = sha256Hex(source)
+    check receipt.receiptInputIdentity == sourceDigest
+    check receipt.receiptArtifactIdentity == sourceDigest
 
   test "canonical sink refuses a source without a theorem declaration":
     let res = canonicalLeanKernelCheck("def notATheorem := 1\n")
-    check res.isErr()
+    require res.isErr()
+    check res.error == "canonicalLeanKernelCheck: no theorem declaration found in artifact"
+
+  test "canonical sink refuses a theorem with a Lean type error":
+    let res = canonicalLeanKernelCheck("theorem axiomBoundaryRejected : False := True.intro\n")
+    require res.isErr()
+    check res.error.startsWith("canonicalLeanKernelCheck: exit code 1:")
+    check "type mismatch" in res.error.toLowerAscii()
 
   test "bindReceipt() produces a KAA from a sink-issued receipt":
     let receipt = sinkReceipt("axiomBoundaryTrivialB").get()
@@ -269,14 +280,15 @@ suite "hydrateProofStateFromCertificateVault — Z3-only never promotes to verif
       "sourceHash": "sha256:source",
       "status": "certGreen",
       "smtlib2": "(set-logic QF_BV)",
-      "z3outPath": "",
+      "solverStatus": "unsat",
       "solverMeta": %*{"leanCompilerVerified": false, "vacuityProven": false},
       "verificationTier": ""
     })
-    let (_, certs) = hydrateProofStateFromCertificateVault(dir)
-    check certs.len == 1
-    # Z3-only evidence must NOT promote to certVerifiedAxiom.
-    check certs[0].status != certVerifiedAxiom
+    let (state, certs) = hydrateProofStateFromCertificateVault(dir, repoRoot = dir)
+    require certs.len == 1
+    check string(certs[0].certificatePath) == dir / "z3only_cert.json"
+    check certs[0].status == certPending
+    check state["summary"]["verified"].getInt(-1) == 0
 
   test "Lean-verified certificate with soundness assurance promotes to verified":
     let dir = createTempDir("axbnd", "leanok")
@@ -294,7 +306,7 @@ suite "hydrateProofStateFromCertificateVault — Z3-only never promotes to verif
       "solverMeta": %*{"leanCompilerVerified": true, "vacuityProven": true},
       "verificationTier": ""
     })
-    let (_, certs) = hydrateProofStateFromCertificateVault(dir)
+    let (_, certs) = hydrateProofStateFromCertificateVault(dir, repoRoot = dir)
     check certs.len == 1
     # P0 Lean evidence + vacuityProven satisfies the soundness gatekeeper.
     check certs[0].status == certVerifiedAxiom
@@ -314,7 +326,7 @@ suite "hydrateProofStateFromCertificateVault — Z3-only never promotes to verif
       "solverMeta": %*{"leanCompilerVerified": true, "vacuityProven": true},
       "verificationTier": ""
     })
-    let (_, certs) = hydrateProofStateFromCertificateVault(dir)
+    let (_, certs) = hydrateProofStateFromCertificateVault(dir, repoRoot = dir)
     check certs.len == 1
     check certs[0].status != certVerifiedAxiom
 
@@ -331,7 +343,7 @@ suite "hydrateProofStateFromCertificateVault — Z3-only never promotes to verif
       "solverMeta": %*{"leanCompilerVerified": true, "vacuityProven": false},
       "verificationTier": ""
     })
-    let (_, certs) = hydrateProofStateFromCertificateVault(dir)
+    let (_, certs) = hydrateProofStateFromCertificateVault(dir, repoRoot = dir)
     check certs.len == 1
     check certs[0].status != certVerifiedAxiom
 
@@ -384,6 +396,7 @@ const verdictVocabularySourcePath = "src/verification/accounting/run_accounting.
   ## Enum declarations that define the vocabulary the gate compares literals
   ## against. Copied VERBATIM into the fixture so the spellings under test are
   ## the production ones, not a hand-written stand-in.
+const verdictFixtureRepoRoot = repoRootConst()
 
 const verdictOwnerPath = "src/verification/obligation/verification_decision_authority.nim"
   ## Sole authority module for the run verdict; writing the keys there by
@@ -451,9 +464,9 @@ func flaggedAt(violations: seq[string]; path, key: string): bool =
       return true
   false
 
-func anyViolationFrom(violations: seq[string]; path: string): bool =
+func anyViolationFrom(violations: seq[string]; path, marker: string): bool =
   for v in violations:
-    if v.startsWith(path & ":"): return true
+    if v.startsWith(path & ":") and marker in v: return true
   false
 
 func anyContains(violations: seq[string]; needle: string): bool =
@@ -529,12 +542,11 @@ proc buildOutcomeKeyFixture(): string =
   ##   - the authority owner module writing the six keys by projection, plus a
   ##     deliberate [I-2] violation as a scan receipt.
   let root = createTempDir("axbnd", "t4b")
-  let repoRoot = findRepoRoot()
   createDir(root / verdictVocabularySourcePath.splitFile().dir)
   createDir(root / verdictOwnerPath.splitFile().dir)
   createDir(root / fabricatorDir)
   writeFile(root / verdictVocabularySourcePath,
-            readFile(repoRoot / verdictVocabularySourcePath))
+            readFile(verdictFixtureRepoRoot / verdictVocabularySourcePath))
   writeFile(root / verdictOwnerPath, ownerProjectionSource)
   for k in keyCases:
     writeFile(root / fabricatorPath(k.key), fabricatorSource(k))
@@ -567,9 +579,8 @@ suite "EvidenceTruthBoundary [T4-b] — guarded run-outcome keys":
       else:
         check not flaggedAt(violations, fabricatorPath(k.key), k.key)
 
-  test "the guard set is EXACTLY the six expected keys":
-    ## Count pins the set size, so a removal is loud; the two control keys pin
-    ## the lower bound, so an unwarranted widening is loud too.
+  test "the fixture reports only the six expected keys":
+    ## These candidates catch a missing expected key or a flagged control key.
     let root = buildOutcomeKeyFixture()
     defer:
       removeDir(root)
@@ -597,15 +608,14 @@ suite "EvidenceTruthBoundary [T4-b] — guarded run-outcome keys":
     let violations = checkAuthorityGraphAst(root)
     # Receipt: the owner file WAS walked (its deliberate [I-2] canary is
     # reported). Without this, the loop below could pass vacuously.
-    check anyViolationFrom(violations, verdictOwnerPath)
-    check anyContains(violations, "[I-2] 'vvSafe'")
+    check anyViolationFrom(violations, verdictOwnerPath, "[I-2] 'vvSafe'")
     for key in guardedOutcomeKeyUnderTest:
       check not flaggedAt(violations, verdictOwnerPath, key)
 
   test "the vocabulary spellings these fixtures rely on are the production ones":
     ## The fixture supplies the vocabulary, so without this the tests could pass
     ## against spellings production no longer uses.
-    let source = readFile(findRepoRoot() / verdictVocabularySourcePath)
+    let source = readFile(verdictFixtureRepoRoot / verdictVocabularySourcePath)
     for k in keyCases:
       if k.boolLiteral.len == 0:
         check ("= \"" & k.literalText & "\"") in source

@@ -1,18 +1,12 @@
-## Negative compile test — Evidence Truth Boundary receipt/KAA opacity.
+## Negative compile test — Evidence Truth Boundary private receipt initializer.
 ## nim-check: skip
 ##
-## This file MUST FAIL to compile: `LeanKernelCheckReceipt` fields are
-## private and its constructor is private to `lean_kernel_boundary.nim`.
-## External initialization or mutation of a receipt is an authority
-## violation and must be a compile error, not a runtime concern.
-## Run with: nim c --hints:off tests/negative/forge_receipt_external.nim
-## Expected: compile error (attempt to access private field / undeclared
-## constructor of LeanKernelCheckReceipt)
-
-discard """
-  action: "reject"
-  errorMsg: "attempt to access"
-"""
+## External initialization of `LeanKernelCheckReceipt` with private fields
+## must fail to compile; this fixture exercises the first field diagnostic.
+## It does not test every field or the kernel itself.
+##
+## Run check_forge_receipt_reject.nim to assert the exact diagnostic. Keep its
+## expected source location in sync with the first private-field initializer.
 
 import ../../src/verification/obligation/lean_kernel_boundary
 
