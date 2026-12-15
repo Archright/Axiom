@@ -130,28 +130,31 @@ workflow invokes `make verify-contract` itself.
 
 ### 4.1 The `make verify-contract` fan-out
 
-`make verify-contract` first runs the serial artifact prebuild, then launches four
-sub-makes in the background and collects their status files. The fan-out membership
-is defined once in `CONTRACT_FANOUT_TARGETS` in the Makefile.
+`make verify-contract` first runs the serial artifact prebuild, then launches
+three sub-makes in the background and collects their status files, then runs the
+G7 producer and consumer serially. The fan-out membership is defined once in
+`CONTRACT_FANOUT_TARGETS` in the Makefile.
 
 ```text
 make verify-contract
   -> verify-contract-artifacts
        serial prebuild of bin/feature_manifest_generator and bin/sync_certs
        serial seed of bin/ax unless bin/ax is the CAS stable-entry symlink
+       or an existing bin/ax passes --check-provenance
   -> g2   -> make verify-contract-unit
   -> g1   -> make verify-invariant-mutation
   -> g6g4 -> make verify-scenario-oracles
-  -> g7   -> make verify-contract-release-e2e-consume
-             (omitted only when CONTRACT_SKIP_G7=1)
+  -> make verify-contract-release-e2e-full     (G7 producer: the single prove)
+  -> make verify-contract-release-e2e-consume  (G7 consumer: byte-compare only)
 ```
 
-The serial baseline target `verify-contract-serial` invokes the standalone G7
-target, which builds the release binary and Lean extractor, runs G7-full once,
-then consumes the result. For the parallel target, schedule G7-full after the
-last `bin/ax` writer, and schedule G7-consume only after G7-full succeeds, in the
-same checkout. The current fan-out still needs that producer edge. Missing
-evidence is an error; consume never rebuilds or falls back to another prove.
+The fan-out has no skip switch: a run that omits a bucket is not a
+`make verify-contract` run. The serial baseline target
+`verify-contract-serial` invokes the standalone G7 target, which builds the
+release binary and Lean extractor, runs G7-full once, then consumes the result.
+G7-full runs after the last `bin/ax` writer, and G7-consume runs only after
+G7-full succeeds, in the same checkout. Missing evidence is an error; consume
+never rebuilds or falls back to another prove.
 
 ### 4.2 G1 and the auto-discovered gate universe
 
