@@ -2,8 +2,13 @@
 ## `make verify-contract` run. Run via `make test-evidence-manifest` immediately
 ## after the producer. Every case restores the file it changes; no case creates
 ## or seeds a gate journal, and no case re-proves.
-import std/[json, os, osproc, strutils, tempfiles, unittest]
-from core/trusted/stdlib_shield import safeMoveFile
+##
+## The seal path refuses to bind artifacts the G7 receipt does not describe
+## (tools/ci/evidence_manifest.nim requireSealedInventory). A negative case that
+## mutates a receipt artifact therefore rewrites that receipt line first, the
+## same way tests/ci/test_verify_g7_evidence.nim does: the mutation stays legal
+## for the seal and the PREDICATE decision is the isolated observation.
+import std/[json, os, osproc, strutils, unittest]
 import core/crypto/hash_kernel
 
 const
@@ -13,6 +18,7 @@ const
   ManifestSha = "logs/evidence_manifest.sha256"
   Report = "logs/verify_contract_e2e_report.json"
   State = "logs/ax_proof_state.json"
+  Failure = "logs/verify_contract_e2e_failure_observation.json"
   Cert = "logs/verify_contract_e2e_cert_path.txt"
   Reproduction = "logs/evidence_reproduction.json"
   Receipt = "logs/verify_contract_e2e_complete.sha256"
@@ -31,20 +37,36 @@ proc expectReject(target, message: string) =
 
 proc seal(): tuple[output: string, exitCode: int] = invoke(SealTarget)
 
+proc reseal() =
+  ## Publish a seal over intentionally corrupted inputs. The seal path is
+  ## allowed to succeed so the negative case isolates the VERIFY decision: a
+  ## resealed manifest over corrupted evidence must still not report GO.
+  let attempt = seal()
+  checkpoint(attempt.output)
+  require attempt.exitCode == 0
+
 proc verdictOf(manifest: string; predicate: string): string =
   result = ""
   if fileExists(manifest):
     result = parseJson(readFile(manifest)){"predicates"}{predicate}{"status"}.getStr("")
 
-proc reseal() =
-  ## Publish a seal over intentionally corrupted inputs. The seal path is
-  ## allowed to succeed so the negative case isolates the VERIFY decision: a
-  ## resealed manifest over corrupted evidence must still not report GO.
-  discard seal()
+proc rewriteArtifact(path, original, changed: string) =
+  ## Replace an artifact in the G7 receipt inventory and keep the receipt
+  ## self-consistent so the seal is allowed to observe the mutated predicate.
+  let receipt = readFile(Receipt)
+  let oldLine = sha256Hex(original) & "  " & path
+  require oldLine in receipt
+  writeFile(path, changed)
+  writeFile(Receipt, receipt.replace(oldLine, sha256Hex(changed) & "  " & path))
+
+proc requireNoGo() =
+  check parseJson(readFile(Manifest)){"launchVerdict"}.getStr("") != "GO"
 
 suite "launch evidence manifest":
   test "sealing is deterministic and verification re-derives the same bytes":
-    require seal().exitCode == 0
+    let firstSeal = seal()
+    checkpoint(firstSeal.output)
+    require firstSeal.exitCode == 0
     let first = readFile(Manifest)
     let digest = readFile(ManifestSha)
     check parseJson(first){"launchVerdict"}.getStr("") == "GO"
@@ -58,23 +80,32 @@ suite "launch evidence manifest":
 
   test "P1 fails closed when the binary identity no longer matches the state":
     let state = readFile(State)
-    defer: writeFile(State, state)
+    let receipt = readFile(Receipt)
+    defer:
+      writeFile(State, state)
+      writeFile(Receipt, receipt)
     var changed = parseJson(state)
     changed["executionIdentity"]["verifierBuildId"] = %repeat('0', 64)
-    writeFile(State, $changed)
+    let body = $changed
+    rewriteArtifact(State, state, body)
     reseal()
     check verdictOf(Manifest, "P1") == "FAIL"
-    check parseJson(readFile(Manifest)){"launchVerdict"}.getStr("") != "GO"
+    requireNoGo()
     expectReject(VerifyTarget, "launch verdict is NO-GO")
 
   test "P2 fails closed when the run is not a fresh canonical PASS":
     let report = readFile(Report)
-    defer: writeFile(Report, report)
+    let receipt = readFile(Receipt)
+    defer:
+      writeFile(Report, report)
+      writeFile(Receipt, receipt)
     var changed = parseJson(report)
     changed["runOutcome"]["verdict"] = %"FAIL"
-    writeFile(Report, $changed)
+    let body = $changed
+    rewriteArtifact(Report, report, body)
     reseal()
     check verdictOf(Manifest, "P2") == "FAIL"
+    requireNoGo()
     expectReject(VerifyTarget, "launch verdict is NO-GO")
 
   test "P3 fails closed when the TrustCommit journal disagrees with the certificate":
@@ -89,6 +120,7 @@ suite "launch evidence manifest":
     writeFile(journal, $changed)
     reseal()
     check verdictOf(Manifest, "P3") == "FAIL"
+    requireNoGo()
     expectReject(VerifyTarget, "launch verdict is NO-GO")
 
   test "P4 is UNMEASURED without a reproduction observation and never passes":
@@ -98,45 +130,50 @@ suite "launch evidence manifest":
       removeFile(Reproduction)
       reseal()
       check verdictOf(Manifest, "P4") == "UNMEASURED"
-      check parseJson(readFile(Manifest)){"launchVerdict"}.getStr("") != "GO"
+      requireNoGo()
       check "no second canonical execution in this run" in readFile(Manifest)
 
   test "P4 fails closed when a reproduction observation reproduces a different digest":
     if fileExists(Reproduction):
       let observation = readFile(Reproduction)
-      let sealOriginal = readFile(Manifest)
-      let shaOriginal = readFile(ManifestSha)
-      defer:
-        writeFile(Reproduction, observation)
-        writeFile(Manifest, sealOriginal)
-        writeFile(ManifestSha, shaOriginal)
+      defer: writeFile(Reproduction, observation)
       var changed = parseJson(observation)
       changed["canonicalDigest"] = %repeat('0', 64)
       changed["equal"] = %false
       writeFile(Reproduction, $changed)
       reseal()
       check verdictOf(Manifest, "P4") == "FAIL"
+      requireNoGo()
       expectReject(VerifyTarget, "launch verdict is NO-GO")
 
   test "P5 fails closed when a product projection no longer matches the runtime artifact":
     let state = readFile(State)
-    defer: writeFile(State, state)
+    let receipt = readFile(Receipt)
+    defer:
+      writeFile(State, state)
+      writeFile(Receipt, receipt)
     var changed = parseJson(state)
     changed["summary"]["verified"] = %999999
-    writeFile(State, $changed)
+    let body = $changed
+    rewriteArtifact(State, state, body)
     reseal()
     check verdictOf(Manifest, "P5") == "FAIL"
+    requireNoGo()
     expectReject(VerifyTarget, "launch verdict is NO-GO")
 
   test "P6 fails closed when the negative control no longer actuates":
-    let failure = "logs/verify_contract_e2e_failure_observation.json"
-    let observation = readFile(failure)
-    defer: writeFile(failure, observation)
+    let observation = readFile(Failure)
+    let receipt = readFile(Receipt)
+    defer:
+      writeFile(Failure, observation)
+      writeFile(Receipt, receipt)
     var changed = parseJson(observation)
     changed["proveExit"] = %0
-    writeFile(failure, $changed)
+    let body = $changed
+    rewriteArtifact(Failure, observation, body)
     reseal()
     check verdictOf(Manifest, "P6") == "FAIL"
+    requireNoGo()
     expectReject(VerifyTarget, "launch verdict is NO-GO")
 
   test "a changed certificate cannot borrow a sealed manifest":
@@ -157,8 +194,12 @@ suite "launch evidence manifest":
     expectReject(VerifyTarget, "missing or empty input: " & Manifest)
 
   test "a resealed manifest with a different binary binding cannot verify":
-    defer: discard seal()
-    require seal().exitCode == 0
+    let manifest = readFile(Manifest)
+    let digest = readFile(ManifestSha)
+    defer:
+      writeFile(Manifest, manifest)
+      writeFile(ManifestSha, digest)
+    reseal()
     var changed = parseJson(readFile(Manifest))
     changed["bindings"]["binarySha256"] = %repeat('0', 64)
     writeFile(Manifest, $changed & "\n")
