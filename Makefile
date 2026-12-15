@@ -1179,6 +1179,33 @@ test-g7-evidence: ## Exercise G7-consume positive and negative cases against a c
 	$(NIM) c -r $(NIM_TOOL_FLAGS) --skipUserCfg --nimcache:$(VC_NIMCACHE_g7)/evidence-test \
 	  -o:build/test_g7_evidence tests/ci/test_verify_g7_evidence.nim
 
+# Launch evidence manifest (Productization Contract v1 P1-P6). The frozen
+# verdict predicate set is measured over the artifacts G7-full already sealed;
+# this layer does NOT add a predicate and does NOT re-prove (PRUNE #1).
+# Freeze spec: docs/spec/productization_contract_freeze_v1.md section 2.
+# The manifest is the fail-closed precondition object a release job consumes.
+EVIDENCE_MANIFEST_NIMCACHE := $(VERIFY_CONTRACT_NIMCACHE_ROOT)/evidence-manifest
+
+build/evidence_reproduction: tools/ci/evidence_reproduction.nim $(SRC_LINKED_TOOL_SRCS) config.nims ci/checker.mk Makefile
+	$(NIM) c $(NIM_TOOL_FLAGS) --skipUserCfg -d:release --nimcache:$(EVIDENCE_MANIFEST_NIMCACHE)/reproduction -o:$@ $<
+
+build/evidence_manifest: tools/ci/evidence_manifest.nim $(SRC_LINKED_TOOL_SRCS) config.nims ci/checker.mk Makefile
+	$(NIM) c $(NIM_TOOL_FLAGS) --skipUserCfg -d:release --nimcache:$(EVIDENCE_MANIFEST_NIMCACHE)/manifest -o:$@ $<
+
+evidence-reproduction: build/evidence_reproduction ## P4 — measure a second fresh canonical execution against the sealed one
+	@build/evidence_reproduction
+
+evidence-manifest-seal: build/evidence_manifest ## Seal the P1-P6 launch evidence manifest over this run
+	@build/evidence_manifest seal
+
+evidence-manifest-verify: build/evidence_manifest ## Fail closed unless the sealed manifest re-derives and the launch verdict is GO
+	@build/evidence_manifest verify
+
+.PHONY: test-evidence-manifest
+test-evidence-manifest: ## Exercise evidence-manifest positive and per-predicate negative cases
+	$(NIM) c -r $(NIM_TOOL_FLAGS) --skipUserCfg --nimcache:$(EVIDENCE_MANIFEST_NIMCACHE)/test \
+	  -o:build/test_evidence_manifest tests/ci/test_evidence_manifest.nim
+
 # §3 direct proof boundary conformance (docs/spec/direct_proof_boundary.md).
 # Turns the normative per-construct statuses into executable assertions, and is
 # a prerequisite of verify-contract-release-e2e-full — the target the required
@@ -1460,9 +1487,12 @@ bundle-rust-smoke: ## Offline section-1b bundle smoke: own `ax` runs the Rust la
 # own nimcache under build/, and verify-rust-lane-live keeps all state in TMPDIR
 # and touches no tracked path. CI calls this target without -j, so the pair gets
 # its own two slots here; the sub-make's exit status gates the target.
+# G7-full also seals the launch evidence manifest (P1-P6) once the G7 receipt
+# exists: the manifest binds the receipt, run manifest, certificate and binary
+# digests, so a release consumer never has to trust a mutable artifact path.
 .PHONY: verify-e2e-prereq-pair verify-e2e-reset-evidence verify-contract-release-e2e-full
 verify-e2e-reset-evidence:
-	@rm -f -- logs/verify_contract_e2e_complete.sha256
+	@rm -f -- logs/verify_contract_e2e_complete.sha256 logs/evidence_manifest.json logs/evidence_manifest.sha256 logs/evidence_reproduction.json
 	@rm -f -- logs/run-manifest.json logs/run-manifest.sha256 \
 	  logs/verify_contract_e2e_{binary.sha256,cert.sha256,report.json,report_exit.txt,cert_path.txt,kernel.out,failure_observation.json}
 
