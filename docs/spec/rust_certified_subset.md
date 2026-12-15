@@ -392,9 +392,18 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
      (`verifyRustSignatureBinding`) and compares. Fail-closed classes are distinct and are
      never coerced into PASS: missing field, malformed field, unresolvable module, ambiguous
      module (two roots holding different bytes), absent signature line, digest mismatch. The
-     rust lane (`src/cli/rust_lane_cli.nim` `loadScopeLock`) and `ax scope check`
-     (`src/cli/scope_cli.nim`) refuse on any of them, and `ax scope lock` refuses to
-     regenerate a lock over an unbound declaration — regeneration never launders an identity;
+      rust lane (`src/cli/rust_lane_cli.nim` `loadScopeLock`) and `ax scope check`
+      (`src/cli/scope_cli.nim`) refuse on any of them, and `ax scope lock` refuses to
+      regenerate a lock over an unbound declaration — regeneration never launders an identity;
+    - **Declaration kind is not `fn`-only (issue #1294).** The bound line may introduce
+      `fn <name>(...)`, `const <NAME>: <TYPE> = <VALUE>;` or `static <NAME>: <TYPE> =
+      <VALUE>;` — the lookup is declaration-kind agnostic (`findRustSignatureLine`) because
+      the v1 subset already admits constant items through body admission. The canonical
+      line is the whole declaration line with surrounding whitespace stripped (there is no
+      `{` to drop on a const/static), so `signatureHash` binds the exact parameter list,
+      type and initializer. The absent-line diagnostic names all three admitted kinds
+      (`declares no 'fn|const|static <name>'`) instead of claiming a missing function, and
+      it reports a declaration that exists but did not parse as a signature line;
    - the DECLARED `vksRust` integer is cross-checked against the count derived from the
      entries themselves (two independently derived values — not a tautology); a mismatch
      fails closed (lock regeneration refused, consistency check FAIL);
