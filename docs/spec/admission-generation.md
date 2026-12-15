@@ -3,6 +3,7 @@
 **Status**: Normative contract (v1, 2026-10-15 — Slice A: ruleset SHA pinning의 운영 수용 본문)
 
 > **Erratum (2026-12-04)**: the current repository ruleset has 6 required contexts (five Actions plus `admission-check`) and merge queue `max_entries_to_build=1`; `config/policy/merge_admission.json` is v1.27.0. The 7-context and v1.24.0 statements below are historical.
+> **Erratum (2026-12-15)**: the current repository ruleset has **7** required contexts (six Actions plus `admission-check`) and merge queue `max_entries_to_build=1`; `config/policy/merge_admission.json` is v1.28.2 (`verify-trusted-writer-set` promoted 2026-12-08). The 6-context erratum above is historical.
 **Created**: 2026-10-15
 **Related**: AGENTS.md §2.3(merge-admission 관측 계약), §2.5(CI Self-Bootstrap Bottleneck), [docs/agents/ci_epoch_cutover.md](../agents/ci_epoch_cutover.md), [docs/spec/github_ruleset_api_quirks.md](github_ruleset_api_quirks.md), [docs/spec/merge_admission_controller.md](merge_admission_controller.md), [docs/agents/merge_admission_observation.md](../agents/merge_admission_observation.md), [docs/spec/merge_authority_integrity.md](merge_authority_integrity.md), `config/policy/merge_admission.json`(trustSurface SSOT), [docs/evidence/admission_generation_freeze_2026-10-15.md](../evidence/admission_generation_freeze_2026-10-15.md)(동결 기록), DEBT#473
 **동결 기록**: H₀/H₁ 자격 증거·핀 스냅샷·채널 실측의 시점 기록은 [docs/evidence/admission_generation_freeze_2026-10-15.md](../evidence/admission_generation_freeze_2026-10-15.md)가 담는다. 본 문서는 그 위의 **규범**만 담는다.

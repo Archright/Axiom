@@ -20,7 +20,7 @@ This runbook is the **only** execution authority for the human-only steps below.
 - [ ] The merge queue is empty before any ruleset mutation.
 - [ ] `config/policy/epoch_manifest.json` currently has `ciEpochId: "N+20"` and `SL-09` in `notYetImplementedSlices`.
 - [ ] The App `5795152` trust-surface verifier accepts the exact paths changed by the atomic PR.
-- [ ] The ruleset readback shows `27097366` active with six required contexts (the historical seven included `debt-registry-gate`, removed by the 2026-12-03 ADR-0052 `7 -> 6` cutover) and `27525972` active with one required context, both with `bypass_actors: []`.
+- [ ] The ruleset readback shows `27097366` active with seven required contexts (`verify-trusted-writer-set` promoted 2026-12-08; the earlier six followed the 2026-12-03 ADR-0052 `7 -> 6` cutover, and the historical seven with `debt-registry-gate` is a different set from the current seven) and `27525972` active with one required context, both with `bypass_actors: []`.
 
 ### 0.2 Snapshot the live rulesets before mutation
 

@@ -125,6 +125,8 @@ MCP server selection rules and Allowlist Gate requirements are enforced by `src/
 
 **2026-12-04 current-state errata**: the live `main` ruleset `27097366` has 6 required contexts (five Actions `15368` plus `admission-check` `5795152`), `bypass_actors: []`, merge queue `max_entries_to_build: 1`, and `strict_required_status_checks_policy: false`. The 7-context statements above and the `max_entries_to_build: 2` statement are historical, not current.
 
+**2026-12-15 current-state errata**: the live `main` ruleset `27097366` now has **7** required contexts — six Actions `15368` (`bsec-integrity`, `generation-acceptance`, `axiom-operational-slice`, `publication-integrity`, `readiness-verdict`, `verify-trusted-writer-set`) plus `admission-check` `5795152`; merge queue `ALLGREEN` / `MERGE` / `max_entries_to_build: 1` / `check_response_timeout_minutes: 120`. Read back 2026-12-15 against `config/policy/merge_admission.json` v1.28.2.
+
 **Rule (HARD)**: With `intent = merge_to_main`, a branch push MUST be followed by **immediate PR creation/update**. **Merge eligibility remains governed by the repository's current review/check policy** — this protocol fixes PR creation timing only.
 
 **Semantic layers**:
