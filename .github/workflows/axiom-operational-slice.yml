@@ -349,6 +349,32 @@ jobs:
           ' logs/fresh-prove-verdict.json >/dev/null ||
             fail "fresh_prove_verdict fields deviate from the pinned DEBT#547 outcome (UPDATE-CONDITION #696 / DEBT#547)"
           echo "FRESH PROVE ASSERTION: OK - proof_ratchet MATCH; projector UNKNOWN (exit 3, neutral); prove/report exit 1; coverage 14/30; closure 4/18"
+      - name: "Expose the TrustCommit journal entry to the evidence artifact (#1252 P3)"
+        # The launch-evidence manifest measures P3 (RuntimePersistencePass) over the
+        # TrustCommit journal entry the certificate names, at a path derived from the
+        # certificate's trustCommitId — so the upload list cannot name it statically.
+        # Copy it to one fixed alias under logs/, the same way the certificate alias
+        # above is fixed. The release consumer resolves the alias back to the
+        # trustCommitId path and re-verifies the content binding; absence stays
+        # honest (no journal -> P3 measured FAIL, not a silent pass).
+        if: always()
+        run: |
+          set -eu
+          CERT_PATH=logs/verify_contract_e2e_cert_path.txt
+          if [ -s "$CERT_PATH" ]; then
+            CERT="$(cat "$CERT_PATH")"
+            if [ -n "$CERT" ] && [ -f "$CERT" ]; then
+              TC="$(jq -r '.trustCommitId // empty' "$CERT")"
+              JOURNAL="data/trusted/journal/$TC.json"
+              if [ -n "$TC" ] && [ -f "$JOURNAL" ]; then
+                cp "$JOURNAL" logs/e2e_trust_journal.json
+                printf '%s\n' "$JOURNAL" > logs/e2e_trust_journal_path.txt
+                echo "journal alias: logs/e2e_trust_journal.json <- $JOURNAL"
+              else
+                echo "declared TrustCommit journal '$JOURNAL' not on disk — honest absence (P3 measured FAIL)"
+              fi
+            fi
+          fi
       - name: "Expose this run's certificate to the evidence artifact (fixed alias)"
         # The certificate lives in this workspace at the vault path recorded in
         # logs/verify_contract_e2e_cert_path.txt, but the evidence artifact
@@ -602,6 +628,11 @@ jobs:
             logs/verify_contract_e2e_report_exit.txt
             logs/verify_contract_e2e_cert_path.txt
             logs/verify_contract_e2e_kernel.out
+            logs/verify_contract_e2e_binary.sha256
+            logs/verify_contract_e2e_cert.sha256
+            logs/verify_contract_e2e_complete.sha256
+            logs/e2e_trust_journal.json
+            logs/e2e_trust_journal_path.txt
             logs/run-manifest.json
             logs/run-manifest.sha256
             logs/ax_proof_state.json

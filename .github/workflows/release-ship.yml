@@ -575,6 +575,225 @@ jobs:
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
           overwrite: true
 
+  # ── launch-evidence — fail-closed launch precondition over the producer's sealed run ─
+  # #1252 ⑧: a release may publish only when the Productization Contract v1 launch
+  # preface (P1-P6, docs/spec/productization_contract_freeze_v1.md section 2.1) is
+  # MEASURED and GO for the exact frozen SHA. This job does not re-prove and does not
+  # run `make verify-contract`: prove runs exactly once per CI run (PRUNE #1,
+  # docs/spec/execution_accounting_contract.md section 16), and this lane has no Rust
+  # lane. It CONSUMES the canonical producer run — axiom-operational-slice for this
+  # same SHA — and re-derives the evidence manifest from that run's sealed artifacts:
+  #   * the producer's G7 receipt, run-manifest, certificate and TrustCommit journal
+  #     now ride its evidence artifact (logs/verify_contract_e2e_complete.sha256,
+  #     logs/e2e_certificate.json, logs/e2e_trust_journal.json), so P1/P2/P3/P5/P6 are
+  #     re-measured against bytes the producer sealed;
+  #   * P4 (ReproductionPass) is not produced by the G7 lane, so the second isolated
+  #     canonical execution runs HERE (make evidence-reproduction), in a fresh state
+  #     root outside this checkout's canonical state — not a second prove of the
+  #     canonical run;
+  #   * the manifest is sealed over this run (make evidence-manifest-seal), then
+  #     RE-DERIVED from the same inputs and byte-compared (make evidence-manifest-verify).
+  # seal/verify require a clean tracked worktree at the frozen SHA and a bin/ax whose
+  # embedded identity matches it, so the producer's bin/ax is restored (sha256-checked
+  # against the G7 receipt) and provenance is re-asserted before sealing. A missing
+  # producer run, a receipt that does not describe the artifacts present, a non-GO
+  # verdict, or a dirty tree is a hard failure: publish cannot run.
+  launch-evidence:
+    needs: [freeze, verify-metadata, verify-binary]
+    if: ${{ !inputs.validation_only && needs.freeze.result == 'success' && needs.verify-metadata.result == 'success' && needs.verify-binary.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify-metadata.outputs.frozen_sha }}
+          fetch-depth: 0
+      - name: Install libpcre3 (bin/ax runtime dlopen dependency)
+        env:
+          # #706: same canonical pin as setup-axiom-toolchain/action.yml and
+          # assemble-bundle. validate_workflow_shell.sh enforces value equality
+          # across every libpcre install step, so this is a controlled copy.
+          AXIOM_PCRE_VERSION: "2:8.39-15build1"
+          AXIOM_PCRE_SHA256: 62b2ea8d178a59495df00b777660377e0fb8d716be3fc552439796f77f515d43
+          AXIOM_PCRE_ASSET: https://github.com/Archright/Axiom/releases/download/supply-pins-libpcre3-8.39-15build1/libpcre3_8.39-15build1_amd64.deb
+        run: |
+          set -euo pipefail
+          if ldconfig -p 2>/dev/null | grep -q 'libpcre\.so\.3'; then
+            echo "libpcre3 present — skip install"
+            exit 0
+          fi
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsSL --retry 3 --retry-all-errors --max-time 60 \
+            -o "$work/libpcre3.deb" "$AXIOM_PCRE_ASSET"
+          printf '%s  %s\n' "$AXIOM_PCRE_SHA256" "$work/libpcre3.deb" | sha256sum -c -
+          [ "$(dpkg-deb -f "$work/libpcre3.deb" Package)" = "libpcre3" ]
+          [ "$(dpkg-deb -f "$work/libpcre3.deb" Version)" = "$AXIOM_PCRE_VERSION" ]
+          [ "$(dpkg-deb -f "$work/libpcre3.deb" Architecture)" = "amd64" ]
+          sudo dpkg -i "$work/libpcre3.deb"
+          ldconfig -p | grep 'libpcre\.so\.3' >/dev/null \
+            || { echo "::error::launch-evidence: libpcre.so.3 absent after install"; exit 1; }
+      # full scope: P4's isolated canonical execution runs the real `ax prove`
+      # (Lean kernel + ircheck + z3), and seal/verify measure the Lean/lake bundle
+      # fingerprint. cache-save-enabled=false: this lane observes evidence, never
+      # publishes build supply.
+      - uses: ./.github/actions/setup-axiom-toolchain
+        with:
+          provision-scope: 'full'
+          cache-save-enabled: 'false'
+          cache-build-source: ${{ needs.verify-metadata.outputs.frozen_sha }}
+      # The producer's sealed bin/ax embeds its COMPILE-TIME absolute source paths
+      # (measured: 126 strings `/home/runner/work/Axiom/Axiom/src/...`, zero
+      # repo-relative). IR attribution strips a cwd prefix and, on any other
+      # absolute path, normalizes to "" (fail-closed), so P4's isolated `ax prove`
+      # yields executed=0 and P4 FAIL unless this checkout sits at the SAME
+      # absolute path the producer compiled at. GitHub-hosted jobs for this
+      # repository all use $GITHUB_WORKSPACE=/home/runner/work/Axiom/Axiom, and
+      # the plan below keeps the evidence job on ubuntu-24.04 (identical image and
+      # HOME) for exactly this reason. A self-hosted runner or a different repo
+      # name would silently break P4 — it fails closed (NO-GO), never passes.
+      - name: Materialize the generated build identity (build_env.nim)
+        # build_env.nim is gitignored and written only by bin/hermetic_build
+        # (config.nims' hermeticPreBuild runs it on every `nim c`, but the
+        # evidence targets compile with --skipProjCfg, so the prebuild never
+        # fires here). Without it the evidence tools cannot compile; with a
+        # .default seed the identity is empty and seal refuses. Generate it
+        # explicitly so VerifierBuildId is the real frozen identity.
+        run: |
+          set -euo pipefail
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off -o:bin/hermetic_build tools/hermetic_build.nim
+          ./bin/hermetic_build --generate-build-env
+          grep -q 'VerifierBuildId\* = "[0-9a-f]\{64\}"' src/generated/build_env.nim \
+            || { echo "::error::launch-evidence: build_env.nim carries no measured VerifierBuildId"; exit 1; }
+      - name: Build the Lean reference extractor (ircheck)
+        # Same canonical supply rule as the producer: the isolated `ax prove` seals
+        # subject binding through proofs/.lake/build/bin/ircheck; a missing extractor
+        # demotes the node to NOT_VERIFIABLE, so P4 (reproduction of a VERIFIED
+        # canonical digest) cannot hold. Lake replays from the checked-out sources.
+        run: lake build ircheck
+        working-directory: proofs
+      - name: Restore the producer's sealed artifacts for this SHA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_SHA: ${{ needs.verify-metadata.outputs.frozen_sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::launch-evidence: $1" >&2; exit 1; }
+          # The producer check-run for this exact SHA must exist and be green: its
+          # artifact is the run this manifest re-derives. A missing or red producer
+          # run is NO evidence, never an inferred pass.
+          gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/axiom-operational-slice.yml/runs?head_sha=$TARGET_SHA&status=success&per_page=50" \
+            > /tmp/producer-runs.json || fail "producer run lookup failed (gh api fatal)"
+          RUN_ID="$(jq -r --arg sha "$TARGET_SHA" \
+            '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")] | sort_by(.run_attempt) | last | .id // empty' \
+            /tmp/producer-runs.json)"
+          [ -n "$RUN_ID" ] || fail "no successful axiom-operational-slice run for $TARGET_SHA — the launch evidence was never produced"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=axiom-operational-slice-evidence" \
+            > /tmp/producer-artifacts.json || fail "artifact listing failed for producer run $RUN_ID"
+          ARTIFACT_ID="$(jq -r '[.artifacts[]] | sort_by(.created_at) | last | .id // empty' /tmp/producer-artifacts.json)"
+          [ -n "$ARTIFACT_ID" ] || fail "producer run $RUN_ID carries no axiom-operational-slice-evidence artifact"
+          mkdir -p /tmp/producer-evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" \
+            > /tmp/producer-evidence.zip || fail "producer evidence download failed"
+          unzip -q -o /tmp/producer-evidence.zip -d /tmp/producer-evidence
+          echo "producer run=$RUN_ID artifact=$ARTIFACT_ID (head_sha=$TARGET_SHA)"
+          # The sealed G7 inventory the manifest refuses to seal without.
+          for f in \
+            logs/verify_contract_e2e_report.json \
+            logs/verify_contract_e2e_report_exit.txt \
+            logs/verify_contract_e2e_cert_path.txt \
+            logs/verify_contract_e2e_kernel.out \
+            logs/verify_contract_e2e_binary.sha256 \
+            logs/verify_contract_e2e_cert.sha256 \
+            logs/verify_contract_e2e_complete.sha256 \
+            logs/verify_contract_e2e_failure_observation.json \
+            logs/run-manifest.json \
+            logs/run-manifest.sha256 \
+            logs/ax_proof_state.json \
+            logs/e2e_certificate.json \
+            logs/e2e_trust_journal.json \
+            build/tmp/r5_failure/logs/ax_proof_state.json; do
+            [ -f "/tmp/producer-evidence/$f" ] || fail "producer artifact missing $f — the evidence is not the sealed G7 run"
+          done
+          # logs/* and data/trusted/{certificates,journal} are untracked (gitignored),
+          # so restoring them does not dirty the tracked worktree seal/verify tests.
+          mkdir -p logs data/trusted/certificates data/trusted/journal build/tmp/r5_failure/logs
+          cp /tmp/producer-evidence/logs/*.json /tmp/producer-evidence/logs/*.txt \
+             /tmp/producer-evidence/logs/*.out /tmp/producer-evidence/logs/*.sha256 logs/
+          cp /tmp/producer-evidence/build/tmp/r5_failure/logs/ax_proof_state.json \
+             build/tmp/r5_failure/logs/ax_proof_state.json
+          # The certificate lives at the vault path the producer recorded; its bytes
+          # are the sealed certificate. The journal entry the certificate names is
+          # carried under a fixed alias and restored to its trustCommitId path so
+          # journalFor() resolves it and P3 measures the sealed claim.
+          CERT="$(cat logs/verify_contract_e2e_cert_path.txt)"
+          cp /tmp/producer-evidence/logs/e2e_certificate.json "$CERT"
+          [ "$(sha256sum "$CERT" | cut -d' ' -f1)" = "$(cat logs/verify_contract_e2e_cert.sha256)" ] \
+            || fail "restored certificate sha256 != producer cert sha256"
+          TC="$(jq -r '.trustCommitId // empty' "$CERT")"
+          [ -n "$TC" ] || fail "restored certificate carries no trustCommitId"
+          cp /tmp/producer-evidence/logs/e2e_trust_journal.json "data/trusted/journal/$TC.json"
+          echo "restored certificate=$CERT journal=data/trusted/journal/$TC.json"
+          # bin/ax must be the producer's sealed binary: the receipt and run-manifest
+          # both bind its sha256, and --check-provenance asserts its embedded identity
+          # equals this frozen tree. download-artifact does not preserve the exec bit,
+          # so copy to the canonical path and chmod (bin/ax is untracked).
+          mkdir -p bin
+          cp /tmp/producer-evidence/bin/ax "$GITHUB_WORKSPACE/bin/ax"
+          chmod +x "$GITHUB_WORKSPACE/bin/ax"
+          EXPECTED_BIN_SHA="$(awk '$2 == "bin/ax" {print $1}' logs/verify_contract_e2e_complete.sha256 | head -1)"
+          [ -n "$EXPECTED_BIN_SHA" ] || fail "G7 receipt has no bin/ax sha256 line"
+          [ "$(sha256sum "$GITHUB_WORKSPACE/bin/ax" | cut -d' ' -f1)" = "$EXPECTED_BIN_SHA" ] \
+            || fail "restored bin/ax sha256 != G7 receipt bin/ax sha256"
+          AXIOM_ROOT="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/bin/ax" --check-provenance \
+            || fail "restored bin/ax provenance FAIL against the frozen tree (SourceCoherence)"
+          # data/verification_scope.lock is TRACKED, so the frozen checkout supplies it
+          # and the artifact must not overwrite it (an overwrite would dirty the tree and
+          # break the seal). Bind it to the receipt here so a divergence names the file
+          # instead of surfacing later as the generic receipt mismatch.
+          EXPECTED_LOCK_SHA="$(awk '$2 == "data/verification_scope.lock" {print $1}' logs/verify_contract_e2e_complete.sha256 | head -1)"
+          [ -n "$EXPECTED_LOCK_SHA" ] || fail "G7 receipt has no data/verification_scope.lock sha256 line"
+          [ "$(sha256sum data/verification_scope.lock | cut -d' ' -f1)" = "$EXPECTED_LOCK_SHA" ] \
+            || fail "tracked data/verification_scope.lock != G7 receipt lock sha256 (the frozen tree is not the tree the producer sealed)"
+      - name: Re-derive the launch evidence (P4 reproduction · seal · verify)
+        env:
+          TARGET_SHA: ${{ needs.verify-metadata.outputs.frozen_sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::launch-evidence: $1" >&2; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$TARGET_SHA" ] \
+            || fail "checkout SHA mismatch (expected frozen $TARGET_SHA)"
+          [ -z "$(git status --porcelain --untracked-files=no)" ] \
+            || fail "tracked worktree is dirty — seal/verify refuse to bind a tree that does not contain its bytes"
+          # P4: the second isolated canonical execution. Absence would leave P4
+          # UNMEASURED (-> NO-GO), so a failure here is a hard failure.
+          make evidence-reproduction
+          # Seal the P1-P6 manifest over this run, then re-derive and byte-compare.
+          make evidence-manifest-seal
+          make evidence-manifest-verify
+          jq -e '.launchVerdict == "GO"' logs/evidence_manifest.json >/dev/null \
+            || fail "launch evidence verdict is not GO (see logs/evidence_manifest.json)"
+          jq -c '{launchVerdict, subject: .subject, predicates: (.predicates | with_entries(.value |= .status))}' \
+            logs/evidence_manifest.json | tee /tmp/launch-evidence-summary.json
+      - name: Upload launch evidence (sealed manifest · reproduction · verdict)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-launch-evidence
+          path: |
+            logs/evidence_manifest.json
+            logs/evidence_manifest.sha256
+            logs/evidence_reproduction.json
+          retention-days: 30
+          if-no-files-found: error
+          # upload-artifact v4+ artifacts are immutable and name-unique per run;
+          # a re-run re-uploads this fixed name — overwrite replaces it
+          # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
+          overwrite: true
+
   # ── assemble-bundle — assemble §1b binary distribution bundle (Phase 6 S3) ──────────
   # bin/ax from ci-bootstrap-artifacts (verify-binary has already asserted provenance·manifest
   # sha256·--version) and the frozen tree's tracked §1b inputs are used to assemble
@@ -834,14 +1053,17 @@ jobs:
   # flow). The App creates the tag at publish time; environment release-authority
   # is still the control confirmation and the App token remains the only writer.
   publish:
-    needs: [freeze, verify-metadata, full-l2, assert-l2-scope, verify-binary, assemble-bundle, attest-bundle]
+    needs: [freeze, verify-metadata, full-l2, assert-l2-scope, verify-binary, launch-evidence, assemble-bundle, attest-bundle]
     # plan notation needs.full_l2 = this file's job id full-l2 (bracket access).
     # assert-l2-scope = compare the callee's executed-job set with the manifest-dependent L2 contract.
     # - the gate is fail-closed, so this job must succeed before publishing.
+    # launch-evidence: the Productization Contract v1 launch preface (P1-P6) must be
+    # sealed and GO for the frozen SHA (fail-closed; #1252 ⑧). This is the ONE gate
+    # between a green verification and an irreversible publish.
     # assemble-bundle and attest-bundle: distribution assets (bundle, SHA256SUMS,
     # manifest, attestation-bundle) must reach this job in a verified state
     # to publish (job not successful = publish impossible, fail-closed).
-    if: ${{ !inputs.validation_only && needs.freeze.result == 'success' && needs.verify-metadata.result == 'success' && needs['full-l2'].result == 'success' && needs.assert-l2-scope.result == 'success' && needs.verify-binary.result == 'success' && needs.assemble-bundle.result == 'success' && needs.attest-bundle.result == 'success' }}
+    if: ${{ !inputs.validation_only && needs.freeze.result == 'success' && needs.verify-metadata.result == 'success' && needs['full-l2'].result == 'success' && needs.assert-l2-scope.result == 'success' && needs.verify-binary.result == 'success' && needs.launch-evidence.result == 'success' && needs.assemble-bundle.result == 'success' && needs.attest-bundle.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release-authority
@@ -1073,7 +1295,7 @@ jobs:
           exit 0
 
   validation-only-assert:
-    needs: [verify-metadata, full-l2, assert-l2-scope, verify-binary, assemble-bundle, attest-bundle, publish]
+    needs: [verify-metadata, full-l2, assert-l2-scope, verify-binary, launch-evidence, assemble-bundle, attest-bundle, publish]
     if: ${{ always() && inputs.validation_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1086,6 +1308,7 @@ jobs:
           L2_RESULT: ${{ needs['full-l2'].result }}
           SCOPE_RESULT: ${{ needs.assert-l2-scope.result }}
           BINARY_RESULT: ${{ needs.verify-binary.result }}
+          LAUNCH_EVIDENCE_RESULT: ${{ needs.launch-evidence.result }}
           ASSEMBLE_BUNDLE_RESULT: ${{ needs.assemble-bundle.result }}
           ATTEST_BUNDLE_RESULT: ${{ needs.attest-bundle.result }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
@@ -1101,6 +1324,7 @@ jobs:
           [ "$L2_RESULT" = "success" ] || fail "full-l2=$L2_RESULT"
           [ "$SCOPE_RESULT" = "success" ] || fail "assert-l2-scope=$SCOPE_RESULT (callee executed-job set contract)"
           [ "$BINARY_RESULT" = "success" ] || fail "verify-binary=$BINARY_RESULT"
+          [ "$LAUNCH_EVIDENCE_RESULT" = "skipped" ] || fail "launch-evidence=$LAUNCH_EVIDENCE_RESULT (validation_only must not seal launch evidence)"
           [ "$ASSEMBLE_BUNDLE_RESULT" = "skipped" ] || fail "assemble-bundle=$ASSEMBLE_BUNDLE_RESULT (validation_only must not assemble for publication)"
           [ "$ATTEST_BUNDLE_RESULT" = "skipped" ] || fail "attest-bundle=$ATTEST_BUNDLE_RESULT (validation_only must not attest for publication)"
           [ "$PUBLISH_RESULT" = "skipped" ] || fail "publish=$PUBLISH_RESULT (validation_only must never publish)"
