@@ -35,6 +35,23 @@ are local-only. G2 was local-only until 2026-12-14, when the
 `axiom-operational-slice` job began executing `make verify-contract-unit`; the
 earlier single-file make-probe step was replaced by that target.
 
+**Erratum (2026-12-15): G2 moved to the `readiness-tests` job.** The target is
+still executed by tracked CI on every `pull_request` / `merge_group` / `push`,
+but from the parallel sibling job `readiness-tests` in the same workflow
+(`needs: []`, starts at t=0), not from the producer job. The producer ->
+`readiness-payload` -> `readiness-verdict` chain is the pole in 8 of 10
+measured batches, so a check that consumes no producer artifact does not belong
+on it. Nothing about G2's enforcement changed: `readiness-verdict` asserts
+`readiness-tests` by positive equality (`result == 'success'`), the required
+context set is unchanged at seven, and no path filter was added. The three
+other independent checks that moved with it are VS-0
+(`tests/ci/test_vs0_admission_aggregate_fail_closed.nim`), the L4
+observation-reuse reader (`tests/ci/test_landing_observe_acceptance.nim`), and
+the VKD recovery unit leg (`tests/cli/test_vkd_recover.nim`). Measured on
+`merge_group` run 49490294420 those four steps were 5 s + 3 s + 33 s + 31 s =
+72 s of producer serial time. The line numbers and the job block in section 3
+below are the pre-move snapshot and are intentionally left as recorded.
+
 The local G1 target failed for a specific and diagnosable reason in the first
 revision. The `tools/build_all_gates.nim` driver used to consult
 `data/debt_registry.json` to skip gate sources that the owner had accepted as
