@@ -571,7 +571,7 @@ suite "toolchain pin atomicity (#1185)":
     check code == 1
     check "toolchain_pin_uses_ref_mismatch" in outp
 
-  test "a PR cannot self-pin against the base action tree":
+  test "a bounded same-PR rotation passes against the base action tree":
     let root = freshFixture("pin_self")
     defer:
       discard runGit(root, "worktree remove --force .tws-base")
@@ -585,7 +585,29 @@ suite "toolchain pin atomicity (#1185)":
     let newPin = runGit(root, "rev-parse HEAD")
     writeFile(root / ".github" / "workflows" / "ci-cache-publisher.yml",
               fixtureCachePublisher(newPin))
-    commitAll(root, "self-pin")
+    commitAll(root, "rotate-pin")
+    let (outp, code) = runShellGate(root, true)
+    check code == 0
+    check "bounded same-PR rotation" in outp
+
+  test "a rotation pin whose parent action tree is not the base fails":
+    let root = freshFixture("pin_self_drift")
+    defer:
+      discard runGit(root, "worktree remove --force .tws-base")
+      removeDir(root)
+    writeFixture(root, FixtureCert, AdmissionTwoWriteJobs, RealJobs, true)
+    let base = runGit(root, "rev-list --max-parents=0 HEAD")
+    discard runGit(root, "worktree add .tws-base " & base)
+    writeFile(root / ".github" / "actions" / "setup-axiom-toolchain" / "action.yml",
+              FixtureAction & "# changed-1\n")
+    commitAll(root, "change-action-1")
+    writeFile(root / ".github" / "actions" / "setup-axiom-toolchain" / "action.yml",
+              FixtureAction & "# changed-2\n")
+    commitAll(root, "change-action-2")
+    let newPin = runGit(root, "rev-parse HEAD")
+    writeFile(root / ".github" / "workflows" / "ci-cache-publisher.yml",
+              fixtureCachePublisher(newPin))
+    commitAll(root, "rotate-pin")
     let (outp, code) = runShellGate(root, true)
     check code == 1
     check "toolchain_pin_not_in_base" in outp
