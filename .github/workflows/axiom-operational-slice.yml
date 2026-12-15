@@ -9,14 +9,14 @@
 # the artifact upload only widens execution (evidence survives a failure).
 # Producers: `tools/ci/run_manifest.jq` + Makefile `verify-contract-release-e2e-full`.
 #
-# DAG: `axiom-operational-slice`, `static-gates`, and `kani-c3-refutation` are
-# PARALLEL lanes (no `needs:` between them). `readiness-payload` joins the
-# PRODUCER only, because every step it runs consumes producer artifacts and
-# nothing else, so its work starts the moment the producer's uploads exist.
-# `readiness-verdict` is the only required context this file contributes and the
-# single join over the whole graph: it asserts all dependencies by positive
-# equality and republishes the decision. It computes nothing, so it costs
-# seconds rather than the payload's 160-175 s.
+# DAG: `axiom-operational-slice`, `static-gates`, `kani-c3-refutation`, and
+# `readiness-tests` are PARALLEL lanes (no `needs:` between them).
+# `readiness-payload` joins the PRODUCER only, because every step it runs
+# consumes producer artifacts and nothing else, so its work starts the moment
+# the producer's uploads exist. `readiness-verdict` is the only required context
+# this file contributes and the single join over the whole graph: it asserts all
+# dependencies by positive equality and republishes the decision. It computes
+# nothing, so it costs seconds rather than the payload's 120-175 s.
 # A check added to a lane is absorbed by the join's wait - it costs the max of
 # the DAG, not the sum. A check added to a job that sits between evidence and
 # verdict extends the merge queue's wall clock by its full duration. That is the
@@ -835,6 +835,149 @@ jobs:
           set -euo pipefail
           make local-verify-static-ci
 
+  # readiness-tests - the readiness decision test suite, moved OFF the evidence ->
+  # verdict path onto its own PARALLEL lane (needs: [], starts at t=0).
+  #
+  # The suite is ~51 s measured on merge_group 49386513008 and it consumes NO
+  # producer artifact: every case installs its own fixtures / runs the collector
+  # in a sandbox (tests/ci/test_readiness_verdict_mapping.nim,
+  # tests/ci/test_readiness_collect_independence.nim). It sat inside
+  # `readiness-payload` only because that job happened to hold the binaries the
+  # suite needs, which made it a serial +51 s on the merge queue's critical path
+  # (producer -> readiness-payload -> readiness-verdict). Here it runs beside the
+  # producer, and `readiness-verdict` still asserts this job's result by POSITIVE
+  # EQUALITY, so a failed or skipped suite can never read as a green verdict. The
+  # job is NOT a required context (the required set stays at seven); the
+  # guarantee is enforced through `readiness-verdict`'s `needs:` assertion,
+  # exactly as `static-gates` and `kani-c3-refutation` are. Per this file's
+  # placement rule (header: "new checks belong on a lane, never on the path
+  # between the evidence producer and the verdict"), the lane is absorbed by the
+  # join's wait instead of extending it by its full duration.
+  #
+  # Prerequisites the suite hard-requires (it does NOT build them itself):
+  #   * bin/ax                    - `check fileExists` / tests/config.nims:8 ->
+  #                                 supply block below (same producer supply
+  #                                 policy: S5 gate + ci-compile authority)
+  #   * bin/readiness_collect_ci  - CollectorBin in the independence test
+  #   * bin/readiness_start_gate  - GateBin; it also builds bin/readiness_evaluator
+  #                                 at run time, but the suite's own
+  #                                 `check fileExists(EvaluatorBin)` runs BEFORE
+  #                                 any gate invocation, so it is built here too.
+  # Fixture swaps and decision-record restores mutate only THIS job's checkout;
+  # the required verdict reads the readiness-verdict-evidence artifact produced
+  # by `readiness-payload`, never anything written here.
+  readiness-tests:
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-axiom-toolchain
+        id: setup-tc
+        with:
+          cache-build-source: ${{ github.sha }}
+      - name: "S5 gate: B-verified supply-reuse eligibility (5-member SHA-256 + 4x SourceCoherence)"
+        id: s5-gate
+        if: steps.setup-tc.outputs.b-cache-hit == 'true'
+        env:
+          EXPECT_B_IDENTITY: ${{ steps.setup-tc.outputs.b-identity }}
+          EXPECT_B_KEY: ${{ steps.setup-tc.outputs.b-key }}
+        run: |
+          set -uo pipefail
+          probe_fail=0
+          if [ ! -f build/.axiom-b-fingerprint.json ]; then
+            echo "[S5] gate: FAIL - build/.axiom-b-fingerprint.json missing; eligibility withheld"
+            probe_fail=1
+          elif ! jq -e --arg bsha "$EXPECT_B_IDENTITY" --arg bkey "$EXPECT_B_KEY" \
+            '.schema == "axiom-b-fingerprint-v1" and .buildSha == $bsha and .bKey == $bkey' \
+            build/.axiom-b-fingerprint.json >/dev/null 2>&1; then
+            echo "[S5] gate: FAIL - fingerprint manifest identity mismatch; eligibility withheld"
+            probe_fail=1
+          else
+            for f in bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas proofs/.lake/build/bin/ircheck; do
+              if [ ! -x "$f" ]; then
+                echo "[S5] gate: FAIL - required supply binary missing or not executable: $f"
+                probe_fail=1
+              else
+                exp_sha="$(jq -r --arg k "$f" '.files[$k] // empty' build/.axiom-b-fingerprint.json 2>/dev/null || true)"
+                act_sha="$(sha256sum "$f" | cut -d' ' -f1)"
+                if [ -z "$exp_sha" ] || [ "$exp_sha" != "$act_sha" ]; then
+                  echo "[S5] gate: FAIL - SHA-256 mismatch for $f (expected=$exp_sha actual=$act_sha)"
+                  probe_fail=1
+                fi
+              fi
+            done
+          fi
+          for b in bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas; do
+            if [ -x "$b" ] && AXIOM_ROOT= "$b" --check-provenance >/dev/null 2>&1; then
+              echo "[S5] gate: OK - restored $b embedded BuildSourceHash == live trusted tree"
+            else
+              echo "[S5] gate: FAIL - restored $b provenance mismatch (SourceCoherence FATAL); eligibility withheld"
+              probe_fail=1
+            fi
+          done
+          if [ "$probe_fail" -eq 0 ]; then
+            echo "s5-skip=true" >> "$GITHUB_OUTPUT"
+            echo "[S5] gate: ELIGIBLE - 5/5 SHA-256 digests and 4/4 SourceCoherence probes passed; 4-binary recompile skipped"
+          else
+            echo "[S5] gate: DISCARD - purging B-cache paths to enforce clean cold build"
+            rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
+            rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
+          fi
+      - name: Build the release verifier (ci-compile authority)
+        env:
+          AXIOM_S5_BUILD_SKIP: ${{ steps.s5-gate.outputs.s5-skip == 'true' && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          if [ "$AXIOM_S5_BUILD_SKIP" = "1" ]; then
+            echo "SUPPLY REUSE - verified payload restored; measuring build_env.nim VerifierBuildId then skipping 4-binary recompile (J3 3.1)"
+            make -f ci/checker.mk ci-compile-hermetic-measure
+            AXIOM_S5_BUILD_SKIP=1 make ci-compile -j4
+          else
+            echo "S5 COLD BUILD - verified supply absent; purging residual B-cache paths and compiling from clean state with -j4"
+            rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
+            rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
+            make ci-compile -j4
+          fi
+      - name: Restore tracked build metadata after make build
+        run: git restore src/generated/build_metadata.json
+      - name: "Build the readiness test prerequisites (collector, gate, evaluator)"
+        # Same compile commands the payload job runs (collector at its "Collect
+        # R1-R8" step, gate at its "Run the readiness gate" step); the evaluator
+        # is built the way the gate's compileEvaluator does it, so the suite's
+        # own `check fileExists` holds before any case runs. Fail-closed: a
+        # compile failure is red here, and readiness-verdict asserts this job.
+        run: |
+          set -euo pipefail
+          AXIOM_HERMETIC_BUILDING=1 nim c --path:src -d:release --hints:off --nimcache:build/nimcache/readiness_collect -o:bin/readiness_collect_ci tools/ci/readiness_collect_ci.nim
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_gate -o:bin/readiness_start_gate src/gate/runners/readiness_start_gate.nim
+          nim c --hints:off -o:bin/readiness_evaluator tools/readiness_evaluator.nim
+      - name: "Readiness decision test suite (3^8 property + golden + verdict mapping + collector independence)"
+        # Each test compiled and run separately (the DEBT#508 / L4 step
+        # pattern — unique nimcache, -o:build/…): the 3^8 property
+        # sweep + golden fixture (readiness_policy_test), the R8
+        # prepare-order machine check, the observed-state vs outcome
+        # classification (decision algebra), and the two contract tests
+        # (verdict→exit mapping, collector independence). tests/config.nims
+        # asserts bin/ax exists before any tests/ compile — satisfied by the
+        # supply step above.
+        run: |
+          set -euo pipefail
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_verdict_mapping -o:build/readiness_verdict_mapping tests/ci/test_readiness_verdict_mapping.nim
+          ./build/readiness_verdict_mapping
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_collect_independence -o:build/readiness_collect_independence tests/ci/test_readiness_collect_independence.nim
+          ./build/readiness_collect_independence
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_policy_test -o:build/readiness_policy_test tests/readiness/readiness_policy_test.nim
+          ./build/readiness_policy_test
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_r8_sequence_test -o:build/readiness_r8_sequence_test tests/readiness/readiness_r8_sequence_test.nim
+          ./build/readiness_r8_sequence_test
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_outcome_test -o:build/readiness_outcome_test tests/unit/test_readiness_outcome_test.nim
+          ./build/readiness_outcome_test
+
   # kani-c3-refutation - the SPEC-SERDE-ISF64-AP refutation lane (ADR-0056).
   # A sibling lane (no needs:) so it runs on the workflow's existing
   # pull_request / merge_group / main-push / workflow_dispatch triggers and is
@@ -1046,6 +1189,11 @@ jobs:
   # atomic job split inside this workflow - the two check identities
   # (`axiom-operational-slice`, `readiness-verdict`) are unchanged, and this
   # PR's own run of `readiness-verdict` self-validates the new graph.
+  # Suite split (2026-12-15): the ~51 s readiness decision test suite that used
+  # to sit here consumed no producer artifact, so it moved to its own parallel
+  # `readiness-tests` lane (above). Every step below now consumes the producer's
+  # artifacts, as this comment already claimed; the suite's result is asserted
+  # by `readiness-verdict` alongside this job's.
   readiness-payload:
     needs: [axiom-operational-slice]
     if: ${{ !cancelled() }}
@@ -1234,27 +1382,6 @@ jobs:
           AXIOM_CI=1 AXIOM_CI_PRESERVE_CACHE=1 AXIOM_CI_REPO_HEAD="$GITHUB_SHA" \
             AXIOM_CI_TREE_DIGEST="$(printf '%s' "$(git ls-tree -r HEAD)" | sha256sum | cut -d' ' -f1)" \
             ./bin/readiness_start_gate
-      - name: "Readiness decision test suite (3^8 property + golden + verdict mapping + collector independence)"
-        # Each test compiled and run separately (the DEBT#508 / L4 step
-        # pattern above — unique nimcache, -o:build/…): the 3^8 property
-        # sweep + golden fixture (readiness_policy_test), the R8
-        # prepare-order machine check, the observed-state vs outcome
-        # classification (decision algebra), and the two contract tests
-        # (verdict→exit mapping, collector independence). tests/config.nims
-        # asserts bin/ax exists before any tests/ compile — satisfied by the
-        # supply step above.
-        run: |
-          set -euo pipefail
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_verdict_mapping -o:build/readiness_verdict_mapping tests/ci/test_readiness_verdict_mapping.nim
-          ./build/readiness_verdict_mapping
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_collect_independence -o:build/readiness_collect_independence tests/ci/test_readiness_collect_independence.nim
-          ./build/readiness_collect_independence
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_policy_test -o:build/readiness_policy_test tests/readiness/readiness_policy_test.nim
-          ./build/readiness_policy_test
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_r8_sequence_test -o:build/readiness_r8_sequence_test tests/readiness/readiness_r8_sequence_test.nim
-          ./build/readiness_r8_sequence_test
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_outcome_test -o:build/readiness_outcome_test tests/unit/test_readiness_outcome_test.nim
-          ./build/readiness_outcome_test
       - name: "Step summary: the readiness decision record"
         # Visible verdict/conditions record on the check run — the same JSON
         # artifact uploaded below.
@@ -1299,14 +1426,15 @@ jobs:
   # below always executes and names the reason, and it can never turn a failed
   # lane into a green verdict. The assertion is a `run:` guard, not an `if:`.
   #
-  # static-gates and kani-c3-refutation are dependencies because the DAG has to
-  # carry each lane's verdict into a REQUIRED context, and this job is that
-  # context. That is no longer a serialization of those lanes with the payload:
-  # this job starts when the LAST of (payload, gate set, Kani C3 refutation)
-  # ends, so whichever lane is shorter is absorbed by the other instead of being
-  # added to it. The Kani lane publishes no separate required context.
+  # static-gates, kani-c3-refutation, and readiness-tests are dependencies
+  # because the DAG has to carry each lane's verdict into a REQUIRED context,
+  # and this job is that context. That is no longer a serialization of those
+  # lanes with the payload: this job starts when the LAST of (payload, gate set,
+  # Kani C3 refutation, readiness test suite) ends, so whichever lane is shorter
+  # is absorbed by the others instead of being added to them. None of those
+  # lanes publishes a separate required context.
   readiness-verdict:
-    needs: [readiness-payload, static-gates, kani-c3-refutation]
+    needs: [readiness-payload, static-gates, kani-c3-refutation, readiness-tests]
     if: ${{ !cancelled() }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 10
@@ -1324,7 +1452,8 @@ jobs:
           r='${{ needs.readiness-payload.result }}'
           g='${{ needs.static-gates.result }}'
           k='${{ needs.kani-c3-refutation.result }}'
-          echo "dependency verdicts: readiness-payload=$r static-gates=$g kani-c3-refutation=$k"
+          t='${{ needs.readiness-tests.result }}'
+          echo "dependency verdicts: readiness-payload=$r static-gates=$g kani-c3-refutation=$k readiness-tests=$t"
           if [ "$r" != "success" ]; then
             echo "BLOCKED: readiness-payload result is '$r' (required: success) - the readiness evidence chain did not run or did not pass"
             exit 1
@@ -1335,6 +1464,10 @@ jobs:
           fi
           if [ "$k" != "success" ]; then
             echo "BLOCKED: kani-c3-refutation result is '$k' (required: success) - the expected FAIL evidence did not validate"
+            exit 1
+          fi
+          if [ "$t" != "success" ]; then
+            echo "BLOCKED: readiness-tests result is '$t' (required: success) - the readiness decision test suite did not run or did not pass"
             exit 1
           fi
       - name: Restore the readiness decision artifact (same run, needs-scoped)
