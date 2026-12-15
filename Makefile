@@ -930,49 +930,84 @@ check-push-admissibility-integrity: bin/push_admission_integrity_gate ## Declare
 # then execute the frozen binaries read-only (fail-closed when missing).
 # Side effect: the first serial compile also warms hermeticPreBuild artifacts
 # (bin/hermetic_build etc.), closing the fresh-checkout parallel build hole.
+#
+# Serial prewarm of config.nims' hermetic toolchain (DEBT#457 class).
+# hermeticPreBuild runs on EVERY `nim c` and lazily relinks bin/hermetic_build,
+# bin/sync_topology and bin/decision_binding_checker when they are absent or
+# stale. The compiles above use -d:AXIOM_GATE_BOND=1, which SKIPS that block, so
+# on a cold CI checkout the tools are still missing when the fan-out opens. Both
+# lanes (g2g6g4 and g1's bin/purity_check prerequisite, which builds in the main
+# tree) then enter hermeticPreBuild concurrently and race the relink of the same
+# output path (measured: g2g6g4 exit 2, `ld: final link failed` on
+# bin/decision_binding_checker, merge-queue run 49575157642). Building the three
+# tools here, serially, before fan-out closes the race for both lanes at once
+# and keeps G1 and g2g6g4 parallel (G1's ~315 s cold dominates, so serializing
+# the pair would cost more). AXIOM_HERMETIC_BUILDING=1 makes these compiles skip
+# the prebuild (no recursion); sync_topology and the decision checker are then
+# executed once so config.nims' mtime guard sees fresh binaries in every lane.
 verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT#457) + release bin/ax seed (DEBT#481)
 	$(NIM) c -r --hints:off -d:AXIOM_GATE_BOND=1 -d:skipImportLint --skipUserCfg --out:bin/feature_manifest_generator tools/feature_manifest_generator.nim ensure
 	$(NIM) c -r --hints:off -d:AXIOM_GATE_BOND=1 -d:skipImportLint --skipUserCfg --out:bin/sync_certs tools/sync_certs.nim --ensure
-	# DEBT#481 residual closure: fan-out 중 bin/ax 작성자를 0으로 만든다. tests/config.nims는
-	# 컴파일 시점에 bin/ax 존재를 quit(1) 가드하므로 g2/g6g4는 이 직렬 시드에 의존하고,
-	# g7-consume은 시드 직후라 재링크하지 않는다(아래 consume의 freshness skip 참조).
-	# g1은 격리 worktree 안에서 빌드하므로 무관하다.
-	@if [ -L bin/ax ]; then echo "artifacts: bin/ax is the bootstrap CAS stable entry — seed skipped (A-1)"; else $(NIM) c -d:release --hints:off --nimcache:$(VC_NIMCACHE_g7) -o:bin/ax src/cli/main.nim; fi
+	# DEBT#481 residual closure: reduce bin/ax writers during fan-out to zero.
+	# tests/config.nims guards on bin/ax existence at compile time and calls
+	# quit(1) when it is missing, so g2/g6g4 depend on this serial seed. g1
+	# builds inside its isolated worktree and is unaffected.
+	#
+	# Do NOT relink bin/ax (provenance-based, content-deterministic): CI runs
+	# ci-compile before this target and supplies the authoritative bin/ax, then
+	# binds that binary's SHA into the G7 evidence. Recompiling here would
+	# change the binary bytes even for identical sources (--nimcache path and
+	# timestamp) and invalidate the producer evidence. So when bin/ax is
+	# executable and passes --check-provenance, skip the seed; only build a
+	# local standalone binary when it is absent or provenance fails. A symlink
+	# (the CAS stable entry) is likewise skipped.
+	@if [ -L bin/ax ]; then echo "artifacts: bin/ax is the bootstrap CAS stable entry — seed skipped (A-1)"; \
+	elif [ -x bin/ax ] && bin/ax --check-provenance >/dev/null 2>&1; then \
+	  echo "artifacts: bin/ax provenance OK — seed skipped (CI/fresh build preserved)"; \
+	else \
+	  echo "artifacts: bin/ax absent or provenance FAILED — building release seed"; \
+	  $(NIM) c -d:release --hints:off --nimcache:$(VC_NIMCACHE_g7) -o:bin/ax src/cli/main.nim; \
+	fi
+	@echo "artifacts: prewarming hermetic toolchain serially (hermetic_build, sync_topology, decision_binding_checker)"
+	@AXIOM_HERMETIC_BUILDING=1 $(NIM) c --hints:off -o:bin/hermetic_build tools/hermetic_build.nim
+	@AXIOM_HERMETIC_BUILDING=1 $(NIM) c --hints:off -o:bin/sync_topology tools/sync_topology.nim
+	@AXIOM_HERMETIC_BUILDING=1 $(NIM) c --hints:off -o:bin/decision_binding_checker tools/decision_binding_checker.nim
+	@bin/sync_topology >/dev/null
+	@bin/decision_binding_checker >/dev/null
 
-# verify-contract fan-out (PRUNE #1 — shared canonical proof artifact): in CI,
-# verify-integration runs verify-contract-release-e2e-full (producer, which
-# persists logs/verify_contract_e2e_report.json; logs/ax_proof_state.json is
-# written by the prove itself) immediately before this target, so g7 consumes
-# that canonical result instead of re-running the identical prove — the
-# --target normalizeMaxWorkers prove now executes ONCE per CI run. Fail-closed:
-# verify-contract-release-e2e-consume falls back to the non-full e2e prove path
-# when either artifact is missing (local standalone runs). Duplication record +
-# artifact contract: docs/spec/execution_accounting_contract.md §16.
-# verify-contract g7 split switch (Slice 3-AF-2): CONTRACT_SKIP_G7=1 drops the
-# g7 fan-out line (below) and the g7 entry in the status-verification loop,
-# leaving the artifact-free subtargets g2/g1/g6g4 — the parallel
-# verify-contract surface. g7-consume STAYS in the serial path (the producer
-# workspace): consumption rights require the producer's canonical proof
-# artifacts (logs/verify_contract_e2e_report.json + logs/ax_proof_state.json,
-# written by the immediately-preceding e2e-full step in the SAME run); in a
-# run without them it would silently degrade to the fallback prove path —
-# re-running the identical --target normalizeMaxWorkers prove a second time
-# (Slice 3-AF-2; artifact contract: docs/spec/execution_accounting_contract.md
-# §16). Default 0: unset/0 keeps the historical fan-out byte-for-byte; the
-# wait + status-verification + fail-closed (missing .status = FAIL) structure
-# is identical in both branches (make-level ifeq, NOT recipe-level — a
-# conditional inside the \ -joined fan-out chain is swallowed into the shell
-# script, tested 2026-09-17).
-CONTRACT_SKIP_G7 ?= 0
+# verify-contract fan-out (PRUNE #1 — shared canonical proof artifact): G7-full
+# is the producer. It runs the single --target normalizeMaxWorkers prove and
+# seals the evidence (logs/verify_contract_e2e_report.json,
+# logs/ax_proof_state.json, logs/run-manifest.json + receipt). G7-consume then
+# re-derives the projection from those artifacts and byte-compares it against the
+# sealed manifest — it never re-proves. Because consume REQUIRES fresh evidence
+# from the same checkout, verify-contract runs full BEFORE consume, serially;
+# there is no fallback prove path (a missing/!= receipt is a hard FAIL, not a
+# silent re-run). Duplication record + artifact contract:
+# docs/spec/execution_accounting_contract.md §16.
+# verify-contract is the single canonical entrypoint and the ONLY execution
+# path for all four GO-contract buckets (G1, G2, G6·G4, G7). It is NOT
+# splittable: a run that prints the ENFORCED banner while skipping a bucket is
+# exactly the fail-open this target exists to prevent. The former
+# CONTRACT_SKIP_G7 switch (Slice 3-AF-2) let a caller drop G7 and still print
+# success; it is removed outright rather than defaulted-off, because a
+# reachable switch is a reachable hole.
+#
+# Execution order is fixed and fail-closed:
+#   1. verify-contract-artifacts  (serial prebuild; fails the whole run if it fails)
+#   2. g2 / g1 / g6g4             (parallel fan-out; every .status must read exactly "0")
+#   3. verify-contract-release-e2e-full     (G7 producer: the single prove)
+#   4. verify-contract-release-e2e-consume  (G7 consumer: re-derives + byte-compares)
+# Step 4 requires step 3's sealed evidence from THIS run, so it can never be a
+# parallel sibling of steps 2 — the producer has to finish before the consumer
+# starts, or the consumer degrades into a second prove (PRUNE #1 violation).
 # Contract fan-out membership — ONE list drives both the backgrounding and the
-# status-verification loop. This block used to be an if/else whose two branches
-# duplicated the entire fan-out body; the copies had already drifted (DEBT#481
-# pinned the second one), so there was no single definition point to reason about.
-ifeq ($(CONTRACT_SKIP_G7),1)
-CONTRACT_FANOUT_TARGETS := g2 g1 g6g4
-else
-CONTRACT_FANOUT_TARGETS := g2 g1 g6g4 g7
-endif
+# status-verification loop. G2 and G6/G4 share one serial lane (g2g6g4) because
+# their `nim c` invocations both trigger the config.nims hermetic prebuild, which
+# relinks shared bin/ tools; two concurrent lanes race that relink on a cold
+# checkout (measured merge-queue run 49563795946, g6g4 exit 2 "Permission
+# denied"). G1 is a separate lane: it runs in an isolated worktree.
+CONTRACT_FANOUT_TARGETS := g2g6g4 g1
 
 # verify-contract fan-out nimcache isolation (DEBT#481).
 # MUST NOT live under build/nimcache/: reason it was isolated in the first place
@@ -1008,14 +1043,16 @@ define contract_fanout
 	( echo $$$$ > .verify-contract-logs/$(1).pid; $(3)$(MAKE) $(2) > .verify-contract-logs/$(1).log 2>&1; echo $$? > .verify-contract-logs/$(1).status ) &
 endef
 
-verify-contract: verify-contract-artifacts ## Productization Contract Preservation — 유일한 canonical local entrypoint (PARALLEL, g7-consume excluded when CONTRACT_SKIP_G7=1)
-	@echo "=== [verify-contract] Productization Contract Preservation (GO 계약 회귀 방어) — PARALLEL ==="
+.PHONY: verify-contract verify-contract-artifacts verify-contract-serial \
+        verify-contract-unit verify-invariant-mutation verify-scenario-oracles \
+        verify-contract-g2-g6g4
+verify-contract: verify-contract-artifacts ## Productization Contract Preservation — the only canonical entrypoint (artifacts -> parallel G1/G2/G6G4 -> G7-full -> G7-consume)
+	@echo "=== [verify-contract] Productization Contract Preservation (GO contract regression defense) ==="
 	@rm -rf .verify-contract-logs
 	@mkdir -p .verify-contract-logs
-	$(call contract_fanout,g2,verify-contract-unit,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
+	@echo "--- parallel fan-out: $(CONTRACT_FANOUT_TARGETS) ---"
+	$(call contract_fanout,g2g6g4,verify-contract-g2-g6g4,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
 	$(call contract_fanout,g1,verify-invariant-mutation,) \
-	$(call contract_fanout,g6g4,verify-scenario-oracles,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
-	$(if $(filter 0,$(CONTRACT_SKIP_G7)),$(call contract_fanout,g7,verify-contract-release-e2e-consume,AXIOM_VERIFY_CONTRACT_FANOUT=1 )) \
 	wait; \
 	FAIL=0; \
 	for target in $(CONTRACT_FANOUT_TARGETS); do \
@@ -1023,16 +1060,33 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 	    echo "[FAIL] $$target (status file missing — evidence lost)"; FAIL=$$((FAIL+1)); \
 	  else \
 	    status=$$(cat .verify-contract-logs/$$target.status); \
-	    if [ "$$status" -ne 0 ]; then \
-	      echo "[FAIL] $$target (exit code: $$status)"; cat .verify-contract-logs/$$target.log; FAIL=$$((FAIL+1)); \
-	    else \
+	    if [ "$$status" = "0" ]; then \
 	      echo "[PASS] $$target"; \
+	    else \
+	      echo "[FAIL] $$target (status: '$$status')"; cat .verify-contract-logs/$$target.log; FAIL=$$((FAIL+1)); \
 	    fi; \
 	  fi; \
 	done; \
 	rm -rf .verify-contract-logs; \
-	if [ "$$FAIL" -gt 0 ]; then echo "❌ verify-contract: $$FAIL subtarget(s) failed"; exit 1; fi; \
-	echo "✅ verify-contract PASSED — Productization Contract Preservation ENFORCED (parallel)"
+	if [ "$$FAIL" -gt 0 ]; then echo "❌ verify-contract: $$FAIL subtarget(s) failed"; exit 1; fi
+	@$(MAKE) --no-print-directory verify-contract-release-e2e-full
+	@$(MAKE) --no-print-directory verify-contract-release-e2e-consume
+	@echo "✅ verify-contract PASSED — Productization Contract Preservation ENFORCED (G1·G2·G6G4·G7)"
+
+# G2 and G6/G4 share ONE lane, run as a serial pair. They are NOT independent:
+# both compile with `nim c` in the same checkout, and every `nim c` evaluates
+# config.nims' hermeticPreBuild, which builds and then execs the shared
+# bin/sync_topology (and bin/decision_binding_checker) with an existence + mtime
+# freshness guard. On a cold CI checkout those binaries do not exist yet, so two
+# concurrent members race the relink+exec and one dies with
+# `${bin}: Permission denied` (measured: merge queue run 49563795946, g6g4
+# exit 2). Serializing the pair removes the race, and it costs nothing on the
+# critical path because G1 (isolated worktree, ~315 s cold) dominates the lane.
+# AXIOM_VERIFY_CONTRACT_FANOUT still freezes feature_manifest_generator and
+# sync_certs so neither member relinks them.
+verify-contract-g2-g6g4:
+	@$(MAKE) --no-print-directory verify-contract-unit || exit 1
+	@$(MAKE) --no-print-directory verify-scenario-oracles || exit 1
 
 verify-contract-serial: ## Productization Contract Preservation — serial baseline (for D3 cross-check)
 	@echo "=== [verify-contract-serial] Productization Contract Preservation — SERIAL baseline ==="
@@ -1074,6 +1128,13 @@ verify-invariant-mutation: bin/purity_check ## G1 — invariant mutation harness
 	@bin/purity_check --warm-nimcache --exec-cmd 'bash tools/invariant_mutation_harness.sh'
 	@echo "✅ verify-invariant-mutation PASSED — M1·M2·M3 died"
 
+# G4 checker: the fixture's compile must fail for the RIGHT reason. The old
+# recipe accepted ANY non-zero compile as a pass, so a broken import or missing
+# compiler masqueraded as a fail-closed rejection. This checker runs the pinned
+# compiler itself and asserts exit 1 + the exact private-field diagnostic.
+build/check_forge_receipt_reject: tests/ci/check_forge_receipt_reject.nim $(SRC_LINKED_TOOL_SRCS)
+	$(NIM) c $(NIM_TOOL_FLAGS) --skipUserCfg -o:$@ $<
+
 # G6·G4 — scenario 5/6 oracle + negative compile-reject(fail-closed) DATA-FLOW 검증.
 verify-scenario-oracles: ## G6·G4 — runtime/reference boundary DATA-FLOW + fail-closed oracles
 	@echo "=== [verify-scenario-oracles] GAP-B scenario 5/6 oracles + G4 fail-closed ==="
@@ -1088,92 +1149,41 @@ verify-scenario-oracles: ## G6·G4 — runtime/reference boundary DATA-FLOW + fa
 		echo "     -- $$t"; \
 		$(NIM) c -r --hints:off --nimcache:$(VC_NIMCACHE_g6g4) "$$t" || exit 1; \
 	done
-	@echo "  -- tests/negative/forge_receipt_external.nim — compile must FAIL (fail-closed, G4)"
-	@if $(NIM) c --hints:off --nimcache:$(VC_NIMCACHE_g6g4) tests/negative/forge_receipt_external.nim >/dev/null 2>&1; then \
-		echo "❌ forge_receipt_external.nim compiled successfully — expected REJECT (fail-open!)"; \
-		exit 1; \
-	else \
-		echo "  ✅ forge_receipt_external.nim correctly REJECTED at compile (fail-closed)"; \
-	fi
+	@echo "  -- tests/ci/check_forge_receipt_reject.nim — compiler must REACH the initializer and reject the fixture (G4)"
+	@$(MAKE) --no-print-directory build/check_forge_receipt_reject
+	@build/check_forge_receipt_reject "$(NIM)" "$(VC_NIMCACHE_g6g4)/forge-receipt-reject"
 	@echo "✅ verify-scenario-oracles PASSED"
 
-# G7 — release product E2E: 동일 release bin/ax 로 prove→persist→verify/report/status.
-# release bin/ax 는 필요시 빌드한 후 이진 identity 를 고정한다.
-# Preflight: always rebuild release bin/ax from current source (no runtime self-rebuild;
-# ensures E2E tests the current build, not a stale artifact).
-verify-contract-release-e2e: ## G7 — release bin/ax product E2E (same executable)
-	@echo "=== [verify-contract-release-e2e] G7 release product E2E ==="
-	$(NIM) c -d:release --hints:off --nimcache:$(VC_NIMCACHE_g7) -o:bin/ax src/cli/main.nim || exit 1
-	@echo "  -- executable identity:"; sha256sum bin/ax
-	@echo "  -- ax scope hash"; bin/ax scope hash || exit 1
-	@echo "  -- ax prove (fresh proof state; report/status depend on this generated state)"; bin/ax prove --target normalizeMaxWorkers || exit 1
-	@echo "  -- ax report --json (canonical projection)"; bin/ax report --json || exit 1
-	@echo "  -- ax status --json (product state)"; bin/ax status --json || exit 1
+# Standalone and serial entry: build the release executable, then use the
+# same producer and consumer as the aggregate. The toolchain is provisioned.
+verify-contract-release-e2e: verify-e2e-reset-evidence ## G7 — build, run G7-full once, then consume
+	@$(MAKE) --no-print-directory ci-compile AXIOM_S5_BUILD_SKIP=0
+	@lake --dir proofs build ircheck
+	@$(MAKE) --no-print-directory verify-contract-release-e2e-full
+	@$(MAKE) --no-print-directory verify-contract-release-e2e-consume
 	@echo "✅ verify-contract-release-e2e PASSED"
 
-# G7-consume — shared canonical proof artifact consumer (PRUNE #1).
-# verify-integration runs verify-contract-release-e2e-full (the producer) BEFORE
-# this fan-out in the same CI job; g7 therefore consumes the producer's canonical
-# report/state instead of re-proving: the --target normalizeMaxWorkers prove now
-# runs ONCE per CI run (previously e2e-full and the g7 non-full e2e each ran the
-# identical prove — input-identical only while the target cert stays non-
-# promotable; consuming the artifact removes that conditionality entirely).
-#   Artifacts: logs/verify_contract_e2e_report.json (report persisted by the
-#   producer) + logs/ax_proof_state.json (persisted canonical state, written by
-#   the prove itself via persistAxProofState). logs/ is gitignored — artifacts
-#   are per-run ephemeral, same-run by construction within one CI job.
-#   Fail-closed guard: BOTH must exist. If either is missing, fall back to the
-#   non-full e2e prove path (below) — local standalone `make verify-contract`
-#   keeps working without a prior producer run.
-#   Consumer assertions on the saved artifact mirror the producer's jq checks:
-#   (a) schemaVersion=="axiom.report.v1", (b) exactly-1 row for the requested
-#   --target node (the --target contract invariant "exactly the selected target
-#   node(s)", kept tied to the contract), (c) 6-key report<->state equality.
-#   Report-exit consistency is NOT re-checked here: the saved report artifact
-#   carries no prove exit code — the producer already asserted it at capture.
-#   A-1 (runtime-aware audit 2026-09-08): the unconditional rebuild below
-#   existed for G7's same-executable guarantee + (pre-PRUNE) re-prove; PRUNE #1
-#   already moved proof consumption to the shared canonical artifact, and a
-#   CAS-symlinked bin/ax stable entry IS the same executable e2e-full proved
-#   with — the guarantee is preserved by testing that artifact. The rebuild is
-#   therefore conditional: skipped when bin/ax is the CAS stable entry
-#   (symlink); run only when bin/ax is missing or a plain file (local standalone
-#   `make verify-contract`).
-verify-contract-release-e2e-consume: ## G7 — release product E2E consuming the shared canonical proof artifact (PRUNE #1)
-	@echo "=== [verify-contract-release-e2e-consume] G7 release product E2E (shared canonical proof artifact) ==="
-	@if [ -L bin/ax ]; then echo "g7: bin/ax is the bootstrap CAS stable entry — rebuild skipped (A-1)"; \
-	elif [ -n "$$(find src config -name '*.nim' -newer bin/ax -print -quit)" ]; then echo "g7: bin/ax stale — rebuild (standalone path)"; $(NIM) c -d:release --hints:off --nimcache:$(VC_NIMCACHE_g7) -o:bin/ax src/cli/main.nim || exit 1; \
-	else echo "g7: bin/ax fresh (serial seed by verify-contract-artifacts, DEBT#481) — rebuild skipped, fan-out 중 공유 산출물 기록자 0"; fi
-	@echo "  -- executable identity:"; sha256sum bin/ax
-	@echo "  -- ax scope hash"; bin/ax scope hash || exit 1
-	@set -eu; \
-	NODE="src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers"; \
-	STATE=logs/ax_proof_state.json; \
-	ARTIFACT=logs/verify_contract_e2e_report.json; \
-	if [ -f "$$STATE" ] && [ -f "$$ARTIFACT" ]; then \
-	  echo "  -- [consume] canonical proof artifact present ($$ARTIFACT + $$STATE) — consuming saved prove result, prove NOT re-run"; \
-	  REPORT="$$(cat "$$ARTIFACT")"; \
-	  printf '%s' "$$REPORT" | jq -e '.schemaVersion=="axiom.report.v1"' >/dev/null || \
-	    { echo "FAIL: report schema"; exit 1; }; \
-	  N="$$(printf '%s' "$$REPORT" | jq -c --arg id "$$NODE" '[.nodeReports[] | select(.nodeId==$$id)]')"; \
-	  [ "$$(printf '%s' "$$N" | jq 'length')" = "1" ] || \
-	    { echo "FAIL: target node not exactly 1: $$NODE"; exit 1; }; \
-	  printf '%s' "$$REPORT" | jq -e --argjson st "$$(cat "$$STATE")" \
-	    '.summary.verified==$$st.summary.verified and .summary.symbolCount==$$st.summary.symbolCount and .summary.verifiedRatio==$$st.summary.verifiedRatio and .summary.verificationSuccessRate==$$st.summary.verificationSuccessRate and .summary.totalSourceFunctions==$$st.summary.totalSourceFunctions and .summary.failedCount==$$st.summary.failedCount' \
-	    >/dev/null || { echo "FAIL: report/state inconsistency"; exit 1; }; \
-	  echo "  -- [consume] assertions PASSED (report schema, exactly-1 --target node, 6-key report/state equality)"; \
-	else \
-	  echo "  -- [fallback] canonical proof artifact missing ($$ARTIFACT or $$STATE) — falling back to full prove path"; \
-	  echo "  -- ax prove (fresh proof state; report/status depend on this generated state)"; bin/ax prove --target normalizeMaxWorkers || exit 1; \
-	  echo "  -- ax report --json (canonical projection)"; bin/ax report --json || exit 1; \
-	fi; \
-	echo "  -- ax status --json (product state)"; bin/ax status --json || exit 1
+# The aggregate must finish all bin/ax writers before G7-full and schedule
+# this target after G7-full in the same checkout. Status is a separate CLI
+# observability contract (tests/cli/test_axiom_status.nim), not proof evidence.
+.PHONY: verify-contract-release-e2e-consume
+build/verify_g7_evidence: tools/ci/verify_g7_evidence.nim $(SRC_LINKED_TOOL_SRCS) config.nims ci/checker.mk Makefile
+	$(NIM) c $(NIM_TOOL_FLAGS) --skipUserCfg -d:release --nimcache:$(VC_NIMCACHE_g7)/evidence -o:$@ $<
+
+verify-contract-release-e2e-consume: build/verify_g7_evidence ## G7 — validate the completed G7-full run without rebuilding ax or proving
+	@build/verify_g7_evidence consume
 	@echo "✅ verify-contract-release-e2e-consume PASSED"
+
+.PHONY: test-g7-evidence
+test-g7-evidence: ## Exercise G7-consume positive and negative cases against a completed local G7-full run
+	$(NIM) c -r $(NIM_TOOL_FLAGS) --skipUserCfg --nimcache:$(VC_NIMCACHE_g7)/evidence-test \
+	  -o:build/test_g7_evidence tests/ci/test_verify_g7_evidence.nim
 
 # §3 direct proof boundary conformance (docs/spec/direct_proof_boundary.md).
 # Turns the normative per-construct statuses into executable assertions, and is
 # a prerequisite of verify-contract-release-e2e-full — the target the required
 # `axiom-operational-slice` check runs — so doc/code divergence fails CI there.
+.PHONY: verify-proof-boundary
 verify-proof-boundary: ## §3 direct proof boundary conformance (docs/spec/direct_proof_boundary.md)
 	@echo "=== [verify-proof-boundary] direct proof boundary conformance ==="
 	@$(NIM) c -r --hints:off --nimcache:$(VC_NIMCACHE_pb) tests/trusted/test_direct_proof_boundary.nim || exit 1
@@ -1442,81 +1452,55 @@ bundle-rust-smoke: ## Offline section-1b bundle smoke: own `ax` runs the Rust la
 	grep -Fq 'refs/heads/axiom/evidence-cas' "$$BASE/ledger-refs.txt" || fail "ledger ref refs/heads/axiom/evidence-cas absent from the local-git ledger"; \
 	echo "[bundle-smoke][PASS] cert=$$CERT ledger=refs/heads/axiom/evidence-cas transport=local-git tokenless"
 
-# G7-full — CI release E2E. Canonical product-outcome assertion.
-# 정확한 정의: "certificate storage-layout independent + canonical persisted-state projection consistency".
-#  - certificate(data/trusted/certificates 등) 저장구조에는 비의존한다(스캔/열거 없음).
-#  - 반면 로그/데이터의 canonical persisted state logs/ax_proof_state.json 투영 일관성은 **의존**하고 검증한다.
-# 리포트 stdout은 exit code와 독립적으로 취득하고, 제품의 report verdict
-# (runOutcome.verdict/gateVerdict + summary)를 재구성이 아니라 "일관성 검증"으로 소비한다.
-# runOutcome.verdict가 유일한 판정 authority다(contract §7): report exit code는
-# verdict에만 결속되고, summary는 telemetry로서 verdict와 "일관성 검증"만 받는다.
-# 따라서 이 target은 PASS∧PASS를 요구하고, V/F/TO는 PASS와 모순되지 않는지
-# 독립적으로 확인한다 — count가 판정을 대체하지 않는다.
-# status·tier는 보고된 값 그대로 소비만 — 둘 사이 관계(status→tier/tier→status)를 CI가 새로 해석하지 않음(금지).
+# G7-full is the release proof producer. Report verdict and gate verdict must
+# both pass; summary counts must agree, but do not decide the verdict. Replay
+# the certificate selected from the vault manifest. Publish the completion
+# receipt only after the negative controls and same-executable checks pass.
 # The two prerequisites are independent: verify-proof-boundary writes only its
 # own nimcache under build/, and verify-rust-lane-live keeps all state in TMPDIR
 # and touches no tracked path. CI calls this target without -j, so the pair gets
 # its own two slots here; the sub-make's exit status gates the target.
-.PHONY: verify-e2e-prereq-pair
-verify-e2e-prereq-pair:
+.PHONY: verify-e2e-prereq-pair verify-e2e-reset-evidence verify-contract-release-e2e-full
+verify-e2e-reset-evidence:
+	@rm -f -- logs/verify_contract_e2e_complete.sha256
+	@rm -f -- logs/run-manifest.json logs/run-manifest.sha256 \
+	  logs/verify_contract_e2e_{binary.sha256,cert.sha256,report.json,report_exit.txt,cert_path.txt,kernel.out,failure_observation.json}
+
+verify-e2e-prereq-pair: verify-e2e-reset-evidence
 	@$(MAKE) --no-print-directory -j2 verify-proof-boundary verify-rust-lane-live
 
 verify-contract-release-e2e-full: verify-e2e-prereq-pair ## G7-full — CI release E2E (canonical product-outcome assertion, plan v7)
-	@set -eu; \
-	NODE="src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers"; \
-	bin/ax --check-provenance || exit 1; \
+	@set -euo pipefail; \
+	[ -z "$${AXIOM_STATE_DIR:-}$${AXIOM_PROVE_VAULT_DIR:-}" ] || \
+	  { echo "FAIL: G7-full requires the checkout's canonical state and vault paths"; exit 1; }; \
 	HASH_A="$$(sha256sum bin/ax | cut -d' ' -f1)"; \
+	bin/ax --check-provenance; \
 	bin/ax --version >/dev/null; \
-	AXIOM_CI=1 bin/ax prove --target normalizeMaxWorkers; \
+	rm -f -- logs/ax_proof_state.json; \
+	AXIOM_CI=1 bin/ax prove --target normalizeMaxWorkers --fresh; \
 	set +e; REPORT="$$(bin/ax report --json)"; REPORT_EXIT=$$?; set -e; \
 	[ -n "$$REPORT" ] || { echo "FAIL: report stdout empty"; exit 1; }; \
 	mkdir -p logs; printf '%s' "$$REPORT" > logs/verify_contract_e2e_report.json; \
 	printf '%s\n' "$$REPORT_EXIT" > logs/verify_contract_e2e_report_exit.txt; \
-	printf '%s' "$$REPORT" | jq -e '.schemaVersion=="axiom.report.v1"' >/dev/null || \
-	  { echo "FAIL: report schema"; exit 1; }; \
-	N="$$(printf '%s' "$$REPORT" | jq -c --arg id "$$NODE" '[.nodeReports[] | select(.nodeId==$$id)]')"; \
-	[ "$$(printf '%s' "$$N" | jq 'length')" = "1" ] || \
-	  { echo "FAIL: target node not exactly 1: $$NODE"; exit 1; }; \
-	TIER="$$(printf '%s' "$$N" | jq -r '.[0].assuranceTier')"; \
-	STATUS="$$(printf '%s' "$$N" | jq -r '.[0].status')"; \
-	V=$$(printf '%s' "$$REPORT" | jq -r '.summary.verified'); \
-	F=$$(printf '%s' "$$REPORT" | jq -r '.summary.failedCount'); \
-	TO=$$(printf '%s' "$$REPORT" | jq -r '.summary.timeoutCount // 0'); \
-	VERDICT="$$(printf '%s' "$$REPORT" | jq -r '.runOutcome.verdict // "MISSING"')"; \
-	GATE="$$(printf '%s' "$$REPORT" | jq -r '.runOutcome.gateVerdict // "MISSING"')"; \
-	[ "$$VERDICT" = "PASS" ] && [ "$$GATE" = "PASS" ] || \
-	  { echo "FAIL: canonical verdict is not PASS (verdict=$$VERDICT gate=$$GATE)"; exit 1; }; \
-	[ "$$F" -eq 0 ] && [ "$$TO" -eq 0 ] && [ "$$V" -gt 0 ] || \
-	  { echo "FAIL: summary contradicts PASS verdict (v=$$V f=$$F to=$$TO)"; exit 1; }; \
 	[ "$$REPORT_EXIT" -eq 0 ] || \
-	  { echo "FAIL: report exit $$REPORT_EXIT contradicts PASS verdict"; exit 1; }; \
-	STATE=logs/ax_proof_state.json; [ -f "$$STATE" ] || { echo "FAIL: no state SSOT"; exit 1; }; \
+	  { echo "FAIL: report exit $$REPORT_EXIT (expected 0)"; exit 1; }; \
 	MODULE="src/core/orchestrator/orchestrator_api.nim"; FN="normalizeMaxWorkers"; \
 	VAULT=data/trusted/certificates; \
 	IRS="$$(jq -r --arg m "$$MODULE" --arg f "$$FN" \
 	    '[.entries[]|select(.modulePath==$$m and .functionName==$$f)|.irHash]|join(" ")' \
 	    "$$VAULT/manifest.json")"; \
 	CERT=""; for h in $$IRS; do \
+	  [[ "$$h" =~ ^[0-9a-f]{64}$$ ]] || { echo "FAIL: malformed certificate hash in vault manifest"; exit 1; }; \
 	  bin/ax cert verify "$$VAULT/$$h.json" >/dev/null 2>&1 && CERT="$$VAULT/$$h.json"; \
 	done; \
 	[ -n "$$CERT" ] || { echo "FAIL: no current certificate for $$MODULE::$$FN"; exit 1; }; \
+	sha256sum "$$CERT" | cut -d' ' -f1 > logs/verify_contract_e2e_cert.sha256; \
 	KERNEL_OUT="$$(bin/ax cert verify --kernel "$$CERT" 2>&1)" || \
 	  { echo "FAIL: cert verify --kernel rejected $$CERT"; echo "$$KERNEL_OUT"; exit 1; }; \
 	echo "$$KERNEL_OUT"; \
 	printf '%s\n' "$$KERNEL_OUT" > logs/verify_contract_e2e_kernel.out; \
-	jq -e --slurpfile c "$$CERT" \
-	  '.executionIdentity.executionBundleFingerprint==$$c[0].executionBundleFingerprint' \
-	  "$$STATE" >/dev/null || { echo "FAIL: run/cert identity mismatch"; exit 1; }; \
-	jq -e --arg n "$$NODE" \
-	  '[.runAccounting.units[]|select(.unitId==$$n and .verificationOutcome=="SATISFIED" and .satisfactionSource=="FRESH")]|length==1' \
-	  "$$STATE" >/dev/null || { echo "FAIL: target unit not FRESH-SATISFIED"; exit 1; }; \
 	printf '%s\n' "$$CERT" > logs/verify_contract_e2e_cert_path.txt; \
-	printf '%s' "$$REPORT" | jq -e --argjson st "$$(cat "$$STATE")" \
-	  '.summary.verified==$$st.summary.verified and .summary.symbolCount==$$st.summary.symbolCount and .summary.verifiedRatio==$$st.summary.verifiedRatio and .summary.verificationSuccessRate==$$st.summary.verificationSuccessRate and .summary.totalSourceFunctions==$$st.summary.totalSourceFunctions and .summary.failedCount==$$st.summary.failedCount' \
-	  >/dev/null || { echo "FAIL: report/state inconsistency"; exit 1; }; \
-	HASH_B="$$(sha256sum bin/ax | cut -d' ' -f1)"; \
-	[ "$$HASH_A" = "$$HASH_B" ] || { echo "FAIL: release binary changed during E2E"; exit 1; }; \
-	echo "INFO: G7 pass (tier=$$TIER status=$$STATUS cert=$$CERT)"
+	printf '%s\n' "$$HASH_A" > logs/verify_contract_e2e_binary.sha256
 	@set -eu; \
 	FAIL_STATE=build/tmp/r5_failure; \
 	rm -rf "$$FAIL_STATE"; \
@@ -1560,6 +1544,8 @@ verify-contract-release-e2e-full: verify-e2e-prereq-pair ## G7-full — CI relea
 	  { echo "FAIL: emitted failure observation contradicts the measured exits/verdict"; exit 1; }; \
 	echo "INFO: R5 negative control actuated (verdict=$$FAIL_VERDICT gate=$$FAIL_GATE proveExit=$$FAIL_PROVE reportExit=$$FAIL_REPORT) -> logs/verify_contract_e2e_failure_observation.json"
 	@$(MAKE) --no-print-directory test-panics-exit-contract
+	@$(MAKE) --no-print-directory build/verify_g7_evidence
+	@build/verify_g7_evidence seal
 	@echo "✅ verify-contract-release-e2e-full PASSED"
 
 # ── R5 exit-state contract probe: --panics:on/off abort matrix (issue #346) ───

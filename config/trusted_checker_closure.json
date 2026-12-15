@@ -4274,7 +4274,7 @@
     "src/verification/state_manager.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5b6845465bb3a9b48fa619dfb53f5340faec78d4"
+      "sha": "773a9548875fcf1660255d498b8a6dd2c1604dab"
     },
     "src/verification/state_persistence.nim": {
       "mode": "100644",

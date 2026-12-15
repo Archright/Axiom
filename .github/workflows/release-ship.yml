@@ -2,8 +2,8 @@
 # release-ship — Release-boundary authority transition (ADR-0024) — "verification → confirmation →
 # publish" single ship path. tag push auto-trigger (A1.3) removed, workflow_dispatch
 # (execution policy authority-first-P-ship: allowed_events=[workflow_dispatch],
-# allowed_actors=[User 53123826]) → freeze(4-fold binding) → L2 delegation (build +
-# provenance) → environment release-authority (control confirmation) → App
+# allowed_actors=[User 53123826]) → freeze(4-fold binding) → L2 delegation
+# (manifest-defined scope) → environment release-authority (control confirmation) → App
 # replaced by axiom-release-authority's v* tag creation + Release creation.
 #
 # Authority model (ADR-0024 required wording — no overstatement):
@@ -13,11 +13,11 @@
 #   confirmation. Release provenance = determined by the peel of that tag
 #   (release.tag_name == version ∧ peel(tag) == FROZEN_SHA;
 #   targetCommitish is unused for existing tags — not used as evidence).
-#   [execution scope correction 2026-10-20] The L2 of this path is build + provenance —
-#   the gateway suite (86 scenarios) is not executed because SL-09 is not promoted
-#   (config/policy/epoch_manifest.json). The executed set is published by the callee and
-#   the assert-l2-scope job compares it against the expected contract (fail-closed). (This file's
-#   previous "Full L2" wording was an overstatement before this correction.)
+#   The release verification path checks the target build and binary provenance.
+#   If SL-09 is promoted in the target commit's epoch manifest, L2 also runs the
+#   configured landing-required gateway tests in eight shards and verifies the
+#   executed identity set. The callee reports `executed_jobs`; `assert-l2-scope`
+#   requires the exact results for the applicable scope before ship (fail-closed).
 #   [current state 2026-10-19] Because the v* ruleset is not registered (Owner decision #16), the above App-only
 #   boundary is not enforced server-side. This workflow enforces version match only for
 #   tags it creates itself, and all v* tag policy is a separate decision subject.
@@ -226,18 +226,18 @@ jobs:
           echo "FREEZE: OK — FROZEN_SHA=${TARGET_SHA:0:12} VERSION=$VERSION_NORM"
 
   # ── full-l2 — L2 delegation (runner-pool-acceptance workflow_call, ADR-0024) ────────
-  # ⚠️ execution scope — not "Full L2" but **build + provenance** (no overstatement).
-  # force_full=true → runner-pool select job skipped (requires P-rpool's workflow_call registration
-  # required). force_full does *not* open the SL-09 gate — whether SL-09 is promoted
-  # is determined by the callee's sl09-scope job from config/policy/epoch_manifest.json
-  # In the current epoch N+7, SL-09 is in notYetImplementedSlices, so SL-09-attributed jobs
-  # (candidate-build-arm · gateway-shard×8 · gateway-identity-gate ·
-  # proof-reconcile) are **not executed**. Therefore what this path actually verifies
-  # is (1) ci-bootstrap's x64 build artifact and (2) verify-binary's provenance
-  # (build SHA == FROZEN_SHA tree) — the gateway suite (86 scenarios)
-  # is not executed. This fact is not hidden: the
-  # `executed_jobs` output (executed job set) is compared by the assert-l2-scope job below against
-  # the expected contract with fail-closed verification.
+  # force_full=true skips select; the call still requires P-rpool's workflow_call registration.
+  # force_full does not override SL-09: the callee's sl09-scope job reads
+  # config/policy/epoch_manifest.json from target_sha and checks implementedSlices.
+  # When SL-09 is not promoted, ci-bootstrap supplies the x64 build and verify-binary
+  # checks its provenance; the gateway jobs do not execute.
+  # When SL-09 is promoted, L2 also builds the arm64 candidate, runs eight shards over
+  # config/policy/landing_required_gateway_tests.json, and verifies the executed identity set.
+  # proof-reconcile still skips: this path has no selector Decision Record.
+  # The policy defines the covered tests; no fixed scenario count is implied.
+  # The callee's executed_jobs reports a single result for the gateway-shard matrix.
+  # The caller's assert-l2-scope compares that rollup with the exact contract for the
+  # reported scope; a missing or mismatched result fails closed.
   # Requires the runner-pool checkout/build binding fix (+inputs.target_sha) — L2 always
   # verifies the frozen tree (freeze ③ guarantees identity at dispatch time, but
   # in case main advances between freeze→L2, ADR-0024 In Scope #4/#5).
@@ -392,26 +392,26 @@ jobs:
   # target — the executed set published by the callee is compared exactly against the expected contract.
   #
   # Expected contract — depends on the callee's SL-09 scope fact (fail-closed both ways):
-  #   scope_sl09=false (epoch N+7 — SL-09 not promoted; build + provenance only):
-  #     Authority: config/policy/epoch_manifest.json — SL-09 ∈ notYetImplementedSlices
-  #         → the 4 SL-09-attributed jobs do not run due to gate false.
-  #   scope_sl09=true (SL-09 promoted; build + full gateway suite):
-  #     select is skipped on this L2 path (force_full=true), so the gateway producers run in
-  #         the full-fallback branch (select.result != success) and the identity gate runs.
-  #     proof-reconcile is skipped **on L2 only**: its execution condition requires
-  #         select.result == 'success' (a Decision Record), and force_full skips select.
-  #         Authority: runner-pool-acceptance.yml:1235-1240 (contract note) / :1249 (the
-  #         if: condition) + ADR-0017 Amendment A1.3 (force_full L2) — NOT ADR-0024.
-  #         (On the admission path select succeeds, so proof-reconcile must be success;
-  #          the admission aggregate enforces that — this L2 skip never applies there.)
+  #   scope_sl09=false (not promoted; build + provenance only):
+  #     SL-09 is absent from implementedSlices in the target commit's epoch manifest.
+  #     The four SL-09-attributed lanes are skipped with the sl09_not_promoted reason.
+  #   scope_sl09=true (promoted; also verify the configured landing-required gateway set):
+  #     force_full=true skips select, so the two gateway producers run in the full
+  #     fallback branch and the identity gate checks the eight shards' results.
+  #     proof-reconcile is skipped on this path because its condition requires
+  #     select.result == 'success' (a Decision Record).
+  #     Authority: runner-pool-acceptance.yml's select and proof-reconcile conditions
+  #     and ADR-0017 Amendment A1.3 (force_full L2).
+  #     On the promoted merge-group admission path, the aggregate requires
+  #     proof-reconcile to succeed.
   #   Shape: the callee's `executed_jobs` canonical string (name=conclusion, sorted, comma
   #         joined). SKIPPED is not collapsed with SUCCESS, and SL-09 not-promoted
   #         skips specify the reason token (sl09_not_promoted). On a promoted L2 the two
   #         gateway producers do not take the not-selected path, so they are `success`;
   #         select and proof-reconcile are `skipped` (no Decision Record on L2).
-  #   Update rule: an SL-09 promotion PR (epoch change) flips the expected string with the
-  #         scope fact — otherwise this job blocks shipping fail-closed. This is
-  #         intended behavior (a verification-scope change requires an explicit contract).
+  #   Each scope has an explicit expected string. A change to the expected job
+  #   results must be reflected in that contract; an unknown scope or a result
+  #   mismatch blocks shipping.
   assert-l2-scope:
     needs: [verify-metadata, full-l2]
     if: ${{ always() && needs.verify-metadata.result == 'success' && needs['full-l2'].result == 'success' }}
@@ -836,7 +836,7 @@ jobs:
   publish:
     needs: [freeze, verify-metadata, full-l2, assert-l2-scope, verify-binary, assemble-bundle, attest-bundle]
     # plan notation needs.full_l2 = this file's job id full-l2 (bracket access).
-    # assert-l2-scope = compare callee executed-set contract (asserts build+provenance scope)
+    # assert-l2-scope = compare the callee's executed-job set with the manifest-dependent L2 contract.
     # - the gate is fail-closed, so this job must succeed before publishing.
     # assemble-bundle and attest-bundle: distribution assets (bundle, SHA256SUMS,
     # manifest, attestation-bundle) must reach this job in a verified state

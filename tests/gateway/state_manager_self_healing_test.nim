@@ -2,12 +2,11 @@
 ##
 ## Verifies:
 ##   1. atomicWriteProofState creates a valid JSON file atomically
-##   2. Missing state file is reconstructed from certificates
-##   3. Corrupt state file is reconstructed from certificates
-##   4. reconstructProofStateFromCertificates counts only valid certs
-##   5. Empty certificate directory returns minimal valid state
+##   2. A missing parent is created and an unusable parent fails the write
+##   3. reconstructProofStateFromCertificates projects eligible records only
+##   4. Empty certificate directory returns minimal valid state
 
-import std/[unittest, os, json, times, strutils]
+import std/[unittest, os, json, tempfiles]
 import verification/state_persistence
 import core/json/json_utils
 import core/utils/constants
@@ -17,9 +16,7 @@ import core/utils/constants
 # ---------------------------------------------------------------------------
 
 proc makeTempDir(): string =
-  let dir = getTempDir() / "axiom_state_mgr_test_" & $getCurrentProcessId() & "_" & $cast[int](epochTime())
-  createDir(dir)
-  dir
+  createTempDir("axiom_state_mgr_test_", "")
 
 proc writeCert(dir: string; name: string; data: JsonNode) =
   writeFile(dir / name, pretty(data))
@@ -60,21 +57,23 @@ suite "atomicWriteProofState":
 
   test "creates parent directory if missing":
     let tmpDir = makeTempDir()
-    let nestedDir = tmpDir / "deep" / "nested"
-    createDir(nestedDir)
-    let statePath = nestedDir / "state.json"
+    defer: removeDir(tmpDir)
+    let parentDir = tmpDir / "new-parent"
+    check not dirExists(parentDir)
+    let statePath = parentDir / "state.json"
     let state = %*{ "entries": [] }
     let ok = atomicWriteProofState(statePath, pretty(state))
     check ok == true
     check fileExists(statePath)
-    removeDir(tmpDir)
 
-  test "returns false for invalid path":
+  test "returns false when a parent is a file":
+    let tmpDir = makeTempDir()
+    defer: removeDir(tmpDir)
+    let parentFile = tmpDir / "parent-file"
+    writeFile(parentFile, "unchanged")
     let state = %*{ "entries": [] }
-    let ok = atomicWriteProofState("/nonexistent/deeply/nested/path/state.json", pretty(state))
-    # On most systems this should fail
-    # (but some temp dirs may allow it, so we just check no crash)
-    discard ok
+    check not atomicWriteProofState(parentFile / "state.json", pretty(state))
+    check readFile(parentFile) == "unchanged"
 
 # ---------------------------------------------------------------------------
 # Suite: reconstructProofStateFromCertificates
@@ -185,7 +184,9 @@ suite "reconstructProofStateFromCertificates":
     removeDir(tmpDir)
 
   test "handles missing certificate directory gracefully":
-    let state = reconstructProofStateFromCertificates("/nonexistent/cert/dir", 10)
+    let tmpDir = makeTempDir()
+    defer: removeDir(tmpDir)
+    let state = reconstructProofStateFromCertificates(tmpDir / "missing", 10)
     check state.kind == JObject
     check state["summary"]["verified"].getInt() == 0
     check state["entries"].len == 0
@@ -222,8 +223,8 @@ suite "reconstructProofStateFromCertificates":
         "solverMeta": { "leanCompilerVerified": true }
       })
     let state = reconstructProofStateFromCertificates(certDir, 10)
-    # 3 verified / 10 total = "0.3"
-    check state["summary"]["engineAsiFixed4"].getStr().len > 0
+    # 3 verified / 10 total, using the fixed-4 wire format.
+    check state["summary"]["engineAsiFixed4"].getStr() == "0.3000"
     removeDir(tmpDir)
 
   test "certLeanVerified and certGreen both counted as verified":
