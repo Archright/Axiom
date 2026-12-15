@@ -197,6 +197,24 @@ so the pin is a genuine bounded same-PR rotation: the pin commit's parent
 carries the base action tree (`49bd76e8`) and the pin commit carries the
 candidate action tree (`72523a3a`).
 
+### 6.1 Transition deploy, as executed
+
+The executor deployed the rotated Worker at 2026-12-15T16:32Z. The deploy
+produced version `69c1c685-91dd-4a93-9f0b-139728c7a9df`; `GET /health` returned
+`ok=true`, `rev=2026-12-15.3-arch-scoped-cache-keys-1291`, `app_id=5795152`, and
+`mode=base-anchored`. The Worker test suite passed with 45 checks.
+
+The transition lane was armed in the same deploy: `TWS_PREVIOUS_PINS` lists the
+four pre-rotation pins (workflow `5ae68ed8`, action `49bd76e8`, script
+`6c9ce40f`, gate `937ce1f4`) and `TWS_TRANSITION_NOT_AFTER` is `1797611418`,
+which is 2026-12-18T16:30:18Z, exactly 72 hours after the deploy and therefore
+inside the bound in section 8.1 of the ops runbook.
+
+The armed window is what lets the App accept the old action body on `main` while
+the pull request head carries the new one. Only the action-body entry differs
+between `TWS_PINS` and `TWS_PREVIOUS_PINS`; the other three entries are equal,
+so the window cannot excuse an unapproved change to any other producer.
+
 ## 7. SCOPE BOUNDARY
 
 This record claims only that the A and B cache keys bind the runner
