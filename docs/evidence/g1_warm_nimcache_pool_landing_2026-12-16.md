@@ -19,7 +19,7 @@ and no producer pin rotated.
 
 | Context | Result |
 |---|---|
-| `admission-check` | pass (mismatch-only auto-admit) |
+| `admission-check` | pass, auto-admitted on mismatch reasons only |
 | `axiom-operational-slice` | pass |
 | `bsec-integrity` | pass |
 | `generation-acceptance` | pass |
