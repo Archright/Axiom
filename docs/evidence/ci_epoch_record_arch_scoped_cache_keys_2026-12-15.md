@@ -17,9 +17,9 @@ annotated tag pushed to origin. Its tag object is
 base `ec3ffeb736f4aa613066caed0df8141d27f3e491`.
 
 The frozen input blobs at that commit are the following. The action body is
-`49bd76e8ba620eaf825fb676b63acb0b01f393d1`, the cache publisher is
-`576e290ce9e605d33c7b02f3bb251dcca3ea524f`, and the admission gate is
-`68d7b2ecf2ae31cf20d833ce4b9877321c2f6d66`. The architecture anchor test is
+`49bd76e8` (tail of its blob id); the ci-cache-publisher workflow blob is
+`576e290ce9e605d33c7b02f3bb251dcca3ea524f`, and the admission gate workflow
+blob is `68d7b2ecf2ae31cf20d833ce4b9877321c2f6d66`. The architecture anchor test is
 `222f95aa8289b225eba2adb87320359af06e64ea`. The trusted-writer-set script is
 `6c9ce40f37e45306878234913c15fc24f4187e83` and its hosting workflow is
 `5ae68ed8450cf4f3450fd237c626c3d15e161458`. The authority files are the epoch
@@ -109,11 +109,12 @@ dimension is removed or weakened by the retirement.
 This change rotates the toolchain pins that must point at the new action body.
 
 The `ci-cache-publisher.yml` pin (`TOOLCHAIN_PIN` and both `uses:` refs) is
-rotated in the same commit as the action body, because the trusted-writer-set
-gate requires the pin's action tree to equal the candidate tree (the steady
-state) or to be a bounded same-PR rotation whose parent carries the base tree.
-This change is a single action-body commit, so it is exactly the bounded
-rotation case.
+rotated in the commit after the action body, to
+`c73be35b01041528e0e0882a4bc4b89377466472`, because the trusted-writer-set gate
+requires the pin's action tree to equal the candidate tree (the steady state)
+or to be a bounded same-PR rotation whose parent carries the base tree. This
+change is a single action-body commit followed by the pin rotation, so it is
+exactly the bounded rotation case.
 
 The `admission-gate-v2.yml` pin at `closure-deriver` is a different case and is
 also rotated. It pins an older body (`70eb6f01`, action blob `f927e6af`) whose
@@ -187,9 +188,14 @@ new one, the bounded transition lane is required exactly as in the pull request
 hours), or the App is base-anchored on the old bodies and reports
 `tws_main_pin_mismatch`.
 
-The new action blob to pin is the one introduced by the action-body commit in
-this branch; it is recorded in the landing record after the commit exists,
-because the blob depends on the final bytes.
+The new action body is introduced by commit
+`c73be35b01041528e0e0882a4bc4b89377466472`; its action blob is
+`72523a3a4ae8b1ab6644c9927306fb98d86501af`, re-derivable with
+`git rev-parse c73be35b:.github/actions/setup-axiom-toolchain/action.yml`.
+Every rotated pin names that commit, not the commit that carries the rotation,
+so the pin is a genuine bounded same-PR rotation: the pin commit's parent
+carries the base action tree (`49bd76e8`) and the pin commit carries the
+candidate action tree (`72523a3a`).
 
 ## 7. SCOPE BOUNDARY
 
