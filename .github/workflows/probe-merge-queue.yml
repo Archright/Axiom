@@ -4,6 +4,17 @@
 # impersonate the required check name (admission-check).
 # keep job names as probe-* so they are not mistaken for it.
 #
+# -- 2026-12-15 merge_group capture RETIRED (#1250) ------------------------------
+# The merge_group(checks_requested) trigger is removed. Over 1,018 observed runs every
+# run was merge_group-triggered, probe-capture succeeded and probe-judge was skipped on
+# every sampled run, PROBE_VERDICT was emitted 0 times, and the queue-probe branch never
+# existed (404) -- the probe can no longer observe anything and only burns runner
+# minutes. The four ADR-0027 Phase 0 verdict queries are already answered by the alpha
+# ratification (ADR-0027 Amendment G) and the native-evidence procedure, so the capture
+# dependency recorded in #1250 acceptance 5 is satisfied. capture stays reachable only
+# via workflow_dispatch for manual re-observation; judge still runs on
+# push/pull_request/dispatch over any retained merge-group-payload-* artifacts.
+#
 # -- Purpose ------------------------------------------------------------------
 # Restore and revise probe-merge-queue.yml, deleted at 4b56ad4fc (2026-09-24).
 # The original's open question: "When merge_group is verified on a temp branch (gh-readonly-queue/..., a different
@@ -62,8 +73,6 @@
 name: probe-merge-queue
 
 on:
-  merge_group:
-    types: [checks_requested]
   pull_request:
     branches: [queue-probe]
   push:
