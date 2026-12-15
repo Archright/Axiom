@@ -55,38 +55,49 @@ The `readiness-payload` span fell from 172 s to 95-107 s. The suite now finishes
 the window the producer job already occupied (195-206 s), so the suite no longer sits on the
 critical path.
 
-**The pole moved.** On the after batch, the last required context to finish was
-`publication-integrity` at 377 s from batch start, not `axiom-operational-slice` at 329 s. On
-the before batch the pole was `axiom-operational-slice` at 393 s. The change therefore did not
-move the new pole by its full 91 s chain saving; it removed the operational-slice chain from the
-pole and left `publication-integrity` binding.
+**The pole moved, and it is content-dependent.** On the after batch, the last required context
+to finish was `publication-integrity` at 377 s from batch start, not `axiom-operational-slice` at
+329 s. On the before batch the pole was `axiom-operational-slice` at 393 s. The change therefore
+did not move the polled context by its full 91 s chain saving; it removed the operational-slice
+chain from the lead and left `publication-integrity` leading on that batch.
+
+The third batch in this record (`769832f5c8`, the landing of the documentation follow-up) shows a
+different pole on the same pipeline: `admission-gate` finished last at 551 s, while
+`axiom-operational-slice` completed at 334 s and `publication-integrity` at 267 s. That batch
+carried a `candidate-build-arm` job of 227 s followed by eight `gateway-shard` jobs of 81-138 s, a
+path this change does not touch. The three samples together are a direct demonstration that the
+pole owner varies per batch, so no single batch is evidence that any one workflow is *the*
+bottleneck. The metric contract already forbids reading a pole from a sample smaller than n>=20
+(§5.4); this record does not claim otherwise.
 
 ## 3. Slot budget (contract §5.5)
 
 `docs/spec/ci_admission_budget_contract.md` §5.5 requires
-`build concurrency x per-batch peak concurrency <= concurrent job slots`. Measured on the two
+`build concurrency x per-batch peak concurrency <= concurrent job slots`. Measured on the three
 batches above:
 
 | batch | peak simultaneous jobs | product (build concurrency 1) | slots (Free) |
 |---|---|---|---|
 | `3f49b038` (before) | 20 | 20 | 20 |
 | `0c3f29c5` (after) | 20 | 20 | 20 |
+| `769832f5c8` (doc follow-up) | 20 | 20 | 20 |
 
 The peak was already at the ceiling before the change, so the sibling lane did not raise it; it
-consumed the last spare slot. Queue wait stayed at 1-3 s on every job of both batches
-(`started_at - created_at`), so the batch is at the budget ceiling but not yet in the queueing
-regime. A further job that overlaps the peak would queue. §5.5 is an admission condition on the
-slot budget, not a merge verdict.
+consumed the last spare slot. Queue wait was p50 2 s with a maximum of 16-19 s across the three
+batches (`started_at - created_at` over every job that started), so the batch is at the budget
+ceiling but not yet in the queueing regime. A further job that overlaps the peak would queue.
+§5.5 is an admission condition on the slot budget, not a merge verdict.
 
-## 4. Residual bottleneck
+## 4. Residual bottleneck candidates
 
-`publication-integrity` is now the binding stage. The dominant sub-job is the
-`license-scan-shards` matrix (five shards). On run 49454739610 the shard spans were 149 s, 195 s,
-174 s, 310 s and 165 s, and the shard that finished last defined the wall. The variance is in an
-uncached hash-pinned `scancode` install plus the scan itself. Widening the shard matrix raises
-the per-batch peak above the 20-slot budget (§3 above), so it is not admissible under §5.5 as a
-raw concurrency increase; it needs a placement that does not overlap the peak (for example a
-cached install layer), and that is a separate, plan-gated change.
+`publication-integrity` led the `0c3f29c5` batch but not the other two. Its dominant sub-job is
+the `license-scan-shards` matrix (five shards). On run 49454739610 the shard spans were 149 s,
+195 s, 174 s, 310 s and 165 s, and the shard that finished last defined that workflow's span. The
+variance is in an uncached hash-pinned `scancode` install plus the scan itself. Widening the shard
+matrix raises the per-batch peak above the 20-slot budget (§3 above), so it is not admissible under
+§5.5 as a raw concurrency increase; it needs a placement that does not overlap the peak (for
+example a cached install layer). That is a separate, plan-gated change and this record makes no
+claim that it is the only remaining lever.
 
 ## 5. Reconstruction
 
@@ -101,4 +112,5 @@ that head, compute `started_at - created_at` (queue wait) and `completed_at - st
 (duration), sweep a +1/-1 event list over `[started_at, completed_at]` to get peak concurrency,
 and take `max(completed_at of required contexts) - min(created_at)` as the batch wall.
 `publication-integrity` sub-job spans come from the same endpoint for the
-`publication-integrity.yml` run of the batch.
+`publication-integrity.yml` run of the batch. The batch heads are `3f49b038`, `0c3f29c5` and
+`769832f5c8`.
