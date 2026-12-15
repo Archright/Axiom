@@ -158,6 +158,39 @@ jobs:
             ([.incidents[]? | select(.severity == "warning")] | length == 0)
           ' logs/r3_relocation.json
           sha256sum logs/r3_relocation.json | awk '{print $1}' | tee logs/r3_relocation.sha256
+      # G1 warm nimcache (tools/local_purity_check.nim --warm-nimcache).
+      #
+      # The slot worktree is CONTENT-ADDRESSED ($HOME/.cache/axiom/purity-check/
+      # <slotId>), so its path is byte-stable across runs and Nim's content-based
+      # .o reuse applies there (measured 599 -> 51 compile units with an identical
+      # artifact digest: experiments/act3-o1-verified-warm-protocol/o1-phase-a.md).
+      # A fresh checkout cannot do this — Nim embeds absolute source paths in the
+      # generated .c — which is exactly why the tool owns its own worktree.
+      #
+      # Scope: `~/.cache/axiom/purity-nimcache` only. The `purity-check` slot
+      # directory is NOT cached: it is a registered git worktree whose pointer
+      # files are absolute-path and repository-specific, so restoring it on
+      # another runner would be a stale worktree, not a cache.
+      #
+      # Key inputs = the tool's SlotInputFiles closure (the exact set the slot
+      # stamp digests) plus the toolchain provisioning body. The last entry is
+      # load-bearing: purity_check's stamp binds `nim --version` at RUN time, but
+      # a cache key cannot observe that, and a same-key entry can never be
+      # re-saved ("entry already exists"). So a Nim upgrade would restore a unit
+      # the stamp rejects, fall back to cold, publish a new-stamp unit, and then
+      # skip the save — staying permanently cold. Hashing
+      # setup-axiom-toolchain/action.yml (which carries the nim-version default)
+      # rotates the key whenever the toolchain identity changes.
+      #
+      # The restore is an accelerator only: purity_check re-derives its own stamp
+      # and on any mismatch (or an older cache-format version) falls back to a
+      # cold build — never a wrong result.
+      - name: Restore the G1 warm nimcache
+        id: g1-warm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/axiom/purity-nimcache
+          key: g1-warm-nimcache-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nimble.lock','config.nims','config/lint.nims','config/strict.nims','axiom.nimble','tools/hermetic_build.nim','src/gate/topology_spec.nim','config/gates.manifest.toml','src/generated/build_env.nim.default','tools/local_purity_check.nim','tools/invariant_mutation_harness.sh','Makefile','.github/actions/setup-axiom-toolchain/action.yml') }}
       - name: Contract Preservation — make verify-contract (G1·G2·G6G4·G7 as one gate)
         # This step is the SINGLE execution of `make verify-contract` in CI. The
         # target runs the four GO-contract buckets as one ordered, fail-closed
@@ -173,6 +206,31 @@ jobs:
         # downstream steps (manifest, determinism, fresh-prove) read the same
         # evidence this step seals.
         run: make verify-contract
+      - name: Save the G1 warm nimcache (main pushes only)
+        # WRITE AUTHORITY: `push` on `main` only, never pull_request/merge_group.
+        # The Github Actions cache scopes an entry to the ref that created it, so a
+        # PR- or merge-queue-scoped entry is invisible to every other ref and would
+        # simply accumulate one ~300MB duplicate per landing (the default branch
+        # only reads default-branch entries). Saving on main makes every PR and
+        # merge-group run a READER of one stable entry, which is also the
+        # direction the cache budget contract requires (docs/spec/
+        # ci_admission_budget_contract.md R4: a PR may restore the default-branch
+        # cache; evidence must never ride it).
+        #
+        # `success()` and not `always()`: a failed run may have been killed
+        # mid-write inside the slot worktree (a timeout kills the step, and the
+        # tool's own copy-out runs after the gates), so a half-populated unit is
+        # possible. Only a fully passing run publishes. A missing entry merely
+        # means the next run is cold — never a wrong verdict, because the tool
+        # re-derives the stamp before honouring any unit.
+        #
+        # Never re-save an exact hit (the unit is already published and the
+        # content address is the same by construction).
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.g1-warm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/axiom/purity-nimcache
+          key: g1-warm-nimcache-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nimble.lock','config.nims','config/lint.nims','config/strict.nims','axiom.nimble','tools/hermetic_build.nim','src/gate/topology_spec.nim','config/gates.manifest.toml','src/generated/build_env.nim.default','tools/local_purity_check.nim','tools/invariant_mutation_harness.sh','Makefile','.github/actions/setup-axiom-toolchain/action.yml') }}
       - name: Emit the run manifest and assert provenance (expected vs actual, fail-closed)
         # expected: git + src/generated/build_env.nim (declared identity of this
         #   checkout; hermetic_build is the SSOT writer of that file)
