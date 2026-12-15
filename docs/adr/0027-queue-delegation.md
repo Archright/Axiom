@@ -857,3 +857,65 @@ is a separate change with its own approval.
 - If a future landing has a different parent shape, the alpha ratification is
   invalidated for that landing and the gamma path of the Decision section
   applies, which requires an immediate stop and re-decision.
+
+## Amendment H (2026-12-15): merge_group capture trigger retired from probe-merge-queue
+
+> **Nature**: decision-binding amendment (AGENTS.md section 0.10). The decision
+> authority is the repository owner (wintrover, sole member of the
+> @Archright/architect team), who approved the retirement of the merge_group
+> capture trigger on issue #1250. This amendment is append-only: the body and
+> Amendments A-G are not rewritten.
+
+### H.1 What changed
+
+`.github/workflows/probe-merge-queue.yml` no longer declares
+`on.merge_group`. The `pull_request` (branches `[queue-probe]`), `push`
+(branches `[queue-probe]`), and `workflow_dispatch` triggers are retained, and
+`probe-judge` is unchanged, including its `github.event_name != 'merge_group'`
+guard. Landing: `94c8408395803560a56e7ff82ce2a9065e4bd597` (pull request #1275).
+
+This supersedes only the capture half of the Phase 0 plan recorded above. The
+plan named `probe-merge-queue.yml` as the designated instrument; that instrument
+can no longer capture a merge_group payload because the trigger that produced
+the payload is gone. Phase 0 measurement therefore rests on the native-evidence
+procedure (Amendment G, section G.2), not on the probe.
+
+### H.2 Why the retirement is consistent with the Phase 0 plan
+
+Amendment G.3 records the probe's structural inertness with measurement: every
+observed run was merge_group-triggered, `probe-judge` was skipped on all twelve
+sampled runs, `PROBE_VERDICT` was emitted zero times, and the `queue-probe`
+branch that the judge depends on never existed (404). A capture-only workflow
+produced no observation, so removing the capture removes runner cost rather
+than measurement capability.
+
+The four Phase 0 verdict queries are answered from native evidence (git objects
+on main plus the Actions API), which is exactly how Amendment G ratified alpha.
+Issue #1250 acceptance 5 forbids removing capture while an open Phase 0 question
+still depends on it; Amendment G closed the alpha question from native
+evidence, and the native-evidence procedure answers the rest, so the dependency
+the clause protects no longer exists.
+
+### H.3 What this amendment does not decide
+
+- It does not ratify beta, does not declare a general landing shape, and does
+  not supersede Amendment F.
+- It does not change merge authority, required checks, bypass actors, merge
+  method, or the epoch pin. `probe-merge-queue` was never a required check.
+- It does not mark the status line as ACCEPTED. The status line is left
+  byte-identical.
+- It does not delete the workflow. `workflow_dispatch` keeps manual
+  re-observation available, and `probe-judge` still runs on `push`,
+  `pull_request`, and dispatch over any retained
+  `merge-group-payload-*` artifacts inside their 90-day retention.
+
+### H.4 Residual limits
+
+- The capture step bodies remain in the file, gated on
+  `github.event_name == 'merge_group'`. They are unreachable without the
+  trigger; a future re-introduction of the trigger would re-enable them
+  verbatim rather than through a new implementation.
+- If Phase 0 beta later requires a per-candidate payload at the event moment,
+  the trigger must be restored and this amendment superseded. Native evidence
+  cannot reproduce the event-moment payload after the fact; it reconstructs the
+  same four query answers from landed git objects instead.
