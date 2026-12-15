@@ -340,6 +340,32 @@ capability can keep growing off the critical chain immediately.
    trips the 7-tuple producer closure, i.e. it removes a verification; and a container image —
    the runner is a hosted VM resolved through `vars.CI_RUNNER_MAP`, so there is no image to bake.
    Both files are trust-surface entries; this is an architect/rotation change.
+
+   **Erratum (2026-12-15, same day): the remaining producer serial steps moved to the
+   same lane.** Four independent checks were still producer steps: VS-0
+   (`tests/ci/test_vs0_admission_aggregate_fail_closed.nim`, 5 s), the L4
+   observation-reuse reader (`tests/ci/test_landing_observe_acceptance.nim`, 3 s),
+   G2 (`make verify-contract-unit`, 33 s), and the VKD recovery unit leg
+   (`tests/cli/test_vkd_recover.nim`, 31 s) — 72 s of producer serial time on
+   `merge_group` run 49490294420. None of them consumes a producer artifact, so
+   all four now run in `readiness-tests` beside the decision suite, and
+   `readiness-verdict` asserts that job by the same positive equality. The
+   producer keeps only the steps that genuinely depend on the E2E run: prove,
+   the provenance manifest, the determinism ratchet, the fresh full-scope
+   verdict (it consumes `build/tmp/r5_failure/*` and
+   `logs/verify_contract_e2e_failure_observation.json`), the certificate alias,
+   and PR-E2.
+
+   The measured effect is bounded by the runner-up lane, not by the 72 s. Across
+   the **18** distinct `merge_group` head SHAs available (2026-12-14T15:21Z ..
+   2026-12-15T07:41Z) the pole alternates between `axiom-operational-slice` and
+   `admission-gate`; the wall p50 is **406 s** and a fixed -72 s projection
+   (applied to the slice chain only, then re-taken as a max over workflows) gives
+   **350 s**, a median gain of **38 s** and a **zero** gain in 5 of 18 batches
+   where `admission-gate` alone ran 552-681 s. So this change is a real but
+   partial reduction, and `admission-gate` is now the next binding candidate
+   (its floor is ~311-320 s). No claim of a fixed bottleneck follows from this
+   table; §5.4 forbids one below n>=20.
 2. **Phase 3 — mechanical enforcement of R2/R3: LANDED in this tree.** Host:
    `tools/ci/validate_workflow_shell.sh`, already invoked from `bsec-integrity.yml` as the
    **BASE copy against the candidate tree**, inside a job that is itself a required context, so
@@ -365,3 +391,20 @@ capability can keep growing off the critical chain immediately.
    `T_admission` measurement. Recovery is `min(saving, headroom)` and is **0** in any cycle
    where another required context finishes last, so a chain that shrinks does not by itself
    prove that admission improved.
+
+4. **§9.2 (2026-12-15) — the scancode install is cached at the pip layer only.**
+   `license-scan-shards` re-downloaded the hash-pinned scancode wheel set on every
+   batch: the `[tool]` step measured 17 s / 29 s / 19 s / 18 s / 17 s across the five
+   shards of `merge_group` run 49490294371. The job now restores `~/.cache/pip`
+   with `actions/cache/restore` under a key derived from
+   `hashFiles('tools/ci/requirements-scancode.txt')`, installs with the same
+   `--require-hashes`, and saves with `actions/cache/save` under
+   `if: always() && cache-hit != 'true'`.
+   This is a **dependency-fetch** cache and nothing else: the lock still verifies
+   every distribution, `scancode --version` still runs, the scan input is still
+   the HEAD tree, and the shard report is still produced fresh. A lock edit
+   changes the key, so a stale wheel set cannot be reused. It adds no step to
+   any required job's serial path (the five shards already ran in parallel) and
+   no required context. It is not evidence of any wall-clock reduction until a
+   paired post-landing batch is measured, and per §5.4 it can never be a
+   comparison against an absolute number.

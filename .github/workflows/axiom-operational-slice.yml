@@ -17,6 +17,10 @@
 # this file contributes and the single join over the whole graph: it asserts all
 # dependencies by positive equality and republishes the decision. It computes
 # nothing, so it costs seconds rather than the payload's 120-175 s.
+# `readiness-tests` carries the readiness decision suite AND the four
+# independent contract checks (VS-0, L4 reader, G2, VKD unit) that were steps
+# of the producer until 2026-12-15: none of them consumes a producer artifact,
+# so all of them belong on a lane, not on the producer's serial body.
 # A check added to a lane is absorbed by the join's wait - it costs the max of
 # the DAG, not the sum. A check added to a job that sits between evidence and
 # verdict extends the merge queue's wall clock by its full duration. That is the
@@ -55,22 +59,6 @@ jobs:
         id: setup-tc
         with:
           cache-build-source: ${{ github.sha }}
-      - name: VS-0 admission aggregate fail-closed contract
-        # Pin the actual allowed set of the G2 verdict producer
-        # (admission-gate-v2.yml aggregate): all 7 success, or on merge_group only
-        # anchor-resolve skipped + the other 6 success + EVENT_NAME set != pull_request. Structural
-        # contract + 56-combination behavior matrix + 15 mutations. The test file is on the trust
-        # surface (config/policy/trust_surface_manifest.json), so a candidate
-        # cannot weaken it. This step is part of a required check, so `if:` /
-        # `continue-on-error` cannot skip or swallow it (file header contract).
-        run: |
-          set -euo pipefail
-          python3 -c 'import yaml'
-          mkdir -p build/vs0_contract
-          nim c -r --hints:off --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath \
-            --nimcache:build/nimcache/vs0_contract \
-            -o:build/vs0_contract/test_vs0 \
-            tests/ci/test_vs0_admission_aggregate_fail_closed.nim
       - name: "S5 gate: B-verified supply-reuse eligibility (5-member SHA-256 + 4x SourceCoherence)"
         id: s5-gate
         if: steps.setup-tc.outputs.b-cache-hit == 'true'
@@ -235,85 +223,6 @@ jobs:
           set -euo pipefail
           AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/debt508_ratchet -o:build/debt508_ratchet tests/gateway/deterministic_parallel_proof_test.nim
           ./build/debt508_ratchet
-      - name: Observation-reuse contract — L4 acceptance reader (state transitions + call budget)
-        # The L4 reader (tools/ci/landing_observe.sh --main <sha>) is the surface
-        # every observation-cost claim would be reported from: its exit codes
-        # (one per state: 0 SUCCESS / 1 FAILURE / 2 UNKNOWN / 3 PENDING /
-        # 4 STALE / 5 NOT_RUN) and its API-call budget (cold 3, warm cache 2,
-        # --offline 0). The same file is listed in `make test-unit`, which no CI
-        # target runs — a check no CI target executes is a declaration, not a
-        # check (AGENTS.md §0.9). Executed here, in this job, so the guard runs
-        # on every pull_request / merge_group / main push.
-        # Zero network: a stub `gh` on PATH plus fixture artifacts in a temp dir.
-        # Coherent generation (AGENTS.md §2.5): single atomic step addition to
-        # this workflow's existing job — the check identity is unchanged and
-        # this PR's own run of this check self-validates the new step.
-        run: |
-          set -euo pipefail
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/landing_observe_contract -o:build/landing_observe_contract tests/ci/test_landing_observe_acceptance.nim
-          ./build/landing_observe_contract
-      - name: Contract G2 — full contract-preservation unit set (make verify-contract-unit)
-        # G2 is the Productization Contract Preservation unit bucket
-        # (CONTRACT_UNIT_TESTS in the Makefile): the canonical-outcome chain
-        # (resolveNodeOutcome, canonical outcome, canonicalVerifiedCount,
-        # evidence propagation, execution identity propagation, bundle digest),
-        # candidate eligibility, promotion semantics, certificate eligibility,
-        # proof state machine, doc-reference contract, and the make-probe
-        # tri-state adapter. Ten tests, one canonical target.
-        #
-        # Why it runs HERE: no tracked CI target executed the G2 set. The
-        # coverage matrix recorded G2 as local-only and this workflow's own
-        # comment admitted it (AGENTS.md §0.9: a check no CI target executes
-        # is a declaration, not a check). Running the real target inside this
-        # existing required job makes a contract regression fail the required
-        # axiom-operational-slice context, so the merge queue blocks it.
-        #
-        # This step replaces the earlier single-file make-probe step:
-        # test_make_probe_integration is one member of CONTRACT_UNIT_TESTS, so
-        # keeping both would compile and run it twice. The full target
-        # supersedes the narrower step and adds the other members; no other
-        # step is removed.
-        #
-        # Scope: the target invokes the already-provisioned nim compiler once
-        # per member; it writes only to the gitignored build/ nimcache and
-        # leaves test binaries under gitignored tests/ paths, so the later
-        # clean-tree assertions (workingTreeClean, captureRunSubject) stay
-        # satisfied. Zero network. Single atomic step change in this job
-        # (AGENTS.md §2.5); this PR's own run of axiom-operational-slice
-        # self-validates it.
-        run: |
-          set -euo pipefail
-          AXIOM_HERMETIC_BUILDING=1 make verify-contract-unit
-      - name: "VKD recovery unit leg: wire tests/cli/test_vkd_recover.nim into a CI target (#697 / DEBT#548)"
-        # tests/cli/test_vkd_recover.nim is listed in `make test-unit`, which no
-        # CI target runs. The PR-E2 step in this job drives the live
-        # `ax vkd recover` CLI route, but the unit contract (classification
-        # reasons, exit codes, ledger schema, digest stability) still ran in no
-        # CI target. A check no CI target executes is a declaration, not a check
-        # (AGENTS.md 0.9), so it is executed here, in this existing required
-        # job: a unit regression now fails the required axiom-operational-slice
-        # context and the merge queue blocks it.
-        #
-        # Cost/structure: the test is in-process only. Every assertion calls
-        # cmdVkdRecover with --max-targets 0, so it never shells out to
-        # `ax prove`, and it seeds its own temp AXIOM_STATE_DIR. It needs no
-        # leanchecker, no lake build, no pre-seeded state root, and no network.
-        # bin/ax is already built earlier in this job (ci-compile) and only
-        # satisfies the tests/config.nims compile guard.
-        #
-        # TEST_FAST_ONE_OUT keeps the produced binary out of the frozen
-        # admission callee slot (ci/test_fast_one_slot.mk) and inside the
-        # gitignored build/ tree, so the later clean-tree assertions
-        # (workingTreeClean, captureRunSubject) stay satisfied.
-        #
-        # Single atomic step addition to this job's existing generation
-        # (AGENTS.md 2.5); the check identity is unchanged and this PR's own run
-        # of axiom-operational-slice self-validates the new step.
-        run: |
-          set -euo pipefail
-          AXIOM_HERMETIC_BUILDING=1 \
-            TEST_FAST_ONE_OUT="build/test-fast-one/vkd-recover" \
-            make test-fast-one T=tests/cli/test_vkd_recover.nim
       - name: "Fresh full-scope prove: exact inventory + pinned 4-state verdict (DEBT#549 / #698)"
         # The make step above runs a fresh full-scope `ax prove --fresh` under
         # AXIOM_STATE_DIR=build/tmp/r5_failure (Makefile R5 block) but accepts any
@@ -835,34 +744,51 @@ jobs:
           set -euo pipefail
           make local-verify-static-ci
 
-  # readiness-tests - the readiness decision test suite, moved OFF the evidence ->
-  # verdict path onto its own PARALLEL lane (needs: [], starts at t=0).
+  # readiness-tests - the readiness decision test suite and the four independent
+  # contract checks, OFF the evidence -> verdict path on their own PARALLEL lane
+  # (needs: [], starts at t=0).
   #
-  # The suite is ~51 s measured on merge_group 49386513008 and it consumes NO
-  # producer artifact: every case installs its own fixtures / runs the collector
-  # in a sandbox (tests/ci/test_readiness_verdict_mapping.nim,
-  # tests/ci/test_readiness_collect_independence.nim). It sat inside
-  # `readiness-payload` only because that job happened to hold the binaries the
-  # suite needs, which made it a serial +51 s on the merge queue's critical path
-  # (producer -> readiness-payload -> readiness-verdict). Here it runs beside the
-  # producer, and `readiness-verdict` still asserts this job's result by POSITIVE
-  # EQUALITY, so a failed or skipped suite can never read as a green verdict. The
-  # job is NOT a required context (the required set stays at seven); the
-  # guarantee is enforced through `readiness-verdict`'s `needs:` assertion,
-  # exactly as `static-gates` and `kani-c3-refutation` are. Per this file's
-  # placement rule (header: "new checks belong on a lane, never on the path
-  # between the evidence producer and the verdict"), the lane is absorbed by the
-  # join's wait instead of extending it by its full duration.
+  # Nothing on this lane consumes a producer artifact. The decision suite
+  # installs its own fixtures / runs the collector in a sandbox
+  # (tests/ci/test_readiness_verdict_mapping.nim,
+  # tests/ci/test_readiness_collect_independence.nim). The four contract checks
+  # (VS-0 aggregate contract, L4 observation-reuse reader, G2 contract unit
+  # set, VKD recovery unit leg) compile their own test files and assert
+  # in-process; they were steps of the producer job until 2026-12-15 and moved
+  # here for the same reason the suite did (see the VS-0 step's lane-placement
+  # note): in the producer they were a serial cost on the merge queue's
+  # critical path (producer -> readiness-payload -> readiness-verdict), and
+  # that path is the pole in 8 of the 10 measured batches. `readiness-verdict`
+  # asserts this job's result by POSITIVE EQUALITY, so a failed or skipped
+  # check on this lane can never read as a green verdict. The job is NOT a
+  # required context (the required set stays at seven); the guarantee is
+  # enforced through `readiness-verdict`'s `needs:` assertion, exactly as
+  # `static-gates` and `kani-c3-refutation` are. Per this file's placement rule
+  # (header: "new checks belong on a lane, never on the path between the
+  # evidence producer and the verdict"), the lane's cost is absorbed by the
+  # join's wait instead of extending the chain by its full duration.
   #
-  # Prerequisites the suite hard-requires (it does NOT build them itself):
+  # This lane is now the longest parallel lane (measured producer 211 s,
+  # static-gates 135 s, kani 142 s, this lane 161 s before the move, ~233 s
+  # after). It stays off the pole: whichever of (payload, this lane) ends last
+  # sets the join, and the payload chain is producer 211 s + payload 140 s =
+  # ~351 s against this lane's ~233 s from t=0. That margin is one runner
+  # generation's worth of noise, not a guarantee: if this lane ever becomes
+  # the last finisher the gain is gone and the next step is to shorten it
+  # (split it into two lanes), not to add more work to it.
+  #
+  # Prerequisites the steps hard-require (they do NOT build them):
   #   * bin/ax                    - `check fileExists` / tests/config.nims:8 ->
   #                                 supply block below (same producer supply
-  #                                 policy: S5 gate + ci-compile authority)
+  #                                 policy: S5 gate + ci-compile authority);
+  #                                 also the VS-0 / G2 / VKD compile guard
   #   * bin/readiness_collect_ci  - CollectorBin in the independence test
   #   * bin/readiness_start_gate  - GateBin; it also builds bin/readiness_evaluator
   #                                 at run time, but the suite's own
   #                                 `check fileExists(EvaluatorBin)` runs BEFORE
   #                                 any gate invocation, so it is built here too.
+  #   * python3 + PyYAML          - the VS-0 contract parses the workflow with
+  #                                 PyYAML StrictLoader (runner image provides it)
   # Fixture swaps and decision-record restores mutate only THIS job's checkout;
   # the required verdict reads the readiness-verdict-evidence artifact produced
   # by `readiness-payload`, never anything written here.
@@ -945,6 +871,109 @@ jobs:
           fi
       - name: Restore tracked build metadata after make build
         run: git restore src/generated/build_metadata.json
+      - name: VS-0 admission aggregate fail-closed contract
+        # Pin the actual allowed set of the G2 verdict producer
+        # (admission-gate-v2.yml aggregate): all 7 success, or on merge_group only
+        # anchor-resolve skipped + the other 6 success + EVENT_NAME set != pull_request. Structural
+        # contract + 56-combination behavior matrix + 15 mutations. The test file is on the trust
+        # surface (config/policy/trust_surface_manifest.json), so a candidate
+        # cannot weaken it. This step is asserted by `readiness-verdict` through
+        # this job's result (positive equality), so `if:` / `continue-on-error`
+        # cannot skip or swallow it (file header contract).
+        #
+        # Lane placement (2026-12-15): VS-0 alongside the L4 reader, G2, and
+        # the VKD unit leg were steps of the producer job until this date.
+        # None of the four consumes a producer artifact, runs `ax prove`, or
+        # reads the E2E logs; each compiles its own test file and asserts
+        # in-process (plus GNU Make / bash subprocesses local to this
+        # checkout). They sat in the producer only because it happened to hold
+        # bin/ax, which made them a serial +72 s on the evidence -> payload ->
+        # verdict path (measured merge_group run 49490294420: VS-0 5 s, L4 3 s,
+        # G2 33 s, VKD 31 s). The supply block above (same policy as the
+        # producer: S5 gate + ci-compile authority) already provides bin/ax
+        # here, and `readiness-verdict` asserts this job's result by POSITIVE
+        # EQUALITY, so a failure in any of the four is a red required check
+        # exactly as it was when the steps sat in the producer. Placement
+        # follows this file's rule (header: new checks belong on a lane, never
+        # on the path between the evidence producer and the verdict): the lane
+        # starts at t=0 and its duration is absorbed by the producer -> payload
+        # -> verdict chain.
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml'
+          mkdir -p build/vs0_contract
+          nim c -r --hints:off --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath \
+            --nimcache:build/nimcache/vs0_contract \
+            -o:build/vs0_contract/test_vs0 \
+            tests/ci/test_vs0_admission_aggregate_fail_closed.nim
+      - name: Observation-reuse contract — L4 acceptance reader (state transitions + call budget)
+        # The L4 reader (tools/ci/landing_observe.sh --main <sha>) is the surface
+        # every observation-cost claim would be reported from: its exit codes
+        # (one per state: 0 SUCCESS / 1 FAILURE / 2 UNKNOWN / 3 PENDING /
+        # 4 STALE / 5 NOT_RUN) and its API-call budget (cold 3, warm cache 2,
+        # --offline 0). The same file is listed in `make test-unit`, which no CI
+        # target runs — a check no CI target executes is a declaration, not a
+        # check (AGENTS.md §0.9). Executed on this lane, so the guard runs on
+        # every pull_request / merge_group / main push, and its result reaches
+        # the required surface through `readiness-verdict`'s positive equality.
+        # Zero network: a stub `gh` on PATH plus fixture artifacts in a temp dir.
+        run: |
+          set -euo pipefail
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/landing_observe_contract -o:build/landing_observe_contract tests/ci/test_landing_observe_acceptance.nim
+          ./build/landing_observe_contract
+      - name: Contract G2 — full contract-preservation unit set (make verify-contract-unit)
+        # G2 is the Productization Contract Preservation unit bucket
+        # (CONTRACT_UNIT_TESTS in the Makefile): the canonical-outcome chain
+        # (resolveNodeOutcome, canonical outcome, canonicalVerifiedCount,
+        # evidence propagation, execution identity propagation, bundle digest),
+        # candidate eligibility, promotion semantics, certificate eligibility,
+        # proof state machine, doc-reference contract, and the make-probe
+        # tri-state adapter. Ten tests, one canonical target.
+        #
+        # Why it runs at all: no tracked CI target executed the G2 set before
+        # 2026-12-14 (AGENTS.md §0.9: a check no CI target executes is a
+        # declaration, not a check). Why it runs on THIS lane: the target
+        # consumes no producer artifact and needs only the nim compiler and
+        # bin/ax (present via the supply block above); in the producer it was
+        # 33 s on the merge queue's critical path, here it is absorbed.
+        #
+        # Scope: the target invokes the already-provisioned nim compiler once
+        # per member; it writes only to the gitignored build/ nimcache and
+        # leaves test binaries under gitignored tests/ paths, so the
+        # producer's clean-tree assertions (workingTreeClean,
+        # captureRunSubject) are unaffected. Zero network.
+        run: |
+          set -euo pipefail
+          AXIOM_HERMETIC_BUILDING=1 make verify-contract-unit
+      - name: "VKD recovery unit leg: wire tests/cli/test_vkd_recover.nim into a CI target (#697 / DEBT#548)"
+        # tests/cli/test_vkd_recover.nim is listed in `make test-unit`, which no
+        # CI target runs. The producer job's PR-E2 step drives the live
+        # `ax vkd recover` CLI route, but the unit contract (classification
+        # reasons, exit codes, ledger schema, digest stability) ran in no
+        # CI target. A check no CI target executes is a declaration, not a check
+        # (AGENTS.md 0.9), so it is executed here: a unit regression now fails
+        # a check that `readiness-verdict` asserts by positive equality, and
+        # the merge queue blocks it.
+        #
+        # Cost/structure: the test is in-process only. Every assertion calls
+        # cmdVkdRecover with --max-targets 0, so it never shells out to
+        # `ax prove`, and it seeds its own temp AXIOM_STATE_DIR. It needs no
+        # leanchecker, no lake build, no pre-seeded state root, and no network.
+        # bin/ax is already built earlier in this job (ci-compile) and only
+        # satisfies the tests/config.nims compile guard.
+        #
+        # TEST_FAST_ONE_OUT keeps the produced binary out of the frozen
+        # admission callee slot (ci/test_fast_one_slot.mk) and inside the
+        # gitignored build/ tree.
+        #
+        # Moved here from the producer job on 2026-12-15 with VS-0, the L4
+        # reader, and G2 (see the VS-0 step's lane-placement note).
+        run: |
+          set -euo pipefail
+          AXIOM_HERMETIC_BUILDING=1 \
+            TEST_FAST_ONE_OUT="build/test-fast-one/vkd-recover" \
+            make test-fast-one T=tests/cli/test_vkd_recover.nim
+
       - name: "Build the readiness test prerequisites (collector, gate, evaluator)"
         # Same compile commands the payload job runs (collector at its "Collect
         # R1-R8" step, gate at its "Run the readiness gate" step); the evaluator
@@ -1430,9 +1459,10 @@ jobs:
   # because the DAG has to carry each lane's verdict into a REQUIRED context,
   # and this job is that context. That is no longer a serialization of those
   # lanes with the payload: this job starts when the LAST of (payload, gate set,
-  # Kani C3 refutation, readiness test suite) ends, so whichever lane is shorter
-  # is absorbed by the others instead of being added to them. None of those
-  # lanes publishes a separate required context.
+  # Kani C3 refutation, readiness test suite and the four contract checks it
+  # carries) ends, so whichever lane is shorter is absorbed by the others
+  # instead of being added to them. None of those lanes publishes a separate
+  # required context.
   readiness-verdict:
     needs: [readiness-payload, static-gates, kani-c3-refutation, readiness-tests]
     if: ${{ !cancelled() }}

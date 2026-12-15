@@ -259,6 +259,16 @@ the freeze):
 > run. This is an anchor correction only: it does not change sections 2, 3, 4 or 6,
 > and it does not assert that the section 4 single-invocation wiring is satisfied.
 > That remains open under #1252.
+>
+> **Erratum (2026-12-15)**: the job name in the `CI wiring` row is stale for G2.
+> `make verify-contract-unit` still runs in
+> `.github/workflows/axiom-operational-slice.yml` and is still enforced at merge
+> admission, but it now runs in the parallel sibling job `readiness-tests`
+> (`needs: []`) instead of the producer job `axiom-operational-slice`, which
+> keeps `make verify-contract-release-e2e-full` (G7-full). The required context
+> is still `readiness-verdict`, which asserts the sibling by positive equality,
+> so this is a placement change inside one workflow and not a change to §2, §3,
+> §4 or §6. The section 4 single-invocation gap (#1252) is untouched.
 
 ---
 
