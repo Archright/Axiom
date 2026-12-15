@@ -458,6 +458,19 @@ not the pointer value. A certificate under this row is a claim about the
 discriminant projection only; a body that uses the reference outside the tag
 place fails closed rather than being interpreted as pointer arithmetic.
 
+**Cargo workspace subjects are NOT supported in v1 (issue #1292).** The
+subject root must be a SINGLE CRATE that carries its own `Cargo.toml` and
+`Cargo.lock`. A workspace member directory (its `Cargo.lock` lives at the
+workspace root) and a workspace root directory (no package selection is passed
+to `charon cargo`, so the LLBC may carry a default member — e.g. an examples
+binary — instead of the crate that declares the target) are both refused
+fail-closed with a diagnostic that names the workspace cause. Workspace-relative
+LLBC paths are not normalized against a member-rooted subject
+(`rustSubjectInputContract`). Widening this is a product-contract amendment
+(`cargo metadata`-driven root resolution + `-p <package>` extraction), not an
+agent-owned bug fix; the failures are fail-closed — no wrong-version verdict
+and no certificate is issued for an unsupported subject shape.
+
 ## 4. Declaration-free guard-obligation attempts (non-certifying)
 
 **Scope.** For symbols NOT declared in `rust_targets`,
