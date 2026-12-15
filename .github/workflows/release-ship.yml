@@ -607,9 +607,14 @@ jobs:
       contents: read
       actions: read
     steps:
+      # Checkout uses github.sha, not needs.verify-metadata.outputs.frozen_sha:
+      # freeze check (2) already asserts github.sha == inputs.target_sha
+      # (fail-closed; identical value), while a job-output ref is flagged by
+      # CodeQL actions/cache-poisoning/poisonable-step as a privileged checkout
+      # of a ref another job controls. github.sha is a platform-guaranteed value.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.verify-metadata.outputs.frozen_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Install libpcre3 (bin/ax runtime dlopen dependency)
         env:
@@ -644,7 +649,7 @@ jobs:
         with:
           provision-scope: 'full'
           cache-save-enabled: 'false'
-          cache-build-source: ${{ needs.verify-metadata.outputs.frozen_sha }}
+          cache-build-source: ${{ github.sha }}
       # The producer's sealed bin/ax embeds its COMPILE-TIME absolute source paths
       # (measured: 126 strings `/home/runner/work/Axiom/Axiom/src/...`, zero
       # repo-relative). IR attribution strips a cwd prefix and, on any other
@@ -678,7 +683,7 @@ jobs:
       - name: Restore the producer's sealed artifacts for this SHA
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_SHA: ${{ needs.verify-metadata.outputs.frozen_sha }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           fail() { echo "::error::launch-evidence: $1" >&2; exit 1; }
@@ -759,9 +764,17 @@ jobs:
           [ -n "$EXPECTED_LOCK_SHA" ] || fail "G7 receipt has no data/verification_scope.lock sha256 line"
           [ "$(sha256sum data/verification_scope.lock | cut -d' ' -f1)" = "$EXPECTED_LOCK_SHA" ] \
             || fail "tracked data/verification_scope.lock != G7 receipt lock sha256 (the frozen tree is not the tree the producer sealed)"
+          # data/verification_scope.lock is TRACKED, so the frozen checkout supplies it
+          # and the artifact must not overwrite it (an overwrite would dirty the tree and
+          # break the seal). Bind it to the receipt here so a divergence names the file
+          # instead of surfacing later as the generic receipt mismatch.
+          EXPECTED_LOCK_SHA="$(awk '$2 == "data/verification_scope.lock" {print $1}' logs/verify_contract_e2e_complete.sha256 | head -1)"
+          [ -n "$EXPECTED_LOCK_SHA" ] || fail "G7 receipt has no data/verification_scope.lock sha256 line"
+          [ "$(sha256sum data/verification_scope.lock | cut -d' ' -f1)" = "$EXPECTED_LOCK_SHA" ] \
+            || fail "tracked data/verification_scope.lock != G7 receipt lock sha256 (the frozen tree is not the tree the producer sealed)"
       - name: Re-derive the launch evidence (P4 reproduction · seal · verify)
         env:
-          TARGET_SHA: ${{ needs.verify-metadata.outputs.frozen_sha }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           fail() { echo "::error::launch-evidence: $1" >&2; exit 1; }
