@@ -12,7 +12,7 @@
 ## Run: nim c -r --hints:off --path:src --path:tools \
 ##        --path:<checksums> tests/unit/test_bundle_tool_scope_lock.nim
 
-import std/[unittest, json, strutils]
+import std/[unittest, json, strutils, os, algorithm]
 import ../../tools/release/bundle_tool
 
 const FixtureLock = """{
@@ -79,3 +79,64 @@ suite "bundle_tool proofs payload digest":
     check d1 == d3
     check d1.len == 64
     check d1 == "7256b2055e3fc1615b156208d6336a5613ddc63d1f21418453b91d93bc8e63fd"
+
+suite "bundle_tool proofs assembly plan (#1293)":
+
+  ## The bundled `proofs/lakefile.lean` declares GateInvariants and Generated as
+  ## `@[default_target]`, so their sources must travel with the payload or
+  ## `lake build` fails inside the extracted bundle. This fixture mirrors that
+  ## shape: each required dir carries one module and the root module imports it.
+  proc writeFixture(root: string) =
+    const BuiltDir = ".lake/build/lib/lean/IR"
+    createDir(root / "proofs" / "IR")
+    createDir(root / "proofs" / "GateInvariants")
+    createDir(root / "proofs" / "Generated")
+    createDir(root / BuiltDir)
+    for rel in ["proofs/lakefile.lean", "proofs/lean-toolchain", "proofs/IR.lean",
+                "proofs/GateInvariants.lean", "proofs/Generated.lean",
+                "proofs/IR/RustReferenceExtractor.lean",
+                "proofs/GateInvariants/GateData.lean",
+                "proofs/Generated/SharedIRHeader.lean"]:
+      writeFile(root / rel, "-- fixture " & rel & "\n")
+    writeFile(root / BuiltDir / "AxiomIRExpr.olean", "olean")
+    writeFile(root / BuiltDir / "AxiomIRExpr.ilean", "ilean")
+
+  test "plan carries every lean_lib the bundled lakefile declares":
+    let root = getTempDir() / "bundle_tool_plan_fixture_1293"
+    removeDir(root)
+    writeFixture(root)
+    defer: removeDir(root)
+    check proofsPlanIssues(root, root).len == 0
+    let plan = collectProofsPlan(root, root)
+    var rels: seq[string] = @[]
+    for (_, rel) in plan: rels.add(rel)
+    for want in ["proofs/lakefile.lean", "proofs/lean-toolchain", "proofs/IR.lean",
+                 "proofs/GateInvariants.lean", "proofs/Generated.lean",
+                 "proofs/IR/RustReferenceExtractor.lean",
+                 "proofs/GateInvariants/GateData.lean",
+                 "proofs/Generated/SharedIRHeader.lean",
+                 "proofs/.lake/build/lib/lean/IR/AxiomIRExpr.olean"]:
+      check want in rels
+    var uniq = rels
+    uniq.sort()
+    let before = uniq.len
+    var deduped: seq[string] = @[]
+    for r in uniq:
+      if deduped.len == 0 or deduped[^1] != r: deduped.add(r)
+    check deduped.len == before
+
+  test "a present root module without its module dir fails closed":
+    let root = getTempDir() / "bundle_tool_plan_fixture_1293_missing"
+    removeDir(root)
+    writeFixture(root)
+    defer: removeDir(root)
+    removeDir(root / "proofs" / "Generated")
+    check proofsPlanIssues(root, root).len > 0
+
+  test "a module dir with no *.lean fails closed instead of shipping an empty lib":
+    let root = getTempDir() / "bundle_tool_plan_fixture_1293_empty"
+    removeDir(root)
+    writeFixture(root)
+    defer: removeDir(root)
+    removeFile(root / "proofs" / "GateInvariants" / "GateData.lean")
+    check proofsPlanIssues(root, root).len > 0

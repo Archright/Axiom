@@ -11,7 +11,9 @@
 ##     original bytes.
 ##   * --proofs-dir <dir>: embed the Rust Lean reference extractor workspace under proofs/
 ##     as a minimal payload (sources: lakefile.lean, lean-toolchain,
-##     IR.lean, IR/*.lean; build outputs: .lake/build/lib/lean/IR/*.olean[+.ilean]).
+##     IR.lean, IR/*.lean, GateInvariants.lean, GateInvariants/*.lean,
+##     Generated.lean, Generated/*.lean — every lib the bundled lakefile
+##     declares as a default target; build outputs: .lake/build/lib/lean/IR/*.olean[+.ilean]).
 ##     The proofs/build/ C shim and ircheck binaries are NOT carried. The manifest's
 ##     proofsPayloadSha256 binds the whole payload (path+sha256, sorted).
 ##   * SHA256SUMS + manifest.json(버전 · 원본 소스 커밋 · 빌드 SHA · 바이너리 sha256)
@@ -83,12 +85,22 @@ const
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
   ]
-  ## Extractor source that must exist when --proofs-dir is used.
+  ## Lean libraries that the bundled `proofs/lakefile.lean` declares as
+  ## `@[default_target]`. The library sources MUST travel with the bundle or
+  ## `lake build` in the extracted payload fails on the lakefile's own targets
+  ## (#668, #1293).
   ProofsRequiredSources = [
     "proofs/lakefile.lean",
     "proofs/lean-toolchain",
     "proofs/IR.lean",
     "proofs/IR/RustReferenceExtractor.lean",
+    "proofs/GateInvariants.lean",
+    "proofs/Generated.lean",
+  ]
+  ## Root-module directories walked in addition to the explicit sources.
+  ProofsRequiredSourceDirs = [
+    "proofs/GateInvariants",
+    "proofs/Generated",
   ]
   ProofsBuiltDirSuffix = ".lake/build/lib/lean/IR"
   ## Canonical lock key order (same as axiom_pragmas_procs.buildScopeLockJson).
@@ -267,28 +279,51 @@ proc trackedInputFiles*(repoRoot: string): seq[string] =
   for line in outp.splitLines():
     if line.len > 0: result.add(line)
 
-proc collectProofsPlan*(repoRoot, proofsDir: string): seq[tuple[src, rel: string]] {.raises: [CatchableError].} =
-  ## Assembly plan: repo-tracked extractor sources + proofsDir build outputs. A required source or
-  ## missing AxiomIRExpr.olean -> fail. The proofs/build C shim and ircheck are not included.
-  result = @[]
+proc proofsPlanIssues*(repoRoot, proofsDir: string): seq[string] {.raises: [CatchableError].} =
+  ## Pure, testable validation of the proofs payload. Returns every reason the
+  ## payload is incomplete; an empty result means the plan is stageable.
+  ##
+  ## The bundled `proofs/lakefile.lean` declares GateInvariants, Generated and
+  ## IR as `@[default_target]`, so a payload that omits either source tree ships
+  ## a lakefile its own `lake build` cannot satisfy (#668, #1293).
   for rel in ProofsRequiredSources:
     if not fileExists(repoRoot / rel):
-      fail("required proofs source '" & rel & "' missing under --repo-root")
-  for src in walkFiles(repoRoot / "proofs" / "IR" / "*.lean"):
-    result.add((src, "proofs/IR/" & src.extractFilename()))
-  for rel in ["proofs/lakefile.lean", "proofs/lean-toolchain", "proofs/IR.lean"]:
-    result.add((repoRoot / rel, rel))
+      result.add("required proofs source '" & rel & "' missing under --repo-root")
+  for dirRel in ProofsRequiredSourceDirs:
+    if not dirExists(repoRoot / dirRel):
+      result.add("required proofs source dir '" & dirRel & "' missing under --repo-root")
+    elif toSeq(walkFiles(repoRoot / dirRel / "*.lean")).len == 0:
+      result.add("required proofs source dir '" & dirRel & "' contains no *.lean (fail-closed)")
   let builtDir = proofsDir / ProofsBuiltDirSuffix
   if not dirExists(builtDir):
-    fail("--proofs-dir lacks built output dir '" & builtDir & "'")
-  var haveAxiomIRExpr = false
-  for src in walkFiles(builtDir / "*.olean"):
+    result.add("--proofs-dir lacks built output dir '" & builtDir & "'")
+  else:
+    var haveAxiomIRExpr = false
+    for src in walkFiles(builtDir / "*.olean"):
+      if src.extractFilename() == "AxiomIRExpr.olean": haveAxiomIRExpr = true
+    if not haveAxiomIRExpr:
+      result.add("--proofs-dir lacks '" & ProofsBuiltDirSuffix & "/AxiomIRExpr.olean' (fail-closed)")
+
+proc collectProofsPlan*(repoRoot, proofsDir: string): seq[tuple[src, rel: string]] {.raises: [CatchableError].} =
+  ## Assembly plan: repo-tracked Lean sources the bundled `lakefile.lean`
+  ## declares as targets + proofsDir build outputs. Any `proofsPlanIssues`
+  ## finding fails closed. The proofs/build C shim and ircheck are not included.
+  let issues = proofsPlanIssues(repoRoot, proofsDir)
+  if issues.len > 0:
+    fail(issues.join("; "))
+  result = @[]
+  for src in walkFiles(repoRoot / "proofs" / "IR" / "*.lean"):
+    result.add((src, "proofs/IR/" & src.extractFilename()))
+  for dirRel in ProofsRequiredSourceDirs:
+    for src in walkFiles(repoRoot / dirRel / "*.lean"):
+      result.add((src, dirRel & "/" & src.extractFilename()))
+  for rel in ["proofs/lakefile.lean", "proofs/lean-toolchain", "proofs/IR.lean",
+              "proofs/GateInvariants.lean", "proofs/Generated.lean"]:
+    result.add((repoRoot / rel, rel))
+  for src in walkFiles(proofsDir / ProofsBuiltDirSuffix / "*.olean"):
     let name = src.extractFilename()
-    if name == "AxiomIRExpr.olean": haveAxiomIRExpr = true
     result.add((src, "proofs/" & ProofsBuiltDirSuffix & "/" & name))
-  if not haveAxiomIRExpr:
-    fail("--proofs-dir lacks '" & ProofsBuiltDirSuffix & "/AxiomIRExpr.olean' (fail-closed)")
-  for src in walkFiles(builtDir / "*.ilean"):
+  for src in walkFiles(proofsDir / ProofsBuiltDirSuffix / "*.ilean"):
     result.add((src, "proofs/" & ProofsBuiltDirSuffix & "/" & src.extractFilename()))
 
 proc setDirPermsRec*(root: string) {.raises: [CatchableError].} =
@@ -582,7 +617,9 @@ proc runVerify*(argv: seq[string]) =
   if mProofsSha.len > 0:
     for req in ["proofs/IR/RustReferenceExtractor.lean",
                 "proofs/.lake/build/lib/lean/IR/AxiomIRExpr.olean",
-                "proofs/lakefile.lean", "proofs/lean-toolchain"]:
+                "proofs/lakefile.lean", "proofs/lean-toolchain",
+                "proofs/IR.lean", "proofs/GateInvariants.lean",
+                "proofs/Generated.lean"]:
       if not hasExact(req): fail("proofs payload required file missing: '" & req & "'")
   elif proofsInTar:
     fail("bundle contains proofs/ payload but manifest.proofsPayloadSha256 is empty (unbound payload)")
