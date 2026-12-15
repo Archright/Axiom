@@ -930,6 +930,21 @@ check-push-admissibility-integrity: bin/push_admission_integrity_gate ## Declare
 # then execute the frozen binaries read-only (fail-closed when missing).
 # Side effect: the first serial compile also warms hermeticPreBuild artifacts
 # (bin/hermetic_build etc.), closing the fresh-checkout parallel build hole.
+#
+# Serial prewarm of config.nims' hermetic toolchain (DEBT#457 class).
+# hermeticPreBuild runs on EVERY `nim c` and lazily relinks bin/hermetic_build,
+# bin/sync_topology and bin/decision_binding_checker when they are absent or
+# stale. The compiles above use -d:AXIOM_GATE_BOND=1, which SKIPS that block, so
+# on a cold CI checkout the tools are still missing when the fan-out opens. Both
+# lanes (g2g6g4 and g1's bin/purity_check prerequisite, which builds in the main
+# tree) then enter hermeticPreBuild concurrently and race the relink of the same
+# output path (measured: g2g6g4 exit 2, `ld: final link failed` on
+# bin/decision_binding_checker, merge-queue run 49575157642). Building the three
+# tools here, serially, before fan-out closes the race for both lanes at once
+# and keeps G1 and g2g6g4 parallel (G1's ~315 s cold dominates, so serializing
+# the pair would cost more). AXIOM_HERMETIC_BUILDING=1 makes these compiles skip
+# the prebuild (no recursion); sync_topology and the decision checker are then
+# executed once so config.nims' mtime guard sees fresh binaries in every lane.
 verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT#457) + release bin/ax seed (DEBT#481)
 	$(NIM) c -r --hints:off -d:AXIOM_GATE_BOND=1 -d:skipImportLint --skipUserCfg --out:bin/feature_manifest_generator tools/feature_manifest_generator.nim ensure
 	$(NIM) c -r --hints:off -d:AXIOM_GATE_BOND=1 -d:skipImportLint --skipUserCfg --out:bin/sync_certs tools/sync_certs.nim --ensure
@@ -953,6 +968,12 @@ verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT
 	  echo "artifacts: bin/ax absent or provenance FAILED — building release seed"; \
 	  $(NIM) c -d:release --hints:off --nimcache:$(VC_NIMCACHE_g7) -o:bin/ax src/cli/main.nim; \
 	fi
+	@echo "artifacts: prewarming hermetic toolchain serially (hermetic_build, sync_topology, decision_binding_checker)"
+	@AXIOM_HERMETIC_BUILDING=1 $(NIM) c --hints:off -o:bin/hermetic_build tools/hermetic_build.nim
+	@AXIOM_HERMETIC_BUILDING=1 $(NIM) c --hints:off -o:bin/sync_topology tools/sync_topology.nim
+	@AXIOM_HERMETIC_BUILDING=1 $(NIM) c --hints:off -o:bin/decision_binding_checker tools/decision_binding_checker.nim
+	@bin/sync_topology >/dev/null
+	@bin/decision_binding_checker >/dev/null
 
 # verify-contract fan-out (PRUNE #1 — shared canonical proof artifact): G7-full
 # is the producer. It runs the single --target normalizeMaxWorkers prove and
