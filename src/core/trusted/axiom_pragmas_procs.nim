@@ -5,7 +5,7 @@ import core/crypto/hash_kernel
 import core/macros/best_effort
 import core/trusted/scope_version
 
-import std/[algorithm, json, strutils]
+import std/[algorithm, json]
 
 func isKernelScopeMember*(x: RuntimeAxiomEntry): bool {.axiomDecision(
   id = "DECISION-0410",
