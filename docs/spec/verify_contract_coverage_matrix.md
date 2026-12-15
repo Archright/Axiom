@@ -1,12 +1,14 @@
 # Verify-Contract Coverage Matrix and Dead-Reference Diagnosis
 
 Status: current-state observation at the Stage 2 purge (origin/main afb98349,
-2026-12-08), the v118 re-freeze, and the 2026-12-14 G2 CI promotion (origin/main
-3086c2ea).
+2026-12-08), the v118 re-freeze, the 2026-12-14 G2 CI promotion (origin/main
+3086c2ea), and the 2026-12-15 aggregate promotion that runs the whole
+`make verify-contract` once on the producer.
 Revision: the first revision observed origin/main fac14eb1 (2026-12-07), before the
-owner-approved dead-gate purge. This revision records the post-purge state and the
-2026-12-14 change that moved G2 from local-only to CI-executed.
-Scope: the local Productization Contract Preservation entrypoint `make verify-contract`,
+owner-approved dead-gate purge. This revision records the post-purge state, the
+2026-12-14 change that moved G2 from local-only to CI-executed, and the
+2026-12-15 change that runs `make verify-contract` itself on the producer.
+Scope: the Productization Contract Preservation entrypoint `make verify-contract`,
 its subtargets G1, G2, G4, G6 and G7, and the CI workflows that do and do not execute
 them.
 
@@ -18,36 +20,37 @@ target is local-only, that fact is stated explicitly and marked as a gap.
 
 The repository has two distinct verification surfaces that are easy to conflate.
 
-The first surface is the canonical local entrypoint `make verify-contract`. It fans
-out to G2, G1, G6/G4 and the G7 consumer in parallel. No tracked GitHub Actions
-workflow invokes this target. Its results therefore have developer-local authority
-only, and a local red result is not a merge-admission signal.
+The first surface is the canonical entrypoint `make verify-contract`. It runs the
+serial artifact prebuild, fans out to G2, G1 and G6/G4 in parallel, then runs the
+G7 producer and consumer serially. Since 2026-12-15 the
+`axiom-operational-slice` producer job runs this target once, so its result now
+has merge-admission authority as part of the required check.
 
 The second surface is the CI steps that the `axiom-operational-slice` workflow
-actually runs. The `axiom-operational-slice` job runs `make verify-contract-unit`
-(G2) and `make verify-contract-release-e2e-full` (G7-full, the producer). The
+actually runs. The `axiom-operational-slice` job runs `make verify-contract`
+(G1, G2, G6/G4, G7 as one ordered gate). The
 `static-gates` job runs `make local-verify-static-ci`, which expands to the
 explicit `GATES_FAST` union `GATES_STATIC` list. These are the only
 verify-contract-family commands that are executed by tracked CI.
 
-G1 (`make verify-invariant-mutation`) and G6/G4 (`make verify-scenario-oracles`)
-are local-only. G2 was local-only until 2026-12-14, when the
-`axiom-operational-slice` job began executing `make verify-contract-unit`; the
-earlier single-file make-probe step was replaced by that target.
+G1 (`make verify-invariant-mutation`), G6/G4 (`make verify-scenario-oracles`) and
+G2 (`make verify-contract-unit`) are executed by the producer job through
+`make verify-contract` as of 2026-12-15. G2 was local-only until 2026-12-14, when
+it first reached CI; the aggregate now runs all four buckets once.
 
-**Erratum (2026-12-15): G2 moved to the `readiness-tests` job.** The target is
-still executed by tracked CI on every `pull_request` / `merge_group` / `push`,
-but from the parallel sibling job `readiness-tests` in the same workflow
-(`needs: []`, starts at t=0), not from the producer job. The producer ->
-`readiness-payload` -> `readiness-verdict` chain is the pole in 8 of 10
-measured batches, so a check that consumes no producer artifact does not belong
-on it. Nothing about G2's enforcement changed: `readiness-verdict` asserts
-`readiness-tests` by positive equality (`result == 'success'`), the required
-context set is unchanged at seven, and no path filter was added. The three
-other independent checks that moved with it are VS-0
-(`tests/ci/test_vs0_admission_aggregate_fail_closed.nim`), the L4
-observation-reuse reader (`tests/ci/test_landing_observe_acceptance.nim`), and
-the VKD recovery unit leg (`tests/cli/test_vkd_recover.nim`). Measured on
+**Erratum (2026-12-15): G2 moved to the `readiness-tests` job, then back into
+the aggregate.** The target was moved to the parallel sibling job
+`readiness-tests` (`needs: []`, starts at t=0) so it would not sit on the
+producer pole. It was then folded back into the producer's `make verify-contract`
+aggregate on the same day: the aggregate runs G1, G2, G6/G4 and G7 as one
+fail-closed gate, so G2 runs exactly once per CI run as part of that target
+instead of as a separate lane step. Nothing about G2's enforcement weakened: the
+required `readiness-verdict` context still observes it by positive equality
+through the producer's result, and no path filter was added. The three other
+independent checks that moved to `readiness-tests` stay there (VS-0
+`tests/ci/test_vs0_admission_aggregate_fail_closed.nim`, the L4
+observation-reuse reader `tests/ci/test_landing_observe_acceptance.nim`, and the
+VKD recovery unit leg `tests/cli/test_vkd_recover.nim`). Measured on
 `merge_group` run 49490294420 those four steps were 5 s + 3 s + 33 s + 31 s =
 72 s of producer serial time. The line numbers and the job block in section 3
 below are the pre-move snapshot and are intentionally left as recorded.
@@ -77,16 +80,19 @@ The per-surface authority is therefore:
 
 - For CI-executed steps, the authority is the GitHub ruleset and merge queue that
   observe the workflow result for the `pull_request`, `merge_group` and `push`
-  events.
-- For `make verify-contract` and its remaining local-only subtargets (G1 and
-  G6/G4), the authority is the developer invoking the command. The result is
-  evidence for the developer, not a merge-admission verdict.
+  events. Since 2026-12-15 this includes `make verify-contract` (G1, G2, G6/G4,
+  G7), which the producer job runs once.
+- For a direct local invocation of `make verify-contract` or any of its
+  subtargets outside CI, the authority is the developer running the command. The
+  result is local evidence, not a merge-admission verdict.
 - For gate sources discovered by `tools/build_all_gates.nim`, the authority is the
-  local G1 build only. No CI step builds the full `build_all_gates` universe.
+  G1 build. In CI the G1 bucket runs inside the producer's aggregate; outside CI
+  it is the developer's local G1 build.
 
-The workflow header states the intended split. The G7-full step is the certificate
-producer. The static-gate step enforces the declared static set at merge admission.
-Neither step is a substitute for the other.
+The workflow header states the intended split. Inside `make verify-contract` the
+G7-full stage is the certificate producer and the G7-consume stage byte-compares
+the sealed evidence. The static-gate step enforces the declared static set at
+merge admission. Neither step is a substitute for the other.
 
 ## 3. CI entrypoints that actually exist
 
@@ -96,10 +102,10 @@ steps are:
 
 ```text
 job axiom-operational-slice
-  step "Contract G2 — full contract-preservation unit set (make verify-contract-unit)"
-    run: AXIOM_HERMETIC_BUILDING=1 make verify-contract-unit
-  step "Prove, replay the same certificate through the kernel, assert the verdict"
-    run: make verify-contract-release-e2e-full
+  step "Contract Preservation — make verify-contract (G1·G2·G6G4·G7 as one gate)"
+    run: make verify-contract
+  step "Emit the run manifest and assert provenance"
+    certifies the sealed manifest is byte-identical (cmp) instead of rewriting it
 
 job static-gates
   step "Enforce the declared static gate set (GATES_FAST + GATES_STATIC)"
@@ -112,19 +118,19 @@ document the same split.
 
 ```text
 $ grep -rn "verify-contract" .github/workflows/
-.github/workflows/axiom-operational-slice.yml:4:# Lean kernel via `make verify-contract-release-e2e-full` — the certificate the
-.github/workflows/axiom-operational-slice.yml:10:# Producers: `tools/ci/run_manifest.jq` + Makefile `verify-contract-release-e2e-full`.
-.github/workflows/axiom-operational-slice.yml:174:        run: make verify-contract-release-e2e-full
-.github/workflows/axiom-operational-slice.yml:255:      - name: Contract G2 — full contract-preservation unit set (make verify-contract-unit)
-.github/workflows/axiom-operational-slice.yml:286:          AXIOM_HERMETIC_BUILDING=1 make verify-contract-unit
-.github/workflows/axiom-operational-slice.yml:324:          jq -e '.schemaVersion == "axiom.verify-contract-failure-observation.v1" and
+.github/workflows/axiom-operational-slice.yml:4:# Lean kernel inside `make verify-contract` — the certificate the
+.github/workflows/axiom-operational-slice.yml:10:# Producers: `tools/ci/run_manifest.jq` + Makefile `verify-contract`.
+.github/workflows/axiom-operational-slice.yml:161:      - name: Contract Preservation — make verify-contract (G1·G2·G6G4·G7 as one gate)
+.github/workflows/axiom-operational-slice.yml:175:        run: make verify-contract
+.github/workflows/axiom-operational-slice.yml:279:          jq -e '.schemaVersion == "axiom.verify-contract-failure-observation.v1" and
 ```
 
-Before 2026-12-14 the workflow comment at lines 256 to 258 admitted that no CI
-target ran G2, and this document preserved that admission. On 2026-12-14 that
-single-file make-probe step was replaced by the full `make verify-contract-unit`
-target in the same job, so the admission no longer applies to G2. No tracked
-workflow invokes `make verify-contract` itself.
+The `axiom-operational-slice` job replaced the two separate steps (G2 on the
+`readiness-tests` lane, G7-full on the producer) with one `make verify-contract`
+execution on the producer as of 2026-12-15. The aggregate's G7-full stage remains
+the single canonical prove, so the prove still runs exactly once per CI run. The
+producer's manifest step certifies the sealed `logs/run-manifest.json` byte-for-byte
+rather than rewriting it; rewriting would break the G7 completion receipt.
 
 ## 4. Reference chain
 
@@ -217,15 +223,15 @@ coverage, the known local-only gap, and the required follow-up.
 
 | Target or gate | Local entrypoint | CI workflow and job | Authority | Current coverage | Known local-only gap | Required follow-up |
 |---|---|---|---|---|---|---|
-| `make verify-contract` | `make verify-contract` | None | Local developer only | Orchestrates G2, G1, G6/G4 and the G7 consumer locally | Needs an ordered G7-full producer edge; no tracked workflow invokes the aggregate | Wire the aggregate without duplicating the producer |
-| G2 `make verify-contract-unit` | `make verify-contract-unit` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` (executed since 2026-12-14) | GitHub ruleset and merge queue | Runs the ten tests in `CONTRACT_UNIT_TESTS` | None for the target itself; the local-only gap closed on 2026-12-14 | No further promotion is required for G2; `make verify-contract` itself remains local-only |
-| G1 `make verify-invariant-mutation` | `make verify-invariant-mutation` | None | Local developer only | Runs the mutation harness and the isolated `build_all_gates` universe; the post-purge run reports 81/0 | No CI target runs G1 | None for the purge; keep the universe green |
-| G6/G4 `make verify-scenario-oracles` | `make verify-scenario-oracles` | None | Local developer only | Runs the scenario oracles and the negative compile-reject oracle | Not invoked by any tracked workflow | Promote to CI or record local-only status |
-| G7-full `make verify-contract-release-e2e-full` | `make verify-contract-release-e2e-full` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` | GitHub ruleset and merge queue | CI-covered on pull request, merge group and push | None for the producer itself | None |
+| `make verify-contract` | `make verify-contract` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` (executed since 2026-12-15) | GitHub ruleset and merge queue | Runs the serial prebuild, the G1/G2/G6G4 fan-out, then G7-full and G7-consume, as one fail-closed gate | None for the aggregate itself | None; the aggregate is now the CI contract surface |
+| G2 `make verify-contract-unit` | `make verify-contract-unit` | Producer `axiom-operational-slice` through `make verify-contract` (since 2026-12-15; standalone-visible since 2026-12-14) | GitHub ruleset and merge queue | Runs the ten tests in `CONTRACT_UNIT_TESTS` | None | None |
+| G1 `make verify-invariant-mutation` | `make verify-invariant-mutation` | Producer `axiom-operational-slice` through `make verify-contract` (since 2026-12-15) | GitHub ruleset and merge queue | Runs the mutation harness and the isolated `build_all_gates` universe; the post-purge run reports 81/0 | None | Keep the universe green |
+| G6/G4 `make verify-scenario-oracles` | `make verify-scenario-oracles` | Producer `axiom-operational-slice` through `make verify-contract` (since 2026-12-15) | GitHub ruleset and merge queue | Runs the scenario oracles and the exact-diagnostic negative compile-reject checker | None | None |
+| G7-full `make verify-contract-release-e2e-full` | `make verify-contract-release-e2e-full` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` (via `make verify-contract`) | GitHub ruleset and merge queue | CI-covered on pull request, merge group and push; seals the run evidence | None for the producer itself | None |
 | G7 local `make verify-contract-release-e2e` | `make verify-contract-release-e2e` | None | Local developer only | Release build, G7-full, then same-executable consume | Requires the pinned tools and clean tracked checkout | Preserve the same sequence in the aggregate |
-| G7 consumer `make verify-contract-release-e2e-consume` | `make verify-contract-release-e2e-consume` | None | Local developer only | Checks completion, artifact bytes, current commit and tree, and producer executable | Requires the completed producer output in the same checkout | Wire after G7-full |
-| `make local-verify-static-ci` | `make local-verify-static-ci` | `.github/workflows/axiom-operational-slice.yml`, job `static-gates` | GitHub ruleset and merge queue | CI-covered over `GATES_FAST` union `GATES_STATIC` | Does not include G1, G2 or G6/G4 by design | None for its declared scope |
-| `unified_gate_runner_procs` gate | `bin/build_all_gates --release` through G1 | None | Local G1 build only | Removed by the Stage 2 purge; the gate no longer exists | None | None; v118 re-froze the absent paths |
+| G7 consumer `make verify-contract-release-e2e-consume` | `make verify-contract-release-e2e-consume` | Producer `axiom-operational-slice` through `make verify-contract` (since 2026-12-15) | GitHub ruleset and merge queue | Byte-compares the sealed manifest against a re-derived projection; never re-proves | None | None |
+| `make local-verify-static-ci` | `make local-verify-static-ci` | `.github/workflows/axiom-operational-slice.yml`, job `static-gates` | GitHub ruleset and merge queue | CI-covered over `GATES_FAST` union `GATES_STATIC` | Does not include G1, G6/G4 by design; G2 is covered by the producer aggregate | None for its declared scope |
+| `unified_gate_runner_procs` gate | `bin/build_all_gates --release` through G1 | None | G1 build (CI through the aggregate; local otherwise) | Removed by the Stage 2 purge; the gate no longer exists | None | None; v118 re-froze the absent paths |
 
 Two clarifications are material and are stated here to prevent overclaiming.
 
@@ -262,19 +268,20 @@ The exact pre-purge error is recorded in section 7.5.
 The commands in this section were run in the W2 worktree at fac14eb1. No attempt
 was made to force a green local `make verify-contract`.
 
-### 7.1 `make verify-contract` is not a CI entrypoint
+### 7.1 `make verify-contract` is a CI entrypoint as of 2026-12-15
 
-The grep in section 3 shows `make verify-contract-unit` (G2),
-`make verify-contract-release-e2e-full` (G7-full) and `make local-verify-static-ci`
-as executable `run:` lines. There is no `run: make verify-contract` anywhere. The
-canonical local wrapper is local-only.
+The grep in section 3 shows `run: make verify-contract` on the producer job as of
+2026-12-15 (it replaced the separate G2 lane step and the standalone G7-full
+step). The aggregate runs G1, G2, G6/G4, G7-full and G7-consume as one ordered,
+fail-closed gate, so the canonical wrapper now has merge-admission authority.
 
-### 7.2 G1 and G6/G4 are local-only; G2 is CI-executed
+### 7.2 G1, G2 and G6/G4 run inside the producer aggregate
 
-As of 2026-12-14 the `axiom-operational-slice` job runs
-`make verify-contract-unit`, so G2 is a CI-covered target. No tracked workflow
-invokes `make verify-invariant-mutation`, `make verify-scenario-oracles` or
-`make verify-contract` itself.
+Before 2026-12-15 no tracked workflow invoked `make verify-invariant-mutation` or
+`make verify-scenario-oracles`, and G2 ran as a standalone lane step. Since
+2026-12-15 the producer runs `make verify-contract`, which executes all four
+buckets once. A direct local invocation remains developer evidence, not a
+merge-admission verdict.
 
 ### 7.3 Historical G7 status dependency and the producer handoff
 
@@ -420,14 +427,15 @@ paths (MODIFY/DELETE and future ADD are `SURFACE_FORBIDDEN`).
 Each item below is outside the scope of this change and is recorded so that the gap
 is not silently lost.
 
-1. G2 was promoted to CI on 2026-12-14 as a step in the existing required
-   `axiom-operational-slice` job, so no new required check was added. Decide
-   whether the `make verify-contract` wrapper, G1 or G6/G4 should be promoted next.
-2. Wire the G7 producer and consumer into the aggregate with the executable
-   frozen between them. The process that emitted the same-run artifacts must
-   succeed before any preservation verdict can consume them.
-3. Decide whether G6/G4 should remain local-only. The current state is explicitly
-   documented but not enforced by CI.
+1. The producer runs `make verify-contract` once (G1, G2, G6/G4, G7) as of
+   2026-12-15, so no new required check was added and the wrapper is no longer
+   local-only. The remaining split to decide is whether G7-consume should also
+   run on a lane after upload, or stay only on the producer where the sealed
+   evidence is produced.
+2. The G7 producer and consumer are now ordered inside the aggregate: G7-full
+   seals, then G7-consume re-derives and byte-compares with the executable
+   frozen between them. The proof still runs exactly once per CI run (PRUNE #1).
+3. G6/G4 are no longer local-only: the aggregate runs them on the producer.
 
 ## 10. Verification performed for this document
 

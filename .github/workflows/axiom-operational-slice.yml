@@ -1,13 +1,13 @@
 # axiom-operational-slice — the product's operational slice, as a required check.
 #
 # This job runs the REAL `ax prove` and replays the SAME certificate through the
-# Lean kernel via `make verify-contract-release-e2e-full` — the certificate the
+# Lean kernel inside `make verify-contract` — the certificate the
 # prove produced is the certificate the kernel accepts.
 # The job id IS the check-run context; the job is designed to become a required
 # check. It must NEVER be conditionally skipped: a skipped required check reports
 # success — so no job-level or step-level `if:` may gate it. `if: always()` on
 # the artifact upload only widens execution (evidence survives a failure).
-# Producers: `tools/ci/run_manifest.jq` + Makefile `verify-contract-release-e2e-full`.
+# Producers: `tools/ci/run_manifest.jq` + Makefile `verify-contract`.
 #
 # DAG: `axiom-operational-slice`, `static-gates`, `kani-c3-refutation`, and
 # `readiness-tests` are PARALLEL lanes (no `needs:` between them).
@@ -158,8 +158,21 @@ jobs:
             ([.incidents[]? | select(.severity == "warning")] | length == 0)
           ' logs/r3_relocation.json
           sha256sum logs/r3_relocation.json | awk '{print $1}' | tee logs/r3_relocation.sha256
-      - name: Prove, replay the same certificate through the kernel, assert the verdict
-        run: make verify-contract-release-e2e-full
+      - name: Contract Preservation — make verify-contract (G1·G2·G6G4·G7 as one gate)
+        # This step is the SINGLE execution of `make verify-contract` in CI. The
+        # target runs the four GO-contract buckets as one ordered, fail-closed
+        # gate: the serial artifact prebuild, the G1/G2/G6G4 parallel fan-out,
+        # then G7-full (the one canonical prove + seal) and G7-consume (byte
+        # comparison against the sealed evidence — it never re-proves). The prove
+        # therefore still runs exactly ONCE per CI run (PRUNE #1).
+        #
+        # Placement: the producer already owns the canonical prove and the
+        # ci-compile/ircheck supply, so the aggregate replaces the former
+        # `verify-contract-release-e2e-full` step here instead of adding a lane
+        # that would need a second prove or a second toolchain. The producer's
+        # downstream steps (manifest, determinism, fresh-prove) read the same
+        # evidence this step seals.
+        run: make verify-contract
       - name: Emit the run manifest and assert provenance (expected vs actual, fail-closed)
         # expected: git + src/generated/build_env.nim (declared identity of this
         #   checkout; hermetic_build is the SSOT writer of that file)
@@ -195,13 +208,16 @@ jobs:
           DIRTY="$(git status --porcelain -- src ':(exclude)src/generated' config.nims config/effects.nims src/gate/config.nims Makefile axiom.nimble axiom.lock proofs/lean-toolchain)"
           [ -z "$DIRTY" ] || fail "verifier build inputs dirty vs HEAD: $DIRTY"
           CERT="$(cat logs/verify_contract_e2e_cert_path.txt)"
-          jq -n -S -c -j --slurpfile cert "$CERT" --slurpfile st logs/ax_proof_state.json --slurpfile rep logs/verify_contract_e2e_report.json --arg certPath "$CERT" --arg scopeHash "$(bin/ax scope hash)" --arg gitHead "$EXPECTED_GIT_HEAD" --arg binSha "$EXPECTED_BIN_SHA" --arg engineBuild "$ENGINE_BUILD" --arg buildSourceHash "$ACTUAL_BUILD_SOURCE_HASH" --arg lockSha "$(sha256sum data/verification_scope.lock | cut -d' ' -f1)" --arg canon "$(bin/ax report --canonical-digest)" --arg certSha "$(sha256sum "$CERT" | cut -d' ' -f1)" --arg node "src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers" --argjson proveExit 0 --argjson kernelExit 0 --argjson reportExit "$(cat logs/verify_contract_e2e_report_exit.txt)" --arg kernelOut "$(cat logs/verify_contract_e2e_kernel.out)" -f tools/ci/run_manifest.jq > logs/run-manifest.json
+          # Recompute the projection to a temp file and CERTIFY it byte-identical
+          # to the sealed logs/run-manifest.json instead of overwriting it. G7
+          # sealed the manifest and bound its digest into the completion receipt
+          # (logs/verify_contract_e2e_complete.sha256); rewriting the file here
+          # would break that receipt. Same inputs -> same bytes (verified), and
+          # a mismatch now fails closed rather than silently replacing evidence.
+          jq -n -S -c -j --slurpfile cert "$CERT" --slurpfile st logs/ax_proof_state.json --slurpfile rep logs/verify_contract_e2e_report.json --arg certPath "$CERT" --arg scopeHash "$(bin/ax scope hash)" --arg gitHead "$EXPECTED_GIT_HEAD" --arg binSha "$EXPECTED_BIN_SHA" --arg engineBuild "$ENGINE_BUILD" --arg buildSourceHash "$ACTUAL_BUILD_SOURCE_HASH" --arg lockSha "$(sha256sum data/verification_scope.lock | cut -d' ' -f1)" --arg canon "$(bin/ax report --canonical-digest)" --arg certSha "$(sha256sum "$CERT" | cut -d' ' -f1)" --arg node "src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers" --argjson proveExit 0 --argjson kernelExit 0 --argjson reportExit "$(cat logs/verify_contract_e2e_report_exit.txt)" --arg kernelOut "$(cat logs/verify_contract_e2e_kernel.out)" -f tools/ci/run_manifest.jq > build/ci_run_manifest.json
+          cmp -s build/ci_run_manifest.json logs/run-manifest.json || fail "CI manifest projection is not byte-identical to the sealed logs/run-manifest.json"
+          [ "$(sha256sum build/ci_run_manifest.json | cut -d' ' -f1)" = "$(cat logs/run-manifest.sha256)" ] || fail "CI manifest digest != sealed logs/run-manifest.sha256"
           [ "$(jq -r '.sourceTree.gitHead' logs/run-manifest.json)" = "$EXPECTED_GIT_HEAD" ] || fail "manifest gitHead != $EXPECTED_GIT_HEAD"
-          [ "$(jq -r '.binary.sha256' logs/run-manifest.json)" = "$EXPECTED_BIN_SHA" ] || fail "manifest binary.sha256 != $EXPECTED_BIN_SHA"
-          [ "$(jq -r '.toolchain.engineBuild' logs/run-manifest.json)" = "$ENGINE_BUILD" ] || fail "manifest engineBuild != $ENGINE_BUILD"
-          [ "$(jq -r '.sourceTree.buildSourceHash' logs/run-manifest.json)" = "$ACTUAL_BUILD_SOURCE_HASH" ] || fail "manifest buildSourceHash != $ACTUAL_BUILD_SOURCE_HASH"
-          sha256sum logs/run-manifest.json | awk '{print $1}' | tee logs/run-manifest.sha256
-          cat logs/run-manifest.json
           echo "PROVENANCE ASSERTION: OK — gitHead/binary.sha256/engineBuild/buildSourceHash expected==actual==state (tree=$ACTUAL_BUILD_SOURCE_HASH engine=$ENGINE_BUILD)"
       - name: Determinism ratchet — cold serial↔parallel prove equality (DEBT#508)
         # The end-to-end determinism ratchet (DEBT#508 closure). Two COLD
@@ -921,30 +937,6 @@ jobs:
           set -euo pipefail
           AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/landing_observe_contract -o:build/landing_observe_contract tests/ci/test_landing_observe_acceptance.nim
           ./build/landing_observe_contract
-      - name: Contract G2 — full contract-preservation unit set (make verify-contract-unit)
-        # G2 is the Productization Contract Preservation unit bucket
-        # (CONTRACT_UNIT_TESTS in the Makefile): the canonical-outcome chain
-        # (resolveNodeOutcome, canonical outcome, canonicalVerifiedCount,
-        # evidence propagation, execution identity propagation, bundle digest),
-        # candidate eligibility, promotion semantics, certificate eligibility,
-        # proof state machine, doc-reference contract, and the make-probe
-        # tri-state adapter. Ten tests, one canonical target.
-        #
-        # Why it runs at all: no tracked CI target executed the G2 set before
-        # 2026-12-14 (AGENTS.md §0.9: a check no CI target executes is a
-        # declaration, not a check). Why it runs on THIS lane: the target
-        # consumes no producer artifact and needs only the nim compiler and
-        # bin/ax (present via the supply block above); in the producer it was
-        # 33 s on the merge queue's critical path, here it is absorbed.
-        #
-        # Scope: the target invokes the already-provisioned nim compiler once
-        # per member; it writes only to the gitignored build/ nimcache and
-        # leaves test binaries under gitignored tests/ paths, so the
-        # producer's clean-tree assertions (workingTreeClean,
-        # captureRunSubject) are unaffected. Zero network.
-        run: |
-          set -euo pipefail
-          AXIOM_HERMETIC_BUILDING=1 make verify-contract-unit
       - name: "VKD recovery unit leg: wire tests/cli/test_vkd_recover.nim into a CI target (#697 / DEBT#548)"
         # tests/cli/test_vkd_recover.nim is listed in `make test-unit`, which no
         # CI target runs. The producer job's PR-E2 step drives the live
@@ -966,8 +958,10 @@ jobs:
         # admission callee slot (ci/test_fast_one_slot.mk) and inside the
         # gitignored build/ tree.
         #
-        # Moved here from the producer job on 2026-12-15 with VS-0, the L4
-        # reader, and G2 (see the VS-0 step's lane-placement note).
+        # Moved here from the producer job on 2026-12-15 with VS-0 and the L4
+        # reader (see the VS-0 step's lane-placement note). G2 is no longer a
+        # lane step: it lives in the producer's `make verify-contract` aggregate
+        # (2026-12-15), so the aggregate runs it once with G1/G6G4/G7.
         run: |
           set -euo pipefail
           AXIOM_HERMETIC_BUILDING=1 \
