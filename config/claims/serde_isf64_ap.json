@@ -32,7 +32,7 @@
   "semanticCaveats": [
     "The proposition is the pinned docs sentence at src/number.rs:106-113, not a global correctness claim about Number::is_f64.",
     "The observation is one exact input (2^64); it does not quantify over all Number_AP values.",
-    "The arbitrary_precision implementation body is outside the closed v1.5 Rust certified grammar; the evidence is an external replay observation, not a solver proof.",
+    "The arbitrary_precision implementation body is evaluated by the admitted c3_documented_iff Kani harness under the ADR-0056 backend (docs/spec/kani_c3_refutation_contract.md), on the pinned instrument Kani 0.68.0 / CBMC 6.11.0 / CaDiCaL. That run reports exactly one failed check at the concrete input 2^64, with no Undetermined checks: a bounded model-checking refutation of a unit harness, not a proof of whole-module correctness and not a solver proof of the implementation body's global behavior. The earlier statement that the evidence is only an external replay observation described the pre-ADR-0056 lane and no longer holds.",
     "The docs sentence ends with 'this is not a guarantee in the future'; the requirement source status is recordedDisclaiming."
   ],
   "nonClaims": [
