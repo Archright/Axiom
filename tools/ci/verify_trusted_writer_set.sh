@@ -332,9 +332,16 @@ fi
 # ── 3d. Toolchain pin atomicity (#1185) — the cache publisher's
 # `TOOLCHAIN_PIN` and every actual `setup-axiom-toolchain` `uses:` ref must
 # point at the same action tree as the candidate, and the pinned commit must
-# carry the same action tree as the PR/merge-group base. This script is the
-# required, TWS-pinned host, so a PR that changes the action body without
-# rotating the pin fails before landing.
+# carry the same action tree as the PR/merge-group base.
+#
+# Bounded same-PR rotation (2026-12-15): a PR that changes the action body
+# MUST rotate the pin, but the old rule also required the pin commit to be in
+# the base, which no same-PR rotation can satisfy — an action change was
+# structurally unlandable (unverified deadlock from 320d6f62). The base rule
+# is narrowed, not removed: if the pin tree differs from the base tree, it is
+# accepted only when the pin commit's PARENT carries the base action tree, so
+# the action delta is exactly the pin commit. Steady state (pin in base) is
+# unchanged and everything else stays fail-closed.
 #
 # Scope: ci-cache-publisher.yml only. admission-gate-v2.yml invokes the action
 # with provision-scope:nim; its Lean/elan body is not executed there, so its
@@ -395,8 +402,23 @@ else
             echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_base_tree_unreadable (fail closed)" >&2
             PIN_FAIL=1
           elif [ "$PIN_TREE" != "$BASE_TREE" ]; then
-            echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_not_in_base:pin=$PIN_TREE base=$BASE_TREE (a PR cannot self-pin)" >&2
-            PIN_FAIL=1
+            # Bounded same-PR rotation: a pin commit that is not yet in the
+            # base is accepted only when the pin commit's PARENT carries the
+            # same action tree as the base. That bounds the action-body delta
+            # to exactly one commit: the candidate body (already equal to the
+            # pin body by the atomicity check above) was introduced on top of
+            # the base body, so the pin cannot point at divergent bytes, and a
+            # multi-commit action rewrite cannot be smuggled in by pinning the
+            # last commit. The steady state (pin already in base) is unchanged;
+            # every other case stays fail-closed. The pin commit is fetched
+            # with its parent (depth 2) by the hosting workflow.
+            PIN_PARENT_TREE="$(git rev-parse "${TOOLCHAIN_PIN}^:${TOOLCHAIN_ACTION_DIR}" 2>/dev/null || true)"
+            if [ -n "$PIN_PARENT_TREE" ] && [ "$PIN_PARENT_TREE" = "$BASE_TREE" ]; then
+              echo "verify_trusted_writer_set: NOTE — toolchain pin $TOOLCHAIN_PIN is a bounded same-PR rotation (pin commit parent action tree == base action tree)"
+            else
+              echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_not_in_base:pin=$PIN_TREE base=$BASE_TREE parent=${PIN_PARENT_TREE:-<unreadable>} (a PR cannot self-pin; a bounded rotation requires the pin commit parent action tree to equal the base action tree)" >&2
+              PIN_FAIL=1
+            fi
           fi
         elif [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME:-}" = "merge_group" ]; then
           echo "verify_trusted_writer_set: VIOLATION — toolchain_pin_base_missing (PR/merge_group requires .tws-base, fail closed)" >&2
