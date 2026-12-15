@@ -44,6 +44,7 @@
 ##   (k13) test key-namespace -> A/B key isolation; empty namespace keeps production shape
 ##   (k14) action body change -> script_hash-based A/B key rotates once
 ##   (k15) invalid namespace -> keygen FAIL (fail-closed)
+##   (k16) arch-scoped keys: arch is bound in every scope, unset arch fails closed
 ##
 ## fixture는 임시 디렉터리(/tmp)에서 만들며 작업 저장소를 건드리지 않는다.
 
@@ -517,8 +518,11 @@ proc keygenBody(): string =
     .replace("${{ inputs.provision-scope }}", "full")
     .replace("${{ inputs.key-namespace }}", "${KEYGEN_NAMESPACE:-}")
 
-proc keygenEnv(src: string; namespace = ""): seq[(string, string)] =
-  @[("KEYGEN_SRC", src), ("RUNNER_OS", "Linux"),
+proc keygenEnv(src: string; namespace = ""; arch = "X64"): seq[(string, string)] =
+  ## RUNNER_ARCH is a required key input now (arch-scoped keys): the in-action
+  ## guard fails closed when it is unset or unknown, so every keygen run must
+  ## pin it explicitly. Default X64 = the hosted x64 runner the CI uses.
+  @[("KEYGEN_SRC", src), ("RUNNER_OS", "Linux"), ("RUNNER_ARCH", arch),
     ("KEYGEN_NAMESPACE", namespace)]
 
 proc commitAll(root: string): string =
@@ -648,6 +652,40 @@ suite "R3 B-cache 키 입력 폐쇄 (keygen 실제 스텝 본문)":
     let r = runStep(keygenBody(), root, keygenEnv(c, "bad/ns"))
     check r.code != 0
     check "key-namespace must match" in r.outp
+
+  test "(k16) arch-scoped keys: full scope binds RUNNER_ARCH; unset arch fails closed":
+    # The regression this guards: the full/runtime A key used to omit the arch,
+    # so the same key was requested by x64 and arm64 runners. On arm64 the x64
+    # payload was restored, A_VERIFY failed z3/nim/lean, B_PROBE reported
+    # SourceCoherence FATAL on all four binaries, and the job still needed a
+    # native install (measured run 49227536740). The key must now differ per
+    # arch in EVERY scope, and an unknown arch must not silently produce an
+    # arch-blind key.
+    let root = keygenFixture()
+    defer: removeDir(root)
+    let c = commitAll(root)
+    let body = keygenBody()   # provision-scope == full
+    let rX64 = runStep(body, root, keygenEnv(c, arch = "X64"))
+    let rArm = runStep(body, root, keygenEnv(c, arch = "ARM64"))
+    check rX64.code == 0
+    check rArm.code == 0
+    let aX64 = ghOutputValue(rX64.ghOut, "a-key")
+    let aArm = ghOutputValue(rArm.ghOut, "a-key")
+    check "-X64-" in aX64
+    check "-ARM64-" in aArm
+    check aX64 != aArm
+    # B inherits the arch through a_fp = sha256(a-key): the B generation must
+    # move with the arch too, or an arm run could restore an x64 build payload.
+    check ghOutputValue(rX64.ghOut, "b-key") != ghOutputValue(rArm.ghOut, "b-key")
+    # Unset/empty arch is fail-closed (an empty segment would recreate the
+    # arch-blind key that caused the arm failure).
+    let rUnset = runStep(body, root, keygenEnv(c, arch = ""))
+    check rUnset.code != 0
+    check "RUNNER_ARCH is unset or unrecognized" in rUnset.outp
+    # An unknown-but-nonempty arch is also fail-closed.
+    let rBad = runStep(body, root, keygenEnv(c, arch = "MIPS"))
+    check rBad.code != 0
+    check "RUNNER_ARCH is unset or unrecognized" in rBad.outp
 
   test "(k2) docs-only 커밋 → identity 불변 + probe-tree 전진 (트리-OID 무효화 소멸 — R3 핵심 이점)":
     let root = keygenFixture()
