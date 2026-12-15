@@ -32,7 +32,10 @@ description: >
   unconditional installs every run, cache HIT or not.
 
   A-layer (environment/toolchain memo): key = toolchain pin identity (the
-  action itself pins nim 2.2.10 / lean 4.33.0 / z3 4.13.3) + OS package
+  action itself pins nim 2.2.10 / lean 4.33.0 / z3 4.13.3) + runner
+  architecture (RUNNER_ARCH: the payload is native, so an arch change must
+  start a new generation; added to EVERY scope 2026-12-15, see the keygen
+  note) + OS package
   fingerprint (gcc --version, glibc via ldd --version — the toolchain-bytes
   measurement; this is the guard for the once-real image-drift class: gcc
   11.3 vs 13.1 LTO mismatch, run 35963379690, docs/evidence/
@@ -64,8 +67,9 @@ description: >
   paths whenever cache-hit != 'true', before any install step can treat a
   version-matching leftover as present. provision-scope=nim (the
   publication-integrity evaluators) restores ~/.nimble + ~/.choosenim +
-  ~/.local/bin under its own key namespace (axiom-a-nim-*, RUNNER_ARCH +
-  nim-version bound) and saves ONLY when a run-local verified stamp exists
+  ~/.local/bin under its own key namespace (axiom-a-nim-*, nim-version bound
+  on top of the RUNNER_ARCH that every scope now binds) and saves ONLY when a
+  run-local verified stamp exists
   (save authority != use authority). ~/.nimble is REQUIRED even though the
   evaluators import only stdlib + in-repo modules: config/integrity.nims
   compiles tools/feature_manifest_generator.nim (import checksums/sha2) on
@@ -174,8 +178,9 @@ inputs:
       whose only toolchain use is `nim c` over stdlib + in-repo modules
       (publication-integrity's six evaluators). ~/.nimble is required because
       config/integrity.nims' manifest bootstrap imports checksums/sha2 on every
-      compile. Key namespace axiom-a-nim-* binds RUNNER_ARCH and nim-version,
-      so an arch or version change starts a new cache generation.
+      compile. Key namespace axiom-a-nim-* binds nim-version in addition to
+      the RUNNER_ARCH every scope binds, so an arch or version change starts a
+      new cache generation.
     required: false
     default: 'full'
   skip-a-restore:
@@ -317,16 +322,31 @@ runs:
           esac
           a_prefix="${a_prefix}${key_namespace}-"
         fi
-        # nim scope binds the architecture and the nim version into the key:
-        # a toolchain provisioned for another arch/version must never be
-        # restored (the payload is a compiler, not a portable artifact).
-        # full/runtime keep the legacy key shape — adding arch there would
-        # invalidate the 1.16GB full payload fleet-wide for no correctness gain
-        # (every runner in this repo is x64; the arm64 branch is a fallback).
+        # Every scope binds the architecture into the key. The payload is
+        # native (compiled binaries, a compiler tree), never a portable
+        # artifact, so a toolchain provisioned on one arch must never be
+        # restored on another. Measured (run 49227536740, gateway-shard on
+        # arm64): the arch-blind full key axiom-a-Linux-8497f84b... was
+        # requested by BOTH the x64 ci-bootstrap and the arm64 shard; the arm
+        # job restored the x64 payload and A_VERIFY failed z3/nim/lean
+        # ("restored nim != 2.2.10"), B_PROBE reported SourceCoherence FATAL
+        # on all four binaries, and the job discarded and installed natively
+        # -- i.e. the arm path paid the full restore cost and still got a cold
+        # build. A comment here previously claimed "every runner in this repo
+        # is x64"; that was false (runner-pool-acceptance runs candidate-build-arm
+        # and gateway-shard on arm64). Failing closed on an unknown RUNNER_ARCH
+        # is deliberate: an empty arch segment would silently recreate the
+        # arch-blind key.
+        case "${RUNNER_ARCH:-}" in
+          X64|ARM64|ARM) ;;
+          *) echo "::error::RUNNER_ARCH is unset or unrecognized ('${RUNNER_ARCH:-}') -- arch-scoped cache keys require a known arch; fail closed (allowed: X64|ARM64|ARM)"; exit 1 ;;
+        esac
+        # nim scope additionally binds the nim version (its payload is the
+        # compiler itself).
         if [ "${{ inputs.provision-scope }}" = "nim" ]; then
           a_key="${a_prefix}${RUNNER_OS}-${RUNNER_ARCH}-nim${{ inputs.nim-version }}-${gcc_fp}-${glibc_fp}-${script_hash}"
         else
-          a_key="${a_prefix}${RUNNER_OS}-${gcc_fp}-${glibc_fp}-${script_hash}"
+          a_key="${a_prefix}${RUNNER_OS}-${RUNNER_ARCH}-${gcc_fp}-${glibc_fp}-${script_hash}"
         fi
         # B-layer identity — the key binds the compile-participating INPUT
         # CLOSURE of the ci-compile binaries, not the whole tree. The former
