@@ -23,7 +23,7 @@ proc main() =
     quit("G4 FAIL: compiler not found: " & paramStr(1), 1)
   let exe = absolutePath(compiler)
   const root = repoRootConst()
-  let fixture = currentSourcePath().parentDir / "forge_receipt_external.nim"
+  let fixture = root / "tests" / "negative" / "forge_receipt_external.nim"
   try:
     let version = runCompiler(exe, root, ["--version"])
     if version.status != 0 or not version.output.startsWith("Nim Compiler Version 2.2.10 ["):

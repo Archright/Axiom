@@ -86,8 +86,8 @@ The per-surface authority is therefore:
   subtargets outside CI, the authority is the developer running the command. The
   result is local evidence, not a merge-admission verdict.
 - For gate sources discovered by `tools/build_all_gates.nim`, the authority is the
-  G1 build. In CI the G1 bucket runs inside the producer's aggregate; outside CI
-  it is the developer's local G1 build.
+  G1 build. The producer job runs the G1 bucket inside its own aggregate. A local
+  invocation runs that same build for developer evidence.
 
 The workflow header states the intended split. Inside `make verify-contract` the
 G7-full stage is the certificate producer and the G7-consume stage byte-compares

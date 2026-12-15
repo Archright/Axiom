@@ -933,17 +933,19 @@ check-push-admissibility-integrity: bin/push_admission_integrity_gate ## Declare
 verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT#457) + release bin/ax seed (DEBT#481)
 	$(NIM) c -r --hints:off -d:AXIOM_GATE_BOND=1 -d:skipImportLint --skipUserCfg --out:bin/feature_manifest_generator tools/feature_manifest_generator.nim ensure
 	$(NIM) c -r --hints:off -d:AXIOM_GATE_BOND=1 -d:skipImportLint --skipUserCfg --out:bin/sync_certs tools/sync_certs.nim --ensure
-	# DEBT#481 residual closure: fan-out 중 bin/ax 작성자를 0으로 만든다. tests/config.nims는
-	# 컴파일 시점에 bin/ax 존재를 quit(1) 가드하므로 g2/g6g4는 이 직렬 시드에 의존한다.
-	# g1은 격리 worktree 안에서 빌드하므로 무관하다.
+	# DEBT#481 residual closure: reduce bin/ax writers during fan-out to zero.
+	# tests/config.nims guards on bin/ax existence at compile time and calls
+	# quit(1) when it is missing, so g2/g6g4 depend on this serial seed. g1
+	# builds inside its isolated worktree and is unaffected.
 	#
-	# bin/ax 재링크 금지 (provenance 기반, 내용 기반 deterministic): CI는 이 target
-	# 앞에서 ci-compile 로 권위 있는 bin/ax 를 이미 공급하고 그 바이너리의 SHA 를
-	# G7 증거에 결속한다. 여기서 무조건 다시 컴파일하면 동일 소스라도 바이너리
-	# 바이트가 달라져(--nimcache 경로·타임스탬프) producer 증거가 무효화된다.
-	# 그러므로 bin/ax 가 실행 가능하고 --check-provenance 를 통과하면 시드하지
-	# 않고, 부재/실패할 때만 로컬 standalone 용으로 빌드한다. symlink(CAS stable
-	# entry)는 그대로 건너뛴다.
+	# Do NOT relink bin/ax (provenance-based, content-deterministic): CI runs
+	# ci-compile before this target and supplies the authoritative bin/ax, then
+	# binds that binary's SHA into the G7 evidence. Recompiling here would
+	# change the binary bytes even for identical sources (--nimcache path and
+	# timestamp) and invalidate the producer evidence. So when bin/ax is
+	# executable and passes --check-provenance, skip the seed; only build a
+	# local standalone binary when it is absent or provenance fails. A symlink
+	# (the CAS stable entry) is likewise skipped.
 	@if [ -L bin/ax ]; then echo "artifacts: bin/ax is the bootstrap CAS stable entry — seed skipped (A-1)"; \
 	elif [ -x bin/ax ] && bin/ax --check-provenance >/dev/null 2>&1; then \
 	  echo "artifacts: bin/ax provenance OK — seed skipped (CI/fresh build preserved)"; \
@@ -979,8 +981,12 @@ verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT
 # parallel sibling of steps 2 — the producer has to finish before the consumer
 # starts, or the consumer degrades into a second prove (PRUNE #1 violation).
 # Contract fan-out membership — ONE list drives both the backgrounding and the
-# status-verification loop.
-CONTRACT_FANOUT_TARGETS := g2 g1 g6g4
+# status-verification loop. G2 and G6/G4 share one serial lane (g2g6g4) because
+# their `nim c` invocations both trigger the config.nims hermetic prebuild, which
+# relinks shared bin/ tools; two concurrent lanes race that relink on a cold
+# checkout (measured merge-queue run 49563795946, g6g4 exit 2 "Permission
+# denied"). G1 is a separate lane: it runs in an isolated worktree.
+CONTRACT_FANOUT_TARGETS := g2g6g4 g1
 
 # verify-contract fan-out nimcache isolation (DEBT#481).
 # MUST NOT live under build/nimcache/: reason it was isolated in the first place
@@ -1017,15 +1023,15 @@ define contract_fanout
 endef
 
 .PHONY: verify-contract verify-contract-artifacts verify-contract-serial \
-        verify-contract-unit verify-invariant-mutation verify-scenario-oracles
-verify-contract: verify-contract-artifacts ## Productization Contract Preservation — 유일한 canonical entrypoint (artifacts → parallel G1/G2/G6G4 → G7-full → G7-consume)
-	@echo "=== [verify-contract] Productization Contract Preservation (GO 계약 회귀 방어) ==="
+        verify-contract-unit verify-invariant-mutation verify-scenario-oracles \
+        verify-contract-g2-g6g4
+verify-contract: verify-contract-artifacts ## Productization Contract Preservation — the only canonical entrypoint (artifacts -> parallel G1/G2/G6G4 -> G7-full -> G7-consume)
+	@echo "=== [verify-contract] Productization Contract Preservation (GO contract regression defense) ==="
 	@rm -rf .verify-contract-logs
 	@mkdir -p .verify-contract-logs
 	@echo "--- parallel fan-out: $(CONTRACT_FANOUT_TARGETS) ---"
-	$(call contract_fanout,g2,verify-contract-unit,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
+	$(call contract_fanout,g2g6g4,verify-contract-g2-g6g4,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
 	$(call contract_fanout,g1,verify-invariant-mutation,) \
-	$(call contract_fanout,g6g4,verify-scenario-oracles,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
 	wait; \
 	FAIL=0; \
 	for target in $(CONTRACT_FANOUT_TARGETS); do \
@@ -1045,6 +1051,21 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 	@$(MAKE) --no-print-directory verify-contract-release-e2e-full
 	@$(MAKE) --no-print-directory verify-contract-release-e2e-consume
 	@echo "✅ verify-contract PASSED — Productization Contract Preservation ENFORCED (G1·G2·G6G4·G7)"
+
+# G2 and G6/G4 share ONE lane, run as a serial pair. They are NOT independent:
+# both compile with `nim c` in the same checkout, and every `nim c` evaluates
+# config.nims' hermeticPreBuild, which builds and then execs the shared
+# bin/sync_topology (and bin/decision_binding_checker) with an existence + mtime
+# freshness guard. On a cold CI checkout those binaries do not exist yet, so two
+# concurrent members race the relink+exec and one dies with
+# `${bin}: Permission denied` (measured: merge queue run 49563795946, g6g4
+# exit 2). Serializing the pair removes the race, and it costs nothing on the
+# critical path because G1 (isolated worktree, ~315 s cold) dominates the lane.
+# AXIOM_VERIFY_CONTRACT_FANOUT still freezes feature_manifest_generator and
+# sync_certs so neither member relinks them.
+verify-contract-g2-g6g4:
+	@$(MAKE) --no-print-directory verify-contract-unit || exit 1
+	@$(MAKE) --no-print-directory verify-scenario-oracles || exit 1
 
 verify-contract-serial: ## Productization Contract Preservation — serial baseline (for D3 cross-check)
 	@echo "=== [verify-contract-serial] Productization Contract Preservation — SERIAL baseline ==="
@@ -1090,7 +1111,7 @@ verify-invariant-mutation: bin/purity_check ## G1 — invariant mutation harness
 # recipe accepted ANY non-zero compile as a pass, so a broken import or missing
 # compiler masqueraded as a fail-closed rejection. This checker runs the pinned
 # compiler itself and asserts exit 1 + the exact private-field diagnostic.
-build/check_forge_receipt_reject: tests/negative/check_forge_receipt_reject.nim $(SRC_LINKED_TOOL_SRCS)
+build/check_forge_receipt_reject: tests/ci/check_forge_receipt_reject.nim $(SRC_LINKED_TOOL_SRCS)
 	$(NIM) c $(NIM_TOOL_FLAGS) --skipUserCfg -o:$@ $<
 
 # G6·G4 — scenario 5/6 oracle + negative compile-reject(fail-closed) DATA-FLOW 검증.
@@ -1107,7 +1128,7 @@ verify-scenario-oracles: ## G6·G4 — runtime/reference boundary DATA-FLOW + fa
 		echo "     -- $$t"; \
 		$(NIM) c -r --hints:off --nimcache:$(VC_NIMCACHE_g6g4) "$$t" || exit 1; \
 	done
-	@echo "  -- tests/negative/check_forge_receipt_reject.nim — compiler must REACH the initializer and reject (G4)"
+	@echo "  -- tests/ci/check_forge_receipt_reject.nim — compiler must REACH the initializer and reject the fixture (G4)"
 	@$(MAKE) --no-print-directory build/check_forge_receipt_reject
 	@build/check_forge_receipt_reject "$(NIM)" "$(VC_NIMCACHE_g6g4)/forge-receipt-reject"
 	@echo "✅ verify-scenario-oracles PASSED"
