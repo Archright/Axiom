@@ -57,15 +57,24 @@ jobs:
 
       # The TWS script is also the PR-time toolchain-pin atomicity host (#1185).
       # The candidate checkout is shallow, so fetch the exact pinned commit by
-      # SHA before the gate; a missing/unfetchable pin is fail-closed.
+      # SHA before the gate; a missing/unfetchable pin is fail-closed. Depth 2
+      # also fetches the pin commit's parent, which the bounded same-PR
+      # rotation check reads (parent action tree vs base action tree). The
+      # parent check is only reached when the pin tree differs from the base,
+      # and an unreadable parent fails closed inside the gate.
+      #
+      # The fetch also runs when the pin commit is present but its parent is
+      # not (depth 1 ends at the pin), so the parent read cannot fail closed on
+      # a shallow boundary in a state the next run could not repair.
       - name: Fetch toolchain pin commit for atomicity guard (#1185)
         run: |
           set -euo pipefail
           CACHE_WF=".github/workflows/ci-cache-publisher.yml"
           PIN="$(sed -nE 's/^[[:space:]]*TOOLCHAIN_PIN:[[:space:]]*([0-9a-f]{40})[[:space:]]*(#.*)?$/\1/p' "$CACHE_WF" | head -n1)"
           [[ "$PIN" =~ ^[0-9a-f]{40}$ ]] || { echo "TOOLCHAIN_PIN missing or malformed (fail-closed)" >&2; exit 2; }
-          if ! git cat-file -e "${PIN}^{commit}" 2>/dev/null; then
-            git fetch --no-tags --depth=1 origin "$PIN"
+          if ! git cat-file -e "${PIN}^{commit}" 2>/dev/null \
+             || ! git cat-file -e "${PIN}^" 2>/dev/null; then
+            git fetch --no-tags --depth=2 origin "$PIN"
           fi
 
       # jq is preinstalled on the runner - the script's only non-git dependency.
