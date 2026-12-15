@@ -436,6 +436,19 @@ is not silently lost.
    seals, then G7-consume re-derives and byte-compares with the executable
    frozen between them. The proof still runs exactly once per CI run (PRUNE #1).
 3. G6/G4 are no longer local-only: the aggregate runs them on the producer.
+4. The frozen P1-P6 launch verdict (`docs/spec/productization_contract_freeze_v1.md`
+   section 2.1) is measured, but not enforced, by code. The
+   `make verify-contract` aggregate carries no P1-P6 predicate: those predicates
+   are a pre-release verdict, not a per-PR gate. `tools/ci/evidence_manifest.nim`
+   projects a manifest over one completed G7-full run and reports each predicate
+   as PASS, FAIL, or UNMEASURED with a basis. The launch verdict is GO only when
+   all six are PASS. `P4` (ReproductionPass) needs a second canonical execution
+   and PRUNE #1 (section 16 of `execution_accounting_contract.md`) forbids a
+   second prove inside a CI run, so P4 is produced by a separate release-path
+   step (`make evidence-reproduction`) and is UNMEASURED in any run that did not
+   take that step. No tracked workflow invokes the manifest yet; a release
+   consumer that consumes it fail-closed is the remaining step. This document
+   records the measured enforcement state, not an intended one.
 
 ## 10. Verification performed for this document
 
