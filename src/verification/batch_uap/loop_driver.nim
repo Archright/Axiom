@@ -666,14 +666,18 @@ proc stage2Budget*(
   )
   let budgetVerdict = checkBudget(unitBudget)
   if budgetVerdict != pbvContinue:
-    # Gas/rlimit exhaustion is a deterministic verification FAILURE and travels
-    # the `not verified` path (orchestrationProofFailed).  Wall-clock expiry is a
-    # hang-guard: the run aborts for this node without a verification verdict.
+    # A freshly constructed per-unit budget cannot be gas-exhausted here:
+    # calculateAdaptiveGas clamps gasRemaining to [1, MaxGasCostPerNode] and
+    # nothing consumes it before this check, so the only reachable non-continue
+    # verdict is the wall-clock hang-guard. This arm is therefore a hang-guard
+    # abort with no verification verdict. Gas/rlimit exhaustion must never
+    # become a FAILURE verdict (ADR-0053 R1: no status conversion); DEBT#580
+    # removed the dead arm that mapped pbvGasExhausted to orchestrationProofFailed.
     return BudgetedPayload(
       nodeId: nodeId, nodeIdStr: nodeIdStr,
       uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
       summary: default(FunctionVerificationSummary), verified: false,
-      timedOut: not isDeterministicFailure(budgetVerdict),
+      timedOut: true,
       skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
       obligationVerdict: if irResult.funcName.len > 0: some(irResult.obligationVerdict) else: none(ObligationVerdictInfo),
       evidence: none(CanonicalLeanEvidence))

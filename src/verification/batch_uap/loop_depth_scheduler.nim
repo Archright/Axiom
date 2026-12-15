@@ -417,16 +417,15 @@ proc processOneNodeParallelBody(
   )
   let budgetVerdict = checkBudget(unitBudget)
   if budgetVerdict != pbvContinue:
-    # Gas/rlimit exhaustion is a deterministic verification FAILURE.  Wall-clock
-    # expiry is a hang-guard: the run aborts for this node without a verdict.
-    let deterministic = isDeterministicFailure(budgetVerdict)
+    # A freshly constructed per-unit budget cannot be gas-exhausted here (see
+    # loop_driver stage 2a), so the only reachable non-continue verdict is the
+    # wall-clock hang-guard. Gas/rlimit exhaustion must never become a FAILURE
+    # status (ADR-0053 R1: no status conversion); DEBT#580 removed the dead arm
+    # that mapped pbvGasExhausted to orchestrationProofFailed.
     res.nodeReport = OrchestrationNodeReport(
       nodeId: item.nodeId,
-      status: if deterministic: orchestrationProofFailed else: orchestrationTimedOut,
-      evidenceLogJson: if deterministic:
-          "deterministic budget exhausted (gas/rlimit): " & $budgetVerdict
-        else:
-          "wall-clock hang-guard: " & $budgetVerdict
+      status: orchestrationTimedOut,
+      evidenceLogJson: "wall-clock hang-guard: " & $budgetVerdict
     )
     return
 
