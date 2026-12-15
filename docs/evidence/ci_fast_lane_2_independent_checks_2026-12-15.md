@@ -1,8 +1,7 @@
 # CI fast lane 2: independent contract checks off the producer, pip fetch cache
 
-**Date**: 2026-12-15
-**Branch**: `ci/fast-lane-independent-tests-2026-12-15`
-**Base**: `main` at `55a841ff68c8d0a23d53a41c6c6bbf35d5b0d1ff`
+Recorded on 2026-12-15 on the branch `ci/fast-lane-independent-tests-2026-12-15`,
+which is based on `main` at `55a841ff68c8d0a23d53a41c6c6bbf35d5b0d1ff`.
 
 ## 1. What changed
 
@@ -16,14 +15,18 @@ class). Four steps were removed from the producer job
 `axiom-operational-slice` and re-added to the parallel sibling job
 `readiness-tests` (`needs: []`, starts at t=0):
 
-| step | file it compiles | measured on run 49490294420 |
-|---|---|---|
-| `VS-0 admission aggregate fail-closed contract` | `tests/ci/test_vs0_admission_aggregate_fail_closed.nim` | 5 s |
-| `Observation-reuse contract` (L4 reader) | `tests/ci/test_landing_observe_acceptance.nim` | 3 s |
-| `Contract G2` | `make verify-contract-unit` (10 unit tests) | 33 s |
-| `VKD recovery unit leg` | `tests/cli/test_vkd_recover.nim` | 31 s |
+The four steps, what each one compiles, and the producer serial time each one
+cost on run 49490294420:
 
-Total: **72 s** of producer serial time.
+- VS-0 admission aggregate fail-closed contract, which compiles the VS-0 test
+  under the tests directory, cost 5 s.
+- Observation-reuse contract (the L4 reader), which compiles the landing
+  observe acceptance test, cost 3 s.
+- Contract G2, which runs the ten unit tests behind the contract unit target,
+  cost 33 s.
+- VKD recovery unit leg, which compiles the VKD recover test, cost 31 s.
+
+Together those four steps were 72 s of producer serial time.
 
 Dependency verification (each one read, not assumed):
 
@@ -38,11 +41,10 @@ Dependency verification (each one read, not assumed):
 - VS-0 also needs `python3` + PyYAML, which the runner image provides; the step
   already asserted that with `python3 -c 'import yaml'`.
 - The producer keeps every step that consumes the E2E run's output: the
-  determinism ratchet (`.axiom/cache` and `logs/ax_proof_state.json`), the
-  fresh full-scope verdict (`build/tmp/r5_failure/logs/ax_proof_state.json`,
-  `build/tmp/r5_failure/report.json`,
-  `logs/verify_contract_e2e_failure_observation.json`), the certificate alias,
-  and PR-E2.
+  determinism ratchet, which reads the `.axiom/cache` directory and the proof
+  state JSON under `logs/`; the fresh full-scope verdict, which reads the proof
+  state JSON, the report JSON, and the failure observation JSON under the r5
+  failure tree; the certificate alias; and PR-E2.
 
 Enforcement is unchanged. `readiness-verdict` already asserted
 `needs.readiness-tests.result == 'success'` by positive equality before this
