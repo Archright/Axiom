@@ -97,10 +97,16 @@ const PureCheckRoot = getHomeDir() / ".cache" / "axiom" / "purity-check"
 
 ## Warm nimcache persistence (O1).
 ## Cache lives outside the worktree so it survives worktree removal.
-const WarmCacheVersion = "warm-nimcache-v2"
+const WarmCacheVersion = "warm-nimcache-v3"
   ## v2: a cache unit is now named by its CONTENT STAMP and the worktree path is
   ## content-addressed under PureCheckRoot. A v1 unit (`unit-<unix ts>`) can
   ## never collide with a v2 name, so v1 units are cold by construction.
+  ## v3: the unit carries `nimcache_pool/` (the `bin/build_all_gates --release`
+  ## cache) in addition to `nimcache/`. Under v2 that pool was outside the warm
+  ## cache AND outside the `git clean` exclusion list below, so a run restored a
+  ## warm `nimcache/` and then paid the full ~82-gate cold rebuild anyway. A v2
+  ## unit simply lacks the pool directory, which the copy-in treats as absent
+  ## (cold pool) — never as a wrong result.
 const WarmCachePersistDir = getHomeDir() / ".cache" / "axiom" / "purity-nimcache"
 const WarmCacheActive = WarmCachePersistDir / "active"
 const WarmCacheUnits = WarmCachePersistDir / "units"
@@ -378,7 +384,7 @@ proc main() =
         quit(3)
 
   let (cleanOut, cleanCode) = git(wtPath,
-    "clean -ffdx -e build/nimcache -e .axiom/cache -e proofs/.lake")
+    "clean -ffdx -e build/nimcache -e build/nimcache_pool -e .axiom/cache -e proofs/.lake")
   if cleanCode != 0:
     echo "ERROR: 'git clean' failed (exit=", cleanCode, "):", cleanOut
     quit(3)
@@ -408,6 +414,7 @@ proc main() =
         let unitDir = warmCacheDir / activeTarget
         let stampFile = unitDir / "stamp"
         let nimcacheDir = unitDir / "nimcache"
+        let poolCacheDir = unitDir / "nimcache_pool"
         if dirExists(nimcacheDir) and fileExists(stampFile):
           let savedStamp = readFile(stampFile).strip()
           if savedStamp == currentStamp:
@@ -415,7 +422,15 @@ proc main() =
             if dirExists(wtPath / "build" / "nimcache"):
               removeDir(wtPath / "build" / "nimcache")
             copyDir(nimcacheDir, wtPath / "build" / "nimcache")
-            echo "  warm nimcache restored (stamp match) — copy-in done"
+            # The gate pool is restored the same way. Absent in a v2 unit, which
+            # is a cold pool (the 82 gates rebuild) and never a wrong result.
+            if dirExists(poolCacheDir):
+              if dirExists(wtPath / "build" / "nimcache_pool"):
+                removeDir(wtPath / "build" / "nimcache_pool")
+              copyDir(poolCacheDir, wtPath / "build" / "nimcache_pool")
+              echo "  warm nimcache restored (stamp match) — copy-in done (engine + gate pool)"
+            else:
+              echo "  warm nimcache restored (stamp match) — copy-in done (engine only; gate pool cold)"
           else:
             echo "  warm nimcache stamp mismatch — cold build"
         else:
@@ -486,9 +501,17 @@ proc main() =
       # own lock and by the start-of-run slot sweep — no separate lifetime.
       let unitDir = WarmCacheUnits / currentStamp
       let stagingDir = PureCheckRoot / (slotId & ".staging")
+      # A unit is "already published" only if it carries EVERY part this run
+      # produces. Keying on the stamp alone left a trap: a unit published by a
+      # build that had no gate pool (an older cache-format run, or one killed
+      # between the engine copy and the pool copy) satisfies the stamp check
+      # forever, so copy-out would skip on every later run and the pool could
+      # never enter the cache. The pool is now part of the unit's definition.
+      let poolPresent = dirExists(wtPath / "build" / "nimcache_pool")
       let alreadyPublished =
         dirExists(unitDir) and fileExists(unitDir / "stamp") and
-        readFile(unitDir / "stamp").strip() == currentStamp
+        readFile(unitDir / "stamp").strip() == currentStamp and
+        (not poolPresent or dirExists(unitDir / "nimcache_pool"))
       if alreadyPublished:
         echo "  warm nimcache already published for this slot — copy-out skipped"
       else:
@@ -497,6 +520,11 @@ proc main() =
         createDir(stagingDir)
         # Copy nimcache to staging.
         copyDir(wtPath / "build" / "nimcache", stagingDir / "nimcache")
+        # Persist the gate pool the same way. It is a pure compiler cache (the
+        # same class as `nimcache`), so restoring it cannot change a verdict;
+        # leaving it out made a "warm" run rebuild all ~82 gates cold.
+        if poolPresent:
+          copyDir(wtPath / "build" / "nimcache_pool", stagingDir / "nimcache_pool")
         # Write stamp + owning slot (the slot id lets the reclaim sweep below
         # tell "stale" from "another live run's").
         writeFile(stagingDir / "stamp", currentStamp)
@@ -508,18 +536,47 @@ proc main() =
         # content address is detected by that refusal — the existing unit is by
         # definition the same content, so it is kept and the staging copy dropped.
         createDir(WarmCacheUnits)
+        var published = false
         let rc = cRename(stagingDir.cstring, unitDir.cstring)
         if rc != 0:
+          # A same-stamp unit already exists. That happens for two very different
+          # reasons and they must NOT be conflated:
+          #   (a) a concurrent publisher of identical content (the normal race), or
+          #   (b) an INCOMPLETE unit from an earlier run — same stamp, no gate
+          #       pool — which is exactly what `alreadyPublished` refused above.
+          # Treating (b) as "concurrent publish — kept" would discard the pool we
+          # just built and leave the slot permanently pool-less. The stamp is a
+          # content address, so both units agree on the engine; only the missing
+          # part differs, and the correct repair is to add it.
           if dirExists(unitDir):
-            echo "  warm nimcache unit already present (concurrent publish) — kept"
-            removeDir(stagingDir)
+            if not dirExists(unitDir / "nimcache_pool") and poolPresent:
+              try:
+                removeDir(unitDir)
+                let rc2 = cRename(stagingDir.cstring, unitDir.cstring)
+                if rc2 == 0:
+                  published = true
+                  echo "  warm nimcache unit repaired (gate pool added) — ", currentStamp
+                else:
+                  echo "WARN: warm nimcache repair rename failed (rc=", rc2,
+                       ") — cold gate pool next time"
+                  if dirExists(stagingDir):
+                    removeDir(stagingDir)
+              except CatchableError as e:
+                echo "WARN: warm nimcache repair failed: ", e.msg, " — cold gate pool next time"
+            else:
+              echo "  warm nimcache unit already present (concurrent publish) — kept"
+              removeDir(stagingDir)
           else:
             echo "WARN: warm nimcache publish failed (rename rc=", rc,
                  ") — cold build next time"
         else:
+          published = true
+        if published:
           # Atomically flip active symlink: create tmp symlink, then rename
           # (POSIX rename over an existing symlink is an atomic replacement — no
           # absence window, T4). Skipped when it already resolves to this unit.
+          # This runs for BOTH a fresh publish and a repair, so a repaired unit
+          # is actually selected by the next run's copy-in.
           if readLink(WarmCacheActive) != ("units/" & currentStamp):
             let activeTmp = WarmCachePersistDir / "active.tmp"
             discard posix.symlink(("units/" & currentStamp).cstring, activeTmp.cstring)
