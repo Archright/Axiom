@@ -117,20 +117,69 @@ return zero in a growing share of batches.
 - script-scan over added diff lines: the only non-ASCII characters added are
   U+2014 and U+00A7, both Unicode Script=Common, which
   `compliance/policy/script-scan-policy.yml` allows.
-- nlid: no document prose was added that is in scope for a language verdict
-  beyond the errata recorded here and in the two spec files; the repository's
-  franc guard is `minimumLength 40` on normalized prose lines.
+- nlid: **the first attempt at this record FAILED the nlid dimension**, and the
+  correction is part of this change. The first version opened with a
+  three-line metadata block (`**Date**`, `**Branch**`, `**Base**`), carried a
+  four-row markdown table of step names and timings, and ended one bullet with
+  a line that normalized to inline code and a trailing fragment. Judged as
+  prose units, those blocks were too short or too code-dense for `franc-min`,
+  which reported 4 NON-ENGLISH (`mad`, `fra`, `fra`, `spa`) and 2 UNKNOWN
+  against 28 units. That is the documented false-positive mode in
+  `tools/ci/publication_nlid_classify.nim` (issue #359): `franc-min` normalizes
+  its top guess to confidence 1.0, so `confidenceFloor` cannot filter it, and
+  only a contiguous prose block carries enough trigram mass for English to
+  win. The metadata, the table, and the code-only line are now prose bullets
+  with the same content. Replayed locally against the pinned `franc-min 6.2.0`
+  `data.js` (sha256 `8a9e225d...`) over the real diff: 27 blocks, 27 EN, 0
+  UNKNOWN. CI then passed the dimension.
+- The lesson recorded rather than hidden: a short, dense, table-shaped
+  documentation block is a live nlid hazard even when every word is English.
 
 Not reproducible locally: the full workflow (Nim 2.2.8 here vs the pinned
 2.2.10, no Lean/z3, ELF-only repo binaries). CI is the authority; this record
 is updated from the first landed batch after merge.
 
-## 4. Follow-up
+## 4. Post-landing measurement (the first batch, n=19)
 
-1. Re-measure the wall and the pole owner on the batch that lands this change,
-   and again at n>=20 before any claim about the effect.
-2. `admission-gate` is the next binding candidate. Its six-stage chain is
-   recorded in §5.5 of the budget contract; nothing in this change touches it.
-3. The `readiness-tests` lane is now the longest parallel lane (~233 s
-   projected). If it ever becomes the last finisher, split it into two lanes
-   rather than adding work to it — the lane header records this.
+This change landed as `38c8d7073c` at 11:00:53Z on 2026-12-15. That batch is
+the nineteenth in the series, so a sample-size claim is still not available and
+this section reports only what the one batch shows.
+
+The slice workflow did shorten. On the pre-landing batch `55a841ff68` the
+workflow took 324 s and the producer job took 211 s. On this batch the workflow
+took 269 s and the producer job took 145 s, so the producer lost 66 s and the
+workflow lost 55 s of wall clock.
+
+The four moved steps are simply not in the producer any more, and they appear
+on the lane with the times they were predicted to cost: VS-0 4 s, the L4 reader
+3 s, G2 33 s, and the VKD leg 30 s, for 70 s against the 72 s predicted. The
+`readiness-tests` lane as a whole ran 230 s, which is the 161 s baseline plus
+those four steps and their share of setup.
+
+The lane is not yet the pole, and the slack is worth recording precisely.
+Inside the slice workflow the producer ran 145 s from 10:49:36Z, the payload job
+started at 10:52:03Z and ran 112 s, and the verdict job took 5 s and ended at
+10:54:02Z, so the chain from producer start to verdict end is 266 s. The lane
+finished at 10:53:26Z, which is 36 s before that chain ended. Any future step
+added to the lane can consume at most that slack before it becomes the limiter.
+
+The total wall for the batch was 654 s, and every second of it beyond the slice
+workflow came from `admission-gate`, which ran 654 s while the slice workflow
+finished in 269 s. This batch is one of the zero-gain cases the projection in
+section 2 anticipated, not a refutation of it: shortening the slice chain
+cannot help when another workflow is the last finisher by a factor of 2.4.
+
+So the same conclusion holds with one more data point behind it. The slice
+chain is no longer plausibly the constraint, and `admission-gate` is the next
+binding candidate by direct measurement, not by projection.
+
+## 5. Follow-up
+
+1. Re-measure the wall and the pole owner again at n>=20 before any claim about
+   the effect. The first batch is recorded in section 4 and is one sample.
+2. `admission-gate` is the next binding candidate, measured at 654 s against
+   the slice workflow's 269 s. Its six-stage chain is recorded in §5.5 of the
+   budget contract; nothing in this change touches it.
+3. The `readiness-tests` lane at 230 s has 36 s of slack against the
+   producer-plus-payload chain. If it ever becomes the last finisher, split it
+   into two lanes rather than adding work to it — the lane header records this.
