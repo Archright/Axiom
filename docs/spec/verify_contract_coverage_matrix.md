@@ -146,11 +146,12 @@ make verify-contract
              (omitted only when CONTRACT_SKIP_G7=1)
 ```
 
-The serial baseline target `verify-contract-serial` runs the same members
-sequentially. The G7 consumer prefers the canonical producer artifacts
-`logs/verify_contract_e2e_report.json` and `logs/ax_proof_state.json` when both
-exist, and falls back to a full prove when either is missing. The producer is
-`verify-contract-release-e2e-full`, which CI runs.
+The serial baseline target `verify-contract-serial` invokes the standalone G7
+target, which builds the release binary and Lean extractor, runs G7-full once,
+then consumes the result. For the parallel target, schedule G7-full after the
+last `bin/ax` writer, and schedule G7-consume only after G7-full succeeds, in the
+same checkout. The current fan-out still needs that producer edge. Missing
+evidence is an error; consume never rebuilds or falls back to another prove.
 
 ### 4.2 G1 and the auto-discovered gate universe
 
@@ -213,13 +214,13 @@ coverage, the known local-only gap, and the required follow-up.
 
 | Target or gate | Local entrypoint | CI workflow and job | Authority | Current coverage | Known local-only gap | Required follow-up |
 |---|---|---|---|---|---|---|
-| `make verify-contract` | `make verify-contract` | None | Local developer only | Orchestrates G2, G1, G6/G4 and the G7 consumer locally | Not invoked by any tracked workflow; the G7 consumer needs proof artifacts and gate history | Decide whether the local wrapper itself or the remaining local-only subtargets should be promoted to CI |
+| `make verify-contract` | `make verify-contract` | None | Local developer only | Orchestrates G2, G1, G6/G4 and the G7 consumer locally | Needs an ordered G7-full producer edge; no tracked workflow invokes the aggregate | Wire the aggregate without duplicating the producer |
 | G2 `make verify-contract-unit` | `make verify-contract-unit` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` (executed since 2026-12-14) | GitHub ruleset and merge queue | Runs the ten tests in `CONTRACT_UNIT_TESTS` | None for the target itself; the local-only gap closed on 2026-12-14 | No further promotion is required for G2; `make verify-contract` itself remains local-only |
 | G1 `make verify-invariant-mutation` | `make verify-invariant-mutation` | None | Local developer only | Runs the mutation harness and the isolated `build_all_gates` universe; the post-purge run reports 81/0 | No CI target runs G1 | None for the purge; keep the universe green |
 | G6/G4 `make verify-scenario-oracles` | `make verify-scenario-oracles` | None | Local developer only | Runs the scenario oracles and the negative compile-reject oracle | Not invoked by any tracked workflow | Promote to CI or record local-only status |
 | G7-full `make verify-contract-release-e2e-full` | `make verify-contract-release-e2e-full` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` | GitHub ruleset and merge queue | CI-covered on pull request, merge group and push | None for the producer itself | None |
-| G7 local `make verify-contract-release-e2e` | `make verify-contract-release-e2e` | None | Local developer only | Local same-executable prove, report and status | Calls `bin/ax status --json`, which exits 1 without gate history | Decide whether to generate history or decouple status from the local path |
-| G7 consumer `make verify-contract-release-e2e-consume` | `make verify-contract-release-e2e-consume` | None | Local developer only | Consumes the producer artifacts when present, otherwise falls back to a full prove | Same `ax status` history requirement; CI does not run this target | Same as the G7 local row |
+| G7 local `make verify-contract-release-e2e` | `make verify-contract-release-e2e` | None | Local developer only | Release build, G7-full, then same-executable consume | Requires the pinned tools and clean tracked checkout | Preserve the same sequence in the aggregate |
+| G7 consumer `make verify-contract-release-e2e-consume` | `make verify-contract-release-e2e-consume` | None | Local developer only | Checks completion, artifact bytes, current commit and tree, and producer executable | Requires the completed producer output in the same checkout | Wire after G7-full |
 | `make local-verify-static-ci` | `make local-verify-static-ci` | `.github/workflows/axiom-operational-slice.yml`, job `static-gates` | GitHub ruleset and merge queue | CI-covered over `GATES_FAST` union `GATES_STATIC` | Does not include G1, G2 or G6/G4 by design | None for its declared scope |
 | `unified_gate_runner_procs` gate | `bin/build_all_gates --release` through G1 | None | Local G1 build only | Removed by the Stage 2 purge; the gate no longer exists | None | None; v118 re-froze the absent paths |
 
@@ -272,12 +273,12 @@ As of 2026-12-14 the `axiom-operational-slice` job runs
 invokes `make verify-invariant-mutation`, `make verify-scenario-oracles` or
 `make verify-contract` itself.
 
-### 7.3 The G7 local status and history gap
+### 7.3 Historical G7 status dependency and the producer handoff
 
-The non-full G7 targets call `bin/ax status --json`. That command reads the
-repository-local gate history file. When the file is absent, it emits a parseable
-absence document and exits non-zero. The exact observed result in a fresh worktree
-is:
+Before the G7 handoff repair, the consumer called `bin/ax status --json`. That
+command reads the repository-local gate history file. When the file is absent,
+it emits a parseable absence document and exits nonzero. The observed result in
+a fresh worktree was:
 
 ```text
 $ bin/ax status --json
@@ -290,10 +291,36 @@ No gate history found. Run a pipeline first.
   (Expected file: .axiom/gate_history.jsonl)
 ```
 
-The G7-full recipe does not invoke `ax status`, and no step in that recipe appends
-to the gate history. The CI producer therefore does not depend on history. The
-local consumer path does, and `make verify-contract` inherits that dependency. That
-is the G7 local-only gap recorded in the matrix.
+The G7 producer and consumer now rely on proof evidence. Status remains an
+observability command with its own coverage in `tests/cli/test_axiom_status.nim`.
+A gate journal can contain a failed run and still render successfully, so its
+existence is not evidence that the release proof passed.
+
+G7-full runs a fresh scoped proof and replays its certificate. It retains the
+proof-boundary and Rust prerequisites, the full-scope R5 failure observation,
+and the panic exit probe. It writes the existing report, state, certificate
+path, kernel output and R5 observation. After all checks it writes the existing
+`logs/run-manifest.json` and `logs/run-manifest.sha256` through the canonical
+projection, then publishes `logs/verify_contract_e2e_complete.sha256` last.
+The completion receipt binds the raw artifact bytes, binary and certificate
+digests captured at execution, and scope lock. Consume checks the receipt and
+compares the reported subject to the current Git commit and tree. It neither
+rebuilds the binary nor mutates the producer's evidence. Regenerating a binary
+from the same sources does not establish that it has the same bytes.
+
+In a clean, provisioned checkout with no gate journal, run the standalone
+release E2E, then the handoff fixture over its real evidence. The fixture
+restores each mutated artifact and reruns the positive control at the end.
+
+```bash
+make verify-contract-release-e2e
+make test-g7-evidence
+```
+
+The commands are ordered according to the GNU Make manual on
+[prerequisites](https://www.gnu.org/software/make/manual/html_node/Prerequisite-Types.html).
+Independent prerequisites may run in parallel; the producer and consumer
+must not be unordered sibling prerequisites.
 
 ### 7.4 G1 on the accepted-dead gates, before and after the purge
 
@@ -393,10 +420,9 @@ is not silently lost.
 1. G2 was promoted to CI on 2026-12-14 as a step in the existing required
    `axiom-operational-slice` job, so no new required check was added. Decide
    whether the `make verify-contract` wrapper, G1 or G6/G4 should be promoted next.
-2. Decide how the local G7 consumer obtains the gate history required by
-   `ax status --json`. The producer already avoids the dependency, so the options
-   are to generate history in the local path or to decouple status from the
-   consumer.
+2. Wire the G7 producer and consumer into the aggregate with the executable
+   frozen between them. The process that emitted the same-run artifacts must
+   succeed before any preservation verdict can consume them.
 3. Decide whether G6/G4 should remain local-only. The current state is explicitly
    documented but not enforced by CI.
 

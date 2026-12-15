@@ -1,4 +1,4 @@
-import std/[json, os, strutils, unittest]
+import std/[json, os, tempfiles, unittest]
 import ../../src/core/types/verification_tier
 import ../../src/core/trusted/fingerprint_generator
 import ../../src/core/trusted/trust_commit
@@ -16,10 +16,9 @@ import ../../src/verification/certificate_identity
 
 suite "Oracle A — verified⇒evidence invariant (statusConsistentWithEvidence)":
 
-  test "certGreen without Z3 and Lean evidence is rejected":
-    ## A certGreen status with no evidence fields must fail the
-    ## P0 invariant.  statusConsistentWithEvidence returns false
-    ## for certGreen unless both z3Passed and leanVerified are true.
+  test "certGreen with only Z3 evidence is rejected":
+    ## The fixture has an unsat Z3 result but no evidence of Lean acceptance.
+    ## It distinguishes the required conjunction from the OR mutant.
     let badCert = %*{
       "status": "certGreen",
       "reason": "z3-verified",
@@ -45,9 +44,13 @@ suite "Oracle A — verified⇒evidence invariant (statusConsistentWithEvidence)
 suite "Oracle B — identityDigest binding invariant":
 
   test "tampered identityDigest is rejected (ccsIdentityDigestMismatch)":
-    let tmpDir = getTempDir() / "ax_oracle_b_" & $getCurrentProcessId()
-    createDir(tmpDir)
+    let hadStateDir = existsEnv("AXIOM_STATE_DIR")
+    let oldStateDir = getEnv("AXIOM_STATE_DIR")
+    let tmpDir = createTempDir("ax_oracle_b_", "")
     try:
+      # The closure reads from activeJournalRoot; bind it to this fixture's
+      # own journal rather than the caller's state or the repo anchor.
+      putEnv("AXIOM_STATE_DIR", tmpDir)
       let modulePath = "module_target.nim"
       let sourceContent = "proc probe(x: int): int = x + 1"
       writeFile(tmpDir / modulePath, sourceContent)
@@ -89,23 +92,31 @@ suite "Oracle B — identityDigest binding invariant":
       cert["identityDigest"] = newJString(v3IdentityFromJson(cert))
       let commitRes = commitVerification(tmpDir, certificateTrustCommit(
         cert, modulePath, "probe", solverStatus, irHash, "", ""))
-      check commitRes.ok
+      require commitRes.ok
       cert["trustCommitId"] = newJString(commitRes.value)
+      let certPath = tmpDir / "cert_probe.json"
+      writeFile(certPath, $cert)
+      require verifyCertificateClosure(certPath, tmpDir).status == ccsPass
 
       # Tamper with identityDigest: set it to a wrong value.
       cert["identityDigest"] = newJString("tampered-digest-value")
-      let certPath = tmpDir / "cert_probe.json"
       writeFile(certPath, $cert)
 
       let res = verifyCertificateClosure(certPath, tmpDir)
+      # A missing journal or another rejection is not evidence of acceptance.
+      require res.status in {ccsIdentityDigestMismatch, ccsPass}
       check res.status == ccsIdentityDigestMismatch
     finally:
+      if hadStateDir:
+        putEnv("AXIOM_STATE_DIR", oldStateDir)
+      else:
+        delEnv("AXIOM_STATE_DIR")
       removeDir(tmpDir)
 
 # ═══════════════════════════════════════════════════════════════
 # Oracle Suite C — validateCommit structural fail-closed invariant
 #   validateCommit must reject empty/tampered TrustCommit records.
-#   Mutant C weakens validateCommit so it always returns ok().
+#   Mutant C drops the binding between evidenceId and the embedded content.
 #   This suite must FAIL when mutant C is injected.
 # ═══════════════════════════════════════════════════════════════
 

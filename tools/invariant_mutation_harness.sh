@@ -10,20 +10,17 @@
 # in the caller's working tree.
 #
 # Isolation contract (enforced below, not delegated to the caller):
-#   1. record baseline  — `git rev-parse HEAD` + `git status --porcelain` must be
-#                         empty; otherwise the harness aborts before touching anything
-#   2. copy             — `git archive HEAD` into a mktemp dir outside the repo
+#   1. record baseline  — pin HEAD and require an empty Git status
+#   2. copy             — archive that commit into a private temporary directory
 #   3. mutate           — sed inside the copy only; each mutant asserts its own
 #                         sentinel is present (a stale sed fails closed, it does
 #                         not silently "kill" a mutant that was never applied)
-#   4. detect           — run the canonical oracle in the copy; require NON-ZERO
-#                         exit. A passing oracle means the mutant SURVIVED.
+#   4. detect           — compile, then run the oracle in the copy. Count only
+#                         the mutant's designated assertion failure (#1282).
 #   5. destroy          — remove the copy
-#   6. re-verify        — baseline HEAD and tree state must be byte-identical
+#   6. re-verify        — caller HEAD and Git status must be unchanged
 #
-# Negative control: after every mutant is restored, the oracle must PASS on the
-# unmutated copy. Without it, a permanently-red oracle would "detect" everything
-# and the harness would be vacuous.
+# Both oracles must pass on the pristine copy and again after all restores.
 #
 # Mutant coverage vs the three protected invariants (DEBT#428):
 #   1. verified=true without evidence      → Mutant A (statusConsistentWithEvidence)
@@ -32,8 +29,7 @@
 #
 # Exit codes:
 #   0 = All mutants died (every protected invariant break was detected)
-#   1 = A mutant survived, baseline dirty, isolation failed, or oracle not green
-#       on restore
+#   1 = A mutant survived, or the baseline, isolation or oracle evidence was invalid
 #
 # Env:
 #   NIM_BIN          — Nim compiler (default: nim on PATH, else choosenim 2.2.10)
@@ -62,12 +58,13 @@ COPY_DIR=""
 BASELINE_HEAD=""
 BASELINE_STATUS=""
 FAILURES=0
-MUTANTS_RUN=0
+KILLS=0
+declare -A BASELINE_TEST_COUNTS=()
 
 cleanup() {
     if [[ -n "$COPY_DIR" && -d "$COPY_DIR" ]]; then
         echo "[cleanup] Removing isolated copy: $COPY_DIR"
-        rm -rf "$COPY_DIR"
+        rm -rf -- "$COPY_DIR" || fail "could not remove isolated copy: $COPY_DIR"
     fi
 }
 trap cleanup EXIT
@@ -96,8 +93,8 @@ done
 
 # ── Step 1: record baseline (fail closed on a dirty tree) ───────
 echo "=== Baseline: record caller tree state ==="
-BASELINE_HEAD=$(git rev-parse HEAD)
-BASELINE_STATUS=$(git status --porcelain)
+BASELINE_HEAD=$(git rev-parse --verify HEAD)
+BASELINE_STATUS=$(git status --porcelain=v1 --untracked-files=all)
 echo "  HEAD:   $BASELINE_HEAD"
 if [[ -n "$BASELINE_STATUS" ]]; then
     echo "$BASELINE_STATUS" | sed 's/^/  /'
@@ -106,41 +103,80 @@ fi
 echo "  worktree: clean"
 
 # ── Step 2: isolated copy ──────────────────────────────────────
-# `git archive HEAD` (not the working tree) so the copy is exactly the recorded
-# baseline, with no untracked or ignored artifacts carried over.
+# Archive the pinned commit, not the live worktree or a second resolution of
+# HEAD. No untracked or ignored artifacts are carried over.
 echo ""
 echo "=== Isolation: materialize baseline HEAD into a throwaway copy ==="
-COPY_DIR=$(mktemp -d "${TMPDIR:-/tmp}/axiom_mutation.XXXXXXXX")
-git archive HEAD | tar -x -C "$COPY_DIR" || fail "git archive extraction failed"
+TEMP_ROOT=$(cd -- "${TMPDIR:-/tmp}" && pwd -P) || fail "temporary directory is not accessible"
+case "$TEMP_ROOT/" in
+    "$(pwd -P)/"*) fail "temporary directory must be outside the repository" ;;
+esac
+COPY_DIR=$(mktemp -d "$TEMP_ROOT/axiom_mutation.XXXXXXXX")
+git archive "$BASELINE_HEAD" | tar -x -C "$COPY_DIR" || fail "git archive extraction failed"
 echo "  copy: $COPY_DIR"
 
 # tests/config.nims hard-requires bin/ax (security guard: test suites cannot run
 # without validating the core artifact) and it is gitignored, so seed the copy.
 AX_BIN="${AXIOM_AX_BIN:-bin/ax}"
-if [[ ! -f "$AX_BIN" ]]; then
-    fail "core artifact '$AX_BIN' missing — tests/config.nims rejects test suites without it (run: nimble build)"
+if [[ ! -f "$AX_BIN" || ! -x "$AX_BIN" ]]; then
+    fail "core artifact '$AX_BIN' missing or not executable (run: make ci-compile-ax or nimble build)"
 fi
-mkdir -p "$COPY_DIR/bin"
+mkdir -p "$COPY_DIR/bin" "$COPY_DIR/build/tmp"
 cp "$AX_BIN" "$COPY_DIR/bin/ax"
-chmod +x "$COPY_DIR/bin/ax"
 
 # ── Oracle runner ──────────────────────────────────────────────
 NIMCACHE="$COPY_DIR/build/nimcache/mutation_harness"
-run_in_copy() { # $1 = test path, $2 = label → 0 if the oracle PASSED
-    local test_path="$1" label="$2" out rc
-    set +e
-    out=$(cd "$COPY_DIR" && AXIOM_HERMETIC_BUILDING=1 "$NIM_BIN" c -r --hints:off \
-            --nimcache:"$NIMCACHE" -o:"$COPY_DIR/build/tmp/mut_oracle" \
-            "$test_path" 2>&1)
-    rc=$?
-    set -e
-    if [[ $rc -eq 0 ]]; then
-        echo "  ✅ $label: PASS (oracle green)"
+run_in_copy() { # <test path> <label> [<expected failed test> <expected check>]
+    local test_path="$1" label="$2" expected_test="${3:-}" expected_check="${4:-}"
+    local exe="$COPY_DIR/build/tmp/mut_oracle" out rc=0 line passed=0
+    local -a failed_tests=() failed_checks=()
+    local baseline_count="${BASELINE_TEST_COUNTS[$test_path]:-}"
+
+    # A successful status without a freshly linked executable is not a build.
+    rm -f -- "$exe" || fail "$label: could not clear previous oracle executable"
+    out=$(cd "$COPY_DIR" && AXIOM_HERMETIC_BUILDING=1 "$NIM_BIN" c --hints:off --skipUserCfg \
+            --nimcache:"$NIMCACHE/${test_path##*/}" -o:"$exe" "$test_path" 2>&1) || rc=$?
+    if (( rc != 0 )); then
+        printf '%s\n' "$out"
+        fail "$label: oracle compilation failed (exit $rc) — not a kill"
+    fi
+    [[ -f "$exe" && -x "$exe" ]] || fail "$label: compiler produced no executable — not a kill"
+
+    # Pinned Nim unittest formats check failures and exceptions differently.
+    # Collect runtime evidence only, with all result lines enabled and no color.
+    out=$(cd "$COPY_DIR" && env -u NIMTEST_ABORT_ON_ERROR NIMTEST_COLOR=never \
+            NIMTEST_OUTPUT_LVL=PRINT_ALL TMPDIR="$COPY_DIR/build/tmp" "$exe" 2>&1) || rc=$?
+    while IFS= read -r line; do
+        case "$line" in
+            "  [OK] "*) passed=$((passed + 1)) ;;
+            "  [FAILED] "*) failed_tests+=("$line") ;;
+            *": Check failed: "*) failed_checks+=("$line") ;;
+            "  [SKIPPED] "*|*[Uu]"nhandled exception:"*)
+                printf '%s\n' "$out"
+                fail "$label: skipped test or runtime exception — not a kill"
+                ;;
+        esac
+    done <<< "$out"
+
+    if [[ -n "$baseline_count" ]] && (( passed + ${#failed_tests[@]} != baseline_count )); then
+        printf '%s\n' "$out"
+        fail "$label: oracle did not complete the baseline test set (exit $rc) — not a kill"
+    fi
+    if (( rc == 0 && passed > 0 && ${#failed_tests[@]} == 0 && ${#failed_checks[@]} == 0 )); then
+        BASELINE_TEST_COUNTS[$test_path]=$passed
+        echo "  ✅ $label: PASS ($passed tests)"
         return 0
     fi
-    echo "  ⛔ $label: FAIL (oracle detected the break)"
-    echo "$out" | grep -E '\[FAILED\]|Check failed|Error:' | head -4 | sed 's/^/     | /'
-    return 1
+    if [[ -n "$expected_test" && "$rc" == 1 &&
+          ${#failed_tests[@]} == 1 && ${#failed_checks[@]} == 1 &&
+          "${failed_tests[0]}" == "  [FAILED] $expected_test" &&
+          "${failed_checks[0]}" == "    $COPY_DIR/$test_path("*"): Check failed: $expected_check" ]]; then
+        echo "  ✅ $label: KILLED ($passed passed, 1 intended assertion failed)"
+        printf '     | %s\n' "${failed_tests[0]}" "${failed_checks[0]}"
+        return 1
+    fi
+    printf '%s\n' "$out"
+    fail "$label: unexpected oracle result (exit $rc) — not a kill"
 }
 
 # snapshot/restore keep the pristine bytes of a mutant target and verify the
@@ -154,39 +190,38 @@ snapshot() {
 }
 
 restore() {
-    local src="$COPY_DIR/$1" base
+    local src="$COPY_DIR/$1" base actual expected
     base="$(basename "$1")"
-    cp "$COPY_DIR/.snapshot_$base" "$src"
-    [[ "$(sha256sum "$src" | cut -d' ' -f1)" == "$(cat "$COPY_DIR/.snapshot_$base.sha256")" ]]
+    cp "$COPY_DIR/.snapshot_$base" "$src" || return 1
+    actual=$(sha256sum "$src" | cut -d' ' -f1) || return 1
+    expected=$(cat "$COPY_DIR/.snapshot_$base.sha256") || return 1
+    [[ -n "$expected" && "$actual" == "$expected" ]]
 }
 
 # apply_mutant <file> <sed-expr> <sentinel> <label>
-# Fails closed when the sed did not apply: without the sentinel check, an oracle
-# that fails for an unrelated reason would be scored as "mutant detected" —
-# exactly the theater §0.9 forbids.
+# Require exactly one new sentinel so a stale or ambiguous edit cannot score.
 apply_mutant() {
-    local file="$1" expr="$2" sentinel="$3" label="$4"
-    sed -i "$expr" "$COPY_DIR/$file"
-    if ! grep -q "$sentinel" "$COPY_DIR/$file"; then
-        fail "$label: mutation did not apply to $file (stale target) — cannot score detection"
+    local file="$1" expr="$2" sentinel="$3" label="$4" matches
+    if grep -Fq -- "$sentinel" "$COPY_DIR/$file"; then
+        fail "$label: baseline already contains $sentinel in $file"
     fi
+    sed -i "$expr" "$COPY_DIR/$file"
+    matches=$(grep -Fc -- "$sentinel" "$COPY_DIR/$file") || matches=0
+    [[ "$matches" == 1 ]] || fail "$label: expected one mutation in $file, found $matches"
 }
 
 # ── Negative control: unmutated copy must be GREEN ─────────────
 echo ""
 echo "=== Negative control: baseline copy (no mutant) must PASS ==="
-run_in_copy "$ORACLE" "baseline oracle" \
-    || fail "oracle fails on an UNMUTATED copy — it cannot discriminate, so every 'detection' would be vacuous"
-run_in_copy "$BUNDLE_ORACLE" "baseline bundle oracle" \
-    || fail "bundle oracle fails on an UNMUTATED copy — detection would be vacuous"
+run_in_copy "$ORACLE" "baseline oracle"
+run_in_copy "$BUNDLE_ORACLE" "baseline bundle oracle"
 
 if [[ "$DETECT" == "0" ]]; then
     echo ""
     echo "============================================"
     echo "✅ NEGATIVE CONTROL: detection disabled (MUTATION_HARNESS_DETECT=0)"
     echo "============================================"
-    echo "The unmutated copy passes as expected. Asserting a distinct exit code so"
-    echo "a caller can prove the harness is not vacuous by this path."
+    echo "The unmutated copy passes. Exiting nonzero without scoring any mutants."
     exit 1
 fi
 
@@ -200,32 +235,25 @@ if [[ "${MUTATION_HARNESS_TAMPER:-0}" == "1" ]]; then
     printf '\n# AXIOM_TAMPER_NEUTRAL\n' >> "$COPY_DIR/$MUTANT_A_FILE"
     grep -q 'AXIOM_TAMPER_NEUTRAL' "$COPY_DIR/$MUTANT_A_FILE" \
         || fail "tamper control: neutral mutation did not apply"
-    if run_in_copy "$ORACLE" "tamper control (neutral comment)"; then
-        restore "$MUTANT_A_FILE" || fail "tamper control: restore by content hash failed"
-        echo ""
-        echo "============================================"
-        echo "❌ UNDETECTED: tamper control (neutral mutation) survived"
-        echo "============================================"
-        echo "Expected for this control — the harness must exit non-zero when a"
-        echo "mutation is NOT detected, which is what this exit code proves."
-        exit 1
-    fi
+    run_in_copy "$ORACLE" "tamper control (neutral comment)"
     restore "$MUTANT_A_FILE" || fail "tamper control: restore by content hash failed"
-    fail "TAMPER CONTROL: a neutral comment was scored as detected — detection is vacuous"
+    echo "❌ UNDETECTED: tamper control (neutral mutation) survived"
+    exit 1
 fi
 
 # ── Mutant runner ──────────────────────────────────────────────
-run_mutant() { # <file> <sed-expr> <sentinel> <oracle> <label> <invariant>
+run_mutant() { # <file> <sed-expr> <sentinel> <oracle> <label> <invariant> <test> <check>
     local file="$1" expr="$2" sentinel="$3" oracle="$4" label="$5" invariant="$6"
     echo ""
     echo "=== $label — $invariant ==="
     snapshot "$file"
     apply_mutant "$file" "$expr" "$sentinel" "$label"
     echo "  mutated: $file"
-    MUTANTS_RUN=$((MUTANTS_RUN + 1))
-    if run_in_copy "$oracle" "$label"; then
+    if run_in_copy "$oracle" "$label" "$7" "$8"; then
         echo "  ❌ UNDETECTED: $label survived — the protected invariant is NOT enforced"
         FAILURES=$((FAILURES + 1))
+    else
+        KILLS=$((KILLS + 1))
     fi
     restore "$file" || fail "$label: $file did not return to its pre-mutation content"
 }
@@ -234,39 +262,43 @@ run_mutant() { # <file> <sed-expr> <sentinel> <oracle> <label> <invariant>
 run_mutant "$MUTANT_A_FILE" \
     's/return ev\.z3Passed and ev\.leanVerified/return ev.z3Passed or ev.leanVerified  # AXIOM_MUTANT_A/' \
     'AXIOM_MUTANT_A' "$ORACLE" "Mutant A" \
-    "verified=true without evidence (certGreen without dual z3 AND lean)"
+    "verified=true without evidence (certGreen without dual z3 AND lean)" \
+    'certGreen with only Z3 evidence is rejected' 'statusConsistentWithEvidence(badCert) == false'
 
 # 3a. TrustCommit closure weakened — identity digest no longer binds the cert
 run_mutant "$MUTANT_B_FILE" \
     's/if storedDigest\.len == 0 or rebuilt != storedDigest:/if storedDigest.len == 0 and rebuilt != storedDigest:  # AXIOM_MUTANT_B/' \
     'AXIOM_MUTANT_B' "$ORACLE" "Mutant B" \
-    "TrustCommit closure weakened (identityDigest recompute not enforced)"
+    "TrustCommit closure weakened (identityDigest recompute not enforced)" \
+    'tampered identityDigest is rejected (ccsIdentityDigestMismatch)' 'res.status == ccsIdentityDigestMismatch'
 
 # 3b. TrustCommit closure weakened — evidenceId no longer binds embedded content
 run_mutant "$MUTANT_C_FILE" \
     's/let expectEvidence = computeEvidenceId(c\.claim, c\.solverInvocation, c\.certificateDigest)/let expectEvidence = c.evidenceId  # AXIOM_MUTANT_C/' \
     'AXIOM_MUTANT_C' "$ORACLE" "Mutant C" \
-    "TrustCommit closure weakened (evidenceId content binding dropped)"
+    "TrustCommit closure weakened (evidenceId content binding dropped)" \
+    'TrustCommit with mismatched evidenceId is rejected' 'not result.ok'
 
 # 2. execution bundle digest ignored
 run_mutant "$MUTANT_D_FILE" \
     's/let leanDigest = measuredBinaryDigest(leanPath)/let leanDigest = ""  # AXIOM_MUTANT_D/' \
     'AXIOM_MUTANT_D' "$BUNDLE_ORACLE" "Mutant D" \
-    "execution bundle digest ignored (lean binary content dropped from fingerprint)"
+    "execution bundle digest ignored (lean binary content dropped from fingerprint)" \
+    'different lean binary bytes produce different digests' 'digest1 != digest2'
 
 # ── Post-mutant control ────────────────────────────────────────
 # Every mutant is restored above; if the oracle is still red, a failed restore
 # (not detection) explains the earlier failures.
 echo ""
 echo "=== Post-mutant control: restored copy must PASS again ==="
-run_in_copy "$ORACLE" "restored oracle" \
-    || fail "oracle still fails after restoring every mutant — earlier 'detections' are unreliable"
+run_in_copy "$ORACLE" "restored oracle"
+run_in_copy "$BUNDLE_ORACLE" "restored bundle oracle"
 
 # ── Step 6: re-verify baseline unchanged ───────────────────────
 echo ""
 echo "=== Baseline recheck: caller tree must be unchanged ==="
 POST_HEAD=$(git rev-parse HEAD)
-POST_STATUS=$(git status --porcelain)
+POST_STATUS=$(git status --porcelain=v1 --untracked-files=all)
 RECHECK_OK=true
 if [[ "$POST_HEAD" != "$BASELINE_HEAD" ]]; then
     echo "  HEAD drifted: $BASELINE_HEAD → $POST_HEAD"
@@ -287,7 +319,7 @@ fi
 
 echo ""
 echo "============================================"
-echo "✅ All $MUTANTS_RUN mutants died — harness PASSED"
+echo "✅ All $KILLS mutants died — harness PASSED"
 echo "============================================"
 echo ""
 echo "Coverage (DEBT#428 protected invariants):"
