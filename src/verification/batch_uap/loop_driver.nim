@@ -666,13 +666,9 @@ proc stage2Budget*(
   )
   let budgetVerdict = checkBudget(unitBudget)
   if budgetVerdict != pbvContinue:
-    # A freshly constructed per-unit budget cannot be gas-exhausted here:
-    # calculateAdaptiveGas clamps gasRemaining to [1, MaxGasCostPerNode] and
-    # nothing consumes it before this check, so the only reachable non-continue
-    # verdict is the wall-clock hang-guard. This arm is therefore a hang-guard
-    # abort with no verification verdict. Gas/rlimit exhaustion must never
-    # become a FAILURE verdict (ADR-0053 R1: no status conversion); DEBT#580
-    # removed the dead arm that mapped pbvGasExhausted to orchestrationProofFailed.
+    # Wall-clock hang-guard only: a fresh per-unit budget cannot be gas-exhausted
+    # here (gasRemaining>=1, no consumer), so ADR-0053 R1 forbids a FAILURE verdict.
+    # DEBT#580 removed the dead arm that mapped pbvGasExhausted to a FAILURE.
     return BudgetedPayload(
       nodeId: nodeId, nodeIdStr: nodeIdStr,
       uapReq: uapReq, uapOutput: default(UniversalPipelineResult),

@@ -2941,10 +2941,10 @@
       "severity": "warning"
     },
     {
-      "id": "d69b5868f87a2434033b31605344dabada69171f3ac66f0ef22390185958b734",
+      "id": "3915648917616df2af5ed45872d9ee9c2fb30022625bd3358ceb57d316cad354",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/loop_depth_scheduler.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:232 function processOneNodeParallelBody spans 244 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:232 function processOneNodeParallelBody spans 240 effective SLOC (max 50)",
       "severity": "warning"
     },
     {

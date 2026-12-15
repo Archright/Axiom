@@ -417,11 +417,8 @@ proc processOneNodeParallelBody(
   )
   let budgetVerdict = checkBudget(unitBudget)
   if budgetVerdict != pbvContinue:
-    # A freshly constructed per-unit budget cannot be gas-exhausted here (see
-    # loop_driver stage 2a), so the only reachable non-continue verdict is the
-    # wall-clock hang-guard. Gas/rlimit exhaustion must never become a FAILURE
-    # status (ADR-0053 R1: no status conversion); DEBT#580 removed the dead arm
-    # that mapped pbvGasExhausted to orchestrationProofFailed.
+    # Wall-clock hang-guard only (see loop_driver): a fresh per-unit budget cannot
+    # be gas-exhausted here, and ADR-0053 R1 forbids converting exhaustion to FAILURE.
     res.nodeReport = OrchestrationNodeReport(
       nodeId: item.nodeId,
       status: orchestrationTimedOut,
