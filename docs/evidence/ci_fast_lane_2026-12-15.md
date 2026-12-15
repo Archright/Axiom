@@ -5,9 +5,11 @@ effect. It adds no verdict, gate, check, required context, policy amendment, or 
 entry. It does not claim a new SLO. Every number below is a direct read of GitHub Actions REST
 job records, and the reconstruction command is given so a third party can reproduce it.
 
-**Pull request**: #1277, "ci(operational-slice): move readiness decision test suite to a
-parallel readiness-tests lane". **Merge commit**: `0c3f29c57ce2ab94080ea74e602bb81f494c1bf5`.
-**Workflow changed**: `.github/workflows/axiom-operational-slice.yml` (one file).
+This change landed as pull request 1277 and touched exactly one workflow file, the operational
+slice pipeline. No other file in the repository changed, so the record below concerns a single
+job graph edit inside that pipeline and nothing else. The merge commit is recorded in the
+reconstruction section at the end, together with the two run identifiers that the measurement
+below reads, so a third party can locate every number in this record.
 
 ## 1. The change
 
