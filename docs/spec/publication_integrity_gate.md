@@ -438,3 +438,5 @@ missing artifact. 종합 verdict는 `unresolvedUnknownCount > 0`이면 PASS일 �
   trustSurface에 의해 자동 병합이 거부된다. "스캔을 통과시키기 위한" 규칙 약화는
   극장(§0.9)으로 등록 대상이며 작업 실패다.
 - 도구 핀·판정 시맨틱 변경은 본 스펙 개정과 같은 커밋에서 일어난다.
+
+**Erratum (2026-12-15, English)**: the "6/6 required checks" in section 7 step 5 is historical. The live context count is 7 (six Actions plus `admission-check`) since the 2026-12-08 promotion of `verify-trusted-writer-set`; `config/policy/merge_admission.json` is v1.28.2. The gate's own structure, stages, and landing semantics are unchanged.

@@ -207,6 +207,8 @@ git --no-pager status
 | **L2 local-verify-static** | 로컬 최종 — 모든 local static gate 통과 여부 확인 | `make local-verify-static` | 24 (GATES_FAST 10 + GATES_STATIC 14) | reusable(persistent test/debug nimcache) |
 | **L3 CI** | 병합 차단 — hermetic full verification (source of truth) | `make local-verify-static-ci` — `axiom-operational-slice` required check의 "Enforce the declared static gate set" 스텝 | 24 (GATES_FAST + GATES_STATIC). GATES_FULL 2개는 CI 미포함 | isolated + disposable (release/LTO nimcache) |
 
+**Erratum (2026-12-15)**: the L3 row's CI placement is stale since the 2026-11-28 lane split. The static gate set now runs as one step of that step's own `static-gates` job (a parallel sibling of the `axiom-operational-slice` producer job), not as a step of the producer job. The required context that publishes the verdict is still `readiness-verdict`, which asserts `static-gates` by positive equality. Command and gate count are unchanged.
+
 ### 10.2 Hermetic(Incremental) vs Hermetic(CI)
 
 | 구분 | 캐시 | 목적 | 증분성 | release-LTO | source-of-truth |

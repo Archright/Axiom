@@ -233,6 +233,8 @@ for fpath in files:
 
 **Erratum (2026-12-04)**: the current repository ruleset has 6 required contexts and merge queue `max_entries_to_build=1`; the 7-context statement above is historical.
 
+**Erratum (2026-12-15)**: the current repository ruleset has **7** required contexts and merge queue `max_entries_to_build=1`; the 6-context erratum above is historical.
+
 | Surface | Rule |
 |------|-------------|
 | pre-commit | `.githooks/pre-commit` — worktree placement/topology assert (fail-closed) → `bin/nim_check_gate incremental` on staged `.nim` → `bin/anti_theater_gate` → `bin/layer_enforcement_gate --strict` → `bin/stale_cert_gate` → `nim check src/cli/main.nim` (staged paths touch `src/`·`config/` only) |

@@ -3,11 +3,12 @@
 > **Status**: Normative (v1, 2026-11-26). Answers one question: *can verification capability keep growing without the merge wall growing with it?* This contract defines **placement and admission rules for new verification**. It introduces no new verdict, gate tool, check, required context, or measurement; R2/R3 are enforced as predicates inside the already-required `validate_workflow_shell.sh` (§9.2), which is form (a) — a step in an already-provisioned job.
 > **Bounded quantity**: `T_admission` (merge-queue entry → merged) over `merge_group` candidates, as defined by the frozen metric contract.
 > **Measurement authority**: [ci_critical_path_metric.md](ci_critical_path_metric.md) (frozen v2, 2026-11-24). This document redefines **none** of its quantities; every term in §2 is inherited verbatim.
-> **Required-context authority**: `config/policy/merge_admission.json` (v1.27.0 — six required contexts: five `requiredValidations` jobs plus the `admission-check` verdict published through `requiredWorkflowDetection.verdictJob`). This contract does not amend it.
+> **Required-context authority**: `config/policy/merge_admission.json` (v1.28.2 — seven required contexts: six `requiredValidations` jobs plus the `admission-check` verdict published through `requiredWorkflowDetection.verdictJob`). This contract does not amend it.
 > **Creates no new verdict** — same discipline as [evidence_capsule_contract.md](evidence_capsule_contract.md) §1.2. Rules here constrain *where* a verification may run; they never decide *whether* a change is admissible.
 > **Protection grade**: this document belongs to neither the trust surface manifest, `trustSurface`, nor the checker closure — a revision requires no trust rotation. R2 (banned trigger filters) and R3 (required-job `if:`) are machine-enforced by `tools/ci/validate_workflow_shell.sh` since §9.2; R1 and R2's allow-list coverage are review-enforced and labelled as such at their rule.
 > **Amendment (v1.1, 2026-11-27)**: closes an asymmetry in R1 -- form (b) required a measured headroom and form (a) required none, while a step added to the pole costs its full duration just the same. Adds R1(a) as a declaration requirement, one measured case to section 1, and one row each to section 6 and section 8. No verdict, gate, check, context, or configuration is added; R5 and the seven required contexts are unchanged (historical — superseded by the 2026-12-04 erratum below: current count is six); this document remains outside the trust surface, so no rotation is required.
 > **Erratum (2026-12-04)**: current required-context count is six — five `requiredValidations` plus `admission-check` (`config/policy/merge_admission.json` v1.27.0). The 7-context references in the v1.1 amendment are historical; the rules, formulas, and budget thresholds are unchanged.
+> **Erratum (2026-12-15)**: the count is **seven** — six `requiredValidations` plus `admission-check` (`config/policy/merge_admission.json` v1.28.2; `verify-trusted-writer-set` was promoted on 2026-12-08). The erratum above is historical.
 
 ---
 
@@ -19,7 +20,7 @@ the marginal wall-clock cost of a new verification is **bounded by something oth
 total number of verifiers**.
 
 They are compatible, because the merge wall is not a sum over verifiers. It is a **maximum
-over required contexts**, and the six required workflows that carry those contexts already
+over required contexts**, and the seven required workflows that carry those contexts already
 have unequal completion times. A new verification that runs inside a workflow which finishes
 before the slowest one costs the wall **nothing**; a new verification that runs on the
 slowest one costs its full duration. The repository has measured both cases:
@@ -28,9 +29,11 @@ slowest one costs its full duration. The repository has measured both cases:
   **zero** observed cycles; its slack was 139 s (#415) and 208 s (#416).
   Authority: `docs/evidence/ci_admission_measurement_2026-11-24.md` §"The correction does not
   rescue #421".
-- `axiom-operational-slice` → `readiness-verdict` is a two-job serial chain in one workflow,
+- `axiom-operational-slice` → `readiness-verdict` was a two-job serial chain in one workflow,
   and it was the last finisher in **4 of 5** observed cycles.
   Authority: same document, §"Post-landing re-measurement on canonical main (n=5)".
+  That chain became three-stage on 2026-11-28 (`readiness-payload` inserted) and the readiness
+  decision suite left the payload on 2026-12-15 (`readiness-tests` sibling lane — §9.1).
 
 - A **step** inside the workflow that is already the pole costs its full duration on
   `T_admission` and is invisible to both cases above. On 2026-11-27, `#535` added
@@ -186,8 +189,8 @@ the direction of trust is wrong.)
 (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
 
 **R5 — No second authority.** This contract adds no verdict producer, no check, and no
-required context. The required set stays exactly the 6 contexts declared in
-`config/policy/merge_admission.json` — five `requiredValidations` entries plus the
+required context. The required set stays exactly the 7 contexts declared in
+`config/policy/merge_admission.json` — six `requiredValidations` entries plus the
 `admission-check` verdict job. Per-output authority is unchanged: GitHub owns merge
 admission, and a missing or unverifiable fact is `UNKNOWN`/`FAIL`, never `PASS`
 (`docs/spec/merge_admission_controller.md` §2 "missing ≠ valid empty").
@@ -241,6 +244,13 @@ context (R5).
 
 Measured at the time of writing: `1 x 19 = 19 <= 20`. Exactly one slot is spare.
 
+**Re-measured 2026-12-15 (post-`readiness-tests` landing): `1 x 20 = 20 <= 20`.** The measured
+per-batch peak is now **20**, so **no slot is spare**. The same 20 was already reached by the
+pre-change batch (`3f49b038`), so the sibling lane did not raise the peak; it consumed the last
+spare slot. Queue wait stayed at 1-3 s on both batches (`created_at -> started_at` of every job
+in the `merge_group` runs of the batches `3f49b038` and `0c3f29c5`), so the product is at its
+ceiling but not yet in the queueing regime. Any further job that overlaps the peak will queue.
+
 **The margin is one job, which is why this clause exists.** Raising build concurrency to `2`
 makes the product `38` against `20`. Adding one new job that overlaps the peak makes it exactly
 `20`, with nothing spare. The first violates the product outright; the second consumes the last
@@ -251,6 +261,7 @@ p95 `944.1 s` over `n=32`
 `statistics.wallSeconds.p50` / `.p95`; success stratum `statistics.strata.success.wallSeconds`
 p50 `479.5 s` / p95 `669.8 s`; `statistics.queuedSecondsSum.p50` `291 s`). The 600 s ceiling of
 §5.2 is therefore governed by this product, not by the number of verifications.
+The 2026-12-15 re-measurement above is the second case realised: the product is exactly `20`.
 
 **Wall clock is a maximum over the critical path, never a sum over verifiers.** The six-stage
 serial chain measured today is `build-base-artifacts 49 s -> go-critical-lane shard 121 s ->
@@ -321,8 +332,10 @@ capability can keep growing off the critical chain immediately.
    `data/ci_optimization/admission_latency_2026-11-24/toolchain_ledger.md`. Remaining residuals
    after that: `provision-scope: nim` on the second job (~18–23 s, but a **two-generation**
    change because a scope switch invalidates the B key and needs a seeded lane), and
-   parallelizing the 85 s readiness test suite (the largest single lever; a DAG change that
-   needs an explicit fail-closed assertion on the sibling job).
+   parallelizing the readiness decision test suite (**LANDED 2026-12-15** — the 143-166 s suite
+   now runs in the parallel sibling `readiness-tests` lane with an explicit fail-closed
+   positive-equality assertion in `readiness-verdict`; the measured batch wall moved
+   393 s -> 377 s and the operational-slice chain 390 s -> 299 s on the two sampled batches).
    **Forbidden here**: merging the two jobs — it deletes the `readiness-verdict` context and
    trips the 7-tuple producer closure, i.e. it removes a verification; and a container image —
    the runner is a hosted VM resolved through `vars.CI_RUNNER_MAP`, so there is no image to bake.

@@ -10,8 +10,8 @@
 
 A pull request reaches `CLEAN`: all 7 required contexts SUCCESS
 (`admission-check`, `axiom-operational-slice`, `bsec-integrity`,
-`debt-registry-gate`, `generation-acceptance`, `publication-integrity`,
-`readiness-verdict`, per the `main` ruleset). It is enqueued. The queue's batch
+`generation-acceptance`, `publication-integrity`, `readiness-verdict`,
+`verify-trusted-writer-set`, per the `main` ruleset). It is enqueued. The queue's batch
 run fails job `secret-scan`, the aggregating `publication-integrity` job fails
 with it, and the PR is removed from the queue -- it comes back as not-queued and
 must be enqueued again from scratch.
