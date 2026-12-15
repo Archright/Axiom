@@ -33,15 +33,17 @@ const gSourceHash* = BuildEnvGitHash
 proc atomicWriteText*(path: string; content: string): Result[bool, string] =
   ## Atomically writes content to path using tmp-file + move.
   let tmpPath = path & ".tmp"
-  try:
-    ## intentional-discard: tmp write is part of atomic rename; failure falls through to error
-    discard writeFileOpt(tmpPath, content)
-    discard moveFileOpt(tmpPath, path)
-    ok(true)
-  except CatchableError as e:
+  let writeRes = writeFileOpt(tmpPath, content)
+  if writeRes.isErr:
+    return err("atomic write failed: " & writeRes.error)
+
+  let moveRes = moveFileOpt(tmpPath, path)
+  if moveRes.isErr:
+    # Best-effort cleanup of the temp file installed by the successful write.
     if fileExists(tmpPath):
       discard removeFileOpt(tmpPath)
-    err("atomic write failed: " & e.msg)
+    return err("atomic write failed: " & moveRes.error)
+  ok(true)
 
 proc atomicWriteState*(path: string, content: string): Result[void, string] {.raises: [ValueError].} =
   let writeResult = atomicWriteText(path, content)
