@@ -1039,8 +1039,15 @@ VC_NIMCACHE_pb := $(VERIFY_CONTRACT_NIMCACHE_ROOT)/pb-direct-proof-boundary
 # bin/feature_manifest_generator + bin/sync_certs read-only instead of relinking
 # them concurrently (DEBT#457). g1 runs the mutation harness in an isolated
 # worktree and was never part of that freeze.
+#
+# Each member also stamps its own start/end epoch. The report loop deletes
+# .verify-contract-logs on success, so without these the per-lane duration is
+# unobservable from CI and only the wall is recoverable, which cannot tell
+# "g1 dominates" from "g2g6g4 dominates" when both finish under the same wait.
+# The stamps are written inside the subshell, so they survive a member that
+# fails (the log is still printed) and are removed with the directory.
 define contract_fanout
-	( echo $$$$ > .verify-contract-logs/$(1).pid; $(3)$(MAKE) $(2) > .verify-contract-logs/$(1).log 2>&1; echo $$? > .verify-contract-logs/$(1).status ) &
+	( echo $$$$ > .verify-contract-logs/$(1).pid; date +%s > .verify-contract-logs/$(1).start; $(3)$(MAKE) $(2) > .verify-contract-logs/$(1).log 2>&1; echo $$? > .verify-contract-logs/$(1).status; date +%s > .verify-contract-logs/$(1).end ) &
 endef
 
 .PHONY: verify-contract verify-contract-artifacts verify-contract-serial \
@@ -1060,6 +1067,10 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 	    echo "[FAIL] $$target (status file missing — evidence lost)"; FAIL=$$((FAIL+1)); \
 	  else \
 	    status=$$(cat .verify-contract-logs/$$target.status); \
+	    if [ -f .verify-contract-logs/$$target.start ] && [ -f .verify-contract-logs/$$target.end ]; then \
+	      s0=$$(cat .verify-contract-logs/$$target.start); e0=$$(cat .verify-contract-logs/$$target.end); \
+	      echo "[LANE] $$target elapsed=$$((e0 - s0))s"; \
+	    fi; \
 	    if [ "$$status" = "0" ]; then \
 	      echo "[PASS] $$target"; \
 	    else \
@@ -1080,8 +1091,14 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 # freshness guard. On a cold CI checkout those binaries do not exist yet, so two
 # concurrent members race the relink+exec and one dies with
 # `${bin}: Permission denied` (measured: merge queue run 49563795946, g6g4
-# exit 2). Serializing the pair removes the race, and it costs nothing on the
-# critical path because G1 (isolated worktree, ~315 s cold) dominates the lane.
+# exit 2). Serializing the pair removes the race. When that comment was written
+# it was assumed to cost nothing on the critical path because G1 in its isolated
+# worktree dominated the lane (~315 s cold). That assumption no longer holds:
+# once the G1 warm nimcache landed (pull request 1297) the fan-out fell to
+# ~200-260 s, so the two members are now comparable and which one leads is an
+# open measurement, not a known ordering. The [LANE] elapsed lines emitted by
+# verify-contract exist to settle it from a real run; do not re-assert that G1
+# dominates without reading them.
 # AXIOM_VERIFY_CONTRACT_FANOUT still freezes feature_manifest_generator and
 # sync_certs so neither member relinks them.
 verify-contract-g2-g6g4:
