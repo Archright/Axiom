@@ -64,7 +64,7 @@
 ##                                       # worktree (used for invariant mutation
 ##                                       # harness which must never mutate the main
 ##                                       # working tree)
-import std/[os, osproc, parseopt, posix, strutils]
+import std/[os, osproc, parseopt, posix, strutils, times]
 import checksums/sha2
 import core/utils/repo_root
 
@@ -132,6 +132,24 @@ type SlotLock = object
 
 proc git(repoDir, args: string): (string, int) =
   execCmdEx("git -C " & quoteShell(repoDir) & " " & args)
+
+## Phase clock. The lane is the only visible budget (`[LANE] g1 elapsed=...`), and
+## its contents were unknown: the oracle stages were measured at 35-46 s of a
+## 254-485 s lane, so the remaining time is this worktree's setup and build. A
+## single monotonic counter stamped at each boundary makes those phases visible
+## in the same log the lane measurement already reads.
+var phaseT0 {.global.} = 0.0
+proc phaseNow(): float {.raises: [].} =
+  result = epochTime()
+proc phaseMark(name: string) {.raises: [].} =
+  ## Print an absolute epoch plus the delta since the previous mark, so a reader
+  ## can both sum phases and see gaps that no mark accounts for.
+  let now = phaseNow()
+  if phaseT0 == 0.0:
+    echo "  [PHASE] ", name, " t0"
+  else:
+    echo "  [PHASE] ", name, " +", formatFloat(now - phaseT0, ffDecimal, 1), "s"
+  phaseT0 = now
 
 ## Read a symbolic link target. Returns "" on error (broken or non-symlink).
 ## NOTE: must NOT do `result = $buf[0..<len]` — that stringifies a seq[char]
@@ -298,6 +316,8 @@ proc main() =
   echo "  slot: ", slotId
   echo "  slot worktree: ", wtPath
 
+  phaseMark("slot+lock")
+
   # --- Start-of-run: reclaim slots no live run is using --------------------
   let (sweepWtList, sweepWtCode) = execCmdEx("git worktree list")
   if sweepWtCode != 0:
@@ -396,6 +416,8 @@ proc main() =
 
   putEnv("AXIOM_ENV", "dev")
 
+  phaseMark("worktree+clean")
+
   # --- Warm nimcache copy-in (O1) ----------------------------------------
   # Before nimble build, check whether a valid warm cache exists.
   # If so, restore its nimcache into the worktree so Nim skips
@@ -444,6 +466,8 @@ proc main() =
   if warmCacheDir.len > 0:
     putEnv("AXIOM_CI_PRESERVE_CACHE", "1")
 
+  phaseMark("copy-in")
+
   # Prebuild the core engine + gate binaries — env-check asserts `bin/ax`/
   # `bin/run_gate` exists and the compile-time static_gate_scanner asserts
   # `bin/gate_self_check`; a fresh worktree has none.
@@ -451,6 +475,8 @@ proc main() =
   if buildCode != 0:
     echo "ERROR: 'nimble build' failed (exit=", buildCode, "):", buildOut
     quit(4)
+
+  phaseMark("nimble build")
 
   # Self-heal: a warm-nimcache copy-in from an interrupted prior run can leave
   # nim's incremental state convinced `bin/ax` is up-to-date while the binary
@@ -480,6 +506,8 @@ proc main() =
   if gatesCode != 0:
     echo "ERROR: 'bin/build_all_gates --release' failed (exit=", gatesCode, "):", gatesOut
     quit(4)
+
+  phaseMark("gate pool")
 
   # --- Warm nimcache copy-out (O1) ----------------------------------
   # After build, persist the nimcache so the next run can reuse it.
@@ -605,6 +633,8 @@ proc main() =
     except CatchableError as e:
       echo "WARN: warm nimcache copy-out failed: ", e.msg, " — cold build next time"
 
+  phaseMark("copy-out")
+
   # 2. 격리 워크트리 내에서 실시간 스트리밍 실행
   var runCode: int
   if execCmd.len > 0:
@@ -630,6 +660,8 @@ proc main() =
     )
     runCode = process.waitForExit()
     process.close()
+
+  phaseMark("exec")
 
   # 3. 보증된 worktree 정리
   let (rmOut, rmCode) = git(repoRoot, "worktree remove --force " & quoteShell(wtPath))
