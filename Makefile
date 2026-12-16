@@ -1077,7 +1077,7 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 	      echo "[FAIL] $$target (status: '$$status')"; cat .verify-contract-logs/$$target.log; FAIL=$$((FAIL+1)); \
 	    fi; \
 	    if [ -f .verify-contract-logs/$$target.log ]; then \
-	      grep -E '^  \[STAGE\] ' .verify-contract-logs/$$target.log || true; \
+	      grep -E '^  \[(STAGE|PHASE)\] ' .verify-contract-logs/$$target.log || true; \
 	    fi; \
 	  fi; \
 	done; \
