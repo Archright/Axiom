@@ -167,8 +167,15 @@ func isLowerHexOfLen(s: string; n: int): bool {.raises: [].} =
 
 func canonicalRustSignatureLine*(declLine: string): string {.raises: [].} =
   ## The canonical serialisation a `signatureHash` is taken over: surrounding
-  ## whitespace removed and the body-opening `{` (and whitespace before it)
-  ## dropped. Multi-line declarations are NOT folded (fail-closed).
+  ## whitespace removed and, for a `fn`, the body-opening `{` (and whitespace
+  ## before it) dropped. Multi-line declarations are NOT folded (fail-closed).
+  ##
+  ## A `const`/`static` declaration ends in `;` (never `{`), so for that kind
+  ## canonicalisation reduces to the FULL trimmed line
+  ## `[pub|pub(crate)] const NAME: TYPE = VALUE;` / `[static] NAME: TYPE = VALUE;`
+  ## — the visibility/`static` prefix and the terminating `;` are part of the
+  ## identity, so moving a byte of that line breaks the binding. The `fn`
+  ## behaviour is unchanged (the committed locks must keep binding byte-for-byte).
   result = declLine.strip()
   if result.endsWith("{"):
     result = result[0 ..< result.len - 1].strip()
@@ -177,8 +184,29 @@ func rustSignatureDigest*(declLine: string): string {.raises: [].} =
   ## sha256 hex of `canonicalRustSignatureLine(declLine)`.
   hash_kernel.sha256Hex(canonicalRustSignatureLine(declLine))
 
-func findRustSignatureLine*(source, fnName: string): string {.raises: [].} =
-  ## The declaration line introducing `fn <fnName>` — "" when absent.
+type
+  RustDeclKind* = enum
+    ## The declaration kinds a `signatureHash` may be bound against. `fn` is the
+    ## default so every pre-#1294 lock entry (which has no `kind`) keeps its
+    ## exact byte-for-byte behaviour.
+    rdFn = "fn"
+    rdConst = "const"
+
+func parseRustDeclKind*(s: string): tuple[known: bool, kind: RustDeclKind] {.raises: [].} =
+  ## Closed vocabulary: an unrecognised string is NOT coerced to the default —
+  ## the caller maps `known == false` to its own distinct fail-closed reason.
+  case s
+  of "fn": (true, rdFn)
+  of "const": (true, rdConst)
+  else: (false, rdFn)
+
+func isRustIdentChar(c: char): bool {.raises: [].} =
+  c in {'a'..'z', 'A'..'Z', '0'..'9', '_'}
+
+func findRustFnSignatureLine(source, fnName: string): string {.raises: [].} =
+  ## The declaration line introducing `fn <fnName>` — "" when absent. Identical
+  ## to the pre-#1294 routine: the existing committed locks must keep binding
+  ## exactly as before.
   if fnName.len == 0:
     return ""
   let needle = "fn " & fnName
@@ -195,7 +223,40 @@ func findRustSignatureLine*(source, fnName: string): string {.raises: [].} =
     return line
   ""
 
+func findRustConstSignatureLine(source, name: string): string {.raises: [].} =
+  ## The declaration line introducing `const <name>` (optionally `pub`,
+  ## `pub(crate)`, or `static` / `static mut`) — "" when absent. The name must
+  ## be a whole identifier immediately followed by `:` so `NAME` never binds
+  ## `NAME_EXTRA`, and the keyword must sit on an identifier boundary so
+  ## `myconst NAME` is not mistaken for a declaration.
+  if name.len == 0:
+    return ""
+  let needles = ["const " & name, "static " & name, "static mut " & name]
+  for rawLine in source.splitLines():
+    let line = rawLine.strip()
+    if line.len == 0 or line.startsWith("//"):
+      continue
+    for needle in needles:
+      let at = line.find(needle)
+      if at < 0:
+        continue
+      if at > 0 and line[at - 1].isRustIdentChar:
+        continue
+      let after = at + needle.len
+      if after < line.len and line[after] == ':':
+        return line
+  ""
+
+func findRustSignatureLine*(source, name: string;
+    kind: RustDeclKind = rdFn): string {.raises: [].} =
+  ## Kind-aware declaration-line lookup. `rdFn` is the default so every existing
+  ## two-argument call and every committed lock keeps its exact behaviour.
+  case kind
+  of rdFn: findRustFnSignatureLine(source, name)
+  of rdConst: findRustConstSignatureLine(source, name)
+
 func rustTargetFnName(symbol: string): string {.raises: [].} =
+  ## The bare declaration name at the tail of a `module::name` symbol.
   let sep = symbol.rfind("::")
   if sep < 0: symbol else: symbol[sep + 2 ..< symbol.len]
 
@@ -230,12 +291,34 @@ func rustTargetFeatures(entry: JsonNode): seq[string] {.raises: [].} =
       result.add(item.getStr())
   result.sort()
 
+func rustDeclKindWord(kind: RustDeclKind): string {.raises: [].} =
+  case kind
+  of rdFn: "fn"
+  of rdConst: "const"
+
+func rustDeclarationNotFoundReason(source, name, displayPath: string;
+    idx: int; kind: RustDeclKind): string {.raises: [].} =
+  ## The distinct "declaration absent" reason. If the same name DOES exist under
+  ## the OTHER declaration kind (the #494 diagnostic-confusion class: a const
+  ## target whose name is only a fn, or vice versa) say so explicitly rather
+  ## than emitting the bare "declares no '<kind> X'" message.
+  let other = if kind == rdFn: rdConst else: rdFn
+  let otherLine = findRustSignatureLine(source, name, other)
+  result = "rust_targets[" & $idx & "] signature line not found: module '" &
+           displayPath & "' declares no '" & kind.rustDeclKindWord & " " & name & "'"
+  if otherLine.len > 0:
+    result.add(" (a " & other.rustDeclKindWord & " declaration with that name exists)")
+  result.add(" (fail-closed)")
+
 func verifyRustSignatureBindingFromSources*(moduleSources: Table[string, string];
     lockData: JsonNode;
     modulePaths: Table[string, string] = initTable[string, string]()):
     RustSignatureBinding {.raises: [].} =
   ## Pure signatureHash binding check (issue #223) over pre-loaded module
-  ## sources keyed by `moduleRel`.
+  ## sources keyed by `moduleRel`. An optional per-entry `kind` selects WHICH
+  ## declaration the digest is taken over (`fn` — the default and every
+  ## pre-#1294 lock — or `const`); an unrecognised kind is its own fail-closed
+  ## class, never coerced to the default.
   let targetsNode = lockData.getOrDefault("rust_targets")
   if targetsNode.isNil:
     return RustSignatureBinding(checked: false, ok: true)
@@ -263,6 +346,20 @@ func verifyRustSignatureBindingFromSources*(moduleSources: Table[string, string]
       return RustSignatureBinding(checked: true, ok: false,
         reason: "rust_targets[" & $i & "].signatureHash malformed: '" & declared &
                 "' is not 64-char lowercase hex (sha256) (fail-closed)")
+    let kindNode = entry.getOrDefault("kind")
+    var kind = rdFn
+    if not kindNode.isNil:
+      if kindNode.kind != JString:
+        return RustSignatureBinding(checked: true, ok: false,
+          reason: "rust_targets[" & $i & "].kind malformed: not a string " &
+                  "(fail-closed)")
+      let parsed = parseRustDeclKind(kindNode.getStr())
+      if not parsed.known:
+        return RustSignatureBinding(checked: true, ok: false,
+          reason: "rust_targets[" & $i & "].kind unknown: '" & kindNode.getStr() &
+                  "' is not a recognised declaration kind ('fn'|'const') " &
+                  "(fail-closed)")
+      kind = parsed.kind
     let symbol = entry.getOrDefault("symbol").getStr()
     let moduleRel = entry.getOrDefault("module").getStr()
     if moduleRel.len == 0 or not moduleSources.hasKey(moduleRel):
@@ -271,12 +368,12 @@ func verifyRustSignatureBindingFromSources*(moduleSources: Table[string, string]
                 "' was not loaded (fail-closed)")
     let source = moduleSources.getOrDefault(moduleRel)
     let displayPath = modulePaths.getOrDefault(moduleRel, moduleRel)
-    let fnName = rustTargetFnName(symbol)
-    let declLine = findRustSignatureLine(source, fnName)
+    let declName = rustTargetFnName(symbol)
+    let declLine = findRustSignatureLine(source, declName, kind)
     if declLine.len == 0:
       return RustSignatureBinding(checked: true, ok: false,
-        reason: "rust_targets[" & $i & "] signature line not found: module '" &
-                displayPath & "' declares no 'fn " & fnName & "' (fail-closed)")
+        reason: rustDeclarationNotFoundReason(source, declName, displayPath,
+                                               i, kind))
     let recomputed = rustSignatureDigest(declLine)
     if recomputed != declared:
       return RustSignatureBinding(checked: true, ok: false,
@@ -304,6 +401,16 @@ func validateRustTargetEntry(entry: JsonNode; idx: int): string {.raises: [].} =
     return "rust_targets[" & $idx & "].commit must be 40/64-char lowercase hex (git commit-or-tree)"
   if not isLowerHexOfLen(entry.getOrDefault("signatureHash").getStr(), 64):
     return "rust_targets[" & $idx & "].signatureHash must be 64-char lowercase hex (sha256)"
+  # `kind` is OPTIONAL (absent = "fn", the pre-#1294 behaviour). When present it
+  # must be a recognised declaration kind; an unknown value is its own schema
+  # violation, never silently defaulted.
+  let kindNode = entry.getOrDefault("kind")
+  if not kindNode.isNil:
+    if kindNode.kind != JString:
+      return "rust_targets[" & $idx & "].kind must be a string ('fn'|'const')"
+    if not parseRustDeclKind(kindNode.getStr()).known:
+      return "rust_targets[" & $idx & "].kind unknown: '" & kindNode.getStr() &
+             "' is not a recognised declaration kind ('fn'|'const') (fail-closed)"
   let conds = entry.getOrDefault("conditions")
   if conds.kind != JArray:
     return "rust_targets[" & $idx & "].conditions must be an array"
@@ -380,12 +487,15 @@ func validateRustScopeSection*(lockData: JsonNode): RustScopeCheck {.raises: [].
 func buildRustScopeJson*(targets: JsonNode; vksRust: int): string {.raises: [].} =
   ## Canonical lock members for a VALIDATED rust_targets array: fields are
   ## re-emitted in a fixed order (commit, module, symbol, signatureHash,
-  ## specRef, conditions, features) so the lock bytes stay deterministic
+  ## [kind], specRef, conditions, features) so the lock bytes stay deterministic
   ## regardless of the declaration's key or feature order. The optional
   ## `features` member is emitted on every target iff ANY target declared it;
   ## a default-only declaration omits it everywhere (byte-identical
-  ## regeneration of pre-features locks). Callers must validateRustScopeSection
-  ## first.
+  ## regeneration of pre-features locks). The optional `kind` member is emitted
+  ## per-entry only when that entry declared it (absent = `fn`), so a lock with
+  ## no explicit kinds regenerates byte-identically and a `const` entry
+  ## round-trips its kind instead of being re-read as the `fn` default. Callers
+  ## must validateRustScopeSection first.
   var anyFeatures = false
   for t in targets.elems:
     if not t.getOrDefault("features").isNil:
@@ -399,13 +509,16 @@ func buildRustScopeJson*(targets: JsonNode; vksRust: int): string {.raises: [].}
     let module = t.getOrDefault("module").getStr()
     let symbol = t.getOrDefault("symbol").getStr()
     let signatureHash = t.getOrDefault("signatureHash").getStr()
+    let kindNode = t.getOrDefault("kind")
     let specRef = t.getOrDefault("specRef").getStr()
     let conds = t.getOrDefault("conditions")
     arr.add("{\"commit\":" & scopeJsonEscape(commit) &
       ",\"module\":" & scopeJsonEscape(module) &
       ",\"symbol\":" & scopeJsonEscape(symbol) &
-      ",\"signatureHash\":" & scopeJsonEscape(signatureHash) &
-      ",\"specRef\":" & scopeJsonEscape(specRef) &
+      ",\"signatureHash\":" & scopeJsonEscape(signatureHash))
+    if not kindNode.isNil:
+      arr.add(",\"kind\":" & scopeJsonEscape(kindNode.getStr()))
+    arr.add(",\"specRef\":" & scopeJsonEscape(specRef) &
       ",\"conditions\":[")
     for j in 0 ..< conds.len:
       if j > 0: arr.add(",")

@@ -40,6 +40,15 @@ const
   # well-formed, plausible, and the digest of NOTHING in the fixture module
   ArbitraryHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   ModulePath = "crate/src/lib.rs"
+  # ── const/static declaration digests (issue #1294) ──────────────────────
+  # sha256("pub const DER_SEQUENCE_TAG: u8 = 0x30;") — the rustls-like fixture.
+  ConstTagHash = "de2db42fef62d5e1d83f9bac700094bb088927eeb041297b577304c6c81d5bc7"
+  # sha256("pub const DER_SEQUENCE_TAG: u8 = 0x31;") — one value byte changed.
+  ConstTagMutantHash = "0816564d68666d541c917bd067505ebfcb33afa7094f3856c80cf06c27e542f7"
+  # sha256("pub(crate) const INTERNAL_LIMIT: usize = 7;") — pub(crate) prefix kept.
+  ConstInternalHash = "10f7887d78e0ffdad6519144b23ee3eccc1f0f08257262684cb12219110122d6"
+  # sha256("static GLOBAL_COUNTER: u8 = 9;") — a static declaration.
+  StaticCounterHash = "7d85a0eb9352d206ce1831e604801de29401f8ac7076e26e395da4b5e1fca586"
 
 let LibRs = """pub fn add_u8(a: u8, b: u8) -> u8 {
     a + b
@@ -47,6 +56,15 @@ let LibRs = """pub fn add_u8(a: u8, b: u8) -> u8 {
 
 pub fn add_u8_mutant(a: u8, b: u8) -> u8 {
     a + b + 1
+}
+"""
+
+let ConstRs = """pub const DER_SEQUENCE_TAG: u8 = 0x30;
+pub(crate) const INTERNAL_LIMIT: usize = 7;
+static GLOBAL_COUNTER: u8 = 9;
+
+pub fn der_tag() -> u8 {
+    DER_SEQUENCE_TAG
 }
 """
 
@@ -85,6 +103,21 @@ proc main() =
     result = %*{"schema_version": 3, "vksRust": 1}
     result["rust_targets"] = %[targetObj(hash)]
 
+  proc constTargetObj(name, hash: string; kind: string = "const"): JsonNode =
+    ## A rust_targets entry addressing a `const` (or `static`) declaration. The
+    ## optional `kind` selects the declaration kind the digest binds.
+    result = %*{"commit": "0123456789abcdef0123456789abcdef01234567",
+                "module": ModulePath, "symbol": "axiom_probe::" & name,
+                "signatureHash": hash,
+                "specRef": "crate/axiom.specs.json#axiom_probe::" & name,
+                "conditions": ["0 <= a"]}
+    if kind.len > 0:
+      result["kind"] = %kind
+
+  proc constLock(name, hash: string; kind: string = "const"): JsonNode =
+    result = %*{"schema_version": 3, "vksRust": 1}
+    result["rust_targets"] = %[constTargetObj(name, hash, kind)]
+
   proc repoRoot(): string =
     ## The committed lock and the fixture crates live in the repo tree; the
     ## committed-lock assertion below is only meaningful against it. Absence is
@@ -122,6 +155,29 @@ proc main() =
     assert findRustSignatureLine(LibRs, "add_u8_mutant") ==
       "pub fn add_u8_mutant(a: u8, b: u8) -> u8 {"
     assert findRustSignatureLine(LibRs, "add_u") == ""
+
+  check "const canonicalisation keeps the pub prefix and the terminating ';'":
+    # A const line ends in ';', never '{': the canonical form is the FULL trimmed
+    # declaration line, so a value/type/visibility edit changes the digest.
+    assert canonicalRustSignatureLine("  pub const DER_SEQUENCE_TAG: u8 = 0x30;  ") ==
+      "pub const DER_SEQUENCE_TAG: u8 = 0x30;"
+    assert rustSignatureDigest("pub const DER_SEQUENCE_TAG: u8 = 0x30;") == ConstTagHash
+    assert rustSignatureDigest("pub(crate) const INTERNAL_LIMIT: usize = 7;") ==
+      ConstInternalHash
+    assert rustSignatureDigest("static GLOBAL_COUNTER: u8 = 9;") == StaticCounterHash
+
+  check "const lookup finds const/static declarations and is name-exact":
+    assert findRustSignatureLine(ConstRs, "DER_SEQUENCE_TAG", rdConst) ==
+      "pub const DER_SEQUENCE_TAG: u8 = 0x30;"
+    assert findRustSignatureLine(ConstRs, "INTERNAL_LIMIT", rdConst) ==
+      "pub(crate) const INTERNAL_LIMIT: usize = 7;"
+    assert findRustSignatureLine(ConstRs, "GLOBAL_COUNTER", rdConst) ==
+      "static GLOBAL_COUNTER: u8 = 9;"
+    # A name-prefix must not bind: DER_SEQUENCE_TAG never binds DER_SEQUENCE_TAG_X.
+    assert findRustSignatureLine(ConstRs, "DER_SEQUENCE", rdConst) == ""
+    assert findRustSignatureLine(ConstRs, "DER_SEQUENCE_TAG_X", rdConst) == ""
+    # The default kind is fn: the same names never resolve as functions.
+    assert findRustSignatureLine(ConstRs, "DER_SEQUENCE_TAG") == ""
 
   # ── (c) unmodified declaration is accepted ─────────────────────────────
   echo "=== (c) unmodified declaration accepted ==="
@@ -182,6 +238,144 @@ proc main() =
     writeModule(root, LibRs.replace("    a + b\n", "    a + b + 0\n"))
     let b = verifyRustSignatureBinding([root], lockWith(AddHash))
     assert b.ok, "a body edit must not move the signature identity: " & b.reason
+
+  # ── (c2) const/static declarations bind (issue #1294) ──────────────────
+  echo "=== (c2) const/static declarations bind ==="
+
+  check "a rustls-like const binds under kind=const (accepted)":
+    let root = tempRoot("const_ok")
+    writeModule(root, ConstRs)
+    let b = verifyRustSignatureBinding([root],
+      constLock("DER_SEQUENCE_TAG", ConstTagHash))
+    assert b.checked, "a const declaration with targets must be checked"
+    assert b.ok, "expected ok, reason: " & b.reason
+    assert b.boundTargets == 1
+
+  check "pub(crate)/static declarations bind with their exact digests":
+    let root = tempRoot("const_variants")
+    writeModule(root, ConstRs)
+    assert verifyRustSignatureBinding([root],
+      constLock("INTERNAL_LIMIT", ConstInternalHash)).ok,
+      "pub(crate) const must bind"
+    assert verifyRustSignatureBinding([root],
+      constLock("GLOBAL_COUNTER", StaticCounterHash)).ok,
+      "static must bind"
+
+  check "a tampered const hash is rejected (digest mismatch)":
+    let root = tempRoot("const_tampered")
+    writeModule(root, ConstRs)
+    let b = verifyRustSignatureBinding([root],
+      constLock("DER_SEQUENCE_TAG", ArbitraryHash))
+    assert b.checked and (not b.ok), "a tampered const hash must not pass"
+    assert "signatureHash mismatch" in b.reason, "reason: " & b.reason
+    assert ConstTagHash in b.reason, "reason must name the recomputed const digest"
+
+  check "a const line changed while the declared hash stays is rejected":
+    let root = tempRoot("const_changed")
+    writeModule(root, ConstRs)
+    assert verifyRustSignatureBinding([root],
+      constLock("DER_SEQUENCE_TAG", ConstTagHash)).ok,
+      "precondition: the original const must bind"
+    writeModule(root, ConstRs.replace(
+      "pub const DER_SEQUENCE_TAG: u8 = 0x30;",
+      "pub const DER_SEQUENCE_TAG: u8 = 0x31;"))
+    let b = verifyRustSignatureBinding([root],
+      constLock("DER_SEQUENCE_TAG", ConstTagHash))
+    assert b.checked and (not b.ok), "a changed const line must not pass"
+    assert "signatureHash mismatch" in b.reason, "reason: " & b.reason
+
+  check "the sibling const digest binds the sibling, not the target":
+    # ConstTagMutantHash is a REAL digest of the same module's const line with
+    # one value byte changed: well-formed, plausible, bound to the wrong value.
+    let root = tempRoot("const_wrongpair")
+    writeModule(root, ConstRs)
+    let b = verifyRustSignatureBinding([root],
+      constLock("DER_SEQUENCE_TAG", ConstTagMutantHash))
+    assert b.checked and (not b.ok)
+    assert "signatureHash mismatch" in b.reason, "reason: " & b.reason
+
+  # ── (c3) declaration-kind mismatch is a DISTINCT fail-closed reason ─────
+  echo "=== (c3) declaration-kind mismatch classes ==="
+
+  check "kind=const pointing at a fn-only name fails with the kind reason":
+    let root = tempRoot("const_on_fn")
+    writeModule(root, LibRs)
+    let b = verifyRustSignatureBinding([root], constLock("add_u8", AddHash))
+    assert b.checked and (not b.ok), "a const target on a fn must not pass"
+    assert "signature line not found" in b.reason, "reason: " & b.reason
+    assert "declares no 'const add_u8'" in b.reason, "reason: " & b.reason
+    assert "a fn declaration with that name exists" in b.reason,
+      "the reason must name the conflicting declaration kind: " & b.reason
+
+  check "kind=fn pointing at a const-only name fails with the kind reason":
+    let root = tempRoot("fn_on_const")
+    writeModule(root, ConstRs)
+    let b = verifyRustSignatureBinding([root],
+      constLock("DER_SEQUENCE_TAG", ConstTagHash, kind = "fn"))
+    assert b.checked and (not b.ok), "a fn target on a const must not pass"
+    assert "declares no 'fn DER_SEQUENCE_TAG'" in b.reason, "reason: " & b.reason
+    assert "a const declaration with that name exists" in b.reason,
+      "the reason must name the conflicting declaration kind: " & b.reason
+
+  check "kind mismatch reasons are distinct from a plain absent-declaration":
+    let root = tempRoot("kind_classes")
+    writeModule(root, LibRs)  # has fn add_u8 but no consts
+    let absent = verifyRustSignatureBinding([root],
+      constLock("no_such_symbol", ConstTagHash)).reason
+    let wrongKind = verifyRustSignatureBinding([root],
+      constLock("add_u8", AddHash)).reason
+    assert absent.len > 0 and wrongKind.len > 0
+    assert "declares no 'const no_such_symbol'" in absent
+    assert "declaration with that name exists" notin absent
+    assert "declaration with that name exists" in wrongKind
+    assert absent != wrongKind
+
+  # ── (c4) kind schema: optional, default fn, unknown is fail-closed ──────
+  echo "=== (c4) kind optionality and validation ==="
+
+  check "an absent kind defaults to fn (old entries still bind)":
+    let root = tempRoot("kind_absent")
+    writeModule(root, LibRs)
+    var l = lockWith(AddHash)  # no kind at all — the pre-#1294 shape
+    assert not l["rust_targets"][0].hasKey("kind")
+    let b = verifyRustSignatureBinding([root], l)
+    assert b.checked and b.ok, "an absent kind must default to fn: " & b.reason
+
+  check "an explicit kind=fn behaves exactly like the default":
+    let root = tempRoot("kind_fn")
+    writeModule(root, LibRs)
+    let b = verifyRustSignatureBinding([root],
+      constLock("add_u8", AddHash, kind = "fn"))
+    assert b.checked and b.ok, "explicit fn must bind: " & b.reason
+
+  check "an unknown kind is its own fail-closed reason (never defaulted)":
+    let root = tempRoot("kind_unknown")
+    writeModule(root, ConstRs)
+    let b = verifyRustSignatureBinding([root],
+      constLock("DER_SEQUENCE_TAG", ConstTagHash, kind = "static"))
+    assert b.checked and (not b.ok), "an unknown kind must not pass"
+    assert "kind unknown" in b.reason, "reason: " & b.reason
+    assert "'static'" in b.reason, "reason must name the offending kind: " & b.reason
+
+  check "a non-string kind is rejected with its own reason":
+    let root = tempRoot("kind_notstr")
+    writeModule(root, ConstRs)
+    var l = constLock("DER_SEQUENCE_TAG", ConstTagHash)
+    l["rust_targets"][0]["kind"] = %3
+    let b = verifyRustSignatureBinding([root], l)
+    assert b.checked and (not b.ok), "a non-string kind must not pass"
+    assert "kind malformed" in b.reason, "reason: " & b.reason
+
+  check "validateRustScopeSection accepts a const kind and rejects an unknown one":
+    let okLock = constLock("DER_SEQUENCE_TAG", ConstTagHash)
+    okLock["vksRust"] = %1
+    let okCheck = validateRustScopeSection(okLock)
+    assert okCheck.checked and okCheck.ok, "reason: " & okCheck.reason
+    let badLock = constLock("DER_SEQUENCE_TAG", ConstTagHash, kind = "bogus")
+    badLock["vksRust"] = %1
+    let badCheck = validateRustScopeSection(badLock)
+    assert badCheck.checked and (not badCheck.ok)
+    assert "kind unknown" in badCheck.reason, "reason: " & badCheck.reason
 
   # ── (d) missing vs malformed vs mismatch are distinct reasons ──────────
   echo "=== (d) distinct rejection classes ==="
@@ -246,6 +440,25 @@ proc main() =
     let loadedBad = loadRustTargetModuleSources([root], lockWith(ArbitraryHash))
     let bad = buildScopeLockJson(root, lockWith(ArbitraryHash), loadedBad.sources)
     assert bad.len == 0, "an unbound declaration must be refused"
+
+  check "buildScopeLockJson round-trips a const kind and drops an absent one":
+    let root = tempRoot("writer_const")
+    writeModule(root, ConstRs)
+    let src = constLock("DER_SEQUENCE_TAG", ConstTagHash)
+    let loaded = loadRustTargetModuleSources([root], src)
+    let emitted = buildScopeLockJson(root, src, loaded.sources)
+    assert emitted.len > 0, "a bound const declaration must regenerate"
+    assert "\"kind\":\"const\"" in emitted,
+      "the const kind must be carried into the regenerated lock"
+    assert "\"signatureHash\":\"" & ConstTagHash & "\"" in emitted
+    # An entry with no declared kind must NOT gain one (byte-identical regen).
+    let rootFn = tempRoot("writer_fn_kindless")
+    writeModule(rootFn, LibRs)
+    let loadedFn = loadRustTargetModuleSources([rootFn], lockWith(AddHash))
+    let emittedFn = buildScopeLockJson(rootFn, lockWith(AddHash), loadedFn.sources)
+    assert emittedFn.len > 0
+    assert "\"kind\"" notin emittedFn,
+      "a kindless entry must not gain a kind on regeneration"
 
   # ── (g) the committed lock binds ───────────────────────────────────────
   echo "=== (g) the committed data/verification_scope.lock binds ==="
