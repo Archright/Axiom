@@ -33,7 +33,6 @@ type
     cimDegenerateStateArity  ## states.len == 0 or init/state arity mismatch.
     cimNilStateType          ## A StateVar carries a nil irType — untyped IR, fail closed.
 
-  ## DEBT#416: CHC routing fix applied — loopSimpleFor unary relaxation, CHC-First routing, BMC fallback split.
   ## DEBT#421: rkNoObligation coerce path — legacy skipReason 'no_obligation' mapping bypasses canonical obligation IR.
   ChcBuildResult* = object
     ## Discriminated VM→CHC build result (C13). See chcBuildResultPragma note.
@@ -51,7 +50,7 @@ type
     of cbInternalError:
       errorDiagnostics*: seq[string]
 
-func chcBuildSuccess*(program: string): ChcBuildResult {.raises: [], axiomDebt: "#672".} =
+func chcBuildSuccess*(program: string): ChcBuildResult {.raises: [].} =
   ChcBuildResult(kind: cbSuccess, program: program)
 
 func chcBuildNotApplicable*(reason: ChcNotApplicableReason): ChcBuildResult {.raises: [].} =
