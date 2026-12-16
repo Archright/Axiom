@@ -126,16 +126,38 @@ cp "$AX_BIN" "$COPY_DIR/bin/ax"
 
 # ── Oracle runner ──────────────────────────────────────────────
 NIMCACHE="$COPY_DIR/build/nimcache/mutation_harness"
+
+# Millisecond clock for stage accounting. GNU date is already required above
+# (sha256sum), so %N is available; the fallback keeps this working on a clock
+# without it (integer seconds) rather than failing the harness over telemetry.
+now_ms() {
+    local ns
+    ns=$(date +%s%N 2>/dev/null) || { echo $(( $(date +%s) * 1000 )); return; }
+    case "$ns" in
+        *N) echo $(( $(date +%s) * 1000 )) ;;
+        *) echo $(( ns / 1000000 )) ;;
+    esac
+}
+
+# run_in_copy compiles AND runs the oracle, so a single number cannot say
+# whether the isolated copy's cold nimcache (it lives under the mktemp COPY_DIR,
+# which is a fresh path every run and therefore never reusable) or the oracle's
+# own runtime dominates. Each call emits one [STAGE] line with both halves; the
+# Makefile surfaces these before deleting the lane log.
 run_in_copy() { # <test path> <label> [<expected failed test> <expected check>]
     local test_path="$1" label="$2" expected_test="${3:-}" expected_check="${4:-}"
     local exe="$COPY_DIR/build/tmp/mut_oracle" out rc=0 line passed=0
     local -a failed_tests=() failed_checks=()
     local baseline_count="${BASELINE_TEST_COUNTS[$test_path]:-}"
+    local t_c0 t_c1 t_r0 t_r1 compile_ms run_ms
 
     # A successful status without a freshly linked executable is not a build.
     rm -f -- "$exe" || fail "$label: could not clear previous oracle executable"
+    t_c0=$(now_ms)
     out=$(cd "$COPY_DIR" && AXIOM_HERMETIC_BUILDING=1 "$NIM_BIN" c --hints:off --skipUserCfg \
             --nimcache:"$NIMCACHE/${test_path##*/}" -o:"$exe" "$test_path" 2>&1) || rc=$?
+    t_c1=$(now_ms)
+    compile_ms=$(( t_c1 - t_c0 ))
     if (( rc != 0 )); then
         printf '%s\n' "$out"
         fail "$label: oracle compilation failed (exit $rc) — not a kill"
@@ -144,8 +166,12 @@ run_in_copy() { # <test path> <label> [<expected failed test> <expected check>]
 
     # Pinned Nim unittest formats check failures and exceptions differently.
     # Collect runtime evidence only, with all result lines enabled and no color.
+    t_r0=$(now_ms)
     out=$(cd "$COPY_DIR" && env -u NIMTEST_ABORT_ON_ERROR NIMTEST_COLOR=never \
             NIMTEST_OUTPUT_LVL=PRINT_ALL TMPDIR="$COPY_DIR/build/tmp" "$exe" 2>&1) || rc=$?
+    t_r1=$(now_ms)
+    run_ms=$(( t_r1 - t_r0 ))
+    echo "  [STAGE] $label compile=$(( compile_ms / 1000 ))s run=$(( run_ms / 1000 ))s"
     while IFS= read -r line; do
         case "$line" in
             "  [OK] "*) passed=$((passed + 1)) ;;
