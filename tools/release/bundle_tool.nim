@@ -10,9 +10,13 @@
 ##     when re-serializing (canonical key order). verify compares the derived bytes, not the
 ##     original bytes.
 ##   * --proofs-dir <dir>: embed the Rust Lean reference extractor workspace under proofs/
-##     as a minimal payload (sources: lakefile.lean, lean-toolchain,
-##     IR.lean, IR/*.lean; build outputs: .lake/build/lib/lean/IR/*.olean[+.ilean]).
-##     The proofs/build/ C shim and ircheck binaries are NOT carried. The manifest's
+##     as a minimal payload (sources: lakefile.lean, lean-toolchain, and the
+##     *.lean source trees of every @[default_target] lean_lib — IR.lean/IR/*.lean,
+##     GateInvariants.lean/GateInvariants/*.lean, Generated.lean/Generated/*.lean —
+##     so the bundle is self-consistent with its lakefile; build outputs:
+##     .lake/build/lib/lean/IR/*.olean[+.ilean]). An added default_target lib whose
+##     root is not carried fails assembly (missingDefaultTargetRoots guard). The
+##     proofs/build/ C shim and ircheck binaries are NOT carried. The manifest's
 ##     proofsPayloadSha256 binds the whole payload (path+sha256, sorted).
 ##   * SHA256SUMS + manifest.json(버전 · 원본 소스 커밋 · 빌드 SHA · 바이너리 sha256)
 ##   * attestation-bundle.jsonl은 attest 단계(release-ship attest-bundle 잡)가
@@ -83,12 +87,39 @@ const
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
   ]
-  ## Extractor source that must exist when --proofs-dir is used.
-  ProofsRequiredSources = [
+  ## Exhaustive source set that must exist (and be carried) when --proofs-dir is used.
+  ## Every entry is tied to a `@[default_target] lean_lib` in proofs/lakefile.lean:
+  ##   * lean_lib IR            -> proofs/IR.lean            + proofs/IR/*.lean
+  ##   * lean_lib GateInvariants -> proofs/GateInvariants.lean + proofs/GateInvariants/*.lean
+  ##   * lean_lib Generated      -> proofs/Generated.lean     + proofs/Generated/*.lean
+  ## The bundle must contain precisely what its lakefile declares, or `lake build`
+  ## (default target) fails with "some modules have bad imports" (issue #1293). The
+  ## derived guard `missingDefaultTargetRoots` fails assembly if a newly added
+  ## default_target lib's root module is ever omitted from this list, so the two can
+  ## never silently diverge.
+  ProofsRequiredSources* = [
     "proofs/lakefile.lean",
     "proofs/lean-toolchain",
     "proofs/IR.lean",
     "proofs/IR/RustReferenceExtractor.lean",
+    "proofs/GateInvariants.lean",
+    "proofs/GateInvariants/CacheKeyCompleteness.lean",
+    "proofs/GateInvariants/DagAcyclicity.lean",
+    "proofs/GateInvariants/GateData.lean",
+    "proofs/GateInvariants/MphfInjectivity.lean",
+    "proofs/GateInvariants/VfsInvariants.lean",
+    "proofs/Generated.lean",
+    "proofs/Generated/SharedIRHeader.lean",
+  ]
+  ## Directories whose *.lean submodules are carried verbatim for each default_target lib.
+  ProofsLibSourceDirs = ["proofs/IR", "proofs/GateInvariants", "proofs/Generated"]
+  ## Root modules of every default_target lean_lib (+ build metadata), carried verbatim.
+  ProofsRootSources = [
+    "proofs/lakefile.lean",
+    "proofs/lean-toolchain",
+    "proofs/IR.lean",
+    "proofs/GateInvariants.lean",
+    "proofs/Generated.lean",
   ]
   ProofsBuiltDirSuffix = ".lake/build/lib/lean/IR"
   ## Canonical lock key order (same as axiom_pragmas_procs.buildScopeLockJson).
@@ -267,6 +298,35 @@ proc trackedInputFiles*(repoRoot: string): seq[string] =
   for line in outp.splitLines():
     if line.len > 0: result.add(line)
 
+proc defaultTargetLibRoots*(lakefileText: string): seq[string] =
+  ## Pure: parse a proofs/lakefile.lean and return the root module names of every
+  ## `@[default_target] lean_lib <Name> where` declaration (e.g. "IR", "GateInvariants",
+  ## "Generated"). A default_target root module is `<Name>.lean` at proofs/ top level,
+  ## so its bundle path is "proofs/<Name>.lean". Kept deliberately simple (attribute line
+  ## immediately precedes the declaration) so a divergent/future lakefile fails closed
+  ## instead of being silently tolerated.
+  var lines: seq[string] = @[]
+  for line in lakefileText.splitLines():
+    lines.add(line.strip())
+  var i = 0
+  while i < lines.len:
+    if lines[i].startsWith("lean_lib "):
+      let rest = lines[i]["lean_lib ".len..^1].strip()
+      let name = rest.split({' ', '\t'})[0]
+      if name.len > 0:
+        var j = i - 1
+        while j >= 0 and lines[j].len == 0: dec j
+        if j >= 0 and lines[j] == "@[default_target]":
+          result.add(name)
+    inc i
+
+proc missingDefaultTargetRoots*(lakefileText: string; carried: openArray[string]): seq[string] =
+  ## Pure: the default_target lib root modules whose "proofs/<Name>.lean" is NOT in the
+  ## carried required-source set. Non-empty => the bundle would omit a declared library.
+  for name in defaultTargetLibRoots(lakefileText):
+    if ("proofs/" & name & ".lean") notin carried:
+      result.add("proofs/" & name & ".lean")
+
 proc collectProofsPlan*(repoRoot, proofsDir: string): seq[tuple[src, rel: string]] {.raises: [CatchableError].} =
   ## Assembly plan: repo-tracked extractor sources + proofsDir build outputs. A required source or
   ## missing AxiomIRExpr.olean -> fail. The proofs/build C shim and ircheck are not included.
@@ -274,9 +334,17 @@ proc collectProofsPlan*(repoRoot, proofsDir: string): seq[tuple[src, rel: string
   for rel in ProofsRequiredSources:
     if not fileExists(repoRoot / rel):
       fail("required proofs source '" & rel & "' missing under --repo-root")
-  for src in walkFiles(repoRoot / "proofs" / "IR" / "*.lean"):
-    result.add((src, "proofs/IR/" & src.extractFilename()))
-  for rel in ["proofs/lakefile.lean", "proofs/lean-toolchain", "proofs/IR.lean"]:
+  # Fail closed if the lakefile gains a default_target lean_lib whose root module the
+  # explicit required-source set above does not carry (issue #1293 regression guard).
+  let missingRoots = missingDefaultTargetRoots(readFile(repoRoot / "proofs/lakefile.lean"),
+                                              ProofsRequiredSources)
+  if missingRoots.len > 0:
+    fail("proofs/lakefile.lean declares @[default_target] lean_lib root(s) not carried by the bundle: " &
+         missingRoots.join(", ") & " — add proofs/<root>.lean to ProofsRequiredSources (fail-closed)")
+  for dir in ProofsLibSourceDirs:
+    for src in walkFiles(repoRoot / dir / "*.lean"):
+      result.add((src, dir & "/" & src.extractFilename()))
+  for rel in ProofsRootSources:
     result.add((repoRoot / rel, rel))
   let builtDir = proofsDir / ProofsBuiltDirSuffix
   if not dirExists(builtDir):
@@ -580,10 +648,12 @@ proc runVerify*(argv: seq[string]) =
   for e in fileList:
     if e.startsWith(topDir & "/proofs/"): proofsInTar = true
   if mProofsSha.len > 0:
-    for req in ["proofs/IR/RustReferenceExtractor.lean",
-                "proofs/.lake/build/lib/lean/IR/AxiomIRExpr.olean",
-                "proofs/lakefile.lean", "proofs/lean-toolchain"]:
+    # Every required source (the *.lean trees of all default_target libs) plus the
+    # mandatory IR build output must be present, or the bundle cannot `lake build`.
+    for req in ProofsRequiredSources:
       if not hasExact(req): fail("proofs payload required file missing: '" & req & "'")
+    if not hasExact("proofs/.lake/build/lib/lean/IR/AxiomIRExpr.olean"):
+      fail("proofs payload required file missing: 'proofs/.lake/build/lib/lean/IR/AxiomIRExpr.olean'")
   elif proofsInTar:
     fail("bundle contains proofs/ payload but manifest.proofsPayloadSha256 is empty (unbound payload)")
 
