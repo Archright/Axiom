@@ -19,6 +19,7 @@ import std/tables
 import std/strformat
 import core/utils/repo_root
 import infrastructure/logger
+import core/trusted/axiom_pragmas
 
 # ---------------------------------------------------------------------------
 # Types
