@@ -6,22 +6,17 @@ request 1298, and its status is pre-registered.
 
 ## Rotation subject
 
-PR #1298 edits two trusted-checker-closure members:
-
-- `src/verification/rust_input_contract.nim` — names the Cargo workspace
-  failure cause in the rust-lane input-contract diagnostics (#1292): a member
-  directory passed as `--project`, a workspace lock copied into a member, and a
-  `[workspace]` root passed as `--project` each keep their fail-closed refusal,
-  but the message now names the workspace cause instead of a generic refusal.
-  No acceptance surface is widened.
-- `src/core/trusted/axiom_pragmas_procs.nim` — binds `const`/`static` items in
-  the scope-lock `signatureHash` lookup (`findRustSignatureLine`), so a
-  `rust_targets` entry naming a constant is no longer reported as an absent
-  function (#1294). The public symbol set is unchanged (the hermetic
-  type-registry guard).
-
-Because both files are closure members, the candidate delta is classified
-`ROTATION`.
+PR #1298 edits two trusted-checker-closure members, so the candidate delta is
+classified `ROTATION`. The first member, `src/verification/rust_input_contract.nim`,
+names the Cargo workspace failure cause in the rust-lane input-contract
+diagnostics (#1292): a member directory passed as `--project`, a workspace lock
+copied into a member, and a `[workspace]` root passed as `--project` each keep
+their fail-closed refusal, but the message now names the workspace cause instead
+of a generic refusal, and no acceptance surface is widened. The second member,
+`src/core/trusted/axiom_pragmas_procs.nim`, binds `const`/`static` items in the
+scope-lock `signatureHash` lookup (`findRustSignatureLine`), so a `rust_targets`
+entry naming a constant is no longer reported as an absent function (#1294); the
+public symbol set is unchanged (the hermetic type-registry guard).
 
 ## Rotation companions
 
@@ -36,13 +31,15 @@ companions are admitted:
 - `docs/spec/rust_certified_subset.md` — already-registered companion; records the v1 workspace limit and the const/static declaration-kind rule
 - `tools/release/bundle_tool.nim`, `tests/unit/test_bundle_tool_scope_lock.nim`, `tests/unit/test_scope_lock_signature_binding.nim` — already-registered #1293 companions
 
-The single remaining A27 companion is enumerated, not globbed:
+The remaining A27 companions are enumerated, not globbed, and the first is the
+input contract's regression suite whose five new cases (workspace-member
+directory, copied workspace lock, `[workspace]`-root form, non-workspace parent,
+ghost path) are the in-tree proof that the new diagnostics fire on the real
+shapes and stay silent on non-workspace parents; the second is this
+preregistration record itself.
 
-- `tests/unit/test_rust_input_contract.nim` — the input contract's regression
-  suite. Its five new cases (workspace-member directory, copied workspace lock,
-  `[workspace]`-root form, non-workspace parent, ghost path) are the in-tree
-  proof that the new diagnostics fire on the real shapes and stay silent on
-  non-workspace parents.
+- `tests/unit/test_rust_input_contract.nim`
+- `docs/evidence/rotation_allowlist_rust_input_contract_prereg_2026-12-16.md`
 
 No non-member production `src/` path is admitted, and neither the rust-lane
 acceptance substrings nor any verdict vocabulary changes.
