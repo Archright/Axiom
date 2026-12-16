@@ -16,7 +16,7 @@
 ## Failure mode: any mismatch → test FAIL. Design changes require updating
 ## this header and the expected values below.
 
-import std/[unittest, strutils, options, sequtils]
+import std/[unittest, strutils, options, sequtils, json]
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/axiom_pragmas
@@ -471,3 +471,51 @@ suite "Candidate Eligibility — Phase F Step 5":
       censusEntry("const_div"), resolvedDivDef("const_div", irLit(3), false))
     check rec.rejection == some(crrConstantDivisor)
     check rec.censusEligible == false
+
+suite "censusEligibilityMap — wave-facing unit identity (#P0-A)":
+  # A synthesized carrier (`roundtrip_dec_enc`) runs under the EXAMINED symbol's
+  # name (`encodedLength`); the carrier name is claim identity only. The run
+  # accounting eligibility map must key on the wave-facing unit. Registering the
+  # carrier key instead created a phantom REQUIRED unit with no wave report
+  # (NOT_ATTEMPTED) and forced executionComplete=false/INCONCLUSIVE on a
+  # verified run. This locks the projection.
+
+  func recOf(modulePath, fnName: string; eligible: bool;
+             cls: EligibilityClass = elProofCandidate): CandidateCensusRecord =
+    CandidateCensusRecord(modulePath: modulePath, functionName: fnName,
+      eligibility: cls, censusEligible: eligible)
+
+  test "carrier record is dropped and its examined unit is registered":
+    let records = @[recOf("stew/base36.nim", "roundtrip_dec_enc", true)]
+    let bindings = @[CarrierBinding(
+      carrier: "stew/base36.nim::roundtrip_dec_enc",
+      examined: "stew/base36.nim::encodedLength")]
+    let m = censusEligibilityMap(records, bindings)
+    check not m.hasKey("stew/base36.nim::roundtrip_dec_enc")
+    check m.hasKey("stew/base36.nim::encodedLength")
+    check m["stew/base36.nim::encodedLength"].getStr() == "elProofCandidate"
+
+  test "a plain materialized record keeps its own key":
+    let records = @[recOf("mod.nim", "fn", true)]
+    let m = censusEligibilityMap(records, @[])
+    check m.hasKey("mod.nim::fn")
+    check m["mod.nim::fn"].getStr() == "elProofCandidate"
+
+  test "rule-S-rejected proof candidate has no obligation":
+    let records = @[recOf("mod.nim", "fn", false)]
+    let m = censusEligibilityMap(records, @[])
+    check not m.hasKey("mod.nim::fn")
+
+  test "non-proof eligibility class is preserved under its own key":
+    let records = @[recOf("mod.nim", "nl", true, elNoObligation)]
+    let m = censusEligibilityMap(records, @[])
+    check m["mod.nim::nl"].getStr() == "elNoObligation"
+
+  test "deterministic: same records+bindings → same JSON bytes":
+    let records = @[recOf("stew/base36.nim", "roundtrip_dec_enc", true),
+                    recOf("mod.nim", "fn", true)]
+    let bindings = @[CarrierBinding(
+      carrier: "stew/base36.nim::roundtrip_dec_enc",
+      examined: "stew/base36.nim::encodedLength")]
+    check $censusEligibilityMap(records, bindings) ==
+          $censusEligibilityMap(records, bindings)

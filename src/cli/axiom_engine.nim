@@ -6448,13 +6448,14 @@ proc buildPreLoopReport(bundle: TopologyCliAnalysisBundle; frontier: seq[SorterN
   # let the selected proof frontier take precedence. A no-obligation target has
   # no proof-frontier node, so without the census rows its unit would vanish and
   # the run could never project PASS(NO_OBLIGATION).
-  var eligibilityObj = %*{}
-  for rec in census.records:
-    # A proof candidate rejected by rule S has no run-accounting obligation:
-    # it is only REQUIRED when it is actually selected into the frontier below.
-    if rec.eligibility == elProofCandidate and not rec.censusEligible:
-      continue
-    eligibilityObj[rec.modulePath & "::" & rec.functionName] = %($rec.eligibility)
+  var eligibilityObj = censusEligibilityMap(census.records, block:
+    var bindings: seq[CarrierBinding]
+    for e in census.eligible:
+      if e.funcDef.name.len > 0 and e.funcDef.name != e.entry.name:
+        bindings.add(CarrierBinding(
+          carrier: e.entry.sourcePath & "::" & e.funcDef.name,
+          examined: e.entry.sourcePath & "::" & e.entry.name))
+    bindings)
   for f in frontier:
     eligibilityObj[sorterNodeIdString(f)] = %("elProofCandidate")
   result["eligibility"] = eligibilityObj
