@@ -3853,3 +3853,108 @@ suite "adjudicateRotation -- Amendment A26 rotation companion (Kani enum-line pr
     let anchored = adjudicateRotation(h, b, h, some(b), some(h), a26Delta)
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
+
+suite "adjudicateRotation -- Amendment A27 rotation companion (rust-subject diagnostics)":
+  # PR #1298's measured merge_group delta: the rust input contract and the
+  # axiom_pragmas_procs closure members (revised), the rust-lane CLI member, the
+  # closure pin, the A6 generated registry, the nimtry baseline, the
+  # rust-certified-subset spec, the bundle tool and its two scope-lock tests,
+  # and the two A27 companions (the input contract regression suite and this
+  # amendment's prereg record).
+  func a27Pin(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a27b01\tsrc/verification/rust_input_contract.nim",
+      "100644 blob a27b02\tsrc/core/trusted/axiom_pragmas_procs.nim",
+      "100644 blob a27b03\tsrc/cli/rust_lane_cli.nim",
+      "100644 blob a27b04\tsrc/cli/merge_cli.nim")
+  func a27PinH(): HashSet[string] {.raises: [].} =
+    lineSet(
+      "100644 blob a27h01\tsrc/verification/rust_input_contract.nim",
+      "100644 blob a27h02\tsrc/core/trusted/axiom_pragmas_procs.nim",
+      "100644 blob a27h03\tsrc/cli/rust_lane_cli.nim",
+      "100644 blob a27h04\tsrc/cli/merge_cli.nim")
+
+  let a27Companions = @[
+    "docs/evidence/rotation_allowlist_rust_input_contract_prereg_2026-12-16.md",
+    "tests/unit/test_rust_input_contract.nim"]
+
+  let a27Delta = @[
+    "config/trusted_checker_closure.json",
+    "data/nimtry_baseline.json",
+    "docs/spec/rust_certified_subset.md",
+    "src/cli/rust_lane_cli.nim",
+    "src/core/trusted/axiom_pragmas_procs.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/rust_input_contract.nim",
+    "tests/unit/test_bundle_tool_scope_lock.nim",
+    "tests/unit/test_scope_lock_signature_binding.nim",
+    "tools/release/bundle_tool.nim"] & a27Companions
+
+  test "PR #1298 candidate delta (11 paths) -> ROTATION (allowlist OK)":
+    let b = a27Pin()
+    let h = a27PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a27Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A27's own amendment delta -> ROTATION (allowlist OK)":
+    let b = a27Pin()
+    let h = a27PinH()
+    let adj = adjudicateRotation(h, b, h, some(b), some(h),
+      a27Delta & @["docs/adr/0025-gateway-landing-authority.md"])
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A27's two companions qualify individually":
+    let b = a27Pin()
+    let h = a27PinH()
+    for companion in a27Companions:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/verification/rust_input_contract.nim", companion])
+      check adj.qualification == rqRotation
+      check adj.check.allowlistOk
+      check adj.reasonCode.len == 0
+
+  test "A27 admits enumerated paths only -- unregistered siblings stay ROT_ALLOWLIST":
+    let b = a27Pin()
+    let h = a27PinH()
+    for sibling in @[
+      "tests/unit/test_rust_input_contract_v2.nim",
+      "tests/unit/rust_input_contract_extra_test.nim",
+      "src/verification/rust_input_contract_v2.nim",
+      "docs/spec/rust_certified_subset_v2.md",
+      "tools/release/bundle_tool_v2.nim"]:
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        @["src/verification/rust_input_contract.nim", sibling])
+      check adj.qualification == rqNone
+      check adj.reasonCode == "ROT_ALLOWLIST"
+      check not adj.check.allowlistOk
+
+  test "A27 is inert outside ROTATION -- a NORMAL delta gains no approval":
+    let b = a27Pin()
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @["tests/unit/test_rust_input_contract.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.reasonCode.len == 0
+
+  test "A27 leaves (4) untouched -- a stale pin@H on the same delta is still ROT_NEW_PIN":
+    let b = a27Pin()
+    let h = a27PinH()
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a27Delta)
+    check stale.check.closureChange
+    check stale.check.allowlistOk
+    check not stale.check.newAnchorOk
+    check stale.qualification == rqRotation
+    check stale.reasonCode == "ROT_NEW_PIN"
+    let anchored = adjudicateRotation(h, b, h, some(b), some(h), a27Delta)
+    check anchored.check.newAnchorOk
+    check anchored.reasonCode.len == 0

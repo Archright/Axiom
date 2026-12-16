@@ -39,6 +39,10 @@ const
   MutantHash = "4791bc600ce8e0aeb241bbe7546e0d34e4a2af9e34380b9f0c9b0a248b899d0b"
   # well-formed, plausible, and the digest of NOTHING in the fixture module
   ArbitraryHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  # sha256("pub const DER_SEQUENCE_TAG: u8 = 0x30;")
+  ConstHash = "de2db42fef62d5e1d83f9bac700094bb088927eeb041297b577304c6c81d5bc7"
+  # sha256("pub static COUNTER: u8 = 7;")
+  StaticHash = "f142a75259c3ad2dfa620da2e88c72eb9b3eb3c35a364eecf2486778ddba01d4"
   ModulePath = "crate/src/lib.rs"
 
 let LibRs = """pub fn add_u8(a: u8, b: u8) -> u8 {
@@ -74,16 +78,16 @@ proc main() =
   proc writeModule(root, text: string) =
     writeFile(root / ModulePath, text)
 
-  proc targetObj(hash: string): JsonNode =
+  proc targetObj(hash: string; symbol = "axiom_probe::add_u8"): JsonNode =
     %*{"commit": "0123456789abcdef0123456789abcdef01234567",
-       "module": ModulePath, "symbol": "axiom_probe::add_u8",
+       "module": ModulePath, "symbol": symbol,
        "signatureHash": hash,
-       "specRef": "crate/axiom.specs.json#axiom_probe::add_u8",
+       "specRef": "crate/axiom.specs.json#" & symbol,
        "conditions": ["0 <= a"]}
 
-  proc lockWith(hash: string): JsonNode =
+  proc lockWith(hash: string; symbol = "axiom_probe::add_u8"): JsonNode =
     result = %*{"schema_version": 3, "vksRust": 1}
-    result["rust_targets"] = %[targetObj(hash)]
+    result["rust_targets"] = %[targetObj(hash, symbol)]
 
   proc repoRoot(): string =
     ## The committed lock and the fixture crates live in the repo tree; the
@@ -231,6 +235,44 @@ proc main() =
     let b = verifyRustSignatureBinding([root], lockWith(AddHash))
     assert b.checked and (not b.ok), "an absent signature line must not pass"
     assert "signature line not found" in b.reason, "reason: " & b.reason
+    assert "fn|const|static" in b.reason,
+      "the diagnostic must name every admitted declaration kind: " & b.reason
+
+  # ── (e2) const/static items bind like functions (#1294) ────────────────
+  echo "=== (e2) const/static declaration kinds ==="
+
+  check "a const item binds through its const line":
+    let root = tempRoot("const")
+    writeModule(root, "pub const DER_SEQUENCE_TAG: u8 = 0x30;\n")
+    let b = verifyRustSignatureBinding([root],
+      lockWith(ConstHash, "rustls::x509::DER_SEQUENCE_TAG"))
+    assert b.checked and b.ok, "a const declaration must bind: " & b.reason
+    assert b.boundTargets == 1
+
+  check "a static item binds through its static line":
+    let root = tempRoot("static")
+    writeModule(root, "pub static COUNTER: u8 = 7;\n")
+    let b = verifyRustSignatureBinding([root],
+      lockWith(StaticHash, "crate::COUNTER"))
+    assert b.checked and b.ok, "a static declaration must bind: " & b.reason
+
+  check "a const symbol with an unrelated digest is rejected (mismatch)":
+    let root = tempRoot("constkind")
+    writeModule(root, "const PRIVATE_TAG: u8 = 0x31;\n")
+    let b = verifyRustSignatureBinding([root],
+      lockWith(ArbitraryHash, "crate::PRIVATE_TAG"))
+    assert b.checked and (not b.ok), "a mismatched const digest must not pass"
+    assert "signatureHash mismatch" in b.reason, "reason: " & b.reason
+
+  check "findRustSignatureLine is declaration-kind agnostic":
+    assert findRustSignatureLine("pub const DER_SEQUENCE_TAG: u8 = 0x30;\n",
+      "DER_SEQUENCE_TAG") == "pub const DER_SEQUENCE_TAG: u8 = 0x30;"
+    assert findRustSignatureLine("pub static COUNTER: u8 = 7;\n",
+      "COUNTER") == "pub static COUNTER: u8 = 7;"
+    assert findRustSignatureLine("pub fn add_u8(a: u8, b: u8) -> u8 {\n",
+      "add_u8") == "pub fn add_u8(a: u8, b: u8) -> u8 {"
+    # A const whose name merely prefixes the searched one must not match.
+    assert findRustSignatureLine("pub const FOO_BAR: u8 = 1;\n", "FOO") == ""
 
   # ── (f) the writer refuses an unbound declaration ──────────────────────
   echo "=== (f) writer refuses an unbound declaration ==="

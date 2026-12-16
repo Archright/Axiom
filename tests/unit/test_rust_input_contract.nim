@@ -428,6 +428,49 @@ suite "rust subject input contract — file-set equivalence (fail-closed)":
     check not c.ok
     check c.reason.contains("Cargo.toml absent")
 
+  # ─── issue #1292 — workspace subjects are named, never silently mis-bound ──
+
+  test "declaresWorkspaceTable — the diagnostic predicate (issue #1292)":
+    check declaresWorkspaceTable("[workspace]\nmembers = [\"m\"]\n")
+    check declaresWorkspaceTable("[package]\nname = \"x\"\n\n[workspace.dependencies]\n")
+    check not declaresWorkspaceTable("[package]\nname = \"x\"\n")
+    check not declaresWorkspaceTable("")
+
+  test "workspace member subject → the reason names the workspace root " &
+      "(issue #1292 failure mode 1)":
+    let ws = getTempDir() / "axiom_rust_ws_" & $getCurrentProcessId()
+    removeDir(ws)
+    defer: removeDir(ws)
+    let member = ws / "member"
+    createDir(member / "src")
+    writeFile(member / "src" / "lib.rs", LibRs)
+    writeFile(member / "Cargo.toml",
+      "[package]\nname = \"member\"\nversion = \"0.1.0\"\n")
+    writeFile(ws / "Cargo.toml",
+      "[workspace]\nmembers = [\"member\"]\n")
+    writeFile(ws / "Cargo.lock", LockContent)
+    let c = rustSubjectInputContract(baseDoc(), member)
+    check not c.ok
+    check c.reason.contains("Cargo.lock absent")
+    check c.reason.contains("workspace member")
+    check c.reason.contains(ws & "/Cargo.lock")
+    check c.reason.contains("issue #1292")
+
+  test "non-workspace parent (no [workspace] table) keeps the plain reason":
+    let ws = getTempDir() / "axiom_rust_nws_" & $getCurrentProcessId()
+    removeDir(ws)
+    defer: removeDir(ws)
+    let member = ws / "member"
+    createDir(member / "src")
+    writeFile(member / "src" / "lib.rs", LibRs)
+    writeFile(ws / "Cargo.toml",
+      "[package]\nname = \"outer\"\nversion = \"0.1.0\"\n")
+    writeFile(ws / "Cargo.lock", LockContent)
+    let c = rustSubjectInputContract(baseDoc(), member)
+    check not c.ok
+    check c.reason.contains("Cargo.lock absent")
+    check not c.reason.contains("workspace member")
+
 suite "rust subject input contract — dep-info binding (the lane's mode)":
 
   proc depInfoFor(root: string; rels: openArray[string]): string =
@@ -487,6 +530,35 @@ suite "rust subject input contract — dep-info binding (the lane's mode)":
     let c = rustSubjectInputContract(baseDoc(), root, root / "missing.d")
     check not c.ok
     check c.reason.contains("dep-info absent")
+
+  # ─── issue #1292 failure mode 2 — workspace-relative LLBC paths ──────────
+
+  test "workspace-relative LLBC paths over a member subject → the reason " &
+      "names the unnormalized prefix (issue #1292 failure mode 2)":
+    let root = subjectRootWith([("src/lib.rs", LibRs)])
+    defer: removeDir(root)
+    var doc = baseDoc()
+    doc{"translated"}{"files"}[0]{"name"} = parseJson(
+      """{"Local": "synth/src/lib.rs"}""")
+    let dep = depInfoFor(root, ["src/lib.rs"])  # member-relative, as rustc emits
+    let c = rustSubjectInputContract(doc, root, dep)
+    check not c.ok
+    check c.reason.contains("missing from the rustc dep-info")
+    check c.reason.contains("workspace-relative LLBC paths")
+    check c.reason.contains("'synth/'")
+    check c.reason.contains("issue #1292")
+
+  test "a genuinely missing LLBC path does not claim a workspace shape":
+    let root = subjectRootWith([("src/lib.rs", LibRs)])
+    defer: removeDir(root)
+    var doc = baseDoc()
+    doc{"translated"}{"files"}[0]{"name"} = parseJson(
+      """{"Local": "gone/src/ghost.rs"}""")
+    let dep = depInfoFor(root, ["src/lib.rs"])
+    let c = rustSubjectInputContract(doc, root, dep)
+    check not c.ok
+    check c.reason.contains("missing from the rustc dep-info")
+    check not c.reason.contains("workspace-relative LLBC paths")
 
 suite "rust subject input contract — Cargo identity digests (§10.2)":
 

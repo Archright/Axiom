@@ -193,6 +193,82 @@ func depInfoTokens(text: string): seq[string] {.raises: [].} =
       if tok.len > 0:
         result.add(tok)
 
+func declaresWorkspaceTable*(text: string): bool {.raises: [].} =
+  ## true when the TOML text declares a `[workspace]` table (a workspace
+  ## root manifest, not a member manifest). DIAGNOSTIC ONLY — used to name
+  ## the real cause of a fail-closed refusal, never to widen acceptance.
+  for line in text.splitLines():
+    let t = line.strip()
+    if t == "[workspace]" or t.startsWith("[workspace."):
+      return true
+
+proc enclosingWorkspaceRoot(subjectRoot: string): string {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Diagnostic-only upward probe (issue #1292): the nearest ancestor whose
+  ## Cargo.toml declares a `[workspace]` table AND that carries the
+  ## workspace `Cargo.lock`; "" when none. The subject itself is not
+  ## re-checked (the caller already knows its lock is absent). Reads only
+  ## manifests/locks — never subject source — and NEVER widens the contract:
+  ## v1 stays single-crate; this only lets the failure name the real cause.
+  var dir = subjectRoot
+  while dir.len > 1:
+    let parent = parentDir(dir)
+    if parent.len == 0 or parent == dir:
+      break
+    dir = parent
+    let man = dir / "Cargo.toml"
+    if fileExists(man) and fileExists(dir / "Cargo.lock"):
+      var text = ""
+      try:
+        text = readFile(man)
+      except CatchableError:
+        text = ""
+      if declaresWorkspaceTable(text):
+        return dir
+  ""
+
+func firstPathSegment(r: string): string {.raises: [].} =
+  ## The leading POSIX segment of a subject-relative path ("" when none).
+  let i = r.find('/')
+  if i > 0:
+    r[0 ..< i]
+  else:
+    ""
+
+proc workspacePrefixMismatch(entries: seq[LlbcFileTableEntry];
+    subjectRoot: string): string {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Diagnostic-only shape detector (issue #1292, failure mode 2): the LLBC
+  ## local paths exist only under a single common leading segment whose
+  ## removal yields files that DO exist under `subjectRoot` — i.e. the
+  ## extraction ran at a workspace root (`<member>/src/...`) while the
+  ## subject is the member directory (dep-info is member-relative, so no
+  ## key binds). Returns the offending prefix; "" for every other shape
+  ## (normal single-crate subjects exit after the first existing path).
+  if entries.len == 0:
+    return ""
+  for e in entries:
+    if fileExists(subjectRoot / e.relPath):
+      return ""  # the normal single-crate shape — nothing to explain
+  var segs: seq[string] = @[]
+  for e in entries:
+    let seg = firstPathSegment(e.relPath)
+    if seg.len == 0:
+      return ""
+    if seg notin segs:
+      segs.add(seg)
+  if segs.len != 1:
+    return ""
+  let seg = segs[0]
+  for e in entries:
+    if e.relPath.len <= seg.len + 1:
+      return ""
+    if not fileExists(subjectRoot / e.relPath[seg.len + 1 .. ^1]):
+      return ""
+  seg
+
 func subjectRelativePath(p, subjectRoot: string): string {.raises: [].} =
   ## Absolute path under `subjectRoot` → subject-relative POSIX path; "" for
   ## a path outside the subject tree (generated OUT_DIR files, toolchain
@@ -217,9 +293,15 @@ proc cargoIdentity(subjectRoot: string):
   ## unreadable → fail-closed with the offending file named.
   let lockPath = subjectRoot / "Cargo.lock"
   if not fileExists(lockPath):
-    return (false,
-      "Cargo.lock absent — v1 requires a Cargo crate (fail-closed)",
-      RustCargoIdentity())
+    let wsRoot = enclosingWorkspaceRoot(subjectRoot)
+    var reason =
+      "Cargo.lock absent — v1 requires a Cargo crate (fail-closed)"
+    if wsRoot.len > 0:
+      reason.add("; the subject is a workspace member: the only Cargo.lock " &
+        "is the workspace lock at '" & wsRoot & "/Cargo.lock'. v1 supports " &
+        "single-crate subjects only — a workspace member is not a " &
+        "supported subject root (issue #1292)")
+    return (false, reason, RustCargoIdentity())
   let lockRaw = sha256FileT(lockPath)
   if lockRaw.isErr():
     return (false, "cannot read Cargo.lock: " & lockRaw.error,
@@ -340,6 +422,14 @@ proc rustSubjectInputContract*(root: JsonNode; subjectRoot: string;
     if missingInDep.len > 0:
       allProblems.add("LLBC local file(s) missing from the rustc dep-info " &
         "input set: [" & missingInDep.join(", ") & "]")
+      let wsPrefix = workspacePrefixMismatch(ft.entries, subjectRoot)
+      if wsPrefix.len > 0:
+        allProblems.add("workspace-relative LLBC paths: every local file " &
+          "is prefixed '" & wsPrefix & "/' and exists under the subject " &
+          "root only after stripping that segment — the extraction ran at " &
+          "a workspace root while the subject is the member directory. v1 " &
+          "does not normalize workspace-relative LLBC paths (single-crate " &
+          "subjects only — issue #1292)")
     if depMissingOnDisk.len > 0:
       allProblems.add("dep-info input(s) missing on disk: [" &
         depMissingOnDisk.join(", ") & "]")

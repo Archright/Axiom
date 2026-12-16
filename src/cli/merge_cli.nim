@@ -958,7 +958,22 @@ const
     "tests/fixtures/rust/kani/serde_json_1375/src/lib.rs",
     "tests/unit/kani_enum_line_1375_runtime_test.nim",
     "tests/unit/kani_lane_contract_test.nim",
-    "tools/ci/kani_c3_evidence_gate.nim"]
+    "tools/ci/kani_c3_evidence_gate.nim",
+    # Amendment A27 (2026-12-16, #1292/#1294 rust-subject diagnostics): the
+    # rotation subject edits the closure members `src/verification/
+    # rust_input_contract.nim` and `src/core/trusted/axiom_pragmas_procs.nim`
+    # (workspace-subject diagnostics and const/static signature binding), both
+    # already allowed as pin@B keys. The closure pin, the A6 generated type
+    # registry, the nimtry baseline, the rust-certified-subset spec, the
+    # rust-lane CLI member, the bundle tool and its two scope-lock tests are
+    # also already allowed. The two remaining companions are the input
+    # contract's regression suite (the only outside path the PR #1298
+    # merge_group ROT_ALLOWLIST verdict measured) and this amendment's own
+    # preregistration record. Enumeration only -- no globs (A4 rule);
+    # non-member production src/ remains outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A27.
+    "docs/evidence/rotation_allowlist_rust_input_contract_prereg_2026-12-16.md",
+    "tests/unit/test_rust_input_contract.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

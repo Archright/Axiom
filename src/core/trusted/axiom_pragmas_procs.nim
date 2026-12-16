@@ -177,22 +177,26 @@ func rustSignatureDigest*(declLine: string): string {.raises: [].} =
   ## sha256 hex of `canonicalRustSignatureLine(declLine)`.
   hash_kernel.sha256Hex(canonicalRustSignatureLine(declLine))
 
-func findRustSignatureLine*(source, fnName: string): string {.raises: [].} =
-  ## The declaration line introducing `fn <fnName>` — "" when absent.
-  if fnName.len == 0:
+func findRustSignatureLine*(source, itemName: string): string {.raises: [].} =
+  ## The declaration line introducing `fn <itemName>`, `const <itemName>` or
+  ## `static <itemName>` — "" when absent. The v1 subset admits const/static
+  ## items on equal footing with functions (#1294), so the lookup is
+  ## declaration-kind agnostic instead of matching `fn ` only.
+  if itemName.len == 0:
     return ""
-  let needle = "fn " & fnName
   for rawLine in source.splitLines():
     let line = rawLine.strip()
     if line.len == 0 or line.startsWith("//"):
       continue
-    let at = line.find(needle)
-    if at < 0:
-      continue
-    let after = at + needle.len
-    if after < line.len and line[after] notin {'(', '<', ' ', '\t'}:
-      continue
-    return line
+    for kw in ["fn ", "const ", "static "]:
+      let at = line.find(kw & itemName)
+      if at < 0:
+        continue
+      let after = at + kw.len + itemName.len
+      if after < line.len and line[after] notin {'(', '<', ' ', '\t', ':', '='}:
+        continue
+      # `fn` accepts `(`/`<`; const/static require the type/value separator.
+      return line
   ""
 
 func rustTargetFnName(symbol: string): string {.raises: [].} =
@@ -274,9 +278,22 @@ func verifyRustSignatureBindingFromSources*(moduleSources: Table[string, string]
     let fnName = rustTargetFnName(symbol)
     let declLine = findRustSignatureLine(source, fnName)
     if declLine.len == 0:
+      # Diagnose the real absence instead of claiming a missing fn: the v1
+      # subset admits const/static items, so "no 'fn X'" was factually wrong
+      # for a symbol the lock declares as a constant (#1294, #494 class).
+      var hint = ""
+      for rawLine in source.splitLines():
+        let line = rawLine.strip()
+        if line.len == 0 or line.startsWith("//"): continue
+        for kw in ["fn", "const", "static"]:
+          if line.find(kw & " " & fnName) >= 0:
+            hint = " (a '" & kw & " " & fnName & "' declaration exists but did not parse as a signature line)"
+            break
+        if hint.len > 0: break
       return RustSignatureBinding(checked: true, ok: false,
         reason: "rust_targets[" & $i & "] signature line not found: module '" &
-                displayPath & "' declares no 'fn " & fnName & "' (fail-closed)")
+                displayPath & "' declares no 'fn|const|static " & fnName & "'" &
+                hint & " (fail-closed)")
     let recomputed = rustSignatureDigest(declLine)
     if recomputed != declared:
       return RustSignatureBinding(checked: true, ok: false,

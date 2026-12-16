@@ -1242,11 +1242,30 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
       if d.fullName == target or d.lastSegment == target:
         candidates.add(d.fullName)
     if candidates.len == 0:
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      var msg =
         "[AXIOM] --target " & target & " resolved to no extraction targets " &
         "(NotFound or Ambiguous). The rust lane requires exactly one match; " &
         "0 matches = NotFound, >1 = Ambiguous. Refusing an implicit " &
-        "verification run on an unresolved target."))
+        "verification run on an unresolved target."
+      # issue #1292 failure mode 3 — a workspace ROOT never pins the extracted
+      # package (`charon cargo` runs with no `-p`), so the LLBC can carry a
+      # default member (e.g. an examples binary) and this NotFound then hides
+      # the real cause. Name it; the refusal itself is unchanged (fail-closed).
+      let subjManifest = projectAbs / "Cargo.toml"
+      if fileExists(subjManifest):
+        var manText = ""
+        try:
+          manText = readFile(subjManifest)
+        except CatchableError:
+          manText = ""
+        if declaresWorkspaceTable(manText):
+          msg.add(" The subject root declares a [workspace] table: the " &
+            "extraction runs without a package selection, so the produced " &
+            "LLBC may carry a default member (e.g. an examples binary) " &
+            "instead of the crate that declares this target. v1 supports " &
+            "single-crate subjects only — a workspace root is not a " &
+            "supported subject root (issue #1292).")
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: msg))
     if candidates.len > 1:
       return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
         "[AXIOM] --target " & target & " resolved to more than one extraction " &

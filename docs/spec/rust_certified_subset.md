@@ -392,9 +392,18 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
      (`verifyRustSignatureBinding`) and compares. Fail-closed classes are distinct and are
      never coerced into PASS: missing field, malformed field, unresolvable module, ambiguous
      module (two roots holding different bytes), absent signature line, digest mismatch. The
-     rust lane (`src/cli/rust_lane_cli.nim` `loadScopeLock`) and `ax scope check`
-     (`src/cli/scope_cli.nim`) refuse on any of them, and `ax scope lock` refuses to
-     regenerate a lock over an unbound declaration — regeneration never launders an identity;
+      rust lane (`src/cli/rust_lane_cli.nim` `loadScopeLock`) and `ax scope check`
+      (`src/cli/scope_cli.nim`) refuse on any of them, and `ax scope lock` refuses to
+      regenerate a lock over an unbound declaration — regeneration never launders an identity;
+    - **Declaration kind is not `fn`-only (issue #1294).** The bound line may introduce
+      `fn <name>(...)`, `const <NAME>: <TYPE> = <VALUE>;` or `static <NAME>: <TYPE> =
+      <VALUE>;` — the lookup is declaration-kind agnostic (`findRustSignatureLine`) because
+      the v1 subset already admits constant items through body admission. The canonical
+      line is the whole declaration line with surrounding whitespace stripped (there is no
+      `{` to drop on a const/static), so `signatureHash` binds the exact parameter list,
+      type and initializer. The absent-line diagnostic names all three admitted kinds
+      (`declares no 'fn|const|static <name>'`) instead of claiming a missing function, and
+      it reports a declaration that exists but did not parse as a signature line;
    - the DECLARED `vksRust` integer is cross-checked against the count derived from the
      entries themselves (two independently derived values — not a tautology); a mismatch
      fails closed (lock regeneration refused, consistency check FAIL);
@@ -448,6 +457,19 @@ aliasing, mutation, or memory access. The `u64` tag is the enum discriminant,
 not the pointer value. A certificate under this row is a claim about the
 discriminant projection only; a body that uses the reference outside the tag
 place fails closed rather than being interpreted as pointer arithmetic.
+
+**Cargo workspace subjects are NOT supported in v1 (issue #1292).** The
+subject root must be a SINGLE CRATE that carries its own `Cargo.toml` and
+`Cargo.lock`. A workspace member directory (its `Cargo.lock` lives at the
+workspace root) and a workspace root directory (no package selection is passed
+to `charon cargo`, so the LLBC may carry a default member — e.g. an examples
+binary — instead of the crate that declares the target) are both refused
+fail-closed with a diagnostic that names the workspace cause. Workspace-relative
+LLBC paths are not normalized against a member-rooted subject
+(`rustSubjectInputContract`). Widening this is a product-contract amendment
+(`cargo metadata`-driven root resolution + `-p <package>` extraction), not an
+agent-owned bug fix; the failures are fail-closed — no wrong-version verdict
+and no certificate is issued for an unsupported subject shape.
 
 ## 4. Declaration-free guard-obligation attempts (non-certifying)
 
