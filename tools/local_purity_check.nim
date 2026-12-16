@@ -468,9 +468,12 @@ proc main() =
 
   phaseMark("copy-in")
 
-  # Prebuild the core engine + gate binaries — env-check asserts `bin/ax`/
-  # `bin/run_gate` exists and the compile-time static_gate_scanner asserts
-  # `bin/gate_self_check`; a fresh worktree has none.
+  # Prebuild the core engine — env-check asserts `bin/ax`/`bin/run_gate` exist
+  # and a fresh worktree has none. This does NOT build the gate pool:
+  # static_gate_scanner (which staticReads `bin/gate_self_check` at compile time)
+  # is not in the bin/ax closure -- it is imported only by two tests -- so
+  # `nimble build` succeeds here even before `bin/gate_self_check` exists. The
+  # pool is built below, and only in the mode that actually runs gates.
   let (buildOut, buildCode) = execCmdEx("nimble build", workingDir = wtPath)
   if buildCode != 0:
     echo "ERROR: 'nimble build' failed (exit=", buildCode, "):", buildOut
@@ -493,21 +496,46 @@ proc main() =
       echo "ERROR: bin/ax still missing after cold rebuild (exit=", rebuildCode, "):", rebuildOut
       quit(4)
 
-  # The canonical builder's exit status is the only success signal.
-  if not fileExists(wtPath / "bin" / "build_all_gates"):
-    let (builderOut, builderCode) = execCmdEx(
-      "nim c -d:axiomNoLto --hints:off -o:bin/build_all_gates tools/build_all_gates.nim",
-      workingDir = wtPath)
-    if builderCode != 0 or not fileExists(wtPath / "bin" / "build_all_gates"):
-      echo "ERROR: bin/build_all_gates could not be built (exit=", builderCode, "):", builderOut
+  # The gate pool (`bin/build_all_gates --release`) exists for the DEFAULT mode,
+  # where the worktree runs `make local-verify-static-full` and the static gates
+  # read `bin/<gate>` (config/gates.manifest.toml lists `bin/gate_self_check`, and
+  # src/gate/static_gate_scanner.nim staticReads it at COMPILE time inside the
+  # worktree).
+  #
+  # `--exec-cmd` is not that mode. Measured over three runs, the pool is 107 s of
+  # a 252 s warm G1 lane and 150 s of a 303 s cold one -- 42-50% of the lane -- and
+  # the exec-cmd harness never touches it:
+  #   1. the harness compiles its own oracles in a `git archive` copy of HEAD
+  #      (tools/invariant_mutation_harness.sh:114-125), which contains bin/ax and
+  #      build/ only. It has NO gate binaries, and the oracle compiles succeed
+  #      (measured compile=2-8 s each), so that closure does not reach
+  #      static_gate_scanner.
+  #   2. the only two importers of static_gate_scanner are tests
+  #      (tests/unit/static_gate_scanner_test.nim, tools/tests/
+  #      validate_root_manifest_test.nim); neither is in the harness closure.
+  #   3. `nimble build` (bin/ax) runs BEFORE this block and succeeds, so bin/ax
+  #      does not require the pool either.
+  # Therefore skipping the pool in exec-cmd mode removes dead work. The DEFAULT
+  # mode keeps it unchanged, because that is exactly the mode that runs gates.
+  if execCmd.len > 0:
+    echo "  gate pool: skipped (exec-cmd runs in an isolated archive copy that carries no gate binaries)"
+    phaseMark("gate pool (skipped)")
+  else:
+    # The canonical builder's exit status is the only success signal.
+    if not fileExists(wtPath / "bin" / "build_all_gates"):
+      let (builderOut, builderCode) = execCmdEx(
+        "nim c -d:axiomNoLto --hints:off -o:bin/build_all_gates tools/build_all_gates.nim",
+        workingDir = wtPath)
+      if builderCode != 0 or not fileExists(wtPath / "bin" / "build_all_gates"):
+        echo "ERROR: bin/build_all_gates could not be built (exit=", builderCode, "):", builderOut
+        quit(4)
+
+    let (gatesOut, gatesCode) = execCmdEx("bin/build_all_gates --release", workingDir = wtPath)
+    if gatesCode != 0:
+      echo "ERROR: 'bin/build_all_gates --release' failed (exit=", gatesCode, "):", gatesOut
       quit(4)
 
-  let (gatesOut, gatesCode) = execCmdEx("bin/build_all_gates --release", workingDir = wtPath)
-  if gatesCode != 0:
-    echo "ERROR: 'bin/build_all_gates --release' failed (exit=", gatesCode, "):", gatesOut
-    quit(4)
-
-  phaseMark("gate pool")
+    phaseMark("gate pool")
 
   # --- Warm nimcache copy-out (O1) ----------------------------------
   # After build, persist the nimcache so the next run can reuse it.
