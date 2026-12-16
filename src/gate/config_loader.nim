@@ -2,10 +2,6 @@ import core/trusted/layer_declaration
 axiomLayer "gate"
 {.push raises: [CatchableError].}
 
-## DEBT#426: static-analyzer (declared in config/gates.json, entry tools/static_analyzer)
-## exits 1 on ANY violation with no threshold/baseline/whitelist policy. Currently
-## disabled in gates.json pending a fail-closed threshold policy.
-
 ## config_loader.nim — Centralized runtime configuration for gates.
 ##
 ## Loads config/gates.json and provides O(1) lookup via Table[string, GateRuntimeConfig].
@@ -23,8 +19,6 @@ import std/tables
 import std/strformat
 import core/utils/repo_root
 import infrastructure/logger
-import core/trusted/axiom_pragmas
-const debtMarker426 {.axiomDebt: "#674".} = true
 
 # ---------------------------------------------------------------------------
 # Types
