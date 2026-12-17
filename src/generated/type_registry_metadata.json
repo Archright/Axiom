@@ -10534,6 +10534,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[bool, string]",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "bindRustFeatureRoots",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[bool, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "tuple[status: string; reason: string]",
       "module": "src/cli/rust_lane_cli.nim",
       "name": "classifyIssuanceBlock",
@@ -10628,6 +10643,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[RustFeatureRootState, string]",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "inspectFeatureRoot",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[RustFeatureRootState, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,

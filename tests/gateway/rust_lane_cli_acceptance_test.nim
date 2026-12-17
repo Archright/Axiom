@@ -1594,3 +1594,145 @@ suite "rust lane product-CLI — §10.8 batch: empty declared manifest is INVALI
       "batch mode (no --target) requires a non-empty declared rust_targets " &
       "manifest (fail-closed)")
     check vaultCertCount(env.vaultDir) == 0
+
+const FeatureMarker = ".axiom-rust-features-v1"
+
+func rustNamespace(env: LaneEnv): string =
+  env.stateDir / ".axiom" / "rust-lane"
+
+proc declareFeatures(env: LaneEnv; features: openArray[string]) =
+  let path = env.stateDir / "data" / "verification_scope.lock"
+  let lock = parseFile(path)
+  for target in lock["rust_targets"]:
+    target["features"] = %features
+  writeFile(path, $lock)
+
+proc markerEntries(root: string): seq[(PathComponent, string)] =
+  for kind, name in walkDir(root / FeatureMarker, relative = true):
+    result.add((kind, name))
+
+proc artifactSnapshot(root: string): seq[string] =
+  for path in walkDirRec(root,
+      yieldFilter = {pcFile, pcDir, pcLinkToFile, pcLinkToDir},
+      relative = true, checkDir = true):
+    let full = root / path
+    if symlinkExists(full): result.add(path & " -> " & expandSymlink(full))
+    elif dirExists(full): result.add(path & "/")
+    else: result.add(path & ": " & sha256Hex(readFile(full)))
+  result.sort()
+
+template expectAdmitted(env: LaneEnv; canonicalFeatures: string) =
+  block:
+    let r = runLaneInEnv(Repo, AxBin, env,
+                         charonBin = env.stateDir / "missing-charon")
+    check r.exitCode == 1
+    check r.stdErr.contains("[AXIOM][rust-lane] extraction failed: charon not found")
+    check vaultCertCount(env.vaultDir) == 0
+    for root in [rustNamespace(env), env.vaultDir]:
+      check not symlinkExists(root / FeatureMarker)
+      check markerEntries(root) == @[(pcDir, sha256Hex(canonicalFeatures))]
+
+template expectScopeRefusal(env: LaneEnv; subject: string = ProjectArg;
+                            flags: seq[string] = @[]) =
+  block:
+    let stateBefore = artifactSnapshot(env.stateDir)
+    let vaultBefore = artifactSnapshot(env.vaultDir)
+    let r = runLaneInEnv(Repo, AxBin, env, project = subject, extraArgs = flags,
+                         charonBin = env.stateDir / "missing-charon")
+    check r.exitCode == 3
+    check r.stdErr.contains("Rust feature scope")
+    check not r.stdErr.contains("[AXIOM][rust-lane] charon pinned=")
+    check artifactSnapshot(env.stateDir) == stateBefore
+    check artifactSnapshot(env.vaultDir) == vaultBefore
+
+suite "rust lane product-CLI — Rust feature scope":
+  setup:
+    let env = freshLaneEnv(Repo)
+
+  teardown:
+    removeDir(env.stateDir)
+    removeDir(env.vaultDir)
+
+  test "sharing only state across projects or only the write vault refuses; " &
+       "independent roots admit":
+    let other = freshLaneEnv(Repo)
+    defer:
+      removeDir(other.stateDir)
+      removeDir(other.vaultDir)
+    expectAdmitted(env, "[]")
+    declareFeatures(env, [])
+    expectAdmitted(env, "[]")
+
+    declareFeatures(env, ["arbitrary_precision"])
+    var stateOnly = env
+    stateOnly.vaultDir = other.vaultDir
+    expectScopeRefusal(stateOnly, ProjectArgU64, @["--target", "u64_seven"])
+
+    declareFeatures(other, ["arbitrary_precision"])
+    var vaultOnly = other
+    vaultOnly.vaultDir = env.vaultDir
+    expectScopeRefusal(vaultOnly)
+    expectAdmitted(other, """["arbitrary_precision"]""")
+
+  test "both markers bind the sorted tokens, not declaration order or just the presence of features":
+    const sorted = """["arbitrary_precision","float_roundtrip"]"""
+    declareFeatures(env, ["float_roundtrip", "arbitrary_precision"])
+    expectAdmitted(env, sorted)
+    declareFeatures(env, ["arbitrary_precision", "float_roundtrip"])
+    expectAdmitted(env, sorted)
+    declareFeatures(env, ["arbitrary_precision"])
+    expectScopeRefusal(env)
+    declareFeatures(env, [])
+    expectScopeRefusal(env)
+
+  for owner in ["state", "vault"]:
+    test "an unbound populated " & owner & " is not inferred to be default":
+      if owner == "state":
+        let olderProject = rustNamespace(env) / sha256Hex(absolutePath(Repo / ProjectArgU64))[0 ..< 16]
+        createDir(olderProject)
+        copyFile(Repo / ProjectArgU64 / "axiom_u64_probe.llbc", olderProject / "subject.llbc")
+      else:
+        writeFile(env.vaultDir / "manifest.json", """{"version":2,"entries":[]}""")
+      expectScopeRefusal(env)
+
+  for (owner, shape) in [("state", "marker file"), ("vault", "empty marker"),
+                         ("state", "digest file"), ("vault", "multiple digests"),
+                         ("state", "non-hex directory"), ("vault", "nonempty digest"),
+                         ("state", "linked marker"), ("vault", "linked digest")]:
+    test owner & " refuses a malformed marker: " & shape:
+      let root = if owner == "state": rustNamespace(env) else: env.vaultDir
+      createDir(root)
+      let marker = root / FeatureMarker
+      let digest = sha256Hex("[]")
+      case shape
+      of "marker file": writeFile(marker, digest)
+      of "empty marker": createDir(marker)
+      of "digest file":
+        createDir(marker)
+        writeFile(marker / digest, "")
+      of "multiple digests":
+        createDir(marker / digest)
+        createDir(marker / sha256Hex("""["arbitrary_precision"]"""))
+      of "nonempty digest":
+        createDir(marker / digest / "unexpected")
+      of "linked marker":
+        createDir(env.stateDir / "elsewhere" / digest)
+        createSymlink(env.stateDir / "elsewhere", marker)
+      of "linked digest":
+        createDir(marker)
+        createDir(env.stateDir / "elsewhere")
+        createSymlink(env.stateDir / "elsewhere", marker / digest)
+      else: createDir(marker / "not-a-digest")
+      expectScopeRefusal(env)
+
+  if extractionReady:
+    test "a feature change preserves an issued default certificate, manifest and sidecar byte-for-byte":
+      let flags = @["--target", "add_u8"]
+      let r = runLaneInEnv(Repo, AxBin, env, extraArgs = flags)
+      check r.exitCode == 0
+      check vaultCertCount(env.vaultDir) == 1
+      check fileExists(env.vaultDir / "manifest.json")
+      let workDir = rustNamespace(env) / sha256Hex(absolutePath(Repo / ProjectArg))[0 ..< 16]
+      check parseFile(workDir / "skreport-identity.json"){"identity"}{"claim"}{"cargoFeatures"} == newJArray()
+      declareFeatures(env, ["arbitrary_precision"])
+      expectScopeRefusal(env, ProjectArg, flags)

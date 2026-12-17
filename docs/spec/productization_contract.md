@@ -758,6 +758,15 @@ identity or artifacts. Certificates stay in the shared project vault (content-ad
 identity is content-addressed: per-target vaults would fragment the trust journal without
 adding isolation.
 
+In both single-target and batch mode, the Rust state namespace and the selected write vault
+must each admit the same declared Cargo feature set before extraction or resume. An empty
+root can be claimed once: its `.axiom-rust-features-v1` directory contains one empty
+subdirectory named by the SHA-256 of the canonical JSON array of sorted feature tokens.
+Only the process that creates the marker may initialize it. Incomplete or conflicting
+markers and unmarked legacy outputs fail closed; they are not repaired or overwritten.
+Different configurations must use separate state and vault roots. This changes neither
+certificate filenames and formats nor same-configuration resume or export.
+
 **4. Resume.** A batch re-run MAY reuse an existing certificate instead of re-proving, only
 when the vault manifest row and the certificate agree with the current target on
 `(module, symbol, irHash, propositionHash)` and on the toolchain/extraction identity. A
