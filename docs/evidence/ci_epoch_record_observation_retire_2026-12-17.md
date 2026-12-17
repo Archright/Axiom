@@ -40,6 +40,16 @@ The retained sample is [run 49865008444, attempt 1](https://github.com/Archright
 
 The preparatory policy change authorizes only the existing observer path under base policy. It has no execution effect. The implementation merges the dispatch-only workflow and re-freezes the exact path in the same landing. If the body cannot land, close the temporary exception with a policy-only amendment that increases the version. After re-freeze, first open the exact path with a newer narrow policy amendment, then restore the frozen bytes and close the exception together. Both operations use the normal queue. Remove the dedicated manual environment, if appropriate, only after no live workflow depends on it.
 
+## Landings and manual production observation
+
+[Policy PR 1311](https://github.com/Archright/Axiom/pull/1311) landed at `65470620819817983a2c89faf1674571872400e1`. [Implementation PR 1312](https://github.com/Archright/Axiom/pull/1312) landed at `904bcd3ce6fdc9631336882562bd900679b7b305` with tree `86dc168a3fb5168d35ceedaafce2b95396b50f44`. GitHub recorded a native merge for each. Both the PR and merge-group attempts passed all seven required checks from the expected App IDs. The logs show the [required manifest gate executing on the implementation merge group](https://github.com/Archright/Axiom/actions/runs/49973161601/job/154036089269). The temporary v119 exception is absent in v120.
+
+The [production dispatch](https://github.com/Archright/Axiom/actions/runs/49974556738) ran on `refs/heads/main`, attempt 1, with implementation merge `904bcd3ce6fdc9631336882562bd900679b7b305` as B and frozen commit `0a8f28e12dcf4eba2b2de3bb73156a83a2ec562c` as H. The [assigned job](https://github.com/Archright/Axiom/actions/runs/49974556738/job/154040697768) ran for 88 seconds and returned `PASS`, exit 0, no violations, and `promotionEligible: false`. This is on-demand work, not an automatic-run saving.
+
+The downloaded artifact `17080016784` contained one file, `payload.json`. We verified the archive against GitHub's SHA-256 `011f5bb2cf38c607aa713568f34e13d9b0a5424da0474cbea68252d167770321`; the payload itself hashed to `06962e7991d9561e99e8fd074277b8b4352f5fcbbf396cf384a4fcf309905462`. The payload's B and H trees matched Git: `86dc168a3fb5168d35ceedaafce2b95396b50f44` and `f0a50c2c4d703e4c07a353ca32c038a594763f25`. Its workflow blob `5b066e50bfc19792c2d74cd1dd3e340b393173e2` and gate source blob `5a1db7c4f0d42d16c055ef4b77dc1a90391bf63b` matched the corresponding paths at B. The environment readback allowed exactly the branch `main`, no tags, no administrator bypass and no secrets. It protects this diagnostic job; it does not prohibit the platform from receiving dispatch requests for other refs.
+
+In the implementation PR and merge group, native event records exist but automatic observer runs, jobs, checks and artifacts were all absent. The merge group still peaked at 20 assigned jobs, just as the policy predecessor did. The observer's slot was not occupied by the observer; this does not imply a lower overall peak or a faster merge. The documentation-only PR recording this observation is a subsequent normal queue witness: its own PR, group and landing must be read back separately, not inferred from this text.
+
 ## Completion Evidence
 
 | Command or query | Acceptance predicate |
