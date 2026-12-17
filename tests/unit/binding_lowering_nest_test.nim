@@ -232,19 +232,16 @@ suite "obligation lowering: source bindings → nested SMT let":
     check lowered.errorMsg.contains("cannot order source bindings")
 
   test "a binding whose value cannot be lowered refuses the script":
-    # Emitting the proposition with the binding silently dropped would turn
-    # `bytesCount` back into an unconstrained constant and prove a statement
-    # the subject never made. `boDiv` is the case that reaches this check: an
-    # unlowerable call is already refused by the signature gate.
     let bindings = @[
       IRBinding(name: "bytesCount",
-                value: irBinOp(boDiv, bvVar("bytes"), irLit(0)),
+                value: irBinOp(boRem, irLit(7), irLit(3)),
                 anchor: "stmt[1]/let", isCompileTime: false, lossFree: true)]
     let prop = irBinOp(boGe, countVar(), irLit(0))
     let lowered = lowerObligationToSmt(prop, aufContext(bindings))
     check lowered.empty
     check lowered.lostInformation
-    check lowered.errorMsg.contains("bytesCount")
+    check lowered.smtScript == ""
+    check lowered.errorMsg.contains("source binding 'bytesCount' is not expressible in SMT-LIB2")
 
   test "an unadmitted callee inside a binding fails closed":
     let bindings = @[
@@ -301,6 +298,25 @@ suite "obligation lowering: source bindings → nested SMT let":
     check r.exitCode == 0
     check not r.outText.contains("(error")
     check r.outText.strip() == "sat"
+
+  test "a signed division binding gives the concrete quotient on the real z3":
+    let bindings = @[
+      IRBinding(name: "quotient", value: irBinOp(boDiv, irLit(7), irLit(3)),
+                anchor: "stmt[1]/let", isCompileTime: false, lossFree: true)]
+    let prop = irBinOp(boEq, bvVar("quotient"), irLit(2))
+    var ctx = aufContext(bindings)
+    ctx.logic = slQfBv
+    let lowered = lowerObligationToSmt(prop, ctx)
+    require not lowered.empty
+    check not lowered.lostInformation
+    check lowered.errorMsg == ""
+    check lowered.smtScript.contains(
+      "(let ((quotient (bvsdiv #x0000000000000007 #x0000000000000003)))")
+    check not lowered.smtScript.contains("(declare-fun quotient")
+    let r = runZ3(resolveZ3(), lowered.smtScript, "division")
+    check r.exitCode == 0
+    check not r.outText.contains("(error")
+    check r.outText.strip() == "unsat"
 
   test "a parallel let with a sibling-dependent RHS is rejected by the real z3":
     # The shape the emitter must never produce, measured rather than assumed.
