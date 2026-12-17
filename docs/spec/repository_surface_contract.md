@@ -945,3 +945,22 @@ module path and a synthetic MODIFY of `src/gate/helper_spec.nim` must be
 `SURFACE_FORBIDDEN`; an ADD of a new `src/gate` path must remain `SURFACE_FORBIDDEN`; the
 `dead-gate-remnant-purge` group must be absent from the policy. An unregistered PRODUCT
 path remains PASS.
+
+---
+
+## Appendix - v119 amendment (2026-12-17, observer cutover preparation)
+
+The Owner authorizes retiring automatic manifest consistency observation on pull
+requests and merge groups, including the associated promotion streak for this
+observer. Keep the independent base judge available on demand and leave the
+required static gate and its readiness dependency unchanged. The independent
+observer and the required candidate-side gate have different trust boundaries.
+
+This amendment registers only `.github/workflows/observation.yml` as an exact
+CONTROLLED exception. It does not change a workflow, the App manifest, required
+checks, or merge authority. The base policy still binds this policy change.
+When the implementation lands, remove the exact exception in that same merge.
+If implementation is abandoned, remove the exception in a newer policy-only
+amendment. Once re-frozen, restoration requires a new preparatory amendment
+before restoring the old workflow bytes. See the
+[cutover record](../evidence/ci_epoch_record_observation_retire_2026-12-17.md).
