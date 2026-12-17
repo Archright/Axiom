@@ -693,71 +693,6 @@ jobs:
             > build/.axiom-b-fingerprint.json
           echo "[publish] base fingerprint manifest written (buildSha=$B_IDENTITY)"
 
-      # Base nimcache carrier (J3 acceleration — optional): the core base
-      # artifact intentionally omits build/nimcache (its consumers — job2
-      # staging + certificate-mint fail-closed full-zip download — are the
-      # evidence chain and never read the cache), so the warm-build component
-      # arrives here separately from job1. Single-path upload ⇒ artifact root
-      # is build/nimcache itself (upload-artifact v4 LCA rule), so extracting
-      # with path: build/nimcache restores the canonical layout. Absent
-      # carrier (probe-discarded cache, older in-flight runs) fails this
-      # lookup — continue-on-error downgrades it to the partial-payload save
-      # (8 paths, pre-fix behavior): J3 fail-open, never red. The save path
-      # list below stays byte-identical to the consumer b-restore regardless
-      # (cache version = hash of the declared path list — GitHub official).
-      - name: "Base seed: download base nimcache carrier (J3 acceleration — optional)"
-        id: base-nimcache-dl
-        if: steps.verify-base.outputs.proceed == 'true'
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: admission-check-base-nimcache
-          path: build/nimcache
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Test-supply fold (2026-10-30 — moved OUT of the gate's attest job,
-      # pre-registration:
-      # docs/evidence/mg_folding_separation_prereg_2026-10-30.md): the lane
-      # jobs' build/nimcache artifacts (test-mode compile supply,
-      # admission-check.yml [lane] Upload nimcache) are merged into the same
-      # workspace the carrier above populated, so the save below publishes
-      # the SAME union the attest job's fold uploaded before the separation
-      # — same artifact names (workflow_run.head_sha / run_attempt are the
-      # server-truth reconstruction of the gate-side
-      # `pull_request.head.sha || merge_group.head_sha || sha` +
-      # run_attempt expression in the lane upload name), same
-      # download-into-build/nimcache union in the same order (carrier →
-      # lane-0 → lane-1), same degrade-tolerant absence semantics: absence
-      # of a lane artifact (PR-venue runs, where the lanes legitimately
-      # skip, publish no lane artifacts; mode=none cycles) = union degrades
-      # to what arrived — J3 fail-open, never red. B-restore contributor
-      # resolution: the old attest fold could also see the attest stage's
-      # restore-only B-cache content, but that contributor is non-empty
-      # ONLY when the exact b-key already exists, and the single-flight
-      # lookup gate (below) withholds the save in exactly those cases —
-      # so no b-restore is added here (content-neutral, dead download).
-      - name: "Base seed: fold lane-0 nimcache (test supply — J3 acceleration, degrade-tolerant)"
-        id: base-lane0-nimcache-dl
-        if: steps.verify-base.outputs.proceed == 'true'
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: go-nimcache-lane-0-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.run_attempt }}
-          path: build/nimcache
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: "Base seed: fold lane-1 nimcache (test supply — J3 acceleration, degrade-tolerant)"
-        id: base-lane1-nimcache-dl
-        if: steps.verify-base.outputs.proceed == 'true'
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: go-nimcache-lane-1-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.run_attempt }}
-          path: build/nimcache
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
       # Single-flight pre-check — base path (same pattern and rationale as lane): a trailing firing of the same merge
       # cycle HITs the same base tree key and skips the save
       # (measured damage: same base key cold twice 4 minutes apart). Lookup failure = fail-open (save
@@ -798,6 +733,71 @@ jobs:
             bin/install_ax_cas
           key: ${{ steps.base-keygen.outputs.b-key }}
           lookup-only: true
+
+      # Base nimcache carrier (J3 acceleration — optional): the core base
+      # artifact intentionally omits build/nimcache (its consumers — job2
+      # staging + certificate-mint fail-closed full-zip download — are the
+      # evidence chain and never read the cache), so the warm-build component
+      # arrives here separately from job1. Single-path upload ⇒ artifact root
+      # is build/nimcache itself (upload-artifact v4 LCA rule), so extracting
+      # with path: build/nimcache restores the canonical layout. Absent
+      # carrier (probe-discarded cache, older in-flight runs) fails this
+      # lookup — continue-on-error downgrades it to the partial-payload save
+      # (8 paths, pre-fix behavior): J3 fail-open, never red. The save path
+      # list below stays byte-identical to the consumer b-restore regardless
+      # (cache version = hash of the declared path list — GitHub official).
+      - name: "Base seed: download base nimcache carrier (J3 acceleration — optional)"
+        id: base-nimcache-dl
+        if: steps.verify-base.outputs.proceed == 'true' && steps.base-lookup.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: admission-check-base-nimcache
+          path: build/nimcache
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Test-supply fold (2026-10-30 — moved OUT of the gate's attest job,
+      # pre-registration:
+      # docs/evidence/mg_folding_separation_prereg_2026-10-30.md): the lane
+      # jobs' build/nimcache artifacts (test-mode compile supply,
+      # admission-check.yml [lane] Upload nimcache) are merged into the same
+      # workspace the carrier above populated, so the save below publishes
+      # the SAME union the attest job's fold uploaded before the separation
+      # — same artifact names (workflow_run.head_sha / run_attempt are the
+      # server-truth reconstruction of the gate-side
+      # `pull_request.head.sha || merge_group.head_sha || sha` +
+      # run_attempt expression in the lane upload name), same
+      # download-into-build/nimcache union in the same order (carrier →
+      # lane-0 → lane-1), same degrade-tolerant absence semantics: absence
+      # of a lane artifact (PR-venue runs, where the lanes legitimately
+      # skip, publish no lane artifacts; mode=none cycles) = union degrades
+      # to what arrived — J3 fail-open, never red. B-restore contributor
+      # resolution: the old attest fold could also see the attest stage's
+      # restore-only B-cache content, but that contributor is non-empty
+      # ONLY when the exact b-key already exists, and the single-flight
+      # lookup gate (above) withholds the save in exactly those cases —
+      # so no b-restore is added here (content-neutral, dead download).
+      - name: "Base seed: fold lane-0 nimcache (test supply — J3 acceleration, degrade-tolerant)"
+        id: base-lane0-nimcache-dl
+        if: steps.verify-base.outputs.proceed == 'true' && steps.base-lookup.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-nimcache-lane-0-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.run_attempt }}
+          path: build/nimcache
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: "Base seed: fold lane-1 nimcache (test supply — J3 acceleration, degrade-tolerant)"
+        id: base-lane1-nimcache-dl
+        if: steps.verify-base.outputs.proceed == 'true' && steps.base-lookup.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-nimcache-lane-1-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.run_attempt }}
+          path: build/nimcache
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Base seed: publish base B-cache (partial payload = partial warmth).
       # cache-version rule (GitHub official docs — actions/cache v4: the cache version is
