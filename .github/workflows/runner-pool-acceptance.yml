@@ -1063,7 +1063,7 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
-          nimble install -y
+          nimble install -y --depsOnly
           echo "deps installed (warm-equivalent)"
 
       # Single-authority compile — 8 shards consume this artifact (regeneration 0).
@@ -1203,7 +1203,7 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
-          nimble install -y
+          nimble install -y --depsOnly
           echo "deps installed (warm-equivalent)"
 
       - name: Download candidate-arm64 (single-authority artifact — compile=0)
