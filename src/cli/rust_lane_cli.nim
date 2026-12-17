@@ -995,6 +995,59 @@ proc rustLanePreflight(lockData: JsonNode; projectAbs, repoRoot, charonExe: stri
       "'charon cargo' extraction cannot run")
   ok(true)
 
+const RustFeatureMarker = ".axiom-rust-features-v1"
+
+type RustFeatureRootState = enum
+  frEmpty, frBound
+
+proc inspectFeatureRoot(root, digest: string): Result[RustFeatureRootState, string] {.
+    raises: [CatchableError], axiomEffect: IOEffect.} =
+  if not dirExists(root):
+    if fileExists(root) or symlinkExists(root):
+      return err("output root is not a directory: " & root)
+    return ok(frEmpty)
+  let marker = root / RustFeatureMarker
+  if symlinkExists(marker):
+    return err("binding is a symbolic link: " & marker)
+  if not dirExists(marker):
+    for _ in walkDir(root, checkDir = true):
+      return err("nonempty output root has no valid binding: " & root)
+    return ok(frEmpty)
+  var matched = false
+  for kind, name in walkDir(marker, relative = true, checkDir = true):
+    if kind != pcDir or name != digest or matched:
+      return err("different or malformed feature binding: " & marker)
+    for _ in walkDir(marker / name, checkDir = true):
+      return err("malformed feature binding: " & marker)
+    matched = true
+  if not matched:
+    return err("incomplete feature binding: " & marker)
+  ok(frBound)
+
+proc bindRustFeatureRoots(stateNamespace, vault: string; features: seq[string]): Result[bool, string] {.
+    raises: [], axiomEffect: IOEffect.} =
+  let roots = [stateNamespace, vault]
+  let digest = sha256Hex(sortedCanonicalJson(%features))
+  var states: array[2, RustFeatureRootState]
+  try:
+    for i, root in roots:
+      let state = inspectFeatureRoot(root, digest)
+      if state.isErr: return err(state.error)
+      states[i] = state.get()
+    for i, root in roots:
+      if states[i] == frBound: continue
+      createDir(root)
+      let marker = root / RustFeatureMarker
+      if not existsOrCreateDir(marker):
+        createDir(marker / digest)
+      let state = inspectFeatureRoot(root, digest)
+      if state.isErr: return err(state.error)
+      if state.get() != frBound:
+        return err("missing feature binding after reservation: " & root)
+    ok(true)
+  except CatchableError as e:
+    err(e.msg)
+
 func batchTargetDirKey*(module, symbol: string): string {.raises: [].} =
   ## §10.8 §3 — the deterministic per-target state-root key
   ## sha256Hex(module || 0x00 || symbol). The NUL separator makes the
@@ -1066,17 +1119,18 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   except CatchableError as e:
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
       "[AXIOM] rust lane cannot resolve the certificate vault (fail-closed): " & e.msg))
-  try:
-    createDir(vaultDir)
-  except CatchableError as e:
+  let features = validateRustScopeSection(lockData).cargoFeatures
+  let stateNamespace = stateRoot / ".axiom" / "rust-lane"
+  let binding = bindRustFeatureRoots(stateNamespace, vaultDir, features)
+  if binding.isErr:
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] rust lane cannot create the certificate vault dir '" & vaultDir &
-      "' (fail-closed): " & e.msg))
+      "[AXIOM] Rust feature scope: " & binding.error &
+      ". Use separate state and write vault roots for different Cargo feature sets."))
 
   # ③ The pinned extraction — the identity gate dominates; the produced LLBC
   # is the ONLY document this lane consumes (never a pre-existing file).
-  let workDir = stateRoot / ".axiom" / "rust-lane" / sha256Hex(projectAbs)[0 ..< 16]
-  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, validateRustScopeSection(lockData).cargoFeatures)
+  let workDir = stateNamespace / sha256Hex(projectAbs)[0 ..< 16]
+  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, features)
   log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
           "' measured='" & run.versionLine & "' ok=" & $run.ok)
 
@@ -1311,7 +1365,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
       break measureClaim
     laneClaim = LaneClaimIdentity(measured: true, symbol: name,
       specRef: specRefTxt, postSha256: sha256Hex(postTxt),
-      moduleAbs: moduleAbs, cargoFeatures: validateRustScopeSection(lockData).cargoFeatures)
+      moduleAbs: moduleAbs, cargoFeatures: features)
 
   # ⑥ Per-target classification + issuance (the EXISTING chain).
   # The provenance transport is process-local: it arms only when a local
@@ -1385,7 +1439,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
               specRef: specRefTxt,
               postSha256: sha256Hex(specRes.get(){"post"}.getStr()),
               moduleAbs: modAbs,
-              cargoFeatures: validateRustScopeSection(lockData).cargoFeatures)
+              cargoFeatures: features)
       tclaim.embedded = outcome.embeddedFiles
       if outcome.rejection.rule.len > 0:
         # The validator's own structured refusal facts + the EXACT reason the

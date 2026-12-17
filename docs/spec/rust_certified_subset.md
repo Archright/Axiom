@@ -354,11 +354,11 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
      ([Cargo features](https://doc.rust-lang.org/cargo/reference/features.html),
      [`cargo build` feature selection](https://doc.rust-lang.org/cargo/commands/cargo-build.html#feature-selection));
    - **Verdict scope — a `verified` verdict is feature-scoped, never feature-independent
-     (issue #982).** The declared feature set is part of the subject, not ambient build
-     configuration: `verified` binds exactly the enabled set the extraction ran with, so the
-     same target under another set is a DIFFERENT subject whose §6c identity differs in
-     `claim.cargoFeatures` — the identity axis records `not_equal`, never a silent overwrite
-     of the earlier verdict and never an equivalence claim between the two. An absent or empty
+      (issue #982).** A `verified` result applies to the extraction under the declared Cargo
+      invocation. `claim.cargoFeatures` records the explicit feature tokens, not a list of all
+      features Cargo activates after resolution. The same target with a different declaration
+      has a different §6c identity (`not_equal`); this is not an equivalence claim between the
+      two configurations. An absent or empty
      declared set means the crate's **default** feature set, not "no features": with no
      feature options Cargo activates `default` for every selected package, features are
      otherwise disabled unless `default` lists them, and under resolver 2 an explicit
@@ -376,6 +376,15 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
      `experiments/serde-json-contradiction-2026-12/runs/arbitrary-precision-2026-12-05.txt`).
      C4 (`float_roundtrip`) stays BLOCKED on #984; C8 stays UNRUN. No capability row is
      added and the v1.5 subset is unchanged.
+   - **Separate output roots for different Cargo feature sets (#982).** Before extraction,
+     the Rust lane checks both the Rust namespace under `AXIOM_STATE_DIR` and the selected
+     certificate write vault. Each root is bound independently to the sorted feature tokens
+     from the validated lock. Omitted features and `[]` are the same default invocation.
+     A different set, an incomplete binding, or a nonempty root without a binding is invalid
+     input (exit 3). No report, certificate or journal entry is issued for that refusal.
+     Keep populated legacy roots for reading; use fresh state and vault paths to start a new
+     run. Do not infer a feature set from an existing certificate or delete the binding.
+     The binding protects local writes; it is not a new field in a portable v3 certificate.
    - **Batch target manifest (amendment, 2026-12-13).** Without `--target`, the candidate set
      is exactly this `rust_targets` array in declaration order — the lock is the batch
      manifest, not an advisory list; no new flag and no separate manifest file are
