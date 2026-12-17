@@ -85,6 +85,14 @@ proc parseAxProveFlags*(args: seq[string]): Result[AxProveFlags, string] {.raise
     of apFresh:
       result.value.fresh = true
       inc i
+    of apRunId:
+      if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --run-id")
+      result.value.runId = args[i + 1]
+      i += 2
+    of apRunAttempt:
+      if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --run-attempt")
+      result.value.runAttempt = args[i + 1]
+      i += 2
     # No else — Nim compiler enforces exhaustiveness for enum case
 
 proc validateAxProveFlags*(flags: AxProveFlags): Result[void, string] {.raises: [].} =
@@ -105,6 +113,8 @@ proc axProveFlagsHelp*(): string {.raises: [].} =
   result &= "  --features               string parameter\n"
   result &= "  --proposals              string parameter\n"
   result &= "  --fresh                  bool parameter\n"
+  result &= "  --run-id                 string parameter\n"
+  result &= "  --run-attempt            string parameter\n"
 
 # ---------------------------------------------------------------------------
 # AxReportFlags

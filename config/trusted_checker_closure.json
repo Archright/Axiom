@@ -39,7 +39,7 @@
     "src/cli/action_plan_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "09db134db81070f1243e86e4c43171f8ff2fe4f8"
+      "sha": "953edf41fbf4d4f0b4905179fc7e13ebbd52f527"
     },
     "src/cli/admission_cli.nim": {
       "mode": "100644",
@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8ac4e0546aac1b3b308ef991d12ec48d44837ca5"
+      "sha": "41163d4d75c0184153766e29062afaa5a3a2a1fb"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f6699cf11ff3fd1b29ba0891bb60705ac03ad650"
+      "sha": "9c2dfd0a6ec6f0b72e6ac32dc609c7d520d4ef00"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -109,12 +109,12 @@
     "src/cli/cli_surface_generated.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "acaa8abcd221d1d5b0eb9630bdc31e46bd1a5665"
+      "sha": "c6186cdec84a67763ecfdab9cd307f50a88a6218"
     },
     "src/cli/cli_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b23ba7f419cac336900b1c39a812d969886340e4"
+      "sha": "b6fe2e7221e3ef1467abae4be8e628bce31cd847"
     },
     "src/cli/commands/command_registry.nim": {
       "mode": "100644",
@@ -2309,7 +2309,7 @@
     "src/core/trusted/trust_commit.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "39a83d28376ae492991b57b575b1739b996adc55"
+      "sha": "ff7162d1669c76c6317e67fca001cac8496198c2"
     },
     "src/core/trusted/type_manifest_registry.nim": {
       "mode": "100644",
@@ -3494,17 +3494,17 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c4351d5453d47da72aef4eda51a34b5951123589"
+      "sha": "518ae42facd39ce81587fd6234705967a357b6b6"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2ed01e8b98b1b501536265bb5eee17bfeccab15b"
+      "sha": "fda3648f4b8df8468f1855cba7ac422e6007b0b7"
     },
     "src/verification/batch_uap/loop_driver.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1c508f764e411e5ac9f7314795464917093a6d76"
+      "sha": "3309f55827f51c73135f0e4509d5343c5a9cac9f"
     },
     "src/verification/batch_uap/loop_topology.nim": {
       "mode": "100644",
@@ -3574,7 +3574,7 @@
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3c70e760372d1d40669a95f7d3d8bab395e91559"
+      "sha": "a17c729c15f997316d7520aace82aed96ae3aa58"
     },
     "src/verification/cert_vault_role.nim": {
       "mode": "100644",
@@ -3584,7 +3584,7 @@
     "src/verification/cert_writer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a35518d9951d47c5fe3eee9ec6bd9b4f2a3b01cf"
+      "sha": "f4514363998816edae426b18aeb943552b36e1a1"
     },
     "src/verification/certificate_eligibility.nim": {
       "mode": "100644",
@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "73f1b26b477d388cdbabb80251cdcdf8a49aca51"
+      "sha": "8d7978e63c14c04e3d7e2114486f8bc6df1853a9"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",
@@ -4279,7 +4279,7 @@
     "src/verification/state_persistence.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "729553e41a77bc846bfb22358a341d9b82a41853"
+      "sha": "5a04cdf27737721f5040c21b62139da9e635795f"
     },
     "src/verification/static_rules.nim": {
       "mode": "100644",

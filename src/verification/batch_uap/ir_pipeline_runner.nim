@@ -119,6 +119,7 @@ type
   ## by the single public pipeline exit; early-return paths cannot bypass it.
   IrPipelineResult* = object
     funcName*: string
+    proofSourceSha256*: string
     carrierName*: Option[string] = none(string)
       ## Claim/carrier identity (`funcDef.name`) when it differs from the
       ## wave-facing `funcName` (`entry.name`): wave-faced synthesized
@@ -1575,6 +1576,8 @@ proc runIrPipeline*(ve: ValidatedIrEntry,
                              generatedCount)
   result.obligationVerdict.obligationCount = generatedCount
   result.carrierName = carrierBindingFor(ve)
+  if result.verifiedClaim.isSome and ve.entry.sourceContent.len > 0:
+    result.proofSourceSha256 = sha256Hex(ve.entry.sourceContent)
 
 # ---------------------------------------------------------------------------
 # CAS memoization cache — 동일 IRFuncDef = 동일 출력 (멱등성)
