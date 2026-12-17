@@ -7,7 +7,9 @@
 ## files written as real JSON, and source files whose content controls the
 ## source fingerprint.  No mocks, no network, no modification of the repo.
 
-import std/[os, tables, json, strutils, unittest, times]
+import std/[os, tables, json, strutils, tempfiles, unittest]
+import cli/cert_cli
+import core/interfaces/git_operations
 import core/results
 import ../../src/verification/cert_reconcile
 import ../../src/core/trusted/trust_commit
@@ -26,8 +28,7 @@ var origAxiomRoot: string
 
 proc setup() =
   origDir = getCurrentDir()
-  testDir = getTempDir() / "axiom_cert_reconcile_test_" & $epochTime().int
-  createDir(testDir)
+  testDir = createTempDir("axiom_cert_reconcile_test_", "")
   # AXIOM_ROOT makes resolveRepoRoot() (used inside reconstructCanonicalBytes)
   # find this temp dir as the project root so verifyCertificateClosure can
   # locate the journal records we create below.
@@ -834,6 +835,63 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     check nb.journalCommitId == wb.journalCommitId
     check nb.claimIdentity == wb.claimIdentity
     check nb.trackedCertId == wb.trackedCertId
+
+  test "scoped reconcile checks index and worktree source without changing the vault":
+    let modulePath = "src/reconcile fixture.nim"
+    let functionName = "reconcileFixture"
+    let source = "proc reconcileFixture(x: int): int = x + 1\n" &
+      repeat('\n', 70_000) & "const reconcileTail = 42"
+    let cert = makeCertJson(modulePath, functionName, source, "current-ir", "(assert true)", "unsat")
+    discard writeSourceFile(modulePath, source)
+    let commitId = writeJournalRecord(testDir, cert)
+    let journalBefore = listCommitIds(testDir)
+    require journalBefore.isOk()
+    let recordPath = commitPath(testDir, commitId)
+    let recordBefore = readFile(recordPath)
+    let vault = testDir / "src" / "verification" / "certificates"
+    createDir(vault)
+    let trackedPath = vault / "tracked-ir.json"
+    var tracked = parseJson($cert)
+    tracked["irHash"] = %"tracked-ir"
+    let originalBytes = $tracked
+    writeFile(trackedPath, originalBytes)
+    writeFile(testDir / ".axiom_root", "")
+    let savedState = getEnv("AXIOM_STATE_DIR")
+    let hadState = existsEnv("AXIOM_STATE_DIR")
+    putEnv("AXIOM_STATE_DIR", testDir)
+    defer:
+      if hadState: putEnv("AXIOM_STATE_DIR", savedState)
+      else: delEnv("AXIOM_STATE_DIR")
+    let gitLocalEnv = runGit("rev-parse --local-env-vars")
+    require gitLocalEnv.exitCode == 0
+    var savedGitEnv: seq[tuple[name, value: string]]
+    defer:
+      for (name, value) in savedGitEnv:
+        putEnv(name, value)
+    for name in gitLocalEnv.output.splitLines():
+      if name.len > 0 and existsEnv(name):
+        savedGitEnv.add((name, getEnv(name)))
+        delEnv(name)
+    require runGit("init --quiet", workingDir = testDir).exitCode == 0
+    setCurrentDir(testDir)
+    defer: setCurrentDir(origDir)
+    let args = @["reconcile", "--check", "--cert", "tracked-ir"]
+    check runCertCli(args) == 1
+    check runCertCli(args & @["--staged"]) == 2
+    let stage = "add -- " & quoteShell(modulePath)
+    require runGit(stage, workingDir = testDir).exitCode == 0
+    check runCertCli(args & @["--staged"]) == 1
+    discard writeSourceFile(modulePath, "proc reconcileFixture(x: int): int = x + 2")
+    require runGit(stage, workingDir = testDir).exitCode == 0
+    discard writeSourceFile(modulePath, source)
+    check runCertCli(args & @["--staged"]) == 2
+    check runCertCli(args) == 1
+    check runCertCli(@["reconcile", "--check", "--cert", "absent"]) == 2
+    check readFile(trackedPath) == originalBytes
+    let journalAfter = listCommitIds(testDir)
+    require journalAfter.isOk()
+    check journalAfter.value == journalBefore.value
+    check readFile(recordPath) == recordBefore
 
   # ── (s) kernel normalization: certZ3Candidate + leanCompilerVerified → kernel=false ──
   test "kernel normalization: certZ3Candidate + leanCompilerVerified=true yields kernel=false in canonical bytes":
