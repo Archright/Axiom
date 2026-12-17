@@ -995,13 +995,16 @@ proc rustLanePreflight(lockData: JsonNode; projectAbs, repoRoot, charonExe: stri
       "'charon cargo' extraction cannot run")
   ok(true)
 
-const RustFeatureMarker = ".axiom-rust-features-v1"
+const
+  RustFeatureMarker = ".axiom-rust-features-v1"
+  RustFeatureScopeRecovery = ". Use separate state and write vault roots for different Cargo feature sets."
 
 type RustFeatureRootState = enum
   frEmpty, frBound
 
 proc inspectFeatureRoot(root, digest: string): Result[RustFeatureRootState, string] {.
-    raises: [CatchableError], axiomEffect: IOEffect.} =
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if not dirExists(root):
     if fileExists(root) or symlinkExists(root):
       return err("output root is not a directory: " & root)
@@ -1025,7 +1028,8 @@ proc inspectFeatureRoot(root, digest: string): Result[RustFeatureRootState, stri
   ok(frBound)
 
 proc bindRustFeatureRoots(stateNamespace, vault: string; features: seq[string]): Result[bool, string] {.
-    raises: [], axiomEffect: IOEffect.} =
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let roots = [stateNamespace, vault]
   let digest = sha256Hex(sortedCanonicalJson(%features))
   var states: array[2, RustFeatureRootState]
@@ -1124,8 +1128,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   let binding = bindRustFeatureRoots(stateNamespace, vaultDir, features)
   if binding.isErr:
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] Rust feature scope: " & binding.error &
-      ". Use separate state and write vault roots for different Cargo feature sets."))
+      "[AXIOM] Rust feature scope: " & binding.error & RustFeatureScopeRecovery))
 
   # ③ The pinned extraction — the identity gate dominates; the produced LLBC
   # is the ONLY document this lane consumes (never a pre-existing file).
