@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-12-16T04:14:46+09:00",
+  "created": "2026-12-17T07:31:55+09:00",
   "total_violations": 4169,
   "by_severity": {
     "warning": 3823,
@@ -253,17 +253,17 @@
       "severity": "warning"
     },
     {
-      "id": "f694b8f3034807a63095224b3d5a2b931a181a5f4682c59a983356a221a7671a",
+      "id": "cafa5738782583982e94f539e88066fcfc4049202dc405d6af3473c2c46f2d06",
       "rule": "SOLID",
       "file": "src/cli/cert_cli.nim",
-      "detail": "[soc-surface-area] src/cli/cert_cli.nim:207 function reconcileCerts spans 221 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/cert_cli.nim:225 function reconcileCerts spans 189 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "008ac0c8148a4e5e7d5ffb5d07492497815795d4b73e725d57e56d46abaabd68",
       "rule": "SOLID",
       "file": "src/cli/cert_cli.nim",
-      "detail": "[soc-surface-area] src/cli/cert_cli.nim:885 function runWitnessOnlyCli spans 53 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/cert_cli.nim:864 function runWitnessOnlyCli spans 53 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -403,42 +403,42 @@
       "id": "0c5bf0464591dbe046b25799753a927e2c6b130f5841328d5abdf26868ab40d5",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1722 function buildDryRunJson spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1737 function buildDryRunJson spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "e4ca3c0702acfc4e086b07baad788b133afe066c0882276d46c772b8fd255db1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1833 function MergeAdmissible spans 183 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1848 function MergeAdmissible spans 183 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "17ddc9a5787b9a8f7467d02a0e5097abf0ce6ae7f20a5c0ce93bdca7c0172f45",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2617 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2632 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a51bd1f888fc80a57efdf5f6eb2338e222aad1602a5a98a598e6880404590b1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3418 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3433 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f1ec63db9241e7af6e8acf7ab2d98a05046ab93ae78ccfbf5e77430b1dd8f8e1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3543 function runMergeCli spans 78 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3558 function runMergeCli spans 78 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0eac8ea82b2c013eb3b9d5cdb18ae05f4a44bcfea2025c38a9819a5e3d9e9195",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3695 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3710 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -6976,7 +6976,7 @@
       "id": "60e2989896df42a6727b417572b1729834df711522339e914c03bf4ab858a97e",
       "rule": "SAFETY-no-main-module-in-src",
       "file": "src/gate/config_loader.nim",
-      "detail": "[safety-forbidden-patterns] src/gate/config_loader.nim:174 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule.",
+      "detail": "[safety-forbidden-patterns] src/gate/config_loader.nim:169 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule.",
       "severity": "error"
     },
     {
@@ -8411,7 +8411,7 @@
       "id": "63441ae3d13b266efacc5257b4cac48a6d1fa32e5d905b66209ac42cfd2cedd0",
       "rule": "SAFETY-proc-purity",
       "file": "src/gate/config_loader.nim",
-      "detail": "[safety-proc-purity] generateDefaultConfig (src/gate/config_loader.nim:116) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] generateDefaultConfig (src/gate/config_loader.nim:111) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -14039,42 +14039,42 @@
       "id": "c694748c6efda5aeb5cb6f731e4811d7dace4f38a48d8e15408fe9e5c7d367ce",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/config_loader.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:76 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:71 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "c694748c6efda5aeb5cb6f731e4811d7dace4f38a48d8e15408fe9e5c7d367ce",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/config_loader.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:80 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:75 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "c694748c6efda5aeb5cb6f731e4811d7dace4f38a48d8e15408fe9e5c7d367ce",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/config_loader.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:116 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:111 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "c694748c6efda5aeb5cb6f731e4811d7dace4f38a48d8e15408fe9e5c7d367ce",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/config_loader.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:128 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:123 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "c694748c6efda5aeb5cb6f731e4811d7dace4f38a48d8e15408fe9e5c7d367ce",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/config_loader.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:140 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:135 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "c694748c6efda5aeb5cb6f731e4811d7dace4f38a48d8e15408fe9e5c7d367ce",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/gate/config_loader.nim",
-      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:169 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/gate/config_loader.nim:164 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
