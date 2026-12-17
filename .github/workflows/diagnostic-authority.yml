@@ -156,11 +156,6 @@ jobs:
           bin/diag_ruleset_monitor; RC=$?
           echo "- merge_ruleset_drift_monitor: exit=$RC (0=EXPECTED holds, 1=DRIFT/fail-closed)" >> "$SUMMARY"
 
-          echo "== observe_fault_streak (queue observation aggregate — GET-only) =="
-          nim c --hints:off -o:bin/diag_fault_streak tools/ci/observe_fault_streak.nim
-          bin/diag_fault_streak; RC=$?
-          echo "- observe_fault_streak: exit=$RC (2=OBSERVER-FAULT fail-closed)" >> "$SUMMARY"
-
           if [ -n "$DIAG_PR" ]; then
             echo "== landing_observe.sh (authority-first single-pass — GET-only) =="
             bash tools/ci/landing_observe.sh "$DIAG_PR"; RC=$?
