@@ -992,6 +992,67 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     # no match (genuine): basename "ir-def456" != "ir-zzz999" and irHash "ir-abc123" != "ir-zzz999"
     check certScopedMatch("vault/ir-def456.json", "ir-abc123", "ir-zzz999") == false
 
+  test "legacy reconcile --cert selects the same tracked target by filename or irHash prefix":
+    let workspace = createTempDir("axiom_cert_prefix_", "")
+    let savedDir = getCurrentDir()
+    let savedRoot = getEnv("AXIOM_ROOT", "")
+    let hadRoot = existsEnv("AXIOM_ROOT")
+    let savedState = getEnv("AXIOM_STATE_DIR", "")
+    let hadState = existsEnv("AXIOM_STATE_DIR")
+    defer:
+      setCurrentDir(savedDir)
+      if hadRoot: putEnv("AXIOM_ROOT", savedRoot) else: delEnv("AXIOM_ROOT")
+      if hadState: putEnv("AXIOM_STATE_DIR", savedState) else: delEnv("AXIOM_STATE_DIR")
+      removeDir(workspace)
+    writeFile(workspace / ".axiom_root", "")
+    putEnv("AXIOM_ROOT", workspace)
+    putEnv("AXIOM_STATE_DIR", workspace)
+    setCurrentDir(workspace)
+    let targetModule = "src/scope_prefix_target.nim"
+    let targetFunction = "scopePrefixTarget"
+    let targetSource = "proc scopePrefixTarget(x: int): int = x + 1"
+    createDir((workspace / targetModule).parentDir)
+    writeFile(workspace / targetModule, targetSource)
+    let targetIrHash = sha256Hex("axiom-w678-target-irhash")
+    let targetTrackedName = sha256Hex("axiom-w678-target-tracked")
+    let targetCert = makeCertJson(targetModule, targetFunction, targetSource,
+                                  targetIrHash, "(assert true)", "unsat")
+    discard writeJournalRecord(workspace, targetCert)
+    let vault = workspace / "src" / "verification" / "certificates"
+    createDir(vault)
+    let targetPath = vault / (targetTrackedName & ".json")
+    writeFile(targetPath, $targetCert)
+    let distractorModule = "src/scope_prefix_other.nim"
+    let distractorFunction = "scopePrefixOther"
+    let distractorSource = "proc scopePrefixOther(x: int): int = x + 2"
+    writeFile(workspace / distractorModule, distractorSource)
+    let distractorIrHash = sha256Hex("axiom-w678-distractor-irhash")
+    let distractorTrackedName = sha256Hex("axiom-w678-distractor-tracked")
+    let distractorCert = makeCertJson(distractorModule, distractorFunction,
+                                      distractorSource, distractorIrHash,
+                                      "(assert true)", "unsat")
+    writeFile(vault / (distractorTrackedName & ".json"), $distractorCert)
+    let byFilename = targetTrackedName[0 ..< 8]
+    let byIrHash = targetIrHash[0 ..< 8]
+    check byFilename != byIrHash
+    check not targetTrackedName.startsWith(byIrHash)
+    check not targetIrHash.startsWith(byFilename)
+    check not distractorTrackedName.startsWith(byFilename)
+    check not distractorIrHash.startsWith(byFilename)
+    check not distractorTrackedName.startsWith(byIrHash)
+    check not distractorIrHash.startsWith(byIrHash)
+    let originalTarget = readFile(targetPath)
+    let journalBefore = listCommitIds(workspace)
+    require journalBefore.isOk()
+    check runCertCli(@["reconcile", "--check", "--cert", byFilename]) == 1
+    check runCertCli(@["reconcile", "--check", "--cert", byIrHash]) == 1
+    check runCertCli(@["reconcile", "--check", "--cert", distractorTrackedName[0 ..< 8]]) == 2
+    check runCertCli(@["reconcile", "--check", "--cert", "absent"]) == 2
+    check readFile(targetPath) == originalTarget
+    let journalAfter = listCommitIds(workspace)
+    require journalAfter.isOk()
+    check journalAfter.value == journalBefore.value
+
   # ── (w) all-or-nothing apply: allResolved refuses any non-resolved ──
   test "allResolved returns false when any projection is non-rpoResolved":
     let resolvedProj = ReferenceCertProjection(
