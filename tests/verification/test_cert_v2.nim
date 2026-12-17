@@ -32,3 +32,6 @@ proc main() =
   let cert2 = persist(claim, "SPV2")
   doAssert cert2.identityDigest != cert.identityDigest   # anti-stale on profile change
   echo "=== Phase-4 CertV2 OK ==="
+
+when isMainModule:
+  main()
