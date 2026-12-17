@@ -21,6 +21,12 @@ import ../../src/verification/certificate_verifier
 import ../../src/verification/canonical_certificate_payload
 import ../../src/verification/canonical_json
 import core/json/json_utils
+import core/crypto/hash_kernel
+import std/osproc
+import verification/state_persistence
+when defined(linux):
+  import std/posix
+  import posix/inotify
 
 var testDir: string
 var origDir: string
@@ -1081,6 +1087,189 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     stripped.delete("reuseContract")
     check verifyIdentityBinding(stripped).passed == false
 
-teardown()
-
 {.pop.}
+
+when defined(linux):
+  proc selectedCheckObserved(args: seq[string]; journal, expectedFile: string): (int, int) =
+    let fd = inotify_init1(O_NONBLOCK or O_CLOEXEC)
+    require fd >= 0
+    defer: discard posix.close(fd)
+    require inotify_add_watch(fd, journal.cstring, IN_OPEN or IN_CLOSE_NOWRITE) >= 0
+    result[0] = runCertCli(args)
+    var buf: array[256, uint64]
+    while true:
+      let size = posix.read(fd, addr buf[0], sizeof(buf))
+      if size < 0 and errno == EINTR: continue
+      if size < 0:
+        require errno == EAGAIN
+        break
+      require size > 0
+      for event in inotify_events(addr buf[0], size):
+        check (event.mask and IN_Q_OVERFLOW) == 0
+        if (event.mask and IN_OPEN) != 0:
+          inc result[1]
+          check event.len > 0
+          if event.len > 0:
+            check $cast[cstring](addr event.name[0]) == expectedFile
+
+  proc checkSelectedAttempt() =
+    let root = origDir
+    let state = createTempDir("axiom-selected-run-", "")
+    defer: removeDir(state)
+    let workspace = createTempDir("axiom-selected-check-", "")
+    defer: removeDir(workspace)
+    let savedState = getEnv("AXIOM_STATE_DIR")
+    let hadState = existsEnv("AXIOM_STATE_DIR")
+    let savedRoot = getEnv("AXIOM_ROOT")
+    let gitLocalEnv = runGit("rev-parse --local-env-vars", workingDir = root)
+    require gitLocalEnv.exitCode == 0
+    var savedGitEnv: seq[(string, string)]
+    defer:
+      setCurrentDir(root)
+      for (name, value) in savedGitEnv: putEnv(name, value)
+      putEnv("AXIOM_ROOT", savedRoot)
+      if hadState: putEnv("AXIOM_STATE_DIR", savedState)
+      else: delEnv("AXIOM_STATE_DIR")
+    for name in gitLocalEnv.output.splitLines:
+      if name.len > 0 and existsEnv(name):
+        savedGitEnv.add((name, getEnv(name)))
+        delEnv(name)
+    setCurrentDir(root)
+    putEnv("AXIOM_ROOT", root)
+    putEnv("AXIOM_STATE_DIR", state)
+    createDir(state / "data")
+    for input in ["verification_scope.lock", "baseline.json"]:
+      copyFile(root / "data" / input, state / "data" / input)
+    let prove = quoteShell(root / "bin" / "ax") &
+      " prove --fresh --target normalizeMaxWorkers --limit 1 --run-id fixture --run-attempt 1"
+    let (output, rc) = execCmdEx(prove)
+    require rc in [0, 1]
+    let marker = "Selected attempt fixture/1 seal: "
+    var seal = ""
+    for line in output.splitLines:
+      if line.startsWith(marker): seal = line[marker.len .. ^1]
+    require seal.len == 64
+    let label = attemptLabel("fixture", "1").get
+    let receiptPath = attemptReceiptPath(state, label)
+    let rawReceipt = readFile(receiptPath)
+    require sha256Hex(rawReceipt) == seal
+    require execCmdEx(prove).exitCode == 3
+    require readFile(receiptPath) == rawReceipt
+    let doc = parseJson(rawReceipt)
+    require doc["writes"].len == 1 and doc["claims"].len == 1
+    let finalState = parseFile(state / "logs/ax_proof_state.json")
+    check doc["runAccounting"] == finalState["runAccounting"]
+    check doc["selected"] == finalState["declaredRequired"]
+    let write = doc["writes"][0]
+    let body = write["body"].getStr
+    let cert = parseJson(body)
+    let mp = cert["modulePath"].getStr
+    let source = readFile(root / mp)
+    let cid = write["commitId"].getStr
+    let journalPath = commitPath(state, cid)
+    let raw = readFile(journalPath)
+    require write["journalSha256"].getStr == sha256Hex(raw)
+    require write["bodySha256"].getStr == sha256Hex(body)
+    let transient = state / "build" / "certificates" / (cert["irHash"].getStr & ".json")
+    require readFile(transient) == body
+    removeFile(transient)
+    removeDir(state / "data/trusted/certificates")
+    removeFile(state / "logs/ax_proof_state.json")
+    let name = cert["irHash"].getStr & ".json"
+    let refPath = "src/verification/certificates" / name
+    setCurrentDir(workspace)
+    putEnv("AXIOM_ROOT", workspace)
+    writeFile(".axiom_root", "")
+    createDir(mp.parentDir)
+    createDir(refPath.parentDir)
+    writeFile(mp, source)
+    writeFile(refPath, body)
+    require runGit("init --quiet", workingDir = workspace).exitCode == 0
+    let stageSource = "add -- " & quoteShell(mp)
+    let stageReference = "add -- " & quoteShell(refPath)
+    require runGit(stageSource, workingDir = workspace).exitCode == 0
+    require runGit(stageReference, workingDir = workspace).exitCode == 0
+    let args = @["reconcile-selected", "--run-id", "fixture", "--run-attempt", "1",
+      "--seal", seal, "--cert", name, "--check"]
+    var historical = readCommit(state, cid).get
+    let initialIds = listCommitIds(state).get
+    for id in initialIds:
+      if id != cid: removeFile(commitPath(state, id))
+    var previous = 0
+    for count in [1, 4, 10000]:
+      for i in previous ..< count:
+        historical.configDigest = sha256Hex("unrelated-" & $i)
+        require commitVerification(state, historical).isOk
+      previous = count
+      let (status, opens) = selectedCheckObserved(args, journalDir(state), cid & ".json")
+      echo "unrelated journal records=", count, " journal opens=", opens
+      check (status, opens) == (0, 1)
+    check runCertCli(args & @["--apply"]) == 2
+    check runCertCli(args & @["--staged"]) == 2
+    check runCertCli(args & @["--run-id", "other"]) == 2
+    check runCertCli(args[0 .. 4] & @["--seal", repeat('0', 64), "--cert", name]) == 2
+    check readFile(refPath) == body
+    writeFile(refPath, body & "\n")
+    check runCertCli(args) == 2
+    require runGit(stageReference, workingDir = workspace).exitCode == 0
+    check runCertCli(args) == 1
+    writeFile(mp, source & "\n")
+    check runCertCli(args) == 2
+    require runGit(stageSource, workingDir = workspace).exitCode == 0
+    check runCertCli(args) == 2
+    writeFile(mp, source)
+    check runCertCli(args) == 2
+    require runGit(stageSource, workingDir = workspace).exitCode == 0
+    writeFile(journalPath, raw & "\n")
+    check runCertCli(args) == 2
+    removeFile(journalPath)
+    check runCertCli(args) == 2
+    writeFile(journalPath, raw)
+    check runCertCli(@["reconcile-selected", "--run-id", "fixture", "--run-attempt", "2",
+      "--seal", seal, "--cert", name]) == 2
+    for field in ["claims", "writes", "requests", "irInputs", "selected", "dispatched"]:
+      for copies in [0, 2]:
+        let altered = doc.copy()
+        altered[field] = newJArray()
+        for i in 0 ..< copies: altered[field].add(doc[field][0])
+        let damaged = canonical_json.canonicalJsonString(altered)
+        removeFile(receiptPath)
+        writeFile(receiptPath, damaged)
+        var negative = args
+        negative[6] = sha256Hex(damaged)
+        check runCertCli(negative) == 2
+    for field in ["satisfactionSource", "executionEvidence", "verificationOutcome", "consistency", "requirementDecision"]:
+      let altered = doc.copy()
+      altered["runAccounting"]["units"][0][field] = %"UNKNOWN"
+      let damaged = canonical_json.canonicalJsonString(altered)
+      writeFile(receiptPath, damaged)
+      var negative = args
+      negative[6] = sha256Hex(damaged)
+      check runCertCli(negative) == 2
+    for (field, key) in [("claims", "canonicalEvidenceId"), ("claims", "sourceSha256"),
+                         ("writes", "bodySha256"), ("writes", "journalSha256")]:
+      let altered = doc.copy()
+      altered[field][0][key] = %repeat('0', 64)
+      let damaged = canonical_json.canonicalJsonString(altered)
+      writeFile(receiptPath, damaged)
+      var negative = args
+      negative[6] = sha256Hex(damaged)
+      check runCertCli(negative) == 2
+    let scopePath = state / "data" / "verification_scope.lock"
+    let originalScope = readFile(scopePath)
+    let scope = parseJson(originalScope)
+    scope["kernel_exempt_symbols"].add(%(mp & "::normalizeMaxWorkers"))
+    writeFile(scopePath, $scope)
+    removeFile(receiptPath)
+    writeFile(receiptPath, rawReceipt)
+    check runCertCli(args) == 2
+    writeFile(scopePath, originalScope)
+    check runCertCli(args) == 1
+    removeFile(receiptPath)
+    check runCertCli(args) == 2
+
+  suite "Operator-selected fresh attempt":
+    test "one journal read at 1, 4 and 10000 unrelated records, no fallback or partial apply":
+      checkSelectedAttempt()
+
+teardown()

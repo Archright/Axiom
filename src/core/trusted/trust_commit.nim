@@ -41,6 +41,8 @@ import core/trusted/scope_identity
 ## verification pipeline must never write durable trust state directly (I7).
 
 type
+  JournalWriteObserver* = proc(raw: string) {.raises: [], gcsafe, tags: [].}
+
   TrustCommitKind* = enum
     tcVerifiedProof   ## a single authoritative verification outcome
     tcQuarantine      ## a demotion/quarantine transition of an admitted certificate
@@ -213,7 +215,7 @@ func quarantineTrustCommit*(
   )
 
 proc commitVerification*(
-  baseDir: string; c: TrustCommit
+  baseDir: string; c: TrustCommit; onWritten: JournalWriteObserver = nil
 ): Result[CommitId, string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].}
 
 proc commitJsonVerification*(
@@ -228,13 +230,13 @@ proc commitJsonVerification*(
 
 proc commitCertificateVerification*(
   baseDir: string; certJson: JsonNode; modulePath, functionName, solverStatus, irHash,
-  leanProposition, semanticProfileId: string
+  leanProposition, semanticProfileId: string; onWritten: JournalWriteObserver = nil
 ): Result[CommitId, string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   # Route the journal through the single authority every producer and consumer
   # resolves. The caller's `baseDir` is a write vault, NOT a journal identity:
   # without this, a temp vault dir becomes a second journal root and the
   # report's closure cannot see the commit it just wrote.
-  commitVerification(activeJournalRoot(), certificateTrustCommit(certJson, modulePath, functionName, solverStatus, irHash, leanProposition, semanticProfileId))
+  commitVerification(activeJournalRoot(), certificateTrustCommit(certJson, modulePath, functionName, solverStatus, irHash, leanProposition, semanticProfileId), onWritten)
 
 # ---------------------------------------------------------------------------
 # Structural validation (I5, fail-closed)
@@ -337,7 +339,7 @@ proc commitFromJson*(text: string): Result[TrustCommit, string] {.raises: [], ax
 # ---------------------------------------------------------------------------
 
 proc commitVerification*(
-  baseDir: string; c: TrustCommit
+  baseDir: string; c: TrustCommit; onWritten: JournalWriteObserver = nil
 ): Result[CommitId, string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## I2 — the ONLY production trust-mutation API. Canonicalize + validate, then
   ## durably persist exactly one immutable journal file. Returns the commitId.
@@ -351,11 +353,13 @@ proc commitVerification*(
       createDir(dir)
     except CatchableError as e:
       return err("trust_commit: cannot create journal dir: " & e.msg)
-  if not writeRecord(commitPath(baseDir, cid), commitToJson(c)):
+  let raw = commitToJson(c)
+  if not writeRecord(commitPath(baseDir, cid), raw):
     return err("trust_commit: durable write failed for " & cid)
+  if onWritten != nil: onWritten(raw)
   ok(cid)
 
-proc readCommit*(baseDir: string; commitId: CommitId): Result[TrustCommit, string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], raises: [CatchableError], axiomDecision(id = "DECISION-0637", reason = "Read a single immutable TrustCommit journal record; absent/corrupt fails closed so replay cannot build corrupt state", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v33").} =
+proc readCommit*(baseDir: string; commitId: CommitId; expectedRawDigest: string = ""): Result[TrustCommit, string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], raises: [CatchableError], axiomDecision(id = "DECISION-0637", reason = "Read a single immutable TrustCommit journal record; absent/corrupt fails closed so replay cannot build corrupt state", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v33").} =
   ## Read a single immutable commit by id. Fail-closed on absence / corruption:
   ## the parsed record must pass validateCommit AND its recomputed state-transition
   ## identity (computeCommitId over the record's content) must equal the requested
@@ -365,9 +369,15 @@ proc readCommit*(baseDir: string; commitId: CommitId): Result[TrustCommit, strin
   let p = commitPath(baseDir, commitId)
   if not fileExists(p):
     return err("trust_commit: no commit '" & commitId & "'")
+  if expectedRawDigest.len > 0:
+    let info = getFileInfo(p, followSymlink = false)
+    if info.kind != pcFile or info.isSpecial:
+      return err("trust_commit: selected record is not a regular file: " & commitId)
   let res = readFileOpt(p)
   if not res.ok:
     return err("trust_commit: read failed: " & res.error)
+  if expectedRawDigest.len > 0 and sha256Hex(res.value) != expectedRawDigest:
+    return err("trust_commit: selected raw journal digest mismatch for " & commitId)
   let parsed = commitFromJson(res.value)
   if not parsed.ok:
     return err(parsed.error)

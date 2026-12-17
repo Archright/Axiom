@@ -261,6 +261,8 @@ proc attachWorkUnitIdentity(
   certJson["workUnitExecutionConfigDigest"] = newJString(executionConfigDigest)
   certJson["workUnitFingerprint"] = newJString(fingerprint)
 
+type CertificateWriteObserver* = proc(unitId, commitId, body, journalDigest: string) {.raises: [], gcsafe, tags: [].}
+
 proc writeCertificateFromUapResult*(
   certDir: string;
   modulePath: string;
@@ -280,7 +282,8 @@ proc writeCertificateFromUapResult*(
   obligationVerdict: Option[ObligationGenerationResultKind] = none(ObligationGenerationResultKind);
   kaa: Option[KernelAcceptanceAttestation] = none(KernelAcceptanceAttestation);
   evidence: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence);
-  rustBoundedClaim: Option[RustBoundedClaim] = none(RustBoundedClaim); workUnitIdentity: Option[WorkUnitIdentity] = none(WorkUnitIdentity)
+  rustBoundedClaim: Option[RustBoundedClaim] = none(RustBoundedClaim); workUnitIdentity: Option[WorkUnitIdentity] = none(WorkUnitIdentity);
+  onWritten: CertificateWriteObserver = nil
 ): bool {.axiomDecision(id = "DECISION-0628", reason = "Write guard for canonical path enforced before UAP certificate writing", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v32"), raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect]} =
   doAssert irHash.len > 0, "CAVA Integrity Violation: irHash cannot be empty"
   let canonicalDir = resolveCertificate(cvCanonicalRead)
@@ -638,7 +641,11 @@ proc writeCertificateFromUapResult*(
       reuseContract: certJson{"reuseContract"}.getStr(""), sourceClosureDigest: certJson{"sourceClosureDigest"}.getStr(""), toolchainDigest: certJson{"toolchainDigest"}.getStr(""),
       contractDigest: certJson{"contractDigest"}.getStr(""), workUnitExecutionConfigDigest: certJson{"workUnitExecutionConfigDigest"}.getStr(""), workUnitFingerprint: certJson{"workUnitFingerprint"}.getStr("")
     )))
-    let commitRes = commitCertificateVerification(certDir, certJson, modulePath, functionName, solverStatus, irHash, effectiveLeanProposition, semanticProfileId)
+    var journalDigest: string
+    var onJournalWritten: JournalWriteObserver
+    if onWritten != nil:
+      onJournalWritten = proc(raw: string) {.raises: [].} = journalDigest = hash_kernel.sha256Hex(raw)
+    let commitRes = commitCertificateVerification(certDir, certJson, modulePath, functionName, solverStatus, irHash, effectiveLeanProposition, semanticProfileId, onJournalWritten)
     if commitRes.isOk:
       # R4 trust closure: bind this certificate to the authoritative TrustCommit
       # journal record. trustCommitId is the ONLY new certificate field in v1 —
@@ -706,7 +713,10 @@ proc writeCertificateFromUapResult*(
     # canonical RFC 8785 serializer (no trailing newline) so the candidate bytes
     # are byte-identical to the canonical vault write in promoteToCanonical.
     let certFileName = if irHash.len > 0: irHash & ".json" else: functionName & ".json"
-    writeFile(joinPath(certDir, certFileName), canonicalCertificateString(certJson))
+    let body = canonicalCertificateString(certJson)
+    writeFile(joinPath(certDir, certFileName), body)
+    if onWritten != nil:
+      onWritten(modulePath & "::" & functionName, commitRes.get(), body, journalDigest)
 
     result = true
   except CatchableError as e:

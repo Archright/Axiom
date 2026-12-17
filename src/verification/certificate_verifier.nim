@@ -411,7 +411,8 @@ func subjectObservationProblem(node: JsonNode): string {.raises: [].} =
   ""
 
 proc verifyCertificateClosureNode*(
-  certNode: JsonNode; certPath: string; projectRoot: string
+  certNode: JsonNode; certPath: string; projectRoot: string;
+  expectedJournalDigest: string = ""
 ): CertClosureResult {.raises: [CatchableError], axiomEffect: IOEffect, tags: [IOEffect, RootEffect, AxiomIOEffect].} =
   ## v1 certificate trust closure over an in-memory certificate node — the
   ## single shared implementation behind two thin adapters: the file adapter
@@ -486,7 +487,7 @@ proc verifyCertificateClosureNode*(
   if tcid.len == 0:
     return CertClosureResult(status: ccsJournalBindingAbsent,
       detail: "no trustCommitId — certificate lacks v1 journal binding")
-  let journalRead = readCommit(activeJournalRoot(root), tcid)
+  let journalRead = readCommit(activeJournalRoot(root), tcid, expectedJournalDigest)
   if not journalRead.ok:
     return CertClosureResult(
       status: ccsJournalRequired,
@@ -500,6 +501,13 @@ proc verifyCertificateClosureNode*(
     return CertClosureResult(status: ccsMalformed, detail: "journal claim is not valid JSON")
 
   # Replay input consistency: cert's recorded inputs must match the journal's.
+  if expectedJournalDigest.len > 0:
+    let issuedClaim = certNode.copy()
+    for field in ["trustCommitId", "provenance", "attestation"]:
+      issuedClaim.delete(field)
+    if commit.kind != tcVerifiedProof or commit.solverInvocation != "batch-uap-loop" or
+        commit.claim != commit.projection or issuedClaim != journalClaim:
+      return CertClosureResult(status: ccsReplayInputMismatch, detail: "not the selected raw issuance claim")
   if not sameReplayInputs(certNode, journalClaim):
     return CertClosureResult(
       status: ccsReplayInputMismatch,

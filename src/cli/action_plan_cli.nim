@@ -22,7 +22,7 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
   @[
     CommandHelpEntry(
       name: "ax prove",
-      usage: "[--limit N] [--target <sym>] [--project <dir>] [--plan <path>] [--workers N] [--smt-timeout N] [--update-lock] [--legacy-uap]",
+      usage: "[--limit N] [--target <sym>] [--project <dir>] [--plan <path>] [--workers N] [--smt-timeout N] [--update-lock] [--legacy-uap] [--fresh [--run-id ID --run-attempt N]]",
       description: "Scan the subject source (repo kernel registry, or an external subject with --project + AXIOM_STATE_DIR), prove frontier targets in dependency waves (Z3 BMC + Lean kernel check + counterexample replay; no source is modified)."
     ),
     CommandHelpEntry(
@@ -52,7 +52,7 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
     ),
     CommandHelpEntry(
       name: "ax cert",
-      usage: "[show|verify|export]",
+      usage: "[show|verify|export|reconcile|reconcile-selected]",
       description: "Generate or inspect proof certificates from the reasoning ledger."
     ),
     CommandHelpEntry(

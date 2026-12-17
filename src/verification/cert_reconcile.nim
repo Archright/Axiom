@@ -21,6 +21,8 @@ import verification/canonical_json
 import verification/attestation_orchestrator
 import infrastructure/certificate_attestation
 import verification/certificate_verifier
+from verification/state_persistence import AttemptReceipt, selectedWrite, attemptScopeDigest
+import verification/obligation/identity
 
 ## ─────────────────────────────────────────────────────────────────────────
 ## Deterministic Reference-Vault Materializer (WP4-g)
@@ -899,6 +901,47 @@ func toolchainIdentityMatchesPin*(claimToolchain: JsonNode): bool {.raises: [].}
     if claimToolchain{key}.getStr("") != value.getStr(""):
       return false
   true
+
+proc projectAttemptReference*(receipt: AttemptReceipt; reference: JsonNode;
+    rawSource, root: string): Result[string, string] {.
+    axiomDecision, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let unit = referenceClaimIdentity(reference)
+  let scopePath = resolveEffectiveScopeLockPath(getEnv("AXIOM_STATE_DIR"), root, root)
+  let scope = loadKernelScope(scopePath, failClosed = true)
+  if not symbolInKernelScope(reference, scope) or unit in scope.kernelExemptSymbols:
+    return err("selected reference is outside the current proof scope")
+  let observed = selectedWrite(receipt, unit, rawSource, attemptScopeDigest(scope))
+  if observed.isErr: return err(observed.error)
+  let write = observed.get.write
+  let cid = write{"commitId"}.getStr
+  let rawDigest = write{"journalSha256"}.getStr
+  let body = write{"body"}.getStr
+  if not isCanonicalSha256Hex(cid) or not isCanonicalSha256Hex(rawDigest) or
+      body.len == 0 or sha256Hex(body) != write{"bodySha256"}.getStr:
+    return err("invalid write binding")
+  let parsed = parseJsonOpt(body)
+  if parsed.isNone or parsed.get.kind != JObject: return err("invalid issued body")
+  let cert = parsed.get
+  if cert{"evidenceId"}.getStr != observed.get.evidenceId:
+    return err("issued body does not bind the selected claim's canonical evidence")
+  let claim = cert{"claim"}
+  if claim.isNil or claim.kind != JObject or claim{"type"}.getStr != "verification" or
+      referenceClaimIdentity(claim) != unit or referenceClaimIdentity(cert) != unit or
+      cert{"schemaVersion"}.getStr != CanonicalCertificateSchemaVersion:
+    return err("issued certificate is not a v3 verification claim for " & unit)
+  if not isVerifiedCertificateStatus(cert{"status"}.getStr) or cert{"status"}.getStr != claim{"status"}.getStr:
+    return err("issued certificate is not a successful claim")
+  if cert{"sourceHash"}.getStr != computeStableSourceFingerprint(rawSource): return err("stale v3 source")
+  if not toolchainIdentityMatchesPin(cert{"toolchainIdentity"}): return err("stale or unmeasured verifier")
+  if cert{"trustCommitId"}.getStr != cid or cert{"provenance"}{"journalCommitId"}.getStr != cid or
+      cert{"provenance"}{"certificateDigest"}.getStr != cert{"identityDigest"}.getStr or
+      cert{"attestation"}{"journalRef"}.getStr != cid or
+      cert{"attestation"}{"claimDigest"}.getStr != "sha256:" & sha256Hex(canonical_json.canonicalJsonString(claim)) or
+      canonicalCertificateString(cert) != body:
+    return err("selected certificate binding mismatch")
+  let closure = verifyCertificateClosureNode(cert, "selected:" & cid, root, rawDigest)
+  if closure.status != ccsPass: return err(closure.detail)
+  ok(body)
 
 func isStrictContractClaim*(claim: JsonNode): bool {.raises: [].} =
   ## True when the claim belongs to the strict-completeness generation

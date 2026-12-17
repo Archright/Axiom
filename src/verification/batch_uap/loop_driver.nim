@@ -882,7 +882,8 @@ proc runBatchUapOrchestration*(
   kernelTotal: int = 0;
   targetVkd: string = ""; fresh: bool = false; certDir: string = ""; sourceRoot: string = "";
   workUnitIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity](); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext();
-  preHydratedRows: seq[OrchestrationNodeReport] = @[]
+  preHydratedRows: seq[OrchestrationNodeReport] = @[];
+  onWritten: CertificateWriteObserver = nil
 ): BatchUapReport {.raises: [CatchableError, IOEffect], axiomEffect: IOEffect, tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
   if not verifyInfrastructure():
     logError("loop_driver", "Pre-flight check failed. Set AXIOM_SKIP_SOLVER_CHECK=1 to bypass.")
@@ -1170,7 +1171,7 @@ proc runBatchUapOrchestration*(
           for ds in disprovedNodeStrs:
             disprovedNodes.incl(ds)
           parallelResult = runParallelDepthBatchUap(
-            state, report, uapResults, depthItems, obligationBearingNodes, disprovedNodes, obligationAttemptCounts, requests, vaultDir, topologyAnalysis, maxRounds, budget, ogrAttemptedCount, leanstralFailureStreak, circuitBroken, circuitBreakerThreshold, tfSourceCache, tfMemo, ioAxiomTable.len, blockThreshold, workerCount, progressSink, collectedRefactorTasks, workUnitIdentities, reuseContext)
+            state, report, uapResults, depthItems, obligationBearingNodes, disprovedNodes, obligationAttemptCounts, requests, vaultDir, topologyAnalysis, maxRounds, budget, ogrAttemptedCount, leanstralFailureStreak, circuitBroken, circuitBreakerThreshold, tfSourceCache, tfMemo, ioAxiomTable.len, blockThreshold, workerCount, progressSink, collectedRefactorTasks, workUnitIdentities, reuseContext, onWritten)
         except CatchableError as e:
           raise (ref CatchableError)(msg: e.msg)
         depthFailed = not parallelResult
@@ -1414,6 +1415,7 @@ proc runBatchUapOrchestration*(
               negativeTestResult = false,
               obligationVerdict = proven.certInput.obligationVerdict,
               evidence = proven.certInput.evidence,
+              onWritten = onWritten,
               workUnitIdentity = (if workUnitIdentities.hasKey(nodeIdStr): some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity))
             )
             let writtenCertPath = certDir / (irHash & ".json")

@@ -63,6 +63,7 @@ import verification/batch_uap/ir_pipeline_runner
 import infrastructure/external_ir_materializer
 import infrastructure/evidence_artifact_io
 import verification/cert_writer
+import verification/state_persistence
 import verification/obligation/candidate_eligibility
 import verification/obligation/verification_decision_authority
 import verification/obligation/identity
@@ -99,6 +100,7 @@ import infrastructure/logging_facade
 import core/context/run_context
 import core/utils/constants
 import core/utils/repo_root
+from core/trusted/trust_commit import activeJournalRoot, repoRootForPath
 import std/typedthreads
 import std/times
 
@@ -126,6 +128,7 @@ type
     limit*: QueueLimit
     vaultDir*: string
     emitJson*: bool
+    attemptCapture*: AttemptCapture
     maxRounds*: int
     target*: string
     fresh*: bool                    ## --fresh — no prior verification result may satisfy a unit
@@ -151,6 +154,9 @@ type
     emitJson*: bool
     gateEvents*: seq[GateEvent]
     orchestrationNodeReports*: seq[OrchestrationNodeReport]
+    selectedUnits: seq[string]
+    selectedScopeDigest: string
+    runSubject: JsonNode
     canonicalRunResult*: CanonicalRunResult  ## X1 canonical boundary — authoritative execution source
 
   PrepareFailure* = object
@@ -667,6 +673,17 @@ proc runBatchVerification*(
   # IR worker pay the main-thread parse/completeness cost. The fetch-pool
   # width is unchanged (VKD ratchet remains authoritative for fetch).
   prepareIrEntryBindings(irEntries, subjectRepoRoot)
+  let capture = task.attemptCapture
+  var onWritten: CertificateWriteObserver
+  if not capture.isNil:
+    for request in requests:
+      capture.observeAttemptInput(sorterNodeIdString(request.nodeId), request.sourceCode, ir = false)
+    for ve in irEntries:
+      if ve.funcDef.name == ve.entry.name:
+        capture.observeAttemptInput(normalizeScopeModulePath(ve.entry.sourcePath) & "::" & ve.funcDef.name,
+          ve.entry.sourceContent, ir = true)
+    onWritten = proc(unitId, commitId, body, journalDigest: string) {.raises: [], gcsafe.} =
+      capture.observeAttemptWrite(unitId, commitId, body, journalDigest)
   logInfo("axiom_engine", "phase-10: IR extraction — pool=" & $irPool.len &
     "/" & $runtimeAxiomRegistry.len & " requests=" & $requests.len &
     " required=" & $requiredIrKeys.len & " executed=" & $irEntries.len &
@@ -735,7 +752,7 @@ proc runBatchVerification*(
     kernelTotal = kernelScope.kernelTotal,
     targetVkd = targetVkd,
     fresh = task.fresh, certDir = certDir, sourceRoot = subjectRepoRoot, workUnitIdentities = workUnitIdentities, reuseContext = reuseContext,
-    preHydratedRows = preHydratedRows
+    preHydratedRows = preHydratedRows, onWritten = onWritten
   )
 
   # R8 persist leg: accumulate canonical-vault promotion failures from every
@@ -875,6 +892,8 @@ proc runBatchVerification*(
 
       if successfulRefactors == 0:
         break
+      if not capture.isNil:
+        return err("cannot retain a selected attempt after a source refactor")
       vfsCommitAll(vfs)
       currentRequests = syncRequestsFromVfs(vfs, currentRequests)
       batchReport = runBatchUapOrchestration(
@@ -999,6 +1018,9 @@ proc runBatchVerification*(
   block unitEvidenceProjection:
     var unitEvidence = newJObject()
     for r in irResults:
+      if not capture.isNil and r.verifiedClaim.isSome and r.carrierName.isNone:
+        capture.observeAttemptClaim(normalizeScopeModulePath(r.modulePath) & "::" & r.funcName,
+          r.proofSourceSha256, r.verifiedClaim.get, r.evidence)
       let key = r.modulePath & "::" & r.funcName
       if key.len <= 2 or unitEvidence.hasKey(key):
         continue
@@ -6305,6 +6327,9 @@ proc runVerificationWaves(inputs: WaveInputs; engine: var AxiomEngine;
     # X1 canonical boundary: collect this wave's report + dispatched set.
     result.report = step.report
     let waveDoc = json.parseJson(step.report.outputJson)
+    if not inputs.task.attemptCapture.isNil and step.report.exitCode == CliOutcome.INTERNAL_ERROR.exitCode():
+      result.errMsg = "selected attempt did not complete: a proof wave reported an internal error"
+      return
     result.waveReports.add(waveDoc)
     # §13.1 out-of-scope failure channel: accumulate the wave's
     # irPipelineFailures (deduped, order-stable) for scopeObservability.
@@ -7384,6 +7409,12 @@ proc runProofPipeline*(
   if repersisted.isErr():
     return err(internalFailure(repersisted.error))
 
+  if not task.attemptCapture.isNil:
+    proofReport.selectedUnits = prepared.declaredRequired
+    proofReport.selectedScopeDigest = attemptScopeDigest(prepared.kernelScope)
+    if proofReport.selectedScopeDigest != attemptScopeDigest(scopeEndDisk):
+      return err(internalFailure("selected attempt scope changed during proof"))
+    proofReport.runSubject = runSubject
   recordSelectionOutcome(prepared.selState, prepared.cacheDir, prepared.reportJson, frontier)
   logStage(skReport, "", "persist completed", elapsedMs=int((getMonoTime().ticks - persistStartMs) div 1_000_000))
   ok(proofReport)
@@ -7687,6 +7718,26 @@ proc runAxiomEngineCli*(
   if flagsRes.isErr():
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: flagsRes.error))
   var flags = flagsRes.get()
+  var capture: AttemptCapture
+  var receiptRoot: string
+  let runIdCount = args.count("--run-id")
+  let attemptCount = args.count("--run-attempt")
+  if runIdCount > 0 or attemptCount > 0:
+    let label = attemptLabel(flags.runId, flags.runAttempt)
+    if label.isErr or runIdCount != 1 or attemptCount != 1 or not flags.fresh or
+        flags.project.len > 0 or flags.backend.len > 0 or flags.legacyUap or flags.proposals.len > 0:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT,
+        msg: "selected receipts require --fresh, a single valid --run-id and --run-attempt, and repository-local Nim"))
+    let cwd = getCurrentDir()
+    let root = repoRootForPath(cwd)
+    if root.len == 0 or absolutePath(root) != cwd or
+        (cwdOverride.len > 0 and absolutePath(cwdOverride) != cwd):
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: "start a selected attempt at the product root"))
+    receiptRoot = absolutePath(activeJournalRoot(root))
+    let path = attemptReceiptPath(receiptRoot, label.get)
+    if fileExists(path) or dirExists(path) or symlinkExists(path):
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: "attempt already published: " & path))
+    capture = beginAttempt(label.get)
   if flags.backend.len > 0 and flags.backend notin ["charon", "kani"]:
     return err(CliError(kind: CliOutcome.INVALID_INPUT,
       msg: "[AXIOM] --backend must be one of: charon, kani"))
@@ -7865,6 +7916,7 @@ proc runAxiomEngineCli*(
   if taskRes.isErr():
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: taskRes.error))
   var task = taskRes.get()
+  task.attemptCapture = capture
   task.propositionIntake = propositionIntake
 
   # §10 source-root precedence: --project-abs-path > cwdOverride > getCurrentDir()
@@ -7903,6 +7955,17 @@ proc runAxiomEngineCli*(
   logStage(skReport, "", "commit completed", elapsedMs=int((getMonoTime().ticks - commitStartMs) div 1_000_000))
   if commitRes.isErr():
     return err(CliError(kind: CliOutcome.INTERNAL_ERROR, msg: commitRes.error))
+
+  if not capture.isNil:
+    let published = publishAttempt(receiptRoot, capture, proofReport.selectedUnits,
+      proofReport.selectedScopeDigest, proofReport.canonicalRunResult, proofReport.runSubject)
+    if published.isErr:
+      return err(CliError(kind: CliOutcome.INTERNAL_ERROR, msg: published.error))
+    proofReport.logLines.add("Selected attempt " & flags.runId & "/" & flags.runAttempt &
+      " seal: " & published.get)
+    reportJson["selectedAttempt"] = %*{"runId": flags.runId, "attempt": flags.runAttempt,
+      "seal": published.get}
+    proofReport.outputJson = renderJsonMultiline(reportJson)
 
   # §10/D3: subject identity projection in runtimeMeta (excluded from canonical byte-comparison).
   if projectAbs.len > 0:

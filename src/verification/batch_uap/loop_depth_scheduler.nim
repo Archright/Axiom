@@ -211,7 +211,8 @@ proc writeParallelCertificate(
   vaultDir: string;
   nodeIdStr: string;
   res: var ParallelNodeResult;
-  workUnitIdentities: Table[string, WorkUnitIdentity]
+  workUnitIdentities: Table[string, WorkUnitIdentity];
+  onWritten: CertificateWriteObserver
 ): tuple[wroteOk: bool, path: string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if not res.hasCertInput or res.certInput.status != orchestrationVerified:
     return
@@ -223,7 +224,8 @@ proc writeParallelCertificate(
     irHash = ci.irHash, vacuityProven = ci.vacuityProven,
     negativeTestResult = false,
     workUnitIdentity = (if workUnitIdentities.hasKey(nodeIdStr):
-      some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)))
+      some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)),
+    onWritten = onWritten)
   if wroteOk:
     result.wroteOk = true
     result.path = vaultDir / (ci.irHash & ".json")
@@ -595,7 +597,8 @@ proc runParallelDepthBatchUap*(
   progressSink: BatchUapProgressSink;
   collectedRefactorTasks: var seq[RefactorTask];
   workUnitIdentities: Table[string, WorkUnitIdentity];
-  reuseContext: ReuseVerificationContext
+  reuseContext: ReuseVerificationContext;
+  onWritten: CertificateWriteObserver = nil
 ): bool {.raises: [CatchableError].} =  ## returns true to continue, false if depth failed
   # Build request lookup table for O(1) access
   let requestMap = buildRequestMap(requests)
@@ -728,7 +731,7 @@ proc runParallelDepthBatchUap*(
     # sequential driver applies (loop_driver), BEFORE the progress label, the
     # log line, and the report row are emitted — every downstream consumer of
     # the node verdict sees the reclassified label on both lanes.
-    let certWrite = writeParallelCertificate(vaultDir, sorterNodeIdString(item.nodeId), results[idx], workUnitIdentities)
+    let certWrite = writeParallelCertificate(vaultDir, sorterNodeIdString(item.nodeId), results[idx], workUnitIdentities, onWritten)
 
     # Progress callback
     if progressSink != nil:
