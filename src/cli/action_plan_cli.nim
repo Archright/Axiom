@@ -27,8 +27,8 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
     ),
     CommandHelpEntry(
       name: "ax report",
-      usage: "[--json] | --upstream [--state-file <path>] [--dry-run] [--json]",
-      description: "Generate verification report, ASI metrics, and certificate status. --upstream files upstream GitHub issues for reportable bug findings (trusted executor; GitHub accessed only through the native gh client; --dry-run runs the full preflight, fingerprint and duplicate check without any external write)."
+      usage: "[--json] [--state-file <path>] [--canonical-digest] | --upstream [--state-file <path>] [--dry-run] [--json]",
+      description: "Generate verification report from persisted proof state. --json exposes metrics.vkd (canonical VKD); default text renders the same metrics.vkd and labels node summary/tierCounts telemetry separately; --canonical-digest prints only the canonical projection digest. --upstream files upstream GitHub issues for reportable bug findings (trusted executor; GitHub accessed only through the native gh client; --dry-run runs the full preflight, fingerprint and duplicate check without any external write)."
     ),
     CommandHelpEntry(
       name: "ax topology",
@@ -52,8 +52,8 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
     ),
     CommandHelpEntry(
       name: "ax cert",
-      usage: "[show|verify|export|reconcile|reconcile-selected]",
-      description: "Generate or inspect proof certificates from the reasoning ledger."
+      usage: "[show|verify [--kernel] <path>|export|reconcile|reconcile-selected]",
+      description: "Inspect or verify proof certificates. verify checks recorded bytes and the local TrustCommit journal binding without re-executing kernels; verify --kernel additionally re-executes embedded Lean/Z3 artifacts; export/reconcile are separate certificate projections."
     ),
     CommandHelpEntry(
       name: "ax shadow",
@@ -147,8 +147,8 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
     ),
     CommandHelpEntry(
       name: "ax verify",
-      usage: "[<claims-dir>]",
-      description: "Verify/replay stored Claims/Attestations/Certificates — append-store claims, cert integrity, and replay engine."
+      usage: "<cert-path>",
+      description: "Read-only certificate closure check of one persisted certificate file: currentness, identity digest, attestation, local TrustCommit journal binding, and replay-input/equality checks. Does not re-execute kernels (see ax cert verify --kernel). Exit 4 reports the currentness check returned NOT_CURRENT before those later checks ran."
     ),
     CommandHelpEntry(
       name: "ax status",

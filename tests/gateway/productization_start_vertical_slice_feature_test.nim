@@ -166,6 +166,11 @@ type RunVectors = object
   proveExit: int
   reportExit: int
   reportProjection: string
+  reportText: string
+  vkdVerified: int
+  vkdTotal: int
+  vkdRatio: float
+  nodeVerified: int
   certDigest: string
   vaultCertDigest: string
   provenanceDigest: string
@@ -254,6 +259,13 @@ proc captureRun(repo, binary: string; runN: int): tuple[v: RunVectors, certPath:
   let doc = parseJson(report.outBytes)
   result.v.reportProjection = projectionDigest(doc)
   result.v.schemaVersion = doc{"schemaVersion"}.getStr("")
+  let vkd = doc{"metrics"}{"vkd"}
+  result.v.vkdVerified = vkd{"verified"}.getInt(-1)
+  result.v.vkdTotal = vkd{"total"}.getInt(-1)
+  result.v.vkdRatio = vkd{"ratio"}.getFloat(-1.0)
+  result.v.nodeVerified = doc{"summary"}{"verified"}.getInt(-1)
+  let reportText = runCli(binary, @["report", "--state-file", "ax_report_state.json"], smokeDir)
+  result.v.reportText = reportText.outBytes
   result.v.certDigest = certFileDigest(repo)
   var prov: seq[string] = @[]
   collectProvenance(doc, prov)
@@ -274,6 +286,11 @@ proc replayEqual(a, b: RunVectors): bool =
   a.proveExit == b.proveExit and
   a.reportExit == b.reportExit and
   a.reportProjection == b.reportProjection and
+  a.reportText == b.reportText and
+  a.vkdVerified == b.vkdVerified and
+  a.vkdTotal == b.vkdTotal and
+  a.vkdRatio == b.vkdRatio and
+  a.nodeVerified == b.nodeVerified and
   a.certDigest == b.certDigest and
   a.vaultCertDigest == b.vaultCertDigest and
   a.provenanceDigest == b.provenanceDigest and
@@ -307,6 +324,18 @@ suite "productization vertical slice — START-A closure + START-B deterministic
     check v1.v.reportExit == 1
     check v1.v.schemaVersion == "axiom.report.v1"
     check v1.v.reportProjection.len == 64     # sha256
+
+  test "START-A2: report text uses canonical metrics.vkd and separates node telemetry":
+    check v1.v.vkdTotal > 0
+    let vkdPct = formatFloat(v1.v.vkdRatio * 100.0, ffDecimal, 1)
+    check v1.v.reportText.contains("VKD — Verified Kernel Density (Kernel Only)")
+    check v1.v.reportText.contains("   - Verified Symbols : " & $v1.v.vkdVerified)
+    check v1.v.reportText.contains("   - VKS (Verifiable Kernel Scope)    : " & $v1.v.vkdTotal)
+    check v1.v.reportText.contains(vkdPct & "% Verified")
+    check v1.v.reportText.contains("   - Coverage Ratio  : " & $v1.v.vkdRatio)
+    check v1.v.reportText.contains("Node telemetry (summary; not VKD)")
+    check v1.v.reportText.contains("   - Verified Nodes : " & $v1.v.nodeVerified)
+    check v1.v.nodeVerified != v1.v.vkdVerified
 
   test "START-B: 3 identical runs produce identical replay vectors":
     let v2 = captureRun(repo, binary, 2)

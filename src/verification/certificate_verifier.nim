@@ -434,12 +434,11 @@ proc verifyCertificateClosureNode*(
   let root = if projectRoot.len > 0: projectRoot else: resolveRepoRoot()
   let dv = isDeepVerified(certNode, certPath, entry, root)
   if dv == dvcNotCurrent:
-    # Artifact is structurally valid (fingerprint, identityDigest, attestation
-    # all pass) but the cert is not current product truth — different
-    # toolchain / execution-contract lineage.  This is NOT a failure;
-    # it is a compatibility classification.
+    # Currentness check returned dvcNotCurrent before identity, attestation,
+    # journal, and replay checks. This is not a validity or integrity verdict.
     return CertClosureResult(status: ccsNotCurrent,
-      detail: "artifact is valid but not current product truth (toolchain/lineage mismatch): " & $dv)
+      detail: "currentness check returned " & $dv &
+        " (not current product truth); identity, attestation, journal, and replay checks were not run")
   if dv != dvcSuccess:
     return CertClosureResult(status: ccsNotDeepVerified, detail: "deep verification failed: " & $dv)
 

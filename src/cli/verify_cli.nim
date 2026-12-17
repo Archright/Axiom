@@ -128,10 +128,9 @@ proc runVerifyCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Axiom
       echo "[verify] VERIFIED — semanticHash=" & res.semanticHash
       return 0
     of ccsNotCurrent:
-      # Artifact is structurally valid but not current product truth.
-      # Exit code 4 (NOT_CURRENT) distinguishes this from a genuine
-      # integrity failure (exit 1 / VERIFICATION_FAILURE).
-      echo "[verify] NOT CURRENT — artifact is valid but not current product truth: " & res.detail
+      # Currentness check returned NOT_CURRENT before identity, attestation,
+      # journal, and replay checks. Exit 4 is not a validity or integrity verdict.
+      echo "[verify] NOT CURRENT — " & res.detail
       return 4
     of ccsJournalBindingAbsent, ccsJournalRequired:
       echo "[verify] FAILED (" & $res.status & "): " & res.detail

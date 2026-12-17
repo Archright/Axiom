@@ -425,6 +425,7 @@ semantic equality 정의 — raw artifact byte equality 아님:
 - 분자 `|VKS ∩ certGreen|` 는 **`isVkdAdmissible` 만 사용**한다.
 - **`isDeepVerified`(broad)는 VKD numerator에 사용 금지** — `isDeepVerified`는 더 넓은 증명 범위를 의미하며, VKD 분자로 쓰면 VKD가 과장되다.
 - **실측값 (Phase 3 완료, 2026-08-17)**: `ax report --json` → `metrics.vkd` = **0/23 = 0.0%** (HEAD 이후 변경 트리 기준, `getCanonicalVkdMetrics` 단일 projection). 이 값은 측정 truth이며 목표가 아니다. 과거 문서의 21.7% (5/23) 주장은 certGreen 자격 조건 강화(`isVkdAdmissible` 도입, v33) 전 산출로 **현재 계약 정의에서는 재현되지 않는다** — `metrics.vkd`만이 판정 수치다. AGENTS.md §0.11의 `vkd (5/23 ≈ 21.7%)` 기재는 **rev.3.1 승인 (2026-08-17)으로 값 제거 완료** — 값 대신 "VKD is derived exclusively from the canonical verification-density projection. Do not treat historical, documented, or cached VKD values as authoritative." 원칙 블록으로 교체됨.
+- **Distinct judgments (non-interchangeable)**: node grade and `summary.tierCounts` classify per-node outcomes (§7b); canonical VKD is only `metrics.vkd` (JSON and text read the same measured `verified`/`total`/`ratio`, while text labels `summary` node telemetry separately); plain `ax verify` / `ax cert verify` check recorded bytes and the local TrustCommit journal binding without re-executing kernels; `ax cert verify --kernel` re-executes embedded Lean/Z3 artifacts after closure; `ax report --canonical-digest` computes only the canonical projection digest. None of these is a substitute for another.
 
 ---
 
@@ -510,7 +511,7 @@ v1 exit contract = **5-state (4-state + `NOT_CURRENT`) + non-contract signal**. 
 | `verification-failure` | `1` | **Verification claims not established** — canonical verdict `FAIL`, `BLOCKED`, `INCONCLUSIVE`; or the verdict block is missing, malformed, or contradicts its `gateVerdict` projection; or the rust lane has any `unknown`/`error`/`failed`/timeout target | ONE rule: `src/core/utils/decision_algebra.nim` `projectRunOutcome` reads only `runOutcome.verdict` and its `gateVerdict` projection: `PASS → CONTINUE`, `FAIL → BLOCK`, everything else (incl. `BLOCKED`, `INCONCLUSIVE`, absent, malformed, contradictory) `→ UNRESOLVED`. `summary` counts are telemetry and are never read — a count cannot establish a claim and an absent count is not zero success. `ax prove` consumes it after the canonical report is finalized; `ax report --json` consumes it at the same single function. BLOCK and UNRESOLVED stay distinct on the decision axis while both project to exit `1`. Topology preview is a separate execution path, not an inference from `summary.topologyScanComplete`. | `ax prove` → `1`; `ax report --json` → `1` | **SATISFIED (one rule, prove+report)** — 검증: `tests/unit/wf_runners_exit_code_test.nim`, `tests/unit/test_readiness_outcome_test.nim`, `tests/unit/report_engine_test.nim` |
 | `invalid-input` | `3` | CLI argument / schema error | `1` — parser path `quit(1)` (`src/cli/action_plan_cli.nim:233`, `:242`) | `3` | **OPEN-ITEM** — deferred to post-v1; current `1` documented as-is |
 | `internal-error` | `2` | Normal-classifiable internal error (Nim unhandled exception 기본) | `139` (SIGSEGV) — observed; no handler installed at CLI boundary | `2` | **OPEN-ITEM** — SIGSEGV is a BUG state, not a contract state |
-| `not-current` | `4` | Artifact is structurally valid but not current product truth (stale toolchain / execution contract) | `ax verify <cert>` — not a failure: the artifact is valid, the contract it was taken under is not (`src/core/utils/decision_algebra.nim` `isCurrent`) | `4` | **SATISFIED** — 검증: `tests/unit/cli_outcome_test.nim` |
+| `not-current` | `4` | Currentness check returned `NOT_CURRENT` (`dvcNotCurrent`); later checks were not run | `ax verify <cert>` / `ax cert verify <cert>` — returns `ccsNotCurrent` before identity, attestation, journal, and replay checks; exit 4 is not a validity or integrity verdict (`src/verification/certificate_verifier.nim`, `src/cli/verify_cli.nim`, `src/cli/cert_cli.nim`) | `4` | **SATISFIED** — checks: `tests/unit/cli_outcome_test.nim`, `tests/cli/test_cert_cli.nim` |
 
 **Non-contract signal (out-of-contract failure):** **Uncaught process signal (SIGSEGV=139 등) = out-of-contract failure** — 5-state의 일원이 아니다. supported execution에서 관측되면 R5/R8 FAIL로 기록한다. signal→exit-code 변환 shim 신설 금지 (signal은 계약 상태가 아니며, 변환 shim은 theater risk).
 
@@ -524,7 +525,7 @@ v1 exit contract = **5-state (4-state + `NOT_CURRENT`) + non-contract signal**. 
 | `1` | VERIFICATION_FAILED (verification-failure) |
 | `2` | INTERNAL_ERROR (normal-classifiable internal error에 한함 — Nim unhandled exception 기본) |
 | `3` | INVALID_INPUT |
-| `4` | NOT_CURRENT (valid artifact, not current product truth) |
+| `4` | NOT_CURRENT (currentness check returned NOT_CURRENT before identity, attestation, journal, and replay checks; not a validity verdict) |
 | signal (e.g. 139) | out-of-contract failure — 5-state 밖 |
 | panic abort (observed `1`) | out-of-contract termination — outside the 5-state model (no canonical `runOutcome` exists, so the observed `1` is NOT `VERIFICATION_FAILED`) |
 
