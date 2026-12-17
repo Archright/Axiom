@@ -1,188 +1,185 @@
 name: observer-manifest-consistency
 
-# observation-only workflow - a non-authoritative observer under decision #20 reading of #13(6)
-# ("an observation-only workflow that is not required and has contents: read is not an authority surface").
-# Not a required check - blocks no merge - on promotion decisions the Owner runs the aggregation
-# command and collects evidence (ADR-0033 promotion rules, decisions #19(c)/#20).
-#
-# Gate A alignment: the judge (manifest-consistency-gate) is built from B, and the target tree is
-# read only as DATA (_candidate - "no execution from the H tree").
-# Identity (re-derived, decision #20(c)): record B/H/event in the payload and, when counting,
-# assert only H:observation.yml == B:observation.yml + gateSourceBlobOid.
-#
-# No-authority proof: triggers = pull_request + merge_group only (no dispatch/push),
-# top-level permissions = contents: read only, all external uses: are commit-SHA pinned
-# (repo policy sha_pinning_required). ADR-0025 Amendment B: keep main merge-event
-# execution at 0 - `push: main` forbidden.
-
 on:
-  pull_request:
-    branches: [main]
-  merge_group:
-    types: [checks_requested]
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Full lowercase commit SHA reachable from a branch of this repository
+        type: string
+        required: true
 
 permissions:
   contents: read
 
-# B3 lesson (admission-check.yml:158-181): the group key must be scoped by event_name.
-# cancel-in-progress: false - a canceled round is classified as OBSERVER-FAULT (uncounted +
-# consecutive break), so do not cancel if round evidence must be preserved (decision #19(c)(1)).
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.merge_group.head_sha || github.sha }}
-  cancel-in-progress: false
-
 jobs:
   observe:
-    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    environment: observer-main
+    cache-mode: none
+    timeout-minutes: 25
+    env:
+      B: ${{ github.sha }}
+      H: ${{ inputs.candidate_sha }}
     steps:
-      - name: "[observe] Checkout executor tree = B (base.sha, workspace root — judge source)"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (repo sha-pin)
-        with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          fetch-depth: 0
-
-      - id: setup
-        uses: ./.github/actions/setup-axiom-toolchain
-        with:
-          cache-save-enabled: 'false'
-          cache-build-source: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          provision-scope: 'full'
-
-      - name: "[observe] Checkout candidate = H (subject tree, data-only path)"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (repo sha-pin)
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-          path: _candidate
-
-      # -- [s5] Supply-mode judgment (J3 section 3.1 supply reuse - same idiom as the
-      # [s5] step in admission-check.yml) --
-      # The B-restore chain in setup-axiom-toolchain above is exact-key restore -> trusted-input
-      # fingerprint verify (identity re-derivation + per-item sha256) -> semantic provenance
-      # probe (all 4 restored ci-compile binaries --check-provenance); the verify/
-      # probe FAIL path deletes the restored artifacts (fail-closed). Therefore b-cache-hit=true
-      # AND bin/ax executable = the verified supply is intact. On HIT,
-      # config/integrity.nims:100-104 require bin/ax existence for every nim c in the
-      # src/gate and tests domains, already satisfied, so skip the full nimble build
-      # compile (HIT = verified computation SUPPLY REUSE - cache is acceleration,
-      # never evidence). Otherwise (B miss, or restored artifacts discarded by verify/probe FAIL)
-      # keep the prior cold path. An explicit verdict line is mandatory - the platform counts
-      # a skipped step as success, so a silent skip is theater (section 0.9). The verdict itself is
-      # always recomputed on both paths in the step below (J3: verdicts are always recomputed).
-      - name: "[s5] Supply-mode judgment (verified bin/ax HIT = supply reuse / else cold build)"
-        id: s5-supply
+      - name: Require an explicit dispatch of the main workflow
         env:
-          B_CACHE_HIT: ${{ steps.setup.outputs.b-cache-hit }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
         run: |
           set -euo pipefail
-          if [ "$B_CACHE_HIT" = "true" ] && [ -x bin/ax ]; then
-            echo "mode=skip" >> "$GITHUB_OUTPUT"
-            echo "SUPPLY REUSE — verified bin/ax restored; nimble build skipped (J3 §3.1)"
-          else
-            echo "mode=build" >> "$GITHUB_OUTPUT"
-            echo "OBSERVER COLD BUILD — verified supply absent; building (cache is acceleration, never evidence)"
-          fi
+          export LC_ALL=C
+          [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF == refs/heads/main && $DEFAULT_BRANCH == main ]]
+          [[ $GITHUB_REPOSITORY == Archright/Axiom && $WORKFLOW_REF == "$GITHUB_REPOSITORY/.github/workflows/observation.yml@refs/heads/main" ]]
+          [[ $B == "$WORKFLOW_SHA" && $B =~ ^[0-9a-f]{40}$ && $H =~ ^[0-9a-f]{40}$ ]]
 
-      - name: "[observe] Observe (3-state verdict → job conclusion mapping)"
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          B_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          H_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-          A_CACHE_HIT: ${{ steps.setup.outputs.a-cache-hit }}
-          S5_MODE: ${{ steps.s5-supply.outputs.mode }}
+      - name: Check out only the trusted base into the workspace
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+
+      - name: Verify the base and candidate commit identities
         run: |
-          set -uo pipefail
-          # 3-state -> job conclusion mapping (single step - decision #19(c)): PASS -> 0,
-          # WOULD-BLOCK -> ::warning::+0, FAULT -> ::error::+1 (non-required red = Owner signal,
-          # merge not blocked - required=1 unchanged). E-A counting reads only the payload, not the job conclusion.
-          GATE="$GITHUB_WORKSPACE/bin/manifest_consistency_gate"
-          PAYLOAD_DIR="$RUNNER_TEMP/observer-payload"
-          mkdir -p "$PAYLOAD_DIR"
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= LC_ALL=C
+          [[ $(git rev-parse --verify HEAD) == "$B" && $(git cat-file -t "$H") == commit ]]
+          owner_ref=$(git for-each-ref --count=1 --format='%(objectname)' --contains="$H" refs/remotes/origin/)
+          [[ $owner_ref =~ ^[0-9a-f]{40}$ ]]
 
-          emit_payload() {
-            # $1=verdict $2=fault_cause $3=violations_json $4=rc
-            local verdict="$1" cause="$2" vio="$3" rc="$4"
-            local gate_src_oid h_wfb b_wfb identity_ok
-            if ! gate_src_oid="$(git -C "$GITHUB_WORKSPACE" rev-parse "$B_SHA:src/gate/runners/manifest_consistency_gate.nim" 2>/dev/null)"; then
-              emit_payload "OBSERVER-FAULT" "gate" "[]" "1"
-              echo "::error::[observation] OBSERVER-FAULT (gate) — gateSourceBlobOid unresolvable (fail-closed)"
-              exit 1
-            fi
-            if ! h_wfb="$(git -C "$GITHUB_WORKSPACE/_candidate" rev-parse "HEAD:.github/workflows/observation.yml" 2>/dev/null)"; then
-              h_wfb="ABSENT"
-            fi
-            if ! b_wfb="$(git -C "$GITHUB_WORKSPACE" rev-parse "$B_SHA:.github/workflows/observation.yml" 2>/dev/null)"; then
-              b_wfb="ABSENT"
-            fi
-            identity_ok="false"
-            if [ "$h_wfb" = "$b_wfb" ] && [ "$h_wfb" != "ABSENT" ]; then identity_ok="true"; fi
-            cat > "$PAYLOAD_DIR/payload.json" <<EOF
-          {"schemaVersion":1,"event":"$EVENT_NAME","B":"$B_SHA","H":"$H_SHA","verdict":"$verdict","violations":$vio,"judgmentKey":"manifest-consistency|$B_SHA|$H_SHA","fault_cause":"$cause","gateSourceBlobOid":"$gate_src_oid","workflowBlobAtH":"$h_wfb","workflowBlobAtB":"$b_wfb","identityOk":$identity_ok,"aCacheHit":"$A_CACHE_HIT","rc":$rc,"runAttempt":${{ github.run_attempt }}}
-          EOF
-          }
+      - uses: ./.github/actions/setup-axiom-toolchain
+        with:
+          cache-build-source: ${{ github.sha }}
+          cache-save-enabled: 'false'
+          provision-scope: full
 
-          # -- judge = built from B (Gate A) --
-          # config/integrity.nims requires bin/ax before every nim c in the src/gate and tests
-          # domains (config/integrity.nims:100-104, tests/config.nims:8-12)
-          # - if the [s5] verdict is not a skip, a preceding nimble build that satisfies this
-          # requirement is needed (measured 2026-10-10: without bin/ax it fails closed with
-          # "[Integrity Violation] bin/ax is missing"). On skip, the verified B supply (bin/ax)
-          # already exists, so reuse it without a bootstrap recompile (J3 section 3.1 - the verdict is
-          # always recomputed). nimble build failure = supply establishment failure -> OBSERVER-FAULT.
-          if [ "$S5_MODE" != "skip" ]; then
-            set +e
-            nimble build > "$PAYLOAD_DIR/bootstrap.log" 2>&1
-            boot_rc=$?
-            set -e
-            if [ "$boot_rc" -ne 0 ]; then
-              emit_payload "OBSERVER-FAULT" "toolchain" "[]" "$boot_rc"
-              echo "::error::[observation] OBSERVER-FAULT (toolchain) — nimble build failed (fail-closed)"
-              exit 1
-            fi
-          fi
-          set +e
-          nim c -d:danger --hints:off -o:"$GATE" src/gate/runners/manifest_consistency_gate.nim > "$PAYLOAD_DIR/build.log" 2>&1
-          build_rc=$?
-          set -e
-          if [ "$build_rc" -ne 0 ]; then
-            emit_payload "OBSERVER-FAULT" "toolchain" "[]" "$build_rc"
-            echo "::error::[observation] OBSERVER-FAULT (toolchain) — gate build from B failed (fail-closed)"
-            exit 1
-          fi
+      - name: Build the static judge from B before materializing H
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/manual-observer"
+          judge="$RUNNER_TEMP/manual-observer/judge"
+          make -f ci/checker.mk ci-compile-hermetic-measure
+          AXIOM_HERMETIC_BUILDING=1 nim c -d:danger --skipUserCfg --hints:off --passL:-static \
+            --nimcache:"$RUNNER_TEMP/manual-observer/nimcache" -o:"$judge" src/gate/runners/manifest_consistency_gate.nim
+          readelf -lW "$judge" > "$RUNNER_TEMP/manual-observer/segments"
+          readelf -dW "$judge" > "$RUNNER_TEMP/manual-observer/dynamic"
+          if grep -Eq 'INTERP' "$RUNNER_TEMP/manual-observer/segments" || grep -Fq '(NEEDED)' "$RUNNER_TEMP/manual-observer/dynamic"; then exit 1; fi
+          sha256sum "$judge" > "$RUNNER_TEMP/manual-observer/judge.sha256"
 
-          # -- observation: the target tree (_candidate) is DATA-only - execution is the B-built judge only --
-          set +e
-          ( cd _candidate && "$GATE" --json > "$PAYLOAD_DIR/verdict.json" 2> "$PAYLOAD_DIR/verdict.stderr" )
-          rc=$?
-          set -e
+      - name: Project regular candidate blobs with Git, without hooks or content conversion
+        run: |
+          set -euo pipefail
+          umask 077
+          S="$RUNNER_TEMP/manual-observer"; W="$S/subject"; D="$S/objects.git"
+          mkdir -m 700 -- "$W" "$S/home"
+          source_objects=$(git rev-parse --path-format=absolute --git-path objects)
+          export HOME="$S/home" XDG_CONFIG_HOME="$S/home" LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_ATTR_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 GIT_ALLOW_PROTOCOL=
+          /usr/bin/git init -q --bare --template= "$D"
+          export GIT_ALTERNATE_OBJECT_DIRECTORIES="$source_objects"
+          g() { /usr/bin/git -C "$W" --git-dir="$D" --work-tree="$W" -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null -c core.autocrlf=false "$@"; }
+          exec 2>"$S/projection.stderr"
+          tree=$(g rev-parse --verify "$H^{tree}")
+          [[ $(g cat-file -t "$H") == commit && $tree =~ ^[0-9a-f]{40}$ ]]
+          (ulimit -f 16384; g ls-tree -rlzt --full-tree "$tree" > "$S/inventory")
+          /usr/bin/python3 -IB - "$S" <<'PY'
+          import re, sys
+          from pathlib import Path
+          s = Path(sys.argv[1]); rows = (s/'inventory').read_bytes().split(b'\0', 12001)
+          def require(ok):
+              if not ok: raise SystemExit('unsupported or incomplete candidate tree')
+          require(1 < len(rows) <= 12001 and not rows[-1])
+          dirs, seen, parents, total = {b''}, set(), set(), 0
+          with (s/'index.want').open('xb') as index, (s/'names').open('xb') as names:
+              for row in rows[:-1]:
+                  header, tab, path = row.partition(b'\t')
+                  match = re.fullmatch(rb'(040000 tree|100(?:644|755) blob) ([0-9a-f]{40}) +(-|[0-9]{1,10})', header)
+                  require(tab and match and 0 < len(path) <= 1024 and path not in seen)
+                  parts = path.split(b'/'); parent = path.rpartition(b'/')[0]
+                  require(len(parts) <= 32 and parent in dirs and parts[0].lower() != b'.axiom-observer-judge')
+                  require(all(0 < len(p) <= 255 and p.lower() not in (b'.', b'..', b'.git') for p in parts))
+                  require(not re.search(rb'[\x00-\x1f\x7f:\\]', path))
+                  seen.add(path); parents.add(parent)
+                  kind, oid, size = match.groups()
+                  if kind == b'040000 tree':
+                      require(size == b'-'); dirs.add(path); continue
+                  require(size != b'-' and int(size) <= 8 * 1024**2)
+                  total += int(size); require(total <= 128 * 1024**2)
+                  index.write(kind[:6] + b' ' + oid + b' 0\t' + path + b'\0'); names.write(b'./' + path + b'\n')
+          require(not (dirs - {b''} - parents))
+          PY
+          mkdir -p -- "$D/info"
+          printf '%s\n' '* -filter -ident -text -eol -crlf -working-tree-encoding' > "$D/info/attributes"
+          g read-tree "$tree"
+          g ls-files --stage -z > "$S/index.have"; cmp -s "$S/index.want" "$S/index.have"
+          g ls-files --format='%(objectname)' > "$S/oids"
+          (umask 022; g checkout-index --all)
+          find "$W" -type f -exec chmod 0444 -- {} +
+          g hash-object --no-filters --stdin-paths < "$S/names" > "$S/hashes"
+          cmp -s "$S/oids" "$S/hashes"
+          invalid=$(find "$W" \( \( ! -type f ! -type d \) -o \( -type f -perm /111 \) \) -printf x -quit)
+          [[ -z $invalid ]]
+          chmod 0755 "$W"
 
-          if ! jq -e . "$PAYLOAD_DIR/verdict.json" > /dev/null 2>&1; then
-            emit_payload "OBSERVER-FAULT" "gate" "[]" "$rc"
-            echo "::error::[observation] OBSERVER-FAULT (gate) — verdict JSON absent/unparseable (fail-closed)"
-            exit 1
-          fi
-          verdict="$(jq -r '.verdict // empty' "$PAYLOAD_DIR/verdict.json")"
-          vio="$(jq -c '.violations // []' "$PAYLOAD_DIR/verdict.json")"
-          case "$verdict" in
-            PASS)
-              emit_payload "PASS" "" "$vio" "$rc"
-              echo "[observation] PASS"
-              exit 0 ;;
-            WOULD-BLOCK)
-              emit_payload "WOULD-BLOCK" "" "$vio" "$rc"
-              echo "::warning::[observation] WOULD-BLOCK — $vio"
-              exit 0 ;;
-            *)
-              emit_payload "OBSERVER-FAULT" "gate" "$vio" "$rc"
-              echo "::error::[observation] OBSERVER-FAULT (gate) — unknown verdict token '$verdict'"
-              exit 1 ;;
+      - name: Run only the static B judge inside the read-only H root
+        id: judge
+        run: |
+          set -euo pipefail
+          S="$RUNNER_TEMP/manual-observer"; W="$S/subject"
+          sha256sum -c "$S/judge.sha256" >/dev/null
+          install -m 0555 -- "$S/judge" "$W/.axiom-observer-judge"
+          cmp -s "$S/judge" "$W/.axiom-observer-judge"
+          rc=0
+          (ulimit -c 0; ulimit -f 4096; ulimit -v 1048576; timeout -k 5 60 \
+            sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C \
+            /usr/bin/unshare --net --mount --fork --kill-child --propagation private \
+            /bin/bash -euc '
+              cd /
+              mount -ni --bind -- "$1" "$1"
+              mount -ni -o remount,bind,ro,nosuid,nodev -- "$1"
+              opts=$(findmnt -rn -M "$1" -o VFS-OPTIONS)
+              [[ ,$opts, == *,ro,* && ,$opts, == *,nosuid,* && ,$opts, == *,nodev,* ]]
+              exec /usr/bin/env -i HOME=/ PATH=/nonexistent LC_ALL=C /usr/bin/setpriv --no-new-privs \
+                /usr/sbin/chroot --userspec=+65534:+65534 --groups= "$1" /.axiom-observer-judge --json
+            ' observer "$W" </dev/null) > "$S/verdict.json" 2> "$S/judge.stderr" || rc=$?
+          jq -se --argjson rc "$rc" '
+            length == 1 and (.[0] | type == "object" and (.judgmentKey | startswith("manifest-consistency-gate|")) and
+              (.violations | type == "array" and all(.[]; type == "string")) and
+              ((.verdict == "PASS" and $rc == 0 and .violations == [] and .fault_cause == "") or
+               (.verdict == "WOULD-BLOCK" and $rc == 1 and (.violations | length > 0) and .fault_cause == "") or
+               (.verdict == "OBSERVER-FAULT" and $rc == 1 and .fault_cause == "gate")))' "$S/verdict.json" >/dev/null
+          export LC_ALL=C GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
+          bTree=$(git rev-parse --verify "$B^{tree}"); hTree=$(git rev-parse --verify "$H^{tree}")
+          gateBlob=$(git rev-parse --verify "$B:src/gate/runners/manifest_consistency_gate.nim")
+          workflowBlob=$(git rev-parse --verify "$B:.github/workflows/observation.yml")
+          for oid in "$gateBlob" "$workflowBlob"; do [[ $oid =~ ^[0-9a-f]{40}$ && $(git cat-file -t "$oid") == blob ]]; done
+          [[ $bTree =~ ^[0-9a-f]{40}$ && $hTree =~ ^[0-9a-f]{40}$ ]]
+          digest=$(cut -d' ' -f1 "$S/judge.sha256"); [[ $digest =~ ^[0-9a-f]{64}$ ]]
+          mkdir -m 700 "$S/evidence"
+          jq -n --slurpfile gate "$S/verdict.json" --arg B "$B" --arg H "$H" --arg ref "$GITHUB_REF" \
+            --arg workflow "$GITHUB_WORKFLOW_REF" --arg workflowSha "$GITHUB_WORKFLOW_SHA" \
+            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --argjson rc "$rc" \
+            --arg bTree "$bTree" --arg hTree "$hTree" --arg gateBlob "$gateBlob" \
+            --arg workflowBlob "$workflowBlob" --arg digest "$digest" \
+            '{schemaVersion:2,event:"workflow_dispatch",promotionEligible:false,repository:env.GITHUB_REPOSITORY,ref:$ref,
+              B:$B,H:$H,baseTree:$bTree,candidateTree:$hTree,workflowRef:$workflow,workflowSha:$workflowSha,
+              workflowBlobAtB:$workflowBlob,gateSourceBlobOid:$gateBlob,judgeSha256:$digest,runId:$run,runAttempt:$attempt,
+              rc:$rc,verdict:$gate[0].verdict,gate:$gate[0]}' > "$S/evidence/payload.json"
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+          case "$(jq -r .verdict "$S/verdict.json")" in
+            PASS) echo 'Manual diagnostic: PASS' ;;
+            WOULD-BLOCK) echo '::warning::Manual diagnostic: WOULD-BLOCK (advisory)' ;;
+            *) echo '::error::Manual diagnostic: OBSERVER-FAULT'; exit 1 ;;
           esac
 
-      - name: "[observe] Upload observer payload"
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (repo sha-pin)
+      - name: Upload attempt-bound manual diagnostic
+        if: ${{ !cancelled() && steps.judge.outputs.publish == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: observer-payload-${{ github.event.merge_group.head_sha || github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/observer-payload/payload.json
+          name: manual-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/manual-observer/evidence/payload.json
           if-no-files-found: error
           retention-days: 30

@@ -172,3 +172,48 @@ authority 현행 유지)·#13(6)(정기 재검증 automation 미신설)은 모�
 *작성일: 2026-10-09. 개정: 2026-10-10(효력 개시 마커·E-A/E-B·판정 주체·증거 수명
 명문화). Accepted — Slice 0 권한 선언. Residual Limits ①~④는 해소된 것으로
 취급하지 않는다.*
+
+## Owner amendment: manual manifest observation (2026-12-17)
+
+When the v120 body lands, neither `pull_request` nor `merge_group` will schedule
+this manifest-consistency observer. The Owner accepts the loss of continuous
+independent evidence from a judge built at base B and run on candidate H.
+`static-gates` still builds the gate from the candidate and remains a prerequisite
+of `readiness-verdict`; it does not provide the independent B-on-H comparison.
+
+For this observer the N=3 consecutive merge-group promotion rule and the K=3
+fault-streak report are retired, not satisfied. A manual run is not a round:
+its payload (`promotionEligible: false`) is diagnostic only, never admission
+or promotion evidence, even after three identical results. No run means no
+observation, not PASS. The general promotion rule, including the evidence and
+Owner approval it requires, remains in force for future gates that adopt it.
+`config/policy/observation_gates.json` stays unchanged as a historical record
+of the observed gate. It neither schedules jobs nor authorizes promotion.
+Git history retains the collector; the [cutover record](../evidence/ci_epoch_record_observation_retire_2026-12-17.md)
+retains the pre-cutover payload and its digest.
+
+The manual diagnostic uses the main workflow and judge at the dispatch SHA (B);
+the operator supplies a full candidate commit SHA (H) as data, not executable
+code. GitHub requires the workflow file on the default branch for
+[`workflow_dispatch`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch),
+but a dispatch can select a branch or tag. Before use, the Owner must restrict
+the secretless `observer-main` environment to the `main` branch and no tags using
+GitHub's [environment deployment branch and tag rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags).
+A check inside the workflow is not a substitute for that platform restriction.
+If either reference moves, use its successor in the official GitHub Actions docs.
+
+If the existing workflow path cannot support the trusted main dispatch, keep
+the frozen generation. A manual-only successor at a new exact path needs
+separate Owner approval, its own policy amendment and the same main-only
+environment protection. v119 does not authorize that fallback. See the
+[v120 surface decision](../spec/repository_surface_contract.md#v120-manifest-observer-re-freeze)
+for the two-PR rollback.
+
+## E-B fixture list
+
+The [fixture directories](../../tests/negative/observer_manifest_gate/) define
+these diagnostic controls. They do not count toward admission or promotion.
+
+- `pass_control`: one registered manual runner yields PASS (exit 0).
+- `violation_unregistered_runner`: adding one unregistered runner yields WOULD-BLOCK (exit 1).
+- `fault_probe`: omitting only the manifest schema yields OBSERVER-FAULT (exit 1, `fault_cause` = `gate`).

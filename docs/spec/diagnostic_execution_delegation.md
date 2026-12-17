@@ -67,9 +67,10 @@ read-only이므로 이 요청은 축소가 아니라 **등식**이지만, 요청
   아니다** — 응답 관측이 없는 한 실효 스코프는 **UNKNOWN으로 기록**한다. 응답을 관측하는
   경로(예: 발급 응답을 노출하는 후속 액션 버전, 또는 검증된 토큰 자기소개 엔드포인트)가
   확보되면 그 응답 원문으로 UNKNOWN을 갱신한다 — 추측으로 채우지 않는다(M6 어휘 규율).
-- **진단 실행**: 같은 job에서 merge_ruleset_drift_monitor · observe_fault_streak ·
-  landing_observe.sh · (`ax merge --dry-run`)을 `AXIOM_DIAG_TOKEN` + `AXIOM_DIAG_STRICT=1`
-  로 실행한다 — §4 가드가 credential-source를 강제한다.
+- **Delegated diagnostics**: The job runs `merge_ruleset_drift_monitor` on each dispatch.
+  With `diag_pr` it also runs `landing_observe.sh`; with both `diag_pr` and `diag_main_sha`
+  it also runs `ax merge --dry-run`. The job sets `AXIOM_DIAG_TOKEN` and `AXIOM_DIAG_STRICT=1`;
+  section 4 describes each tool's credential path.
 - **canary**: 같은 job에서 §5의 drill을 실행한다(기본 off — dispatch input으로 화이트스위치).
 
 ## 4. 로컬 no-fallback 계약 (AXIOM_DIAG_TOKEN / AXIOM_DIAG_STRICT)
@@ -82,7 +83,6 @@ read-only이므로 이 요청은 축소가 아니라 **등식**이지만, 요청
 | `tools/merge_ruleset_drift_monitor.nim` | `gh api` (gh keyring) | 라이브 fetch 경로에서 `AXIOM_DIAG_TOKEN` → `GH_TOKEN` 주입; `AXIOM_DIAG_STRICT=1` ∧ 토큰 부재 → exit 1; credential-source 항상 출력 (`--ruleset-file` 오프라인은 무관) |
 | `tools/ci/landing_observe.sh` | `gh api`/`gh pr view` | 동일 (`GH_TOKEN` export; strict 부재 → UNKNOWN exit 2 fail-closed) |
 | `tools/ci/pareto_harness.nim` | `gh api` ingest (`--github-run`) | ingest 경로 진입 시 동일 가드 (`--from-json` 오프라인 재생은 무관) |
-| `tools/ci/observe_fault_streak.nim` | `gh api` GET | main 진입 시 동일 가드 |
 | `tools/ci/local_ci_gates.nim` | `gh api` (`--pr` 경로) | `--pr` 경로에서 동일 가드 (strict 부재 → exit 2) |
 | `ax merge` (`src/cli/merge_cli.nim`) | `GITHUB_TOKEN` env | **계약 확정 · 착지는 후속 rotation slice**(본 PR 제외 — 아래 착지 경로 주석). 계약: credential 선택 순위 `AXIOM_DIAG_TOKEN` > `GITHUB_TOKEN`; `AXIOM_DIAG_STRICT=1` ∧ `AXIOM_DIAG_TOKEN` 부재 → fail-closed; credential-source 항상 로그. strict 미설정 + AXIOM_DIAG_TOKEN 미설정은 기존 동작 유지(admission-check CI 경로 불변) |
 
@@ -150,7 +150,6 @@ slice**로 직후 착지한다 — 전 changed path가 allowlist 내라 A2가 �
 | 진단 명령 | Actions 러너 요구물 | 판정 |
 |---|---|---|
 | merge_ruleset_drift_monitor.nim | Nim 2.2.10(setup-axiom-toolchain — repository_surface.yml 동일 공급 경로), nimble `checksums@0.2.2`(repository_surface.yml 선례 — integrity manifest bootstrap), `gh`(러너 프리인스톨) | **실행 가능** — 워크플로가 컴파일·실행 배선 |
-| observe_fault_streak.nim | 위 + `unzip`(러너 프리인스톨 — artifact payload 판독), `gh` | **실행 가능** |
 | landing_observe.sh | `gh`+`jq`(러너 프리인스톨) — Nim 불요 | **실행 가능** |
 | pareto_harness.nim ingest | Nim + `gh api` | **실행 가능**(기본 dispatch에서는 제외 — run-id 입력 필요; 오프라인 재생은 `--from-json`) |
 | `ax merge --dry-run` | `bin/ax` 빌드(nim c src/cli/main.nim — 콜드 수 분) + `AXIOM_MAIN_SHA` | **실행 가능하나 중량** — `diag_pr`+`diag_main_sha` 입력이 모일 때만 opt-in |
@@ -167,3 +166,16 @@ egress(api.github.com — 러너 기본 허용). 차단 요소 없음.
 3. `trusted-writer-set.yml`의 required check 승격(ruleset required checks 편입) — 승격 전
    어드바이저리 관측이다.
 4. 최초 canary 실행(TEST PR 준비 후) — §5 수명 규율로 이후 권한 변경마다 재실행.
+
+## Owner note: manifest observer cutover (2026-12-17)
+
+The v120 body removes only the delegated `observe_fault_streak` report: once
+this observer stops running on merge groups, there is no live streak to report.
+The collector is retained in git history, not as an executable diagnostic.
+The registration gate, token minting and masking, strict credential selection,
+other diagnostics and optional canary are unchanged.
+
+The on-demand B-on-H judge is a separate workflow, not an M7 command. It uses
+the secretless `observer-main` environment, not the diagnostic App or its
+`diagnostic-authority` environment. Its payload cannot replace an automatic
+round or a required check. See the [Owner decision and two-PR rollback](repository_surface_contract.md#v120-manifest-observer-re-freeze).

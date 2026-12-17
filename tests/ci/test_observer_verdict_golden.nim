@@ -20,6 +20,7 @@
 ## Exit: 0 = 전 구간 PASS, 1 = 계약 위반.
 
 import std/[os, osproc, strutils, json, streams]
+import ../negative/observer_manifest_gate/fixture_inputs
 
 const
   GateSource = "src/gate/runners/manifest_consistency_gate.nim"
@@ -77,6 +78,7 @@ proc makeFixtureDir(): string =
   let dir = getTempDir() / "obs_golden_tree_" & $getCurrentProcessId()
   removeDir(dir)
   copyDir(repoRoot() / FixtureRel, dir)
+  writeObserverManifestInputs(repoRoot(), dir, withSchema = true)
   result = dir
 
 proc runGate(args: seq[string]; workingDir: string):

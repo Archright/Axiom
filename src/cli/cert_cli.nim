@@ -18,6 +18,7 @@ axiomLayer "presentation"
 ## Usage: ax cert [show|verify|export|reissue-reference|reconcile|attest|ledger-append|ledger-list|ledger-verify|continuity|judgment-subjects] [args...]
 
 import std/[os, strutils, json, osproc, tables]
+import std/streams
 import infrastructure/certificate_attestation
 import infrastructure/logging_facade
 import core/axiom_pragmas
@@ -204,6 +205,29 @@ proc exportCerts*(args: seq[string]): int {.
   ## Stub replaced: the engine is the export authority (contract §5.2-1).
   return runCertExportCli(args)
 
+proc readReconcileSource(repoRoot, modulePath: string; staged: bool): string {.
+    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if '\0' notin modulePath:
+    try:
+      if staged:
+        let git = startProcess("/bin/sh", workingDir = repoRoot, options = {},
+          args = ["-c", "exec \"$1\" cat-file blob \"$2\" </dev/null 2>/dev/null",
+            "axiom-reconcile", findRealGit(), ":0:" & modulePath])
+        defer: git.close()
+        let output = git.outputStream
+        var blob = ""
+        while true:
+          let chunk = output.readStr(8192)
+          if chunk.len == 0: break
+          blob.add(chunk)
+        if git.waitForExit() == 0:
+          result = blob
+      else:
+        let sourcePath = if modulePath.isAbsolute: modulePath else: repoRoot / modulePath
+        result = readFile(sourcePath)
+    except CatchableError:
+      result = ""
+
 proc reconcileCerts*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var checkMode = true
   var staged = false
@@ -221,50 +245,8 @@ proc reconcileCerts*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Axi
     i.inc
 
   let repoRoot = repoRootForPath(".")
-  # listCommitIds and readCommit internally append data/trusted/journal
-  # via journalDir(), so they need the repo root, not the journal path.
   let baseDir = if repoRoot.len > 0: repoRoot else: "."
-
-  # Build source snapshot from journal module paths.
-  # Handles both v1 (flat claim with top-level modulePath) and
-  # v2 (claim with entries[] array, each entry carrying modulePath).
   var sourceSnapshot: Table[string, string]
-  let idsRes = listCommitIds(baseDir)
-  if idsRes.ok:
-    for cid in idsRes.value:
-      let rc = readCommit(baseDir, cid)
-      if not rc.ok: continue
-      var claim: JsonNode
-      try:
-        claim = parseJson(rc.value.claim)
-      except CatchableError:
-        continue
-      if claim.kind != JObject: continue
-
-      let entries = claim{"entries"}
-      if entries != nil and entries.kind == JArray and entries.len > 0:
-        for entry in entries:
-          if entry.kind != JObject: continue
-          let mp = entry{"modulePath"}.getStr("")
-          if mp.len == 0: continue
-          if not sourceSnapshot.hasKey(mp):
-            let sourceCode = if staged:
-              try: execProcess("git show :" & mp) except CatchableError: ""
-            else:
-              try: readFile(mp) except CatchableError: ""
-            if sourceCode.len > 0:
-              sourceSnapshot[mp] = sourceCode
-      else:
-        # v1 flat claim shape
-        let mp = claim{"modulePath"}.getStr("")
-        if mp.len == 0: continue
-        if not sourceSnapshot.hasKey(mp):
-          let sourceCode = if staged:
-            try: execProcess("git show :" & mp) except CatchableError: ""
-          else:
-            try: readFile(mp) except CatchableError: ""
-          if sourceCode.len > 0:
-            sourceSnapshot[mp] = sourceCode
 
   # Single-pass claim-bucket index built once; each tracked cert
   # looks up its own bucket in O(1) instead of re-scanning the journal.
@@ -311,6 +293,9 @@ proc reconcileCerts*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Axi
         if not matches: continue
         inc(scopedMatchCount)
 
+      if mp.len > 0 and fn.len > 0 and not sourceSnapshot.hasKey(mp) and
+          buckets.byClaimIdentity.hasKey(referenceClaimIdentity(fNode)):
+        sourceSnapshot[mp] = readReconcileSource(baseDir, mp, staged)
       let projRes = projectReferenceCertificate(path, baseDir, sourceSnapshot, repoRoot, buckets)
       if projRes.isErr():
         echo "MATERIALIZATION_UNDEFINED  " & path

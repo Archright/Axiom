@@ -21,6 +21,7 @@
 ## Exit: 0 = 전 구간 PASS, 1 = 계약 위반.
 
 import std/[os, osproc, strutils, json, streams]
+import ../negative/observer_manifest_gate/fixture_inputs
 
 const
   GateSource = "src/gate/runners/manifest_consistency_gate.nim"
@@ -76,6 +77,7 @@ proc makeFixtureTree(name: string): string =
   let dir = getTempDir() / "obs_fix_" & name & "_" & $getCurrentProcessId()
   removeDir(dir)
   copyDir(repoRoot() / FixtureRoot / name, dir)
+  writeObserverManifestInputs(repoRoot(), dir, withSchema = name != "fault_probe")
   result = dir
 
 proc runGate(args: seq[string]; workingDir: string):
@@ -89,18 +91,15 @@ proc runGate(args: seq[string]; workingDir: string):
   p.close()
   result = (outp, errp, code)
 
-proc checkFixture(name: string; wantVerdict: string; wantRcZero: bool;
+proc checkFixture(name: string; wantVerdict: string; wantRc: int;
                   wantFaultCause: string; violationNeedle: string) =
-  sk name & " → rc " & (if wantRcZero: "0" else: "!= 0") & " + " & wantVerdict
+  sk name & " -> rc " & $wantRc & " + " & wantVerdict
   let tree = makeFixtureTree(name)
   defer: removeDir(tree)
 
   # --json 실행: verdict 필드 판정 (rc AND verdict 이중 단언)
   let (outp, _, code) = runGate(@["--json"], tree)
-  if wantRcZero:
-    ck name & ": rc == 0", code == 0
-  else:
-    ck name & ": rc != 0 (got " & $code & ")", code != 0
+  ck name & ": rc == " & $wantRc & " (got " & $code & ")", code == wantRc
   if outp.len == 0:
     ck name & ": --json stdout 존재", false
     return
@@ -109,28 +108,27 @@ proc checkFixture(name: string; wantVerdict: string; wantRcZero: bool;
      v{"verdict"}.getStr("") == wantVerdict
   ck name & ": fault_cause == \"" & wantFaultCause & "\"",
      v{"fault_cause"}.getStr("x") == wantFaultCause
+  let violations = v["violations"]
   if violationNeedle.len > 0:
-    var found = false
-    for item in v{"violations"}:
-      if item.getStr("").contains(violationNeedle):
-        found = true
+    let found = violations.kind == JArray and violations.len == 1 and
+                violations[0].getStr("").contains(violationNeedle)
     ck name & ": violations에 \"" & violationNeedle & "\" 포함", found
+  else:
+    ck name & ": no violations", violations.kind == JArray and violations.len == 0
 
   # 무인자(legacy) 실행: exit 계약 공통 — verdict 필드 없이 rc만 소비
   let legacy = runGate(@[], tree)
-  if wantRcZero:
-    ck name & ": legacy rc == 0", legacy.code == 0
-  else:
-    ck name & ": legacy rc != 0 (got " & $legacy.code & ")", legacy.code != 0
+  ck name & ": legacy rc == " & $wantRc & " (got " & $legacy.code & ")", legacy.code == wantRc
   ck name & ": legacy stdout 공란 (바이트 불변 계약)", legacy.stdout.len == 0
 
 proc main =
   gateBin = compileGate()
 
-  checkFixture("pass_control", "PASS", true, "", "")
-  checkFixture("violation_unregistered_runner", "WOULD-BLOCK", false, "",
-               "missing manifest entry for runner")
-  checkFixture("fault_probe", "OBSERVER-FAULT", false, "gate", "")
+  checkFixture("pass_control", "PASS", 0, "", "")
+  checkFixture("violation_unregistered_runner", "WOULD-BLOCK", 1, "",
+               "missing manifest entry for runner: " & ("src/gate/runners" / "orphan_probe_gate.nim"))
+  checkFixture("fault_probe", "OBSERVER-FAULT", 1, "gate",
+               "schema file not found: src/gate/gate_manifest.schema.json")
 
   echo ""
   echo "══════════════════════════════════════════════════════════"

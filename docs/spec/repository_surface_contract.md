@@ -945,3 +945,57 @@ module path and a synthetic MODIFY of `src/gate/helper_spec.nim` must be
 `SURFACE_FORBIDDEN`; an ADD of a new `src/gate` path must remain `SURFACE_FORBIDDEN`; the
 `dead-gate-remnant-purge` group must be absent from the policy. An unregistered PRODUCT
 path remains PASS.
+
+---
+
+## Appendix - v119 amendment (2026-12-17, observer cutover preparation)
+
+The Owner authorizes retiring automatic manifest consistency observation on pull
+requests and merge groups, including the associated promotion streak for this
+observer. Keep the independent base judge available on demand and leave the
+required static gate and its readiness dependency unchanged. The independent
+observer and the required candidate-side gate have different trust boundaries.
+
+This amendment registers only `.github/workflows/observation.yml` as an exact
+CONTROLLED exception. It does not change a workflow, the App manifest, required
+checks, or merge authority. The base policy still binds this policy change.
+When the implementation lands, remove the exact exception in that same merge.
+If implementation is abandoned, remove the exception in a newer policy-only
+amendment. Once re-frozen, restoration requires a new preparatory amendment
+before restoring the old workflow bytes. See the
+[cutover record](../evidence/ci_epoch_record_observation_retire_2026-12-17.md).
+
+## v120: Manifest observer re-freeze
+
+**Owner decision (wintrover, 2026-12-17).** B' applies only to the manifest
+observer. The body PR requires v119 on its base: it replaces automatic
+`pull_request` and `merge_group` observation with a main-only manual diagnostic
+and removes the delegated streak report. In that same PR, v120 removes
+`.github/workflows/observation.yml` from
+`classes.CONTROLLED` and `frozenExceptions.paths`, and removes the temporary
+`observer-dispatch-cutover` group. The existing `.github/**` FROZEN rule then
+rejects ADD, MODIFY and DELETE of that path. Apart from the increasing version
+and its history, v120 restores the frozen v118 policy. No other exception,
+checker, TrustedWriterSet pin, required check or merge authority changes.
+
+The [ADR-0033 amendment](../adr/0033-authority-declaration.md#owner-amendment-manual-manifest-observation-2026-12-17)
+records the loss of continuous B-on-H evidence. Acceptance needs a dispatch
+from canonical main and a subsequent normal PR that lands with the required
+checks and no observer run or job on either its PR or its merge group. If no
+ordinary successor is available, an Owner-approved evidence-only PR can serve
+only by taking that same queue path. Until then, acceptance is pending; the
+body PR and manual payload are not substitutes.
+
+**Rollback after re-freeze requires two PRs through the normal queue:**
+
+1. Land a policy-only amendment at a higher version opening just the same exact
+   observer path. The manual workflow remains in place; the amendment cannot
+   authorize a workflow change in its own PR.
+2. Against that base, restore the observer bytes, collector and delegated streak
+   block from `0a8f28e12dcf4eba2b2de3bb73156a83a2ec562c`. Restore the matching
+   contract and re-freeze the path in that same PR at a still higher version.
+   Do not revert unrelated diagnostic changes or decrement the policy version.
+   Remove the dedicated environment only after no workflow depends on it.
+
+If the body is abandoned while v119 is open, close the exception in a newer
+policy-only amendment without changing the live workflow.
