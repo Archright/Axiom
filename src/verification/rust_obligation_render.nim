@@ -379,7 +379,7 @@ func renderRustObligationLean*(canonical: RustCanonical;
 
   # 4. The spec postcondition, `result` bound to the lowered body application.
   let postText = lowerPostconditionToLean(specPost, canonical.funcName,
-                                          paramNames)
+    canonical.params, paramNames)
   if postText.len == 0:
     return RustObligationRender(ok: false,
       reason: "spec postcondition outside the bounded rendering subset (free " &
@@ -558,7 +558,7 @@ proc renderRustGuardObligationLean*(canonical: RustCanonical;
 
   # 4. The guard goal as the post (no `result` in a guard goal — the
   #    postcondition lowering still binds it if one ever appeared).
-  let postText = lowerPostconditionToLean(goal, canonical.funcName, paramNames)
+  let postText = lowerPostconditionToLean(goal, canonical.funcName, canonical.params, paramNames)
   if postText.len == 0:
     return RustObligationRender(ok: false,
       reason: "guard goal outside the bounded rendering subset (free " &
