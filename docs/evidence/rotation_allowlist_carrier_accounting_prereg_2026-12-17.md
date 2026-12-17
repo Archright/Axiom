@@ -1,6 +1,6 @@
 # Rotation allowlist preregistration — carrier accounting (A28)
 
-On 2026-12-17, the owner approved the exact two-path amendment for PR #1310 by selecting “두 경로 승인 (Recommended).” The authority and limits of that decision are recorded in [ADR-0025 Amendment A28](../adr/0025-gateway-landing-authority.md#amendment-a28-2026-12-17). This preregistration records the failed candidate separately from the validation obligations for its replacement.
+On 2026-12-17, the owner approved the exact two-path amendment for PR #1310. The [verbatim response is recorded on the PR](https://github.com/Archright/Axiom/pull/1310#issuecomment-7798503596); its English translation is “Approve both paths (Recommended).” The authority and limits of that decision are recorded in [ADR-0025 Amendment A28](../adr/0025-gateway-landing-authority.md#amendment-a28-2026-12-17). This preregistration records the failed candidate separately from the validation obligations for its replacement.
 
 ## Measured queue refusal
 
