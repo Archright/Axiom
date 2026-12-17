@@ -1711,3 +1711,22 @@ Item 5 above is preserved verbatim; this erratum appends after it and rewrites n
 5. **Residual fact**: A27 ratifies only the PR #1298 rust-subject diagnostics rotation. It does not make Cargo workspace subjects verifiable (v1 supports single-crate subjects only), does not widen the certified subset beyond const/static declaration binding, and adds no rust-lane verdict-surface, epoch, or soundness claim.
 
 **Approval record (slot)**: Amendment A27 finitely amends A2 (i), so it requires explicit approval exactly as A5/A6/A7/A8/A9/A10/A11/A12/A13/A14/A15/A16/A17/A18/A19/A20/A21/A22/A23/A24/A25/A26 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-16. Basis: the owner's explicit point-in-time approval of the PR #1298 A27 amendment (allowlist registration + prereg + tests + reanchor) in the 2026-12-16 session, in response to the A27 authorization question (no blanket or standing approval).
+
+## Amendment A28 (2026-12-17)
+
+**Scope**: finite amendment of A2 (i) for the PR #1310 carrier-accounting rotation. This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: P0-A makes the run-accounting eligibility map name the unit that the wave actually examines, rather than adding a second, unattempted unit named for the synthesized carrier. The two production paths are existing closure members, and the pin and generated type registry are already admitted. The [failed queue job](https://github.com/Archright/Axiom/actions/runs/49893130593/job/153763148332) recorded `ROT_ALLOWLIST` with both anchors valid. The five-path product delta against current main was independently checked and only its native regression suite fell outside the existing allowlist.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following two paths:
+
+   - The native suite `tests/unit/candidate_eligibility_test.nim` retains all five product regression cases where they belong.
+   - The [carrier-accounting preregistration](../evidence/rotation_allowlist_carrier_accounting_prereg_2026-12-17.md) is the decision's evidence companion at `docs/evidence/rotation_allowlist_carrier_accounting_prereg_2026-12-17.md`.
+
+2. **Scope bound**: this authorizes two exact strings in ROTATION only, not any directory, prefix, or new production source. The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A28 suite in `tests/cli/test_merge_cli.nim` exercises the measured five-path product delta and the full nine-path amended delta. Unregistered neighbors still return `ROT_ALLOWLIST`, the registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: follow the [A27 landing](https://github.com/Archright/Axiom/pull/1298) in the same PR. `src/cli/merge_cli.nim` is a closure member and a local `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path. The base-built judge remains unchanged for this landing; the normal queue is allowed only if the App and required checks admit it under [ADR-0054](0054-no-wait-admission.md). Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer, changing only the three affected member blobs relative to main. Do not treat the local advisory as an App verdict or as a delegation to use a manual lane.
+
+**Approval record (slot)**: wintrover (owner and sole `@Archright/architect`) gave point-in-time approval on 2026-12-17 by answering “두 경로 승인 (Recommended)” to the question naming these two paths for PR #1310. This approval covers this finite amendment only, and is not manual-merge authorization.
