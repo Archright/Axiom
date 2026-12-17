@@ -3958,3 +3958,86 @@ suite "adjudicateRotation -- Amendment A27 rotation companion (rust-subject diag
     let anchored = adjudicateRotation(h, b, h, some(b), some(h), a27Delta)
     check anchored.check.newAnchorOk
     check anchored.reasonCode.len == 0
+
+suite "adjudicateRotation -- Amendment A28 rotation companions (carrier accounting)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/cli/axiom_engine.nim",
+    "100644 blob b02\tsrc/verification/obligation/candidate_eligibility.nim",
+    "100644 blob b03\tsrc/cli/merge_cli.nim")
+  let productH = lineSet(
+    "100644 blob a01\tsrc/cli/axiom_engine.nim",
+    "100644 blob a02\tsrc/verification/obligation/candidate_eligibility.nim",
+    "100644 blob b03\tsrc/cli/merge_cli.nim")
+  let amendedH = lineSet(
+    "100644 blob a01\tsrc/cli/axiom_engine.nim",
+    "100644 blob a02\tsrc/verification/obligation/candidate_eligibility.nim",
+    "100644 blob a03\tsrc/cli/merge_cli.nim")
+
+  const regression = "tests/unit/candidate_eligibility_test.nim"
+  const prereg = "docs/evidence/rotation_allowlist_carrier_accounting_prereg_2026-12-17.md"
+  let productDelta = @[
+    "config/trusted_checker_closure.json",
+    "src/cli/axiom_engine.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/obligation/candidate_eligibility.nim",
+    regression]
+  let amendedDelta = productDelta & @[
+    "docs/adr/0025-gateway-landing-authority.md",
+    prereg,
+    "src/cli/merge_cli.nim",
+    "tests/cli/test_merge_cli.nim"]
+
+  test "PR #1310's measured five-path product delta qualifies for ROTATION":
+    let adj = adjudicateRotation(productH, b, productH, some(b), some(productH), productDelta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "the nine-path A28 candidate including the prereg qualifies for ROTATION":
+    let adj = adjudicateRotation(amendedH, b, amendedH, some(b), some(amendedH), amendedDelta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A28 leaves same-directory and exact-prefix neighbors outside ROTATION":
+    for neighbor in [regression & ".bak", prereg & ".bak",
+                     "tests/unit/candidate_eligibility_other_test.nim",
+                     "docs/evidence/rotation_allowlist_carrier_accounting_other.md",
+                     "src/verification/obligation/non_member_carrier_accounting.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(amendedH, b, amendedH, some(b), some(amendedH),
+        amendedDelta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      @[regression, prereg, regression & ".bak"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A28 delta before trust-surface routing":
+    let stale = adjudicateRotation(amendedH, b, amendedH, some(b), some(productH), amendedDelta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1

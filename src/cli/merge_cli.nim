@@ -973,7 +973,9 @@ const
     # non-member production src/ remains outside (A2 (i)).
     # Authority: ADR-0025 Amendment A27.
     "docs/evidence/rotation_allowlist_rust_input_contract_prereg_2026-12-16.md",
-    "tests/unit/test_rust_input_contract.nim"]
+    "tests/unit/test_rust_input_contract.nim",
+    "docs/evidence/rotation_allowlist_carrier_accounting_prereg_2026-12-17.md",
+    "tests/unit/candidate_eligibility_test.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

@@ -584,6 +584,43 @@ func rejectionTokenOrNull(reason: Option[CandidateRejectionReason]): JsonNode {.
   let token = rejectionToken(reason)
   if token.len > 0: %token else: newJNull()
 
+type
+  CarrierBinding* = object
+    ## A synthesized candidate's claim identity and the wave-facing unit it rides,
+    ## each as a full unit key (`module::name`): `carrier` is e.g.
+    ## `stew/base36.nim::roundtrip_dec_enc`, `examined` is
+    ## `stew/base36.nim::encodedLength`.
+    carrier*: string
+    examined*: string
+
+func censusEligibilityMap*(records: seq[CandidateCensusRecord];
+                           bindings: seq[CarrierBinding]): JsonNode {.raises: [].} =
+  ## The run-accounting eligibility map derived from the external-candidate census.
+  ##
+  ## The map keys are the units the WAVE runs and the reducer accounts for — the
+  ## EXAMINED symbol names — never a synthesized carrier's claim identity. A
+  ## carrier record registered under its carrier name would become a REQUIRED
+  ## unit with no wave report (NOT_ATTEMPTED) and force executionComplete=false
+  ## (INCONCLUSIVE) on a run whose examined unit was verified. Bindings map
+  ## carrier → examined; the carrier key is dropped and the examined key is
+  ## registered as elProofCandidate. A proof candidate rejected by rule S has no
+  ## run-accounting obligation: it is only REQUIRED when actually selected.
+  result = newJObject()
+  var carrierKeys = initHashSet[string]()
+  for b in bindings:
+    if b.carrier.len > 0 and b.examined.len > 0 and b.carrier != b.examined:
+      carrierKeys.incl b.carrier
+  for rec in records:
+    let recKey = rec.modulePath & "::" & rec.functionName
+    if recKey in carrierKeys:
+      continue
+    if rec.eligibility == elProofCandidate and not rec.censusEligible:
+      continue
+    result[recKey] = %($rec.eligibility)
+  for b in bindings:
+    if b.carrier.len > 0 and b.examined.len > 0 and b.carrier != b.examined:
+      result[b.examined] = %("elProofCandidate")
+
 func censusToJson*(c: CandidacyCensus): JsonNode {.raises: [].} =
   result = newJObject()
   result["scope"] = %c.scope
