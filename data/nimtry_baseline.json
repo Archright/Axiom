@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-12-17T20:08:32+09:00",
+  "created": "2026-12-17T23:34:52+09:00",
   "total_violations": 4170,
   "by_severity": {
     "warning": 3824,
@@ -3165,10 +3165,10 @@
       "severity": "warning"
     },
     {
-      "id": "029ea2344a98c57e6ff032061ed187e0034db9ba2180ffb829d4b2385cba5f03",
+      "id": "26c62719ba7dcca86e3468104d984247770cc1e8d2d936dc2ef95ef1ffa35f12",
       "rule": "SOLID",
       "file": "src/verification/certificate_verifier.nim",
-      "detail": "[soc-surface-area] src/verification/certificate_verifier.nim:413 function verifyCertificateClosureNode spans 77 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/certificate_verifier.nim:413 function verifyCertificateClosureNode spans 76 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -18813,7 +18813,7 @@
       "id": "fb7fb5440870cac7b24b44292a5804aa9ae2b7e55325947087632c635aa3ca8d",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/certificate_verifier.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/certificate_verifier.nim:526 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/certificate_verifier.nim:525 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {

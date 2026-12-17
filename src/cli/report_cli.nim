@@ -382,19 +382,28 @@ func renderDashboardLines(stateJson: JsonNode): seq[string] {.raises: [].} =
   result.add("Axiom Soundness Registry")
   result.add("=================================")
   result.add("")
-  let verified = stateJson{"summary"}{"verified"}.getInt(0)
-  let totalNodes = stateJson{"summary"}{"totalNodes"}.getInt(0)
-  let densityPct = stateJson{"summary"}{"density_pct"}.getFloat(0.0)
-  let vkdRatio = stateJson{"metrics"}{"vkd"}{"ratio"}.getFloat(0.0)
+  let vkd = stateJson{"metrics"}{"vkd"}
+  let vkdVerified = vkd{"verified"}.getInt(0)
+  let vkdTotal = vkd{"total"}.getInt(0)
+  let vkdRatio = vkd{"ratio"}.getFloat(0.0)
+  let vkdPct = vkdRatio * 100.0
   result.add("VKD — Verified Kernel Density (Kernel Only)")
-  result.add("   " & formatDensityBar(densityPct) & " " &
-    formatFloat(densityPct, ffDecimal, 1) & "% Verified")
-  result.add("   - Verified Symbols : " & $verified)
-  result.add("   - VKS (Verifiable Kernel Scope)    : " & $totalNodes)
-  let unproven = totalNodes - verified
+  result.add("   " & formatDensityBar(vkdPct) & " " &
+    formatFloat(vkdPct, ffDecimal, 1) & "% Verified")
+  result.add("   - Verified Symbols : " & $vkdVerified)
+  result.add("   - VKS (Verifiable Kernel Scope)    : " & $vkdTotal)
+  let unproven = vkdTotal - vkdVerified
   if unproven > 0:
     result.add("   - Unverified Symbols     : " & $unproven)
   result.add("   - Coverage Ratio  : " & $vkdRatio)
+  result.add("")
+  let nodeVerified = stateJson{"summary"}{"verified"}.getInt(0)
+  let nodeTotal = stateJson{"summary"}{"totalNodes"}.getInt(0)
+  let nodeDensityPct = stateJson{"summary"}{"density_pct"}.getFloat(0.0)
+  result.add("Node telemetry (summary; not VKD)")
+  result.add("   - Verified Nodes : " & $nodeVerified)
+  result.add("   - Total Nodes    : " & $nodeTotal)
+  result.add("   - Density        : " & formatFloat(nodeDensityPct, ffDecimal, 1) & "%")
   result.add("")
 
 proc bindReportRunSubject(stateJson: JsonNode; repoRoot: string): bool {.
