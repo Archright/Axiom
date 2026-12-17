@@ -993,17 +993,25 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
   let receipt = kernelResult.get()
 
   # Stage: bindReceipt — the ONLY KAA creation path. The axiom profile is the
-  # honest record of the kernel's own observation (best-effort probe: a failed
-  # probe records an EMPTY axiom set — never a fabricated one; the cert's
-  # deep-verification gate treats empty as not-deep, fail-closed).
+  # honest record of the kernel's own observation (a missing or unrecognized
+  # probe observation is UNKNOWN and fails closed; an observed empty set is
+  # valid and is recorded as such).
   var axioms: seq[string] = @[]
+  var probeError = ""
   try:
     let probeSource = rendered.leanSource & "\n#print axioms " &
       receipt.receiptTheoremIdentity & "\n"
-    let (probeOutput, _) = runLeanProbe(probeSource, "_axioms", 120_000)
-    axioms = parseAxiomProfile(probeOutput)
-  except CatchableError:
-    discard # axiom:best-effort(ioboundary catch) — axiom probe is observational only
+    let (probeOutput, probeExit) = runLeanProbe(probeSource, "_axioms", 120_000)
+    let outcome = axiomProbeOutcome(probeExit, probeOutput,
+                                   receipt.receiptTheoremIdentity)
+    if outcome.isErr:
+      probeError = outcome.error
+    else:
+      axioms = outcome.get()
+  except CatchableError as e:
+    probeError = "axiom probe error: " & e.msg
+  if probeError.len > 0:
+    blockHere("kaa", probeError)
   let kaaResult = bindReceipt(receipt, axioms,
                               scanSorryMarkers(rendered.leanSource,
                                                receipt.receiptKernelObservation))

@@ -22,6 +22,7 @@ import verification/evidence_bundle/bundle_export
 import verification/evidence_bundle/bundle_schema
 import verification/evidence_bundle/bundle_toolchain
 import verification/evidence_bundle/bundle_verify
+import verification/evidence_bundle/lean_replay
 import verification/evidence_bundle/strict_json
 import verification/kernel_reexecution
 
@@ -627,3 +628,32 @@ suite "evidence bundle v2":
     projection["receiptTheoremIdentity"] = %"demo_f"
     check claimedTheoremIdentity(
       %*{"canonicalKaa": canonicalJsonString(projection)}).get == "demo_f"
+
+  test "standalone replay binds the theorem in a def+theorem source":
+    let pureDefClassicalThm =
+      "def bundlePureDef : Nat := 1\n" &
+      "theorem bundleClassicalThm : True ∨ ¬True := Classical.em True\n"
+    let classicalDefPureThm =
+      "noncomputable def bundleClassicalDef : True ∨ ¬True := Classical.em True\n" &
+      "theorem bundlePureThm : True := trivial\n"
+    let defOnly = reexecuteLeanObserved(
+      %*{"leanSource": "def bundleOnlyDef : Nat := 1"},
+      "/nonexistent/lean", 1_000)
+    check defOnly.verdict == krMissingInput
+    check defOnly.theoremName == ""
+    if findExe("lake").len == 0 or findExe("lean").len == 0:
+      echo "SKIP: lean/lake not found"
+    else:
+      let defFirst = reexecuteLeanObserved(
+        %*{"leanSource": pureDefClassicalThm}, "", 120_000)
+      check defFirst.verdict == krPassed
+      check defFirst.theoremName == "bundleClassicalThm"
+      check defFirst.axes.len == 3
+      check "Classical.choice" in defFirst.axes
+      check "Quot.sound" in defFirst.axes
+      check "propext" in defFirst.axes
+      let thmFirst = reexecuteLeanObserved(
+        %*{"leanSource": classicalDefPureThm}, "", 120_000)
+      check thmFirst.verdict == krPassed
+      check thmFirst.theoremName == "bundlePureThm"
+      check thmFirst.axes.len == 0

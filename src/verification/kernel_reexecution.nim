@@ -110,10 +110,11 @@ func kernelVerdictReason*(v: KernelVerdict): string {.raises: [].} =
 # ─── Lean `#print axioms` observation parsing (pure) ─────────────────────────
 
 type AxiomPrintObservation* = object
-  names*: seq[string]       ## observed axiom names (union across #print commands)
-  observedAny*: bool        ## true iff at least one result set was parsed
+  names*: seq[string]       ## observed axiom names for the bound declaration
+  observedAny*: bool        ## true iff a recognized result set for the declaration was parsed
 
-func parsePrintAxiomsObservations*(output: string): AxiomPrintObservation {.raises: [].} =
+func parsePrintAxiomsObservations*(output: string;
+                                   expectedDecl: string = ""): AxiomPrintObservation {.raises: [].} =
   ## Parses Lean `#print axioms` result text (toolchain-pinned 4.33.0 format):
   ##   '<thm>' depends on axioms: [ax1, ax2]
   ##   '<thm>' does not depend on any axioms
@@ -121,34 +122,119 @@ func parsePrintAxiomsObservations*(output: string): AxiomPrintObservation {.rais
   ## accumulates until `]` closes. `does not depend on any axioms` records an
   ## observed-but-empty set (kernel-pure). A `depends on axioms:` marker with
   ## no parseable bracket is NOT an observation (fail-closed: unobservable
-  ## axiom set never counts as pass).
+  ## axiom set never counts as pass). Reports bind to `expectedDecl` when set.
   result = AxiomPrintObservation(names: @[], observedAny: false)
-  var pending = ""
+  var blocks: seq[tuple[name: string, names: seq[string]]] = @[]
+  var pendingName = ""
+  var pendingContent = ""
   for rawLine in output.splitLines():
-    if "does not depend on any axioms" in rawLine:
-      result.observedAny = true
-      continue
-    if pending.len == 0:
-      let marker = rawLine.find("depends on axioms:")
-      if marker < 0:
+    let line = rawLine.strip()
+    if pendingName.len > 0:
+      if "depends on axioms:" in line or "does not depend on any axioms" in line:
+        pendingName = ""
+        pendingContent = ""
+      else:
+        let closeIdx = line.find(']')
+        var content = pendingContent & "," & line
+        if closeIdx >= 0:
+          content = pendingContent & "," & line[0 ..< closeIdx]
+        var parsed: seq[string] = @[]
+        for tok in content.split(','):
+          let t = tok.strip()
+          if t.len > 0 and t notin parsed:
+            parsed.add(t)
+        if closeIdx >= 0:
+          var idx = -1
+          for i in 0 ..< blocks.len:
+            if blocks[i].name == pendingName:
+              idx = i
+              break
+          if idx < 0:
+            blocks.add((name: pendingName, names: parsed))
+          else:
+            for axiomName in parsed:
+              if axiomName notin blocks[idx].names:
+                blocks[idx].names.add(axiomName)
+          pendingName = ""
+          pendingContent = ""
+          continue
+        pendingContent = content
         continue
-      pending = rawLine[min(marker + "depends on axioms:".len, rawLine.high) .. ^1]
+    let dnpIdx = line.find("does not depend on any axioms")
+    var depIdx = -1
+    var prefixText = ""
+    if dnpIdx >= 0:
+      prefixText = line[0 ..< dnpIdx].strip()
     else:
-      pending.add("\n" & rawLine)
-    let openIdx = pending.find('[')
-    if openIdx < 0:
-      pending = ""
-      continue
-    let openRest = pending[openIdx + 1 .. ^1]
-    let closeIdx = openRest.find(']')
-    if closeIdx < 0:
-      continue  # bracket list continues on a later line
+      depIdx = line.find("depends on axioms:")
+      if depIdx >= 0:
+        prefixText = line[0 ..< depIdx].strip()
+    if prefixText.len >= 3:
+      var tokenStart = 0
+      for i in countdown(prefixText.high, 0):
+        if prefixText[i] in {' ', '\t'}:
+          tokenStart = i + 1
+          break
+      let token = prefixText[tokenStart .. ^1]
+      if token.len >= 3 and token[0] == '\'' and token[^1] == '\'':
+        let nm = token[1 .. ^2]
+        if dnpIdx >= 0:
+          var foundName = false
+          for b in blocks:
+            if b.name == nm:
+              foundName = true
+              break
+          if not foundName:
+            blocks.add((name: nm, names: @[]))
+        else:
+          let afterStart = depIdx + "depends on axioms:".len
+          let after = if afterStart < line.len: line[afterStart .. ^1] else: ""
+          let openIdx = after.find('[')
+          if openIdx >= 0:
+            let openRest = after[openIdx + 1 .. ^1]
+            let closeIdx = openRest.find(']')
+            if closeIdx >= 0:
+              var parsed: seq[string] = @[]
+              for tok in openRest[0 ..< closeIdx].split(','):
+                let t = tok.strip()
+                if t.len > 0 and t notin parsed:
+                  parsed.add(t)
+              var idx = -1
+              for i in 0 ..< blocks.len:
+                if blocks[i].name == nm:
+                  idx = i
+                  break
+              if idx < 0:
+                blocks.add((name: nm, names: parsed))
+              else:
+                for axiomName in parsed:
+                  if axiomName notin blocks[idx].names:
+                    blocks[idx].names.add(axiomName)
+            else:
+              pendingName = nm
+              pendingContent = openRest
+  if blocks.len == 0:
+    return result
+  var target = expectedDecl
+  if target.len == 0:
+    target = blocks[0].name
+    for b in blocks:
+      if b.name != target:
+        return result
+  for b in blocks:
+    if b.name != target:
+      return result
+  var found = false
+  for b in blocks:
+    if b.name == target:
+      found = true
+      for axiomName in b.names:
+        if axiomName notin result.names:
+          result.names.add(axiomName)
+  if found:
     result.observedAny = true
-    for tok in openRest[0 ..< closeIdx].split(','):
-      let t = tok.strip()
-      if t.len > 0 and t notin result.names:
-        result.names.add(t)
-    pending = ""
+  else:
+    result.names = @[]
 
 func evaluateObservedAxioms*(observation: AxiomPrintObservation): KernelVerdict {.raises: [].} =
   ## INV-6 composition: no observation → krMissingInput (cannot attest);
@@ -1413,7 +1499,7 @@ proc reexecuteLeanObservedKernel*(certJson: JsonNode; leanExe: string; timeoutMs
   if exitCode != 0:
     result.verdict = krCompileError
     return
-  let parsed = parsePrintAxiomsObservations(output)
+  let parsed = parsePrintAxiomsObservations(output, target.target)
   result.observed = parsed.observedAny
   result.axiomSet = normalizeAxiomSet(parsed.names)
   result.verdict = evaluateObservedAxioms(parsed)

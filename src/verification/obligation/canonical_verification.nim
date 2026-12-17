@@ -55,6 +55,7 @@ import verification/obligation/lean_evidence
 import verification/obligation/kernel_acceptance_authority
 import verification/obligation/verification_decision_authority
 import verification/obligation/identity
+import verification/kernel_reexecution
 import verification/lean_lsp_protocol
 import verification/extraction_agreement
 import infrastructure/evidence_artifact_io
@@ -755,7 +756,8 @@ proc scanSorryMarkers*(artifactSource: string; kernelObservation: string): seq[s
   if "sorry" in loweredObservation:
     result.add("declaration uses 'sorry'")
 
-func axiomProbeOutcome*(probeExit: int; probeOutput: string): Result[seq[string], string] {.raises: [].} =
+func axiomProbeOutcome*(probeExit: int; probeOutput: string;
+                        expectedDecl: string = ""): Result[seq[string], string] {.raises: [].} =
   ## #367 - the exit status is part of the observation. A probe that did not
   ## run to completion has observed nothing; that is UNKNOWN, not EMPTY. Only a
   ## completed probe may contribute an axiom set, and that set may legitimately
@@ -763,7 +765,12 @@ func axiomProbeOutcome*(probeExit: int; probeOutput: string): Result[seq[string]
   if probeExit != 0:
     return err("axiom probe did not complete (exit " & $probeExit &
       ") - the observed axiom set is UNKNOWN, not empty")
-  Result[seq[string], string](ok: true, value: parseAxiomProfile(probeOutput))
+  let observation = parsePrintAxiomsObservations(probeOutput, expectedDecl)
+  if not observation.observedAny:
+    return err("axiom probe completed (exit 0) without a recognized #print axioms observation" &
+      (if expectedDecl.len > 0: " for '" & expectedDecl & "'" else: "") &
+      " - the observed axiom set is UNKNOWN, not empty")
+  Result[seq[string], string](ok: true, value: observation.names)
 
 proc captureKernelAxioms(receipt: LeanKernelCheckReceipt;
                          leanSource: string): Result[seq[string], string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
@@ -779,7 +786,7 @@ proc captureKernelAxioms(receipt: LeanKernelCheckReceipt;
   let probeSource = leanSource & "\n#print axioms " &
     receipt.receiptTheoremIdentity & "\n"
   let (probeOutput, probeExit) = runLeanProbe(probeSource, "_axioms", 120_000)
-  axiomProbeOutcome(probeExit, probeOutput)
+  axiomProbeOutcome(probeExit, probeOutput, receipt.receiptTheoremIdentity)
 
 proc buildExecutionContract(inputId: string): ExecutionContract =
   ## §10/D3 role projection: workdir and fsBoundary use role literals, never

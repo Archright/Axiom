@@ -26,24 +26,18 @@ func observedTheoremName(leanSource: string): string {.raises: [].} =
   ## was actually asked, never against a value echoed back from the certificate.
   ## Mirrors `leanObservationTarget`: an explicit `#print axioms <name>` wins,
   ## otherwise the single declared theorem/lemma is the target.
-  let explicitTarget = explicitAxiomPrintTarget(leanSource)
-  if explicitTarget.len > 0:
-    return explicitTarget
-  let declared = declaredTheorems(leanSource)
-  if declared.len == 1:
-    return declared[0]
-  firstDeclaredName(leanSource)
+  leanObservationTarget(leanSource).target
 
 func leanReplaySource(leanSource: string): string {.raises: [].} =
   ## The bytes this run will actually hand the kernel: the embedded source plus
   ## an appended `#print axioms <target>` when the source states no target
   ## itself. "" = nothing to replay (no declaration to observe).
-  if "#print axioms" in leanSource:
-    return leanSource
-  let target = firstDeclaredName(leanSource)
-  if target.len == 0:
+  let target = leanObservationTarget(leanSource)
+  if target.problem.len > 0 or target.target.len == 0:
     return ""
-  leanSource & "\n#print axioms " & target & "\n"
+  if explicitAxiomPrintTarget(leanSource).len > 0:
+    return leanSource
+  leanSource & "\n#print axioms " & target.target & "\n"
 
 proc reexecuteLeanObserved*(certJson: JsonNode; leanExe: string; timeoutMs: int):
     tuple[verdict: KernelVerdict; axes: seq[string]; theoremName: string] {.
@@ -94,6 +88,6 @@ proc reexecuteLeanObserved*(certJson: JsonNode; leanExe: string; timeoutMs: int)
   if exitCode != 0:
     result.verdict = krCompileError
     return
-  let observation = parsePrintAxiomsObservations(output)
+  let observation = parsePrintAxiomsObservations(output, result.theoremName)
   result.axes = observation.names
   result.verdict = evaluateObservedAxioms(observation)

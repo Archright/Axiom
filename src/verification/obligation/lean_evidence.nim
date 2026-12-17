@@ -51,6 +51,7 @@ import core/crypto/hash_kernel
 import core/results
 import infrastructure/process_utils
 import verification/lean_lsp_protocol
+import verification/kernel_reexecution
 
 {.push raises: [].}
 
@@ -369,11 +370,11 @@ proc validateEvidence*(
     # the clean form is `'<decl>' does not depend on any axioms`. Both must be
     # recognized — a missing report (neither form) means we cannot confirm a
     # sorry-free axiom profile.
-    let reportEmitted =
-      "depends on axioms" in output or "does not depend on any axioms" in output
-    if not reportEmitted:
-      return err(UnverifiableEvidencePrefix & "axiom probe produced no 'depends on axioms' report; cannot confirm sorry-free axiom profile")
-    axiomProfile = parseAxiomProfile(output)
+    let observation = parsePrintAxiomsObservations(output, axiomTarget)
+    if not observation.observedAny:
+      return err(UnverifiableEvidencePrefix & "axiom probe produced no recognized #print axioms observation for '" &
+        axiomTarget & "'; cannot confirm sorry-free axiom profile")
+    axiomProfile = observation.names
     let verdict = validateAxiomProfile(axiomProfile)
     if verdict.isErr:
       return err(verdict.error)
