@@ -24,7 +24,7 @@ P2 계약 §5는 사다리의 **설계 방향**만 정의했지, 각 Work Unit�
 
 | Tier | 대상 | 소요시간 | 실행 조건 |
 |---|---|---|---|
-| **L0** | syntax/static verification + target local tests | seconds (<= 3m) | Selection classification label only; no implicit execution guarantee (retired 2026-12-19). |
+| **L0** | syntax and static verification plus target local tests | seconds (<= 3m) | selection classification label only; there is no implicit execution guarantee (retired 2026-12-19). |
 | **L1** | 변경 영향 검증 | 초~분 단위 | `DependencyClosure(Δ, ContractGraph)`가 비어있지 않은 Work Unit만 선택. 대부분의 개발 반복이 여기 착지. |
 | **L2** | full certification | <= 1h appropriate | release dispatch (release-ship): full operational pipeline on the current `.github/workflows/runner-pool-acceptance.yml` workflow (W2<->ci-bootstrap, W8<->gateway-shard; catalog-only W units are not scheduled) -- ADR-0024 decision #15 (A1.3 supersede, tag push trigger removed). main landing: `provenRequired(Δ)` only, UNCERTAIN -> full (ADR-0017 Amendment A1). |
 
