@@ -66,6 +66,7 @@ type
     projection*: string            ## optional certificate/Z3/V2 projection JSON captured with this commit
     quarantineReason*: string      ## tcQuarantine: why the certificate was demoted
     originalStatus*: string        ## tcQuarantine: certificate status before demotion
+    provenanceQualification*: string ## ADR-0017 creation-provenance marker; "" == legacy-unverified
   CommitId* = string
 
   TrustedState* = object
@@ -76,6 +77,13 @@ type
     scopeDigest*: string
     configDigest*: string
     stateDigest*: string
+
+## ADR-0017 Trust Claim Authority -- provenance qualification marker.
+## The single trust-mutation API (commitVerification) stamps every newly
+## admitted record with this marker. Historical pre-WP3-b records on disk do
+## not carry it (readCommit decodes them as ""), remain structurally readable
+## for audit/revalidation, and are non-authoritative to trust readers.
+const TrustCommitProvenanceQualified* = "axiom.trust-commit.provenance.v1"
 
 ## Journal file layout.
 func journalDir*(baseDir: string): string =
@@ -97,12 +105,25 @@ func computeEvidenceId*(
 
 func computeCommitId*(
   kind: TrustCommitKind; evidenceId, scopeDigest, configDigest: string;
-  parentCommit: Option[string]
+  parentCommit: Option[string]; provenanceQualification: string = ""
 ): string {.raises: [].} =
-  ## State-transition identity — a changed scope/config/parent yields a distinct
-  ## commit id, so replay can detect stale or divergent chains.
+  ## State-transition identity -- a changed scope/config/parent yields a distinct
+  ## commit id, so replay can detect stale or divergent chains. A non-empty
+  ## provenanceQualification is appended as an identity component so a historical
+  ## (empty-marker) record cannot be re-labelled as qualified without changing
+  ## its content-addressed id. Empty keeps the legacy formula byte-compatible.
   let parentPart = if parentCommit.isSome: parentCommit.get else: ""
-  combineHashes([$kind, evidenceId, scopeDigest, configDigest, parentPart])
+  if provenanceQualification.len == 0:
+    combineHashes([$kind, evidenceId, scopeDigest, configDigest, parentPart])
+  else:
+    combineHashes([$kind, evidenceId, scopeDigest, configDigest, parentPart,
+                   provenanceQualification])
+
+func isProvenanceQualified*(c: TrustCommit): bool {.raises: [].} =
+  ## ADR-0017 reader contract: a trust record is authoritative only when it
+  ## carries the current creation-provenance qualification. Legacy records
+  ## (empty marker) are readable for audit/revalidation but never authoritative.
+  c.provenanceQualification == TrustCommitProvenanceQualified
 
 proc repoRootForPath*(path: string): string {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], sideEffect.} =
   ## Root discovery delegates to the SSOT (core/utils/repo_root). This surface
@@ -264,6 +285,9 @@ func validateCommit*(c: TrustCommit): Result[void, string] {.axiomDecision(id = 
     return err("trust_commit: empty configDigest")
   # Recompute content identity from embedded payloads; a mismatch means the
   # evidenceId does not bind to the actual content (tamper / serialization drift).
+  if c.provenanceQualification.len > 0 and
+      c.provenanceQualification != TrustCommitProvenanceQualified:
+    return err("trust_commit: unsupported provenanceQualification")
   let expectEvidence = computeEvidenceId(c.claim, c.solverInvocation, c.certificateDigest)
   if expectEvidence != c.evidenceId:
     return err("trust_commit: evidenceId does not match embedded content")
@@ -295,7 +319,8 @@ proc commitToJson*(c: TrustCommit): string {.raises: [].} =
     "parentCommit": if c.parentCommit.isSome: newJString(c.parentCommit.get) else: newJNull(),
     "projection": projectionToJson(c),
     "quarantineReason": c.quarantineReason,
-    "originalStatus": c.originalStatus
+    "originalStatus": c.originalStatus,
+    "provenanceQualification": c.provenanceQualification
   }
   renderJsonMultiline(o)
 
@@ -324,6 +349,7 @@ proc commitFromJson*(text: string): Result[TrustCommit, string] {.raises: [], ax
   c.configDigest = parsed{"configDigest"}.getStr("")
   c.quarantineReason = parsed{"quarantineReason"}.getStr("")
   c.originalStatus = parsed{"originalStatus"}.getStr("")
+  c.provenanceQualification = parsed{"provenanceQualification"}.getStr("")
   if parsed{"projection"}.kind == JObject:
     c.projection = renderJsonMultiline(parsed{"projection"})
   else:
@@ -343,17 +369,22 @@ proc commitVerification*(
 ): Result[CommitId, string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## I2 — the ONLY production trust-mutation API. Canonicalize + validate, then
   ## durably persist exactly one immutable journal file. Returns the commitId.
-  let valid = validateCommit(c)
+  var stamped = c
+  if stamped.provenanceQualification.len == 0:
+    stamped.provenanceQualification = TrustCommitProvenanceQualified
+  let valid = validateCommit(stamped)
   if not valid.ok:
     return err("trust_commit: validation failed: " & valid.error)
-  let cid = computeCommitId(c.kind, c.evidenceId, c.scopeDigest, c.configDigest, c.parentCommit)
+  let cid = computeCommitId(stamped.kind, stamped.evidenceId, stamped.scopeDigest,
+                            stamped.configDigest, stamped.parentCommit,
+                            stamped.provenanceQualification)
   let dir = journalDir(baseDir)
   if not dirExists(dir):
     try:
       createDir(dir)
     except CatchableError as e:
       return err("trust_commit: cannot create journal dir: " & e.msg)
-  let raw = commitToJson(c)
+  let raw = commitToJson(stamped)
   if not writeRecord(commitPath(baseDir, cid), raw):
     return err("trust_commit: durable write failed for " & cid)
   if onWritten != nil: onWritten(raw)
@@ -386,7 +417,8 @@ proc readCommit*(baseDir: string; commitId: CommitId; expectedRawDigest: string 
     return err("trust_commit: validation failed for '" & commitId & "': " & valid.error)
   let recomputedId = computeCommitId(parsed.value.kind, parsed.value.evidenceId,
                                      parsed.value.scopeDigest, parsed.value.configDigest,
-                                     parsed.value.parentCommit)
+                                     parsed.value.parentCommit,
+                                     parsed.value.provenanceQualification)
   if recomputedId != commitId:
     return err("trust_commit: content-addressing mismatch for '" & commitId &
                "' (record content hashes to '" & recomputedId & "')")

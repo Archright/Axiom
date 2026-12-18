@@ -271,6 +271,7 @@ proc buildClaimBuckets*(
   for cid in idsRes.value:
     let rc = readCommit(journalBaseDir, cid)
     if not rc.ok: continue
+    if not isProvenanceQualified(rc.value): continue
     var claim: JsonNode
     try:
       claim = parseJson(rc.value.claim)
@@ -456,6 +457,8 @@ proc materializeReferenceVault*(
     if not rc.ok:
       return err(ProjectionError(
         message: "materialize: cannot read commit " & cid & ": " & rc.error))
+    if not isProvenanceQualified(rc.value):
+      continue
     records.add rc.value
 
   # 2. Group records by source fingerprint.
@@ -561,6 +564,8 @@ proc listDefinitionOutcomes*(
     if not rc.ok:
       return err(ProjectionError(
         message: "diagnostics: cannot read commit " & cid & ": " & rc.error))
+    if not isProvenanceQualified(rc.value):
+      continue
     records.add rc.value
 
   let grouped = groupByFingerprint(records, sourceSnapshot)
@@ -781,6 +786,7 @@ proc projectReferenceCertificate*(
     for cid in idsRes.value:
       let rc = readCommit(journalBaseDir, cid)
       if not rc.ok: continue
+      if not isProvenanceQualified(rc.value): continue
       var claim: JsonNode
       try:
         claim = parseJson(rc.value.claim)
@@ -1339,6 +1345,8 @@ proc computeJournalVkdAdmission*(
         if mp.len > 0 and fn.len > 0 and sh.len > 0:
           quarantineSourceHashes.mgetOrPut(mp & "::" & fn, @[]).add(sh)
       of tcVerifiedProof:
+        if not isProvenanceQualified(commit):
+          continue
         if not isFullCertClaim(claim):
           continue
         let symbol = claim.getOrDefault("modulePath").getStr("") & "::" &

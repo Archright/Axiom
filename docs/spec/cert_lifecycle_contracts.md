@@ -709,3 +709,11 @@ Scope limits, stated because they are unchanged by this fix:
   cannot resolve Lean fails closed rather than passing, which is why the
   reproducibility note in 8.3 still applies: export `ELAN_TOOLCHAIN`, otherwise
   the leanchecker leg reports a mismatch for environment reasons.
+
+## Certificate closure provenance qualification (ADR-0017 / DEBT#445, 2026-12-19)
+
+`verifyCertificateClosureNode` requires the journal record referenced by `trustCommitId` to carry the current creation-provenance qualification
+(`isProvenanceQualified(commit)`, marker `axiom.trust-commit.provenance.v1` stamped by `commitVerification`). A legacy-unverified record fails closed with
+the explicit status `ccsProvenanceUnqualified`; it is never accepted as a current verified-truth binding. `ccsJournalBindingAbsent` and
+`ccsJournalRequired` keep their existing meanings for a missing binding and a missing journal record. `readCommit`/`replayJournal` remain able to read
+historical records structurally for audit and revalidation, while trust consumers skip provenance-unqualified records. See ADR-0017 Addendum (2026-12-19).

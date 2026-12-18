@@ -7,7 +7,7 @@
 ## files written as real JSON, and source files whose content controls the
 ## source fingerprint.  No mocks, no network, no modification of the repo.
 
-import std/[os, tables, json, strutils, tempfiles, unittest]
+import std/[os, tables, json, strutils, tempfiles, unittest, options]
 import cli/cert_cli
 import core/interfaces/git_operations
 import core/results
@@ -18,6 +18,10 @@ import ../../src/core/trusted/fingerprint_generator
 import ../../src/verification/certificate_identity
 import ../../src/verification/certificate_eligibility
 import ../../src/verification/certificate_verifier
+import ../../src/core/trusted/assurance_profile
+import ../../src/core/types/certificate_types
+import ../../src/cli/verify_cli
+import ../../src/verification/proof_state_builder
 import ../../src/verification/canonical_certificate_payload
 import ../../src/verification/canonical_json
 from ../../src/infrastructure/certificate_attestation import verifyCertificateAttestation
@@ -2124,5 +2128,234 @@ when defined(linux):
       checkSelectedAttempt()
     test "whole-vault apply requires every reference from the same attempt and preserves the index":
       checkSelectedAttempt(apply = true)
+
+
+# =====================================================================
+# ADR-0017 operational reader exclusion (DEBT#445 / #681)
+# =====================================================================
+
+proc writeLegacyUnqualifiedCommit(baseDir: string; tc: TrustCommit): string =
+  ## Persist a pre-WP3-b-shaped record: no provenanceQualification marker in
+  ## the serialized JSON and the original (unqualified) commitId formula.
+  let cid = computeCommitId(tc.kind, tc.evidenceId, tc.scopeDigest,
+                            tc.configDigest, tc.parentCommit)
+  createDir(journalDir(baseDir))
+  var node = parseJson(commitToJson(tc))
+  node.delete("provenanceQualification")
+  writeFile(commitPath(baseDir, cid), renderJsonMultiline(node))
+  cid
+
+proc makeReaderClosureCert(tmp: string; modulePath, functionName: string;
+                           irHash, solverStatus: string):
+                           tuple[certPath: string; cert: JsonNode] =
+  let sourceContent = "proc " & functionName & "(x: int): int = x + 1"
+  writeFile(tmp / modulePath, sourceContent)
+  var cert = %*{
+    "modulePath": modulePath,
+    "functionName": functionName,
+    "fingerprint": computeVerificationFingerprint(irHash, ""),
+    "sourceHash": computeStableSourceFingerprint(sourceContent),
+    "trusted": true,
+    "status": "certZ3Candidate",
+    "reason": "z3-verified",
+    "claimId": "claim-reader-1",
+    "specificationId": "spec-reader-1",
+    "policyId": "policy-reader-1",
+    "schemaVersion": "1",
+    "kernel": false,
+    "solverStatus": solverStatus,
+    "winningStrategy": "none",
+    "solverMeta": %*{
+      "leanCompilerVerified": true,
+      "negativeTestResult": false,
+      "vacuityChecked": true,
+      "vacuityProven": true,
+      "solverVersion": "4.13.3",
+      "solverProvenance": "spZ3SAT",
+      "z3Executed": true
+    },
+    "verificationTier": "z3-verified",
+    "leanProposition": "",
+    "smtlib2": "(assert true)",
+    "irHash": irHash,
+    "translationVersion": "axiom-ir-smt-v1",
+    "inputHash": "sha256:fixture-input",
+    "solverInputDigest": "sha256:fixture-sinput",
+    "solverResultDigest": "sha256:fixture-sresult"
+  }
+  cert["identityDigest"] = newJString(v3IdentityFromJson(cert))
+  (tmp / "cert_reader.json", cert)
+
+suite "ADR-0017 operational reader exclusion":
+  test "commitVerification stamps provenance qualification and binds it into commitId":
+    let tmp = createTempDir("axiom_prov_contract_", "")
+    try:
+      let tc = TrustCommit(kind: tcVerifiedProof,
+        evidenceId: computeEvidenceId("claim", "solver", "cd"),
+        claim: "claim", solverInvocation: "solver", attestation: "att",
+        certificateDigest: "cd", scopeDigest: "scope", configDigest: "cfg",
+        parentCommit: none(string))
+      check not isProvenanceQualified(tc)
+      let commitRes = commitVerification(tmp, tc)
+      check commitRes.ok
+      let back = readCommit(tmp, commitRes.value)
+      check back.ok
+      check isProvenanceQualified(back.value)
+      check back.value.provenanceQualification == TrustCommitProvenanceQualified
+      check computeCommitId(tc.kind, tc.evidenceId, tc.scopeDigest,
+        tc.configDigest, tc.parentCommit) != commitRes.value
+
+      let legacyCid = writeLegacyUnqualifiedCommit(tmp, tc)
+      check legacyCid != commitRes.value
+      let legacyBack = readCommit(tmp, legacyCid)
+      check legacyBack.ok
+      check not isProvenanceQualified(legacyBack.value)
+      check legacyBack.value.provenanceQualification.len == 0
+      let replay = replayJournal(tmp)
+      check replay.ok and replay.value.commitIds.len == 2
+
+      # Re-labelling a historical record as qualified mutates its identity:
+      # content addressing must reject the forged marker.
+      var forged = parseJson(readFile(commitPath(tmp, legacyCid)))
+      forged["provenanceQualification"] = %TrustCommitProvenanceQualified
+      writeFile(commitPath(tmp, legacyCid), renderJsonMultiline(forged))
+      check readCommit(tmp, legacyCid).isErr
+    finally:
+      removeDir(tmp)
+
+  test "certificate trust closure rejects legacy-unverified journal records and accepts qualified records":
+    let tmp = createTempDir("axiom_prov_closure_", "")
+    let prevRoot = getEnv("AXIOM_ROOT", "")
+    let prevState = getEnv("AXIOM_STATE_DIR", "")
+    try:
+      putEnv("AXIOM_ROOT", tmp)
+      putEnv("AXIOM_STATE_DIR", tmp)
+      let modulePath = "module_reader_target.nim"
+      let irHash = "ir-hash-reader-closure-001"
+      let solverStatus = "unsat"
+      let (certPath, cert) = makeReaderClosureCert(tmp, modulePath, "probe",
+        irHash, solverStatus)
+      let tc = certificateTrustCommit(cert, modulePath, "probe", solverStatus,
+        irHash, "", "")
+
+      let legacyCid = writeLegacyUnqualifiedCommit(tmp, tc)
+      var legacyCert = cert.copy()
+      legacyCert["trustCommitId"] = newJString(legacyCid)
+      writeFile(certPath, $legacyCert)
+      let legacyRes = verifyCertificateClosure(certPath, tmp)
+      check legacyRes.status == ccsProvenanceUnqualified
+
+      let qualifiedRes = commitVerification(tmp, tc)
+      check qualifiedRes.ok
+      var qualifiedCert = cert.copy()
+      qualifiedCert["trustCommitId"] = newJString(qualifiedRes.value)
+      writeFile(certPath, $qualifiedCert)
+      let qualified = verifyCertificateClosure(certPath, tmp)
+      check qualified.status == ccsPass
+    finally:
+      if prevRoot.len > 0: putEnv("AXIOM_ROOT", prevRoot) else: delEnv("AXIOM_ROOT")
+      if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState) else: delEnv("AXIOM_STATE_DIR")
+      removeDir(tmp)
+
+  test "verify_cli journal lookup and proof_state hydration skip legacy records":
+    let tmp = createTempDir("axiom_prov_readers_", "")
+    let prevRoot = getEnv("AXIOM_ROOT", "")
+    let prevState = getEnv("AXIOM_STATE_DIR", "")
+    try:
+      putEnv("AXIOM_ROOT", tmp)
+      putEnv("AXIOM_STATE_DIR", tmp)
+      let legacySubjectClaim = %*{"subjectId": "legacy-subject", "outcome": "clProved"}
+      let legacySubjectTc = trustCommitFromJson(legacySubjectClaim,
+        "solver-journal-test", "att", "src/legacy_reader.nim", "legacyFn",
+        "unsat", "", "", "")
+      let legacySubjectCid = writeLegacyUnqualifiedCommit(tmp, legacySubjectTc)
+      check legacySubjectCid.len == 64
+      check locateCertFromJournal(tmp, "legacy-subject").isNone
+
+      let qualifiedSubjectClaim = %*{"subjectId": "qualified-subject", "outcome": "clDisproved"}
+      let qualifiedSubjectTc = trustCommitFromJson(qualifiedSubjectClaim,
+        "solver-journal-test", "att", "src/qualified_reader.nim", "qualFn",
+        "unsat", "", "", "")
+      let qualSubjectRes = commitVerification(tmp, qualifiedSubjectTc)
+      check qualSubjectRes.ok
+      let located = locateCertFromJournal(tmp, "qualified-subject")
+      check located.isSome
+      if located.isSome:
+        check located.get().outcome == clDisproved
+      check locateCertFromJournal(tmp, "legacy-subject").isNone
+
+      let legacyHydrateClaim = %*{
+        "modulePath": "src/legacy_reader.nim",
+        "functionName": "legacyFn",
+        "status": "certGreen",
+        "reason": "legacy",
+        "fingerprint": "fp-legacy",
+        "irHash": "ir-legacy"
+      }
+      let legacyHydrateTc = trustCommitFromJson(legacyHydrateClaim,
+        "batch-uap-loop", "att", "src/legacy_reader.nim", "legacyFn",
+        "unsat", "", "", "")
+      let legacyHydrateCid = writeLegacyUnqualifiedCommit(tmp, legacyHydrateTc)
+      check legacyHydrateCid.len == 64
+
+      let qualifiedHydrateClaim = %*{
+        "modulePath": "src/qualified_reader.nim",
+        "functionName": "qualFn",
+        "status": "certZ3Candidate",
+        "reason": "z3-verified",
+        "fingerprint": "fp-qualified",
+        "irHash": "ir-qualified"
+      }
+      let qualifiedHydrateTc = trustCommitFromJson(qualifiedHydrateClaim,
+        "batch-uap-loop", "att", "src/qualified_reader.nim", "qualFn",
+        "unsat", "", "", "")
+      let qualHydrateRes = commitVerification(tmp, qualifiedHydrateTc)
+      check qualHydrateRes.ok
+
+      let (hydratedState, hydratedCerts) = hydrateProofStateFromTrustCommitJournal(tmp)
+      check hydratedCerts.len == 1
+      if hydratedCerts.len == 1:
+        check hydratedCerts[0].functionName == "qualFn"
+        check hydratedCerts[0].status == certZ3Candidate
+      check hydratedState["entries"].len == 1
+      if hydratedState["entries"].len == 1:
+        check hydratedState["entries"][0]["functionName"].getStr == "qualFn"
+
+      let bucketsRes = buildClaimBuckets(tmp)
+      check bucketsRes.isOk
+      if bucketsRes.isOk:
+        check bucketsRes.value.byClaimIdentity.hasKey("src/qualified_reader.nim::qualFn")
+        check not bucketsRes.value.byClaimIdentity.hasKey("src/legacy_reader.nim::legacyFn")
+
+      # Reconcile diagnostics ignore the legacy record even when its module is
+      # present in the source snapshot.
+      let legacyBase = createTempDir("axiom_prov_reconcile_", "")
+      try:
+        let sourceContent = "proc legacyReconcileFn(x: int): int = x + 1"
+        writeFile(legacyBase / "src_legacy_reconcile.nim", sourceContent)
+        let legacyReconcileClaim = %*{
+          "schemaVersion": "axiom.certificate.v3",
+          "modulePath": "src_legacy_reconcile.nim",
+          "functionName": "legacyReconcileFn",
+          "sourceHash": computeStableSourceFingerprint(sourceContent),
+          "irHash": "ir-legacy-reconcile",
+          "status": "certGreen"
+        }
+        let legacyReconcileTc = trustCommitFromJson(legacyReconcileClaim,
+          "cert-promotion", "att", "src_legacy_reconcile.nim",
+          "legacyReconcileFn", "unsat", "", "", "")
+        let legacyReconcileCid = writeLegacyUnqualifiedCommit(legacyBase, legacyReconcileTc)
+        check legacyReconcileCid.len == 64
+        let snapshot = {"src_legacy_reconcile.nim": sourceContent}.toTable
+        let outcomes = listDefinitionOutcomes(legacyBase, snapshot)
+        check outcomes.isOk
+        if outcomes.isOk:
+          check outcomes.value.len == 0
+      finally:
+        removeDir(legacyBase)
+    finally:
+      if prevRoot.len > 0: putEnv("AXIOM_ROOT", prevRoot) else: delEnv("AXIOM_ROOT")
+      if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState) else: delEnv("AXIOM_STATE_DIR")
+      removeDir(tmp)
 
 teardown()

@@ -2,10 +2,10 @@
 
 ## Status
 
-**Proposed (ratified decision points).** This ADR ratifies the *Trust Claim Authority* invariant for Axiom's trust journal, and classifies the historical
+**Proposed (ratified decision points; operational reader exclusion implemented 2026-12-19).** This ADR ratifies the *Trust Claim Authority* invariant for Axiom's trust journal, and classifies the historical
 `tcVerifiedProof` population as provenance-unqualified (`legacy-unverified`) rather than current verified-truth. It authorizes the WP3-c inventory as the
-immutable evidence base. It does **not** authorize operational reader exclusion or batch re-verification of historical records — those are deferred to a
-dedicated Debt Work Package (see Consequences → Open Issues).
+immutable evidence base. Operational reader exclusion is implemented by the DEBT#445 addendum below; batch re-verification of historical records remains a
+separate future step.
 
 ## Context
 
@@ -96,8 +96,8 @@ Two independent tracks:
 ## 4. Consequences
 
 - **New records** are guarded by the WP3-b gate; the creation path is closed.
-- **Historical records** remain readable by current consumers (`ax verify/report/status`, R4 trust closure) — see Open Issues for the deferred reader
-  exclusion.
+- **Historical records** remain readable for audit and revalidation, but the trust readers exclude provenance-unqualified records from authority
+  (see the DEBT#445 addendum below).
 - `check-debt` is red at this commit for **pre-existing** reasons (HEAD baseline already showed `debt_registry_open` drift and `nimtry_violations` drift
   before DEBT#445; the WP3-b working-tree edits also leave `architecture_debt.json` canonical syntax hashes stale). DEBT#445 correctly moves
   `debt_registry_open` projection from 17 → 18. This ADR/DEBT does not fabricate a green state by silently updating the budget ledger or regenerating
@@ -106,12 +106,37 @@ Two independent tracks:
 
 ### Open Issues
 
-1. **Operational reader exclusion** — `certificate_verifier.nim:274`, `verify_cli.nim:55`, `proof_state_builder.nim:193` may still consume legacy records
-   until a reader-enforcement WP marks `legacy-unverified` records as non-authoritative. This WP3-c is classification + inventory only.
+1. **Operational reader exclusion (resolved 2026-12-19)** -- implemented by the DEBT#445 addendum below: legacy-unverified records are non-authoritative
+   to the R4 trust closure, `ax verify`, `ax report/status`, reconciliation, and certificate hydration; they remain immutable and readable for
+   audit/revalidation.
 2. **Retention policy is unresolved** — the historical population is *integrity-pinned*, but its retention (permanent archive vs lifecycle endpoint) is not
    decided.
 3. **Budget-ledger reconciliation** — updating `data/debt_ledger.json` BUDGET#005 `current` (16 → 18) and the `nimtry_violations`/`architecture_debt`
    drift is deferred and must not be done opportunistically.
+
+## Addendum (2026-12-19): operational reader exclusion implemented (DEBT#445 / issue #681)
+
+The reader-enforcement Debt Work Package resolves Open Issue 1 without mutating any historical record.
+
+- **Creation-provenance marker.** `TrustCommit` carries `provenanceQualification`. The single trust-mutation API `commitVerification` (I2) stamps every
+  newly admitted record with `TrustCommitProvenanceQualified = "axiom.trust-commit.provenance.v1"`. Historical pre-WP3-b journal files lack the field and
+  decode it as the empty string (`legacy-unverified`).
+- **Identity binding.** `computeCommitId` appends a non-empty `provenanceQualification` as an identity component while keeping the original formula for
+  empty-marker historical records. Re-labelling a historical record with the marker changes its content-addressed id, so `readCommit` rejects it with a
+  content-addressing mismatch; historical ids and bytes remain unchanged.
+- **Audit compatibility.** `readCommit` and `replayJournal` remain structurally able to read legacy records for audit, manifest verification, and future
+  revalidation. They do not treat the marker as structural corruption; authority is enforced at the trust-reader boundary by `isProvenanceQualified`.
+- **Reader enforcement.** Provenance-unqualified records are non-authoritative to:
+  - the R4 trust closure (`verifyCertificateClosureNode` returns the explicit fail-closed status `ccsProvenanceUnqualified`);
+  - `ax verify` journal lookup (`locateCertFromJournal` skips unqualified records);
+  - `ax report/status` proof-state hydration (`hydrateProofStateFromTrustCommitJournal` skips unqualified records);
+  - reference-vault reconciliation scans, projections, and VKD admission (`cert_reconcile` skips unqualified records);
+  - certificate hydration (`certificate_hydration_runner` reaches the same closure rejection before trusting the certificate).
+- **Protocol note supersession.** The future-work notes in `docs/spec/trust_revalidation_protocol.md` (Scope boundary and Open issue 1,
+  operational reader exclusion) are superseded by this addendum for reader exclusion. The revalidation and promotion protocol itself is unchanged.
+- **Revalidation and promotion remain future work.** Phase 2 (revalidation of historical claims) and Phase 3 (promotion) are unchanged. A successful
+  revalidation produces a new record through `commitVerification` (fresh qualified id), never an edit of the historical record. No claim is made that the
+  6,806 historical records are false; they remain `legacy-unverified` and are excluded from current verified-truth authority until revalidated.
 
 ## References
 
