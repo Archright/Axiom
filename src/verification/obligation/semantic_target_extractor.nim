@@ -225,17 +225,29 @@ func compareCandidates(a, b: ObligationCandidate): int {.raises: [].} =
   cmp(a.assumptions.join("|"), b.assumptions.join("|"))
 
 func contractCandidate(kind: ObligationKind; subject: string;
-                       predExpr: IRExpr): ObligationCandidate {.raises: [].} =
+                       predExpr: IRExpr;
+                       assumptions: seq[string] = @[]): ObligationCandidate {.raises: [].} =
   ## A manually stated contract target. Preconditions and postconditions share
-  ## this shape; only the subject label and the obligation kind differ.
+  ## this shape; only the subject label, the obligation kind, and the
+  ## conclusion obligation's enclosing assumptions differ.
   ObligationCandidate(
     kind: kind,
     subject: subject,
-    assumptions: @[],
+    assumptions: assumptions,
     predicate: canonicalizePredicate(predExpr),
     proposition: predExpr,
     derivationRule: "obs:contract"
   )
+
+func canonicalPreconditionAssumptions*(funcDef: IRFuncDef): seq[string] {.raises: [].} =
+  ## The canonical assumptions under which every postcondition theorem is
+  ## proved: all non-nil preconditions (declared contract preconditions and
+  ## synthesized safety guards), in declaration order. Shared by the obligation
+  ## generator and canonical_verification's theorem-conclusion selection so the
+  ## recorded obligation's assumptions and the Lean theorem hypotheses match.
+  for pre in funcDef.preConditions:
+    if pre != nil:
+      result.add(canonicalizePredicate(pre))
 
 func addLoopCandidates(candidates: var seq[ObligationCandidate];
                       loops: seq[IRExpr]) {.raises: [].} =
@@ -262,23 +274,27 @@ func addLoopCandidates(candidates: var seq[ObligationCandidate];
       )
 
 func addPostCandidate(candidates: var seq[ObligationCandidate]; funcName: string;
-                      post: IRExpr; seen: var seq[string]) {.raises: [].} =
+                      post: IRExpr; seen: var seq[string];
+                      assumptions: seq[string]) {.raises: [].} =
   ## One postcondition, unless the same canonical predicate was already emitted.
   if post == nil: return
   let canonPred = canonicalizePredicate(post)
   if canonPred in seen: return
   seen.add canonPred
-  candidates.add contractCandidate(okContractPost, funcName & " postcondition", post)
+  candidates.add contractCandidate(okContractPost, funcName & " postcondition",
+    post, assumptions)
 
 func addPostCandidates(candidates: var seq[ObligationCandidate]; funcDef: IRFuncDef;
                        seen: var seq[string]) {.raises: [].} =
   ## Explicit and auto-synthesized postconditions, merged and de-duplicated by
   ## canonical predicate — the same contract restated by both sources is one
-  ## obligation, not two.
+  ## obligation, not two. Every postcondition obligation carries the enclosing
+  ## precondition assumptions that the Lean theorem and SMT query assert.
+  let assumptions = canonicalPreconditionAssumptions(funcDef)
   for post in funcDef.postConditions:
-    addPostCandidate(candidates, funcDef.name, post, seen)
+    addPostCandidate(candidates, funcDef.name, post, seen, assumptions)
   for post in collectPostconditions(funcDef):
-    addPostCandidate(candidates, funcDef.name, post, seen)
+    addPostCandidate(candidates, funcDef.name, post, seen, assumptions)
 
 func extractObligationCandidates*(funcDef: IRFuncDef): seq[ObligationCandidate] {.raises: [].} =
   ## Extract all obligation candidates from an IRFuncDef.

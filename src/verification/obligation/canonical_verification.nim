@@ -158,6 +158,14 @@ type LeanLowering* = object
 ## 4-fold identity binding: source identity, IR identity,
 ## obligation/proposition identity, proof/kernel identity.
 
+type RecordedObligationSelection* = object
+  ## DEBT#585: the single obligation whose conclusion is the first rendered
+  ## Lean theorem's conclusion and whose assumptions are that theorem's
+  ## hypotheses. Other obligations stay unresolved in this execution.
+  obligation*: VerificationObligation
+  theoremName*: string
+  conclusion*: string
+
 type CanonicalVerificationResult* = object
   execution*: string                ## "executeCanonicalVerification"
   obligationKind*: ObligationKind
@@ -473,6 +481,74 @@ func divisionProofLines(divisions: seq[IRExpr]; ifCond: IRExpr;
       " := Int.ediv_nonneg (by omega) (by omega)\n")
   result.add("    omega\n")
 
+func renderPostExprs*(funcDef: IRFuncDef): seq[IRExpr] {.raises: [].} =
+  ## Deterministic ordered postconditions the Lean renderer turns into
+  ## `<func>_post` theorems: un-spliced `leanPostConditions` take precedence
+  ## when present, otherwise `postConditions`, then synthesized postconditions;
+  ## duplicates by canonical predicate are dropped. Shared with
+  ## `selectRecordedObligation` so the recorded obligation is matched against
+  ## the exact theorem conclusions emitted here.
+  let renderPosts =
+    if funcDef.leanPostConditions.len > 0: funcDef.leanPostConditions
+    else: funcDef.postConditions
+  var seen: seq[string] = @[]
+  for post in renderPosts:
+    if post != nil:
+      let canon = canonicalizePredicate(post)
+      if canon notin seen:
+        seen.add(canon)
+        result.add(post)
+  for post in collectPostconditions(funcDef):
+    if post != nil:
+      let canon = canonicalizePredicate(post)
+      if canon notin seen:
+        seen.add(canon)
+        result.add(post)
+
+func selectRecordedObligation*(funcDef: IRFuncDef;
+    obligations: openArray[VerificationObligation]): Result[
+      RecordedObligationSelection, string] {.raises: [].} =
+  ## DEBT#585: select exactly one recorded obligation — the `okContractPost`
+  ## obligation whose predicate is the conclusion of the first rendered theorem
+  ## (`<func>_post`) — and require its assumptions to be the canonical
+  ## preconditions that the same theorem takes as hypotheses. Any unmatched
+  ## guard/precondition/later postcondition stays unresolved: it never inherits
+  ## this theorem's receipt.
+  let renderPosts = renderPostExprs(funcDef)
+  if renderPosts.len == 0:
+    return err("recorded obligation selection: no postcondition theorem rendered")
+  let firstPostCanon = canonicalizePredicate(renderPosts[0])
+  let expectedAssumptions = canonicalPreconditionAssumptions(funcDef).sorted.join("|")
+  var found = false
+  var selected: VerificationObligation
+  for obl in obligations:
+    if obl.kind == okContractPost and obl.predicate == firstPostCanon:
+      selected = obl
+      found = true
+      break
+  if not found and funcDef.leanPostConditions.len > 0 and
+      funcDef.leanPostConditions.len == funcDef.postConditions.len and
+      funcDef.leanPostConditions[0] != nil and funcDef.postConditions[0] != nil and
+      canonicalizePredicate(funcDef.leanPostConditions[0]) == firstPostCanon:
+    let pairedCanon = canonicalizePredicate(funcDef.postConditions[0])
+    for obl in obligations:
+      if obl.kind == okContractPost and obl.predicate == pairedCanon:
+        selected = obl
+        found = true
+        break
+  if not found:
+    return err("recorded obligation selection: no okContractPost obligation " &
+      "matches the first rendered theorem conclusion")
+  if selected.assumptions != expectedAssumptions:
+    return err("recorded obligation selection: obligation assumptions do not " &
+      "match the theorem hypotheses")
+  if selected.predicate.len == 0:
+    return err("recorded obligation selection: selected predicate is empty")
+  ok(RecordedObligationSelection(
+    obligation: selected,
+    theoremName: funcDef.name & "_post",
+    conclusion: selected.predicate))
+
 func renderLeanForFuncDef*(
   funcDef: IRFuncDef
 ): string {.raises: [].} =
@@ -523,25 +599,8 @@ func renderLeanForFuncDef*(
   var src = defSig & "\n  " & binder & " => " & lowerBody & "\n"
 
   # Render one I6 theorem per postcondition (explicit + synthesized), using
-  # the same order/source the obligation generator uses.
-  let renderPosts =
-    if funcDef.leanPostConditions.len > 0: funcDef.leanPostConditions
-    else: funcDef.postConditions
-  var seen: seq[string] = @[]
-  var postExprs: seq[IRExpr] = @[]
-  for post in renderPosts:
-    if post != nil:
-      let canon = canonicalizePredicate(post)
-      if canon notin seen:
-        seen.add(canon)
-        postExprs.add(post)
-  let synth = collectPostconditions(funcDef)
-  for post in synth:
-    if post != nil:
-      let canon = canonicalizePredicate(post)
-      if canon notin seen:
-        seen.add(canon)
-        postExprs.add(post)
+  # the same order/source the recorded-obligation selection matches.
+  let postExprs = renderPostExprs(funcDef)
 
   # The domain preconditions are discharged hypotheses INSIDE the theorem
   # (contract §3.2 / §2.1a-5): part of the verified proposition, never an
@@ -1724,26 +1783,37 @@ proc verifyGeneratedObligation(funcDef: IRFuncDef;
   ## kernel run (no bound id ⇒ no verified certificate is possible).
   let firstObl = obligations.value[0]
   let obligationCount = obligations.value.len
-  let proposition = firstObl.predicate
-  let propositionHash = sha256Hex(proposition)
 
   # Step 3: Render the I6 Lean source from the funcDef body and postconditions.
   let leanSource = renderLeanForFuncDef(funcDef)
   if leanSource.len == 0:
     # Bounded subset exceeded / no postcondition → fail-closed (candidate).
-    var res = baseVerificationResult(firstObl.kind, obligationCount, inputHash, irHash)
-    res.obligationHash = propositionHash
-    return res
+    return baseVerificationResult(firstObl.kind, obligationCount, inputHash, irHash)
   let leanSourceHash = sha256Hex(leanSource)
+
+  # DEBT#585: the recorded obligation is the conclusion of the theorem the
+  # receipt binds (the first rendered theorem), never an arbitrary guard or
+  # premise. Unmatched obligations remain unresolved.
+  let selectionRes = selectRecordedObligation(funcDef, obligations.value)
+  if selectionRes.isErr:
+    var res = baseVerificationResult(okContractPost, obligationCount, inputHash, irHash)
+    res.leanSourceHash = leanSourceHash
+    res.artifactIdentity = leanSourceHash
+    res.sealError = selectionRes.error
+    return res
+  let selection = selectionRes.get()
+  let selectedObl = selection.obligation
+  let proposition = selectedObl.predicate
+  let propositionHash = sha256Hex(proposition)
 
   # Step 3b: §2.1a subject binding measurement (fail-closed). The two seal-site
   # components (leanSourceHash, toolchainFingerprint) are filled at Step 8b —
   # they are measured from this execution, never composed independently.
-  let bindingResult = buildSubjectBinding(funcDef, firstObl, inputHash, irHash,
+  let bindingResult = buildSubjectBinding(funcDef, selectedObl, inputHash, irHash,
     moduleSource, sourcePath, subjectRepoRoot, preSynthesisIrDigest,
     contentCarried, parseBound)
   if bindingResult.isErr:
-    var res = baseVerificationResult(firstObl.kind, obligationCount, inputHash, irHash)
+    var res = baseVerificationResult(selectedObl.kind, obligationCount, inputHash, irHash)
     res.obligationHash = propositionHash
     res.leanSourceHash = leanSourceHash
     res.artifactIdentity = leanSourceHash
@@ -1752,9 +1822,9 @@ proc verifyGeneratedObligation(funcDef: IRFuncDef;
   var binding = bindingResult.get().binding
   let completenessRef = bindingResult.get().completeness
 
-  # Step 4: Build LeanLowering record
+  # Step 4: Build LeanLowering record (selected obligation ↔ theorem conclusion)
   let lowering = LeanLowering(
-    obligationId: firstObl.id,
+    obligationId: selectedObl.id,
     proposition: proposition,
     propositionHash: propositionHash,
     leanSource: leanSource,
@@ -1764,19 +1834,25 @@ proc verifyGeneratedObligation(funcDef: IRFuncDef;
   # Step 5: Run canonicalLeanKernelCheck on the Lean source.
   let kernelResult = runKernelCheck(leanSource)
   if kernelResult.isErr:
-    return kernelRejectedResult(firstObl.kind, obligationCount, inputHash, irHash, propositionHash, leanSourceHash, "")
+    return kernelRejectedResult(selectedObl.kind, obligationCount, inputHash, irHash, propositionHash, leanSourceHash, "")
   let receipt = kernelResult.get()
+  if receipt.receiptTheoremIdentity != selection.theoremName:
+    result = kernelRejectedResult(selectedObl.kind, obligationCount, inputHash, irHash,
+      propositionHash, leanSourceHash, "")
+    result.sealError = "recorded theorem identity mismatch: receipt '" &
+      receipt.receiptTheoremIdentity & "' != selected '" & selection.theoremName & "'"
+    return result
 
   # Step 6: capture the axiom profile and the measured sorry profile, then
   # bindReceipt → KAA (the KAA records what was actually observed).
   let axiomProfile = captureKernelAxioms(receipt, leanSource)
   if axiomProfile.isErr:
-    return kernelRejectedResult(firstObl.kind, obligationCount, inputHash, irHash,
+    return kernelRejectedResult(selectedObl.kind, obligationCount, inputHash, irHash,
       propositionHash, leanSourceHash, axiomProfile.error)
   let kaaResult = bindReceipt(receipt, axiomProfile.get(),
                               scanSorryMarkers(leanSource, receipt.receiptKernelObservation))
   if kaaResult.isErr:
-    return kernelRejectedResult(firstObl.kind, obligationCount, inputHash, irHash, propositionHash, leanSourceHash, receipt.receiptKernelObservation)
+    return kernelRejectedResult(selectedObl.kind, obligationCount, inputHash, irHash, propositionHash, leanSourceHash, receipt.receiptKernelObservation)
   let kaa = kaaResult.get()
 
   # Step 7: evaluate(kaa, policy) → verdict (non-empty allowlist + spForbid,
@@ -1820,7 +1896,7 @@ proc verifyGeneratedObligation(funcDef: IRFuncDef;
         completeness = completenessRef
       )
 
-  result = baseVerificationResult(firstObl.kind, obligationCount, inputHash, irHash)
+  result = baseVerificationResult(selectedObl.kind, obligationCount, inputHash, irHash)
   result.evidence = "lean_kernel_accepted"
   result.verdict = verdict
   result.obligationHash = propositionHash

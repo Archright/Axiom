@@ -704,32 +704,38 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
               not completeness.bindingUniverseComplete:
             dualDetail = "completeness evidence not measured for this subject"
           else:
-            # The canonical Lean artifact proves every postcondition of the
-            # synthesized contract; the classic SMT emitter conjoins exactly
-            # those postconditions (asserted preconditions include the
-            # division guard) against the same body. The typed obligation
-            # lowerer cannot express an `irIf` body and would refuse this
-            # subject, so the canonical script is the same-proposition leg.
+            # DEBT#585: the dual SMT leg proves the SAME recorded obligation as
+            # the Lean theorem — its assumptions asserted, its conclusion
+            # negated — not a conjunction of unrelated postconditions. The
+            # classic SMT emitter is run over a single-obligation view of the
+            # funcDef so the query bytes and the selected proposition agree.
             # `includeOverflowDefines=false` is deliberate: the Lean theorem is
             # over Int and states no BV no-overflow goal. Conjoining one would
             # make the Z3 query a strictly stronger proposition than the KAA
             # proved (measured: the i+1 goal is SAT at i=2^63-1), so dual
             # evidence would be claimed for a proposition Lean never accepted.
-            let dualScript = irToSmtScript(funcDef,
-              includeOverflowDefines = false, logic = dualSmtLogic)
-            if dualScript.len == 0:
-              dualDetail = "classic SMT emitter refused the contract"
+            let selectionRes = selectRecordedObligation(funcDef, ogr.obligations.value)
+            if selectionRes.isErr:
+              dualDetail = "no single recorded obligation: " & selectionRes.error
             else:
-              var ceDigest, tpDigest: string
-              let outcome = runZ3CheckViaIR(dualScript,
-                phase = spBmc, canonicalEnvelopeDigest = ceDigest,
-                transportPayloadDigest = tpDigest)
-              if outcome.status == sosUnsat:
-                dualSmtScript = dualScript
-                dualZ3Sat = true
-                dualDetail = "z3 unsat"
+              var dualFuncDef = funcDef
+              dualFuncDef.postConditions = @[selectionRes.get().obligation.proposition]
+              dualFuncDef.leanPostConditions = @[]
+              let dualScript = irToSmtScript(dualFuncDef,
+                includeOverflowDefines = false, logic = dualSmtLogic)
+              if dualScript.len == 0:
+                dualDetail = "classic SMT emitter refused the contract"
               else:
-                dualDetail = "z3 " & $outcome.status
+                var ceDigest, tpDigest: string
+                let outcome = runZ3CheckViaIR(dualScript,
+                  phase = spBmc, canonicalEnvelopeDigest = ceDigest,
+                  transportPayloadDigest = tpDigest)
+                if outcome.status == sosUnsat:
+                  dualSmtScript = dualScript
+                  dualZ3Sat = true
+                  dualDetail = "z3 unsat"
+                else:
+                  dualDetail = "z3 " & $outcome.status
         if not dualZ3Sat:
           logWarn("ir_pipeline_runner", "[dual-declined] " & entry.name &
             " — " & dualDetail & " (Lean KAA remains lean-only)")
