@@ -43,69 +43,63 @@ proc makeFixtureGraph*(): GraphArtifact =
     unresolvedEdges: @[],
     builderVersion: "2")
 
-proc makeFixtureInputs*(): selection_engine.SelectorInputs =
-  ## Minimal fixture: 5 symbols in universe, 2 changed seeds,
-  ## BFS propagation through symbolDependents.
-  ##
-  ## Universe:  A, B, C, D, E
-  ## Changed:   A (seed, rkDeltaChanged)
-  ## Deps:      A → B depends on A, C depends on A, D depends on B
-  ##            E has no deps (unreachable from A)
-  ## Expected:  A, B, C, D selected; E excluded
-  ##
-  ## This fixture exercises: BFS propagation, predecessor chains,
-  ## excluded units, and containment with the oracle.
-
-  let changeSet = makeFixtureChangeSet()
-  let graph = makeFixtureGraph()
-
-  # symbolDeps: symbol → symbols it depends on (forward edges)
-  var symbolDeps: Table[string, seq[string]]
-  symbolDeps["A"] = @[]           # A has no deps
-  symbolDeps["B"] = @["A"]        # B depends on A
-  symbolDeps["C"] = @["A"]        # C depends on A
-  symbolDeps["D"] = @["B"]        # D depends on B
-  symbolDeps["E"] = @[]           # E has no deps (unreachable)
-
-  # symbolDependents: reverse edges (for upward propagation)
-  var symbolDependents: Table[string, seq[string]]
-  symbolDependents["A"] = @["B", "C"]   # B and C depend on A
-  symbolDependents["B"] = @["D"]        # D depends on B
-  symbolDependents["C"] = @[]
-  symbolDependents["D"] = @[]
-  symbolDependents["E"] = @[]
-
-  selection_engine.SelectorInputs(
-    changeSet: changeSet,
-    graph: graph,
-    symbolDeps: symbolDeps,
-    symbolDependents: symbolDependents,
-    universe: @["A", "B", "C", "D", "E"],
-    policyDigest: "policy_fixture_001",
-    changedSymbolSeeds: @["A"])
-
 # ---------------------------------------------------------------------------
-# Oracle fixture
+# Oracle fixture (shared symbol universe for selector and independent oracle)
 # ---------------------------------------------------------------------------
 
 proc makeFixtureOracleChangedFiles*(): seq[string] =
-  ## Changed files that map to the fixture symbols.
+  ## Changed file mapped to the fixture symbol universe (catalog S001 trigger).
   @["src/core/vault/vault_manager_spec.nim"]
 
 proc makeFixtureUniverse*(): seq[string] =
+  ## VKS symbols: two symbols in the changed file, one transitive dependent,
+  ## and two unrelated symbols.
   @["src/core/vault/vault_manager_spec.nim::axiomSpecToJsonNode",
     "src/core/vault/vault_manager_spec.nim::hasVaultEntry",
     "src/core/sorter/sorter_core_index_table.nim::hasVaultEntry",
     "src/core/topology/topology_dependency.nim::proximityScore",
     "src/core/topology/topology_engine.nim::findTopologyMetricIndex"]
 
+proc makeFixtureDependencyEdges*(): seq[(string, string)] =
+  ## (dependency, dependent) pairs: sorter_core_index_table::hasVaultEntry
+  ## depends on vault_manager_spec::hasVaultEntry (symbol catalog S001).
+  @[("src/core/vault/vault_manager_spec.nim::hasVaultEntry",
+     "src/core/sorter/sorter_core_index_table.nim::hasVaultEntry")]
+
 proc makeFixtureExpectedAffected*(): seq[string] =
-  ## Oracle expected affected from the symbol catalog.
-  ## For the changed file src/core/vault/vault_manager_spec.nim,
-  ## the catalog says axiomSpecToJsonNode and hasVaultEntry are affected.
-  @["src/core/vault/vault_manager_spec.nim::axiomSpecToJsonNode",
-    "src/core/vault/vault_manager_spec.nim::hasVaultEntry",
-    "src/core/sorter/sorter_core_index_table.nim::hasVaultEntry"]
+  ## Oracle expected affected from the independent reference (axis 3).
+  independentReferenceAffected(makeFixtureOracleChangedFiles(),
+                               makeFixtureUniverse(),
+                               makeFixtureDependencyEdges())
+
+proc makeFixtureInputs*(): selection_engine.SelectorInputs =
+  ## Semantic inputs over the same symbol universe the oracle consumes.
+  ## Changed file seeds its two symbols; the dependency edge propagates to
+  ## the sorter symbol; the two topology symbols stay excluded.
+  let universe = makeFixtureUniverse()
+  let edges = makeFixtureDependencyEdges()
+  let changedFiles = makeFixtureOracleChangedFiles()
+  var symbolDeps: Table[string, seq[string]]
+  var symbolDependents: Table[string, seq[string]]
+  for sym in universe:
+    symbolDeps[sym] = @[]
+    symbolDependents[sym] = @[]
+  for (dependency, dependent) in edges:
+    symbolDeps[dependent].add(dependency)
+    symbolDependents[dependency].add(dependent)
+  var changedSeeds: seq[string] = @[]
+  for sym in universe:
+    let pos = sym.find("::")
+    if pos >= 0 and sym[0 ..< pos] in changedFiles:
+      changedSeeds.add(sym)
+  selection_engine.SelectorInputs(
+    changeSet: makeFixtureChangeSet(),
+    graph: makeFixtureGraph(),
+    symbolDeps: symbolDeps,
+    symbolDependents: symbolDependents,
+    universe: universe,
+    policyDigest: "policy_fixture_001",
+    changedSymbolSeeds: changedSeeds)
 
 # ---------------------------------------------------------------------------
 # Main
@@ -154,10 +148,12 @@ proc main() =
   let deriv = outcome.derivation
   let plan = outcome.plan
 
-  # Build oracle expected affected
+  # Build oracle expected affected (independent reference axis 3)
   let changedFiles = makeFixtureOracleChangedFiles()
   let universe = makeFixtureUniverse()
-  let expectedAffected = independentReferenceAffected(changedFiles, universe)
+  let dependencyEdges = makeFixtureDependencyEdges()
+  let expectedAffected = independentReferenceAffected(changedFiles, universe,
+                                                      dependencyEdges)
 
   # Containment check
   let selectedIds = deriv.selected.mapIt(it.unitId)

@@ -20,7 +20,11 @@ import std/os
 import std/strutils
 import std/sets
 import std/tables
+import std/sequtils
+import std/algorithm
 import gate/proof_unit_catalog
+import verification/selection/soundness_oracle
+import ci/impact_closure_selector
 
 const
   CatalogPath = "data" / "selector_soundness" / "mutation_catalog.json"
@@ -47,6 +51,26 @@ proc findRepoRoot(): string =
     dir = parent
   # Fall back to CWD so the test still runs when launched from repo root.
   getCurrentDir()
+
+
+proc loadMakefileSources(repoRoot: string): seq[MakefileSource] =
+  ## Load the GNU Make program: root Makefile plus recursive literal includes.
+  var seen = initHashSet[string]()
+  var stack: seq[string] = @["Makefile"]
+  while stack.len > 0:
+    let rel = stack.pop()
+    if rel in seen:
+      continue
+    seen.incl(rel)
+    let full = repoRoot / rel
+    if not fileExists(full):
+      continue
+    let content = readFile(full)
+    result.add(MakefileSource(path: rel, content: content))
+    for inc in makefileIncludes(content):
+      if inc notin seen:
+        stack.add(inc)
+  result.sort(proc(a, b: MakefileSource): int = cmp(a.path, b.path))
 
 proc run() =
   var passed = 0
@@ -132,6 +156,70 @@ proc run() =
   # All 5 classes must be covered (P4 completion condition 1)
   for c in ValidClasses:
     check "class covered: " & c, classCounts.hasKey(c)
+
+  # -------------------------------------------------------------------------
+  # Independent SoundnessOracle 3-axis containment (DEBT#468)
+  # -------------------------------------------------------------------------
+  var unitTargets: seq[(string, string)] = @[]
+  var unitPatterns: seq[(string, seq[string])] = @[]
+  for u in ProofUnitCatalog:
+    unitTargets.add((u.id, u.name))
+    unitPatterns.add((u.id, u.pathPatterns))
+
+  let makefileSources = loadMakefileSources(repoRoot)
+  check "Makefile program root loaded", makefileSources.len > 0
+  var makefileSourcePaths = initHashSet[string]()
+  for s in makefileSources:
+    makefileSourcePaths.incl(s.path)
+  check "Makefile program includes ci/checker.mk",
+        "ci/checker.mk" in makefileSourcePaths
+  let axis2ForMakefile = makefileDependencyAffected(
+    @["Makefile"], makefileSources, unitTargets)
+  check "axis 2 Makefile dependency axis is non-empty", axis2ForMakefile.len > 0
+  check "axis 2 derives included-target units (W2, W8)",
+        "W2" in axis2ForMakefile and "W8" in axis2ForMakefile
+  check "axis 2 excludes non-make-invoked units (W10, W11)",
+        "W10" notin axis2ForMakefile and "W11" notin axis2ForMakefile
+  check "axis 2 deterministic across repeated evaluation",
+        axis2ForMakefile == makefileDependencyAffected(
+          @["Makefile"], makefileSources, unitTargets)
+
+  for rec in data:
+    let trigger = rec{"triggerFile"}.getStr("")
+    let recId = rec{"id"}.getStr("")
+    let changedFiles = @[trigger]
+    let selectedIds = mapToWorkUnits(
+      @[ChangedFile(path: trigger, status: "M", blobHash: "")]).mapIt(it.unit.id)
+    let axis1 = expectedAffected(data, changedFiles)
+    let axis2 = makefileDependencyAffected(changedFiles, makefileSources, unitTargets)
+    let axis3 = independentReferenceWorkUnits(changedFiles, unitPatterns)
+    let c1 = checkContainment(axis1, selectedIds)
+    let c2 = checkContainment(axis2, selectedIds)
+    let c3 = checkContainment(axis3, selectedIds)
+    check recId & " axis1 catalog containment", c1.ok
+    check recId & " axis2 Makefile dependency containment", c2.ok
+    check recId & " axis3 independent reference containment", c3.ok
+    if not c1.ok:
+      echo "    missing(axis1): " & c1.missing.join(", ")
+    if not c2.ok:
+      echo "    missing(axis2): " & c2.missing.join(", ")
+    if not c3.ok:
+      echo "    missing(axis3): " & c3.missing.join(", ")
+    var combined = initHashSet[string]()
+    for x in axis1:
+      combined.incl(x)
+    for x in axis2:
+      combined.incl(x)
+    for x in axis3:
+      combined.incl(x)
+    let cAll = checkContainment(toSeq(combined).sorted(cmp), selectedIds)
+    check recId & " combined 3-axis containment", cAll.ok
+    check recId & " axis3 deterministic",
+          axis3 == independentReferenceWorkUnits(changedFiles, unitPatterns)
+
+  let neg = checkContainment(@["W11"], @["W1", "W2"])
+  check "containment negative control detects missing unit",
+        (not neg.ok) and neg.missing == @["W11"]
 
   echo ""
   echo "Oracle results: $# passed, $# failed" % [$passed, $failed]

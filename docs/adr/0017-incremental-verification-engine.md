@@ -263,6 +263,32 @@ provenRequired(Δ) := { U | affected(U, Δ) == provably true } ∪ L0-baseline
 
 The unexecuted W1-W11 grid execution claim and the L0 "always executes" sentence are retired. The operational full-L2 surface is the current `.github/workflows/runner-pool-acceptance.yml` pipeline projected onto W2 (ci-bootstrap) and W8 (gateway-shard); catalog-only units are impact-selection metadata and are not scheduled. See `docs/spec/incremental_ci_tiers_scheduling.md` and ADR-0019 for the aligned contract. This amendment does not change Amendment A1 landing policy or Amendment A2 oracle evidence semantics.
 
+## Amendment A4 (2026-12-19): Independent oracle axes 2 and 3 realized (DEBT#468 resolved)
+
+The 2026-09-30 honest-enumeration record in A2.2 is preserved as history. The two
+unrealized axes of the independent soundness oracle are now realized without editing
+the four contract sentences:
+
+- **Axis 2 (Makefile dependency axis)**: `makefileIncludes` and
+  `makefileDependencyAffected` in `src/verification/selection/soundness_oracle.nim`
+  parse the live GNU Make program (root `Makefile` plus recursive includes) and map
+  declared work-unit targets to W-unit ids when the delta changes a Makefile.
+- **Axis 3 (independent reference implementation)**: `independentReferenceWorkUnits`
+  computes W-unit affectedness by fixed-point closure over the declarative input-closure
+  patterns and an oracle-owned semantic implication model (no selector import or output
+  consumption); `independentReferenceAffected` computes transitive symbol affectedness
+  by iterative edge-list relaxation over explicit dependency pairs.
+- **Enforcement**: `tests/features/selector_soundness_oracle.nim` verifies all three axes
+  satisfy `ExpectedAffected subset Selected` against
+  `tools/ci/impact_closure_selector.nim:mapToWorkUnits` for every mutation-catalog
+  record, and is wired into `GATES_FAST` as `check-selector-soundness`
+  (merge-admission enforcement through `local-verify-static-ci`); `tools/selection_harness.nim`
+  checks the symbol-level transitive reference against `selection_engine.computeSelection`.
+
+References: `docs/spec/canonical_execution_semantics.md` Appendix D (2026-12-19
+resolution); `data/selector_soundness/mutation_catalog.json`;
+`data/selector_soundness/symbol_mutation_catalog.json`.
+
 ---
 
 *작성일: 2026-08-28. P2 증분 검증 엔진 ADR. P1 관찰 보고서에 기반. 모든 Work Unit, 소요시간, 종속성은 P1 보고서에서 유도되었으며 UNKNOWN 항목은 정직하게 미기재됨.*

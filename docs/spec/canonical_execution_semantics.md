@@ -386,6 +386,7 @@ budget은 per-unit contract budget이다:
 |---|---|---|
 | v1.0.0 | 2026-09-04 | 초안 — 승인된 로드맵 v4.2 기반 |
 | v1.0.2 | 2026-12-19 | **Appendix D 4 update** — L0-baseline carve retired with the unexecuted-grid contract (DEBT#466, DEBT#469 resolved); no always-run L0 baseline outside oracle prediction. The four contract sentences are unchanged. |
+| v1.0.3 | 2026-12-19 | **Appendix D resolution (DEBT#468)** - independent oracle axes 2 (Makefile dependency) and 3 (independent reference) are realized in src/verification/selection/soundness_oracle.nim and enforced by check-selector-soundness; the four contract sentences are unchanged. |
 | v1.0.1 | 2026-09-30 | **부록 D 추가 (개정/amendment)** — C15 반영 4항목: ① 오라클 스키마 ∅(빈 expectedAffected) 허용 ② 축의 정직한 열거(축③ 부재·§4.5 dangling 명시) ③ CERTAIN-사유 분류 `derivedEmpty` 추가 ④ L0-baseline carve 기록. 4계약 문장(:12–:20)은 불변 — 수정·재해석·축약 없음(ADR-0017 Amendment A2, ADR-0025 Amendment C, DEBT#466(b+)·#467–470) |
 
 ---
@@ -420,6 +421,45 @@ budget은 per-unit contract budget이다:
 2. **② 축의 정직한 열거** — 문장 1이 규정하는 3축의 현황을 정직하게 기록한다: ① 수기 `expectedAffected` 축 — `data/selector_soundness/mutation_catalog.json`(+`symbol_mutation_catalog.json`) 실존; ② "계약 §4.5의 Makefile 의존 축" — **dangling 참조**: 본 문서 §4.5는 "직렬화 — InstantiationWitness 패턴"(:203-209)이며 Makefile 의존 축과 무관하고, 원 anchor `docs/spec/incremental_ci_contract.md`는 CI=0 cutover(2026-09-20)로 삭제되어 ADR-0017이 참조본; ③ 독립 참조 구현으로 affected를 별도 계산하는 제3축 — **저장소에 부재**. 미실현 축(②·③)은 삭제하지 않고 부재 사실을 명시한다(DEBT#468).
 3. **③ CERTAIN-사유 분류 `derivedEmpty` 추가** — §5.2의 UNCERTAIN 사유(U1/U2)에 대칭되는 **CERTAIN-사유 분류로 `derivedEmpty`를 추가**한다: 검증된 오라클 evidence의 `derivedEmpty=true`로 선택 파생이 공집합임이 증명된 경우, `CERTAIN` 판정의 사유로 `derivedEmpty`를 기록한다(ADR-0017 A2.3).
 4. **④ L0-baseline carve (retired 2026-12-19)** — the L0 baseline carve was retired with the unexecuted-grid contract (DEBT#466, DEBT#469 resolved): there is no always-run L0 baseline outside oracle prediction, and every selected unit is derived by the selector. The original 2026-09-30 record existed because the then-current CI did not execute an L0 grid.
+
+### Resolution (2026-12-19, DEBT#468)
+
+> The 2026-09-30 item 2 record is preserved as history. The following resolves the two
+> unrealized axes without modifying the four contract sentences.
+
+1. **Axis 2 (Makefile dependency axis) realized.** The historical "contract section 4.5"
+   reference pointed at `docs/spec/incremental_ci_contract.md` (deleted at the CI=0 cutover;
+   ADR-0017 is the preserved reference copy and Amendment A4 records the resolution). The axis
+   is now a live deterministic computation over the repository GNU Make program:
+   `makefileIncludes` and `makefileDependencyAffected` in
+   `src/verification/selection/soundness_oracle.nim` parse the root Makefile plus recursive
+   includes and map declared work-unit targets (W-unit catalog names and the `local-<name>`
+   target alias) to W-unit ids when the delta contains a Makefile change.
+2. **Axis 3 (independent reference implementation) realized.** `independentReferenceWorkUnits`
+   computes W-unit affectedness with fixed-point iteration over the declarative W-unit
+   input-closure patterns plus an oracle-owned semantic implication model; it imports no
+   selector module and reads no selector output. `independentReferenceAffected` computes
+   transitive symbol affectedness by iterative relaxation over explicit (dependency, dependent)
+   edges, separate from the selection engine BFS closure.
+3. **Containment enforced.** `tests/features/selector_soundness_oracle.nim` checks for every
+   record in `data/selector_soundness/mutation_catalog.json` that each oracle axis (and their
+   union) satisfies `ExpectedAffected subset Selected` against
+   `tools/ci/impact_closure_selector.nim:mapToWorkUnits`, and that axis 2 derives the live
+   Makefile-program targets (W2, W8) through the include chain. The check is wired into
+   `GATES_FAST` as `check-selector-soundness` and enforced at merge admission by
+   `local-verify-static-ci`. `tools/selection_harness.nim` checks the transitive symbol
+   reference against `selection_engine.computeSelection`.
+
+### Anchor (2026-12-19 resolution)
+
+- Implementation: `src/verification/selection/soundness_oracle.nim` provides
+  `makefileIncludes` and `makefileDependencyAffected` for axis 2, and
+  `independentReferenceAffected` and `independentReferenceWorkUnits` for axis 3.
+- Verification: `tests/features/selector_soundness_oracle.nim` runs the
+  three-axis containment checks, and `tools/selection_harness.nim` runs the
+  symbol-level transitive containment harness.
+- Amendment record: `docs/adr/0017-incremental-verification-engine.md`
+  Amendment A4 records the 2026-12-19 resolution.
 
 ### Anchor (부록 D)
 
