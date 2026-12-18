@@ -89,6 +89,7 @@ native gate 없음). **미러 파일 금지** — `config/release_authority.json
    일반 repository actor 규칙은 유지된다.
 5. **DEBT#466 근거 갱신** — A1.3 폐기에 따라 미실행 격자(W1·W3–W7·W9–W11) 등재 자체는
    유지하되, "release tag full L2"의 발화 근거를 tag push → dispatch+freeze로 갱신한다.
+   Status note (2026-12-19): DEBT#466 is resolved by retiring the unexecuted grid claim; operational full L2 remains the current runner-pool-acceptance pipeline with the W2/W8 projection (see the tiers scheduling spec 2026-12-19 amendment).
 
 **[3] 부정적 정의 (그대로):**
 

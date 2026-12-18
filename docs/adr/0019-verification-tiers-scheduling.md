@@ -4,6 +4,8 @@
 
 **ACCEPTED (2026-09-23, Ratified — 사용자 확정 결정(AI 세션 승인 — AskUserQuestion 2채택 기록)).** 이 ADR은 P2 증분 검증 엔진(ADR-0017, P2 계약 참조본)의 안전 Skip 사다리(§5)를 구체적 검증 등급(L0/L1/L2)으로 세분화하고 결정적 스케줄링 불변식을 정의하는 설계를 승인한다. CI wiring(`.github/workflows/ci.yml`, §-1 불변) 연기는 **CI=0 cutover(2026-09-20)로 종료**되어 더 이상 연기 대상이 아니며, tier·스케줄링 모델은 **설계 계약**으로 유지된다(`docs/spec/incremental_ci_tiers_scheduling.md` 범위 선언과 정합). main 착지·release tag의 실행 정책과 티어 소거 금지 명문화는 **ADR-0017 Amendment A1(2026-09-23)**이 확정하며, 본 ADR §1·§5·Consequences는 이를 참조한다. **2026-09-26 (ADR-0024 결정 #15)**: release **tag push 발화 트리거** 경로는 폐기되어 §1·§5의 "Release tag" 행은 release 출하(release-ship dispatch) 경로로 갱신된다 — full L2 의무·A1.2(main 착지 provenRequired)·티어 소거 금지는 유지되며, A1.3의 발화·수동 push 절차만 ADR-0024가 supersede한다. **2026-09-29 (ADR-0025 Amendment B)**: push@main 트리거 폐기 — main 착지 Actions 실행 0(의무는 candidate 승계, A1.2bis 연속), 씨딩 = workflow_run `ci-cache-publisher`; 본 ADR의 "main 착지: provenRequired(Δ)" 발화는 발화 주체가 candidate(PR 게이트)임을 뜻한다. **2026-09-30 (PR-B epoch cutover 문서 트랙)**: §1·§4·Consequences의 "L0는 항상 실행" 문장(:25·:66·:92)은 **계약(설계)**이며 현행 CI(9-job)에서 미실현(DEBT#466)임을 명시한다 — `docs/spec/incremental_ci_tiers_scheduling.md` Amendment(2026-09-30)·DEBT#469가 계약-실행 불일치 상태를 병존 기록하고, Known-branch witness(격자 프로젝션 밖 W4 클래스 미실현 — DEBT#466 b+)를 등록하며, selector 잔존 신뢰 경계(런타임 후보-트리 빌드 — B-pin 범위 밖, DEBT#467)를 등록한다. Epoch 기록: `docs/evidence/epoch_record_oracle_select_2026-09-30.md`.
 
+**Amendment (2026-12-19, DEBT#466/#469 resolved):** the unexecuted W1-W11 grid execution claim and the L0 "always executes" claim are retired. The operational execution surface is the current `.github/workflows/runner-pool-acceptance.yml` pipeline with the W2/W8 projection (`requiredForFullCertification` true only for W2 and W8 in `proof_unit_catalog`); catalog tiers are selection metadata only. See the 2026-12-19 amendment in `docs/spec/incremental_ci_tiers_scheduling.md`.
+
 ## Context
 
 Axiom CI 파이프라인은 단일 CX23 호스트에서 `needs` 체인으로 serialized되며, 모든 변경에 대해 전체 재계산(약 74분, 사전 최적화 73m49s / 사후 최적화 69m53s)을 수행한다(`docs/reports/ci_observed_dag_p1_2026-08-28.md` §1). P2 계약(`docs/spec/incremental_ci_contract.md`)은 Work Unit 모델(W1–W11 + G1/G2/G4/G6/G7), 종속성 폐쇄 규칙(§3), 두 불변식(§4), 그리고 안전 Skip 사다리 L0/L1/L2(§5)를 정의했다.
@@ -22,15 +24,17 @@ P2 계약 §5는 사다리의 **설계 방향**만 정의했지, 각 Work Unit�
 
 | Tier | 대상 | 소요시간 | 실행 조건 |
 |---|---|---|---|
-| **L0** | 문법/정적 검증 + 타겟 로컬 테스트 | 초 단위 (≤ 3m) | 변경이 비-normative 문서이거나 캐시 히트인 경우. L0 단위는 영향 폐쇄와 무관하게 항상 실행. |
+| **L0** | syntax and static verification plus target local tests | seconds (<= 3m) | selection classification label only; there is no implicit execution guarantee (retired 2026-12-19). |
 | **L1** | 변경 영향 검증 | 초~분 단위 | `DependencyClosure(Δ, ContractGraph)`가 비어있지 않은 Work Unit만 선택. 대부분의 개발 반복이 여기 착지. |
-| **L2** | 전체 인증 | 1h 이하 적절 | release 출하(release-ship): full 12-job workflow / N legs(ci-bootstrap + gateway-shard×8 + gateway-identity-gate) — ADR-0024 결정 #15(A1.3 supersede, tag push 트리거 제거). 미실행 격자 W1·W3–W7·W9–W11은 DEBT#466. main 착지: `provenRequired(Δ)`만, UNCERTAIN → 전체 (ADR-0017 Amendment A1). |
+| **L2** | full certification | <= 1h appropriate | release dispatch (release-ship): full operational pipeline on the current `.github/workflows/runner-pool-acceptance.yml` workflow (W2<->ci-bootstrap, W8<->gateway-shard; catalog-only W units are not scheduled) -- ADR-0024 decision #15 (A1.3 supersede, tag push trigger removed). main landing: `provenRequired(Δ)` only, UNCERTAIN -> full (ADR-0017 Amendment A1). |
 
 ### 2. Tier Membership of W1–W11
 
 **결정 요지**: W1–W11 각 Work Unit은 L0(즉시, 타겟 로컬)·L1(변경 영향 검증)·L2(전체 인증) 중 하나에 배정한다. 멤버십 값의 **유일 권위 = `src/gate/proof_unit_catalog.nim`** (`ProofUnit.tier` + `subunits`, 2026-09-23) — 이 ADR은 값을 재선언하지 않는다(결정 기록의 요지 + 참조만). W4의 G1/G2/G6/G7 서브유닛(G7은 L0)은 Catalog `subunits` 필드로 표현된다.
 
 역사적 결정 값 (2026-08-28, 참고용 — 값이 필요하면 Catalog를 읽을 것): L0 = {W3, W4/G7, W10, W11}, L1 = {W1, W2, W4(컨테이너), W4/G1, W4/G2, W4/G6+G4, W5, W6, W7, W8}, L2 = 전체 파이프라인(W1–W11 + W9).
+
+Operational projection (2026-12-19): `requiredForFullCertification` is true exactly for W2 and W8; the grid execution claim is retired; tier is selection metadata only.
 
 ### 3. 결정적 스케줄링 불변식
 
@@ -63,16 +67,16 @@ SelectedWorkUnits(C) ≡ { U | closure(Δ_C) ∩ inputClosure(U) ≠ ∅ ∧ tie
 4. 영향받는 Work Unit 목록을 정렬하여 출력 (§7, `result.sort` by `unit.id`)
 5. `ShadowReport` JSON으로 출력 (§9 `reportToJson`)
 
-L0 Work Unit(W3, W4/G7, W10, W11)은 selector의 출력에 **항상 포함**된다(impact 폐쇄와 무관하게 baseline으로 실행). L1 선택은 L0 baseline 위에 추가되는 영향받은 Work Unit들이다.
+The selector has no implicit L0 baseline. It selects every unit by path patterns, semantic rules, and core import-graph closure; the operational projection executes only W2 and W8.
 
 ### 5. 스케줄링 정책 (Tier(C) by Trigger)
 
 | CI 트리거 | Tier(C) | SelectedWorkUnits |
 |---|---|---|
-| PR branch push (비-normative 문서) | L0 | L0만 실행 |
+| PR branch push (non-normative docs) | L0 | selector-selected L0-class units only |
 | PR branch push (일반 변경) | L1 | `DependencyClosure(Δ, ContractGraph)` ∩ {L0, L1} |
 | Push to main | L1 (provenRequired) · L2 fallback | `provenRequired(Δ)`만; 판정 **UNCERTAIN → Tier(C)=L2 전체** (ADR-0017 Amendment A1) |
-| Release 출하 (release-ship dispatch, 태그 생성 전) | L2 | full 12-job workflow / N legs(ci-bootstrap + gateway-shard×8 + gateway-identity-gate) — **필수, 예외 없음** (ADR-0024 결정 #15 — A1.3 supersede, v* tag push 트리거 제거); 미실행 격자 W1·W3–W7·W9–W11은 DEBT#466 |
+| Release dispatch (release-ship dispatch, before tag creation) | L2 | full operational pipeline on the current `.github/workflows/runner-pool-acceptance.yml` workflow (W2<->ci-bootstrap, W8<->gateway-shard) -- **mandatory, no exception** (ADR-0024 decision #15 -- A1.3 supersede, v* tag push trigger removed) |
 | Manual `ax prove --full` | L2 | 전체 파이프라인 |
 
 **Finding (2026-09-23 acceptance)**: shard 부분집합 미표현 — 선택 판정은 W8 단위이고 matrix는 static [0..7]이므로 0 < selectedShardCount < 8은 구조적으로 불가; A3의 demand reduction은 W-unit 레벨(legs 0/1/9)까지 달성, shard 레벨은 미달성(후속 확장 대상).
@@ -89,7 +93,7 @@ L0 Work Unit(W3, W4/G7, W10, W11)은 selector의 출력에 **항상 포함**된�
 
 ### 구조적 결과
 
-- **Tier 멤버십**: W1–W11이 L0/L1/L2 중 정확히 하나에 배정됨. L0는 항상 실행, L1은 영향 폐쇄 기반 선택, L2는 전체 실행.
+- **Tier membership**: each W1-W11 unit maps to exactly one of L0/L1/L2. Tier is a selection classification label; every unit is selected by impact rules and there is no implicit L0 baseline. L2 runs the full operational pipeline.
 - **결정적 스케줄링**: `SelectedWorkUnits(Commit) = DependencyClosure(Change, ContractGraph)` 불변식이 모든 CI 트리거에 적용됨. 동일 커밋+동일 그래프+동일 계약 → 동일 작업 단위 선택.
 - **Impact closure selector**: `tools/ci/impact_closure_selector.nim`이 L1의 결정적 엔진으로 역할. P3 shadow mode에서 동작하며, CI wiring은 아키텍트 승인 제안에 의해 연기됨.
 
@@ -97,7 +101,7 @@ L0 Work Unit(W3, W4/G7, W10, W11)은 selector의 출력에 **항상 포함**된�
 
 - **L1이 일상 개발의 기본**: 작은 변경은 L1(초~분)만 지나며, 이는 P2의 주된 가치 제안.
 - **L2는 소거되지 않음**: 병합/릴리스 시 전체 인증이 유지됨.
-- **L0는 자동화**: 캐시 히트로 즉시 처리. 비-normative 문서 변경은 L0만 통과.
+- **L0 classification**: L0-class units are immediate static/local verification candidates; they run only when selected, never as an implicit baseline.
 
 ### CI wiring 연기
 

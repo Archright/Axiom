@@ -72,6 +72,9 @@ not duplicate the table. Durations/provenance mirror the sources described in
 `docs/reports/ci_observed_dag_p1_2026-08-28.md` (§0 recap); the selector's
 selector-side decoration (provenance, container flag, semantic-rule labels)
 lives in `tools/ci/impact_closure_selector.nim` §2.
+Operational projection (2026-12-19): the current runner-pool-acceptance pipeline
+executes only the W2/W8 projection (W2<->ci-bootstrap, W8<->gateway-shard);
+catalog tier is selection metadata and there is no implicit L0 baseline.
 
 ## Selection rules
 

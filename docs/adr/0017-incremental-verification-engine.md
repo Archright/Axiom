@@ -4,6 +4,8 @@
 
 **Accepted.** 이 ADR는 P2 증분 검증 엔진의 설계 방향을 수락하며, `docs/spec/incremental_ci_contract.md`에 기술된 계약의 ADR-0017 참조본이다. P3에서 구현을 개시한다. **Amendment A1(2026-09-23)**이 main 착지 실행 정책을 `provenRequired(Δ)만 실행(UNCERTAIN → full L2)`으로, release tag는 full L2 필수로 확정하고, 티어 소거 금지(≠ 개별 착지 전체 실행)를 명문화한다. nightly 백스톱은 비도입, L2(M10)는 MUST가 아닌 POLICY로 재분류된다. **Supersede (2026-09-26, ADR-0024 결정 #15 — release-boundary authority)**: A1.3의 release tag 경로 — "태그 push → CI 발화"와 수동 `git push origin <v*>` 절차 — 는 **폐기**된다. v* tag는 release-authority App이 검증(full L2)·확인(environment) 후에만 생성하며, 출하 발화 경로는 release-ship → runner-pool workflow_call(force_full + target_sha) 위임으로 이전된다. A1.3의 full L2 의무·A1.4 티어 소거 금지·A1.2 main 착지 규칙은 유지된다. **Amendment A2(2026-09-30)**: 독립 오라클 evidence 계약(`axiom/oracle-evidence/v1` — 5축·`derivedEmpty`·`derivationDigest`, 셀렉터는 소비·검증만) 비준과 landingFloor 조건부식 전환(`lgPolicyNonEmpty ∧ ¬oracleDerivedEmpty` — "영향-공집합 후보는 floor 면제")을 A2 절로 추가한다 — SL-09 승격 전 선행 조건(DEBT#470), Epoch 기록 `docs/evidence/epoch_record_oracle_select_2026-09-30.md`.
 
+**Amendment A3 (2026-12-19)**: the unexecuted W1-W11 grid execution claim and the L0 always-run claim are retired (DEBT#466, DEBT#469 resolved); the operational full L2 surface is the current `.github/workflows/runner-pool-acceptance.yml` pipeline with the W2/W8 projection — see the tiers scheduling spec 2026-12-19 amendment and ADR-0019.
+
 ## Context
 
 Axiom CI 파이프라인은 단일 CX23 호스트에서 `needs` 체인으로 serialized되며, **모든 변경에 대해 전체 재계산**(약 74분, 사전 최적화 73m49s / 사후 최적화 69m53s)을 수행한다. 이 벽-clock 시간은 개발자 피드백 루프의 결정성을 저해하며, 작은 변경(README 수정, 단일 테스트 파일 변경, `debt_registry.json` 한 줄 수정)에도 전체 74분 세트를 지불하게 한다.
@@ -234,7 +236,7 @@ provenRequired(Δ) := { U | affected(U, Δ) == provably true } ∪ L0-baseline
 ### A2.3 CERTAIN-사유 분류 `derivedEmpty` (C15 반영 ③) + L0-baseline carve (C15 반영 ④)
 
 - **③**: `planStatus=CERTAIN`의 사유 분류에 `derivedEmpty`를 추가한다 — 검증된 oracle evidence의 `derivedEmpty=true`로 선택 파생이 공집합임이 증명된 경우, CERTAIN 판정의 사유로 `derivedEmpty`를 기록한다(UNCERTAIN 사유 U1/U2(`canonical_execution_semantics.md` §5.2)의 대칭 분류 — 부록 D).
-- **④**: L0-baseline carve — L0 단위(ADR-0019 §4·tiers §6.3 — 선택에 항상 포함되는 baseline)는 오라클 예측 대상 밖 carve로 기록한다. 단, **현행 CI에서 L0 격자 실행 자체가 미실현**(DEBT#466, DEBT#469)임을 병존 기록한다.
+- **④**: L0-baseline carve — retired on 2026-12-19 with the grid contract (DEBT#466, DEBT#469 resolved): there is no always-run L0 baseline outside oracle prediction and every selected unit is derived by the selector. Historical note: the carve was recorded on 2026-09-30 as a design contract while the current CI did not execute an L0 grid.
 
 ### A2.4 landingFloor 조건부식 전환 비준
 
@@ -242,10 +244,10 @@ provenRequired(Δ) := { U | affected(U, Δ) == provably true } ∪ L0-baseline
 - 비준 공백 기록: 기존 하드코딩에 대한 비준 의사결정 0건(2026-09-30 ADR·waiver grep 0 hits) — ADR-0025 Amendment C §(1).
 - "영향-공집합 후보는 floor 면제" — 두 게이트 표면(`ci/checker.mk:191,:204-205` EMPTY=FAIL vs `runner-pool-acceptance.yml:661-666` EMPTY=PASS)의 정합은 **SL-09 승격 전 선행 조건**(DEBT#470).
 
-### A2.5 Known-branch witness · L0 문장 불일치 역참조
+### A2.5 Known-branch witness · L0 statement retirement
 
-- DEBT#466 (b+ 2026-09-30): Known-branch witness — 현행 9-job CI의 witness는 known branch 한정, 격자 프로젝션 밖 W4 클래스 미실현.
-- DEBT#469: "영향 폐쇄가 공집합이어도 L0은 항상 실행" 문장(`docs/spec/incremental_ci_tiers_scheduling.md:28`)은 계약(설계)과 현행 CI(실행) 사이 불일치 상태로 기록.
+- DEBT#466 (2026-09-30): Known-branch witness — the witness of the then-current CI was limited to the known branch and the W4 class outside the grid projection was unrealized.
+- DEBT#469: the L0 "always executes" sentence was a contract-versus-execution gap. Both DEBT#466 and DEBT#469 are resolved by the 2026-12-19 retirement amendment in `docs/spec/incremental_ci_tiers_scheduling.md`: the unexecuted grid and L0 always-run claims are retired, and the operational pipeline is the current `.github/workflows/runner-pool-acceptance.yml` workflow with the W2/W8 projection.
 
 ### 참조 (A2)
 
@@ -254,6 +256,12 @@ provenRequired(Δ) := { U | affected(U, Δ) == provably true } ∪ L0-baseline
 - `docs/spec/canonical_execution_semantics.md` 부록 D(2026-09-30 Amendment) — C15 4항목
 - `docs/spec/incremental_ci_tiers_scheduling.md` Amendment(2026-09-30) — L0 문장 불일치·Known-branch witness
 - `data/debt_registry.json` — DEBT#466(b+), DEBT#467–470
+
+---
+
+## Amendment A3 (2026-12-19): Retirement of the unexecuted W-grid and L0 always-run claims (DEBT#466, DEBT#469 resolved)
+
+The unexecuted W1-W11 grid execution claim and the L0 "always executes" sentence are retired. The operational full-L2 surface is the current `.github/workflows/runner-pool-acceptance.yml` pipeline projected onto W2 (ci-bootstrap) and W8 (gateway-shard); catalog-only units are impact-selection metadata and are not scheduled. See `docs/spec/incremental_ci_tiers_scheduling.md` and ADR-0019 for the aligned contract. This amendment does not change Amendment A1 landing policy or Amendment A2 oracle evidence semantics.
 
 ---
 

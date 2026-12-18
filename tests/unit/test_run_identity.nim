@@ -135,9 +135,10 @@ proc main() =
       let id = unit.id
       let name = unit.name
       let reqFull = unit.requiredForFullCertification
+      let expectedFull = id in @["W2", "W8"]
 
-      check "unit " & id & " has requiredForFullCertification=true":
-        assert reqFull == true, id & " must have requiredForFullCertification=true"
+      check "unit " & id & " requiredForFullCertification matches operational projection {W2, W8}":
+        assert reqFull == expectedFull, id & " requiredForFullCertification must equal operational projection membership"
 
       check "unit " & id & " id ∈ {W1..W11}":
         let validIds = @["W1","W2","W3","W4","W5","W6","W7","W8","W9","W10","W11"]

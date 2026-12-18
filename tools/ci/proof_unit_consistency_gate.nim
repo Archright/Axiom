@@ -319,6 +319,12 @@ func catalogFailures(): seq[string] =
   for expected in ExpectedUnitIds:
     if expected notin seen:
       result.add("missing unit in ProofUnitCatalog: " & expected)
+  var fullCert: seq[string]
+  for u in ProofUnitCatalog:
+    if u.requiredForFullCertification:
+      fullCert.add(u.id)
+  if fullCert != @["W2", "W8"]:
+    result.add("requiredForFullCertification must equal the operational full-L2 projection {W2, W8}: " & $fullCert)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Shared token extraction (deterministic, regex-free)
