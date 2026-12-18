@@ -18,11 +18,13 @@ import infrastructure/evidence_artifact_io
 import core/trusted/axiom_ir_helpers
 import core/trusted/axiom_ir
 import core/trusted/binding_inventory
+import core/crypto/hash_kernel
 import std/algorithm
 import std/strutils
 import std/sets
 import std/tables
 import std/sequtils
+import std/options
 
 # collectLetNames / collectLoopVarNames are provided by axiom_ir_helpers
 # (shared with external_ir_materializer — infrastructure layer).
@@ -51,7 +53,11 @@ func deriveFacts(e: IRExpr; path: string; env: var SemanticEnvironment) =
         provenance: FactProvenance(
           origin: foCompileTimeBinding,
           occurrenceRef: path,
-          sourceRef: "")))
+          sourceRef: "",
+          bindingSymbol: e.letName,
+          bindingKind: "let",
+          boundVariable: e.letName,
+          bindingValueDigest: sha256Hex(serializeIRExpr(e.letVal)))))
     elif e.isCompileTime:
       env.boundaryRecords.add(BoundaryRecord(
         symbol: e.letName, reason: "value-not-literal"))
@@ -110,112 +116,165 @@ func deriveSemanticFactsFromIR*(funcDef: IRFuncDef): SemanticEnvironment =
 # `irtBitVec64` is a fixed 64-bit machine integer with no width field — so a
 # `sizeof(T) * 8` binding yields the shape and nothing else.
 
-func observedCompileTimeLiteral(e: IRExpr): (string, int64, uint64) =
-  ## Walk funcDef.body for the first compile-time `irLet` bound to an `irLit`,
-  ## returning that binding's name and the literal it holds — the literal in
-  ## its two-part form (nonzero third element ⟺ u64-domain representation).
-  ##
-  ## Fail-closed: a binding whose value is a `sizeof(...) * 8` expression, or
-  ## any other non-literal, returns ("", 0, 0). Writing a number against it
-  ## would be an assumption about the target, not evidence observed from it.
-  if e == nil: return ("", 0, 0)
+type
+  CompileTimeLiteralBinding = object
+    letName: string
+    litVal: int64
+    litU64: uint64
+
+func collectCompileTimeLiteralBindings(e: IRExpr;
+    bindings: var seq[CompileTimeLiteralBinding]) =
+  if e == nil: return
   case e.kind
   of irLet:
     if e.isCompileTime and e.letVal != nil and e.letVal.kind == irLit:
-      return (e.letName, e.letVal.litVal, e.letVal.litU64)
-    let fromVal = observedCompileTimeLiteral(e.letVal)
-    if fromVal[0].len > 0: return fromVal
-    observedCompileTimeLiteral(e.letBody)
+      bindings.add(CompileTimeLiteralBinding(letName: e.letName,
+        litVal: e.letVal.litVal, litU64: e.letVal.litU64))
+    collectCompileTimeLiteralBindings(e.letVal, bindings)
+    collectCompileTimeLiteralBindings(e.letBody, bindings)
   of irBinOp:
-    let fromLhs = observedCompileTimeLiteral(e.binLhs)
-    if fromLhs[0].len > 0: return fromLhs
-    observedCompileTimeLiteral(e.binRhs)
+    collectCompileTimeLiteralBindings(e.binLhs, bindings)
+    collectCompileTimeLiteralBindings(e.binRhs, bindings)
   of irUnaryOp:
-    observedCompileTimeLiteral(e.unaryArg)
+    collectCompileTimeLiteralBindings(e.unaryArg, bindings)
   of irIf:
-    let fromCond = observedCompileTimeLiteral(e.ifCond)
-    if fromCond[0].len > 0: return fromCond
-    let fromThen = observedCompileTimeLiteral(e.ifThen)
-    if fromThen[0].len > 0: return fromThen
-    observedCompileTimeLiteral(e.ifElse)
+    collectCompileTimeLiteralBindings(e.ifCond, bindings)
+    collectCompileTimeLiteralBindings(e.ifThen, bindings)
+    collectCompileTimeLiteralBindings(e.ifElse, bindings)
   of irCase:
-    let fromScrut = observedCompileTimeLiteral(e.caseScrutinee)
-    if fromScrut[0].len > 0: return fromScrut
+    collectCompileTimeLiteralBindings(e.caseScrutinee, bindings)
     for br in e.caseBranches:
-      let fromBranch = observedCompileTimeLiteral(br.body)
-      if fromBranch[0].len > 0: return fromBranch
-    observedCompileTimeLiteral(e.caseDefault)
+      collectCompileTimeLiteralBindings(br.body, bindings)
+    collectCompileTimeLiteralBindings(e.caseDefault, bindings)
   of irCall:
     for a in e.callArgs:
-      let fromArg = observedCompileTimeLiteral(a)
-      if fromArg[0].len > 0: return fromArg
-    ("", 0, 0)
+      collectCompileTimeLiteralBindings(a, bindings)
   of irRecCall:
     for a in e.recArgs:
-      let fromArg = observedCompileTimeLiteral(a)
-      if fromArg[0].len > 0: return fromArg
-    ("", 0, 0)
+      collectCompileTimeLiteralBindings(a, bindings)
   of irLoop:
     for init in e.loopInits:
-      let fromInit = observedCompileTimeLiteral(init)
-      if fromInit[0].len > 0: return fromInit
-    let fromCond = observedCompileTimeLiteral(e.loopCond)
-    if fromCond[0].len > 0: return fromCond
-    let fromStep = observedCompileTimeLiteral(e.loopStep)
-    if fromStep[0].len > 0: return fromStep
-    let fromBody = observedCompileTimeLiteral(e.loopBody)
-    if fromBody[0].len > 0: return fromBody
+      collectCompileTimeLiteralBindings(init, bindings)
+    collectCompileTimeLiteralBindings(e.loopCond, bindings)
+    collectCompileTimeLiteralBindings(e.loopStep, bindings)
+    collectCompileTimeLiteralBindings(e.loopBody, bindings)
     for inv in e.loopInvariants:
-      let fromInv = observedCompileTimeLiteral(inv)
-      if fromInv[0].len > 0: return fromInv
-    observedCompileTimeLiteral(e.loopVariant)
+      collectCompileTimeLiteralBindings(inv, bindings)
+    collectCompileTimeLiteralBindings(e.loopVariant, bindings)
   of irCast:
-    observedCompileTimeLiteral(e.castExpr)
+    collectCompileTimeLiteralBindings(e.castExpr, bindings)
   of irLit, irFloatLit, irVar, irStringLit:
-    ("", 0, 0)
+    discard
 
 func deriveInstantiationFacts*(witness: InstantiationWitness;
-    funcDef: IRFuncDef): seq[SemanticFact] =
-  ## Ladder projection: witness → SemanticFact(s) injected into E_safe.
-  ##
-  ## Empty result when positional correspondence is unknown, or when no value
-  ## was observed. The concrete type argument is a NAME (`BiggestUInt`,
-  ## `uint32`, …); nothing in the IR fixes its width, so no width is asserted
-  ## here. A `sizeof(T) * 8` binding therefore produces no fact at all — its
-  ## value is absent from every artifact Axiom holds, and the boundary it
-  ## represents is already reported as `value-not-literal` by
-  ## `deriveSemanticFactsFromIR` on the same body.
+    funcDef: IRFuncDef;
+    sourceInventory: Option[BindingInventory] = none(BindingInventory)): seq[SemanticFact] =
   if witness.positionalRelation.len == 0:
     return @[]
-
-  let observed = observedCompileTimeLiteral(funcDef.body)
-  if observed[0].len == 0:
+  if witness.calleeSymbol.len == 0 or witness.calleeSymbol != funcDef.name:
+    return @[]
+  if witness.actualArgs.len != witness.positionalRelation.len:
+    return @[]
+  if witness.formalNames.len != witness.formalTypedesc.len:
+    return @[]
+  for formalIdx in witness.positionalRelation:
+    if formalIdx < 0 or formalIdx >= witness.formalNames.len:
+      return @[]
+  var typedescMatched = witness.concreteTypeArgument.len == 0
+  for formalIdx, isTypedesc in witness.formalTypedesc:
+    if not isTypedesc: continue
+    var actualIdx = -1
+    for i, mapped in witness.positionalRelation:
+      if mapped == formalIdx:
+        actualIdx = i
+        break
+    if actualIdx < 0 or actualIdx >= witness.actualArgs.len:
+      return @[]
+    if witness.concreteTypeArgument.len == 0 or
+        witness.actualArgs[actualIdx] != witness.concreteTypeArgument:
+      return @[]
+    typedescMatched = true
+  if not typedescMatched:
     return @[]
 
-  let letName = observed[0]
-  let path = "instantiation/" & witness.calleeSymbol
-  let boundLit = if observed[2] != 0'u64: irLitU64(observed[2])
-                 else: IRExpr(kind: irLit, litVal: observed[1],
-                              typ: irTypeBitVec64())
-  @[SemanticFact(
-    id: letName & "@" & path,
-    proposition: IRExpr(
-      kind: irBinOp, binOp: boEq,
-      binLhs: IRExpr(kind: irVar, varName: letName,
-                     varType: irTypeBitVec64(), typ: irTypeBitVec64()),
-      binRhs: boundLit,
-      typ: irTypeBool()),
-    provenance: FactProvenance(
-      origin: foTemplateInstantiation,
-      occurrenceRef: witness.occurrenceRef,
-      sourceRef: witness.callSite))]
+  if sourceInventory.isSome:
+    let observedInventory = sourceInventory.get
+    var callObserved = false
+    for observed in observedInventory.instantiationWitnesses:
+      if observed.occurrenceRef == witness.occurrenceRef and
+          observed.modulePath == witness.modulePath and
+          observed.callSite == witness.callSite and
+          observed.calleeSymbol == witness.calleeSymbol and
+          observed.actualArgs == witness.actualArgs and
+          observed.formalNames == witness.formalNames and
+          observed.formalTypedesc == witness.formalTypedesc and
+          observed.positionalRelation == witness.positionalRelation and
+          observed.concreteTypeArgument == witness.concreteTypeArgument:
+        callObserved = true
+        break
+    if not callObserved:
+      return @[]
+
+  var bindings: seq[CompileTimeLiteralBinding]
+  collectCompileTimeLiteralBindings(funcDef.body, bindings)
+  if bindings.len == 0:
+    return @[]
+
+  for observedBinding in bindings:
+    var bindingKind = "let"
+    var sourceLine = 0
+    var sourceColumn = 0
+    if sourceInventory.isSome:
+      var matches: seq[BindingWitness]
+      for bw in sourceInventory.get.witnesses:
+        if not bw.opaque and bw.name == observedBinding.letName:
+          matches.add(bw)
+      if matches.len != 1:
+        continue
+      let bw = matches[0]
+      if bw.bindingKind notin ["let", "const"]:
+        continue
+      if not bw.literalObserved:
+        continue
+      if bw.literalVal != observedBinding.litVal or
+          bw.literalU64 != observedBinding.litU64:
+        continue
+      bindingKind = bw.bindingKind
+      sourceLine = bw.lineHint
+      sourceColumn = bw.columnHint
+    let letName = observedBinding.letName
+    let path = "instantiation/" & witness.calleeSymbol
+    let boundLit = if observedBinding.litU64 != 0'u64:
+                     irLitU64(observedBinding.litU64)
+                   else:
+                     IRExpr(kind: irLit, litVal: observedBinding.litVal,
+                           typ: irTypeBitVec64())
+    result.add(SemanticFact(
+      id: letName & "@" & path,
+      proposition: IRExpr(
+        kind: irBinOp, binOp: boEq,
+        binLhs: IRExpr(kind: irVar, varName: letName,
+                       varType: irTypeBitVec64(), typ: irTypeBitVec64()),
+        binRhs: boundLit,
+        typ: irTypeBool()),
+      provenance: FactProvenance(
+        origin: foTemplateInstantiation,
+        occurrenceRef: witness.occurrenceRef,
+        sourceRef: witness.callSite,
+        bindingSymbol: letName,
+        bindingKind: bindingKind,
+        boundVariable: letName,
+        bindingValueDigest: sha256Hex(serializeIRExpr(boundLit)),
+        sourceLine: sourceLine,
+        sourceColumn: sourceColumn)))
 
 # ---------------------------------------------------------------------------
 # filterResolvableFacts — completeness + collision gate
 # ---------------------------------------------------------------------------
 
 func filterResolvableFacts*(completeness: CompletenessEvidence, funcDef: IRFuncDef,
-                             P: IRExpr, E_all: SemanticEnvironment): SemanticEnvironment =
+                             P: IRExpr, E_all: SemanticEnvironment,
+                             sourceInventory: Option[BindingInventory] = none(BindingInventory)): SemanticEnvironment =
   ## Gate (v1): name-mismatch only — relevance filtering is deferred.
   ## P is accepted as a parameter for future scope-aware resolver use;
   ## v1 does not reference P in any filtering logic.
@@ -224,6 +283,8 @@ func filterResolvableFacts*(completeness: CompletenessEvidence, funcDef: IRFuncD
   if not (completeness.translationLossFree and completeness.bindingUniverseComplete):
     result.boundaryRecords.add(BoundaryRecord(
       symbol: "", reason: "completeness unproven"))
+    for br in E_all.boundaryRecords:
+      result.boundaryRecords.add(br)
     return result  # reject ALL facts — empty environment
 
   # ── Gate 2: collision universe — per-name ambiguity ────────
@@ -239,24 +300,126 @@ func filterResolvableFacts*(completeness: CompletenessEvidence, funcDef: IRFuncD
   # Track which names have already been flagged as ambiguous.
   var ambiguousFlagged: HashSet[string]
 
+  var conflictNames: seq[string]
+  var valueByName = initTable[string, (int64, uint64)]()
+  for fact in E_all.facts:
+    if fact.proposition != nil and fact.proposition.kind == irBinOp and
+        fact.proposition.binOp == boEq and fact.proposition.binLhs != nil and
+        fact.proposition.binLhs.kind == irVar and fact.proposition.binRhs != nil and
+        fact.proposition.binRhs.kind == irLit:
+      let name = fact.proposition.binLhs.varName
+      let value = (fact.proposition.binRhs.litVal, fact.proposition.binRhs.litU64)
+      if valueByName.hasKey(name):
+        if valueByName.getOrDefault(name) != value and name notin conflictNames:
+          conflictNames.add(name)
+      else:
+        valueByName[name] = value
+  for name in conflictNames:
+    result.boundaryRecords.add(BoundaryRecord(
+      symbol: name, reason: "conflicting-values"))
+
+  var reportedFailures = initHashSet[string]()
+
   # Filter: keep facts whose name has count < 2 in the collision universe.
   for fact in E_all.facts:
-    # Extract variable name from proposition: irBinOp(boEq, irVar(name,_), irLit(_))
-    if fact.proposition.kind == irBinOp and fact.proposition.binOp == boEq:
-      let lhs = fact.proposition.binLhs
-      if lhs.kind == irVar:
-        let name = lhs.varName
-        let cnt = nameCount.getOrDefault(name)
-        if cnt < 2:
-          result.facts.add(fact)
-        elif cnt >= 2 and not ambiguousFlagged.contains(name):
-          ambiguousFlagged.incl(name)
-          result.boundaryRecords.add(BoundaryRecord(
-            symbol: name, reason: "ambiguous-name"))
+    if fact.proposition == nil or fact.proposition.kind != irBinOp or
+        fact.proposition.binOp != boEq or fact.proposition.binLhs == nil:
+      continue
+    let lhs = fact.proposition.binLhs
+    if lhs.kind != irVar:
+      continue
+    let name = lhs.varName
+    if name in conflictNames:
+      continue
+    let cnt = nameCount.getOrDefault(name)
+    if cnt < 2:
+      var outFact = fact
+      var keep = true
+      if sourceInventory.isSome:
+        let inv = sourceInventory.get
+        var binderMatches: seq[BindingWitness]
+        for bw in inv.witnesses:
+          if not bw.opaque and bw.name == name:
+            binderMatches.add(bw)
+        if binderMatches.len == 0:
+          keep = false
+          let key = "source-binder-missing\x00" & name
+          if not reportedFailures.contains(key):
+            reportedFailures.incl(key)
+            result.boundaryRecords.add(BoundaryRecord(
+              symbol: name, reason: "source-binder-missing"))
+        elif binderMatches.len > 1:
+          keep = false
+          let key = "source-binder-ambiguous\x00" & name
+          if not reportedFailures.contains(key):
+            reportedFailures.incl(key)
+            result.boundaryRecords.add(BoundaryRecord(
+              symbol: name, reason: "source-binder-ambiguous"))
+        else:
+          let bw = binderMatches[0]
+          if bw.bindingKind notin ["let", "const"]:
+            keep = false
+            let key = "source-binder-kind-mismatch\x00" & name
+            if not reportedFailures.contains(key):
+              reportedFailures.incl(key)
+              result.boundaryRecords.add(BoundaryRecord(
+                symbol: name, reason: "source-binder-kind-mismatch"))
+          elif not bw.literalObserved:
+            keep = false
+            let key = "source-binder-value-unobserved\x00" & name
+            if not reportedFailures.contains(key):
+              reportedFailures.incl(key)
+              result.boundaryRecords.add(BoundaryRecord(
+                symbol: name, reason: "source-binder-value-unobserved"))
+          elif fact.proposition.binRhs == nil or
+              fact.proposition.binRhs.kind != irLit or
+              bw.literalVal != fact.proposition.binRhs.litVal or
+              bw.literalU64 != fact.proposition.binRhs.litU64:
+            keep = false
+            let key = "source-binder-value-mismatch\x00" & name
+            if not reportedFailures.contains(key):
+              reportedFailures.incl(key)
+              result.boundaryRecords.add(BoundaryRecord(
+                symbol: name, reason: "source-binder-value-mismatch"))
+          else:
+            if fact.provenance.origin == foTemplateInstantiation:
+              var callObserved = false
+              for iw in inv.instantiationWitnesses:
+                if iw.occurrenceRef == fact.provenance.occurrenceRef and
+                    iw.calleeSymbol == funcDef.name and
+                    iw.callSite == fact.provenance.sourceRef:
+                  callObserved = true
+                  break
+              if not callObserved:
+                keep = false
+                let key = "witness-call-unobserved\x00" & name
+                if not reportedFailures.contains(key):
+                  reportedFailures.incl(key)
+                  result.boundaryRecords.add(BoundaryRecord(
+                    symbol: name, reason: "witness-call-unobserved"))
+            if keep:
+              outFact.provenance.bindingSymbol = bw.name
+              outFact.provenance.bindingKind = bw.bindingKind
+              outFact.provenance.boundVariable = name
+              outFact.provenance.sourceLine = bw.lineHint
+              outFact.provenance.sourceColumn = bw.columnHint
+              if outFact.provenance.bindingValueDigest.len == 0:
+                outFact.provenance.bindingValueDigest =
+                  sha256Hex(serializeIRExpr(fact.proposition.binRhs))
+      if keep:
+        result.facts.add(outFact)
+    elif cnt >= 2 and not ambiguousFlagged.contains(name):
+      ambiguousFlagged.incl(name)
+      result.boundaryRecords.add(BoundaryRecord(
+        symbol: name, reason: "ambiguous-name"))
 
   # ── (3) Sort by name ───────────────────────────────────────
   result.facts.sort(proc(a, b: SemanticFact): int =
-    cmp(a.proposition.binLhs.varName, b.proposition.binLhs.varName))
+    result = cmp(a.proposition.binLhs.varName, b.proposition.binLhs.varName)
+    if result == 0:
+      result = cmp(a.id, b.id)
+    if result == 0:
+      result = cmp(a.provenance.occurrenceRef, b.provenance.occurrenceRef))
 
   # Preserve original boundary records from E_all
   for br in E_all.boundaryRecords:

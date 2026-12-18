@@ -180,6 +180,9 @@ type
       ## MAIN thread with the subject root the pipeline threads to the reader.
       ## Empty sourceIdentity = unmeasurable → the strict dual-write is
       ## refused and only the legacy artifact is written.
+    observedCompleteness*: Option[CompletenessEvidence] = none(CompletenessEvidence)
+      ## Current-generation completeness measured on the main thread from the
+      ## same captured source observation as `sourceBindingInventory`.
 
   SelectionReport* = object
     ## Integrity report for topology-to-registry mapping.
@@ -572,6 +575,11 @@ func identityFields(examined, carrier: string): string {.raises: [].} =
   let c = if carrier.len > 0: carrier else: examined
   "examined=" & examined & " carrier=" & c
 
+func captureMatchesEntry(ve: ValidatedIrEntry): bool {.raises: [].}
+
+func resolvedCompletenessEvidence(ve: ValidatedIrEntry;
+    funcDef: IRFuncDef): CompletenessEvidence {.raises: [].}
+
 proc runIrPipelineCore(ve: ValidatedIrEntry,
                        lspClient: LeanLspClient,
                        policy: BackendPolicy,
@@ -705,18 +713,7 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
         var dualDetail = "no okContractPost obligation"
         if ogr.kind == ogrGenerated:
           let dualSmtLogic = classifySmtLogic(funcDef)
-          let irDigestPreInline = computeDeterministicCasKey(serializeIRFuncDef(ve.funcDef))
-          var completeness = loadEvidenceArtifact(irDigestPreInline).get(
-            default(CompletenessEvidence))
-          var instWitnesses = loadInstantiationWitnesses(irDigestPreInline)
-          if not completeness.translationLossFree or instWitnesses.isNone:
-            let irDigestCurrent = computeDeterministicCasKey(serializeIRFuncDef(funcDef))
-            let altCompleteness = loadEvidenceArtifact(irDigestCurrent)
-            let altWitnesses = loadInstantiationWitnesses(irDigestCurrent)
-            if altCompleteness.isSome:
-              completeness = altCompleteness.get
-            if altWitnesses.isSome:
-              instWitnesses = altWitnesses
+          let completeness = resolvedCompletenessEvidence(ve, funcDef)
           if not completeness.translationLossFree or
               not completeness.bindingUniverseComplete:
             dualDetail = "completeness evidence not measured for this subject"
@@ -1262,42 +1259,29 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
               occurrenceRef: "composite-domain-precondition",
               sourceRef: "")))
       if firstObl.proposition != nil:
-        # ── WP4-j.2 Phase D step 4: completeness gate + fact injection ──
-        # NOTE: artifact keys are anchored to the PRE-synthesis funcDef
-        # (ve.funcDef — the materializer's product) so that save-time and
-        # load-time keys agree regardless of synthesizeContracts mutation.
-        # ve.funcDef still references the original body; funcDef (var) is
-        # the mutated one after synthesizeContracts at :439.
-        # WP4-j.4: witness artifacts are saved by the materializer against
-        # the PRE-INLINE IR, while the runner cache hashes the INLINED one.
-        # Lookup therefore tries both anchors — this is evidence search
-        # (deterministic key set), never re-interpretation of the AST.
-        let irDigestPreInline = computeDeterministicCasKey(serializeIRFuncDef(ve.funcDef))
-        # WP4-j.4: evidence lookup tries both anchors — the materializer saves
-        # against the pre-inline IR; the runner cache hashes the inlined one.
-        # This is deterministic evidence search, never AST re-interpretation.
-        var completeness = loadEvidenceArtifact(irDigestPreInline).get(
-          default(CompletenessEvidence))
-        var instWitnesses = loadInstantiationWitnesses(irDigestPreInline)
-        if not completeness.translationLossFree or instWitnesses.isNone:
-          let irDigestCurrent = computeDeterministicCasKey(serializeIRFuncDef(funcDef))
-          let altCompleteness = loadEvidenceArtifact(irDigestCurrent)
-          let altWitnesses = loadInstantiationWitnesses(irDigestCurrent)
-          if altCompleteness.isSome or altWitnesses.isSome:
-            if altCompleteness.isSome:
-              completeness = altCompleteness.get
-            if altWitnesses.isSome:
-              instWitnesses = altWitnesses
-        let E_all = deriveSemanticFactsFromIR(funcDef)
-        var E_safe = filterResolvableFacts(completeness, funcDef, firstObl.proposition, E_all)
-        # WP4-j.4 — inject instantiation ladder facts via artifact (witness path).
-        var instFacts: seq[SemanticFact] = @[]
-        if instWitnesses.isSome:
-          for w in instWitnesses.get:
-            instFacts.add(deriveInstantiationFacts(w, funcDef))
-        E_safe.facts = E_safe.facts & instFacts
-        E_safe.facts.sort(proc(a, b: SemanticFact): int =
-          cmp(a.proposition.binLhs.varName, b.proposition.binLhs.varName))
+        let completeness = resolvedCompletenessEvidence(ve, funcDef)
+        var E_all = deriveSemanticFactsFromIR(funcDef)
+        if not captureMatchesEntry(ve):
+          E_all.boundaryRecords.add(BoundaryRecord(
+            symbol: funcDef.name, reason: "capture-generation-mismatch"))
+        if ve.sourceBindingInventory.isSome:
+          let inv = ve.sourceBindingInventory.get
+          for w in inv.instantiationWitnesses:
+            if w.calleeSymbol != funcDef.name:
+              continue
+            let witnessFacts = deriveInstantiationFacts(w, funcDef,
+              ve.sourceBindingInventory)
+            if witnessFacts.len == 0:
+              E_all.boundaryRecords.add(BoundaryRecord(
+                symbol: w.calleeSymbol, reason: "instantiation-fact-unobserved"))
+            else:
+              for f in witnessFacts:
+                E_all.facts.add(f)
+        else:
+          E_all.boundaryRecords.add(BoundaryRecord(
+            symbol: funcDef.name, reason: "source-inventory-unmeasured"))
+        let E_safe = filterResolvableFacts(completeness, funcDef,
+          firstObl.proposition, E_all, ve.sourceBindingInventory)
         let loweringCtx = SmtLoweringContext(
           # `SmtLoweringContext.logic` is caller authority and is decided HERE.
           # `set-logic` states what the whole script is, and the pipeline is what
@@ -1627,6 +1611,37 @@ proc measuredKernelCompletenessEvidence*(eaAgreed: bool; funcDef: IRFuncDef;
     sourceBindingCount: inv.witnesses.filterIt(not it.opaque).len,
     irBindingCount: irNames.len)
 
+func captureMatchesEntry(ve: ValidatedIrEntry): bool {.raises: [].} =
+  ve.completenessCapture.moduleSha256.len == 0 or
+    ve.entry.sourceContent.len == 0 or
+    sha256Hex(ve.entry.sourceContent) == ve.completenessCapture.moduleSha256
+
+func resolvedCompletenessEvidence(ve: ValidatedIrEntry;
+    funcDef: IRFuncDef): CompletenessEvidence {.raises: [].} =
+  if not captureMatchesEntry(ve):
+    return CompletenessEvidence(
+      translationLossFree: false,
+      bindingUniverseComplete: false,
+      opaqueExpansionStatus: "capture-generation-mismatch",
+      sourceBindingCount: 0,
+      irBindingCount: irBindingNames(funcDef).len)
+  if ve.observedCompleteness.isSome:
+    return ve.observedCompleteness.get
+  if ve.entry.isKernel:
+    return measuredKernelCompletenessEvidence(ve.parseBound.eaAgreed,
+      funcDef, ve.sourceBindingInventory)
+  if ve.parseBound.synthesizedComposite or
+      ve.parseBound.claimCarrierSingleOrigin or
+      ve.parseBound.constructedModel:
+    return CompletenessEvidence(
+      translationLossFree: funcDef.translationLossFree,
+      bindingUniverseComplete: funcDef.bindingUniverseComplete,
+      opaqueExpansionStatus: "none",
+      sourceBindingCount: funcDef.params.len,
+      irBindingCount: irBindingNames(funcDef).len)
+  measuredKernelCompletenessEvidence(funcDef.translationLossFree,
+    funcDef, ve.sourceBindingInventory)
+
 proc ensureKernelCompleteness(ve: ValidatedIrEntry) {.raises: [].} =
   ## Materialize the measured CompletenessEvidence for a kernel-registry entry
   ## at the canonical pre-synthesis anchor, and (Phase 1A) dual-write the
@@ -1643,25 +1658,19 @@ proc ensureKernelCompleteness(ve: ValidatedIrEntry) {.raises: [].} =
   ## AXIOM_EVIDENCE_STRICT is unset.
   if not ve.entry.isKernel:
     return
-  if not ve.parseBound.eaAgreed:
-    return
   let key = computeDeterministicCasKey(serializeIRFuncDef(ve.funcDef))
-  let existing = loadEvidenceArtifact(key)
+  let captureOk = captureMatchesEntry(ve)
   let evidence =
-    if existing.isSome:
-      # An earlier phase may have written the legacy artifact before this
-      # generation's capture was threaded. The strict sibling is STILL written
-      # from that payload: otherwise one path would emit a legacy cert and
-      # another a strict cert for the same irHash, and canonical promotion
-      # fails with two identities for one IR.
-      existing.get
+    if captureOk and ve.observedCompleteness.isSome:
+      ve.observedCompleteness.get
     else:
-      let measured = measuredKernelCompletenessEvidence(
-        ve.parseBound.eaAgreed, ve.funcDef, ve.sourceBindingInventory)
-      saveEvidenceArtifact(key, measured)
-      measured
-  discard saveCompletenessEvidenceDual(key, ve.funcDef, ve.completenessCapture,
-    evidence)
+      measuredKernelCompletenessEvidence(
+        ve.parseBound.eaAgreed and captureOk, ve.funcDef,
+        ve.sourceBindingInventory)
+  saveEvidenceArtifact(key, evidence)
+  let capture = if captureOk: ve.completenessCapture
+                else: CompletenessCaptureIdentity()
+  discard saveCompletenessEvidenceDual(key, ve.funcDef, capture, evidence)
   logInfo("ir_pipeline_runner", "[completeness] materialized measured binding for " &
     ve.entry.name & " key=" & key &
     " correspondence=" & $evidence.bindingUniverseComplete &
@@ -1903,15 +1912,17 @@ proc prepareIrEntryBindings*(entries: var seq[ValidatedIrEntry];
   # binding inventory (parseStringAST is NOT gcsafe) and the strict-binding
   # capture identity are measured here — where the subject bytes are already
   # resolved and the pipeline's subject root is threaded — and travel into
-  # the gcsafe worker chain as ValidatedIrEntry values. Kernel entries only:
-  # ensureKernelCompleteness is the sole consumer; external candidates carry
-  # their capture from their own producer (materializer / carrier synthesis).
+  # the gcsafe worker chain as ValidatedIrEntry values.
   for i in 0 ..< entries.len:
+    let syntheticCarrier = entries[i].parseBound.synthesizedComposite or
+      entries[i].parseBound.claimCarrierSingleOrigin or
+      entries[i].parseBound.constructedModel
+    if not syntheticCarrier and entries[i].entry.sourceContent.len > 0 and
+        entries[i].funcDef.name.len > 0:
+      entries[i].sourceBindingInventory = measureSourceBindingInventory(
+        entries[i].entry.sourceContent, entries[i].funcDef.name,
+        entries[i].entry.sourcePath)
     if entries[i].entry.isKernel:
-      if entries[i].entry.sourceContent.len > 0:
-        entries[i].sourceBindingInventory = measureSourceBindingInventory(
-          entries[i].entry.sourceContent, entries[i].funcDef.name,
-          entries[i].entry.sourcePath)
       # Kernel entries are repo-resolved subjects: their bytes were read from
       # the subject repo (not carried in-band), so an unthreaded root may fall
       # back to the CWD git root — the SAME resolution the strict-first reader
@@ -1920,6 +1931,17 @@ proc prepareIrEntryBindings*(entries: var seq[ValidatedIrEntry];
       entries[i].completenessCapture = measureCompletenessSourceCapture(
         subjectRepoRoot, entries[i].entry.sourcePath,
         entries[i].entry.sourceContent, contentCarried = false)
+      entries[i].observedCompleteness = some(measuredKernelCompletenessEvidence(
+        entries[i].parseBound.eaAgreed, entries[i].funcDef,
+        entries[i].sourceBindingInventory))
+    elif not syntheticCarrier and entries[i].entry.sourceContent.len > 0:
+      entries[i].completenessCapture = measureCompletenessSourceCapture(
+        subjectRepoRoot, entries[i].entry.sourcePath,
+        entries[i].entry.sourceContent,
+        contentCarried = entries[i].entry.origin == soExternalSubject)
+      entries[i].observedCompleteness = some(measuredKernelCompletenessEvidence(
+        entries[i].funcDef.translationLossFree, entries[i].funcDef,
+        entries[i].sourceBindingInventory))
 
 proc runAllIrPipelines*(lspClient: LeanLspClient = nil,
                             policy: BackendPolicy = bpRequire): seq[IrPipelineResult] {.raises: [].} =

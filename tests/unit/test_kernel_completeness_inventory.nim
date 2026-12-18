@@ -17,12 +17,16 @@
 ##
 ## Run: nim c --hints:off --path:src -o:tmp/test_kernel_completeness_inventory -r tests/unit/test_kernel_completeness_inventory.nim
 
-import std/[options, strutils]
+import std/[options, strutils, os, tables, tempfiles]
+import core/axiom_pragmas
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/semantic_fact_types
 import core/trusted/binding_inventory
+import core/deterministic_cas_key
+import infrastructure/evidence_artifact_io
 import infrastructure/external_ir_materializer
+import verification/obligation/canonical_verification
 import verification/batch_uap/ir_pipeline_runner
 
 proc witness(name: string; opaque = false): BindingWitness =
@@ -122,6 +126,66 @@ proc main() =
     doAssert e.opaqueExpansionStatus == "source-inventory-unmeasured"
     doAssert e.sourceBindingCount == 0
     doAssert e.irBindingCount == irNames.len
+
+  echo "=== current capture re-observation ==="
+  check "ensureKernelCompleteness re-observes inventory instead of reusing stale payload":
+    let stateDir = createTempDir("axiom_kernel_comp_", "")
+    let prevState = getEnv("AXIOM_STATE_DIR")
+    putEnv("AXIOM_STATE_DIR", stateDir)
+    defer:
+      if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState)
+      else: delEnv("AXIOM_STATE_DIR")
+      try: removeDir(stateDir)
+      except CatchableError: discard
+    let fd = irFuncDef(irLit(0))
+    let key = computeDeterministicCasKey(serializeIRFuncDef(fd))
+    saveEvidenceArtifact(key, CompletenessEvidence(
+      translationLossFree: true, bindingUniverseComplete: true,
+      opaqueExpansionStatus: "none", sourceBindingCount: 9,
+      irBindingCount: 9))
+    let ve = ValidatedIrEntry(
+      entry: RuntimeAxiomEntry(name: "subjectFn", sourcePath: "subject.nim",
+        sourceContent: "func subjectFn(): int = 0\n", isKernel: true),
+      funcDef: fd,
+      parseBound: SubjectParseBoundComponents(eaAgreed: true),
+      sourceBindingInventory: some(inventory(@[])))
+    var memo = initTable[string, IrPipelineResult]()
+    discard runIrPipelineWithCas(ve, nil, memo, bpRequire)
+    let fresh = loadEvidenceArtifact(key)
+    doAssert fresh.isSome
+    doAssert fresh.get.sourceBindingCount == 0
+    doAssert fresh.get.irBindingCount == 0
+    doAssert fresh.get.translationLossFree
+    doAssert fresh.get.bindingUniverseComplete
+
+  check "unmeasured current inventory overwrites stale complete payload fail-closed":
+    let stateDir = createTempDir("axiom_kernel_unmeasured_", "")
+    let prevState = getEnv("AXIOM_STATE_DIR")
+    putEnv("AXIOM_STATE_DIR", stateDir)
+    defer:
+      if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState)
+      else: delEnv("AXIOM_STATE_DIR")
+      try: removeDir(stateDir)
+      except CatchableError: discard
+    let fd = irFuncDef(irLit(0))
+    let key = computeDeterministicCasKey(serializeIRFuncDef(fd))
+    saveEvidenceArtifact(key, CompletenessEvidence(
+      translationLossFree: true, bindingUniverseComplete: true,
+      opaqueExpansionStatus: "none", sourceBindingCount: 9,
+      irBindingCount: 9))
+    let ve = ValidatedIrEntry(
+      entry: RuntimeAxiomEntry(name: "subjectFn", sourcePath: "subject.nim",
+        sourceContent: "func subjectFn(): int = 0\n", isKernel: true),
+      funcDef: fd,
+      parseBound: SubjectParseBoundComponents(eaAgreed: true),
+      sourceBindingInventory: none(BindingInventory))
+    var memo = initTable[string, IrPipelineResult]()
+    discard runIrPipelineWithCas(ve, nil, memo, bpRequire)
+    let fresh = loadEvidenceArtifact(key)
+    doAssert fresh.isSome
+    doAssert not fresh.get.bindingUniverseComplete
+    doAssert fresh.get.opaqueExpansionStatus == "source-inventory-unmeasured"
+    doAssert fresh.get.sourceBindingCount == 0
 
   echo ""
   echo "=== Results: " & $passed & " passed, " & $failed & " failed ==="

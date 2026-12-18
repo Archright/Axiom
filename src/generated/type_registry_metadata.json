@@ -62267,6 +62267,28 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Int",
+      "module": "src/core/trusted/binding_inventory.nim",
+      "name": "columnOf",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/core/trusted/binding_inventory.nim",
+      "name": "columnOf",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Table[string, (seq[string], seq[bool])]",
       "module": "src/core/trusted/binding_inventory.nim",
       "name": "findFuncDefParamsNim",
@@ -62455,6 +62477,34 @@
       "returnType": "int",
       "smtSort": "Int",
       "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[observed: bool, value: int64, u64: uint64]",
+      "module": "src/core/trusted/binding_inventory.nim",
+      "name": "literalObservationNim",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[observed: bool, value: int64, u64: uint64]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[observed: bool, value: int64, u64: uint64]",
+      "module": "src/core/trusted/binding_inventory.nim",
+      "name": "literalObservationP",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[observed: bool, value: int64, u64: uint64]",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -114559,6 +114609,36 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "captureMatchesEntry",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "captureMatchesEntry",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Option string",
       "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
       "name": "carrierBindingFor",
@@ -114825,6 +114905,34 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "CompletenessEvidence",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "resolvedCompletenessEvidence",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "CompletenessEvidence",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "CompletenessEvidence",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "resolvedCompletenessEvidence",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "CompletenessEvidence",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -134652,6 +134760,22 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/obligation/semantic_environment.nim",
+      "name": "collectCompileTimeLiteralBindings",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/obligation/semantic_environment.nim",
       "name": "deriveFacts",
       "negativeConstraints": [
         "result does not exist in this function's scope",
@@ -134702,20 +134826,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "SemanticEnvironment",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "(string, int64, uint64)",
-      "module": "src/verification/obligation/semantic_environment.nim",
-      "name": "observedCompileTimeLiteral",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "(string, int64, uint64)",
       "smtSort": "Int",
       "typeCategory": "object"
     },

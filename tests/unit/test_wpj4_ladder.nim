@@ -379,6 +379,127 @@ template getBitsBE*(data: openArray[byte], slice: HSlice): BiggestUInt =
           sFound = true
       doAssert sFound, "subject getBitsBE instantiation witness must exist"
 
+  let sourceFixture = """func getBitsBE*(data: int, T: type[uint]): int =
+  const resultBits = 32
+  resultBits
+
+template getBitsBE*(data: int): int =
+  getBitsBE(data, uint)
+"""
+  let sourceAst = parseStringAST(sourceFixture)
+  doAssert sourceAst != nil
+  var sourceInv: BindingInventory
+  for i in 0 ..< sourceAst.len:
+    if sourceAst[i].kind == nkFuncDef:
+      sourceInv = inventoryFromPNode(sourceAst[i], "getBitsBE")
+      break
+  observeInstantiations(sourceAst, "fixture/literals.nim", sourceInv)
+  var sourceWitness: InstantiationWitness
+  var sourceWitnessFound = false
+  for w in sourceInv.instantiationWitnesses:
+    if w.calleeSymbol == "getBitsBE":
+      sourceWitness = w
+      sourceWitnessFound = true
+  var expectedCallLine = 0
+  for line in sourceFixture.splitLines:
+    inc expectedCallLine
+    if "getBitsBE(data, uint)" in line:
+      break
+  let sourceLiteralFuncDef = IRFuncDef(
+    name: "getBitsBE", params: @[], retType: irTypeBitVec64(),
+    body: irLet("resultBits", irLit(32),
+                irVar("resultBits", irTypeBitVec64()),
+                isCompileTime = true),
+    isRecursive: false)
+
+  check "source-bound witness fact carries actual binder and call location":
+    doAssert sourceWitnessFound
+    doAssert expectedCallLine > 0
+    doAssert sourceWitness.callSite == $expectedCallLine
+    let facts = deriveInstantiationFacts(sourceWitness, sourceLiteralFuncDef,
+      some(sourceInv))
+    doAssert facts.len == 1
+    let f = facts[0]
+    doAssert f.provenance.origin == foTemplateInstantiation
+    doAssert f.provenance.bindingSymbol == "resultBits"
+    doAssert f.provenance.bindingKind == "const"
+    doAssert f.provenance.boundVariable == "resultBits"
+    doAssert f.provenance.bindingValueDigest.len == 64
+    doAssert f.provenance.sourceLine == 2
+    doAssert f.provenance.sourceColumn > 0
+    doAssert f.provenance.sourceRef == $expectedCallLine
+    doAssert f.provenance.occurrenceRef == sourceWitness.occurrenceRef
+
+  check "stale witness not observed in current source inventory → no fact":
+    var staleWitness = sourceWitness
+    staleWitness.callSite = "999"
+    staleWitness.occurrenceRef = sha256Hex(staleWitness.modulePath & ":" &
+      staleWitness.callSite & ":" & staleWitness.calleeSymbol & ":" &
+      staleWitness.concreteTypeArgument)
+    doAssert deriveInstantiationFacts(staleWitness, sourceLiteralFuncDef,
+      some(sourceInv)).len == 0
+
+  check "witness for another callee is not attributed to this funcDef":
+    var wrongCallee = sourceWitness
+    wrongCallee.calleeSymbol = "otherFn"
+    doAssert deriveInstantiationFacts(wrongCallee, sourceLiteralFuncDef,
+      some(sourceInv)).len == 0
+
+  check "literal value different from source binder is not adopted":
+    let mismatchedSource = sourceFixture.replace("resultBits = 32",
+      "resultBits = 64")
+    let mismatchedAst = parseStringAST(mismatchedSource)
+    doAssert mismatchedAst != nil
+    var mismatchedInv: BindingInventory
+    for i in 0 ..< mismatchedAst.len:
+      if mismatchedAst[i].kind == nkFuncDef:
+        mismatchedInv = inventoryFromPNode(mismatchedAst[i], "getBitsBE")
+        break
+    observeInstantiations(mismatchedAst, "fixture/literals.nim", mismatchedInv)
+    var mismatchedWitness: InstantiationWitness
+    for w in mismatchedInv.instantiationWitnesses:
+      if w.calleeSymbol == "getBitsBE":
+        mismatchedWitness = w
+    doAssert deriveInstantiationFacts(mismatchedWitness,
+      sourceLiteralFuncDef, some(mismatchedInv)).len == 0
+
+  check "source binder with unobserved sizeof value yields explicit boundary":
+    let sizeofSource = """func getBitsBE*(data: int, T: type[uint]): int =
+  const resultBits = sizeof(data) * 8
+  resultBits
+
+template getBitsBE*(data: int): int =
+  getBitsBE(data, uint)
+"""
+    let sizeofAst = parseStringAST(sizeofSource)
+    doAssert sizeofAst != nil
+    var sizeofInv: BindingInventory
+    for i in 0 ..< sizeofAst.len:
+      if sizeofAst[i].kind == nkFuncDef:
+        sizeofInv = inventoryFromPNode(sizeofAst[i], "getBitsBE")
+        break
+    observeInstantiations(sizeofAst, "fixture/sizeof.nim", sizeofInv)
+    var sizeofWitness: InstantiationWitness
+    for w in sizeofInv.instantiationWitnesses:
+      if w.calleeSymbol == "getBitsBE":
+        sizeofWitness = w
+    let sizeofFuncDef = IRFuncDef(
+      name: "getBitsBE", params: @[], retType: irTypeBitVec64(),
+      body: irLet("resultBits",
+        irBinOp(boMul, irCall("sizeof", @[irVar("data", irTypeBitVec64())]),
+          irLit(8)),
+        irVar("resultBits", irTypeBitVec64()), isCompileTime = true),
+      isRecursive: false)
+    doAssert deriveInstantiationFacts(sizeofWitness, sizeofFuncDef,
+      some(sizeofInv)).len == 0
+    let E_over = deriveSemanticFactsFromIR(sizeofFuncDef)
+    let filtered = filterResolvableFacts(CompletenessEvidence(
+      translationLossFree: true, bindingUniverseComplete: true,
+      opaqueExpansionStatus: "none", sourceBindingCount: 1,
+      irBindingCount: 1), sizeofFuncDef, irLit(0), E_over, some(sizeofInv))
+    doAssert filtered.facts.len == 0
+    doAssert filtered.boundaryRecords.anyIt(it.reason == "value-not-literal")
+
   # ── Summary ──────────────────────────────────────────────────────
   echo ""
   echo "=== Results: " & $passed & " passed, " & $failed & " failed ==="
