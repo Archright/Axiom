@@ -150,8 +150,8 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$out" ] || { echo "curl stub: missing -o" >&2; exit 99; }
 case "$url" in
-  *"/actions/runs/"*"/jobs?"*) cp "$B2_JOBS_JSON" "$out" ;;
-  *"/actions/runs/"*"/artifacts") cp "$B2_ARTS_JSON" "$out" ;;
+  "https://api.github.com/repos/Archright/Axiom/actions/runs/1/jobs?per_page=100&page=1") cp "$B2_JOBS_JSON" "$out" ;;
+  "https://api.github.com/repos/Archright/Axiom/actions/runs/1/artifacts?name=ci-select-decision&per_page=100&page=1") cp "$B2_ARTS_JSON" "$out" ;;
   *"/actions/artifacts/"*"/zip") printf 'PK' > "$out" ;;
   *) echo "curl stub: unexpected URL $url" >&2; exit 99 ;;
 esac
