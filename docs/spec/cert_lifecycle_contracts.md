@@ -384,6 +384,10 @@ SelectionPolicy = RejectMultiple   # variants.size > 1 → AMBIGUOUS
 
 **--cert 스코핑**: `--cert`는 on-disk 파일명 prefix(또는 content irHash prefix)와 매치한다. 매치하는 tracked reference cert가 0개이면 `CERT_NOT_FOUND` 반환코드 2.
 
+**--cert scope selection (canonical, DEBT#441)**: `--cert <value>` selects a tracked reference certificate in the canonical vault by exact match on the tracked filename (basename without `.json`) or the certificate content `irHash`. Exact matches take precedence. If there is no exact match, a unique prefix match on either field selects the certificate. A scope resolves to at most one tracked reference certificate: multiple exact matches, or multiple prefix matches when there is no exact match, fail closed with exit code 2 before any projection, apply, or write, emitting `AMBIGUOUS_SCOPE  <value>` and `Result: MATERIALIZATION_UNDEFINED` (plus `--apply: REFUSED  exit: 2` in apply mode), and leave vault and journal bytes unchanged. Zero matches emit `CERT_NOT_FOUND  <value>` with exit code 2.
+
+**Claim identity namespace boundary**: `--cert` only selects tracked reference certificate targets. It never changes, crosses, or aliases the claim identity namespace (`modulePath::functionName`); projection matches journal evidence only by each selected certificate's own claim identity, and `--apply` writes only selected certificates.
+
 **trackedCertName replace-in-place semantics**: tracked reference cert 파일명은 안정적 identity이다. 재물질화(reconciliation)는 content만 교체한다 — 파일명은 변경되지 않는다. content 교체 후 irHash는 새 evidence의 irHash(`891b6daee9...`)로 갱신된다.
 
 #### 7.10.13 Operator-selected fresh Nim attempt (DEBT#440)

@@ -310,84 +310,94 @@ proc reconcileCerts*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Axi
   let buckets = bucketsRes.value
 
   # ── Artifact-local projection (new primary path) ──────────────
-  # Iterates over tracked reference certificates in the canonical
-  # vault and projects each via projectReferenceCertificate.
+  # Enumerate tracked reference certificates in the canonical vault,
+  # resolve --cert to at most one target (fail closed on ambiguity),
+  # then project only the selected certificate(s) via
+  # projectReferenceCertificate.
   let canonicalVaultDir = resolveCertificate(cvCanonicalRead)
   let vaultAbsDir = if canonicalVaultDir.isAbsolute: canonicalVaultDir else: baseDir / canonicalVaultDir
 
   var hasUndefined = false
   var hasDrift = false
   var allResolved = true
-  var scopedMatchCount = 0
   var projections: seq[ReferenceCertProjection]
 
+  var trackedRefs: seq[tuple[path: string, node: JsonNode]]
+  var scopeEntries: seq[CertScopeEntry]
   if dirExists(vaultAbsDir):
     for kind, path in walkDir(vaultAbsDir):
       if kind != pcFile or not path.endsWith(".json"): continue
-      # Manifest skip: a .json without both modulePath and functionName
+      # Manifest skip: a .json without either modulePath or functionName
       # is not a tracked certificate (e.g. a banner/manifest file).
       let fileData = try: readFile(path) except CatchableError: ""
-      var fNode = try: parseJson(fileData) except CatchableError: nil
-      if fNode == nil or fNode.kind != JObject: continue
-      let mp = fNode.getOrDefault("modulePath").getStr("")
-      let fn = fNode.getOrDefault("functionName").getStr("")
-      if mp.len == 0 and fn.len == 0: continue
+      let fNode = try: parseJson(fileData) except CatchableError: nil
+      if not isEligibleReferenceCert(fNode): continue
+      trackedRefs.add((path, fNode))
+      scopeEntries.add(CertScopeEntry(
+        path: path,
+        irHash: fNode.getOrDefault("irHash").getStr("")))
 
-      # --cert scoping: only the cert whose basename (no .json) or
-      # irHash matches <value> is considered.  A leading-prefix match is
-      # accepted so that an irHash prefix (e.g. f3d17f0e) selects the
-      # single canonical certificate it derives from.
-      if certId.len > 0:
-        let basename = splitFile(path).name
-        let fileIrHash = fNode.getOrDefault("irHash").getStr("")
-        let matches =
-          basename == certId or fileIrHash == certId or
-          basename.startsWith(certId) or fileIrHash.startsWith(certId)
-        if not matches: continue
-        inc(scopedMatchCount)
+  # --cert scope resolution runs over tracked certs only and before any
+  # projection or apply write. It selects at most one tracked certificate;
+  # ambiguous scope fails closed without mutating vault or journal.
+  var selectedScopePath = ""
+  if certId.len > 0:
+    let scope = resolveCertScope(scopeEntries, certId)
+    case scope.outcome
+    of csrSelected:
+      selectedScopePath = scope.selectedPath
+    of csrNotFound:
+      echo "CERT_NOT_FOUND  " & certId
+      return 2
+    of csrAmbiguous:
+      echo "AMBIGUOUS_SCOPE  " & certId & " (matches: " & $scope.matchCount & ")"
+      echo "Result: MATERIALIZATION_UNDEFINED"
+      if not checkMode:
+        echo "  --apply: REFUSED  exit: 2"
+      return 2
 
-      if mp.len > 0 and fn.len > 0 and not sourceSnapshot.hasKey(mp) and
-          buckets.byClaimIdentity.hasKey(referenceClaimIdentity(fNode)):
-        sourceSnapshot[mp] = readReconcileSource(baseDir, mp, staged)
-      let projRes = projectReferenceCertificate(path, baseDir, sourceSnapshot, repoRoot, buckets)
-      if projRes.isErr():
-        echo "MATERIALIZATION_UNDEFINED  " & path
-        hasUndefined = true
-        continue
-      let proj = projRes.value
-      projections.add proj
+  for tracked in trackedRefs:
+    if certId.len > 0 and tracked.path != selectedScopePath: continue
+    let path = tracked.path
+    let fNode = tracked.node
+    let mp = fNode.getOrDefault("modulePath").getStr("")
+    let fn = fNode.getOrDefault("functionName").getStr("")
 
-      case proj.outcome
-      of rpoResolved:
-        let shortCommit = if proj.journalCommitId.len >= 9: proj.journalCommitId[0..8] else: proj.journalCommitId
-        echo "RESOLVED  " & proj.claimIdentity & "  commit: " & shortCommit & "..."
-        # Drift check: does the vault file differ from projected canonical bytes?
-        let vaultBytes = try: readFile(path) except CatchableError: ""
-        if vaultBytes != bytesToString(proj.bytes):
-          hasDrift = true
-      of rpoNoCurrentEvidence:
-        echo "NO_EVIDENCE  " & proj.claimIdentity
-        hasUndefined = true
-        allResolved = false
-      of rpoAmbiguousEvidence:
-        echo "AMBIGUOUS  " & proj.claimIdentity & " (variants: " & $proj.variantCount & ")"
-        hasUndefined = true
-        allResolved = false
-      of rpoBindingMismatch:
-        echo "BINDING_MISMATCH  " & proj.claimIdentity
+    if mp.len > 0 and fn.len > 0 and not sourceSnapshot.hasKey(mp) and
+        buckets.byClaimIdentity.hasKey(referenceClaimIdentity(fNode)):
+      sourceSnapshot[mp] = readReconcileSource(baseDir, mp, staged)
+    let projRes = projectReferenceCertificate(path, baseDir, sourceSnapshot, repoRoot, buckets)
+    if projRes.isErr():
+      echo "MATERIALIZATION_UNDEFINED  " & path
+      hasUndefined = true
+      continue
+    let proj = projRes.value
+    projections.add proj
+
+    case proj.outcome
+    of rpoResolved:
+      let shortCommit = if proj.journalCommitId.len >= 9: proj.journalCommitId[0..8] else: proj.journalCommitId
+      echo "RESOLVED  " & proj.claimIdentity & "  commit: " & shortCommit & "..."
+      # Drift check: does the vault file differ from projected canonical bytes?
+      let vaultBytes = try: readFile(path) except CatchableError: ""
+      if vaultBytes != bytesToString(proj.bytes):
         hasDrift = true
-        allResolved = false
-      of rpoInvalidCurrentCertificate:
-        echo "INVALID_CERT  " & proj.claimIdentity
-        hasUndefined = true
-        allResolved = false
-
-  # ── --cert scoping: if the caller constrained to a single tracked cert
-  # and none matched, that is an error, not a silent empty success.  A
-  # matched cert that projects cleanly is reported by the loop above.
-  if certId.len > 0 and scopedMatchCount == 0:
-    echo "CERT_NOT_FOUND  " & certId
-    return 2
+    of rpoNoCurrentEvidence:
+      echo "NO_EVIDENCE  " & proj.claimIdentity
+      hasUndefined = true
+      allResolved = false
+    of rpoAmbiguousEvidence:
+      echo "AMBIGUOUS  " & proj.claimIdentity & " (variants: " & $proj.variantCount & ")"
+      hasUndefined = true
+      allResolved = false
+    of rpoBindingMismatch:
+      echo "BINDING_MISMATCH  " & proj.claimIdentity
+      hasDrift = true
+      allResolved = false
+    of rpoInvalidCurrentCertificate:
+      echo "INVALID_CERT  " & proj.claimIdentity
+      hasUndefined = true
+      allResolved = false
 
   # ── Exit codes (based on artifact-local projection) ──────────
   if hasUndefined:
