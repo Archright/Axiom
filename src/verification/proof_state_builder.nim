@@ -213,7 +213,7 @@ proc hydrateProofStateFromTrustCommitJournal*(repoRoot: string): tuple[state: Js
   var commits: seq[CommitHydration] = @[]
   for id in commitsRes.value.commitIds:
     let commit = readCommit(repoRoot, id)
-    if commit.ok:
+    if commit.ok and isProvenanceQualified(commit.value):
       commits.add((id: id, commit: commit.value))
   hydrateFromCommits(commits)
 

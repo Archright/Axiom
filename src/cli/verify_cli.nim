@@ -60,6 +60,8 @@ proc locateCertFromJournal*(claimsDir: string; subjectId: string): Option[Certif
     let readRes = readCommit(claimsDir, commitId)
     if not readRes.ok:
       continue
+    if not isProvenanceQualified(readRes.value):
+      continue
     let node = try: parseJson(readRes.value.claim) except CatchableError: continue
     if node.hasKey("subjectId") and node["subjectId"].getStr() == subjectId:
       logInfo("verify_cli", "[verify] cert from authoritative journal for subject " & subjectId)

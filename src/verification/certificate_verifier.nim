@@ -212,6 +212,7 @@ type
     ccsIdentityDigestMismatch## recomputed identityDigest differs from stored
     ccsJournalBindingAbsent  ## cert carries no trustCommitId
     ccsJournalRequired       ## trustCommitId set but journal record missing
+    ccsProvenanceUnqualified ## journal record is legacy-unverified (no current provenance qualification)
     ccsReplayInputMismatch   ## cert/journal replay inputs disagree
     ccsReplayMismatch        ## semantic projection hash differs (H(pS) != H(pS'))
     ccsAttestationInvalid    ## attestation block present but fails Ed25519 check
@@ -493,6 +494,10 @@ proc verifyCertificateClosureNode*(
       detail: "journal commit '" & tcid & "' missing: " & journalRead.err &
               " — journal / replay artifacts required (v1 local replay-bound)")
   let commit = journalRead.value
+  if not isProvenanceQualified(commit):
+    return CertClosureResult(
+      status: ccsProvenanceUnqualified,
+      detail: "journal commit '" & tcid & "' is legacy-unverified (provenance-unqualified; revalidation required)")
   var journalClaim: JsonNode
   try:
     journalClaim = parseJson(commit.claim)
