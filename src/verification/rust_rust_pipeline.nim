@@ -794,6 +794,13 @@ proc rustLaneExecutionContractDigest*(leanSourceHash: string;
     mountedInputs = mountedInputs,
     resourcePolicy = "cpu=1,mem=512MB"))
 
+proc captureIssuedAxioms(leanSource, theoremName: string): Result[seq[string], string] {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  let probeSource = leanSource & "\n#print axioms " & theoremName & "\n"
+  let (probeOutput, probeExit) = runLeanProbe(probeSource, "_axioms", 120_000)
+  axiomProbeOutcome(probeExit, probeOutput, theoremName)
+
 proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
                           certDir: string; modulePath: string;
                           sourceCode: string;
@@ -993,17 +1000,16 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
   let receipt = kernelResult.get()
 
   # Stage: bindReceipt — the ONLY KAA creation path. The axiom profile is the
-  # honest record of the kernel's own observation (best-effort probe: a failed
-  # probe records an EMPTY axiom set — never a fabricated one; the cert's
-  # deep-verification gate treats empty as not-deep, fail-closed).
-  var axioms: seq[string] = @[]
-  try:
-    let probeSource = rendered.leanSource & "\n#print axioms " &
-      receipt.receiptTheoremIdentity & "\n"
-    let (probeOutput, _) = runLeanProbe(probeSource, "_axioms", 120_000)
-    axioms = parseAxiomProfile(probeOutput)
-  except CatchableError:
-    discard # axiom:best-effort(ioboundary catch) — axiom probe is observational only
+  # honest record of the kernel's own observation (a missing or unrecognized
+  # probe observation is UNKNOWN and fails closed; an observed empty set is
+  # valid and is recorded as such).
+  let probeOutcome = try:
+    captureIssuedAxioms(rendered.leanSource, receipt.receiptTheoremIdentity)
+  except CatchableError as e:
+    Result[seq[string], string](ok: false, err: "axiom probe error: " & e.msg)
+  if probeOutcome.isErr:
+    blockHere("kaa", probeOutcome.error)
+  let axioms = probeOutcome.get()
   let kaaResult = bindReceipt(receipt, axioms,
                               scanSorryMarkers(rendered.leanSource,
                                                receipt.receiptKernelObservation))
