@@ -3494,7 +3494,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cf60506a67a7f58cd0f4a4c5d64983cee4c7048d"
+      "sha": "a4f52de7162ff4cc72a1d49177c6a349b0747a18"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
@@ -3859,7 +3859,7 @@
     "src/verification/obligation/canonical_verification.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a452b8ceef52305319c87c3cb8b5dbf58fcfe29e"
+      "sha": "c95d90f38711e955b8e85284f3e7eba0f044f82d"
     },
     "src/verification/obligation/golden_fixture_ir.nim": {
       "mode": "100644",
@@ -3929,7 +3929,7 @@
     "src/verification/obligation/semantic_target_extractor.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ccfb4b3bbeef338c37dd2f54d6030b658ef79aa5"
+      "sha": "c5a01c82e199df493548d048343ba55838157d64"
     },
     "src/verification/obligation/toolchain_capture.nim": {
       "mode": "100644",
