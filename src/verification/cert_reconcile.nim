@@ -336,7 +336,10 @@ proc reconstructCanonicalBytes*(
   ## kernel flags — kernel := solverMeta.leanCompilerVerified ∧
   ## status ∈ {certLeanVerified, certGreen, certDualVerified}.
   ## Legacy certs carrying kernel: true from the old registry writer
-  ## but a non-kernel-capable status (e.g. certZ3Candidate) lose it.
+  ## but a non-kernel-capable status (e.g. certZ3Candidate) target kernel=false.
+  ## Assurance-monotonicity gate: normalization must never silently lower
+  ## recorded assurance, so a stored kernel=true whose normalized target is
+  ## false fails closed instead of emitting a downgraded certificate.
   let statusStr = certNode.getOrDefault("status").getStr("")
   let kernelCapable = statusStr in ["certLeanVerified", "certGreen", "certDualVerified"]
   let solverMetaNode = certNode.getOrDefault("solverMeta")
@@ -344,7 +347,18 @@ proc reconstructCanonicalBytes*(
     solverMetaNode.getOrDefault("leanCompilerVerified").getBool(false)
   else:
     false)
-  certNode["kernel"] = newJBool(leanCompilerVerified and kernelCapable)
+  let storedKernel = certNode.getOrDefault("kernel").getBool(false)
+  let normalizedKernel = leanCompilerVerified and kernelCapable
+  ## Assurance-monotonicity gate (DEBT#443): legacy-metadata normalization
+  ## may not silently reduce recorded assurance.  Stored kernel=true with a
+  ## normalized target of false is a contradiction between the recorded flag
+  ## and the authority fields (status + leanCompilerVerified), so it fails
+  ## closed instead of emitting weaker canonical bytes.  Equal values and
+  ## false -> true authority-derived upgrades are allowed.
+  if storedKernel and not normalizedKernel:
+    return err(ProjectionError(
+      message: "reconstruct: assurance monotonicity violation: stored kernel=true but normalized kernel=false"))
+  certNode["kernel"] = newJBool(normalizedKernel)
 
   ## 3. Re-add trustCommitId + provenance.
   certNode["trustCommitId"] = newJString(commitId)

@@ -1285,8 +1285,8 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     check journalAfter.value == journalBefore.value
     check readFile(recordPath) == recordBefore
 
-  # ── (s) kernel normalization: certZ3Candidate + leanCompilerVerified → kernel=false ──
-  test "kernel normalization: certZ3Candidate + leanCompilerVerified=true yields kernel=false in canonical bytes":
+  # ── (s) assurance-monotonicity gate: stored kernel=true + certZ3Candidate fails closed ──
+  test "assurance monotonicity gate: certZ3Candidate + leanCompilerVerified=true with stored kernel=true fails closed":
     let modulePath = "src/kernelnorm_test.nim"
     let sourceContent = "proc kernelNormFn(x: int): int = x + 1"
     let _ = writeSourceFile(modulePath, sourceContent)
@@ -1320,10 +1320,59 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     let commit = readCommit(testDir, commitId).value
 
     let reconRes = reconstructCanonicalBytes(commit, commitId)
+    check reconRes.isErr()
+    check "assurance monotonicity violation" in reconRes.error.message
+
+  test "assurance monotonicity gate: certZ3Candidate with stored kernel=false normalizes to false":
+    let modulePath = "src/kernelnorm_ok_test.nim"
+    let sourceContent = "proc kernelNormOkFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+    let irHash = "ir-hash-kernelnorm-ok-001"
+    let leanProposition = "(assert true)"
+
+    var certJson = makeCertJson(modulePath, "kernelNormOkFn", sourceContent, irHash,
+                                    leanProposition, "unsat")
+    certJson["status"] = %* "certZ3Candidate"
+    certJson["kernel"] = %* false
+    certJson["identityDigest"] = %* compV3Identity(V3IdentityState(
+      schemaVersion: "axiom.certificate.v3",
+      modulePath: modulePath,
+      functionName: "kernelNormOkFn",
+      sourceHash: computeStableSourceFingerprint(sourceContent),
+      irHash: irHash,
+      leanProposition: leanProposition,
+      solverStatus: "unsat",
+      status: "certZ3Candidate",
+      winningStrategy: "lean-replay",
+      inputHash: "sha256:fixture-input",
+      solverInputDigest: "sha256:fixture-sinput",
+      solverResultDigest: "sha256:fixture-sresult"
+    ))
+    certJson["fingerprint"] = %* computeVerificationFingerprint(irHash, leanProposition)
+
+    let commitId = writeJournalRecord(testDir, certJson)
+    let commit = readCommit(testDir, commitId).value
+
+    let reconRes = reconstructCanonicalBytes(commit, commitId)
     check reconRes.isOk()
     let canonNode = parseJson(bytesToString(reconRes.value))
-    let kernelVal = canonNode.getOrDefault("kernel").getBool(false)
-    check kernelVal == false
+    check canonNode.getOrDefault("kernel").getBool(true) == false
+
+  test "assurance monotonicity gate: stored kernel=false with certGreen and leanCompilerVerified normalizes to true":
+    let modulePath = "src/kernelupgrade_test.nim"
+    let sourceContent = "proc kernelUpgradeFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+    let irHash = "ir-hash-kernelupgrade-001"
+    let leanProposition = "(assert true)"
+    var certJson = makeCertJson(modulePath, "kernelUpgradeFn", sourceContent, irHash,
+                                    leanProposition, "unsat")
+    certJson["kernel"] = %* false
+    let commitId = writeJournalRecord(testDir, certJson)
+    let commit = readCommit(testDir, commitId).value
+    let reconRes = reconstructCanonicalBytes(commit, commitId)
+    check reconRes.isOk()
+    let canonNode = parseJson(bytesToString(reconRes.value))
+    check canonNode.getOrDefault("kernel").getBool(false) == true
 
   # ── (s2) DEBT#588 digest-input generation policy + reader compatibility ──
   test "reconstructCanonicalBytes binds claim-bearing v3 claimDigest to the nested claim object":
