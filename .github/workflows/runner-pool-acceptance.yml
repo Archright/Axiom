@@ -404,13 +404,6 @@ jobs:
           "$HOME/.nimble/bin/choosenim" 2.2.10
           echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
 
-      # selector (impact-closure) keeps building the candidate tree (planned out-of-scope — DEBT):
-      # the gate/oracle is compiled by the B-compile step below on the entire B tree (§1).
-      - name: Build selector (impact-closure — candidate tree)
-        run: |
-          set -euo pipefail
-          nim c --hints:off --skipParentCfg --skipProjCfg --path:src -o:bin/impact-closure tools/ci/impact_closure_selector.nim
-
       # Δ = base..head. workflow_dispatch (no before in the event): HEAD~1;
       # root commit → HEAD (1-commit root G4_ROOT compatibility: B must be a
       # valid commit OID so B-tree worktree compile and git show B:nimble.lock
@@ -475,19 +468,19 @@ jobs:
           echo "h=$H" >> "$GITHUB_OUTPUT"
 
       # ────────────────────────────────────────────────────────────────
-      # B-full-tree oracle/gate compile (ADR C2 Gate A — the verifier compiles only on B,
-      # H is data). B = same derivation as the 'Resolve deterministic diff base' above
-      # (pr.base.sha / HEAD~1) reused as a step output — no semantic change.
-      # Both the oracle (derive_checker_closure) and the gate (proof_reconcile_gate)
-      # use the B-tree binary: breaks the trust cycle where H supplies executable code.
-      # only selector (impact-closure) keeps building the candidate tree (planned out-of-scope + DEBT).
+      # B-full-tree oracle / gate / selector compile (ADR C2 Gate A -- the verifier
+      # compiles only on B, H is data). B = same derivation as the 'Resolve deterministic
+      # diff base' above (pr.base.sha / HEAD~1) reused as a step output -- no semantic change.
+      # The oracle (derive_checker_closure), the gate (proof_reconcile_gate), and the
+      # selector (impact_closure_selector -> bin/impact-closure) all use the B-tree binary:
+      # breaks the trust cycle where H supplies executable code (DEBT#467 resolved).
       # -o:bin/<name> is a B worktree relative path + copied to the workspace bin with cp —
       # to preserve the product mapping of the deriver (product key = -o: string as-is)
       # this form is used: an absolute $GITHUB_WORKSPACE -o: is rejected by the oracle as UNRESOLVED
       # (cannot be statically eliminated). If B is not a commit (EMPTY_TREE fallback), fail-closed.
       # failure = evidence not published (no 0 declaration) — job failure → downstream full fallback (existing
       # fail-open semantics preserved) protects verification coverage.
-      - name: Compile oracle + reconcile gate from B (full trusted tree)
+      - name: Compile oracle + reconcile gate + selector from B (full trusted tree)
         run: |
           set -euo pipefail
           B="${{ steps.base.outputs.base }}"
@@ -505,12 +498,13 @@ jobs:
           mkdir -p bin
           nim c --hints:off --skipParentCfg --skipProjCfg --path:src -o:bin/derive_checker_closure tools/ci/derive_checker_closure.nim
           nim c --hints:off --skipParentCfg --skipProjCfg --path:src -o:bin/proof_reconcile_gate tools/ci/proof_reconcile_gate.nim
+          nim c --hints:off --skipParentCfg --skipProjCfg --path:src -o:bin/impact-closure tools/ci/impact_closure_selector.nim
           mkdir -p "$GITHUB_WORKSPACE/bin"
-          cp bin/derive_checker_closure bin/proof_reconcile_gate "$GITHUB_WORKSPACE/bin/"
+          cp bin/derive_checker_closure bin/proof_reconcile_gate bin/impact-closure "$GITHUB_WORKSPACE/bin/"
           cd "$GITHUB_WORKSPACE"
           git worktree remove --force /tmp/btree
           trap - EXIT
-          ls -l bin/derive_checker_closure bin/proof_reconcile_gate
+          ls -l bin/derive_checker_closure bin/proof_reconcile_gate bin/impact-closure
 
       # ────────────────────────────────────────────────────────────────
       # Oracle evidence production (SL-10 — same scope gate as decide, prepared before it):

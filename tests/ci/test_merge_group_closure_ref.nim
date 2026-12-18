@@ -147,3 +147,23 @@ suite "merge_group execution-closure subject (#1157)":
     check outp3.len >= 0
 
     removeDir(repo)
+
+  test "select job compiles impact-closure from the B worktree only (DEBT#467)":
+    let workflow = readFile(repoRoot() / WorkflowRel)
+    check workflow.count("tools/ci/impact_closure_selector.nim") == 1
+    check "Build selector (impact-closure" notin workflow
+    let bCompile = extractStep(repoRoot() / WorkflowRel, JobId, "Compile oracle")
+    let worktreeAdd = bCompile.find("git worktree add --detach /tmp/btree")
+    let enterWorktree = bCompile.find("cd /tmp/btree")
+    let buildSelector = bCompile.find(
+      "nim c --hints:off --skipParentCfg --skipProjCfg --path:src " &
+      "-o:bin/impact-closure tools/ci/impact_closure_selector.nim")
+    let copyBinaries = bCompile.find(
+      "cp bin/derive_checker_closure bin/proof_reconcile_gate " &
+      "bin/impact-closure \"$GITHUB_WORKSPACE/bin/\"")
+    check worktreeAdd >= 0
+    check enterWorktree > worktreeAdd
+    check buildSelector > enterWorktree
+    check copyBinaries > buildSelector
+    let runSelector = extractStep(repoRoot() / WorkflowRel, JobId, "Run selector")
+    check "bin/impact-closure --base" in runSelector
