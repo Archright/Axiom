@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-12-19T00:56:02+09:00",
+  "created": "2026-12-19T01:28:41+09:00",
   "total_violations": 4186,
   "by_severity": {
     "warning": 3839,
@@ -3116,17 +3116,17 @@
       "severity": "warning"
     },
     {
-      "id": "2a523286f97546284b2b799e41a73b2e3910d2000be63f4d8a98f1da0be2ccca",
+      "id": "5cc7832aff30c05ac9a8d7237ba3bbdd3b8f39db2775f4c10d164c9e90fa4a03",
       "rule": "SOLID",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[soc-surface-area] src/verification/cert_reconcile.nim:707 function projectReferenceCertificate spans 163 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cert_reconcile.nim:716 function projectReferenceCertificate spans 186 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0bb17b5a67767c381d85665577d7df87bc21e1c0d65a37f703e372c305e8ccef",
       "rule": "SOLID",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[soc-surface-area] src/verification/cert_reconcile.nim:1225 function computeJournalVkdAdmission spans 196 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cert_reconcile.nim:1258 function computeJournalVkdAdmission spans 196 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -9734,7 +9734,7 @@
       "id": "d1cb58bc552378d6ad3d67963f46cfd0c7d3992cc3f351c0d780f6c5523a33d6",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[safety-proc-purity] allResolved (src/verification/cert_reconcile.nim:700) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] allResolved (src/verification/cert_reconcile.nim:709) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -18673,70 +18673,70 @@
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:700 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:709 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:707 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:716 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:989 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1022 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1086 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1119 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1127 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1160 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1208 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1241 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1225 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1258 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1306 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1339 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1322 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1355 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "5f4dcc37cd8836c5cb5ac3569ff5aafb541f6b7bb1fb61abb328f79de02cfd96",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/cert_reconcile.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1335 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/cert_reconcile.nim:1368 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
