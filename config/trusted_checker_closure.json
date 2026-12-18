@@ -39,7 +39,7 @@
     "src/cli/action_plan_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "953edf41fbf4d4f0b4905179fc7e13ebbd52f527"
+      "sha": "81560fc7447b542dd7c1b82ddbc9764ad7bb12a3"
     },
     "src/cli/admission_cli.nim": {
       "mode": "100644",
@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9c2dfd0a6ec6f0b72e6ac32dc609c7d520d4ef00"
+      "sha": "baef120508a73c1a819c3a0b28e00b97797da422"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -254,7 +254,7 @@
     "src/cli/report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "906bd2fc94bb7d6fa0823e06c1980e1df9deb757"
+      "sha": "f525db8a5113edfa906fe18ffc20bd4030485308"
     },
     "src/cli/report_format.nim": {
       "mode": "100644",
@@ -329,7 +329,7 @@
     "src/cli/verify_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8a0a9af00da76f2490b8452f12d87104413df9eb"
+      "sha": "a8cbc243abda35d26ea1108d61d277c8728aec6d"
     },
     "src/cli/version.nim": {
       "mode": "100644",
@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8d7978e63c14c04e3d7e2114486f8bc6df1853a9"
+      "sha": "2ed1c83db52afdc2aecfc2ed803cfe6a44d3cfb2"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",

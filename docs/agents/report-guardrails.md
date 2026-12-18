@@ -6,6 +6,7 @@
 
 - `ax report` (without flags) MUST output a human-readable TUI (ASCII table) to stdout.
 - `ax report --json` is the ONLY path that emits raw JSON to stdout.
+- The default text dashboard reads VKD numerator, denominator, ratio, and percentage from the same canonical `metrics.vkd` as `ax report --json`; `summary` node telemetry is labeled separately and is not VKD.
 - `renderReportStdoutLines` must never silently fall back to JSON when TUI lines are present; `cmdReport` dispatches based on `logLines` vs `outputJson` explicitly.
 - Any change to `runReportCli` that bypasses `renderAsiReportTui` is a regression and must be caught by the BDD scenario `ax report shows TUI by default`.
 

@@ -193,7 +193,7 @@ proc verifyCert*(path: string; kernelMode: bool = false; projectRoot: string = "
       return 1
     return verifyKernelReexecution(certLoad.get)
   of ccsNotCurrent:
-    echo "[cert] NOT CURRENT — artifact is valid but not current product truth: " & res.detail
+    echo "[cert] NOT CURRENT — " & res.detail
     return 4
   of ccsJournalBindingAbsent, ccsJournalRequired:
     echo "[cert] Verify: JOURNAL_REQUIRED — " & res.detail
