@@ -73,6 +73,14 @@ inputHash := "sha256:" & sha256Hex(join(["modulePath", modulePath, "functionName
 - **Lean path**: `solverResultDigest` remains the stored-evidence summary above; the raw Lean observation digest is the separate `lean.outputDigest` field.
 - `proofDigest = null` — solver result는 proof가 아니다. 증명 artifact 파이프라인은 현재 존재하지 않는다 (검증된 저장소 사실).
 
+### (b-2) `attestation.claimDigest` input and generation compatibility policy
+
+`attestation.claimDigest` follows one rule per certificate generation (`claimDigestForCertificate`, `src/verification/cert_reconcile.nim`):
+
+- **Claim-bearing v3 generation (nested `claim` object present)**: `"sha256:" & sha256Hex(canonicalJsonString(cert.claim))`. The writer (`cert_writer.nim`) and readers (`projectAttemptReference` and the selected-reference checks in `verifyCertificateClosure`) use the same input. Top-level `status`, `claim.status`, and `verificationTier` must match the values derived from the final P0 evidence, and `attestation.claimDigest` hashes that final `claim` object.
+- **Legacy flat full-cert generation (no nested `claim`)**: `"sha256:" & sha256Hex(canonicalJsonString(cert - attestation))` -- this preserves the historical `signCertificatePayload` input verbatim. It is kept only for read compatibility with already-issued legacy journal/vault records; new writes always use the nested `claim` input.
+- Policy changes and input transitions require a schemaVersion bump. `reconstructCanonicalBytes` reconstructs `claimDigest` with the matching rule for both generations, and selected-reference readers reject a digest that does not match the nested `claim` input (fail-closed).
+
 ### (c) `identityDigest` 계산
 
 ```

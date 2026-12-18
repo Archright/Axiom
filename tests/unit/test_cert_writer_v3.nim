@@ -8,6 +8,8 @@ import ../../src/core/release/version_derive
 import ../../src/core/types/verification_tier
 import ../../src/verification/cert_vault_role
 import ../../src/verification/cert_promotion
+import ../../src/verification/canonical_json
+import ../../src/verification/certificate_identity
 
 suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
 
@@ -55,9 +57,11 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
       let claim = certJson["claim"]
       check claim.kind == JObject
       check claim["type"].getStr() == "verification"
-      check claim["status"].getStr() == "certGreen"
+      check claim["status"].getStr() == "certZ3Candidate"
       check claim["modulePath"].getStr() == modulePath
       check claim["functionName"].getStr() == functionName
+      check claim["status"].getStr() == certJson["status"].getStr()
+      check certJson["verificationTier"].getStr() == "z3-verified"
 
       # attestation
       let attestation = certJson["attestation"]
@@ -66,6 +70,8 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
       check attestation["policyVersion"].getStr() == "axiom.certificate.v3"
       check attestation["claimDigest"].getStr().startsWith("sha256:")
       check attestation["claimDigest"].getStr().len > 7
+      check attestation["claimDigest"].getStr() ==
+        "sha256:" & hash_kernel.sha256Hex(canonical_json.canonicalJsonString(claim))
       check attestation["journalRef"].getStr().len > 0
 
       # inputHash
@@ -104,7 +110,12 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
 
       # solverResultDigest
       let solverResultDigest = certJson["solverResultDigest"].getStr()
-      check solverResultDigest.startsWith("sha256:")
+      check solverResultDigest == "sha256:" & hash_kernel.sha256Hex(join([
+        "solverStatus", solverStatus,
+        "z3Executed", "true",
+        "solverInputBytes", $smtlib2.len,
+        "tier", "certZ3Candidate"
+      ], "\n"))
 
       # proofDigest: must be absent
       check not certJson.hasKey("proofDigest")
@@ -117,6 +128,7 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
 
       # identityDigest is present and non-empty
       check certJson["identityDigest"].getStr().len > 0
+      check v3IdentityFromJson(certJson) == certJson["identityDigest"].getStr()
 
       # All original fields still present
       check certJson["modulePath"].getStr() == modulePath
@@ -129,9 +141,13 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
       # P0-inconsistent with certGreen — the writer's
       # statusConsistentWithEvidence demotion emits the honest tier status
       # certZ3Candidate (z3Passed ∧ ¬leanVerified) with reason
-      # "evidence-corrected". Status follows P0; only winningStrategy/
-      # verificationTier carry the A2-gated promotion.
+      # "evidence-corrected". Top-level status, nested claim, tier and digests
+      # all follow the final P0 evidence.
       check certJson["status"].getStr() == "certZ3Candidate"
+      check claim["status"].getStr() == certJson["status"].getStr()
+      check certJson["verificationTier"].getStr() == "z3-verified"
+      check statusConsistentWithEvidence(certJson)
+      check not isPromotionAllowedStatus(certJson["status"].getStr())
       check certJson["kernel"].getBool() == false  # probeV3 is not a kernel function
       check certJson["solverStatus"].getStr() == solverStatus
       check certJson["winningStrategy"].getStr() == "lean-replay"

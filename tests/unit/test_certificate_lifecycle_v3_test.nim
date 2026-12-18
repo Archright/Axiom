@@ -11,6 +11,7 @@ import ../../src/core/proof/source_fingerprint
 import ../../src/core/types/verification_tier
 import ../../src/verification/cert_vault_role
 import ../../src/verification/cert_promotion
+import ../../src/verification/canonical_json
 import ../../src/verification/certificate_verifier
 import ../../src/verification/certificate_manager
 import ../../src/core/proof/proof_integrity
@@ -82,7 +83,7 @@ suite "START-C — v3 certificate lifecycle (generate → validate → persist �
     initRegistryLookup()
 
   proc generateLifecycleCert(tmpDir: string): string =
-    ## Run the real writer (dual evidence → vtDual → certGreen claim).
+    ## Run the real writer (KAA-less evidence → candidate status).
     ## Returns the emitted cert file path.
     writeFile(tmpDir / fixtureModule, fixtureSource)
     withRegisteredKernel(fixtureFunc)
@@ -133,7 +134,11 @@ suite "START-C — v3 certificate lifecycle (generate → validate → persist �
           check certJson.hasKey(required)
           check certJson[required].kind != JNull
         check certJson["claim"]["type"].getStr() == "verification"
-        check certJson["claim"]["status"].getStr() == "certGreen"
+        check certJson["claim"]["status"].getStr() == "certZ3Candidate"
+        check certJson["claim"]["status"].getStr() == certJson["status"].getStr()
+        check certJson["verificationTier"].getStr() == "z3-verified"
+        check certJson["attestation"]["claimDigest"].getStr() ==
+              "sha256:" & hash_kernel.sha256Hex(canonical_json.canonicalJsonString(certJson["claim"]))
         check certJson["attestation"]["journalRef"].getStr() ==
               certJson["provenance"]["journalCommitId"].getStr()
         check certJson["identityDigest"].getStr() ==
@@ -277,6 +282,10 @@ suite "START-C — v3 certificate lifecycle (generate → validate → persist �
         check ok
         var certJson = parseFile(tmpDir / "ir-hash-green-001.json")
         check certJson["status"].getStr() == "certGreen"
+        check certJson["claim"]["status"].getStr() == "certGreen"
+        check certJson["verificationTier"].getStr() == "dual-verified"
+        check certJson["attestation"]["claimDigest"].getStr() ==
+              "sha256:" & hash_kernel.sha256Hex(canonical_json.canonicalJsonString(certJson["claim"]))
         check certJson["kernel"].getBool() == true
         # manager hard-gate accepts a certGreen with dual evidence
         check validateCertGreenWritable(certJson)
