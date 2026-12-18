@@ -1753,3 +1753,31 @@ Item 5 above is preserved verbatim; this erratum appends after it and rewrites n
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue, and the base-built judge is used for every product PR that follows. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A29 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A28 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-18. Basis: the owner's session-level authorization on 2026-12-18 to resolve the remaining open debt issues by actual fix, verification, and merge, plus the measured PR #1343 merge_group `ROT_ALLOWLIST` verdict (run 50291514482, job 155124821050). This approval covers this finite registration only and is not manual-merge authorization.
+
+
+## Addendum (2026-12-19): DEBT#467 resolved -- selector B full-tree compile
+
+This addendum records the closure of DEBT#467 (Amendment C section C.3). It
+does not amend A2(i), the closure membership, or any trust-surface
+configuration; the prior text is unchanged.
+
+- The `select` job of `.github/workflows/runner-pool-acceptance.yml` no longer
+  compiles `tools/ci/impact_closure_selector.nim` from the candidate checkout.
+  The candidate-tree "Build selector (impact-closure -- candidate tree)" step
+  is removed.
+- The B-full-tree compile step now compiles
+  `tools/ci/impact_closure_selector.nim` inside the detached B worktree
+  (`/tmp/btree`) with the same hermetic flags as `derive_checker_closure` and
+  `proof_reconcile_gate`, and copies `bin/impact-closure` into
+  `$GITHUB_WORKSPACE/bin/`. The selector invoked by "Run selector" is therefore
+  built from the B tree (base SHA), while H remains data only (ADR-0025
+  Amendment C / ADR C2 Gate A).
+- `tools/ci/impact_closure_selector.nim` was already a `trustedCheckerTreeClosure`
+  seed member and its source pin is unchanged by this fix. The residual
+  candidate-tree build boundary described in section C.3 is retired.
+- Regression coverage: `tests/ci/test_merge_group_closure_ref.nim` asserts that
+  the workflow contains exactly one selector source occurrence, that the
+  compile occurs inside the B worktree step after `git worktree add --detach`
+  and `cd /tmp/btree`, that all three binaries are copied to
+  `$GITHUB_WORKSPACE/bin/`, and that the selector invocation consumes
+  `bin/impact-closure`.
