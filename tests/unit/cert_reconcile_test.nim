@@ -24,6 +24,7 @@ import core/json/json_utils
 import core/crypto/hash_kernel
 import std/osproc
 import verification/state_persistence
+import verification/cert_vault_role
 when defined(linux):
   import std/posix
   import posix/inotify
@@ -1151,7 +1152,7 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
 {.pop.}
 
 when defined(linux):
-  proc selectedCheckObserved(args: seq[string]; journal, expectedFile: string): (int, int) =
+  proc selectedCheckObserved(args: seq[string]; journal: string; expectedFiles: openArray[string]): (int, int) =
     let fd = inotify_init1(O_NONBLOCK or O_CLOEXEC)
     require fd >= 0
     defer: discard posix.close(fd)
@@ -1171,14 +1172,96 @@ when defined(linux):
           inc result[1]
           check event.len > 0
           if event.len > 0:
-            check $cast[cstring](addr event.name[0]) == expectedFile
+            check $cast[cstring](addr event.name[0]) in expectedFiles
 
-  proc checkSelectedAttempt() =
+  proc checkSelectedVault(root, workspace, state, seal, rawReceipt: string; doc: JsonNode) =
+    let vault = resolveCertificate(cvCanonicalRead)
+    setCurrentDir(workspace)
+    putEnv("AXIOM_ROOT", workspace)
+    writeFile(".axiom_root", "")
+    require runGit("init --quiet", workingDir = workspace).exitCode == 0
+    createDir(vault / "type_mappings" / "empty")
+    let ancillary = vault / "type_mappings" / "preserve.json"
+    writeFile(ancillary, "{\"preserve\":true}\n")
+    var original, expected: seq[ReferenceManifestInput]
+    var journal: seq[(string, string)]
+    for write in doc["writes"]:
+      let body = write["body"].getStr
+      let issued = parseJson(body)
+      if issued["functionName"].getStr notin ["normalizeMaxWorkers", "clampTimeoutMs"]: continue
+      let mp = issued["modulePath"].getStr
+      createDir(mp.parentDir)
+      writeFile(mp, readFile(root / mp))
+      let reference = issued.copy()
+      if issued["functionName"].getStr == "normalizeMaxWorkers":
+        reference["irHash"] = %sha256Hex("old normalizeMaxWorkers reference")
+      let priorName = reference["irHash"].getStr & ".json"
+      let issuedName = issued["irHash"].getStr & ".json"
+      let priorBytes = canonical_json.canonicalJsonString(reference) & "\n"
+      writeFile(vault / priorName, priorBytes)
+      original.add((priorName, priorBytes, reference, true))
+      expected.add((issuedName, body, issued, true))
+      let record = commitPath(state, write["commitId"].getStr)
+      journal.add((record, readFile(record)))
+    require original.len == 2
+    let manifest = vault / ReferenceManifestName
+    let previous = renderReferenceManifest(original).bytes
+    writeFile(manifest, previous)
+    require runGit("add -- src", workingDir = workspace).exitCode == 0
+    let index = readFile(".git/index")
+    let inode = getFileInfo(vault).id
+    let args = @["reconcile-selected", "--run-id", "fixture", "--run-attempt", "1",
+      "--seal", seal, "--apply"]
+    check runCertCli(args & @["--cert", original[0].path]) == 2
+    check runCertCli(args & @["--check"]) == 2
+    writeFile(ancillary, "unstaged edit\n")
+    check runCertCli(args) == 2
+    check readFile(ancillary) == "unstaged edit\n"
+    writeFile(ancillary, "{\"preserve\":true}\n")
+    let receipt = attemptReceiptPath(state, attemptLabel("fixture", "1").get)
+    let missing = doc.copy()
+    missing["writes"] = newJArray()
+    for write in doc["writes"]:
+      if parseJson(write["body"].getStr)["functionName"].getStr != "clampTimeoutMs":
+        missing["writes"].add(write)
+    let incomplete = canonical_json.canonicalJsonString(missing)
+    removeFile(receipt)
+    writeFile(receipt, incomplete)
+    var invalid = args
+    invalid[6] = sha256Hex(incomplete)
+    check runCertCli(invalid) == 2
+    removeFile(receipt)
+    writeFile(receipt, rawReceipt)
+    check getFileInfo(vault).id == inode
+    check readFile(manifest) == previous
+    for item in original: check readFile(vault / item.path) == item.bytes
+    check readFile(".git/index") == index
+    let receiptBefore = readFile(receipt)
+    require runCertCli(args) == 0
+    check getFileInfo(vault).id != inode
+    check readFile(".git/index") == index
+    check readFile(receipt) == receiptBefore
+    for (path, bytes) in journal: check readFile(path) == bytes
+    check readFile(ancillary) == "{\"preserve\":true}\n"
+    check dirExists(vault / "type_mappings" / "empty")
+    check readFile(manifest) == renderReferenceManifest(expected).bytes
+    for i, item in expected:
+      if original[i].path != item.path: check not fileExists(vault / original[i].path)
+      check readFile(vault / item.path) == item.bytes
+      check verifyCertificateClosure(vault / item.path, workspace).status == ccsPass
+    require runGit("add -A -- src", workingDir = workspace).exitCode == 0
+    let updated = getFileInfo(vault).id
+    check runCertCli(args) == 0
+    check getFileInfo(vault).id == updated
+
+  proc checkSelectedAttempt(apply = false) =
     let root = origDir
     let state = createTempDir("axiom-selected-run-", "")
     defer: removeDir(state)
     let workspace = createTempDir("axiom-selected-check-", "")
-    defer: removeDir(workspace)
+    defer:
+      setCurrentDir(root)
+      removeDir(workspace)
     let savedState = getEnv("AXIOM_STATE_DIR")
     let hadState = existsEnv("AXIOM_STATE_DIR")
     let savedRoot = getEnv("AXIOM_ROOT")
@@ -1201,8 +1284,9 @@ when defined(linux):
     createDir(state / "data")
     for input in ["verification_scope.lock", "baseline.json"]:
       copyFile(root / "data" / input, state / "data" / input)
+    let selection = if apply: "" else: " --target normalizeMaxWorkers --limit 1"
     let prove = quoteShell(root / "bin" / "ax") &
-      " prove --fresh --target normalizeMaxWorkers --limit 1 --run-id fixture --run-attempt 1"
+      " prove --fresh" & selection & " --run-id fixture --run-attempt 1"
     let (output, rc) = execCmdEx(prove)
     require rc in [0, 1]
     let marker = "Selected attempt fixture/1 seal: "
@@ -1217,6 +1301,9 @@ when defined(linux):
     require execCmdEx(prove).exitCode == 3
     require readFile(receiptPath) == rawReceipt
     let doc = parseJson(rawReceipt)
+    if apply:
+      checkSelectedVault(root, workspace, state, seal, rawReceipt, doc)
+      return
     require doc["writes"].len == 1 and doc["claims"].len == 1
     let finalState = parseFile(state / "logs/ax_proof_state.json")
     check doc["runAccounting"] == finalState["runAccounting"]
@@ -1262,7 +1349,7 @@ when defined(linux):
         historical.configDigest = sha256Hex("unrelated-" & $i)
         require commitVerification(state, historical).isOk
       previous = count
-      let (status, opens) = selectedCheckObserved(args, journalDir(state), cid & ".json")
+      let (status, opens) = selectedCheckObserved(args, journalDir(state), [cid & ".json"])
       echo "unrelated journal records=", count, " journal opens=", opens
       check (status, opens) == (0, 1)
     check runCertCli(args & @["--apply"]) == 2
@@ -1332,5 +1419,7 @@ when defined(linux):
   suite "Operator-selected fresh attempt":
     test "one journal read at 1, 4 and 10000 unrelated records, no fallback or partial apply":
       checkSelectedAttempt()
+    test "whole-vault apply requires every reference from the same attempt and preserves the index":
+      checkSelectedAttempt(apply = true)
 
 teardown()

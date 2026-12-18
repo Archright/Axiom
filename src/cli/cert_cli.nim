@@ -17,8 +17,7 @@ axiomLayer "presentation"
 ##
 ## Usage: ax cert [show|verify|export|reissue-reference|reconcile|attest|ledger-append|ledger-list|ledger-verify|continuity|judgment-subjects] [args...]
 
-import std/[os, strutils, json, osproc, tables]
-import std/streams
+import std/[os, strutils, json, tables]
 import infrastructure/certificate_attestation
 import infrastructure/logging_facade
 import core/axiom_pragmas
@@ -207,86 +206,77 @@ proc exportCerts*(args: seq[string]): int {.
   ## Stub replaced: the engine is the export authority (contract §5.2-1).
   return runCertExportCli(args)
 
-proc readReconcileSource(repoRoot, modulePath: string; staged: bool): string {.
-    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  if '\0' notin modulePath:
-    try:
-      if staged:
-        let git = startProcess("/bin/sh", workingDir = repoRoot, options = {},
-          args = ["-c", "exec \"$1\" cat-file blob \"$2\" </dev/null 2>/dev/null",
-            "axiom-reconcile", findRealGit(), ":0:" & modulePath])
-        defer: git.close()
-        let output = git.outputStream
-        var blob = ""
-        while true:
-          let chunk = output.readStr(8192)
-          if chunk.len == 0: break
-          blob.add(chunk)
-        if git.waitForExit() == 0:
-          result = blob
-      else:
-        let sourcePath = if modulePath.isAbsolute: modulePath else: repoRoot / modulePath
-        result = readFile(sourcePath)
-    except CatchableError:
-      result = ""
+const SelectedReconcileUsage = "reconcile-selected --run-id ID --run-attempt N --seal HEX (--cert FILENAME [--check] | --apply)"
 
-proc agreeingTrackedBytes(root, rel: string): Result[string, string] {.
-    axiomDecision, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  if rel.isAbsolute or rel.contains({'\\', ':', '\0'..'\x1f'}) or rel.normalizedPath != rel or
-      rel.startsWith("../") or expandFilename(root / rel) != expandFilename(root) / rel:
-    return err("not a repository-relative regular path: " & rel)
-  if not fileExists(root / rel) or getFileInfo(root / rel, followSymlink = false).isSpecial:
-    return err("not a regular tracked file: " & rel)
-  let work = readReconcileSource(root, rel, false)
-  if work.len == 0 or readReconcileSource(root, rel, true) != work:
-    return err("missing or divergent worktree/index bytes: " & rel)
-  ok(work)
-
-proc reconcileSelected(args: seq[string]): int {.
-    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func parseSelectedOptions(args: seq[string]): Result[Table[string, string], string] {.axiomDecision.} =
   var values: Table[string, string]
   var i = 0
   while i < args.len:
     let key = args[i]
-    if key == "--apply":
-      echo "REFUSED: selected apply requires a whole-vault transaction; no files changed"
-      return 2
-    if key notin ["--check", "--run-id", "--run-attempt", "--seal", "--cert"] or values.hasKey(key):
-      echo "invalid or duplicate selected option: ", key
-      return 2
+    if key notin ["--apply", "--check", "--run-id", "--run-attempt", "--seal", "--cert"] or values.hasKey(key):
+      return err("invalid or duplicate selected option: " & key)
     inc i
-    if key == "--check": values[key] = "true"
+    if key in ["--apply", "--check"]: values[key] = "true"
     else:
       if i == args.len or args[i].startsWith("--"):
-        echo "missing value: ", key
-        return 2
+        return err("missing value: " & key)
       values[key] = args[i]
       inc i
-  let label = attemptLabel(values.getOrDefault("--run-id"), values.getOrDefault("--run-attempt"))
   let name = values.getOrDefault("--cert")
-  if label.isErr or not name.endsWith(".json") or not isCanonicalSha256Hex(name[0 ..< name.len - 5]):
-    echo "expected --run-id ID --run-attempt N --seal HEX --cert FULL-BASENAME.json"
+  let apply = values.hasKey("--apply")
+  if (apply and (values.hasKey("--cert") or values.hasKey("--check"))) or
+      (not apply and (not name.endsWith(".json") or not isCanonicalSha256Hex(name[0 ..< name.len - 5]))) or
+      not isCanonicalSha256Hex(values.getOrDefault("--seal")):
+    return err("expected " & SelectedReconcileUsage)
+  ok(values)
+
+proc projectSelectedReference(receipt: AttemptReceipt; referenceBytes, root: string): Result[string, string] {.
+    raises: [CatchableError], axiomDecision, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let node = parseJson(referenceBytes)
+  let modulePath = node{"modulePath"}.getStr
+  if node.kind != JObject or not modulePath.endsWith(".nim") or node{"functionName"}.getStr.len == 0:
+    return err("invalid tracked reference")
+  let source = agreeingTrackedBytes(root, modulePath)
+  if source.isErr: return err(source.error)
+  projectAttemptReference(receipt, node, source.get, root)
+
+proc checkSelectedReference(root, name, seal: string; label: AttemptLabel,
+    project: SelectedReferenceProjector): int {.
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let receipt = loadAttempt(activeJournalRoot(root), label, seal)
+  if receipt.isErr: raise newException(ValueError, receipt.error)
+  let reference = agreeingTrackedBytes(root, resolveCertificate(cvCanonicalRead) / name)
+  if reference.isErr: raise newException(ValueError, reference.error)
+  let expected = project(receipt.get, reference.get, root)
+  if expected.isErr: raise newException(ValueError, expected.error)
+  if reference.get == expected.get:
+    echo "UNCHANGED  ", name
+    return 0
+  echo "UPDATED  ", name, "  expected sha256: ", sha256Hex(expected.get)
+  1
+
+proc reconcileSelected(args: seq[string]): int {.
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let options = parseSelectedOptions(args)
+  if options.isErr:
+    echo options.error
     return 2
+  let values = options.get
+  let label = attemptLabel(values.getOrDefault("--run-id"), values.getOrDefault("--run-attempt"))
+  if label.isErr:
+    echo label.error
+    return 2
+  let seal = values.getOrDefault("--seal")
   try:
     let root = repoRootForPath(getCurrentDir())
     if root.len == 0: raise newException(ValueError, "no product repository root")
-    let receipt = loadAttempt(activeJournalRoot(root), label.get, values.getOrDefault("--seal"))
-    if receipt.isErr: raise newException(ValueError, receipt.error)
-    let reference = agreeingTrackedBytes(root, resolveCertificate(cvCanonicalRead) / name)
-    if reference.isErr: raise newException(ValueError, reference.error)
-    let node = parseJson(reference.get)
-    let mp = node{"modulePath"}.getStr
-    if node.kind != JObject or not mp.endsWith(".nim") or node{"functionName"}.getStr.len == 0:
-      raise newException(ValueError, "invalid tracked reference")
-    let source = agreeingTrackedBytes(root, mp)
-    if source.isErr: raise newException(ValueError, source.error)
-    let expected = projectAttemptReference(receipt.get, node, source.get, root)
-    if expected.isErr: raise newException(ValueError, expected.error)
-    if reference.get == expected.get:
-      echo "UNCHANGED  ", name
+    if values.hasKey("--apply"):
+      let applied = applySelectedVault(root, label.get, seal, projectSelectedReference)
+      if applied.isErr: raise newException(ValueError, applied.error)
+      echo "MATERIALIZATION_DEFINED  vault sha256: ", applied.get
       return 0
-    echo "UPDATED  ", name, "  expected sha256: ", sha256Hex(expected.get)
-    return 1
+    checkSelectedReference(root, values.getOrDefault("--cert"), seal, label.get,
+      projectSelectedReference)
   except CatchableError as e:
     echo "MATERIALIZATION_UNDEFINED  ", e.msg
     return 2
@@ -1473,7 +1463,7 @@ func parseCertVerifyArgs(args: seq[string]): tuple[certPath, projectRoot: string
 proc runCertCli*(args: seq[string]): int =
   if args.len == 0:
     logInfo("cert_cli", "Usage: ax cert <command> [args]")
-    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], reconcile-selected --run-id ID --run-attempt N --seal HEX --cert FILENAME, attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
+    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
     return 1
 
   let cmd = args[0]
@@ -1522,6 +1512,6 @@ proc runCertCli*(args: seq[string]): int =
     return reconcileCerts(args[1 .. ^1])
   else:
     logInfo("cert_cli", "Unknown cert subcommand: " & cmd)
-    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], reconcile-selected --run-id ID --run-attempt N --seal HEX --cert FILENAME, attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
+    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
     return 1
 {.pop.}
