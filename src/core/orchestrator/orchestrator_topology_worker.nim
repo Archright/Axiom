@@ -101,6 +101,18 @@ func timeoutDiagnosisForNode*(
   )
 
 {.pop.}  # pop raises: [] — applyCegarAbstraction needs raises: [CatchableError]
+func hasGoalDischargeEvidence(r: CegarEngineResult): bool {.raises: [].} =
+  ## Goal discharge requires explicit solver acceptance evidence for the actual
+  ## goal query. Candidate convergence alone is never verification evidence.
+  if not r.goalDischarged or r.goalEvidenceDigest.len != 71:
+    return false
+  if r.goalEvidenceDigest[0 .. 6] != "sha256:":
+    return false
+  for i in 7 ..< r.goalEvidenceDigest.len:
+    if r.goalEvidenceDigest[i] notin {'0'..'9', 'a'..'f'}:
+      return false
+  true
+
 ## Apply CEGAR Abstraction.
 ## CEGAR behavior injected via callback — Domain은 cegar_engine을 import하지 않음.
 proc applyCegarAbstraction*(
@@ -115,26 +127,41 @@ proc applyCegarAbstraction*(
 ): tuple[status: OrchestrationNodeStatus, smtlib2: string, evidenceLog: string, isAbstracted: bool] {.raises: [CatchableError].} =
   let remainingMs = max(int64(timeoutMs) - elapsedMs, 1000'i64)
   let cegarResult = cegarRun(cfg, headerId, z3Check, remainingMs)
+  let hintSmtlib2 =
+    if encodeSmtlib2 != nil: encodeSmtlib2(cegarResult.provedInvariants)
+    else: ""
   case cegarResult.verdict
   of cegarProven:
-    let smtlib2 = encodeSmtlib2(cegarResult.provedInvariants)
-    let evidence = "{\"event\":\"CegarProven\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
+    if hasGoalDischargeEvidence(cegarResult):
+      let evidence = "{\"event\":\"CegarProven\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
+        "\",\"iterations\":" & $cegarResult.iterations &
+        ",\"candidateCount\":" & $cegarResult.provedInvariants.len &
+        ",\"goalEvidence\":\"" & cegarResult.goalEvidenceDigest &
+        "\",\"elapsedMs\":" & $cegarResult.elapsedMs & "}"
+      return (orchestrationVerified, hintSmtlib2, evidence, true)
+    let evidence = "{\"event\":\"CegarUnresolved\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
       "\",\"iterations\":" & $cegarResult.iterations &
-      ",\"provedCount\":" & $cegarResult.provedInvariants.len &
+      ",\"candidateCount\":" & $cegarResult.provedInvariants.len &
       ",\"elapsedMs\":" & $cegarResult.elapsedMs & "}"
-    return (orchestrationVerified, smtlib2, evidence, true)
+    return (orchestrationNotVerifiable, hintSmtlib2, evidence, false)
+  of cegarUnresolved:
+    let evidence = "{\"event\":\"CegarUnresolved\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
+      "\",\"iterations\":" & $cegarResult.iterations &
+      ",\"candidateCount\":" & $cegarResult.provedInvariants.len &
+      ",\"elapsedMs\":" & $cegarResult.elapsedMs & "}"
+    return (orchestrationNotVerifiable, hintSmtlib2, evidence, false)
   of cegarCounterexample:
     let evidence = "{\"event\":\"CegarCounterexample\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
       "\",\"iterations\":" & $cegarResult.iterations & "}"
-    return (orchestrationProofFailed, "", evidence, false)
+    return (orchestrationProofFailed, hintSmtlib2, evidence, false)
   of cegarMaxIterations:
     let evidence = "{\"event\":\"CegarMaxIterations\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
       "\",\"iterations\":" & $cegarResult.iterations & "}"
-    return (orchestrationTimedOut, "", evidence, false)
+    return (orchestrationTimedOut, hintSmtlib2, evidence, false)
   of cegarBudgetExceeded:
     let evidence = "{\"event\":\"CegarBudgetExceeded\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
       "\",\"elapsedMs\":" & $cegarResult.elapsedMs & "}"
-    return (orchestrationTimedOut, "", evidence, false)
+    return (orchestrationTimedOut, hintSmtlib2, evidence, false)
 
 
 ## Block Branch.
