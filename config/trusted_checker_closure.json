@@ -329,7 +329,7 @@
     "src/cli/verify_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a8cbc243abda35d26ea1108d61d277c8728aec6d"
+      "sha": "7356aa9a6011ae03980d2ae120884c67d2426d8d"
     },
     "src/cli/version.nim": {
       "mode": "100644",
@@ -2309,7 +2309,7 @@
     "src/core/trusted/trust_commit.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ff7162d1669c76c6317e67fca001cac8496198c2"
+      "sha": "f8f0ecd81e18282097ccecb051036ceb2a188ab4"
     },
     "src/core/trusted/type_manifest_registry.nim": {
       "mode": "100644",
@@ -3574,7 +3574,7 @@
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cc58e4cd1d9b94764acf7c98711d39c361f3894e"
+      "sha": "1d2edac31c64501f56f84c65b3e19a8072b9c250"
     },
     "src/verification/cert_vault_role.nim": {
       "mode": "100644",
@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2ed1c83db52afdc2aecfc2ed803cfe6a44d3cfb2"
+      "sha": "e226a37f1976bc620fad4743ced72cad5d7ac51c"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",
@@ -4094,7 +4094,7 @@
     "src/verification/proof_state_builder.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "741045faa8b780337eff550ce00ce4ac3c1fa298"
+      "sha": "e21f5c51ce73198e90542bc65f5321a498d15765"
     },
     "src/verification/proof_state_convergence.nim": {
       "mode": "100644",
