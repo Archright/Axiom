@@ -4041,3 +4041,95 @@ suite "adjudicateRotation -- Amendment A28 rotation companions (carrier accounti
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A29 rotation companions (debt-resolution batch)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/verification/batch_uap/ir_pipeline_runner.nim",
+    "100644 blob b02\tsrc/verification/obligation/canonical_verification.nim",
+    "100644 blob b03\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/verification/batch_uap/ir_pipeline_runner.nim",
+    "100644 blob a02\tsrc/verification/obligation/canonical_verification.nim",
+    "100644 blob a03\tsrc/cli/merge_cli.nim")
+
+  const a29Registered = @[
+    "tests/unit/test_kernel_completeness_inventory.nim",
+    "tests/unit/test_wpj2_cde.nim",
+    "tests/unit/test_wpj4_ladder.nim",
+    "docs/design/r4_promotion_eligibility_aggregate.md",
+    "docs/spec/ci_optimization_tcb_judgments.md",
+    "docs/spec/counterexample_replay_adapter.md",
+    "docs/spec/provenance_contract_v3.md",
+    "docs/spec/z3_pool_determinism.md",
+    "src/core/trusted/private/canonical_chc_compiler.nim",
+    "tests/unit/test_counterexample_validator.nim",
+    "tests/unit/z3_error_response_detector_test.nim",
+    "src/verification/cegar_adapter.nim",
+    "tests/gateway/cegar_engine_feature_test.nim",
+    "src/verification/evidence_bundle/bundle_export.nim",
+    "src/verification/evidence_bundle/bundle_schema.nim",
+    "tests/unit/test_cert_writer_v3.nim",
+    "tests/verification/test_cert_writer_claim_branch.nim",
+    "tests/verification/test_cert_writer_general_path.nim",
+    "tests/unit/test_proximity_score_canonical_spike.nim"]
+  let a29Delta = @[
+    "config/trusted_checker_closure.json",
+    "data/nimtry_baseline.json",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/batch_uap/ir_pipeline_runner.nim",
+    "src/verification/obligation/canonical_verification.nim",
+    "src/cli/merge_cli.nim",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "tests/cli/test_merge_cli.nim"] & a29Registered
+
+  test "the full A29 debt-resolution delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a29Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A29 leaves same-directory, exact-prefix, and sibling source neighbors outside ROTATION":
+    for neighbor in @[
+      "tests/unit/test_kernel_completeness_inventory_v2.nim",
+      "tests/unit/test_wpj4_ladder_extra.nim",
+      "docs/spec/provenance_contract_v4.md",
+      "docs/design/r4_promotion_eligibility_aggregate_extra.md",
+      "src/core/trusted/private/canonical_chc_compiler_v2.nim",
+      "src/verification/cegar_adapter_extra.nim",
+      "src/verification/evidence_bundle/bundle_export_extra.nim",
+      "tests/gateway/cegar_engine_feature_test_v2.nim",
+      "tests/unit/test_proximity_score_canonical_spike_extra.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a29Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a29Registered & @["tests/unit/test_proximity_score_canonical_spike_extra.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A29 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a29Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1

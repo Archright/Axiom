@@ -975,7 +975,42 @@ const
     "docs/evidence/rotation_allowlist_rust_input_contract_prereg_2026-12-16.md",
     "tests/unit/test_rust_input_contract.nim",
     "docs/evidence/rotation_allowlist_carrier_accounting_prereg_2026-12-17.md",
-    "tests/unit/candidate_eligibility_test.nim"]
+    "tests/unit/candidate_eligibility_test.nim",
+    # Amendment A29 (2026-12-18, debt-resolution batch: issues #1320/#1321/
+    # #1323/#1318/#1319/#1316): each landing PR edits trusted-checker closure
+    # members (obligation verification, solver replay/pool, CEGAR, evidence
+    # bundle, certificate reconciliation) and therefore classifies as ROTATION.
+    # Measured on PR #1343 (DEBT#589) merge_group verdict run 50291514482 job
+    # 155124821050: ROT_ALLOWLIST with oldAnchorOk/newAnchorOk both true; the
+    # three native suites were the only blocked paths in that delta. The
+    # remaining entries are the exact non-member companions of the other five
+    # planned rotations so one finite amendment unblocks all of them.
+    # Enumeration only -- no globs (A4 rule). Authority: ADR-0025 Amendment A29.
+    # (a) DEBT#589 capture provenance tests (PR #1343):
+    "tests/unit/test_kernel_completeness_inventory.nim",
+    "tests/unit/test_wpj2_cde.nim",
+    "tests/unit/test_wpj4_ladder.nim",
+    # (b) DEBT#590 solver decision/replay contracts (issue #1321):
+    "docs/design/r4_promotion_eligibility_aggregate.md",
+    "docs/spec/ci_optimization_tcb_judgments.md",
+    "docs/spec/counterexample_replay_adapter.md",
+    "docs/spec/provenance_contract_v3.md",
+    "docs/spec/z3_pool_determinism.md",
+    "src/core/trusted/private/canonical_chc_compiler.nim",
+    "tests/unit/test_counterexample_validator.nim",
+    "tests/unit/z3_error_response_detector_test.nim",
+    # (c) CEGAR goal-discharge contracts (issue #1323):
+    "src/verification/cegar_adapter.nim",
+    "tests/gateway/cegar_engine_feature_test.nim",
+    # (d) sealed evidence-bundle export/verify (issue #1318):
+    "src/verification/evidence_bundle/bundle_export.nim",
+    "src/verification/evidence_bundle/bundle_schema.nim",
+    # (e) nested-claim digest contracts (issue #1319):
+    "tests/unit/test_cert_writer_v3.nim",
+    "tests/verification/test_cert_writer_claim_branch.nim",
+    "tests/verification/test_cert_writer_general_path.nim",
+    # (f) recorded obligation/theorem binding spike (issue #1316):
+    "tests/unit/test_proximity_score_canonical_spike.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
