@@ -1999,7 +1999,7 @@
     "src/core/trusted/binding_inventory.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "990ac922ff27ba894f3b9c0a658ecacfb37d0e73"
+      "sha": "4dfc62d41f46d82501107b976e1212f5603cfae4"
     },
     "src/core/trusted/bug_attribution_grounds.nim": {
       "mode": "100644",
@@ -3494,7 +3494,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "518ae42facd39ce81587fd6234705967a357b6b6"
+      "sha": "2d0ff3b3a77f6f18340abf0e6a61b4b9559909c6"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
@@ -3924,7 +3924,7 @@
     "src/verification/obligation/semantic_environment.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e8be3eb9e35da23912737f360cebec87fa2f4412"
+      "sha": "ba33b311fb42148fb9a9d998778fabfcf7cd7455"
     },
     "src/verification/obligation/semantic_target_extractor.nim": {
       "mode": "100644",
