@@ -51,7 +51,6 @@ import verification/obligation/canonical_obligation_generator
 import verification/obligation/lean_kernel_boundary
 import verification/obligation/measured_digests
 import verification/obligation/toolchain_capture
-import verification/obligation/lean_evidence
 import verification/obligation/kernel_acceptance_authority
 import verification/obligation/verification_decision_authority
 import verification/obligation/identity

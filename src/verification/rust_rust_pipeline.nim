@@ -794,6 +794,13 @@ proc rustLaneExecutionContractDigest*(leanSourceHash: string;
     mountedInputs = mountedInputs,
     resourcePolicy = "cpu=1,mem=512MB"))
 
+proc captureIssuedAxioms(leanSource, theoremName: string): Result[seq[string], string] {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  let probeSource = leanSource & "\n#print axioms " & theoremName & "\n"
+  let (probeOutput, probeExit) = runLeanProbe(probeSource, "_axioms", 120_000)
+  axiomProbeOutcome(probeExit, probeOutput, theoremName)
+
 proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
                           certDir: string; modulePath: string;
                           sourceCode: string;
@@ -996,22 +1003,13 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
   # honest record of the kernel's own observation (a missing or unrecognized
   # probe observation is UNKNOWN and fails closed; an observed empty set is
   # valid and is recorded as such).
-  var axioms: seq[string] = @[]
-  var probeError = ""
-  try:
-    let probeSource = rendered.leanSource & "\n#print axioms " &
-      receipt.receiptTheoremIdentity & "\n"
-    let (probeOutput, probeExit) = runLeanProbe(probeSource, "_axioms", 120_000)
-    let outcome = axiomProbeOutcome(probeExit, probeOutput,
-                                   receipt.receiptTheoremIdentity)
-    if outcome.isErr:
-      probeError = outcome.error
-    else:
-      axioms = outcome.get()
+  let probeOutcome = try:
+    captureIssuedAxioms(rendered.leanSource, receipt.receiptTheoremIdentity)
   except CatchableError as e:
-    probeError = "axiom probe error: " & e.msg
-  if probeError.len > 0:
-    blockHere("kaa", probeError)
+    Result[seq[string], string](ok: false, err: "axiom probe error: " & e.msg)
+  if probeOutcome.isErr:
+    blockHere("kaa", probeOutcome.error)
+  let axioms = probeOutcome.get()
   let kaaResult = bindReceipt(receipt, axioms,
                               scanSorryMarkers(rendered.leanSource,
                                                receipt.receiptKernelObservation))
