@@ -117926,6 +117926,17 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Int",
+      "module": "src/verification/cert_reconcile.nim",
+      "name": "cmpBoundJournalCommit",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[JournalVkdAdmission, string]",
       "module": "src/verification/cert_reconcile.nim",
       "name": "computeJournalVkdAdmission",

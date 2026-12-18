@@ -586,11 +586,11 @@ proc listDefinitionOutcomes*(
 
 type
   ReferenceProjectionOutcome* = enum
-    rpoResolved               ## NC1 ∧ NC2 ∧ NC3 all satisfied → deterministic projection
+    rpoResolved               ## NC1 ∧ NC2 ∧ NC3 all satisfied by exactly one candidate → deterministic projection
     rpoNoCurrentEvidence      ## no bound current evidence record exists for the tracked cert's claim
-    rpoAmbiguousEvidence      ## >1 candidate matches the tracked cert's claim identity
-    rpoBindingMismatch        ## NC1 (sourceHash vs current staged source) or NC3 (claim identity/digest) mismatch
-    rpoInvalidCurrentCertificate  ## NC2 verifyCertificateClosure != ccsPass for the candidate
+    rpoAmbiguousEvidence      ## >1 candidate is valid under NC1 ∧ NC3 ∧ NC2 (RejectMultiple policy)
+    rpoBindingMismatch        ## NC1 (sourceHash vs current staged source), claim parse, or NC3 (trustCommitId) mismatch
+    rpoInvalidCurrentCertificate  ## NC2 verifyCertificateClosure != ccsPass for all NC1-bound candidates
 
   ReferenceCertProjection* = object
     trackedCertId*: string        ## cert identity (irHash) of the tracked reference certificate (never content source)
@@ -606,9 +606,18 @@ type
       journalCommitId*: string    ## RecordLocator — the journal commit backing the current evidence
       certificateDigest*: string  ## identityDigest of the new certificate
     of rpoAmbiguousEvidence:
-      variantCount*: int
+      variantCount*: int          ## number of NC1+NC3+NC2-valid candidate variants (deterministic)
     else:
       discard
+
+  BoundJournalCommit = tuple[commit: TrustCommit; commitId: string]
+  ValidJournalCandidate = object
+    bound: BoundJournalCommit
+    claim: JsonNode
+
+func cmpBoundJournalCommit(a, b: BoundJournalCommit): int {.raises: [].} =
+  ## Deterministic journal-candidate order: ascending content-addressed commit id.
+  cmp(a.commitId, b.commitId)
 
 func referenceClaimIdentity*(certNode: JsonNode): string {.raises: [].} =
   ## Returns the claim identity string (modulePath::functionName) for a cert JSON node.
@@ -799,7 +808,7 @@ proc projectReferenceCertificate*(
       computeStableSourceFingerprint(currentSource)
     else:
       ""
-  var boundCommits: seq[tuple[commit: TrustCommit; commitId: string]]
+  var boundCommits: seq[BoundJournalCommit]
   for (cand, cid) in claimCommits:
     var candClaim: JsonNode
     try:
@@ -820,96 +829,120 @@ proc projectReferenceCertificate*(
       claimIdentity: claimIdentity,
       outcome: rpoNoCurrentEvidence))
 
-  if boundCommits.len > 1:
+  # Deterministic candidate iteration order: ascending journal commit id. The
+  # bucket/journal enumeration is already sorted, but sorting explicitly makes
+  # the classification independent of any caller-supplied bucket order.
+  boundCommits.sort(cmpBoundJournalCommit)
+
+  # 7-9. Pre-classify every NC1-bound candidate (DEBT#442) instead of treating
+  #      two NC1-bound commits as ambiguous before binding/closure checks.
+  #      A candidate is VALID only when NC1 + NC3 + NC2 all pass:
+  #        • parse failure/non-object, NC1 re-check failure, or NC3 recorded
+  #          trustCommitId mismatch → binding failure;
+  #        • NC2 closure status != ccsPass → invalid-current-certificate failure.
+  var validCandidates: seq[ValidJournalCandidate]
+  var bindingFailureCount = 0
+  var closureFailureCount = 0
+  for bound in boundCommits:
+    let candidate = bound.commit
+    let commitId = bound.commitId
+
+    # Parse the candidate claim for field access (parse failure is a binding
+    # failure, never silently dropped and never reported as AMBIGUOUS).
+    var candidateClaim: JsonNode
+    try:
+      candidateClaim = parseJson(candidate.claim)
+    except CatchableError:
+      inc bindingFailureCount
+      continue
+    if candidateClaim.isNil or candidateClaim.kind != JObject:
+      inc bindingFailureCount
+      continue
+
+    # NC1 re-check: candidate.sourceHash must match current source snapshot.
+    let candidateSourceHash = candidateClaim.getOrDefault("sourceHash").getStr("")
+    if currentSource.len == 0 or currentStagedHash.len == 0 or
+        candidateSourceHash.len == 0 or
+        candidateSourceHash != currentStagedHash:
+      inc bindingFailureCount
+      continue
+
+    # NC3 Binding Chain: the candidate's recorded RecordLocator (trustCommitId)
+    # must resolve to the journal commit we are projecting from. If the claim
+    # records a different commit id than the one that actually carries it, the
+    # binding chain is inconsistent → binding failure. Empty is tolerated
+    # (some v1/v2 records carry no explicit trustCommitId; the found commit is
+    # the de-facto RecordLocator).
+    let recordedTrustCommitId = candidateClaim.getOrDefault("trustCommitId").getStr("")
+    if recordedTrustCommitId.len > 0 and recordedTrustCommitId != commitId:
+      inc bindingFailureCount
+      continue
+
+    # NC2 Closure: the candidate must pass the trust closure. Inject
+    # trustCommitId on a projection-time copy so the journal binding resolves
+    # (mirrors reconstructCanonicalBytes). verifyCertificateClosureNode is the
+    # shared in-memory implementation behind verifyCertificateClosure: same
+    # closure semantics, no temp-file path and no cleanup that could fail.
+    var closureNode = candidateClaim.copy()
+    closureNode["trustCommitId"] = newJString(commitId)
+    let closure = verifyCertificateClosureNode(
+      closureNode, "journal:" & commitId, projectRoot)
+    if closure.status != ccsPass:
+      inc closureFailureCount
+      continue
+
+    validCandidates.add ValidJournalCandidate(
+      bound: bound, claim: candidateClaim)
+
+  # 10. Outcome from the pre-classified valid candidate set.
+  if validCandidates.len == 1:
+    # Exactly 1 valid candidate → deterministic projection. Rebuild canonical
+    # bytes via the unchanged reconstructCanonicalBytes recipe.
+    let chosen = validCandidates[0]
+    let reconRes = reconstructCanonicalBytes(
+      chosen.bound.commit, chosen.bound.commitId)
+    if reconRes.isErr():
+      return err(ProjectionError(message: "projectReferenceCertificate: reconstruction failed: " & reconRes.error.message))
+
+    return ok(ReferenceCertProjection(
+      trackedCertId: trackedIrHash,
+      trackedCertName: trackedCertName,
+      claimIdentity: claimIdentity,
+      outcome: rpoResolved,
+      bytes: reconRes.value,
+      journalCommitId: chosen.bound.commitId,
+      certificateDigest: chosen.claim.getOrDefault("identityDigest").getStr("")))
+
+  if validCandidates.len > 1:
+    # Genuine variants under RejectMultiple: variantCount counts only the
+    # NC1+NC3+NC2-valid candidates (deterministic).
     return ok(ReferenceCertProjection(
       trackedCertId: trackedIrHash,
       trackedCertName: trackedCertName,
       claimIdentity: claimIdentity,
       outcome: rpoAmbiguousEvidence,
-      variantCount: boundCommits.len))
+      variantCount: validCandidates.len))
 
-  # Exactly 1 BoundCurrentEvidenceCandidate (bound to current staged source).
-  let candidate = boundCommits[0].commit
-  let commitId = boundCommits[0].commitId
-
-  # Parse the candidate claim for field access.
-  var candidateClaim: JsonNode
-  try:
-    candidateClaim = parseJson(candidate.claim)
-  except CatchableError:
-    return ok(ReferenceCertProjection(
-      trackedCertId: trackedIrHash,
-      trackedCertName: trackedCertName,
-      claimIdentity: claimIdentity,
-      outcome: rpoBindingMismatch))
-  if candidateClaim.isNil or candidateClaim.kind != JObject:
+  # 0 valid candidates: deterministic precedence mirrors check order (binding
+  # before closure). Binding mismatch wins when both failure classes exist.
+  if bindingFailureCount > 0:
     return ok(ReferenceCertProjection(
       trackedCertId: trackedIrHash,
       trackedCertName: trackedCertName,
       claimIdentity: claimIdentity,
       outcome: rpoBindingMismatch))
 
-  # 7. NC1 re-check: candidate.sourceHash must match current source snapshot.
-  let candidateSourceHash = candidateClaim.getOrDefault("sourceHash").getStr("")
-  if currentSource.len == 0 or candidateSourceHash.len == 0:
+  if closureFailureCount > 0:
     return ok(ReferenceCertProjection(
       trackedCertId: trackedIrHash,
       trackedCertName: trackedCertName,
       claimIdentity: claimIdentity,
-      outcome: rpoBindingMismatch))
-  if computeStableSourceFingerprint(currentSource) != candidateSourceHash:
-    return ok(ReferenceCertProjection(
-      trackedCertId: trackedIrHash,
-      trackedCertName: trackedCertName,
-      claimIdentity: claimIdentity,
-      outcome: rpoBindingMismatch))
+      outcome: rpoInvalidCurrentCertificate))
 
-  # 8. NC3 Binding Chain: the candidate's recorded RecordLocator (trustCommitId)
-  #    must resolve to the journal commit we are projecting from. If the claim
-  #    records a different commit id than the one that actually carries it, the
-  #    binding chain is inconsistent → rpoBindingMismatch. Empty is tolerated
-  #    (some v1/v2 records carry no explicit trustCommitId; the found commit is
-  #    the de-facto RecordLocator).
-  let recordedTrustCommitId = candidateClaim.getOrDefault("trustCommitId").getStr("")
-  if recordedTrustCommitId.len > 0 and recordedTrustCommitId != commitId:
-    return ok(ReferenceCertProjection(
-      trackedCertId: trackedIrHash,
-      trackedCertName: trackedCertName,
-      claimIdentity: claimIdentity,
-      outcome: rpoBindingMismatch))
-
-  # 9. NC2 Closure: verifyCertificateClosure on the candidate must pass.
-  #    Add trustCommitId to a projection-time copy so verifyCertificateClosure
-  #    can resolve the journal binding (mirrors reconstructCanonicalBytes).
-  candidateClaim["trustCommitId"] = newJString(commitId)
-  let tmpPath = getTempDir() / ("axiom_refproj_" & commitId & ".json")
-  try:
-    writeFile(tmpPath, canonicalCertificateString(candidateClaim))
-    let closure = verifyCertificateClosure(tmpPath, projectRoot)
-    if closure.status != ccsPass:
-      return ok(ReferenceCertProjection(
-        trackedCertId: trackedIrHash,
-        trackedCertName: trackedCertName,
-        claimIdentity: claimIdentity,
-        outcome: rpoInvalidCurrentCertificate))
-  finally:
-    if fileExists(tmpPath):
-      try: removeFile(tmpPath)
-      except CatchableError: discard  # axiom:best-effort(temp file cleanup is best-effort; canonical outcome already decided)
-
-  # 10. All checks passed → rpoResolved. Rebuild canonical bytes via reconstructCanonicalBytes.
-  let reconRes = reconstructCanonicalBytes(candidate, commitId)
-  if reconRes.isErr():
-    return err(ProjectionError(message: "projectReferenceCertificate: reconstruction failed: " & reconRes.error.message))
-
-  ok(ReferenceCertProjection(
-    trackedCertId: trackedIrHash,
-    trackedCertName: trackedCertName,
-    claimIdentity: claimIdentity,
-    outcome: rpoResolved,
-    bytes: reconRes.value,
-    journalCommitId: commitId,
-    certificateDigest: candidateClaim.getOrDefault("identityDigest").getStr("")))
+  # Bound candidates is non-empty and every candidate is classified into
+  # valid / binding failure / closure failure. Fail closed if that invariant
+  # is ever broken rather than fabricating a classification.
+  err(ProjectionError(message: "projectReferenceCertificate: bound candidates were not classified"))
 
 # ---------------------------------------------------------------------------
 # Journal-driven VKD admission (TrustCommit journal authority, I2/I3)

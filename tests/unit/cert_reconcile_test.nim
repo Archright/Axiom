@@ -119,6 +119,63 @@ proc writeJournalRecord(baseDir: string; certJson: JsonNode): string =
                                   solverStatus, irHash, leanProposition, "")
   commitVerification(baseDir, tc).value
 
+proc writeWorkspaceSource(root, modulePath, content: string) =
+  ## Write a source file under an arbitrary workspace root.
+  let fullPath = root / modulePath
+  createDir(fullPath.parentDir)
+  writeFile(fullPath, content)
+
+proc writeTrackedVaultCert(root, trackedName: string; cert: JsonNode): string =
+  ## Write a tracked reference cert into a workspace canonical vault.
+  let vault = root / "src" / "verification" / "certificates"
+  createDir(vault)
+  result = vault / (trackedName & ".json")
+  writeFile(result, $cert)
+
+proc makeTamperedCertJson(modulePath, functionName, sourceContent, irHash,
+                          solverStatus: string): JsonNode =
+  ## Cert bound to the right source but with a tampered fingerprint: NC2 closure
+  ## fails while NC1 and NC3 remain satisfied.
+  result = makeCertJson(modulePath, functionName, sourceContent, irHash,
+                        "(assert true)", solverStatus)
+  result["fingerprint"] = %* "tampered-fingerprint"
+
+proc makeMisboundCertJson(modulePath, functionName, sourceContent, irHash,
+                          solverStatus: string): JsonNode =
+  ## Cert bound to the right source but recording a foreign trustCommitId:
+  ## NC3 fails while NC1 and validity of the payload are otherwise preserved.
+  result = makeCertJson(modulePath, functionName, sourceContent, irHash,
+                        "(assert true)", solverStatus)
+  result["trustCommitId"] = %*
+    "00000000000000000000000000000000000000000000000000000000000000aa"
+
+when defined(linux):
+  proc captureCertCli(args: seq[string]; scratchDir: string):
+      tuple[code: int; output: string] =
+    ## Capture stdout of runCertCli (posix fd 1 redirect), mirroring the
+    ## stderr-capture pattern used by other unit tests.
+    let capturePath = scratchDir / "reconcile_cli_capture.txt"
+    if fileExists(capturePath):
+      removeFile(capturePath)
+    let fd = posix.open(cstring(capturePath),
+      posix.O_CREAT or posix.O_WRONLY or posix.O_TRUNC, 0o644)
+    doAssert fd >= 0, "stdout capture open failed: " & capturePath
+    flushFile(stdout)
+    let saved = posix.dup(1.cint)
+    doAssert saved >= 0, "stdout capture dup failed"
+    doAssert posix.dup2(fd, 1.cint) >= 0, "stdout capture dup2 failed"
+    var code = 0
+    try:
+      code = runCertCli(args)
+    finally:
+      flushFile(stdout)
+      doAssert posix.dup2(saved, 1.cint) >= 0, "stdout capture restore failed"
+      discard posix.close(fd)
+      discard posix.close(saved)
+    result.code = code
+    result.output = readFile(capturePath)
+    removeFile(capturePath)
+
 # ═══════════════════════════════════════════════════════════════════
 # Tests
 # ═══════════════════════════════════════════════════════════════════
@@ -621,13 +678,13 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     let leanProposition = "(assert true)"
     let solverStatus = "unsat"
 
-    # Two certs with the same modulePath, functionName, and irHash
-    # but different solverStatus values (so they produce different
-    # commitIds and are separate journal records).
+    # Two genuinely valid certs with the same modulePath, functionName, and
+    # irHash but different leanProposition values (so they produce different
+    # commitIds and are separate closure-passing journal records).
     let certJson1 = makeCertJson(modulePath, "ambiguous2Fn", sourceContent, irHash,
                                     leanProposition, solverStatus)
     let certJson2 = makeCertJson(modulePath, "ambiguous2Fn", sourceContent, irHash,
-                                    leanProposition, "sat")
+                                    "(assert true) ; variant", solverStatus)
 
     let _ = writeJournalRecord(testDir, certJson1)
     let _ = writeJournalRecord(testDir, certJson2)
@@ -684,6 +741,333 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     let proj = projRes.value
     check proj.outcome == rpoResolved
     check proj.journalCommitId == rawCommit
+
+  # ── (n2) DEBT#442 NC2/NC3 pre-classification ────────────────
+  test "pre-classification: mixed NC3/NC2 invalid candidates + one valid candidate resolve the valid one":
+    let modulePath = "src/preclass_mixed_test.nim"
+    let functionName = "preclassMixedFn"
+    let sourceContent = "proc preclassMixedFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+
+    let validCert = makeCertJson(modulePath, functionName, sourceContent,
+      "ir-hash-preclass-mixed-valid", "(assert true)", "unsat")
+    let misboundCert = makeMisboundCertJson(modulePath, functionName,
+      sourceContent, "ir-hash-preclass-mixed-misbound", "unsat")
+    let tamperedCert = makeTamperedCertJson(modulePath, functionName,
+      sourceContent, "ir-hash-preclass-mixed-tampered", "unsat")
+
+    let validCommit = writeJournalRecord(testDir, validCert)
+    let misboundCommit = writeJournalRecord(testDir, misboundCert)
+    let tamperedCommit = writeJournalRecord(testDir, tamperedCert)
+    check validCommit != misboundCommit
+    check validCommit != tamperedCommit
+    check misboundCommit != tamperedCommit
+
+    let trackedCertPath = testDir / "tracked_preclass_mixed.json"
+    writeFile(trackedCertPath, $validCert)
+    let sourceSnapshot = {modulePath: sourceContent}.toTable
+    let projRes = projectReferenceCertificate(trackedCertPath, testDir,
+      sourceSnapshot, testDir)
+    check projRes.isOk()
+    let proj = projRes.value
+    check proj.outcome == rpoResolved
+    check proj.journalCommitId == validCommit
+    check proj.certificateDigest == validCert["identityDigest"].getStr("")
+    let canonical = parseJson(bytesToString(proj.bytes))
+    check canonical["irHash"].getStr("") == "ir-hash-preclass-mixed-valid"
+
+  test "pre-classification: multiple NC1-bound candidates all failing NC2 classify as rpoInvalidCurrentCertificate":
+    let modulePath = "src/preclass_invalid_test.nim"
+    let functionName = "preclassInvalidFn"
+    let sourceContent = "proc preclassInvalidFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+
+    let invalid1 = makeTamperedCertJson(modulePath, functionName,
+      sourceContent, "ir-hash-preclass-invalid-1", "unsat")
+    let invalid2 = makeTamperedCertJson(modulePath, functionName,
+      sourceContent, "ir-hash-preclass-invalid-2", "sat")
+    let commit1 = writeJournalRecord(testDir, invalid1)
+    let commit2 = writeJournalRecord(testDir, invalid2)
+    check commit1 != commit2
+
+    let trackedCert = makeCertJson(modulePath, functionName, sourceContent,
+      "ir-hash-preclass-invalid-tracked", "(assert true)", "unsat")
+    let trackedCertPath = testDir / "tracked_preclass_invalid.json"
+    writeFile(trackedCertPath, $trackedCert)
+    let sourceSnapshot = {modulePath: sourceContent}.toTable
+    let projRes = projectReferenceCertificate(trackedCertPath, testDir,
+      sourceSnapshot, testDir)
+    check projRes.isOk()
+    let proj = projRes.value
+    check proj.outcome == rpoInvalidCurrentCertificate
+    check proj.outcome != rpoAmbiguousEvidence
+
+  test "pre-classification: NC1-bound candidates with only NC3 mismatches classify as rpoBindingMismatch":
+    let modulePath = "src/preclass_binding_test.nim"
+    let functionName = "preclassBindingFn"
+    let sourceContent = "proc preclassBindingFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+
+    let misbound1 = makeMisboundCertJson(modulePath, functionName,
+      sourceContent, "ir-hash-preclass-binding-1", "unsat")
+    let misbound2 = makeMisboundCertJson(modulePath, functionName,
+      sourceContent, "ir-hash-preclass-binding-2", "sat")
+    let commit1 = writeJournalRecord(testDir, misbound1)
+    let commit2 = writeJournalRecord(testDir, misbound2)
+    check commit1 != commit2
+
+    let trackedCert = makeCertJson(modulePath, functionName, sourceContent,
+      "ir-hash-preclass-binding-tracked", "(assert true)", "unsat")
+    let trackedCertPath = testDir / "tracked_preclass_binding.json"
+    writeFile(trackedCertPath, $trackedCert)
+    let sourceSnapshot = {modulePath: sourceContent}.toTable
+    let projRes = projectReferenceCertificate(trackedCertPath, testDir,
+      sourceSnapshot, testDir)
+    check projRes.isOk()
+    let proj = projRes.value
+    check proj.outcome == rpoBindingMismatch
+    check proj.outcome != rpoAmbiguousEvidence
+
+  test "pre-classification: NC3 binding mismatch takes deterministic precedence over NC2 closure failure":
+    let modulePath = "src/preclass_precedence_test.nim"
+    let functionName = "preclassPrecedenceFn"
+    let sourceContent = "proc preclassPrecedenceFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+
+    let misbound = makeMisboundCertJson(modulePath, functionName,
+      sourceContent, "ir-hash-preclass-precedence-misbound", "unsat")
+    let tampered = makeTamperedCertJson(modulePath, functionName,
+      sourceContent, "ir-hash-preclass-precedence-tampered", "sat")
+    discard writeJournalRecord(testDir, misbound)
+    discard writeJournalRecord(testDir, tampered)
+
+    let trackedCert = makeCertJson(modulePath, functionName, sourceContent,
+      "ir-hash-preclass-precedence-tracked", "(assert true)", "unsat")
+    let trackedCertPath = testDir / "tracked_preclass_precedence.json"
+    writeFile(trackedCertPath, $trackedCert)
+    let sourceSnapshot = {modulePath: sourceContent}.toTable
+    let projRes = projectReferenceCertificate(trackedCertPath, testDir,
+      sourceSnapshot, testDir)
+    check projRes.isOk()
+    let proj = projRes.value
+    check proj.outcome == rpoBindingMismatch
+    check proj.outcome != rpoInvalidCurrentCertificate
+    check proj.outcome != rpoAmbiguousEvidence
+
+  test "pre-classification: two valid candidates remain rpoAmbiguousEvidence with valid variantCount":
+    let modulePath = "src/preclass_ambiguous_test.nim"
+    let functionName = "preclassAmbiguousFn"
+    let sourceContent = "proc preclassAmbiguousFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+
+    let valid1 = makeCertJson(modulePath, functionName, sourceContent,
+      "ir-hash-preclass-ambiguous-valid-1", "(assert true)", "unsat")
+    let valid2 = makeCertJson(modulePath, functionName, sourceContent,
+      "ir-hash-preclass-ambiguous-valid-2", "(assert true)", "unsat")
+    let misbound = makeMisboundCertJson(modulePath, functionName,
+      sourceContent, "ir-hash-preclass-ambiguous-misbound", "unsat")
+    discard writeJournalRecord(testDir, valid1)
+    discard writeJournalRecord(testDir, valid2)
+    discard writeJournalRecord(testDir, misbound)
+
+    let trackedCertPath = testDir / "tracked_preclass_ambiguous.json"
+    writeFile(trackedCertPath, $valid1)
+    let sourceSnapshot = {modulePath: sourceContent}.toTable
+    let projRes = projectReferenceCertificate(trackedCertPath, testDir,
+      sourceSnapshot, testDir)
+    check projRes.isOk()
+    let proj = projRes.value
+    check proj.outcome == rpoAmbiguousEvidence
+    check proj.variantCount == 2
+
+  when defined(linux):
+    test "pre-classification: reconcile CLI surfaces specific markers and refuses non-resolved apply":
+      let workspace = createTempDir("axiom_cert_preclass_cli_", "")
+      let savedDir = getCurrentDir()
+      let hadRoot = existsEnv("AXIOM_ROOT")
+      let savedRoot = getEnv("AXIOM_ROOT", "")
+      let hadState = existsEnv("AXIOM_STATE_DIR")
+      let savedState = getEnv("AXIOM_STATE_DIR", "")
+      defer:
+        setCurrentDir(savedDir)
+        if hadRoot: putEnv("AXIOM_ROOT", savedRoot) else: delEnv("AXIOM_ROOT")
+        if hadState: putEnv("AXIOM_STATE_DIR", savedState)
+        else: delEnv("AXIOM_STATE_DIR")
+        removeDir(workspace)
+      writeFile(workspace / ".axiom_root", "")
+      putEnv("AXIOM_ROOT", workspace)
+      putEnv("AXIOM_STATE_DIR", workspace)
+      setCurrentDir(workspace)
+      let vault = workspace / "src" / "verification" / "certificates"
+      createDir(vault)
+      let scratch = workspace / "cli_capture"
+      createDir(scratch)
+
+      # (1) Mixed NC3/NC2-invalid + valid: check reports RESOLVED (drift exit 1);
+      #     apply materializes the valid candidate and exits 0.
+      let mixedModule = "src/preclass_cli_mixed.nim"
+      let mixedFn = "preclassCliMixed"
+      let mixedSource = "proc preclassCliMixed(x: int): int = x + 1"
+      writeWorkspaceSource(workspace, mixedModule, mixedSource)
+      let mixedValid = makeCertJson(mixedModule, mixedFn, mixedSource,
+        "ir-hash-preclass-cli-mixed-valid", "(assert true)", "unsat")
+      let mixedMisbound = makeMisboundCertJson(mixedModule, mixedFn,
+        mixedSource, "ir-hash-preclass-cli-mixed-misbound", "unsat")
+      let mixedTampered = makeTamperedCertJson(mixedModule, mixedFn,
+        mixedSource, "ir-hash-preclass-cli-mixed-tampered", "sat")
+      let mixedValidCommit = writeJournalRecord(workspace, mixedValid)
+      discard writeJournalRecord(workspace, mixedMisbound)
+      discard writeJournalRecord(workspace, mixedTampered)
+      let mixedTrackedName = "tracked_cli_mixed"
+      let mixedTrackedPath = writeTrackedVaultCert(workspace,
+        mixedTrackedName, mixedValid)
+      let mixedBefore = readFile(mixedTrackedPath)
+      let mixedCheck = captureCertCli(
+        @["reconcile", "--check", "--cert", mixedTrackedName], scratch)
+      check mixedCheck.code == 1
+      check "RESOLVED" in mixedCheck.output
+      check mixedModule & "::" & mixedFn in mixedCheck.output
+      check "AMBIGUOUS" notin mixedCheck.output
+      check "MATERIALIZATION_UNDEFINED" notin mixedCheck.output
+      check readFile(mixedTrackedPath) == mixedBefore
+      let mixedApply = captureCertCli(
+        @["reconcile", "--apply", "--cert", mixedTrackedName], scratch)
+      check mixedApply.code == 0
+      check "RESOLVED" in mixedApply.output
+      check "Result: MATERIALIZATION_DEFINED" in mixedApply.output
+      let mixedProjectedPath = vault / "ir-hash-preclass-cli-mixed-valid.json"
+      check fileExists(mixedProjectedPath)
+      check not fileExists(mixedTrackedPath)
+      let mixedMaterialized = parseJson(readFile(mixedProjectedPath))
+      check mixedMaterialized["irHash"].getStr("") ==
+        "ir-hash-preclass-cli-mixed-valid"
+      check mixedMaterialized.hasKey("attestation")
+      check mixedMaterialized["attestation"]["journalRef"].getStr("") ==
+        mixedValidCommit
+
+      # (2) Only NC3 misbound candidates: check prints BINDING_MISMATCH
+      #     (binding mismatch is drift-classified, exit 1); apply refuses with 2.
+      let bindModule = "src/preclass_cli_binding.nim"
+      let bindFn = "preclassCliBinding"
+      let bindSource = "proc preclassCliBinding(x: int): int = x + 1"
+      writeWorkspaceSource(workspace, bindModule, bindSource)
+      let bind1 = makeMisboundCertJson(bindModule, bindFn, bindSource,
+        "ir-hash-preclass-cli-binding-1", "unsat")
+      let bind2 = makeMisboundCertJson(bindModule, bindFn, bindSource,
+        "ir-hash-preclass-cli-binding-2", "sat")
+      discard writeJournalRecord(workspace, bind1)
+      discard writeJournalRecord(workspace, bind2)
+      let bindTrackedName = "tracked_cli_binding"
+      let bindTrackedPath = writeTrackedVaultCert(workspace,
+        bindTrackedName, bind1)
+      let bindBefore = readFile(bindTrackedPath)
+      let bindCheck = captureCertCli(
+        @["reconcile", "--check", "--cert", bindTrackedName], scratch)
+      check bindCheck.code == 1
+      check "BINDING_MISMATCH" in bindCheck.output
+      check "INVALID_CERT" notin bindCheck.output
+      check "AMBIGUOUS" notin bindCheck.output
+      check readFile(bindTrackedPath) == bindBefore
+      let bindApply = captureCertCli(
+        @["reconcile", "--apply", "--cert", bindTrackedName], scratch)
+      check bindApply.code == 2
+      check "BINDING_MISMATCH" in bindApply.output
+      check "Result: MATERIALIZATION_UNDEFINED" in bindApply.output
+      check "--apply: REFUSED" in bindApply.output
+      check readFile(bindTrackedPath) == bindBefore
+
+      # (3) Only NC2 closure-invalid candidates: INVALID_CERT, check/apply exit 2.
+      let invalidModule = "src/preclass_cli_invalid.nim"
+      let invalidFn = "preclassCliInvalid"
+      let invalidSource = "proc preclassCliInvalid(x: int): int = x + 1"
+      writeWorkspaceSource(workspace, invalidModule, invalidSource)
+      let invalid1 = makeTamperedCertJson(invalidModule, invalidFn,
+        invalidSource, "ir-hash-preclass-cli-invalid-1", "unsat")
+      let invalid2 = makeTamperedCertJson(invalidModule, invalidFn,
+        invalidSource, "ir-hash-preclass-cli-invalid-2", "sat")
+      discard writeJournalRecord(workspace, invalid1)
+      discard writeJournalRecord(workspace, invalid2)
+      let invalidTrackedName = "tracked_cli_invalid"
+      let invalidTrackedPath = writeTrackedVaultCert(workspace,
+        invalidTrackedName, invalid1)
+      let invalidBefore = readFile(invalidTrackedPath)
+      let invalidCheck = captureCertCli(
+        @["reconcile", "--check", "--cert", invalidTrackedName], scratch)
+      check invalidCheck.code == 2
+      check "INVALID_CERT" in invalidCheck.output
+      check "AMBIGUOUS" notin invalidCheck.output
+      check "Result: MATERIALIZATION_UNDEFINED" in invalidCheck.output
+      check readFile(invalidTrackedPath) == invalidBefore
+      let invalidApply = captureCertCli(
+        @["reconcile", "--apply", "--cert", invalidTrackedName], scratch)
+      check invalidApply.code == 2
+      check "INVALID_CERT" in invalidApply.output
+      check "Result: MATERIALIZATION_UNDEFINED" in invalidApply.output
+      check "--apply: REFUSED" in invalidApply.output
+      check readFile(invalidTrackedPath) == invalidBefore
+
+      # (4) Genuine two valid variants: AMBIGUOUS (variants: 2), check/apply 2.
+      let ambModule = "src/preclass_cli_ambiguous.nim"
+      let ambFn = "preclassCliAmbiguous"
+      let ambSource = "proc preclassCliAmbiguous(x: int): int = x + 1"
+      writeWorkspaceSource(workspace, ambModule, ambSource)
+      let ambValid1 = makeCertJson(ambModule, ambFn, ambSource,
+        "ir-hash-preclass-cli-amb-1", "(assert true)", "unsat")
+      let ambValid2 = makeCertJson(ambModule, ambFn, ambSource,
+        "ir-hash-preclass-cli-amb-2", "(assert true)", "unsat")
+      discard writeJournalRecord(workspace, ambValid1)
+      discard writeJournalRecord(workspace, ambValid2)
+      let ambTrackedName = "tracked_cli_ambiguous"
+      let ambTrackedPath = writeTrackedVaultCert(workspace,
+        ambTrackedName, ambValid1)
+      let ambBefore = readFile(ambTrackedPath)
+      let ambCheck = captureCertCli(
+        @["reconcile", "--check", "--cert", ambTrackedName], scratch)
+      check ambCheck.code == 2
+      check "AMBIGUOUS" in ambCheck.output
+      check "(variants: 2)" in ambCheck.output
+      check "RESOLVED" notin ambCheck.output
+      check "Result: MATERIALIZATION_UNDEFINED" in ambCheck.output
+      check readFile(ambTrackedPath) == ambBefore
+      let ambApply = captureCertCli(
+        @["reconcile", "--apply", "--cert", ambTrackedName], scratch)
+      check ambApply.code == 2
+      check "AMBIGUOUS" in ambApply.output
+      check "(variants: 2)" in ambApply.output
+      check "Result: MATERIALIZATION_UNDEFINED" in ambApply.output
+      check "--apply: REFUSED" in ambApply.output
+      check readFile(ambTrackedPath) == ambBefore
+
+      # (5) NC3 failure + NC2 failure: deterministic BINDING_MISMATCH marker
+      #     (not INVALID_CERT, not AMBIGUOUS), apply refuses.
+      let precModule = "src/preclass_cli_precedence.nim"
+      let precFn = "preclassCliPrecedence"
+      let precSource = "proc preclassCliPrecedence(x: int): int = x + 1"
+      writeWorkspaceSource(workspace, precModule, precSource)
+      let precMisbound = makeMisboundCertJson(precModule, precFn, precSource,
+        "ir-hash-preclass-cli-prec-misbound", "unsat")
+      let precTampered = makeTamperedCertJson(precModule, precFn, precSource,
+        "ir-hash-preclass-cli-prec-tampered", "sat")
+      discard writeJournalRecord(workspace, precMisbound)
+      discard writeJournalRecord(workspace, precTampered)
+      let precTrackedName = "tracked_cli_precedence"
+      let precTrackedPath = writeTrackedVaultCert(workspace,
+        precTrackedName, precMisbound)
+      let precBefore = readFile(precTrackedPath)
+      let precCheck = captureCertCli(
+        @["reconcile", "--check", "--cert", precTrackedName], scratch)
+      check precCheck.code == 1
+      check "BINDING_MISMATCH" in precCheck.output
+      check "INVALID_CERT" notin precCheck.output
+      check "AMBIGUOUS" notin precCheck.output
+      check readFile(precTrackedPath) == precBefore
+      let precApply = captureCertCli(
+        @["reconcile", "--apply", "--cert", precTrackedName], scratch)
+      check precApply.code == 2
+      check "BINDING_MISMATCH" in precApply.output
+      check "Result: MATERIALIZATION_UNDEFINED" in precApply.output
+      check "--apply: REFUSED" in precApply.output
+      check readFile(precTrackedPath) == precBefore
 
   # ── (o) purity — outcome independent of vault state ────────
   test "projectReferenceCertificate outcome is independent of existing vault state":

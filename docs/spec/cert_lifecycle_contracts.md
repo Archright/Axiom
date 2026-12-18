@@ -258,6 +258,8 @@ F(TrackedReferenceCerts, SourceSnapshot, BoundCurrentEvidenceCandidate) → Resu
 
 `>1` variant는 "bad data"가 아니라 현재 계약 하에서 함수 값이 **정의되지 않은 상태**이다. `Ambiguous`는 오류가 아니라 계약의 미정의 영역이며, `ProjectionError.Ambiguous`로 명시적으로 보고된다.
 
+**DEBT#442 pre-classification rule (`projectReferenceCertificate`)**: after NC1 selects the journal commits bound to the current staged source, every candidate is pre-classified deterministically in ascending commit-id order before any outcome is chosen. A candidate is NC3-invalid when its claim is unparseable/non-object or its non-empty recorded `trustCommitId` differs from the actual journal commit id; it is NC2-invalid when the certificate closure on the projection-time copy (with `trustCommitId` injected) does not return `ccsPass`. Only candidates passing NC1, NC3, and NC2 count as valid variants. The outcome is then: exactly one valid candidate maps to `rpoResolved` using the unchanged reconstruction recipe; more than one valid candidate maps to `rpoAmbiguousEvidence` with `variantCount` equal to the number of valid candidates (RejectMultiple unchanged); zero valid candidates map to `rpoBindingMismatch` if any binding/parse/NC3 failure exists, else to `rpoInvalidCurrentCertificate` if any NC2 closure failure exists. Binding failure takes deterministic precedence over closure failure, mirroring the NC1/parse/NC3-before-NC2 check order. `rpoNoCurrentEvidence` remains reserved for the case where no NC1-bound commit exists.
+
 #### 7.10.2 무순서 증거 집합 세마틱스
 
 기존 설계의 parent-chain fold는 폐기되었다. 각 journal record는 독립적인 root이며, 시간/순서 필드가 존재하지 않는다. `replayJournal`의 순서는 commitId-lexical 정렬이다 (`trust_commit.nim:399`) — 이는 해시 아티팩트이지 의미론적 순서가 아니다.
@@ -283,6 +285,8 @@ SelectionPolicy = RejectMultiple   # variants.size > 1 → AMBIGUOUS
 ```
 
 `SelectionPolicy`는 **플러그 가능**하다. 현재 기본값은 `RejectMultiple`이며, `variants.size > 1`이면 즉시 `AMBIGUOUS`로 판정한다. 향후 Open Issue #1 해결 시 `MultiProjection` 또는 `StrongestEvidence`로 교체 가능하며, 이는 핵심 증거 수집 로직을 재작성하지 않고 `SelectionPolicy` 인터페이스만 교체하면 된다.
+
+For artifact-local reconcile, the variant set `R*` contains only closure-filtered valid candidates (NC1 source binding, NC3 journal binding, and NC2 closure all pass). Invalid or misbound run-residue records are excluded from `variants` before `RejectMultiple` is applied, so `variantCount` in `rpoAmbiguousEvidence` reports the deterministic number of valid variants rather than the raw NC1-bound record count.
 
 #### 7.10.4 순수성 — Case U 제거
 
@@ -330,6 +334,8 @@ SelectionPolicy = RejectMultiple   # variants.size > 1 → AMBIGUOUS
 | normalizeMaxWorkers | 9 | 2 | AMBIGUOUS → MATERIALIZATION_UNDEFINED |
 
 **5 AMBIGUOUS 표현 규정**: 위 5개 항목은 proximityScore와 달리 run-residue cert에 대한 AMBIGUOUS이며, MATERIALIZATION_UNDEFINED로 분류된다. 이는 현재 canonical evidence에 대한 단일 결정론적 투영이 불가능한(run-residue) 인증서임을 의미한다.
+
+The `closure-filtered variants` column in the table denotes candidates that pass the 7.10.1 pre-classification (NC1 + NC3 + NC2). Run-residue records that fail NC3 binding or NC2 closure are classified specifically as `BINDING_MISMATCH` or `INVALID_CERT` instead of contributing to a generic `AMBIGUOUS` count.
 
 > **WP4-g.1**: WP4-g.1 closes the current stale sourceHash workflow. It does NOT upgrade stale_cert_gate into full provenance validation.
 
