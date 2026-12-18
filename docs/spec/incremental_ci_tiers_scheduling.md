@@ -23,7 +23,7 @@
 | **대상** | 문법/정적 검증 + 타겟 로컬 테스트 |
 | **소요시간** | **초 단위** (≤ 3분) |
 | **실행 조건** | 변경이 순수 문법/주석/비-normative 문서에 한정되거나, 캐시 히트가 확실한 경우 |
-| **스케줄링** | `SelectedWorkUnits(Commit) ∩ {U | tier(U) = L0}` — L0-class units run only when selected by path patterns or semantic rules; there is no implicit L0 baseline |
+| **Scheduling** | `SelectedWorkUnits(Commit) ∩ {U | tier(U) = L0}` -- L0-class units run only when selected by path patterns or semantic rules; there is no implicit L0 baseline |
 | **목적** | 가능한 한 자동화된 즉시 피드백. 캐시 히트로 0-cost 반환. |
 
 L0-class units are immediate static/local verification candidates. They are selected by the same deterministic impact rules as every other unit; the former claim that L0 always executes even when the impact closure is empty is retired (DEBT#469) because the current operational CI does not schedule a standalone L0 grid.
@@ -46,11 +46,11 @@ L1은 **impact-closure selector** (`tools/ci/impact_closure_selector.nim`)가 �
 |---|---|
 | **대상** | 릴리스 경계(release boundary) — **필수**; main 착지의 UNCERTAIN fallback |
 | **소요시간** | **1h 이하 적절** (현재 기준 69m26s post-opt) |
-| **실행 조건** | release 출하(release-ship dispatch) = full operational L2 on the current `.github/workflows/runner-pool-acceptance.yml` pipeline (jobs `sl09-scope`, `select`, `ci-bootstrap`, `candidate-build-arm`, `gateway-shard`, `gateway-identity-gate`, `proof-reconcile`, `executed-jobs`; W2<->ci-bootstrap, W8<->gateway-shard projection — ADR-0024 결정 #15, A1.3 supersede); main 착지 = `provenRequired(Δ)`만 실행, UNCERTAIN이면 전체(§5) |
-| **스케줄링** | release dispatch: all operational pipeline jobs (W2/W8 projection; catalog-only W units are not scheduled); main landing: `SelectedWorkUnits(Commit) = provenRequired(Δ)`, UNCERTAIN → full operational pipeline |
+| **Execution condition** | release dispatch (release-ship dispatch) = full operational L2 on the current `.github/workflows/runner-pool-acceptance.yml` pipeline (jobs `sl09-scope`, `select`, `ci-bootstrap`, `candidate-build-arm`, `gateway-shard`, `gateway-identity-gate`, `proof-reconcile`, `executed-jobs`; W2<->ci-bootstrap, W8<->gateway-shard projection -- ADR-0024 decision #15, A1.3 supersede); main landing = `provenRequired(Δ)` only, UNCERTAIN means full operational pipeline (section 5) |
+| **Scheduling** | release dispatch: all operational pipeline jobs (W2/W8 projection; catalog-only W units are not scheduled); main landing: `SelectedWorkUnits(Commit) = provenRequired(Δ)`, UNCERTAIN -> full operational pipeline |
 | **목적** | 깨끗한 빌드 + 전체 통합 + 증명 우주 + 전체 커버리지. **L2 티어는 소거되지 않음(티어 소거 금지 ≠ 개별 착지 전체 실행).** |
 
-L2 is the boundary that keeps small changes from paying L2 cost; small changes pass only L0/L1 selection. **The L2 tier itself is not eliminated**, and release dispatch (release-ship dispatch, before tag creation — ADR-0024 결정 #15) always runs the full operational pipeline while main landing runs `provenRequired(Δ)` only (UNCERTAIN means full operational pipeline — ADR-0017 Amendment A1). Catalog units outside the W2/W8 operational projection are impact-selection metadata and are not executed by the current CI; the former grid execution claim is retired.
+L2 is the boundary that keeps small changes from paying L2 cost; small changes pass only L0/L1 selection. **The L2 tier itself is not eliminated**, and release dispatch (release-ship dispatch, before tag creation -- ADR-0024 decision #15) always runs the full operational pipeline while main landing runs `provenRequired(Δ)` only (UNCERTAIN means full operational pipeline -- ADR-0017 Amendment A1). Catalog units outside the W2/W8 operational projection are impact-selection metadata and are not executed by the current CI; the former grid execution claim is retired.
 
 ---
 
@@ -117,7 +117,7 @@ SelectedWorkUnits(C) ≡ { U | closure(Δ_C) ∩ inputClosure(U) ≠ ∅ ∧ tie
 | **PR branch push** (small change) | L0 | selector-selected L0-class units only (no implicit L0 baseline) | selection classification; the current CI runs its normal PR pipeline |
 | **PR branch push** (general change) | L1 | `SelectedWorkUnits(Commit)` from `DependencyClosure(Δ, ContractGraph)` | default selection for development iteration |
 | ~~Push to main / merge-to-main (main 착지)~~ **트리거 폐기 (2026-09-29, ADR-0025 Amendment B)** | — (main 착지 Actions 실행 0) | 의무는 candidate(PR 게이트)가 승계: `provenRequired(Δ)`는 게이트 런에서 실행, 판정 **UNCERTAIN → L2 전체**; 머지 시 씨딩만 = workflow_run `ci-cache-publisher`(가속) | 머지 = 순수 GitHub 네이티브 ref 이동. (기존 문언: L1 provenRequired · L2 fallback — ADR-0017 Amendment A1) |
-| **Release 출하 (release-ship dispatch)** | L2 | all operational pipeline jobs on the current `.github/workflows/runner-pool-acceptance.yml` workflow (W2<->ci-bootstrap, W8<->gateway-shard projection; catalog-only W units are not scheduled) | release boundary requires full operational L2 **필수(예외 없음)** (ADR-0024 결정 #15 — A1.3 supersede, tag push 트리거 제거) |
+| **Release dispatch (release-ship dispatch)** | L2 | all operational pipeline jobs on the current `.github/workflows/runner-pool-acceptance.yml` workflow (W2<->ci-bootstrap, W8<->gateway-shard projection; catalog-only W units are not scheduled) | release boundary requires full operational L2 **mandatory (no exception)** (ADR-0024 decision #15 -- A1.3 supersede, tag push trigger removed) |
 | **Manual `ax prove --full`** | L2 | 전체 파이프라인 | 명시적 전체 실행 요청 |
 
 ### 5.1 Tier(C) 결정 규칙
@@ -129,7 +129,7 @@ SelectedWorkUnits(C) ≡ { U | closure(Δ_C) ∩ inputClosure(U) ≠ ∅ ∧ tie
 3. Push to main / merge-to-main (main 착지) → **2026-09-29 트리거 폐기(ADR-0025 Amendment B): main 착지 Actions 실행 0** — `provenRequired(Δ)` 의무는 candidate(PR 게이트)가 승계 실행 (기존: ADR-0017 Amendment A1 A1.2).
    `docs/spec/` normative 문서 변경 등 G4 갭 영향은 conservative over-approximation으로 처리하며,
    판정이 **UNCERTAIN이면 Tier(C) = L2 전체**로 fail-closed.
-4. Release 출하(release-ship dispatch, 태그 생성 전 — v* tag push 발화 경로는 ADR-0024가 폐기) → L2: full operational pipeline (must run, no exception — ADR-0024 결정 #15; A1.3 supersede)
+4. Release dispatch (release-ship dispatch, before tag creation -- v* tag push trigger path is retired by ADR-0024) -> L2: full operational pipeline (must run, no exception -- ADR-0024 decision #15; A1.3 supersede)
 5. `ax prove --full` CLI flag → L2
 
 ---

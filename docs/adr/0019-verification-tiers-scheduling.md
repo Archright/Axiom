@@ -24,9 +24,9 @@ P2 계약 §5는 사다리의 **설계 방향**만 정의했지, 각 Work Unit�
 
 | Tier | 대상 | 소요시간 | 실행 조건 |
 |---|---|---|---|
-| **L0** | 문법/정적 검증 + 타겟 로컬 테스트 | 초 단위 (≤ 3m) | Selection classification label only; no implicit execution guarantee (retired 2026-12-19). |
+| **L0** | syntax/static verification + target local tests | seconds (<= 3m) | Selection classification label only; no implicit execution guarantee (retired 2026-12-19). |
 | **L1** | 변경 영향 검증 | 초~분 단위 | `DependencyClosure(Δ, ContractGraph)`가 비어있지 않은 Work Unit만 선택. 대부분의 개발 반복이 여기 착지. |
-| **L2** | 전체 인증 | 1h 이하 적절 | release 출하(release-ship): full operational pipeline on the current `.github/workflows/runner-pool-acceptance.yml` workflow (W2<->ci-bootstrap, W8<->gateway-shard; catalog-only W units are not scheduled) — ADR-0024 결정 #15(A1.3 supersede, tag push 트리거 제거). main 착지: `provenRequired(Δ)`만, UNCERTAIN → 전체 (ADR-0017 Amendment A1). |
+| **L2** | full certification | <= 1h appropriate | release dispatch (release-ship): full operational pipeline on the current `.github/workflows/runner-pool-acceptance.yml` workflow (W2<->ci-bootstrap, W8<->gateway-shard; catalog-only W units are not scheduled) -- ADR-0024 decision #15 (A1.3 supersede, tag push trigger removed). main landing: `provenRequired(Δ)` only, UNCERTAIN -> full (ADR-0017 Amendment A1). |
 
 ### 2. Tier Membership of W1–W11
 
@@ -73,10 +73,10 @@ The selector has no implicit L0 baseline. It selects every unit by path patterns
 
 | CI 트리거 | Tier(C) | SelectedWorkUnits |
 |---|---|---|
-| PR branch push (비-normative 문서) | L0 | selector-selected L0-class units only |
+| PR branch push (non-normative docs) | L0 | selector-selected L0-class units only |
 | PR branch push (일반 변경) | L1 | `DependencyClosure(Δ, ContractGraph)` ∩ {L0, L1} |
 | Push to main | L1 (provenRequired) · L2 fallback | `provenRequired(Δ)`만; 판정 **UNCERTAIN → Tier(C)=L2 전체** (ADR-0017 Amendment A1) |
-| Release 출하 (release-ship dispatch, 태그 생성 전) | L2 | full operational pipeline on the current `.github/workflows/runner-pool-acceptance.yml` workflow (W2<->ci-bootstrap, W8<->gateway-shard) — **필수, 예외 없음** (ADR-0024 결정 #15 — A1.3 supersede, v* tag push 트리거 제거) |
+| Release dispatch (release-ship dispatch, before tag creation) | L2 | full operational pipeline on the current `.github/workflows/runner-pool-acceptance.yml` workflow (W2<->ci-bootstrap, W8<->gateway-shard) -- **mandatory, no exception** (ADR-0024 decision #15 -- A1.3 supersede, v* tag push trigger removed) |
 | Manual `ax prove --full` | L2 | 전체 파이프라인 |
 
 **Finding (2026-09-23 acceptance)**: shard 부분집합 미표현 — 선택 판정은 W8 단위이고 matrix는 static [0..7]이므로 0 < selectedShardCount < 8은 구조적으로 불가; A3의 demand reduction은 W-unit 레벨(legs 0/1/9)까지 달성, shard 레벨은 미달성(후속 확장 대상).
@@ -93,7 +93,7 @@ The selector has no implicit L0 baseline. It selects every unit by path patterns
 
 ### 구조적 결과
 
-- **Tier 멤버십**: W1–W11이 L0/L1/L2 중 정확히 하나에 배정됨. Tier is a selection classification label; every unit is selected by impact rules and there is no implicit L0 baseline. L2 runs the full operational pipeline.
+- **Tier membership**: each W1-W11 unit maps to exactly one of L0/L1/L2. Tier is a selection classification label; every unit is selected by impact rules and there is no implicit L0 baseline. L2 runs the full operational pipeline.
 - **결정적 스케줄링**: `SelectedWorkUnits(Commit) = DependencyClosure(Change, ContractGraph)` 불변식이 모든 CI 트리거에 적용됨. 동일 커밋+동일 그래프+동일 계약 → 동일 작업 단위 선택.
 - **Impact closure selector**: `tools/ci/impact_closure_selector.nim`이 L1의 결정적 엔진으로 역할. P3 shadow mode에서 동작하며, CI wiring은 아키텍트 승인 제안에 의해 연기됨.
 
