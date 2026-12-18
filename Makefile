@@ -47,7 +47,7 @@ GATES_STATIC  := check-arch check-mcp doc-path-validator check-decision-binding 
                  check-manifest-consistency check-cert-manifest-drift \
                  check-cert-integrity check-cert-integrity-fast check-scope-consistency \
                  check-merge-admission-cert-mirror \
-                 check-layer-enforcement check-layer-negative
+                 check-layer-enforcement check-layer-negative check-quality-gate
 GATES_FULL    := check-lean-vacuity check-vacuity-simple
 # ── Pre-push static admissibility subset (선언; 실행 정본은 레시피 마커) ─────
 # push 대상 OID snapshot에서 실행되는 정적 게이트 선언. 실행의 정본은
@@ -679,15 +679,16 @@ check-core-purity: bin/core_purity_gate ## Core purity ratchet (src/core side ef
 	@bin/core_purity_gate --check
 	@echo "✅ core purity gate PASS — no new unapproved side effect in src/core"
 
-check-quality-gate: ## Quality gate (SSOT-driven, staged-file AST scan)
+# DEBT#483: deterministic full-tree scan over src/, ratcheted against
+# data/quality_gate_baseline.json. The previous `git diff HEAD --name-only`
+# incremental scan SKIPped on every clean CI checkout, so the gate had no
+# blocking path; GATES_STATIC puts it on the required static-gates lane.
+# The canonical baseline writer is `bin/quality_gate_runner --full-tree
+# --update-baseline`; --files is not used here so a partial scan can never
+# rewrite the baseline.
+check-quality-gate: ## Quality gate (SSOT-driven, full-tree AST scan; ratchet baseline)
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:bin/quality_gate_runner src/gate/runners/quality_gate_runner.nim
-	@CHANGED="$$(git diff HEAD --name-only --diff-filter=ACMR -- '*.nim' | tr '\n' ',' | sed 's/,$$//')"; \
-	if [ -n "$$CHANGED" ]; then \
-		echo "[quality-gate] checking changed files: $$CHANGED"; \
-		bin/quality_gate_runner --files "$$CHANGED"; \
-	else \
-		echo "[quality-gate] SKIP -- no changed Nim files (incremental gate, no-op)"; \
-	fi
+	bin/quality_gate_runner --full-tree
 
 bin/validate_root_manifest: tools/ci/validate_root_manifest.nim
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
@@ -1983,8 +1984,7 @@ test-prelude: ## prelude.lean integration tests (NimInt mapping, Int.natCast_non
 	@echo "✅ Prelude integration tests passed"
 	@echo ""
 
-audit: nimtry-baseline-check ## 4-dimension quality audit + nimtry + stub check (local run)
-	$(NIM) c -r src/gate/runners/quality_gate_runner.nim
+audit: nimtry-baseline-check check-quality-gate ## 4-dimension quality audit + nimtry + stub check (local run)
 	$(NIM) c -r src/core/audit/governance_engine.nim
 	$(NIM) c --mm:orc -r tools/ci/verify_stubs.nim
 	@if [ -f bin/nimtry ]; then bin/nimtry src/; else echo "❌ bin/nimtry not found — architecture check REQUIRED"; exit 1; fi

@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "created": "2026-12-19T07:25:59+09:00",
-  "total_violations": 4186,
+  "created": "2026-12-19T08:25:24+09:00",
+  "total_violations": 4185,
   "by_severity": {
-    "warning": 3839,
+    "warning": 3838,
     "error": 347
   },
   "violations": [
@@ -7418,13 +7418,6 @@
       "rule": "SAFETY-proc-purity",
       "file": "src/cli/debug_mode.nim",
       "detail": "[safety-proc-purity] cmdSelfTest (src/cli/debug_mode.nim:95) is proc but has no transitive I/O calls. Convert to func.",
-      "severity": "warning"
-    },
-    {
-      "id": "f5518c55eb4a463be3ecb8cb80b9fc911bc8463f71a6a7e562e1d6fa096d7ce9",
-      "rule": "SAFETY-proc-purity",
-      "file": "src/cli/kani_lane_cli.nim",
-      "detail": "[safety-proc-purity] enrichEvidence (src/cli/kani_lane_cli.nim:819) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
