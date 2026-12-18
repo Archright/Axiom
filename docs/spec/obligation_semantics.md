@@ -183,6 +183,17 @@ ObligationId(bound) = SHA-256(
 
 **보호 ref 강제 지점**: VDA 진입점은 run의 `executionIdentity.verifierBuildId`를 canonical main에서 유도한 build id와 비교하고, 불일치면 `vdVerified`를 생산하지 않는다. PR head build id는 자기 receipt를 승인할 수 없다.
 
+#### 2.1c Recorded obligation selection and theorem-conclusion binding (DEBT#585)
+
+One canonical verification execution does not claim to have proved the entire obligation list; it seals exactly one **recorded obligation**. The recorded obligation is chosen by the following rules so that assumptions, conclusion, Lean declaration, SMT query, and kernel receipt all refer to the same subject.
+
+1. **Role separation**: an `okContractPost` obligation is the **conclusion** of a function postcondition. `okContractPre` obligations and safety obligations (`okSafetyDiv` and others) are hypotheses or separate conclusion obligations. An obligation does not inherit a theorem's receipt merely because it appears as a hypothesis in that theorem.
+2. **Selection rule**: the recorded obligation is the `okContractPost` obligation whose predicate matches the conclusion of the first theorem declaration (`<func>_post`) in the rendered Lean source. Obligations that do not render a theorem (guards, preconditions, additional postconditions, and so on) cannot be the recorded obligation. For the synthesized path where the renderer emits paired `leanPostConditions` (result-form) and `postConditions` (beta-spliced claim), the same-index pair is treated as the conclusion match. If no `okContractPost` obligation matches the first theorem conclusion, or its assumptions do not match the theorem hypotheses, selection fails closed (unresolved).
+3. **Assumption and conclusion binding**: the `assumptions` of the `okContractPost` obligation are the sorted set of canonical predicates of every `preConditions` entry of the function (declared contract preconditions plus synthesized safety guards), and the obligation `predicate` is the canonical predicate of the postcondition conclusion. The Lean theorem emits the same assumptions as hypotheses (`->`) and the same conclusion as its goal. The SMT query asserts the same assumptions and negates only the selected obligation's conclusion.
+4. **Evidence sealing**: the CLE `proposition` is the selected obligation predicate and `propositionHash = sha256(selected.predicate)`. The subject-bound `obligationId` tuple id includes the selected obligation's assumptions (the C4 id). `leanSourceHash` and the KAA receipt (`receiptTheoremIdentity == <func>_post`) bind that theorem declaration, and the certificate `smtlib2` and `solverInputDigest` bind that SMT query. If the receipt theorem identity differs from the selected theorem name, sealing and verified status are refused.
+5. **Unresolved principle**: obligations that are not selected have no evidence from this execution and remain unresolved. This execution makes no `vdVerified` claim for them, and an obligation without its own theorem, query, or receipt cannot reuse another obligation's evidence. For example, the `proximityScore` division guard is only a hypothesis of `proximityScore_post`, so it is not verified without an independent theorem, query, and receipt.
+6. **Existing evidence compatibility**: `CanonicalLeanEvidence` and certificate schema fields and the `evidenceId` formula are unchanged. Evidence issued before this change keeps its stored obligation tuple, `propositionHash`, `leanSource`, and KAA as-is and remains readable and re-executable (no retroactive rebinding or rewriting). Legacy-generation records whose recorded proposition did not denote a theorem conclusion are not reinterpreted as theorem-conclusion-bound evidence. New issuance always chooses the recorded obligation by the rules above; for functions with preconditions or guards the selected obligation tuple changes, so it does not collide with the previous id. For new issuance, whether the conclusion is bound is determined by whether the stored `propositionHash` equals the hash of the postcondition canonical predicate and by the KAA receipt theorem name.
+
 ### 2.2 Semantic Target
 
 **Semantic target**은 의무 후보를 탐색하기 위한 IRFuncDef의 구조적 특징이다. 의무는 semantic target으로부터만 유도되며, backend가 임의로 추가하거나 제거할 수 없다.
@@ -313,8 +324,8 @@ IF func has {.axiom.postcondition(Q)} pragma
 THEN obligation(kind=postcondition, subject="Q", predicate="Q holds at exit")
 ```
 
-- **assumptions**: contract 프라그마 내 proposition
-- **predicate**: contract proposition 자체
+- **assumptions**: a postcondition obligation carries the canonical predicate set of all `preConditions` of the function (contract pragmas and synthesized guards); a precondition obligation carries the empty set (its predicate is the assumption itself)
+- **predicate**: the contract proposition itself (for postconditions it is the conclusion)
 
 ### 3.6 Composite Patterns — enum / variant / clamp
 

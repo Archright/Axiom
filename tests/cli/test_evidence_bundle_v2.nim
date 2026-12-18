@@ -843,3 +843,157 @@ suite "evidence bundle v2":
       check thmFirst.verdict == krPassed
       check thmFirst.theoremName == "bundlePureThm"
       check thmFirst.axes.len == 0
+
+# ── obligation theorem binding (DEBT#585): real product run ──────────────────
+
+type ProductTargetRun = object
+  state: JsonNode
+  report: JsonNode
+  cert: JsonNode
+  certPath: string
+  unitKey: string
+
+proc runProductTarget(repo, root, target, moduleRelPath, runId: string): ProductTargetRun =
+  let ax = repo / "bin" / "ax"
+  let state = root / ("state_" & target)
+  createDir(state / "data")
+  copyFile(repo / "data" / "verification_scope.lock",
+    state / "data" / "verification_scope.lock")
+  copyFile(repo / "data" / "baseline.json", state / "data" / "baseline.json")
+  let hadRoot = existsEnv("AXIOM_ROOT")
+  let savedRoot = getEnv("AXIOM_ROOT", "")
+  let hadState = existsEnv("AXIOM_STATE_DIR")
+  let savedState = getEnv("AXIOM_STATE_DIR", "")
+  putEnv("AXIOM_ROOT", repo)
+  putEnv("AXIOM_STATE_DIR", state)
+  try:
+    let proveCmd = quoteShell(ax) & " prove --fresh --target " & target &
+      " --limit 1 --run-id " & runId & " --run-attempt 1"
+    let (proveOut, proveCode) = execCmdWithTimeout(proveCmd, timeoutMs = 300_000)
+    check proveCode in [0, 1]
+    if proveCode notin [0, 1]:
+      echo proveOut
+    let statePath = state / "logs" / "ax_proof_state.json"
+    check fileExists(statePath)
+    doAssert fileExists(statePath), "ax prove did not emit a proof state"
+
+    let (reportOut, reportCode) = execCmdWithTimeout(
+      quoteShell(ax) & " report --json", timeoutMs = 120_000)
+    check reportCode in [0, 1]
+    var reportDoc: JsonNode = nil
+    try:
+      reportDoc = parseJson(reportOut)
+    except CatchableError as e:
+      echo "report JSON parse failed: ", e.msg, "\n", reportOut
+    check not reportDoc.isNil
+
+    let vaultDir = state / "build" / "certificates"
+    var certPath = ""
+    var certDoc: JsonNode = nil
+    for kind, path in walkDir(vaultDir):
+      if kind != pcFile or not path.endsWith(".json") or
+          extractFilename(path) == "manifest.json":
+        continue
+      let doc = loadStrict(path)
+      if strOf(doc, "modulePath") == moduleRelPath and
+          strOf(doc, "functionName") == target:
+        certPath = path
+        certDoc = doc
+    check certPath.len > 0
+    check not certDoc.isNil
+    if certPath.len > 0:
+      let (verifyOut, verifyCode) = execCmdWithTimeout(
+        quoteShell(ax) & " cert verify " & quoteShell(certPath), timeoutMs = 120_000)
+      check verifyCode == 0
+      check "PASS" in verifyOut
+      let (kernelOut, kernelCode) = execCmdWithTimeout(
+        quoteShell(ax) & " cert verify --kernel " & quoteShell(certPath),
+        timeoutMs = 180_000)
+      check kernelCode == 0
+      check "PASS" in kernelOut
+      if kernelCode != 0:
+        echo kernelOut
+    result = ProductTargetRun(
+      state: loadStrict(statePath),
+      report: reportDoc,
+      cert: certDoc,
+      certPath: certPath,
+      unitKey: moduleRelPath & "::" & target)
+  finally:
+    if hadRoot: putEnv("AXIOM_ROOT", savedRoot) else: delEnv("AXIOM_ROOT")
+    if hadState: putEnv("AXIOM_STATE_DIR", savedState) else: delEnv("AXIOM_STATE_DIR")
+
+suite "obligation theorem binding — real product run":
+  test "proximityScore records the theorem conclusion, never the guard; closure and replay agree":
+    let repo = repoRootFromSource()
+    let ax = repo / "bin" / "ax"
+    if not fileExists(ax):
+      skip()
+      echo "SKIP: bin/ax absent — the real product run test requires the CLI binary"
+    else:
+      let root = getTempDir() / ("axiom_1316_proximity_" &
+        $getCurrentProcessId() & "_" & $epochTime().int64)
+      removeDir(root)
+      createDir(root)
+      defer:
+        try:
+          removeDir(root)
+        except CatchableError as e:
+          echo "[cleanup] removeDir failed for ", root, ": ", e.msg
+      let r = runProductTarget(repo, root, "proximityScore",
+        "src/core/topology/topology_dependency.nim", "31316")
+      check r.state{"unitEvidenceRefs"}.kind == JObject
+      check r.state{"unitEvidenceRefs"}.hasKey(r.unitKey)
+      let ce = r.state{"unitEvidenceRefs"}{r.unitKey}{"canonicalEvidence"}
+      check ce.kind == JObject
+      let canon = strOf(ce, "canonicalProposition")
+      let guardCanon = "5:uoNot(4:boEq(5:boAdd(var(17:interfaceDistance,BV64),lit(1:1)),lit(1:0)))"
+      check canon.len > 0
+      check canon != guardCanon
+      check "var(6:result" in canon
+      check strOf(ce, "propositionHash") == sha256Hex(canon)
+      check strOf(ce, "propositionHash") != sha256Hex(guardCanon)
+      # Report projects the same conclusion; the guard is not recorded as verified.
+      let repCe = r.report{"unitEvidenceRefs"}{r.unitKey}{"canonicalEvidence"}
+      check strOf(repCe, "canonicalProposition") == canon
+      let refsJson = $r.report{"unitEvidenceRefs"}
+      check guardCanon notin refsJson
+      # Certificate/SMT/receipt all bind the same conclusion + hypotheses.
+      check strOf(r.cert, "propositionHash") == strOf(ce, "propositionHash")
+      check strOf(r.cert, "leanSourceHash") == strOf(ce, "leanSourceHash")
+      let kaa = parseJson(strOf(r.cert, "canonicalKaa"))
+      check strOf(kaa, "receiptTheoremIdentity") == "proximityScore_post"
+      check "theorem proximityScore_post" in strOf(r.cert, "leanSource")
+      check "¬ ((interfaceDistance + 1) = 0) →" in strOf(r.cert, "leanSource")
+      check "(not (= (bvadd interfaceDistance #x0000000000000001) #x0000000000000000))" in
+        strOf(r.cert, "smtlib2")
+      check "(not (and (bvsge result #x0000000000000000) (bvsle result #x000000000000003C)))" in
+        strOf(r.cert, "smtlib2")
+
+  test "normalizeMaxWorkers positive control remains verified through report/closure/replay":
+    let repo = repoRootFromSource()
+    let ax = repo / "bin" / "ax"
+    if not fileExists(ax):
+      skip()
+      echo "SKIP: bin/ax absent — the real product run test requires the CLI binary"
+    else:
+      let root = getTempDir() / ("axiom_1316_nmw_" &
+        $getCurrentProcessId() & "_" & $epochTime().int64)
+      removeDir(root)
+      createDir(root)
+      defer:
+        try:
+          removeDir(root)
+        except CatchableError as e:
+          echo "[cleanup] removeDir failed for ", root, ": ", e.msg
+      let r = runProductTarget(repo, root, "normalizeMaxWorkers",
+        "src/core/orchestrator/orchestrator_api.nim", "31317")
+      check r.state{"unitEvidenceRefs"}.hasKey(r.unitKey)
+      let ce = r.state{"unitEvidenceRefs"}{r.unitKey}{"canonicalEvidence"}
+      let canon = strOf(ce, "canonicalProposition")
+      check canon == "4:boGe(var(6:result,BV64),lit(1:1))"
+      check strOf(ce, "propositionHash") == sha256Hex(canon)
+      check strOf(r.cert, "status") == "certGreen"
+      let kaa = parseJson(strOf(r.cert, "canonicalKaa"))
+      check strOf(kaa, "receiptTheoremIdentity") == "normalizeMaxWorkers_post"
+      check strOf(r.report{"unitEvidenceRefs"}{r.unitKey}, "claimOutcome") == "clProved"
