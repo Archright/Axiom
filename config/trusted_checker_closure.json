@@ -3574,7 +3574,7 @@
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e025e7ca5b581e48005979d820301da506bb02d8"
+      "sha": "71fcae169f9603470d1022941a80a490c4643212"
     },
     "src/verification/cert_vault_role.nim": {
       "mode": "100644",
