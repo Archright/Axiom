@@ -75,7 +75,7 @@ inputHash := "sha256:" & sha256Hex(join(["modulePath", modulePath, "functionName
 
 ### (b-2) `attestation.claimDigest` input and generation compatibility policy
 
-`attestation.claimDigest` follows one rule per certificate generation (`claimDigestForCertificate`, `src/verification/cert_reconcile.nim`):
+The digest input is fixed by a single rule for each certificate generation, implemented by `claimDigestForCertificate` in `src/verification/cert_reconcile.nim`. The writer and every reader use that same rule. New certificates always hash the nested claim object, while legacy records are read with the historical input as described below.
 
 - **Claim-bearing v3 generation (nested `claim` object present)**: `"sha256:" & sha256Hex(canonicalJsonString(cert.claim))`. The writer (`cert_writer.nim`) and readers (`projectAttemptReference` and the selected-reference checks in `verifyCertificateClosure`) use the same input. Top-level `status`, `claim.status`, and `verificationTier` must match the values derived from the final P0 evidence, and `attestation.claimDigest` hashes that final `claim` object.
 - **Legacy flat full-cert generation (no nested `claim`)**: `"sha256:" & sha256Hex(canonicalJsonString(cert - attestation))` -- this preserves the historical `signCertificatePayload` input verbatim. It is kept only for read compatibility with already-issued legacy journal/vault records; new writes always use the nested `claim` input.
