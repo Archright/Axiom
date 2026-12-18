@@ -258,6 +258,192 @@ proc expectKernelFail(f: Fixture; name: string;
     echo "tamper case ", name, " did not fail kernel"
     dumpOutcome(outcome)
 
+# ── real product run: product proof state → export → standalone verify ──────
+
+proc repoRootFromSource(): string =
+  absolutePath(currentSourcePath().parentDir / ".." / "..")
+
+suite "evidence bundle v2 — real product run":
+  test "certificate backend is derived from stored evidence when no legacy field exists":
+    # The current writer emits no flat `backend` field; export/verify derive
+    # the observable backend label from the stored evidence (z3Passed /
+    # leanVerified + embedded leanSource) while an explicit field still wins.
+    let dual = %*{
+      "solverStatus": "unsat",
+      "kernel": true,
+      "solverMeta": {"leanCompilerVerified": true},
+      "leanSource": "theorem demo_f : True := by trivial\n"
+    }
+    check certificateBackend(dual) == "lean+z3"
+    check certificateBackend(%*{"backend": "custom"}) == "custom"
+    check certificateBackend(%*{"solverStatus": "unsat"}) == "z3-only"
+    check certificateBackend(%*{
+      "kernel": true,
+      "solverMeta": {"leanCompilerVerified": true},
+      "leanSource": "x"
+    }) == "lean-only"
+    check certificateBackend(%*{}) == ""
+
+  test "product run state exports and verifies standalone; missing refs and foreign subject are refused":
+    let repo = repoRootFromSource()
+    let ax = repo / "bin" / "ax"
+    if not fileExists(ax):
+      skip()
+      echo "SKIP: bin/ax absent — the real product run test requires the CLI binary"
+    else:
+      let root = getTempDir() / ("axiom_ebv2_product_" & $getCurrentProcessId() & "_" &
+        $epochTime().int64)
+      if dirExists(root): removeDir(root)
+      createDir(root)
+      defer:
+        try:
+          removeDir(root)
+        except CatchableError as e:
+          echo "[cleanup] removeDir failed for ", root, ": ", e.msg
+
+      let state = root / "state"
+      createDir(state / "data")
+      copyFile(repo / "data" / "verification_scope.lock",
+        state / "data" / "verification_scope.lock")
+      copyFile(repo / "data" / "baseline.json", state / "data" / "baseline.json")
+
+      let savedRoot = getEnv("AXIOM_ROOT", "")
+      let hadRoot = existsEnv("AXIOM_ROOT")
+      let savedState = getEnv("AXIOM_STATE_DIR", "")
+      let hadState = existsEnv("AXIOM_STATE_DIR")
+      defer:
+        if hadRoot: putEnv("AXIOM_ROOT", savedRoot) else: delEnv("AXIOM_ROOT")
+        if hadState: putEnv("AXIOM_STATE_DIR", savedState)
+        else: delEnv("AXIOM_STATE_DIR")
+      putEnv("AXIOM_ROOT", repo)
+      putEnv("AXIOM_STATE_DIR", state)
+
+      let proveCmd = quoteShell(ax) &
+        " prove --fresh --target normalizeMaxWorkers --limit 1 --run-id 12345 --run-attempt 1"
+      let (proveOut, proveCode) = execCmdWithTimeout(proveCmd, timeoutMs = 300_000)
+      check proveCode in [0, 1]
+      if proveCode notin [0, 1]:
+        echo proveOut
+      let statePath = state / "logs" / "ax_proof_state.json"
+      check fileExists(statePath)
+      doAssert fileExists(statePath), "ax prove did not emit a proof state"
+
+      # The producer's run-unit key is the normalized subject-relative
+      # `module::function` (same key as runAccounting.units[].unitId), and the
+      # sealed canonical evidence ID is carried beside the claim refs.
+      let stateDoc = loadStrict(statePath)
+      let unitKey = "src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers"
+      check stateDoc{"unitEvidenceRefs"}.kind == JObject
+      check stateDoc{"unitEvidenceRefs"}.hasKey(unitKey)
+      let ce = stateDoc{"unitEvidenceRefs"}{unitKey}{"canonicalEvidence"}
+      check ce.kind == JObject
+      check ce{"evidenceId"}.kind == JString
+      check ce{"evidenceId"}.getStr().len == 64
+      check ce{"propositionHash"}.getStr().len == 64
+      check ce{"canonicalProposition"}.getStr().len > 0
+
+      var runUnits: seq[string] = @[]
+      for row in stateDoc{"runAccounting"}{"units"}:
+        runUnits.add(strOf(row, "unitId"))
+      check unitKey in runUnits
+
+      let vaultDir = state / "build" / "certificates"
+      var certDoc: JsonNode = nil
+      for kind, path in walkDir(vaultDir):
+        if kind != pcFile or not path.endsWith(".json") or
+            extractFilename(path) == "manifest.json":
+          continue
+        let doc = loadStrict(path)
+        if strOf(doc, "modulePath") == "src/core/orchestrator/orchestrator_api.nim" and
+            strOf(doc, "functionName") == "normalizeMaxWorkers":
+          certDoc = doc
+      check not certDoc.isNil
+      doAssert not certDoc.isNil, "no normalizeMaxWorkers certificate found"
+      check ce{"evidenceId"}.getStr() == strOf(certDoc, "evidenceId")
+      check ce{"propositionHash"}.getStr() == strOf(certDoc, "propositionHash")
+      check ce{"leanSourceHash"}.getStr() == strOf(certDoc, "leanSourceHash")
+      check ce{"kaaDigest"}.getStr() == strOf(certDoc, "kaaDigest")
+      check ce{"toolchainFingerprint"}.getStr() == strOf(certDoc, "toolchainFingerprint")
+
+      # A minimal subject commit carrying the actual proven source blob at the
+      # engine-recorded module path (the full Axiom tree exceeds the bundle's
+      # 64 MiB source bound). The bundle binds bytes, not a remote repo identity.
+      let subject = root / "subject"
+      let relSource = "src/core/orchestrator/orchestrator_api.nim"
+      createDir(subject / parentDir(relSource))
+      writeText(subject / relSource, readFile(repo / relSource))
+      discard sh("git -C " & quoteShell(subject) & " init -q")
+      discard sh("git -C " & quoteShell(subject) &
+        " config user.email evidence-bundle@example.invalid")
+      discard sh("git -C " & quoteShell(subject) &
+        " config user.name evidence-bundle-test")
+      discard sh("git -C " & quoteShell(subject) & " add -A")
+      discard sh("git -C " & quoteShell(subject) & " commit -q -m init")
+      let commit = sh("git -C " & quoteShell(subject) & " rev-parse HEAD").strip()
+
+      let emptyProps = root / "propositions.json"
+      writeText(emptyProps, "{}\n")
+      let outDir = root / "bundle"
+
+      proc exportReal(proofStatePath, vault: string; outPath: string):
+          Result[BundleExportOutcome, string] =
+        exportEvidenceBundle(BundleExportOptions(
+          proofStatePath: proofStatePath,
+          subjectRepo: "Archright/Axiom",
+          subjectCommit: commit,
+          baseSha: commit,
+          subjectRoot: subject,
+          outDir: outPath,
+          vaultDir: vault,
+          propositionsPath: emptyProps,
+          runId: "12345",
+          runAttempt: "1",
+          workflowPath: ".github/workflows/ci.yml",
+          workflowRef: "Archright/Axiom/.github/workflows/ci.yml@refs/heads/main",
+          event: "push",
+          headSha: commit))
+
+      let exported = exportReal(statePath, vaultDir, outDir)
+      check exported.isOk
+      doAssert exported.isOk, "real export failed: " & exported.error
+      check exported.get.certCount == 1
+      check exported.get.sourceCount == 1
+      let manifest = manifestOf(outDir)
+      check strOf(manifest["certs"][0], "backend") == "lean+z3"
+
+      let clean = verifyEvidenceBundle(BundleVerifyOptions(bundleDir: outDir))
+      check clean.exitCode == 0
+      check statusOf(clean, "bundleContent") == blsPass
+      check statusOf(clean, "certEvidence") == blsPass
+      check statusOf(clean, "subjectBinding") == blsPass
+      if clean.exitCode != 0: dumpOutcome(clean)
+
+      # Negative: a different expected subject commit is refused.
+      let foreign = verifyEvidenceBundle(BundleVerifyOptions(
+        bundleDir: outDir, expectCommit: repeat('0', 40)))
+      check foreign.exitCode == 1
+      check statusOf(foreign, "subjectBinding") == blsFail
+
+      # Negative: a missing sealed-evidence reference in the product state.
+      var missingField = loadStrict(statePath)
+      missingField["unitEvidenceRefs"][unitKey]["canonicalEvidence"].delete("evidenceId")
+      let missingFieldPath = root / "state-missing-evidence-id.json"
+      writeText(missingFieldPath, $missingField & "\n")
+      let missingFieldExport = exportReal(missingFieldPath, vaultDir,
+        root / "bundle-missing-evidence-id")
+      check missingFieldExport.isErr
+      if missingFieldExport.isErr:
+        check missingFieldExport.error.contains("evidenceId")
+
+      # Negative: a missing vault certificate reference for the run evidence.
+      let emptyVault = root / "empty-vault"
+      createDir(emptyVault)
+      let missingVaultExport = exportReal(statePath, emptyVault,
+        root / "bundle-missing-vault-cert")
+      check missingVaultExport.isErr
+      if missingVaultExport.isErr:
+        check missingVaultExport.error.contains("no vault certificate matches")
+
 # ── fixture setup + positive paths ──────────────────────────────────────────
 
 suite "evidence bundle v2":

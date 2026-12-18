@@ -549,7 +549,7 @@ func validateCertDoc(manifestCert, doc: JsonNode; problems: var seq[string]) {.r
   if claim.isErr:
     problems.add("certificate " & irHash & ": " & claim.error)
 
-  if strOf(doc, "backend") != strOf(manifestCert, "backend"):
+  if certificateBackend(doc) != strOf(manifestCert, "backend"):
     problems.add("certificate " & irHash & ": backend disagrees with the manifest")
 
 func validateCertEvidence(contents: BundleContents): seq[string] {.raises: [].} =

@@ -29,6 +29,7 @@ import std/strutils
 import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/results
+import core/types/verification_tier
 import verification/canonical_json
 import verification/evidence_bundle/strict_json
 
@@ -116,6 +117,23 @@ func strOf*(node: JsonNode; key: string; default = ""): string {.raises: [].} =
   if node.isNil or node.kind != JObject: return default
   let v = node{key}
   if v.isNil or v.kind != JString: default else: v.getStr()
+
+func certificateBackend*(cert: JsonNode): string {.raises: [].} =
+  ## Observable backend label for a certificate (manifest `certs[].backend`).
+  ## An explicit non-empty legacy `backend` field wins; otherwise the label is
+  ## derived from stored evidence: z3Passed / leanVerified plus an embedded
+  ## leanSource. A certificate with no observable backend evidence yields ""
+  ## (fail-closed at export/verify).
+  let recorded = strOf(cert, "backend")
+  if recorded.len > 0:
+    return recorded
+  let ev = certificateEvidenceFromJson(cert)
+  let z3 = ev.z3Passed
+  let lean = ev.leanVerified and strOf(cert, "leanSource").len > 0
+  if z3 and lean: "lean+z3"
+  elif z3: "z3-only"
+  elif lean: "lean-only"
+  else: ""
 
 func intOf*(node: JsonNode; key: string; default = -1): int {.raises: [].} =
   if node.isNil or node.kind != JObject: return default

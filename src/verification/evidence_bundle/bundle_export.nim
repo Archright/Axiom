@@ -283,7 +283,7 @@ func certEntryFor(cert: VaultCert; subjectId, canonicalProposition: string): Jso
   result["sha256"] = %sha256Hex(cert.bytes)
   result["status"] = %strOf(cert.node, "status")
   result["axiomsUsed"] = axioms
-  result["backend"] = %strOf(cert.node, "backend")
+  result["backend"] = %certificateBackend(cert.node)
   result["leanSourceDigest"] = %cert.leanSourceHash
   result["artifactIdentity"] = %canonicalKaaArtifactIdentity(strOf(cert.node, "canonicalKaa"))
 
@@ -292,6 +292,8 @@ proc validateSelectedCert(cert: VaultCert; canonicalProposition: string): Result
   let status = strOf(node, "status")
   if status notin VerifiedStatuses:
     return err("certificate status is not verified: " & status)
+  if certificateBackend(node).len == 0:
+    return err("certificate carries no observable backend evidence")
   if not statusConsistentWithEvidence(node):
     return err("certificate status is stronger than its stored evidence (P0)")
   let leanSource = strOf(node, "leanSource")

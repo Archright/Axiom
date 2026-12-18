@@ -1018,11 +1018,14 @@ proc runBatchVerification*(
   block unitEvidenceProjection:
     var unitEvidence = newJObject()
     for r in irResults:
+      let modulePath = normalizeScopeModulePath(r.modulePath)
       if not capture.isNil and r.verifiedClaim.isSome and r.carrierName.isNone:
-        capture.observeAttemptClaim(normalizeScopeModulePath(r.modulePath) & "::" & r.funcName,
+        capture.observeAttemptClaim(modulePath & "::" & r.funcName,
           r.proofSourceSha256, r.verifiedClaim.get, r.evidence)
-      let key = r.modulePath & "::" & r.funcName
-      if key.len <= 2 or unitEvidence.hasKey(key):
+      if modulePath.len == 0 or r.funcName.len == 0:
+        continue
+      let key = modulePath & "::" & r.funcName
+      if unitEvidence.hasKey(key):
         continue
       var node = newJObject()
       if r.verifiedClaim.isSome:
@@ -1038,6 +1041,7 @@ proc runBatchVerification*(
         var canonicalEvidence = %*{
           "obligationId": ev.cleObligationId(),
           "propositionHash": ev.clePropositionHash(),
+          "evidenceId": ev.evidenceId(),
           "leanSourceHash": ev.cleLeanSourceHash(),
           "kaaDigest": ev.cleKaaDigest(),
           "toolchainFingerprint": ev.cleToolchainFingerprint()}
