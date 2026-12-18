@@ -374,17 +374,19 @@ The `closure-filtered variants` column in the table denotes candidates that pass
 
 이 금지 목록은 추후 Open Issue 해결 시에만 변경 가능하며, 변경 시 반드시 본 문서의 해당 항목을 갱신하고 변경 사유를 기록해야 한다.
 
-#### 7.10.11 Kernel 정규화 규칙
+#### 7.10.11 Kernel normalization and assurance-monotonicity gate
 
-`ax cert reconcile`는 reference certificate의 kernel 필드를 legacy metadata에 대해 표준화한다:
+`ax cert reconcile` canonicalizes the `kernel` field of a reference certificate against legacy metadata:
 
-| 조건 | kernel |
+| condition | normalized kernel |
 |---|---|
-| `certZ3Candidate` + `leanCompilerVerified=true` | `kernel=false` |
+| `certZ3Candidate` + `leanCompilerVerified=true` | target `kernel=false` (refused if stored `kernel=true`) |
 | `certGreen` / `certLeanVerified` / `certDualVerified` + `leanCompilerVerified=true` | `kernel=true` |
+| any other status or `leanCompilerVerified=false` | `kernel=false` |
+
+**Assurance-monotonicity gate (DEBT#443).** Canonicalization must never silently lower recorded assurance. If the source record carries `kernel=true` and the normalized target is `false`, reconstruction fails closed (`ProjectionError`; no canonical bytes are emitted and no vault write occurs) instead of producing a downgraded certificate. A recorded `kernel=false` that normalizes to `true` is the legacy-metadata canonicalization of the authority fields (`status`, `leanCompilerVerified`), not a decrease.
 
 > **This rule canonicalizes legacy metadata; it does not redefine kernel semantics.**
-> 이 규칙은 legacy metadata를 표준화할 뿐, kernel 의미를 재정의하지 않는다.
 
 #### 7.10.12 --cert 스코핑 및 trackedCertName replace-in-place 세마닉스
 
