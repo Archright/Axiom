@@ -459,6 +459,109 @@ suite "run-level verdict (VDA, INV-X1 inversion)":
     check decided.verdict == vrPass
     check decided.basis == rbProven  # genuine KAA evidence exists → PROVEN
 
+  test "inductive_valid solver candidate is attempted/unverified, never PASS(PROVEN)":
+    let waves = @[makeWave(@[makeNodeReport(UnitA, "inductive_valid")])]
+    let elig = makeEligibility([(UnitA, ProofCandidate)])
+    let acc = reduceRunAccounting(waves, elig)
+    check acc.requiredCount == 1
+    check acc.satisfiedCount == 0
+    check acc.satisfiedByFresh == 0
+    check acc.pendingCount == 1
+    check acc.attemptedCount == 1
+    check acc.freshExecutionCount == 1
+    check acc.units[0].verificationOutcome == voPending
+    check acc.units[0].satisfactionSource == ssNone
+    check acc.units[0].executionEvidence == eeAttempted
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+    check gateVerdictProjection(decided) == gvFail
+    let j = runOutcomeToJson(decided)
+    check j["verdict"].getStr() == "INCONCLUSIVE"
+    check j["basis"].getStr() == "NONE"
+    check j["gateVerdict"].getStr() == "FAIL"
+
+  test "mixed verified + inductive_valid candidate → INCONCLUSIVE, never PASS(PROVEN)":
+    let waves = @[makeWave(@[makeNodeReport(UnitA, "verified"),
+                             makeNodeReport(UnitB, "inductive_valid")])]
+    let elig = makeEligibility([(UnitA, ProofCandidate), (UnitB, ProofCandidate)])
+    let acc = reduceRunAccounting(waves, elig)
+    check acc.requiredCount == 2
+    check acc.satisfiedByFresh == 1
+    check acc.pendingCount == 1
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+
+  test "serial-style and parallel-style candidate rows classify identically":
+    let serialRow = makeNodeReport(UnitA, "inductive_valid")
+    let parallelRow = %*{"nodeId": UnitA, "status": "inductive_valid",
+      "cacheHit": false, "assuranceTier": "z3-verified",
+      "tierResolution": "resolved", "dependencyDepth": 0}
+    let elig = makeEligibility([(UnitA, ProofCandidate)])
+    let serialAcc = reduceRunAccounting(@[makeWave(@[serialRow])], elig)
+    let parallelAcc = reduceRunAccounting(@[makeWave(@[parallelRow])], elig)
+    check $serialAcc.units == $parallelAcc.units
+    check serialAcc.satisfiedByFresh == 0
+    check parallelAcc.satisfiedByFresh == 0
+    check serialAcc.pendingCount == 1
+    check parallelAcc.pendingCount == 1
+    check serialAcc.freshExecutionCount == 1
+    check parallelAcc.freshExecutionCount == 1
+
+  test "restore re-derives verdict counts from rehydrated unit rows":
+    let account = %*{
+      "requiredCount": 1, "notRequiredCount": 0, "unresolvedDecisionCount": 0,
+      "satisfiedCount": 1, "unsatisfiedCount": 0, "pendingCount": 0,
+      "contestedCount": 0, "satisfiedByFresh": 1, "satisfiedByReused": 0,
+      "preSievedCount": 0, "attemptedCount": 1, "notAttemptedCount": 0,
+      "freshExecutionCount": 1, "executedCount": 1,
+      "proofFailedCount": 0, "timeoutUnsatCount": 0,
+      "reuseEligibleRowCount": 0, "reuseRejectedRowCount": 0,
+      "anomalies": [], "derivations": [],
+      "units": [%*{"unitId": UnitA, "requirementDecision": "REQUIRED",
+                   "verificationOutcome": "PENDING",
+                   "consistency": "CONSISTENT",
+                   "executionEvidence": "ATTEMPTED",
+                   "satisfactionSource": "NONE"}]
+    }
+    let acc = runAccountingFromJson(account)
+    check acc.requiredCount == 1
+    check acc.pendingCount == 1
+    check acc.satisfiedCount == 0
+    check acc.satisfiedByFresh == 0
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+
+  test "restore unsatisfied rows without stored split fail closed to INCONCLUSIVE":
+    let account = %*{
+      "requiredCount": 1, "notRequiredCount": 0, "unresolvedDecisionCount": 0,
+      "satisfiedCount": 0, "unsatisfiedCount": 0, "pendingCount": 0,
+      "contestedCount": 0, "satisfiedByFresh": 0, "satisfiedByReused": 0,
+      "preSievedCount": 0, "attemptedCount": 1, "notAttemptedCount": 0,
+      "freshExecutionCount": 1, "executedCount": 1,
+      "proofFailedCount": 0, "timeoutUnsatCount": 0,
+      "reuseEligibleRowCount": 0, "reuseRejectedRowCount": 0,
+      "anomalies": [], "derivations": [],
+      "units": [%*{"unitId": UnitA, "requirementDecision": "REQUIRED",
+                   "verificationOutcome": "UNSATISFIED",
+                   "consistency": "CONSISTENT",
+                   "executionEvidence": "ATTEMPTED",
+                   "satisfactionSource": "NONE"}]
+    }
+    let acc = runAccountingFromJson(account)
+    check acc.unsatisfiedCount == 1
+    check acc.proofFailedCount == 0
+    check acc.timeoutUnsatCount == 1
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+
 # ── 6. REUSED 5-condition per-row re-verification ──────────────────
 
 suite "REUSED basis — 5-condition per-row re-verification":

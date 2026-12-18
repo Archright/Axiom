@@ -229,7 +229,8 @@ func deriveDecision(eligibility: JsonNode; unitId: string): RequirementDecision 
 func statusToOutcome(status: string): VerificationOutcome {.raises: [].} =
   ## Runtime verdict → VerificationOutcome. Only meaningful for REQUIRED units.
   case status
-  of "verified", "inductive_valid": voSatisfied
+  of "verified": voSatisfied
+  of "inductive_valid": voPending
   of "failed", "timeout": voUnsatisfied
   else: voPending  # no_obligation / not_verifiable / pre_sieved / blocked / skipped / vacuous / unknown
 
@@ -605,6 +606,46 @@ func demoteRestoredReusedUnits*(
       ra{"anomalies"},
       "restored state identity not re-validated — " & reval.reasons.join("; "))
 
+func demoteRestoredCandidateUnits*(stateJson: JsonNode): int {.raises: [].} =
+  result = 0
+  if stateJson.isNil or stateJson.kind != JObject: return
+  let ra = stateJson{"runAccounting"}
+  if ra.isNil or ra.kind != JObject: return
+  let units = ra{"units"}
+  if units.isNil or units.kind != JArray: return
+  let persistedRows = stateJson{"nodeReports"}
+  var anomalies: seq[string] = @[]
+  for row in units.elems:
+    if row.isNil or row.kind != JObject: continue
+    if safeGetStr(row, "requirementDecision") != $rdRequired: continue
+    if safeGetStr(row, "verificationOutcome") != $voSatisfied: continue
+    if safeGetStr(row, "satisfactionSource") != $ssFresh: continue
+    let uid = safeGetStr(row, "unitId")
+    if uid.len == 0: continue
+    var sawRow = false
+    var sawVerified = false
+    if not persistedRows.isNil and persistedRows.kind == JArray:
+      for persisted in persistedRows.elems:
+        if persisted.isNil or persisted.kind != JObject: continue
+        if safeGetStr(persisted, "nodeId") != uid: continue
+        sawRow = true
+        if not safeGetBool(persisted, "cacheHit") and
+            safeGetStr(persisted, "status") == "verified":
+          sawVerified = true
+          break
+    if not sawRow or sawVerified: continue
+    row["verificationOutcome"] = %($voPending)
+    row["satisfactionSource"] = %($ssNone)
+    anomalies.add("FRESH basis not established for unit " & uid &
+      " (persisted node rows carry no verified execution)")
+    inc result
+  if result > 0:
+    ra["satisfiedCount"] = %max(0, safeGetInt(ra, "satisfiedCount") - result)
+    ra["satisfiedByFresh"] = %max(0, safeGetInt(ra, "satisfiedByFresh") - result)
+    ra["pendingCount"] = %(safeGetInt(ra, "pendingCount") + result)
+    for anomaly in anomalies:
+      ra["anomalies"] = %appendSortedUniqueAnomaly(ra{"anomalies"}, anomaly)
+
 func decisionFromStr(s: string): RequirementDecision {.raises: [].} =
   case s
   of $rdRequired: rdRequired
@@ -646,6 +687,52 @@ func stringSeq(node: JsonNode; key: string): seq[string] {.raises: [].} =
   for item in arr.elems:
     if item.kind == JString: result.add(item.getStr())
 
+func rederiveUnitDerivedCounts(acc: var RunAccounting) {.raises: [].} =
+  var requiredCount = 0
+  var notRequiredCount = 0
+  var unresolvedDecisionCount = 0
+  var satisfiedCount = 0
+  var unsatisfiedCount = 0
+  var pendingCount = 0
+  var contestedCount = 0
+  var satisfiedByFresh = 0
+  var satisfiedByReused = 0
+  var preSievedCount = 0
+  var attemptedCount = 0
+  var notAttemptedCount = 0
+  for u in acc.units:
+    case u.requirementDecision
+    of rdRequired: inc requiredCount
+    of rdNotRequired: inc notRequiredCount
+    of rdUnresolved: inc unresolvedDecisionCount
+    if u.requirementDecision == rdRequired:
+      case u.verificationOutcome
+      of voSatisfied: inc satisfiedCount
+      of voUnsatisfied: inc unsatisfiedCount
+      of voPending: inc pendingCount
+    if u.consistency == csContested:
+      inc contestedCount
+    case u.satisfactionSource
+    of ssFresh: inc satisfiedByFresh
+    of ssReused: inc satisfiedByReused
+    of ssPreSieved: inc preSievedCount
+    of ssNone: discard
+    case u.executionEvidence
+    of eeAttempted: inc attemptedCount
+    of eeNotAttempted: inc notAttemptedCount
+  acc.requiredCount = requiredCount
+  acc.notRequiredCount = notRequiredCount
+  acc.unresolvedDecisionCount = unresolvedDecisionCount
+  acc.satisfiedCount = satisfiedCount
+  acc.unsatisfiedCount = unsatisfiedCount
+  acc.pendingCount = pendingCount
+  acc.contestedCount = contestedCount
+  acc.satisfiedByFresh = satisfiedByFresh
+  acc.satisfiedByReused = satisfiedByReused
+  acc.preSievedCount = preSievedCount
+  acc.attemptedCount = attemptedCount
+  acc.notAttemptedCount = notAttemptedCount
+
 func runAccountingFromJson*(node: JsonNode): RunAccounting {.raises: [].} =
   ## Read-path mirror of `toJson`: re-hydrate a persisted `runAccounting` block
   ## into the typed reducer output, so the verdict authority can be handed the
@@ -662,18 +749,6 @@ func runAccountingFromJson*(node: JsonNode): RunAccounting {.raises: [].} =
   ## a document whose demoted rows disagree with its own stored projections
   ## claim completeness it no longer has.
   if node.isNil or node.kind != JObject: return
-  result.requiredCount = safeGetInt(node, "requiredCount")
-  result.notRequiredCount = safeGetInt(node, "notRequiredCount")
-  result.unresolvedDecisionCount = safeGetInt(node, "unresolvedDecisionCount")
-  result.satisfiedCount = safeGetInt(node, "satisfiedCount")
-  result.unsatisfiedCount = safeGetInt(node, "unsatisfiedCount")
-  result.pendingCount = safeGetInt(node, "pendingCount")
-  result.contestedCount = safeGetInt(node, "contestedCount")
-  result.satisfiedByFresh = safeGetInt(node, "satisfiedByFresh")
-  result.satisfiedByReused = safeGetInt(node, "satisfiedByReused")
-  result.preSievedCount = safeGetInt(node, "preSievedCount")
-  result.attemptedCount = safeGetInt(node, "attemptedCount")
-  result.notAttemptedCount = safeGetInt(node, "notAttemptedCount")
   result.freshExecutionCount = safeGetInt(node, "freshExecutionCount")
   result.executedCount = safeGetInt(node, "executedCount")
   result.proofFailedCount = safeGetInt(node, "proofFailedCount")
@@ -694,6 +769,10 @@ func runAccountingFromJson*(node: JsonNode): RunAccounting {.raises: [].} =
         executionEvidence: evidenceFromStr(safeGetStr(row, "executionEvidence")),
         satisfactionSource: sourceFromStr(safeGetStr(row, "satisfactionSource"))
       ))
+  rederiveUnitDerivedCounts(result)
+  if result.unsatisfiedCount > result.proofFailedCount + result.timeoutUnsatCount:
+    result.timeoutUnsatCount += result.unsatisfiedCount -
+      (result.proofFailedCount + result.timeoutUnsatCount)
   result.runOutcome = projectRawCompleteness(result)
 
 # ---------------------------------------------------------------------------
@@ -937,8 +1016,8 @@ func reduceRunAccounting*(
     "(canonical OGR authority — backends do not decide obligation existence); " &
     "units without a basis are UNRESOLVED, never NOT_REQUIRED")
   derivations.add("VerificationOutcome is defined only for REQUIRED units; " &
-    "runtime statuses verified/inductive_valid → SATISFIED, failed/timeout → UNSATISFIED, " &
-    "no_obligation/not_verifiable/pre_sieved/blocked/skipped/vacuous/absent → PENDING; " &
+    "runtime status verified → SATISFIED, inductive_valid solver candidate → PENDING (attempted/unverified), " &
+    "failed/timeout → UNSATISFIED, no_obligation/not_verifiable/pre_sieved/blocked/skipped/vacuous/absent → PENDING; " &
     "cacheHit=true rows are SATISFIED (REUSED) only when the replay record passes the " &
     "5-condition re-verification (subject fingerprint, execution-bundle fingerprint, " &
     "execution-config digest, artifact content digest, toolchain identity) against the " &
