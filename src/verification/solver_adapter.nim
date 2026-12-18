@@ -90,44 +90,34 @@ func extractCertificate(raw: string): string {.raises: [].} =
   ""
 
 func classifyOutput(raw: string; exitCode: int; elapsedMs: int; timeoutMs: int): SolverStatus {.raises: [].} =
-  ## Determine solver status from raw combined output, the observed process exit
-  ## code, and elapsed time. Scans whitespace-separated tokens; a bare
-  ## sat/unsat/unknown token decides.
-  ##
-  ## SAT is minted only through the trusted discriminators (DECISION-0824/0825/
-  ## 0826): `solverResponse(raw, exitCode) == srSat` holds only when the stream
-  ## carries no `(error ...)` response, the first exact verdict token is `sat`,
-  ## and the exit code is 0. An error-bearing stream that also prints a bare
-  ## `sat` — Z3 answers a refused command with `(error …)` on stdout and still
-  ## answers the following `(check-sat)` (calcDynamicTimeoutCore incident) —
-  ## therefore lands on `sosUnknown`, never on `sosSat`. UNSAT keeps its
-  ## position: this predicate gates the SAT mint only, so clean streams are
-  ## byte-identical.
+  ## Determine solver status from the designated decision stream, the observed
+  ## process exit code, and elapsed time. Every decision goes through the one
+  ## trusted discriminator (DECISION-0824/0825/0826): `solverResponse(raw,
+  ## exitCode)` holds only when the stream carries no `(error ...)` response,
+  ## the first exact verdict token is sat/unsat/unknown, and the exit code is 0.
+  let response = solverResponse(raw, exitCode)
+  if response == srUnsat: return sosUnsat
+  if response == srSat: return sosSat
+  if response == srUnknown: return sosUnknown
   for line in raw.splitLines():
     let trimmed = line.strip()
-    if trimmed.len == 0:
-      continue
-    if trimmed.startsWith("("):
-      # parenthesized clause/certificate line — not a status marker
+    if trimmed.len == 0 or trimmed.startsWith("("):
       continue
     let lower = trimmed.toLowerAscii()
-    if lower == "unsat":
-      return sosUnsat
-    if lower == "sat":
-      if solverResponse(raw, exitCode) == srSat:
-        return sosSat
-      return sosUnknown
-    if lower == "unknown":
-      return sosUnknown
     if lower.contains("timeout"):
       return sosTimeout
     if lower.contains("resource"):
       return sosResourceLimit
-    if lower.startsWith("(error") or lower.startsWith("error"):
-      continue
   result = sosUnknown
   if elapsedMs >= timeoutMs:
     result = sosTimeout
+
+func decisionInputFor(adapter: SolverAdapter; chcScript: string): string {.raises: [].} =
+  if adapter.printCertificate and not chcScript.contains("(query "):
+    return chcScript
+  if adapter.printCertificate and not chcScript.contains(":fp.print_certificate"):
+    return "(set-option :fp.print_certificate true)\n" & chcScript
+  chcScript
 
 proc solve*(adapter: SolverAdapter; chcScript: string): SolverOutcome {.raises: [].} =
   ## Run the Spacer CHC pipeline via `adapter.z3Path -in -smt2`.
@@ -139,26 +129,7 @@ proc solve*(adapter: SolverAdapter; chcScript: string): SolverOutcome {.raises: 
   ## inductive-invariant certificate is emitted by the `(query ...)` command
   ## when `:fp.print_certificate` is set. It is NOT retrieved via `(get-answer)`.
   ## So we set the option and rely on a `(query ...)` command being present.
-  var fullInput: string
-  if adapter.printCertificate and not chcScript.contains("(query "):
-    # No HORN query command — leave the script untouched (evidence queries are
-    # assert-based and have no `error` relation to query).
-    fullInput = chcScript
-  else:
-    if adapter.printCertificate and not chcScript.contains(":fp.print_certificate"):
-      fullInput = "(set-option :fp.print_certificate true)\n" & chcScript
-    else:
-      fullInput = chcScript
-
-  # S4 counterexample capture: for assert-based scripts, issue Z3's official
-  # `(get-model)` so a SAT answer carries the concrete variable assignment
-  # (`(define-fun ...)` bindings). After `unsat` the command replies with an
-  # `(error ...)` S-expression, which extractCertificate skips and
-  # classifyOutput ignores — the UNSAT path is byte-identical. Cost is zero
-  # on UNSAT; capture happens only when the answer is SAT.
-  if fullInput.contains("(check-sat)") and not fullInput.contains("(get-model)"):
-    fullInput.add("\n(get-model)")
-
+  let fullInput = decisionInputFor(adapter, chcScript)
   let start = getTime()
   var output = ""
   var exitCode: int
@@ -191,11 +162,23 @@ proc solve*(adapter: SolverAdapter; chcScript: string): SolverOutcome {.raises: 
     if cert.len > 0:
       # Keep the raw inductive-property expression for the canonical state relation.
       outcome.certificate.predicateInvariants[canonicalStateRelationKey] = cert
+  var evidenceOutput = output
+  if status == sosSat and fullInput.contains("(check-sat)") and
+      not fullInput.contains("(get-model)"):
+    var modelOutput = ""
+    var modelExit = 0
+    try:
+      (modelOutput, modelExit) = execCmdEx(
+        adapter.z3Path & " -in -smt2",
+        input = fullInput & '\n' & "(get-model)", options = {poStdErrToStdOut})
+    except OSError, IOError:
+      modelExit = QuitFailure
+    evidenceOutput = if solverResponse(modelOutput, modelExit) == srSat:
+      modelOutput else: ""
   if status == sosSat:
-    # S4: carry the concrete model assignment out of the raw blob.
-    outcome.modelBindings = parseModelBindings(output)
-  outcome.certificate.solverMetadata = output
-  outcome.diagnostics = output
+    outcome.modelBindings = parseModelBindings(evidenceOutput)
+  outcome.certificate.solverMetadata = evidenceOutput
+  outcome.diagnostics = if evidenceOutput.len > 0: evidenceOutput else: output
   outcome
 
 func toCandidateEvidence*(oc: SolverOutcome): CandidateEvidence {.raises: [].} =

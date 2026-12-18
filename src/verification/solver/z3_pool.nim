@@ -817,11 +817,11 @@ proc getWorkerPeakMemoryMb(worker: Z3PersistentWorker): int {.axiomEffect: IOEff
 ##
 ## `solverResponse` is therefore deliberately NOT what `result` is read with: it
 ## rejects the whole stream once any `(error ...)` response is present
-## (DECISION-0825), which is the right rule for a VERDICT — a refused script must
-## never score one — and the wrong one for telemetry. `result` reads the answer
-## the way the verdict path reads it (`classifyZ3Output` skips the `(...)`
-## response lines) and keeps the DECISION-0825 gate on the SAT mint, so telemetry
-## can never claim a verdict the verdict path would refuse.
+## (DECISION-0825), which is the right rule for a designated VERDICT query — a
+## refused script must never score one — while the verdict paths now split
+## decision and optional SAT evidence into separate queries. Telemetry keeps the
+## raw pool answer on `result`, keeps the DECISION-0825 gate on the SAT mint, and
+## records the refused-command fact separately on `transport_error`.
 func telemetryResultOf(raw: string): string {.raises: [].} =
   for line in raw.splitLines():
     let trimmed = line.strip()

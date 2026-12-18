@@ -194,40 +194,32 @@ func canonicalize*(model: VerificationModel; config: EncodingConfig): CanonicalM
     identityMap: identityMap
   )
 
-func toCHCAst*(canonical: CanonicalModel): CHCAst {.raises: [].} =
-  var declarations: seq[string] = @[]
-  for rel in canonical.relations:
-    let sorts = rel.parameters.mapIt("(_ BitVec 64)").join(" ")
-    declarations.add("(declare-rel " & rel.relationName & " (" & sorts & "))")
-  declarations.add("(declare-rel error ())")
-  var rules: seq[string] = @[]
-  let stateRelIdx = canonical.relations.findIt(it.relationName == "state")
-  let stateRel = canonical.relations[stateRelIdx]
+func canonicalRules(canonical: CanonicalModel;
+    stateRel: CanonicalRelation): seq[string] {.raises: [].} =
   # Non-vacuous when a derived exit safety exists (property or semantic
   # obligation) — otherwise no `error` reachability rule would make the query
   # trivially `unsat` and prove nothing (§0.9 Anti-Theater).
   let hasSafety = canonical.derivedSafetySmt.isSome or canonical.obligations.len > 0
   if hasSafety and canonical.states.len > 0:
     let initSmts = canonical.initExprs.mapIt(irExprToSmt(it)).join(" ")
-    rules.add("(rule (state " & initSmts & "))")
+    result.add("(rule (state " & initSmts & "))")
     var transitionRules: seq[tuple[key: string, rule: string]] = @[]
-    var builder = newTransitionFormulaBuilder(stateRel.parameters.mapIt(it.canonicalName))
+    var builder = newTransitionFormulaBuilder(stateRel.parameters.mapIt(it.originalName))
     for tr in canonical.transitions:
       var freshBase = 0
       let guardSmtVal = guardSmt(tr)
       let formula = buildTransitionFormula(builder, tr, freshBase)
-      let preArgs = stateRel.parameters.mapIt(it.canonicalName)
+      let preArgs = stateRel.parameters.mapIt(it.originalName)
       let postArgs = formula.postArgs.mapIt(it.nextSmt)
-      let guardKey = guardSmtVal
       let updateKey = formula.postArgs.mapIt(it.stateVar & "=" & it.nextSmt).join(";")
-      let id = transitionIdentityOf(tr, guardKey, updateKey)
+      let id = transitionIdentityOf(tr, guardSmtVal, updateKey)
       let key = canonicalKey(id)
       transitionRules.add((key, "(rule (=> (and (state " & preArgs.join(" ") & ") " & guardSmtVal & ") (state " & postArgs.join(" ") & ")))"))
     transitionRules.sort(proc(a, b: tuple[key: string, rule: string]): int = cmp(a.key, b.key))
     for tr in transitionRules:
-      rules.add(tr.rule)
+      result.add(tr.rule)
     var obligationRules: seq[tuple[key: string, rule: string]] = @[]
-    let stateArgs = stateRel.parameters.mapIt(it.canonicalName).join(" ")
+    let stateArgs = stateRel.parameters.mapIt(it.originalName).join(" ")
     # Derived exit-safety: error when the safety property is VIOLATED at the
     # exit boundary — `(state) ∧ ¬exitGuard ∧ ¬safety → error`. This matches the
     # legacy encoder's obligation semantics and is non-vacuous.
@@ -246,17 +238,24 @@ func toCHCAst*(canonical: CanonicalModel): CHCAst {.raises: [].} =
       obligationRules.add((sortKey, "(rule (=> (and " & cond.join(" ") & ") error))"))
     obligationRules.sort(proc(a, b: tuple[key: string, rule: string]): int = cmp(a.key, b.key))
     for obl in obligationRules:
-      rules.add(obl.rule)
-  let query = "(query error)"
-  let checkSat = "(check-sat)"
-  let getModel = ""
+      result.add(obl.rule)
+
+func toCHCAst*(canonical: CanonicalModel): CHCAst {.raises: [].} =
+  var declarations: seq[string] = @[]
+  for rel in canonical.relations:
+    let sorts = rel.parameters.mapIt("(_ BitVec 64)").join(" ")
+    declarations.add("(declare-rel " & rel.relationName & " (" & sorts & "))")
+  declarations.add("(declare-rel error ())")
+  for st in canonical.states:
+    declarations.add("(declare-var " & st.name & " " & irTypeToSmt(st.irType) & ")")
+  let stateRel = canonical.relations[canonical.relations.findIt(it.relationName == "state")]
   CHCAst(
     prelude: hornPrelude,
     declarations: declarations,
-    rules: rules,
-    query: query,
-    checkSat: checkSat,
-    getModel: getModel
+    rules: canonicalRules(canonical, stateRel),
+    query: "(query error)",
+    checkSat: "(check-sat)",
+    getModel: ""
   )
 
 func serialize*(ast: CHCAst): string {.raises: [].} =

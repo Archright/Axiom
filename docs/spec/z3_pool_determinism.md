@@ -211,10 +211,11 @@ Z3's `:memory` option cannot be recovered from.
 Two independent facts live in a response stream, and the row records them on two
 axes (issue #349, schema `axiom-z3-telemetry/2`):
 
-- `result` — the ⟨check_sat_response⟩ the solver gave. It is read the way the
-  verdict path reads it (`classifyZ3Output` skips the `(...)` response lines) and
-  keeps the DECISION-0825 gate on the SAT mint, so telemetry can never claim a
-  verdict the verdict path would refuse.
+- `result` — the ⟨check_sat_response⟩ recorded from the raw pool stream
+  (`telemetryResultOf`; the verdict path itself now uses the strict
+  `solverResponse` on a designated, model-free decision query and keeps SAT
+  evidence in a separate optional query). A refused SAT still cannot be
+  recorded as `sat`.
 - `transport_error` — `"error-response"` when the raw stream carried an SMT-LIB
   ⟨error_response⟩ (Z3 refused a command), else `""`. Z3 answers `(get-model)`
   after `unsat` with `(error "… model is not available")`; the answer is still
