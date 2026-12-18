@@ -623,11 +623,79 @@ func isEligibleReferenceCert*(json: JsonNode): bool {.raises: [].} =
   let fn = json.getOrDefault("functionName").getStr("")
   mp.len > 0 or fn.len > 0
 
+type
+  CertScopeMatchKind* = enum
+    csmNone
+    csmExact
+    csmPrefix
+
+  CertScopeEntry* = object
+    path*: string
+    irHash*: string
+
+  CertScopeResolutionOutcome* = enum
+    csrNotFound
+    csrSelected
+    csrAmbiguous
+
+  CertScopeResolution* = object
+    case outcome*: CertScopeResolutionOutcome
+    of csrNotFound:
+      discard
+    of csrSelected:
+      selectedPath*: string
+    of csrAmbiguous:
+      matchCount*: int
+
+func certScopeMatchKind*(filename, irHash, value: string): CertScopeMatchKind {.raises: [].} =
+  ## Canonical --cert scope predicate shared by the CLI and the resolver:
+  ## exact match on the tracked basename (without .json) or content irHash,
+  ## otherwise a prefix candidate on either. An empty scope never matches.
+  if value.len == 0:
+    return csmNone
+  let base = splitFile(filename).name
+  if base == value or irHash == value:
+    return csmExact
+  if base.startsWith(value) or irHash.startsWith(value):
+    return csmPrefix
+  csmNone
+
 func certScopedMatch*(filename, irHash, value: string): bool {.raises: [].} =
   ## Return true when the cert's basename (no .json extension)
-  ## or its irHash equals the --cert scope value.
-  let base = splitFile(filename).name
-  base == value or irHash == value
+  ## or its irHash matches the --cert scope value (exact or prefix).
+  certScopeMatchKind(filename, irHash, value) != csmNone
+
+func resolveCertScope*(
+  entries: openArray[CertScopeEntry];
+  value: string
+): CertScopeResolution {.raises: [].} =
+  ## Resolve --cert to at most one tracked reference certificate. Exact
+  ## matches take precedence; a unique prefix match on basename or irHash is
+  ## accepted only when there is no exact match. Multiple matches at the
+  ## deciding level are ambiguous (fail closed); zero matches is not found.
+  var exactCount = 0
+  var exactPath = ""
+  var prefixCount = 0
+  var prefixPath = ""
+  for entry in entries:
+    case certScopeMatchKind(entry.path, entry.irHash, value)
+    of csmExact:
+      inc exactCount
+      exactPath = entry.path
+    of csmPrefix:
+      inc prefixCount
+      prefixPath = entry.path
+    of csmNone:
+      discard
+  if exactCount == 1:
+    return CertScopeResolution(outcome: csrSelected, selectedPath: exactPath)
+  if exactCount > 1:
+    return CertScopeResolution(outcome: csrAmbiguous, matchCount: exactCount)
+  if prefixCount == 1:
+    return CertScopeResolution(outcome: csrSelected, selectedPath: prefixPath)
+  if prefixCount > 1:
+    return CertScopeResolution(outcome: csrAmbiguous, matchCount: prefixCount)
+  CertScopeResolution(outcome: csrNotFound)
 
 proc allResolved*(projections: seq[ReferenceCertProjection]): bool {.raises: [].} =
   ## Return true only when every projection is rpoResolved

@@ -1038,7 +1038,7 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     }
     check isEligibleReferenceCert(certNode) == true
 
-  # ── (v) --cert scoping: certScopedMatch predicate ──
+  # ── (v) --cert scoping: certScopedMatch predicate and resolver ──
   test "certScopedMatch selects only the matching cert by basename or irHash":
     # basename match: "ir-abc123" == value "ir-abc123" (irHash param is "ir-xyz999")
     check certScopedMatch("vault/ir-abc123.json", "ir-xyz999", "ir-abc123") == true
@@ -1050,6 +1050,47 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     check certScopedMatch("vault/ir-abc123.json", "ir-xyz999", "ir-def456") == false
     # no match (genuine): basename "ir-def456" != "ir-zzz999" and irHash "ir-abc123" != "ir-zzz999"
     check certScopedMatch("vault/ir-def456.json", "ir-abc123", "ir-zzz999") == false
+    # prefix matches on either field (uniqueness is enforced by the resolver)
+    check certScopedMatch("vault/ir-abc123.json", "ir-xyz999", "ir-abc") == true
+    check certScopedMatch("vault/ir-abc123.json", "ir-xyz999", "ir-x") == true
+    check certScopedMatch("vault/ir-abc123.json", "ir-xyz999", "ir-d") == false
+    # empty scope never matches
+    check certScopedMatch("vault/ir-abc123.json", "ir-xyz999", "") == false
+    check certScopeMatchKind("vault/ir-abc123.json", "ir-xyz999", "ir-abc123") == csmExact
+    check certScopeMatchKind("vault/ir-abc123.json", "ir-xyz999", "ir-abc") == csmPrefix
+    check certScopeMatchKind("vault/ir-abc123.json", "ir-xyz999", "zzz") == csmNone
+
+  test "resolveCertScope enforces exact precedence, unique prefix, ambiguity, and not found":
+    let entries = @[
+      CertScopeEntry(path: "vault/abc.json", irHash: "hash-other"),
+      CertScopeEntry(path: "vault/abcdef.json", irHash: "abc-hash")]
+    # Exact match on one cert takes precedence over a prefix match on another.
+    let exact = resolveCertScope(entries, "abc")
+    check exact.outcome == csrSelected
+    check exact.selectedPath == "vault/abc.json"
+    # No exact match: a unique prefix on basename or irHash resolves.
+    let unique = resolveCertScope(entries, "abcd")
+    check unique.outcome == csrSelected
+    check unique.selectedPath == "vault/abcdef.json"
+    # Multiple prefix matches at the deciding level fail closed.
+    let ambiguousPrefix = resolveCertScope(entries, "a")
+    check ambiguousPrefix.outcome == csrAmbiguous
+    check ambiguousPrefix.matchCount == 2
+    # Multiple exact matches (basename on one, irHash on another) fail closed.
+    let exactCollision = @[
+      CertScopeEntry(path: "vault/abc.json", irHash: "hash-one"),
+      CertScopeEntry(path: "vault/other.json", irHash: "abc")]
+    let ambiguousExact = resolveCertScope(exactCollision, "abc")
+    check ambiguousExact.outcome == csrAmbiguous
+    check ambiguousExact.matchCount == 2
+    # A single cert matching on both basename and irHash counts once.
+    let sameCert = @[CertScopeEntry(path: "vault/dup.json", irHash: "dup-hash")]
+    let dup = resolveCertScope(sameCert, "dup")
+    check dup.outcome == csrSelected
+    check dup.selectedPath == "vault/dup.json"
+    # Empty and absent scopes are not found.
+    check resolveCertScope(entries, "").outcome == csrNotFound
+    check resolveCertScope(entries, "zzz").outcome == csrNotFound
 
   test "legacy reconcile --cert selects the same tracked target by filename or irHash prefix":
     let workspace = createTempDir("axiom_cert_prefix_", "")
@@ -1101,6 +1142,22 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     check not distractorTrackedName.startsWith(byIrHash)
     check not distractorIrHash.startsWith(byIrHash)
     let originalTarget = readFile(targetPath)
+    let scopeEntries = @[
+      CertScopeEntry(path: targetPath, irHash: targetIrHash),
+      CertScopeEntry(path: vault / (distractorTrackedName & ".json"),
+                     irHash: distractorIrHash)]
+    let byFilenameScope = resolveCertScope(scopeEntries, byFilename)
+    check byFilenameScope.outcome == csrSelected
+    check byFilenameScope.selectedPath == targetPath
+    let byIrHashScope = resolveCertScope(scopeEntries, byIrHash)
+    check byIrHashScope.outcome == csrSelected
+    check byIrHashScope.selectedPath == targetPath
+    let distractorScope = resolveCertScope(scopeEntries, distractorTrackedName[0 ..< 8])
+    check distractorScope.outcome == csrSelected
+    check distractorScope.selectedPath == vault / (distractorTrackedName & ".json")
+    check resolveCertScope(scopeEntries, "absent").outcome == csrNotFound
+    check certScopedMatch(targetPath, targetIrHash, byFilename) == true
+    check certScopedMatch(targetPath, targetIrHash, byIrHash) == true
     let journalBefore = listCommitIds(workspace)
     require journalBefore.isOk()
     check runCertCli(@["reconcile", "--check", "--cert", byFilename]) == 1
@@ -1111,6 +1168,161 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     let journalAfter = listCommitIds(workspace)
     require journalAfter.isOk()
     check journalAfter.value == journalBefore.value
+
+  test "ambiguous --cert prefix fails closed for check and apply without mutation":
+    let workspace = createTempDir("axiom_cert_ambiguous_", "")
+    let savedDir = getCurrentDir()
+    let savedRoot = getEnv("AXIOM_ROOT", "")
+    let hadRoot = existsEnv("AXIOM_ROOT")
+    let savedState = getEnv("AXIOM_STATE_DIR", "")
+    let hadState = existsEnv("AXIOM_STATE_DIR")
+    defer:
+      setCurrentDir(savedDir)
+      if hadRoot: putEnv("AXIOM_ROOT", savedRoot) else: delEnv("AXIOM_ROOT")
+      if hadState: putEnv("AXIOM_STATE_DIR", savedState) else: delEnv("AXIOM_STATE_DIR")
+      removeDir(workspace)
+    writeFile(workspace / ".axiom_root", "")
+    putEnv("AXIOM_ROOT", workspace)
+    putEnv("AXIOM_STATE_DIR", workspace)
+    setCurrentDir(workspace)
+    createDir(workspace / "src")
+    let sharedPrefix = "scope678shared"
+    let moduleA = "src/scope_ambig_a.nim"
+    let moduleB = "src/scope_ambig_b.nim"
+    let sourceA = "proc scopeAmbigA(x: int): int = x + 1"
+    let sourceB = "proc scopeAmbigB(x: int): int = x + 2"
+    writeFile(workspace / moduleA, sourceA)
+    writeFile(workspace / moduleB, sourceB)
+    let irHashA = sharedPrefix & "-ir-alpha"
+    let irHashB = sharedPrefix & "-ir-beta"
+    let certA = makeCertJson(moduleA, "scopeAmbigA", sourceA, irHashA,
+                             "(assert true)", "unsat")
+    let certB = makeCertJson(moduleB, "scopeAmbigB", sourceB, irHashB,
+                             "(assert true)", "unsat")
+    discard writeJournalRecord(workspace, certA)
+    discard writeJournalRecord(workspace, certB)
+    let vault = workspace / "src" / "verification" / "certificates"
+    createDir(vault)
+    let pathA = vault / (irHashA & ".json")
+    let pathB = vault / (irHashB & ".json")
+    writeFile(pathA, $certA)
+    writeFile(pathB, $certB)
+    let originalA = readFile(pathA)
+    let originalB = readFile(pathB)
+
+    # The shared prefix matches two tracked certs on both filename and irHash.
+    let scopeEntries = @[
+      CertScopeEntry(path: pathA, irHash: irHashA),
+      CertScopeEntry(path: pathB, irHash: irHashB)]
+    check certScopedMatch(pathA, irHashA, sharedPrefix) == true
+    check certScopedMatch(pathB, irHashB, sharedPrefix) == true
+    let resolution = resolveCertScope(scopeEntries, sharedPrefix)
+    check resolution.outcome == csrAmbiguous
+    check resolution.matchCount == 2
+
+    let journalBefore = listCommitIds(workspace)
+    require journalBefore.isOk()
+    var journalDocsBefore: seq[tuple[cid: string, content: string]]
+    for cid in journalBefore.value:
+      journalDocsBefore.add((cid, readFile(commitPath(workspace, cid))))
+
+    check runCertCli(@["reconcile", "--check", "--cert", sharedPrefix]) == 2
+    check readFile(pathA) == originalA
+    check readFile(pathB) == originalB
+    check runCertCli(@["reconcile", "--apply", "--cert", sharedPrefix]) == 2
+    check readFile(pathA) == originalA
+    check readFile(pathB) == originalB
+
+    let journalAfter = listCommitIds(workspace)
+    require journalAfter.isOk()
+    check journalAfter.value == journalBefore.value
+    var journalDocsAfter: seq[tuple[cid: string, content: string]]
+    for cid in journalAfter.value:
+      journalDocsAfter.add((cid, readFile(commitPath(workspace, cid))))
+    check journalDocsAfter == journalDocsBefore
+    var vaultFileCount = 0
+    for kind, path in walkDir(vault):
+      if kind == pcFile: inc vaultFileCount
+    check vaultFileCount == 2
+
+  test "scoped --apply touches only the selected tracked cert in its own claim namespace":
+    let workspace = createTempDir("axiom_cert_scoped_apply_", "")
+    let savedDir = getCurrentDir()
+    let savedRoot = getEnv("AXIOM_ROOT", "")
+    let hadRoot = existsEnv("AXIOM_ROOT")
+    let savedState = getEnv("AXIOM_STATE_DIR", "")
+    let hadState = existsEnv("AXIOM_STATE_DIR")
+    defer:
+      setCurrentDir(savedDir)
+      if hadRoot: putEnv("AXIOM_ROOT", savedRoot) else: delEnv("AXIOM_ROOT")
+      if hadState: putEnv("AXIOM_STATE_DIR", savedState) else: delEnv("AXIOM_STATE_DIR")
+      removeDir(workspace)
+    writeFile(workspace / ".axiom_root", "")
+    putEnv("AXIOM_ROOT", workspace)
+    putEnv("AXIOM_STATE_DIR", workspace)
+    setCurrentDir(workspace)
+    createDir(workspace / "src")
+    let targetModule = "src/scope_apply_target.nim"
+    let targetFunction = "scopeApplyTarget"
+    let targetSource = "proc scopeApplyTarget(x: int): int = x + 1"
+    let otherModule = "src/scope_apply_other.nim"
+    let otherFunction = "scopeApplyOther"
+    let otherSource = "proc scopeApplyOther(x: int): int = x + 2"
+    writeFile(workspace / targetModule, targetSource)
+    writeFile(workspace / otherModule, otherSource)
+    let targetIrHash = "ir-apply-target-678"
+    let otherIrHash = "ir-apply-other-678"
+    let targetTrackedName = "scopeApplyTargetTracked"
+    let otherTrackedName = "scopeApplyOtherTracked"
+    let targetCert = makeCertJson(targetModule, targetFunction, targetSource,
+                                  targetIrHash, "(assert true)", "unsat")
+    let otherCert = makeCertJson(otherModule, otherFunction, otherSource,
+                                 otherIrHash, "(assert true)", "unsat")
+    discard writeJournalRecord(workspace, targetCert)
+    discard writeJournalRecord(workspace, otherCert)
+    let vault = workspace / "src" / "verification" / "certificates"
+    createDir(vault)
+    let targetPath = vault / (targetTrackedName & ".json")
+    let otherPath = vault / (otherTrackedName & ".json")
+    writeFile(targetPath, $targetCert)
+    writeFile(otherPath, $otherCert)
+    let originalTarget = readFile(targetPath)
+    let originalOther = readFile(otherPath)
+
+    let scopeEntries = @[
+      CertScopeEntry(path: targetPath, irHash: targetIrHash),
+      CertScopeEntry(path: otherPath, irHash: otherIrHash)]
+    let resolution = resolveCertScope(scopeEntries, targetTrackedName)
+    check resolution.outcome == csrSelected
+    check resolution.selectedPath == targetPath
+    let journalBefore = listCommitIds(workspace)
+    require journalBefore.isOk()
+    var journalDocsBefore: seq[tuple[cid: string, content: string]]
+    for cid in journalBefore.value:
+      journalDocsBefore.add((cid, readFile(commitPath(workspace, cid))))
+    check runCertCli(@["reconcile", "--apply", "--cert", targetTrackedName]) == 0
+
+    check not fileExists(targetPath)
+    let newTargetPath = vault / (targetIrHash & ".json")
+    check fileExists(newTargetPath)
+    let appliedBytes = readFile(newTargetPath)
+    check appliedBytes != originalTarget
+    let appliedNode = parseJson(appliedBytes)
+    check appliedNode.getOrDefault("modulePath").getStr("") == targetModule
+    check appliedNode.getOrDefault("functionName").getStr("") == targetFunction
+    check appliedNode.hasKey("attestation")
+    check readFile(otherPath) == originalOther
+    var vaultFileCount = 0
+    for kind, path in walkDir(vault):
+      if kind == pcFile: inc vaultFileCount
+    check vaultFileCount == 2
+    let journalAfter = listCommitIds(workspace)
+    require journalAfter.isOk()
+    check journalAfter.value == journalBefore.value
+    var journalDocsAfter: seq[tuple[cid: string, content: string]]
+    for cid in journalAfter.value:
+      journalDocsAfter.add((cid, readFile(commitPath(workspace, cid))))
+    check journalDocsAfter == journalDocsBefore
 
   # ── (w) all-or-nothing apply: allResolved refuses any non-resolved ──
   test "allResolved returns false when any projection is non-rpoResolved":

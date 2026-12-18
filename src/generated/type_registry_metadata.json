@@ -117883,6 +117883,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "CertScopeMatchKind",
+      "module": "src/verification/cert_reconcile.nim",
+      "name": "certScopeMatchKind",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "CertScopeMatchKind",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/cert_reconcile.nim",
       "name": "certScopedMatch",
@@ -118216,6 +118230,20 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "CertScopeResolution",
+      "module": "src/verification/cert_reconcile.nim",
+      "name": "resolveCertScope",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "CertScopeResolution",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
