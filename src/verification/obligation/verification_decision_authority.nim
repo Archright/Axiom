@@ -365,6 +365,7 @@ func evaluateRestoredStateRunOutcome*(
   ## An established, subject-bound envelope with nothing demoted re-decides
   ## to the same verdict without adding read-time telemetry.
   if stateJson.isNil or stateJson.kind != JObject: return stateJson
+  let demotedCandidates = demoteRestoredCandidateUnits(stateJson)
   let demoted = demoteRestoredReusedUnits(stateJson, reval, ctx)
   let outcome = makeRunOutcomeVerdict(
     runAccountingFromJson(stateJson{"runAccounting"}),
@@ -373,12 +374,13 @@ func evaluateRestoredStateRunOutcome*(
     reval.established,
     subjectBound)
   let outcomeJson = runOutcomeToJson(outcome)
-  if not reval.established or demoted > 0 or not subjectBound:
+  if not reval.established or demoted > 0 or demotedCandidates > 0 or not subjectBound:
     var reasons = newJArray()
     for reason in reval.reasons: reasons.add(%reason)
     outcomeJson["readTimeRevalidation"] = %*{
       "established": reval.established,
       "demotedReusedUnits": demoted,
+      "demotedCandidateUnits": demotedCandidates,
       "reasons": reasons
     }
   stateJson["runOutcome"] = outcomeJson

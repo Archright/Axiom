@@ -533,6 +533,64 @@ suite "restored REUSED subject binding (PR-C, §15.3 read path)":
     check state{"runOutcome"}{"basis"}.getStr() == $rbProven
     check state{"runAccounting"}{"satisfiedByFresh"}.getInt() == 2
 
+  test "restored candidate-only rows demote to PENDING, INCONCLUSIVE, exit 1":
+    let state = freshOnlyState(executionIdentityToJson(currentCtx()))
+    state["nodeReports"] = %*[
+      {"nodeId": "mod::alpha", "status": "inductive_valid", "cacheHit": false},
+      {"nodeId": "mod::beta", "status": "inductive_valid", "cacheHit": false}
+    ]
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
+    check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
+    check decided{"runOutcome"}{"readTimeRevalidation"}{"demotedCandidateUnits"}.getInt() == 2
+    check decided{"runOutcome"}{"readTimeRevalidation"}{"demotedReusedUnits"}.getInt() == 0
+    check decided{"runAccounting"}{"satisfiedByFresh"}.getInt() == 0
+    check decided{"runAccounting"}{"satisfiedCount"}.getInt() == 0
+    check decided{"runAccounting"}{"pendingCount"}.getInt() == 2
+    check decided{"runAccounting"}{"units"}[0]{"verificationOutcome"}.getStr() == $voPending
+    check decided{"runAccounting"}{"units"}[0]{"satisfactionSource"}.getStr() == $ssNone
+    check "FRESH basis not established for unit mod::alpha" in anomaliesText(decided)
+    check computeReportExitCode(decided) == 1
+
+  test "restored verified rows retain PASS(PROVEN), exit 0":
+    let state = freshOnlyState(executionIdentityToJson(currentCtx()))
+    state["nodeReports"] = %*[
+      {"nodeId": "mod::alpha", "status": "verified", "cacheHit": false},
+      {"nodeId": "mod::beta", "status": "verified", "cacheHit": false}
+    ]
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrPass
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbProven
+    check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvPass
+    check decided{"runOutcome"}{"readTimeRevalidation"}.isNil
+    check decided{"runAccounting"}{"satisfiedByFresh"}.getInt() == 2
+    check computeReportExitCode(decided) == 0
+
+  test "restored stored counters cannot override pending unit rows":
+    let state = freshOnlyState(executionIdentityToJson(currentCtx()))
+    state["nodeReports"] = %*[
+      {"nodeId": "mod::alpha", "status": "verified", "cacheHit": false},
+      {"nodeId": "mod::beta", "status": "verified", "cacheHit": false}
+    ]
+    for u in state["runAccounting"]["units"].elems:
+      u["verificationOutcome"] = %($voPending)
+      u["satisfactionSource"] = %($ssNone)
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    let decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx())
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
+    check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
+    let reparsed = runAccountingFromJson(decided{"runAccounting"})
+    check reparsed.pendingCount == 2
+    check reparsed.satisfiedByFresh == 0
+    check decided{"runAccounting"}{"satisfiedByFresh"}.getInt() == 2
+    check computeReportExitCode(decided) == 1
+
 # Suite: run-subject read-path comparison
 # ---------------------------------------------------------------------------
 

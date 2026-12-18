@@ -11,10 +11,16 @@
 
 import std/[json, options, os, strutils, tables, unittest]
 import cli/axiom_engine
+import cli/wf_render
+import cli/wf_runners
 import core/contracts/universal_pipeline_contract
 import core/function_verification_summary
+import core/orchestrator/orchestrator_report_types
 import core/orchestrator/orchestrator_request_types
 import core/orchestrator/orchestrator_types
+import core/utils/decision_algebra
+import verification/accounting/run_accounting
+import verification/obligation/verification_decision_authority
 import core/proof/proof_budget
 import core/sorter/sorter_core
 import core/trusted/axiom_ir
@@ -187,6 +193,30 @@ suite "CHC inductive candidate preservation (#1123)":
       check tierFromEvidence(certificateEvidenceFromJson(cert)) == vtZ3Only
       check tierToStatusString(tierFromEvidence(
         certificateEvidenceFromJson(cert))) == "certZ3Candidate"
+      var reportIn = OrchestrationReport()
+      reportIn.nodeReports = @[proven.report]
+      var wave = jsonFromOrchestrationReport(reportIn)
+      let unitId = testModule & "::" & testFunc
+      let elig = %*{unitId: "elProofCandidate"}
+      let acc = reduceRunAccounting(@[wave], elig)
+      check acc.units.len == 1
+      check acc.units[0].unitId == unitId
+      check acc.units[0].verificationOutcome == voPending
+      check acc.units[0].satisfactionSource == ssNone
+      check acc.units[0].executionEvidence == eeAttempted
+      check acc.satisfiedByFresh == 0
+      check acc.pendingCount == 1
+      check acc.freshExecutionCount == 1
+      let decided = evaluateRunOutcome(acc,
+        NoObligationProvenance(universeEnumerated: true, source: "test"), false)
+      check decided.verdict == vrInconclusive
+      check decided.basis == rbNone
+      check gateVerdictProjection(decided) == gvFail
+      check wave["nodeReports"][0]["status"].getStr() == "inductive_valid"
+      check wave["summary"]["verified"].getInt() == 1
+      wave["runOutcome"] = runOutcomeToJson(decided)
+      check projectRunOutcome(wave) == OutcomeUnresolved
+      check axProofShortcutExitCode(wave) == 1
     finally:
       if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState)
       else: delEnv("AXIOM_STATE_DIR")
