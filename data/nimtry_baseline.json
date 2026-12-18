@@ -1,10 +1,10 @@
 {
   "version": 2,
-  "created": "2026-12-18T20:45:08+09:00",
-  "total_violations": 4184,
+  "created": "2026-12-18T22:03:15+09:00",
+  "total_violations": 4185,
   "by_severity": {
     "warning": 3838,
-    "error": 346
+    "error": 347
   },
   "violations": [
     {
@@ -403,42 +403,42 @@
       "id": "0c5bf0464591dbe046b25799753a927e2c6b130f5841328d5abdf26868ab40d5",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1739 function buildDryRunJson spans 65 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1774 function buildDryRunJson spans 65 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "e4ca3c0702acfc4e086b07baad788b133afe066c0882276d46c772b8fd255db1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1850 function MergeAdmissible spans 183 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1885 function MergeAdmissible spans 183 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "17ddc9a5787b9a8f7467d02a0e5097abf0ce6ae7f20a5c0ce93bdca7c0172f45",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2634 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2669 function collectAdmissionFacts spans 84 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "4a51bd1f888fc80a57efdf5f6eb2338e222aad1602a5a98a598e6880404590b1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3435 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3470 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f1ec63db9241e7af6e8acf7ab2d98a05046ab93ae78ccfbf5e77430b1dd8f8e1",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3560 function runMergeCli spans 78 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3595 function runMergeCli spans 78 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "0eac8ea82b2c013eb3b9d5cdb18ae05f4a44bcfea2025c38a9819a5e3d9e9195",
       "rule": "SOLID",
       "file": "src/cli/merge_cli.nim",
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3712 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3747 function runMergeActuatorCli spans 100 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -1758,13 +1758,6 @@
       "severity": "warning"
     },
     {
-      "id": "52f8e7aa41eef69cca9c5fdfa847bf74036c1b27e4fd4636dbe12f994ccc7637",
-      "rule": "SOLID",
-      "file": "src/core/trusted/private/canonical_chc_compiler.nim",
-      "detail": "[soc-surface-area] src/core/trusted/private/canonical_chc_compiler.nim:197 function toCHCAst spans 60 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
       "id": "87f2f1f7f6474118d9c94fafb791770374d3f46101cffd4db338564328e87edd",
       "rule": "SOLID",
       "file": "src/core/trusted/private/cfg_validator.nim",
@@ -2930,21 +2923,21 @@
       "id": "5b51960929dade2ca902b9c331490c6e8dd4bbba3e7f64c019ce9ac327643fcc",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:583 function runIrPipelineCore spans 833 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:569 function runIrPipelineCore spans 833 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "93a067f87e4319be61616fded82a97b8fa9a127253ecacf3b565556ccfc05b00",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:1876 function prepareIrEntryBindings spans 55 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:1862 function prepareIrEntryBindings spans 55 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "7aa398964007f27b250e952119356920029ae73d495624ef5ee4426e14755dc0",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:2001 function toProofCertificate spans 68 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:1987 function toProofCertificate spans 68 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4001,7 +3994,7 @@
       "id": "430b14b6495127c53576564e63ed41750f78f25415f448ade5a58c177f64d3e8",
       "rule": "SOLID",
       "file": "src/verification/spacer_chc_router.nim",
-      "detail": "[soc-surface-area] src/verification/spacer_chc_router.nim:338 function trySpacerInvariantSynthesis spans 77 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/spacer_chc_router.nim:339 function trySpacerInvariantSynthesis spans 77 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4351,14 +4344,14 @@
       "id": "903b6b8269d655f5540066fbcff1cffd4bf5a027551aac767e411f805b534ac1",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[solid-forbidden-calls] src/verification/batch_uap/ir_pipeline_runner.nim:321:31 calls concrete backend z3ExecPersistent from src/verification/batch_uap/ir_pipeline_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
+      "detail": "[solid-forbidden-calls] src/verification/batch_uap/ir_pipeline_runner.nim:312:31 calls concrete backend z3ExecPersistent from src/verification/batch_uap/ir_pipeline_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
       "severity": "error"
     },
     {
       "id": "903b6b8269d655f5540066fbcff1cffd4bf5a027551aac767e411f805b534ac1",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[solid-forbidden-calls] src/verification/batch_uap/ir_pipeline_runner.nim:348:31 calls concrete backend z3ExecPersistent from src/verification/batch_uap/ir_pipeline_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
+      "detail": "[solid-forbidden-calls] src/verification/batch_uap/ir_pipeline_runner.nim:325:40 calls concrete backend z3ExecPersistent from src/verification/batch_uap/ir_pipeline_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
       "severity": "error"
     },
     {
@@ -4422,6 +4415,13 @@
       "rule": "SOLID",
       "file": "src/verification/spacer_chc_router.nim",
       "detail": "[solid-forbidden-calls] src/verification/spacer_chc_router.nim:480:36 calls concrete backend z3ExecPersistent from src/verification/spacer_chc_router.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
+      "severity": "error"
+    },
+    {
+      "id": "f5611cd1cea0576a42f060ff4d09e88acd1acf9ecc9cb274099026546eaf0aa2",
+      "rule": "SOLID",
+      "file": "src/verification/spacer_chc_router.nim",
+      "detail": "[solid-forbidden-calls] src/verification/spacer_chc_router.nim:504:38 calls concrete backend z3ExecPersistent from src/verification/spacer_chc_router.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
       "severity": "error"
     },
     {
@@ -17928,108 +17928,115 @@
       "severity": "warning"
     },
     {
-      "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
+      "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:314 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:305 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:342 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:344 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "severity": "warning"
+    },
+    {
+      "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
+      "rule": "PURITY-new-code-must-be-func",
+      "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:349 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:385 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:371 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:583 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:569 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1547 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1533 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1573 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1559 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1645 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1631 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1679 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1665 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1731 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1717 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1742 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1728 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1771 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1757 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1825 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1811 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d7371ba8fea6a8cb87336fa5942fda74e1971a655f8f07c8a693cf3a4022592e",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1876 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1862 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1946 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1932 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
       "id": "d1c9332a7293cebc727f27f21df8d1ab5e230e53edf091d0f07dcfddf90984ed",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1959 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/verification/batch_uap/ir_pipeline_runner.nim:1945 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {
@@ -20822,7 +20829,7 @@
       "id": "04630838d1c5b06766d60eb432409dced84b24096a35b9199851c145c1662079",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/solver_adapter.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/solver_adapter.nim:132 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/solver_adapter.nim:122 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {

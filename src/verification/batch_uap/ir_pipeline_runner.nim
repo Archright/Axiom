@@ -240,37 +240,28 @@ func admissionDecision*(obligation: VerificationModel; policy: BackendPolicy): t
     (false, vbCanonicalChc, "not-admitted: bkChc only executable backend; obligation not encodable or not-runnable")
 
 func classifyZ3Output*(raw: string; elapsedMs: int; timeoutMs: int): solver_adapter.SolverStatus {.raises: [].} =
-  ## SAT is minted only through the trusted discriminators (DECISION-0824/0825):
-  ## `solverResponse(raw) == srSat` holds only when the stream carries no
-  ## `(error ...)` response and its first exact verdict token is `sat`. The
+  ## Decisions come only through the trusted discriminator (DECISION-0824/0825):
+  ## `solverResponse(raw)` holds only when the stream carries no `(error ...)`
+  ## response and its first exact verdict token is sat/unsat/unknown. The
   ## persistent pool exposes no per-query exit code, so the stdout predicate is
   ## the whole gate here (see solver_invocation.nim, `solverResponse` stream-only
-  ## overload). An error-bearing stream that also prints a bare `sat` — Z3
-  ## answers a refused command with `(error …)` on stdout and still answers the
-  ## following `(check-sat)` (calcDynamicTimeoutCore incident) — lands on
-  ## `sosUnknown`, never on `sosSat`. Clean streams are byte-identical: the
-  ## gate sits on the SAT mint only.
+  ## overload). An error-bearing stream that also prints a bare verdict lands
+  ## on `sosUnknown`, never on `sosSat`/`sosUnsat`. Clean streams are
+  ## byte-identical.
+  case solverResponse(raw)
+  of srUnsat: return sosUnsat
+  of srSat: return sosSat
+  of srUnknown: return sosUnknown
+  of srNoDecision: discard
   for line in raw.splitLines():
     let trimmed = line.strip()
-    if trimmed.len == 0:
-      continue
-    if trimmed.startsWith("("):
+    if trimmed.len == 0 or trimmed.startsWith("("):
       continue
     let lower = trimmed.toLowerAscii()
-    if lower == "unsat":
-      return sosUnsat
-    if lower == "sat":
-      if solverResponse(raw) == srSat:
-        return sosSat
-      return sosUnknown
-    if lower == "unknown":
-      return sosUnknown
     if lower.contains("timeout"):
       return sosTimeout
     if lower.contains("resource"):
       return sosResourceLimit
-    if trimmed.startsWith("(error") or trimmed.startsWith("error"):
-      continue
   result = sosUnknown
   if elapsedMs >= timeoutMs:
     result = sosTimeout
@@ -311,9 +302,9 @@ func extractCertificate(raw: string): string {.raises: [].} =
     inc i
   ""
 
-proc runZ3CheckViaIR*(funcDef: IRFuncDef, phase: SmtPhase = spBmc;
-    canonicalEnvelopeDigest: var string; transportPayloadDigest: var string): SolverOutcome {.gcsafe, raises: []} =
-  let smtScript = irToSmtScript(funcDef)
+proc runZ3DecisionScript(smtScript: string; phase: SmtPhase;
+    canonicalEnvelopeDigest: var string; transportPayloadDigest: var string;
+    captureSatModel: bool): SolverOutcome {.gcsafe, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if smtScript.len == 0:
     return SolverOutcome(status: sosUnknown)
   try:
@@ -328,43 +319,38 @@ proc runZ3CheckViaIR*(funcDef: IRFuncDef, phase: SmtPhase = spBmc;
         let cert = extractCertificate(output)
         if cert.len > 0:
           result.certificate.predicateInvariants[canonicalStateRelationKey] = cert
+      var evidenceOutput = output
+      if status == sosSat and captureSatModel and not smtScript.contains("(get-model)"):
+        var modelCanonicalDigest, modelTransportDigest: string
+        let modelRes = z3ExecPersistent(smtScript & '\n' & "(get-model)",
+          timeoutMs = budget.timeoutMs,
+          canonicalEnvelopeDigest = modelCanonicalDigest,
+          transportPayloadDigest = modelTransportDigest)
+        if modelRes.isOk and
+            classifyZ3Output(modelRes.get(), 0, budget.timeoutMs) == sosSat:
+          evidenceOutput = modelRes.get()
+        else:
+          evidenceOutput = ""
       if status == sosSat:
-        # S4: concrete assignments from the `(get-model)` reply.
-        result.modelBindings = parseSatModelBindings(output)
-      result.certificate.solverMetadata = output
-      result.diagnostics = output
+        result.modelBindings = parseSatModelBindings(evidenceOutput)
+      result.certificate.solverMetadata = evidenceOutput
+      result.diagnostics = if evidenceOutput.len > 0: evidenceOutput else: output
     else:
       result.status = sosProcessError
       result.diagnostics = res.error()
   except CatchableError:
     result.status = sosProcessError
 
-proc runZ3CheckViaIR*(smtScript: string, phase: SmtPhase = spBmc;
+proc runZ3CheckViaIR*(funcDef: IRFuncDef, phase: SmtPhase = spBmc;
     canonicalEnvelopeDigest: var string; transportPayloadDigest: var string): SolverOutcome {.gcsafe, raises: []} =
-  if smtScript.len == 0:
-    return SolverOutcome(status: sosUnknown)
-  try:
-    let budget = getBudgetFor(phase)
-    let res = z3ExecPersistent(smtScript, timeoutMs = budget.timeoutMs,
-      canonicalEnvelopeDigest = canonicalEnvelopeDigest, transportPayloadDigest = transportPayloadDigest)
-    if res.isOk:
-      let output = res.get()
-      let status = classifyZ3Output(output, 0, budget.timeoutMs)
-      result.status = status
-      if status == sosUnsat:
-        let cert = extractCertificate(output)
-        if cert.len > 0:
-          result.certificate.predicateInvariants[canonicalStateRelationKey] = cert
-      if status == sosSat:
-        # S4: concrete assignments from the `(get-model)` reply.
-        result.modelBindings = parseSatModelBindings(output)
-      result.certificate.solverMetadata = output
-      result.diagnostics = output
-    else:
-      result.status = sosProcessError
-      result.diagnostics = res.error()
-  except CatchableError:
-    result.status = sosProcessError
+  runZ3DecisionScript(irToSmtScript(funcDef), phase, canonicalEnvelopeDigest,
+    transportPayloadDigest, false)
+
+proc runZ3CheckViaIR*(smtScript: string, phase: SmtPhase = spBmc;
+    canonicalEnvelopeDigest: var string; transportPayloadDigest: var string;
+    captureSatModel: bool = false): SolverOutcome {.gcsafe, raises: []} =
+  runZ3DecisionScript(smtScript, phase, canonicalEnvelopeDigest,
+    transportPayloadDigest, captureSatModel)
 
 func chcInductiveProvedVerdict(): VerificationResult {.raises: [].} =
   ## Soft-truth inductive proof for a CHC/Spacer loop discharge.
@@ -735,7 +721,7 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
               dualDetail = "classic SMT emitter refused the contract"
             else:
               var ceDigest, tpDigest: string
-              let outcome = runZ3CheckViaIR(dualScript & '\n' & "(get-model)",
+              let outcome = runZ3CheckViaIR(dualScript,
                 phase = spBmc, canonicalEnvelopeDigest = ceDigest,
                 transportPayloadDigest = tpDigest)
               if outcome.status == sosUnsat:
@@ -1378,7 +1364,7 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
       irDigest: computeDeterministicCasKey(computeIrDigest(funcDef))
     )
     var bmcCanonicalDigest, bmcTransportDigest: string
-    let bmcOutcome = runZ3CheckViaIR(smtScript & '\n' & "(get-model)", phase = spBmc,
+    let bmcOutcome = runZ3CheckViaIR(smtScript, phase = spBmc, captureSatModel = true,
       canonicalEnvelopeDigest = bmcCanonicalDigest, transportPayloadDigest = bmcTransportDigest)
     # C20: the BMC route now discharges through a VerificationModel. The raw
     # solver outcome becomes neutral CandidateEvidence (toCandidateEvidence)

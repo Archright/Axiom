@@ -67205,6 +67205,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "List string",
+      "module": "src/core/trusted/private/canonical_chc_compiler.nim",
+      "name": "canonicalRules",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "CanonicalModel",
       "module": "src/core/trusted/private/canonical_chc_compiler.nim",
       "name": "canonicalize",
@@ -115049,6 +115063,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "SolverOutcome",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "runZ3DecisionScript",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SolverOutcome",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "tuple[",
       "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
       "name": "selectBackend",
@@ -146846,6 +146874,20 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/verification/solver_adapter.nim",
+      "name": "decisionInputFor",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/solver_adapter.nim",
       "name": "extractCertificate",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -147038,6 +147080,20 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SpacerChcResult",
+      "module": "src/verification/spacer_chc_router.nim",
+      "name": "spacerResultOf",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SpacerChcResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,

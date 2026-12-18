@@ -205,13 +205,20 @@ let incidentStreamZ3 = writeFakeZ3("errthensat",
   "printf '(error \"line 3 column 34: unknown constant elapsedTicks\")\\nsat\\n'\n" &
   "exit 1\n")
 let cleanSatZ3 = writeFakeZ3("cleansat",
-  "cat > /dev/null\n" &
-  "printf 'sat\\n(\\n  (define-fun x () (_ BitVec 8)\\n    #xfa)\\n)\\n'\n" &
+  "input=\"$(cat)\"\n" &
+  "printf 'sat\\n'\n" &
+  "if printf '%s' \"$input\" | grep -q '(get-model)'; then\n" &
+  "  printf '(\\n  (define-fun x () (_ BitVec 8)\\n    #xfa)\\n)\\n'\n" &
+  "fi\n" &
   "exit 0\n")
 let cleanUnsatZ3 = writeFakeZ3("cleanunsat",
-  "cat > /dev/null\n" &
-  "printf 'unsat\\n(error \"line 6 column 10: model is not available\")\\n'\n" &
-  "exit 1\n")
+  "input=\"$(cat)\"\n" &
+  "if printf '%s' \"$input\" | grep -q '(get-model)'; then\n" &
+  "  printf 'unsat\\n(error \"line 6 column 10: model is not available\")\\n'\n" &
+  "  exit 1\n" &
+  "fi\n" &
+  "printf 'unsat\\n'\n" &
+  "exit 0\n")
 let unsupportedZ3 = writeFakeZ3("unsupported",
   "cat > /dev/null\n" &
   "printf 'unsupported\\n'\n" &
@@ -236,14 +243,40 @@ suite "solver_adapter.solve — error-bearing stream gate (DECISION-0824/0825/08
     check outcome.status == sosSat
     check outcome.modelBindings.len > 0
 
-  test "clean unsat stream still classifies UNSAT — the (get-model) refusal after unsat is byte-identical":
-    ## Real measured shape: solve() appends `(get-model)`, Z3 answers
-    ## `unsat`, refuses the `(get-model)` with `(error "model is not
-    ## available")` and exits 1 — the UNSAT mint is deliberately NOT gated,
-    ## so this transcript stays sosUnsat.
+  test "clean unsat decision stream classifies UNSAT without an optional model query":
     let outcome = newSolverAdapter(z3Path = cleanUnsatZ3, timeoutMs = 5000).solve(
       "(check-sat)")
     check outcome.status == sosUnsat
+    check outcome.modelBindings.len == 0
+    check not outcome.diagnostics.contains("(error")
+
+  test "an UNSAT decision followed by an optional model error in one invocation is not a decision":
+    let outcome = newSolverAdapter(z3Path = cleanUnsatZ3, timeoutMs = 5000).solve(
+      "(check-sat)\n(get-model)")
+    check outcome.status == sosUnknown
+    check outcome.status != sosUnsat
+    check outcome.status != sosSat
+
+  test "a clean SAT decision with optional model capture still carries the binding":
+    let outcome = newSolverAdapter(z3Path = cleanSatZ3, timeoutMs = 5000).solve(
+      "(check-sat)")
+    check outcome.status == sosSat
+    check outcome.modelBindings.len == 1
+    check outcome.modelBindings[0].name == "x"
+
+  test "a SAT decision whose optional model capture fails keeps SAT without a binding":
+    let standaloneSatZ3 = writeFakeZ3("standalonesat",
+      "input=\"$(cat)\"\n" &
+      "if printf '%s' \"$input\" | grep -q '(get-model)'; then\n" &
+      "  printf '(error \"model capture failed\")\\n'\n" &
+      "  exit 1\n" &
+      "fi\n" &
+      "printf 'sat\\n'\n" &
+      "exit 0\n")
+    let outcome = newSolverAdapter(z3Path = standaloneSatZ3, timeoutMs = 5000).solve(
+      "(check-sat)")
+    check outcome.status == sosSat
+    check outcome.modelBindings.len == 0
 
   test "unsupported-token stream classifies UNKNOWN":
     let outcome = newSolverAdapter(z3Path = unsupportedZ3, timeoutMs = 5000).solve(

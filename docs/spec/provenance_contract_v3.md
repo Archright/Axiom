@@ -67,8 +67,10 @@ inputHash := "sha256:" & sha256Hex(join(["modulePath", modulePath, "functionName
 
 ### (b) Solver Input/Result Digest
 
-- **z3 경로**: `solverInputDigest = sha256(smtlib2)`, `solverResultDigest = sha256(z3 solver stdout)` (`.z3out` 기준).
-- **lean 경로**: `solverInputDigest = sha256(leanProposition)`, `solverResultDigest = sha256(lean result)`.
+- **`solverInputDigest`**: `"sha256:" & sha256Hex(smtlib2)` when `smtlib2` is non-empty; otherwise `"sha256:" & sha256Hex(leanProposition)` when non-empty; otherwise `"sha256:" & sha256Hex("")`.
+- **`solverResultDigest` (v3 certificate writer)**: a summary digest of stored solver evidence, **not** a digest of raw solver stdout. `cert_writer` computes `"sha256:" & sha256Hex(join(["solverStatus", solverStatus, "z3Executed", $z3Executed, "solverInputBytes", $smtlib2.len, "tier", tierToStatusString(tier)], "\n"))`. `subject_continuity_writer` computes the same summary rows followed by `z3QueryDigest`, `z3OptionsDigest`, and `z3BinaryDigest` (each as `name\nvalue`). The field stays identity-bound by the existing `identityDigest`; no identity or certificate-schema change is introduced.
+- **Raw stdout digest (distinct field)**: `kernel_reexecution.reexecuteZ3Observed` hashes the complete fresh Z3 output as `Z3Observation.outputDigest = sha256Hex(res.output)` (64 lowercase hex, no `"sha256:"` prefix in the kernel observation JSON, key `z3.outputDigest`). It is a raw captured byte digest for the fresh replay observation and is **not** `solverResultDigest`; the v3 certificate schema does not persist raw stdout bytes.
+- **Lean path**: `solverResultDigest` remains the stored-evidence summary above; the raw Lean observation digest is the separate `lean.outputDigest` field.
 - `proofDigest = null` — solver result는 proof가 아니다. 증명 artifact 파이프라인은 현재 존재하지 않는다 (검증된 저장소 사실).
 
 ### (c) `identityDigest` 계산

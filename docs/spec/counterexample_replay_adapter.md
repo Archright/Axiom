@@ -20,12 +20,12 @@
 
 ## 2. S4 — 반례 payload 캡처·운반
 
-1. **모델 캡처**: assert 기반 스크립트(= `(check-sat)` 포함)에 `(get-model)`을 발행한다. SAT 답변은 구체 변수 배정(`(define-fun …)`)을 운반하고, UNSAT 시 Z3의 `(error …)` 응답은 `classifyOutput`(괄호 행 무시)과 `extractCertificate`(`(error …)` 스킵) 모두가 무시하므로 **UNSAT 경로는 바이트 동일하게 유지**된다. 캡처 비용은 SAT일 때만 발생한다.
+1. **Model capture**: separate the decision query (`(check-sat)`) from the auxiliary model query (`(get-model)`). `solver_adapter.solve` and `runZ3CheckViaIR` first run only the decision stream and classify it with the strict `solverResponse(raw[, exitCode])` rules (error responses, nonzero exit, UNKNOWN, and timeout are not decisions); only on SAT do they run a separate `(get-model)` query. SAT replies carry concrete variable assignments (`(define-fun ...)`), while the UNSAT decision query contains no `(get-model)` and is isolated from error responses and nonzero exit. A failed auxiliary query does not overturn the SAT decision and only leaves the model evidence empty (fail-closed).
 2. **구조화**: SAT 출력은 `parseModelBindings`(`core/types/obligation_evidence.nim`)으로 파싱되어 `SolverOutcome.modelBindings`에 적재되고, `modelToTestInputs`(`verification/symbolic_test_synth.nim`)으로 주체 파라미터 순서의 exact Nim 입력 리터럴로 사상된다.
 3. **운반**: cvConfirmed 승격 시 1차 모델의 원시 출력이 `VerificationResult.model`에 적재된다 — `evidenceVerdict`의 승격 분기(`ir_pipeline_runner.nim`)가 `finalizeVerdict` 결과에 `ce.model`(= `certificate.solverMetadata`, `(get-model)` 응답 포함 원시 출력)을 명시 적재한다. 이 적재는 메타데이터 운반이지 판정 변경이 아니다.
 4. **인증서 반영**: `IrPipelineResult.counterExample`(신규 필드, 기본 @[])이 `toProofCertificate`의 기존 슬롯 `ProofCertificate.counterExample`(`src/engine/proof_certificate.nim:65` — 새 표면 아님)로 투영된다. 슬롯은 **replay 동의 생존 시에만** 비어 있지 않다. cert JSON 서명은 Ed25519가 전체 payload를 커버하므로 별도 서명이 없다.
 5. **CAS 배제**: 실패·미확정 replay는 reusable CAS에 들어가지 않는다(`evidence_cas.nim` `isReusableOutcome` 원칙 — ALL-PASS만 저장).
-6. **호출 규모 보존**: BMC 레인의 Z3 호출은 `runZ3CheckViaIR(smtScript & '\n' & "(get-model)", …)` — 앵커된 `runIrPipeline`의 effective-SLOC span을 변위시키지 않는 1:1 치환이다(`'\n'` char 리터럴 분해 이유는 [effective_sloc.md](./effective_sloc.md) Policy Matrix의 escape-`\n` 확장 quirk 참조).
+6. **Call-shape preservation**: the BMC lane Z3 call is split into the decision query `runZ3CheckViaIR(smtScript, ..., captureSatModel = true)`, and SAT model capture runs only as an auxiliary query inside it -- a substitution that does not shift the anchored `runIrPipeline` effective-SLOC span (for the `'\n'` char literal decomposition reason, see the escape-`\n` expansion quirk in the [effective_sloc.md](./effective_sloc.md) Policy Matrix).
 
 ## 3. S5 — replay Execution Adapter 동작
 

@@ -347,8 +347,14 @@ block:
     0, 30_000) == solver_adapter.sosUnknown,
     "an error response followed by `unsupported` is UNKNOWN, never SAT")
 
-  # Regression: clean streams classify exactly as before — the gate sits on
-  # the SAT mint only.
+  # Regression: clean streams classify exactly as before — error-bearing
+  # streams mint no decision on either polarity.
+  expect(classifyZ3Output("unsat\n(error \"model is not available\")\n",
+    0, 30_000) == solver_adapter.sosUnknown,
+    "an error-bearing unsat stream mints no decision")
+  expect(classifyZ3Output("unsat\n(error \"model is not available\")\n",
+    30_000, 30_000) == solver_adapter.sosTimeout,
+    "a timed-out error-bearing stream stays a timeout")
   expect(classifyZ3Output("sat\n", 0, 30_000) == solver_adapter.sosSat,
     "a clean sat is SAT (regression)")
   expect(classifyZ3Output("unsat\n", 0, 30_000) == solver_adapter.sosUnsat,
@@ -367,17 +373,15 @@ block:
 block:
   echo "=== 8. telemetry records the answer and the transport separately (#349) ==="
 
-  # The reported defect: an `unsat` run whose `(get-model)` is refused. The
-  # verdict path reads `unsat` (block 7 above), and the telemetry row used to
-  # read `result:"error"` because `solverResponse` rejects the WHOLE stream once
-  # an `(error …)` response is present — the right rule for a verdict and the
-  # wrong one for a record of what happened.
+   # The reported defect: an `unsat` run whose `(get-model)` is refused. The
+  # decision query and optional SAT evidence are separate invocations, so a
+  # clean unsat decision stream is accepted while a stream carrying an
+  # `(error …)` response mints no decision; the telemetry row still records
+  # the answer and the transport fact on two axes (#349).
   #
   # The row is the observable surface, so this block runs the real persistent
   # pool (the only producer on this path) with AXIOM_STATE_DIR aimed at a scratch
   # directory and reads back logs/z3_telemetry.jsonl — no internals inspected.
-  # `result` must be the answer the verdict path reads; `transport_error` must
-  # carry the refused-command fact on its own axis.
 
   let z3Bin = resolveZ3Path()
   if z3Bin.len == 0 or not fileExists(z3Bin):
@@ -388,26 +392,25 @@ block:
       query: string
       result: string
       transportError: string
+      expectedVerdict: SolverStatus
 
-    # Every stream below was measured on the pinned Z3 4.13.3 binary:
-    #   (assert false) (check-sat) (get-model)
-    #     → unsat
-    #     → (error "line 3 column 10: model is not available")
-    #   (declare-fun x () sat) (check-sat)
-    #     → (error "line 1 column 18: … unknown sort 'sat'")
-    #     → sat
-    # The second case is why the SAT gate cannot be dropped: the transport was
-    # refused, so the verdict path mints no SAT, and the record must not either.
     let cases = [
+      TelemetryCase(label: "clean unsat decision, no optional lookup",
+        query: "(assert false)\n(check-sat)\n",
+        result: "unsat", transportError: "",
+        expectedVerdict: solver_adapter.sosUnsat),
       TelemetryCase(label: "unsat, then (get-model) refused",
         query: "(assert false)\n(check-sat)\n(get-model)\n",
-        result: "unsat", transportError: "error-response"),
+        result: "unsat", transportError: "error-response",
+        expectedVerdict: solver_adapter.sosUnknown),
       TelemetryCase(label: "refused declaration, then a bare sat",
         query: "(declare-fun x () sat)\n(check-sat)\n",
-        result: "unknown", transportError: "error-response"),
+        result: "unknown", transportError: "error-response",
+        expectedVerdict: solver_adapter.sosUnknown),
       TelemetryCase(label: "clean sat, nothing refused",
         query: "(declare-fun x () Int)\n(assert (= x 1))\n(check-sat)\n",
-        result: "sat", transportError: "")
+        result: "sat", transportError: "",
+        expectedVerdict: solver_adapter.sosSat)
     ]
 
     let stateDir = getTempDir() / ("axiom_349_telemetry_" & $getCurrentProcessId())
@@ -428,16 +431,10 @@ block:
         canonicalEnvelopeDigest = envelopeDigest, transportPayloadDigest = payloadDigest)
       expect(res.isOk, "the pool still returns the solver's answer — " & c.label)
       if res.isOk:
-        # The verdict path is untouched: whatever it reads is what the row must
-        # record. This is the equivalence the split is required to keep.
         let verdict = classifyZ3Output(res.get(), 0, 10_000)
-        case c.result
-        of "unsat": expect(verdict == solver_adapter.sosUnsat,
-          "verdict path reads unsat — " & c.label)
-        of "sat": expect(verdict == solver_adapter.sosSat,
-          "verdict path reads sat — " & c.label)
-        else: expect(verdict != solver_adapter.sosUnsat and verdict != solver_adapter.sosSat,
-          "verdict path mints no verdict — " & c.label)
+        expect(verdict == c.expectedVerdict,
+          "verdict path classifies the stream strictly — " & c.label &
+          " (got '" & $verdict & "')")
 
     let logPath = stateDir / "logs" / "z3_telemetry.jsonl"
     expect(fileExists(logPath), "the pool wrote a telemetry row per query")
@@ -462,5 +459,46 @@ block:
       expect(row{"transport_error"}.getStr("") == c.transportError,
         "transport_error carries the refused-command fact — " & c.label &
         " (got '" & row{"transport_error"}.getStr("") & "')")
+
+    echo "=== 9. designated decision and optional SAT evidence split (real z3) ==="
+    let unsatScript = "(assert false)\n(check-sat)\n"
+    let satScript = "(declare-fun x () Int)\n(assert (= x 42))\n(check-sat)\n"
+
+    let oneShotUnsat = newSolverAdapter(z3Bin, 10_000).solve(unsatScript)
+    expect(oneShotUnsat.status == solver_adapter.sosUnsat,
+      "one-shot clean UNSAT decision is accepted")
+    expect(oneShotUnsat.modelBindings.len == 0,
+      "one-shot UNSAT decision requests no model")
+
+    let oneShotSat = newSolverAdapter(z3Bin, 10_000).solve(satScript)
+    expect(oneShotSat.status == solver_adapter.sosSat,
+      "one-shot clean SAT decision is accepted")
+    expect(oneShotSat.modelBindings.len == 1 and
+      oneShotSat.modelBindings[0].name == "x",
+      "one-shot SAT keeps the optional model binding")
+
+    let combined = runProcessWithTimeout(z3Bin, @["-smt2", "-in"], 10_000,
+      input = unsatScript & "(get-model)\n")
+    expect(combined.exitCode != 0 and solverStreamHasErrorResponse(combined.output),
+      "real UNSAT followed by optional get-model is an error response with nonzero exit")
+    expect(solverResponse(combined.output, combined.exitCode) == srNoDecision,
+      "an invalid combined decision stream is not blessed")
+    expect(z3ResultVerdict(combined.exitCode, combined.timedOut, combined.output) !=
+      krPassed, "kernel verdict refuses the contaminated combined stream")
+
+    var env, transport: string
+    let poolUnsat = runZ3CheckViaIR(unsatScript, spBmc, env, transport)
+    expect(poolUnsat.status == solver_adapter.sosUnsat,
+      "pool clean UNSAT decision is accepted through sentinel framing")
+    expect(not poolUnsat.diagnostics.contains("(error"),
+      "pool clean UNSAT decision carries no auxiliary model error")
+
+    let poolSat = runZ3CheckViaIR(satScript, spBmc, env, transport,
+      captureSatModel = true)
+    expect(poolSat.status == solver_adapter.sosSat,
+      "pool clean SAT decision is accepted")
+    expect(poolSat.modelBindings.len == 1 and
+      poolSat.modelBindings[0].name == "x",
+      "pool SAT captures the optional model in a separate evidence query")
 
   echo "=== Z3 Error Response Detector OK ==="

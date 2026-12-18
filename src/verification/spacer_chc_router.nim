@@ -210,27 +210,20 @@ func buildSpacerScript*(
 func parseSpacerOutput(rawOutput: string): tuple[status: string, modelBody: string] =
   ## Parse combined Z3 output from a (check-sat) + (get-model) query.
   ## Returns the solver status and the model body (if sat).
-  ## Handles stderr noise by searching for the first sat/unsat/unknown line.
-  let stripped = rawOutput.strip()
-  if stripped.len == 0:
+  let status = solverResponse(rawOutput)
+  if status == srNoDecision:
     return ("unknown", "")
-
+  if status != srSat:
+    return ($status, "")
+  let stripped = rawOutput.strip()
   let lines = stripped.splitLines()
-
-  # Search for the check-sat result line (may not be first if stderr mixed in)
   var statusIdx = -1
   for i, line in lines:
-    let l = line.strip().toLowerAscii()
-    if l == "sat" or l == "unsat" or l == "unknown":
+    if line.strip() == "sat":
       statusIdx = i
       break
-
   if statusIdx < 0:
     return ("unknown", "")
-
-  let status = lines[statusIdx].strip().toLowerAscii()
-  if status != "sat":
-    return (status, "")
 
   # Extract model from remaining lines after the status line
   var remainder = ""
@@ -259,7 +252,15 @@ func parseSpacerOutput(rawOutput: string): tuple[status: string, modelBody: stri
             modelBody = remainder[bodyStart .. i]
             break
         i.inc
-  (status, modelBody)
+  ($status, modelBody)
+
+func spacerResultOf(status, modelBody: string; elapsed: int): SpacerChcResult {.raises: [].} =
+  if status == "sat":
+    return SpacerChcResult(success: true, status: "sat",
+      invariantSource: modelBody, leanHint: smtToLeanHint(modelBody),
+      solverTimeMs: elapsed)
+  SpacerChcResult(success: false, status: status, invariantSource: "",
+    leanHint: "", solverTimeMs: elapsed)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # ─── Legacy one-shot path (-d:legacySpacer) ─────────────────────────────
@@ -465,15 +466,14 @@ else:
     timeoutMs: int = 30000
   ): SpacerChcResult =
     ## Pool-backed Spacer CHC invariant synthesis.
-    ## Sends a single combined (check-sat) + (get-model) query through
-    ## z3ExecPersistent, which handles worker selection, sentinel framing,
-    ## timeout, and large-payload fallback.
+    ## Runs the designated decision query first and requests the model only
+    ## after a SAT answer, through z3ExecPersistent (worker selection, sentinel
+    ## framing, timeout, and large-payload fallback).
     let t0 = epochTime() * 1000.0
 
-    # Build combined script: check-sat + get-model in one query
-    # (pool adds (reset) per query, so multi-step sessions are impossible)
+    # Designated decision query: check-sat without get-model
     let script = buildSpacerScript(
-      transitions, initialState, violationCondition, withGetModel = true
+      transitions, initialState, violationCondition, withGetModel = false
     )
 
     var cd, td: string
@@ -494,33 +494,24 @@ else:
         solverTimeMs: elapsed
       )
 
-    let (status, modelBody) = parseSpacerOutput(queryRes.get())
+    let (status, _) = parseSpacerOutput(queryRes.get())
+    var modelBody = ""
+    if status == "sat":
+      let modelScript = buildSpacerScript(
+        transitions, initialState, violationCondition, withGetModel = true
+      )
+      var modelCd, modelTd: string
+      let modelRes = z3ExecPersistent(
+        modelScript, timeoutMs, desiredWorkers = 1,
+        enableProofs = false, queryType = "spacer_chc",
+        canonicalEnvelopeDigest = modelCd, transportPayloadDigest = modelTd
+      )
+      if modelRes.isOk:
+        let (modelStatus, body) = parseSpacerOutput(modelRes.get())
+        if modelStatus == "sat":
+          modelBody = body
 
-    case status
-    of "sat":
-      SpacerChcResult(
-        success: true,
-        status: "sat",
-        invariantSource: modelBody,
-        leanHint: smtToLeanHint(modelBody),
-        solverTimeMs: elapsed
-      )
-    of "unsat":
-      SpacerChcResult(
-        success: false,
-        status: "unsat",
-        invariantSource: "",
-        leanHint: "",
-        solverTimeMs: elapsed
-      )
-    else:
-      SpacerChcResult(
-        success: false,
-        status: status,
-        invariantSource: "",
-        leanHint: "",
-        solverTimeMs: elapsed
-      )
+    spacerResultOf(status, modelBody, elapsed)
 
   proc trySpacerInvariantSynthesisWithBudget*(
     transitions: seq[BmcTransition];
