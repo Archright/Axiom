@@ -430,4 +430,70 @@ suite "SelectionEngine - Projection Sanity":
     check outcome.derivation.status == ssFallbackRequired
     check outcome.plan.mode == umFull
 
+
+# ---------------------------------------------------------------------------
+# Suite: Independent SoundnessOracle Axes
+# ---------------------------------------------------------------------------
+
+suite "SoundnessOracle - Independent Reference Axes":
+  test "axis 3 symbol reference relaxes transitive dependency edges":
+    let changed = @["src/core/alpha.nim"]
+    let universe = @["src/core/alpha.nim::entry",
+                     "src/core/beta.nim::helper",
+                     "src/core/gamma.nim::unused"]
+    let edges = @[("src/core/alpha.nim::entry", "src/core/beta.nim::helper")]
+    check soundness_oracle.independentReferenceAffected(changed, universe, edges) ==
+      @["src/core/alpha.nim::entry", "src/core/beta.nim::helper"]
+    check soundness_oracle.independentReferenceAffected(changed, universe) ==
+      @["src/core/alpha.nim::entry"]
+
+  test "axis 3 symbol reference is contained in selector closure on transitive fixture":
+    let universe = @["src/core/alpha.nim::entry",
+                     "src/core/beta.nim::helper",
+                     "src/core/gamma.nim::unused"]
+    let edges = @[("src/core/alpha.nim::entry", "src/core/beta.nim::helper")]
+    var symbolDeps: Table[string, seq[string]]
+    symbolDeps["src/core/alpha.nim::entry"] = @[]
+    symbolDeps["src/core/beta.nim::helper"] = @["src/core/alpha.nim::entry"]
+    symbolDeps["src/core/gamma.nim::unused"] = @[]
+    var symbolDependents: Table[string, seq[string]]
+    symbolDependents["src/core/alpha.nim::entry"] = @["src/core/beta.nim::helper"]
+    symbolDependents["src/core/beta.nim::helper"] = @[]
+    symbolDependents["src/core/gamma.nim::unused"] = @[]
+    let inputs = selection_engine.SelectorInputs(
+      changeSet: makeCanonicalChangeSet(),
+      graph: makeGraphArtifact(),
+      symbolDeps: symbolDeps,
+      symbolDependents: symbolDependents,
+      universe: universe,
+      policyDigest: "policy_1",
+      changedSymbolSeeds: @["src/core/alpha.nim::entry"])
+    let outcome = selection_engine.computeSelection(inputs)
+    let selected = outcome.derivation.selected.mapIt(it.unitId)
+    let expected = soundness_oracle.independentReferenceAffected(
+      @["src/core/alpha.nim"], universe, edges)
+    let containment = soundness_oracle.checkContainment(expected, selected)
+    check containment.ok == true
+    check selected.len == 2
+
+  test "axis 2 Makefile dependency parses rules and recursive includes":
+    let rootSource = MakefileSource(path: "Makefile",
+      content: "include ci/extra.mk\nfoo: bar\nlocal-verify-static: dep\n")
+    let incSource = MakefileSource(path: "ci/extra.mk",
+      content: "ci-bootstrap:\n\ttrue\n")
+    let targets = @[("W1", "verify-static"), ("W2", "ci-bootstrap"),
+                    ("W4", "verify-contract")]
+    check soundness_oracle.makefileIncludes(rootSource.content) == @["ci/extra.mk"]
+    check soundness_oracle.makefileDependencyAffected(
+      @["Makefile"], @[rootSource, incSource], targets) == @["W1", "W2"]
+    check soundness_oracle.makefileDependencyAffected(
+      @["Makefile"], @[rootSource], targets) == @["W1"]
+    check soundness_oracle.makefileDependencyAffected(
+      @["src/core/x.nim"], @[rootSource, incSource], targets).len == 0
+
+  test "axis 3 W-unit reference computes fixed point within universe":
+    let patterns = @[("W1", @["*.nim"]), ("W2", @["config.nims"]), ("W3", @[])]
+    check soundness_oracle.independentReferenceWorkUnits(@["config.nims"], patterns) ==
+      @["W2", "W3"]
+
 {.pop.}

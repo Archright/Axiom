@@ -39,6 +39,7 @@ CHECK_THEATER_TARGETS := check-nim-theater check-lean-vacuity check-vacuity-simp
 # F = fast local sanity   S = structural/invariant   R = full/release
 GATES_FAST    := check-determinism env-check check-imports check-debt-markers check-nim-theater \
                  check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction \
+                 check-selector-soundness \
                  validate-root-layout check-type-registry-drift quality-ratchet \
                  check-quality-ratchet-increase
 GATES_STATIC  := check-arch check-mcp doc-path-validator check-decision-binding \
@@ -207,7 +208,7 @@ TESTS_FAST_UNIT += tests/unit/stage3_schema_identity_test.nim \
                    tests/unit/stage3_evidence_test.nim
 
 
-.PHONY: check-push-admissibility-integrity test bench-cost-probe verify-all meta-gate registry-check env-check doc-path-validator check-determinism check-mutation-harness check-decision-binding check-topology-drift check-decision-graph-drift check-git-purity check-manifest-consistency check-scope-consistency check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction check-merge-admission-cert-mirror sloc-verify check-quality-gate local-verify-static local-verify-static-full local-verify-static-ci check-toolchain-pin check-build-state-coherence check-binary-liveness local-verify-contract-exact check-mcp check-cert-integrity check-cert-integrity-fast check-readiness-start readiness-collect check-workflow-shell-syntax promote-assets promote-assets-apply test-fast test-fast-one test-fast-kernel check-docs-text test-panics-exit-contract clean-cache clean-test-cache clean-release-cache build verify-contract verify-contract-unit verify-contract-release-e2e ci-compile ci-bootstrap-cheap test-gateway-identity-gate gate-binaries validate-root-layout
+.PHONY: check-push-admissibility-integrity test bench-cost-probe check-selector-soundness verify-all meta-gate registry-check env-check doc-path-validator check-determinism check-mutation-harness check-decision-binding check-topology-drift check-decision-graph-drift check-git-purity check-manifest-consistency check-scope-consistency check-proof-unit-consistency check-proof-unit-reconcile check-epoch-transaction check-merge-admission-cert-mirror sloc-verify check-quality-gate local-verify-static local-verify-static-full local-verify-static-ci check-toolchain-pin check-build-state-coherence check-binary-liveness local-verify-contract-exact check-mcp check-cert-integrity check-cert-integrity-fast check-readiness-start readiness-collect check-workflow-shell-syntax promote-assets promote-assets-apply test-fast test-fast-one test-fast-kernel check-docs-text test-panics-exit-contract clean-cache clean-test-cache clean-release-cache build verify-contract verify-contract-unit verify-contract-release-e2e ci-compile ci-bootstrap-cheap test-gateway-identity-gate gate-binaries validate-root-layout
 
 # ── Φ1: Build Metadata Prerequisite ──────────────────────────────────────────
 # build_metadata.json must exist before config.nims can staticRead it.
@@ -622,6 +623,16 @@ check-proof-unit-consistency: bin/proof_unit_consistency_gate ## A0′ consisten
 	@echo "=== [check-proof-unit-consistency] A0′ consistency gate ==="
 	@bin/proof_unit_consistency_gate
 	@echo "✅ A0′ consistency gate PASS — catalog/selector/oracle/docs/manifest aligned"
+
+bin/selector_soundness_oracle: tests/features/selector_soundness_oracle.nim \
+                               src/gate/proof_unit_catalog.nim \
+                               src/verification/selection/soundness_oracle.nim
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
+check-selector-soundness: bin/selector_soundness_oracle ## Independent SoundnessOracle 3-axis containment gate (DEBT#468)
+	@echo "=== [check-selector-soundness] independent oracle 3-axis containment ==="
+	@bin/selector_soundness_oracle
+	@echo "✅ selector soundness oracle PASS — 3-axis ExpectedAffected subset Selected"
 
 bin/proof_reconcile_gate: tools/ci/proof_reconcile_gate.nim src/gate/proof_unit_catalog.nim
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<

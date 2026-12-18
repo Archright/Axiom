@@ -1,8 +1,12 @@
 # Impact Closure Selector (Shadow Mode)
 
 > Phase P3 of the Deterministic Incremental Verification Engine work stream.
-> Initial draft by the impact-closure selector; the governing contract is
-> `docs/spec/incremental_ci_contract.md` (normative), the observed DAG is
+> Initial draft by the impact-closure selector; the governing contract reference
+> is `docs/adr/0017-incremental-verification-engine.md` (the preserved reference
+> copy; the original `docs/spec/incremental_ci_contract.md` was deleted at the
+> CI=0 cutover), execution semantics are in
+> `docs/spec/canonical_execution_semantics.md` (Appendix D resolution
+> 2026-12-19), the observed DAG is
 > `docs/reports/ci_observed_dag_p1_2026-08-28.md`, and the avoidable-work
 > analysis is `docs/reports/ci_avoidable_work_matrix_p1_2026-08-28.md`.
 
@@ -54,7 +58,7 @@ bin/impact-closure --base somecommit --head somecommit --output docs/reports/imp
 bin/impact-closure --base main --head HEAD --decision-out decision.json --require-certain
 ```
 
-## Core invariants (from `incremental_ci_contract.md` §4)
+## Core invariants (from the P2 contract preserved in ADR-0017)
 
 1. `affected(U, Δ) ≡ closure(Δ) ∩ inputClosure(U) ≠ ∅`
 2. **Skip** is allowed only when `affected(U, Δ)` is provably false.
