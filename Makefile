@@ -46,7 +46,7 @@ GATES_STATIC  := check-arch check-mcp doc-path-validator check-decision-binding 
                  check-topology-drift check-decision-graph-drift \
                  check-manifest-consistency check-cert-manifest-drift \
                  check-cert-integrity check-cert-integrity-fast check-scope-consistency \
-                 check-merge-admission-cert-mirror \
+                 check-merge-admission-cert-mirror check-func-first \
                  check-layer-enforcement check-layer-negative check-quality-gate
 GATES_FULL    := check-lean-vacuity check-vacuity-simple
 # ── Pre-push static admissibility subset (선언; 실행 정본은 레시피 마커) ─────
@@ -176,6 +176,7 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/test_axiom_impl_void.
                   tests/unit/test_rust_lane_manifest_and_cache.nim \
                   tests/unit/pnode_function_index_test.nim \
                   tests/unit/test_surface_guard.nim \
+                  tests/unit/func_first_gate_test.nim \
                   tests/unit/test_rule_suite_bypass_ledger.nim \
                   tests/ci/test_epoch_transaction_gate_retirement.nim
 
@@ -678,6 +679,14 @@ check-core-purity: bin/core_purity_gate ## Core purity ratchet (src/core side ef
 	@echo "=== [check-core-purity] core purity ratchet ==="
 	@bin/core_purity_gate --check
 	@echo "✅ core purity gate PASS — no new unapproved side effect in src/core"
+
+bin/func_first_gate: tools/ci/func_first_gate.nim data/func_first_baseline.json
+	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+
+check-func-first: bin/func_first_gate ## Compiler-authority func-first ratchet (src/core; baseline-anchored, fail-closed)
+	@echo "=== [check-func-first] compiler-authority func-first ratchet ==="
+	@bin/func_first_gate --check
+	@echo "✅ func-first gate PASS — no new compiler-proven pure proc in src/core"
 
 # DEBT#483: deterministic full-tree scan over src/, ratcheted against
 # data/quality_gate_baseline.json. The previous `git diff HEAD --name-only`

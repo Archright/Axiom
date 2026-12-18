@@ -96,7 +96,7 @@ func scanProcDef(node: NimNode, filePath: string): EffectViolation =
 func generatePragmaSuggestion*(detectedIO: seq[string]): string =
   "{.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].}"
 
-proc scanFile*(filePath: string): seq[EffectViolation] {.compileTime.} =
+func scanFile*(filePath: string): seq[EffectViolation] {.compileTime.} =
   result = @[]
   let content = staticRead(filePath)
   var parsed: NimNode

@@ -11,7 +11,7 @@ type
     durationMs*: float
     cacheHit*: bool
 
-proc toJson*(metric: TierExecutionMetric): JsonNode =
+func toJson*(metric: TierExecutionMetric): JsonNode =
   %*{
     "functionName": metric.functionName,
     "resolvedTier": $metric.resolvedTier,

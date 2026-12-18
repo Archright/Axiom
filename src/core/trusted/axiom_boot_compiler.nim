@@ -99,7 +99,7 @@ func hasAxiomProcPragma(node: NimNode): bool =
   return false
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc hasSideEffectPragma(node: NimNode): bool =
+func hasSideEffectPragma(node: NimNode): bool =
   ## Check pragma list for {.sideEffect.} annotation.
   if node.kind notin {nnkProcDef, nnkFuncDef}:
     return false
@@ -229,7 +229,7 @@ macro bootstrapAxiomModule*(modulePath: static string): untyped =
   result = newStmtList(typesSection, gateSection, implSection)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc extractTypeName(n: NimNode): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func extractTypeName(n: NimNode): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Extract base type name from an AST node, unwrapping postfix/brackets.
   var curr = n
   if curr.kind == nnkPostfix: curr = curr[1]

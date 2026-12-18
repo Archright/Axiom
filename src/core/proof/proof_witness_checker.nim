@@ -93,7 +93,7 @@ const
   expectedLeanVersion* = parseLeanToolchainPinVersion(leanToolchainPin)
     ## Version derived from the pin ("" when unparseable — never a literal)
 
-proc extractField*(jsonStr: string, field: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func extractField*(jsonStr: string, field: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Extract a string field from JSON at compile time.
   ## Simple extraction — avoids full parseJson in static context.
   ## Exported for the runtime enforcement lanes (same parse the compile-time
@@ -108,7 +108,7 @@ proc extractField*(jsonStr: string, field: string): string {.axiomEffect: IOEffe
     return ""
   result = jsonStr[valueStart ..< valueEnd]
 
-proc verifyProofWitness*() {.compileTime, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func verifyProofWitness*() {.compileTime, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## All 3 compile-time checks. Called from static blocks.
   let leanVersion = extractField(witnessJson, "lean_version")
   let sourceHash = extractField(witnessJson, "source_hash")

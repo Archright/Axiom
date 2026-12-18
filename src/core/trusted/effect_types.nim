@@ -27,4 +27,4 @@ func toOpaqueJson*(s: string): OpaqueJsonString {.inline.} =
 func fromOpaqueJson*(s: OpaqueJsonString): string {.inline.} =
   ## Extract string from OpaqueJsonString (for serialization).
   string(s)
-proc `$`*(s: OpaqueJsonString): string {.inline.} = string(s)
+func `$`*(s: OpaqueJsonString): string {.inline.} = string(s)

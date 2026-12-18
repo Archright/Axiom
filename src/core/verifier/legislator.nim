@@ -6,7 +6,7 @@ import core/trusted/effect_bridge
 import cas_promote
 import core/ir/ir_to_lean as irlean
 
-proc reprIRExpr*(expr: IRExpr): string {.raises: [].} =
+func reprIRExpr*(expr: IRExpr): string {.raises: [].} =
   if expr == nil:
     return ""
 
@@ -25,7 +25,7 @@ proc reprIRExpr*(expr: IRExpr): string {.raises: [].} =
   of ieRefinement:
     result = "ref:" & expr.refBaseType & ":" & expr.refVarName & ":" & reprIRExpr(expr.predicate)
 
-proc reprAxiomIRNode*(ir: AxiomIRNode): string {.raises: [].} =
+func reprAxiomIRNode*(ir: AxiomIRNode): string {.raises: [].} =
   if ir == nil:
     return ""
 
@@ -38,7 +38,7 @@ proc reprAxiomIRNode*(ir: AxiomIRNode): string {.raises: [].} =
   if ir.postCondition.isSome:
     result.add(":post:" & reprIRExpr(ir.postCondition.get()))
 
-proc computeIRHash*(ir: AxiomIRNode): string {.raises: [].} =
+func computeIRHash*(ir: AxiomIRNode): string {.raises: [].} =
   result = $secureHash(reprAxiomIRNode(ir))
 
 proc getCachedTactic*(irHash: string, cachePath: string = "data/tactic_cache.json"): Option[string] {.raises: [IOError, OSError, JsonParsingError, ValueError].} =
@@ -106,7 +106,7 @@ proc callLLM*(provider: LLMProvider, prompt: string, timeoutSec: int = 30): stri
 
   ""
 
-proc extractTacticBlock*(rawResponse: string): string {.raises: [].} =
+func extractTacticBlock*(rawResponse: string): string {.raises: [].} =
   var inFence = false
   for line in rawResponse.splitLines():
     let trimmed = line.strip()
@@ -146,17 +146,17 @@ proc extractTacticFromRaw*(rawResponse: string): string {.raises: [].} =
 proc parseTacticResponse*(rawResponse: string): string {.raises: [].} =
   result = extractTacticFromRaw(rawResponse)
 
-proc isInductiveParam*(param: AxiomParam): bool {.raises: [].} =
+func isInductiveParam*(param: AxiomParam): bool {.raises: [].} =
   let lowered = param.typeStr.toLowerAscii()
   param.isInductive or lowered.contains("seq") or lowered.contains("list") or lowered.contains("mylist")
 
-proc findInductiveParam*(ir: AxiomIRNode): Option[AxiomParam] {.raises: [].} =
+func findInductiveParam*(ir: AxiomIRNode): Option[AxiomParam] {.raises: [].} =
   for param in ir.params:
     if isInductiveParam(param):
       return some(param)
   none(AxiomParam)
 
-proc generateInductiveTactic*(ir: AxiomIRNode): string {.raises: [].} =
+func generateInductiveTactic*(ir: AxiomIRNode): string {.raises: [].} =
   let param = findInductiveParam(ir)
   if param.isNone:
     return ""
@@ -177,7 +177,7 @@ proc tryInductiveTactics*(ir: AxiomIRNode, baseLeanCode: string): Option[string]
 
   none(string)
 
-proc generateVerificationArtifact*(ir: AxiomIRNode, tactic: string): string {.raises: [].} =
+func generateVerificationArtifact*(ir: AxiomIRNode, tactic: string): string {.raises: [].} =
   let leanCodeOpt = irlean.irToLeanRefinedDefinition(ir)
   let smtQueryOpt = irlean.encodeLeanTheoremFromIr(ir, depth = 20)
   if leanCodeOpt.isNone or smtQueryOpt.isNone:
@@ -186,7 +186,7 @@ proc generateVerificationArtifact*(ir: AxiomIRNode, tactic: string): string {.ra
   let smtQuery = smtQueryOpt.get
   cas_promote.generateVerificationArtifact(ir.name, leanCode, smtQuery)
 
-proc isTier2Available*(): bool {.raises: [Exception].} =
+func isTier2Available*(): bool {.raises: [Exception].} =
   getEnv("AXIOM_LLM_API_URL").len > 0 and getEnv("AXIOM_LLM_API_KEY").len > 0
 
 proc callLeanstralWithTimeout*(ir: AxiomIRNode, timeoutSec: int = 30): Option[string] {.raises: [Exception].} =

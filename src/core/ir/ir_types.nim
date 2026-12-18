@@ -48,5 +48,5 @@ type
     postCondition*: Option[IRExpr]
     body*: IRExpr
 
-proc isInductive*(param: AxiomParam): bool {.raises: [].} =
+func isInductive*(param: AxiomParam): bool {.raises: [].} =
   param.isInductive

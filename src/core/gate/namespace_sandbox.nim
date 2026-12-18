@@ -51,7 +51,7 @@ func defaultNamespaceConfig*(repoRoot: string): NamespaceConfig =
   )
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc buildUnshareArgs*(cfg: NamespaceConfig): seq[string]  {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func buildUnshareArgs*(cfg: NamespaceConfig): seq[string]  {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Build unshare command arguments from config.
   result = @[]
   if cfg.userNs: result.add("--user")
@@ -62,7 +62,7 @@ proc buildUnshareArgs*(cfg: NamespaceConfig): seq[string]  {.axiomEffect: IOEffe
   if cfg.userNs: result.add("--map-root-user")
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc buildMountScript*(cfg: NamespaceConfig): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func buildMountScript*(cfg: NamespaceConfig): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Generate shell commands for namespace mount setup.
   ## This creates the restrictive mount environment.
   result = ""

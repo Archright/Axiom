@@ -4,14 +4,14 @@ import osproc
 import core/trusted/effect_bridge
 import ir_types
 
-proc escapeLeanKeyword*(identifier: string): string =
+func escapeLeanKeyword*(identifier: string): string =
   const leanKeywords = ["result", "type", "def", "theorem", "fun", "match", "prop"]
   if identifier in leanKeywords:
     "«" & identifier & "»"
   else:
     identifier
 
-proc renderIRExpr*(expr: IRExpr): string =
+func renderIRExpr*(expr: IRExpr): string =
   case expr.kind
   of ieVar: escapeLeanKeyword(expr.varName)
   of ieConst: expr.val
@@ -19,7 +19,7 @@ proc renderIRExpr*(expr: IRExpr): string =
   of ieApp: &"{expr.fnName} " & expr.args.map(renderIRExpr).join(" ")
   of ieRefinement: &"{{{escapeLeanKeyword(expr.refVarName)} : {expr.refBaseType} // {renderIRExpr(expr.predicate)}}}"
 
-proc selectFastTactic*(ir: AxiomIRNode): string =
+func selectFastTactic*(ir: AxiomIRNode): string =
   ## Tier 1: Fast Path
   if ir.preConditions.len == 0 and ir.postCondition.isNone():
     return "by rfl"
@@ -48,7 +48,7 @@ proc verifyInLeanRepl*(leanCode: string): bool {.axiomEffect: IOEffect, tags: [A
   except CatchableError:
     return false
 
-proc irToLeanRefinedDefinition*(ir: AxiomIRNode): Option[string]
+func irToLeanRefinedDefinition*(ir: AxiomIRNode): Option[string]
 
 proc generateOptimalTactic*(ir: AxiomIRNode): Option[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let leanCodeOpt = irToLeanRefinedDefinition(ir)
@@ -66,7 +66,7 @@ proc generateOptimalTactic*(ir: AxiomIRNode): Option[string] {.axiomEffect: IOEf
     return some(fastTactic)
   none(string)
 
-proc irToLeanRefinedDefinition*(ir: AxiomIRNode): Option[string] =
+func irToLeanRefinedDefinition*(ir: AxiomIRNode): Option[string] =
   var paramStrs: seq[string] = @[]
 
   for p in ir.params:
@@ -92,7 +92,7 @@ proc irToLeanRefinedDefinition*(ir: AxiomIRNode): Option[string] =
 
   some(&"theorem {ir.name}_spec {sig} : {targetProp} :=\n  {tactic}\n")
 
-proc encodeLeanTheoremFromIr*(ir: AxiomIRNode; depth: int = 10; timeoutMs: int = 10000): Option[string] =
+func encodeLeanTheoremFromIr*(ir: AxiomIRNode; depth: int = 10; timeoutMs: int = 10000): Option[string] =
   let theoremStmtOpt = irToLeanRefinedDefinition(ir)
   if theoremStmtOpt.isNone:
     return none(string)
@@ -102,7 +102,7 @@ proc encodeLeanTheoremFromIr*(ir: AxiomIRNode; depth: int = 10; timeoutMs: int =
     "(check-sat)\n" &
     "; Axiom Z3 BMC depth: " & $depth & "\n")
 
-proc irToLeanDefinition*(ir: AxiomIRNode): string =
+func irToLeanDefinition*(ir: AxiomIRNode): string =
   var paramStrs: seq[string] = @[]
   for p in ir.params:
     let escapedName = escapeLeanKeyword(p.name)

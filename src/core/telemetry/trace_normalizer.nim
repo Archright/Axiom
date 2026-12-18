@@ -78,7 +78,6 @@ func normalizeTrace*(raw: RawTrace, projectRoot: string): NormalizedTrace {.rais
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func `$`*(nt: NormalizedTrace): string {.raises: [].} = string(nt)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc `$`*(nt: NormalizedTrace): string {.raises: [].} = string(nt)
 
 # ---------------------------------------------------------------------------
 # I/O boundary: project-root auto-detection (proc, side-effect permitted)

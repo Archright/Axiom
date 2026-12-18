@@ -63,6 +63,7 @@ const
     "epoch_transaction_gate",
     "merge_admission_cert_mirror_gate",
     "core_purity_gate",
+    "func_first_gate",
     "check_nim_theater",
     "check_lean_vacuity",
     "doc_path_validator",

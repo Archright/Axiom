@@ -52,7 +52,7 @@ func canAppendTransition*(
 ): bool =
   projectedCurrentStatus(events, t.certificateId, baseStatus) == t.fromStatus
 
-proc appendStatusTransition*(
+func appendStatusTransition*(
   events: var seq[StatusTransition],
   t: StatusTransition,
   baseStatus: string

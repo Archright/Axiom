@@ -39,7 +39,7 @@ func leanSymbolToNode*(sym: LeanDocumentSymbol; modulePath: string): SymbolNode 
     result.modulePath = modulePath  # ensure consistent module path
 
 ## Add a flat list of Lean symbols to the global symbol table.
-proc addLeanSymbolsToTable*(
+func addLeanSymbolsToTable*(
   table: var Table[string, SymbolNode],
   modulePath: string,
   symbols: seq[LeanDocumentSymbol]
@@ -52,7 +52,7 @@ proc addLeanSymbolsToTable*(
     addLeanSymbolsToTable(table, modulePath, sym.children)
 
 ## Add Lean symbols as a ModuleGraphContribution for incremental cache.
-proc leanSymbolsToCacheEntry*(
+func leanSymbolsToCacheEntry*(
   fileHash: string,
   modulePath: string,
   symbols: seq[LeanDocumentSymbol]

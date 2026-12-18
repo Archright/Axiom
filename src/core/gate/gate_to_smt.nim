@@ -8,7 +8,7 @@ import verification/solver/z3_pool
 
 const NonVacuityTimeoutMs* = 30_000
 
-proc smtSymbol*(name: string): string {.raises: [].} =
+func smtSymbol*(name: string): string {.raises: [].} =
   if name.len == 0:
     return "true"
   var ok = true
@@ -23,7 +23,7 @@ proc smtSymbol*(name: string): string {.raises: [].} =
   else:
     result = "|" & name.replace("|", "||") & "|"
 
-proc smtConst*(value: string): string {.raises: [].} =
+func smtConst*(value: string): string {.raises: [].} =
   let v = value.strip()
   if v.len == 0:
     return "true"
@@ -34,7 +34,7 @@ proc smtConst*(value: string): string {.raises: [].} =
     return "false"
   result = v
 
-proc smtBinaryOp*(op: string): string {.raises: [].} =
+func smtBinaryOp*(op: string): string {.raises: [].} =
   case op.strip().toLowerAscii()
   of "==", "=":
     "="
@@ -49,7 +49,7 @@ proc smtBinaryOp*(op: string): string {.raises: [].} =
   else:
     op.strip()
 
-proc convertToSmt*(expr: IRExpr): string {.raises: [].} =
+func convertToSmt*(expr: IRExpr): string {.raises: [].} =
   if expr.isNil:
     return "true"
   case expr.kind
@@ -87,7 +87,7 @@ proc convertToSmt*(expr: IRExpr): string {.raises: [].} =
     else:
       result = convertToSmt(expr.predicate)
 
-proc gateToSmtLib2*(ir: AxiomIRNode): string {.raises: [].} =
+func gateToSmtLib2*(ir: AxiomIRNode): string {.raises: [].} =
   result = "(set-logic QF_LIA)\n"
   if ir.isNil:
     result.add("(declare-const |result| Int)\n")

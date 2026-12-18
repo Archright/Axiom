@@ -1,21 +1,28 @@
 # proc→func Migration Status
 
+> **2026-12-19 정정**: 이 문서의 "COMPLETE" 상태는 실측과 불일치한다. 현재
+> `src/core`에서 컴파일러 효과 시스템이 부수 효과 없음을 증명한 `proc`이
+> 176건(59개 파일) 남아 있으며, 판정·집행은 컴파일러 권위 오라클
+> `tools/ci/func_first_gate.nim`(`docs/spec/func_first_oracle.md`,
+> 기준선 `data/func_first_baseline.json`)이 단일 권위다. 아래 자동 변환
+> 파이프라인 설명은 과거 기록으로만 유지한다.
+
 ## Overview
 
 AGENTS.md §0.6 mandates that all core engine logic MUST default to `func`. The
 `proc→func` migration converts pure procedures (no transitive I/O calls) from
 `proc` to `func` to leverage Nim's compile-time effect system.
 
-## Migration Status: COMPLETE
+## Migration Status (historical pipeline record — superseded)
 
-As of 2026-06-15, the automated migration pipeline reports:
+As of 2026-06-15, the automated migration pipeline reported:
 
 | Metric | Value |
 |--------|-------|
 | Files scanned | 327 |
 | Procs converted to func | 0 (remaining convertible procs) |
 | Whitelist entries (impure) | 0 (newly discovered) |
-| Status | **All convertible procs have been migrated** |
+| Status | **Historical claim — contradicted by compiler-oracle measurement (176 pure procs remain in `src/core`)** |
 
 ## Enforcement Layers
 
@@ -67,9 +74,12 @@ converted to `func`. This list must be updated whenever:
 
 | File | Role |
 |------|------|
+| `tools/ci/func_first_gate.nim` | **현재 판정 권위** — 컴파일러 효과 시스템 기반 `func`-first 래칫 |
+| `data/func_first_baseline.json` | 컴파일러 오라클 기준선 |
+| `docs/spec/func_first_oracle.md` | 오라클 계약·한계·기준선 절차 |
 | `src/core/trusted/architecture_invariants.nim` | Compile-time regression guard |
-| `src/gate/nimtry/purity_queries.nim` | Nimtry gate queries |
-| `tools/ci/auto_convert_proc_to_func.py` | Automated conversion pipeline |
+| `src/gate/nimtry/purity_queries.nim` | (FROZEN) 과거 Nimtry 휴리스틱 쿼리 — 오라클로 퇴출 예정 |
+| `tools/ci/auto_convert_proc_to_func.py` | (역사적) Automated conversion pipeline |
 | `src/gate/architecture_policy.lock` | Whitelist SSOT |
 | `AGENTS.md §0.6` | Policy SSOT |
 
