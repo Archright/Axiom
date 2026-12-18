@@ -1730,3 +1730,26 @@ Item 5 above is preserved verbatim; this erratum appends after it and rewrites n
 4. **Landing and re-anchor**: follow the [A27 landing](https://github.com/Archright/Axiom/pull/1298) in the same PR. `src/cli/merge_cli.nim` is a closure member and a local `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path. The base-built judge remains unchanged for this landing; the normal queue is allowed only if the App and required checks admit it under [ADR-0054](0054-no-wait-admission.md). Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer, changing only the three affected member blobs relative to main. Do not treat the local advisory as an App verdict or as a delegation to use a manual lane.
 
 **Approval record (slot)**: wintrover (owner and sole `@Archright/architect`) gave point-in-time approval on 2026-12-17 by selecting the option to approve both paths for PR #1310. The [original response as recorded on the PR](https://github.com/Archright/Axiom/pull/1310#issuecomment-7798503596) translates to “Approve both paths (Recommended).” This approval covers this finite amendment only, and is not manual-merge authorization.
+
+## Amendment A29 (2026-12-18)
+
+**Scope**: finite amendment of A2 (i) for the remaining open debt-resolution rotations (issues #1320, #1321, #1323, #1318, #1319, #1316). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: each of the six debt fixes edits trusted-checker closure members, so its landing delta is classified `ROTATION`. The [failed PR #1343 queue job](https://github.com/Archright/Axiom/actions/runs/50291514482/job/155124821050) recorded `ROT_ALLOWLIST` with `oldAnchorOk: true` and `newAnchorOk: true`, and its `rotationCheck.changed` list showed the three native suites (`tests/unit/test_kernel_completeness_inventory.nim`, `tests/unit/test_wpj2_cde.nim`, `tests/unit/test_wpj4_ladder.nim`) as the only paths outside the existing allow set; every other changed path (the closure members, the pin, `data/nimtry_baseline.json`, and the generated type registry) was already admitted. Inspecting the remaining five pending deltas against current main finds the same class of non-member companions: contract documentation, native regression suites, and four existing non-member production paths (`src/core/trusted/private/canonical_chc_compiler.nim`, `src/verification/cegar_adapter.nim`, `src/verification/evidence_bundle/bundle_export.nim`, `src/verification/evidence_bundle/bundle_schema.nim`).
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following nineteen paths, in six issue groups:
+
+   - Issue #1320 / PR #1343: `tests/unit/test_kernel_completeness_inventory.nim`, `tests/unit/test_wpj2_cde.nim`, `tests/unit/test_wpj4_ladder.nim`.
+   - Issue #1321: `docs/design/r4_promotion_eligibility_aggregate.md`, `docs/spec/ci_optimization_tcb_judgments.md`, `docs/spec/counterexample_replay_adapter.md`, `docs/spec/provenance_contract_v3.md`, `docs/spec/z3_pool_determinism.md`, `src/core/trusted/private/canonical_chc_compiler.nim`, `tests/unit/test_counterexample_validator.nim`, `tests/unit/z3_error_response_detector_test.nim`.
+   - Issue #1323: `src/verification/cegar_adapter.nim`, `tests/gateway/cegar_engine_feature_test.nim`.
+   - Issue #1318: `src/verification/evidence_bundle/bundle_export.nim`, `src/verification/evidence_bundle/bundle_schema.nim`.
+   - Issue #1319: `tests/unit/test_cert_writer_v3.nim`, `tests/verification/test_cert_writer_claim_branch.nim`, `tests/verification/test_cert_writer_general_path.nim`.
+   - Issue #1316: `tests/unit/test_proximity_score_canonical_spike.nim`.
+
+2. **Scope bound**: this authorizes nineteen exact strings in ROTATION only, not any directory, prefix, or new production source (the four production `src/` entries are existing files, enumerated individually as A11 did for its rotation companions). Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A29 suite in `tests/cli/test_merge_cli.nim` exercises a full delta carrying the enumerated paths and rejects same-directory, exact-prefix, and sibling production-source neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue, and the base-built judge is used for every product PR that follows. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A29 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A28 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-18. Basis: the owner's session-level authorization on 2026-12-18 to resolve the remaining open debt issues by actual fix, verification, and merge, plus the measured PR #1343 merge_group `ROT_ALLOWLIST` verdict (run 50291514482, job 155124821050). This approval covers this finite registration only and is not manual-merge authorization.
