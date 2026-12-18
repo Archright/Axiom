@@ -227,7 +227,7 @@ func lanePaths*(stateRoot, target: string; profile: KaniProfile = KaniProfile())
     effective = if resolved.found: resolved.profile else: c3Profile()
   lanePathsFor(stateRoot, effective, target)
 
-proc requireProjectStateRoot*(stateDirValue: string):
+func requireProjectStateRoot*(stateDirValue: string):
     Result[string, CliError] {.raises: [].} =
   let stateDir = stateDirValue.strip()
   if stateDir.len == 0:
@@ -291,15 +291,15 @@ func instrumentIdentity*(report: JsonNode): JsonNode {.raises: [].} =
     "schema": jStr(metadata, "version")
   }
 
-proc canonicalTextSha256(path: string): string {.raises: [CatchableError].} =
-  sha256Hex(readFile(path).replace("\r\n", "\n").replace("\r", "\n"))
-
 proc captureHarnessHashes(projectAbs: string): HarnessHashes {.
     raises: [CatchableError].} =
   HarnessHashes(
-    source: canonicalTextSha256(projectAbs / "src" / "lib.rs"),
-    cargoToml: canonicalTextSha256(projectAbs / "Cargo.toml"),
-    cargoLock: canonicalTextSha256(projectAbs / "Cargo.lock")
+    source: sha256Hex(readFile(projectAbs / "src" / "lib.rs").replace(
+      "\r\n", "\n").replace("\r", "\n")),
+    cargoToml: sha256Hex(readFile(projectAbs / "Cargo.toml").replace(
+      "\r\n", "\n").replace("\r", "\n")),
+    cargoLock: sha256Hex(readFile(projectAbs / "Cargo.lock").replace(
+      "\r\n", "\n").replace("\r", "\n"))
   )
 
 proc ensureKaniBundle(stateRoot: string; log: var seq[string]):
@@ -682,7 +682,7 @@ proc validateKaniStateRawEvidence*(stateJson: JsonNode): string
     return ""
   ""
 
-proc buildCanonicalStateFor(profile: KaniProfile; status: string;
+func buildCanonicalStateFor(profile: KaniProfile; status: string;
     reuseContext: ReuseVerificationContext; assertion: JsonNode = nil;
     rawEvidence: JsonNode = nil):
     tuple[runResult: CanonicalRunResult, reportJson: JsonNode] {.raises: [].} =
@@ -716,7 +716,7 @@ proc buildCanonicalStateFor(profile: KaniProfile; status: string;
     runResult, preRun, %*{"scopeObservability": %*{}})
   result = (runResult, reportJson)
 
-proc buildCanonicalState*(status: string; reuseContext: ReuseVerificationContext;
+func buildCanonicalState*(status: string; reuseContext: ReuseVerificationContext;
     assertion: JsonNode = nil; rawEvidence: JsonNode = nil;
     profile: KaniProfile = KaniProfile()):
     tuple[runResult: CanonicalRunResult, reportJson: JsonNode] {.raises: [].} =
@@ -816,7 +816,7 @@ func evidenceJson*(target, features, statePath, jsonPath, rawSha: string;
   evidenceJsonFor(effective, target, features, statePath, jsonPath, rawSha,
     processExit, runResult)
 
-proc enrichEvidence(evidence: var JsonNode; bundle: KaniBundle;
+func enrichEvidence(evidence: var JsonNode; bundle: KaniBundle;
     hashes: HarnessHashes; subject, instrument: JsonNode) {.raises: [].} =
   evidence["bundle"] = %*{
     "version": KaniBundleVersion,
