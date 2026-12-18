@@ -70,6 +70,8 @@ proc runGeneral(solverStatus: string; leanKernelVerified: bool;
     let cert = lastBatchCommit(tmp)
     doAssert cert["status"].getStr == expectedStatus,
       "status must be evidence-derived (" & expectedStatus & "), got: " & cert["status"].getStr
+    doAssert cert["claim"]["status"].getStr == expectedStatus,
+      "claim status must match top-level status: " & $cert["claim"]
     doAssert cert["reason"].getStr == expectedReason,
       "reason mismatch: " & cert["reason"].getStr
     # P0: the written status must never be stronger than stored evidence
@@ -78,6 +80,7 @@ proc runGeneral(solverStatus: string; leanKernelVerified: bool;
     # B4 closure: tier must be present and match evidence, not a collapsed boolean
     doAssert cert["verificationTier"].getStr.len > 0
     let tier = cert["verificationTier"].getStr
+    doAssert tier == $tierFromEvidence(certificateEvidenceFromJson(cert))
     doAssert tierToStatusString(tierFromEvidence(certificateEvidenceFromJson(cert))) == expectedStatus
     # evidence fields present so report/audit can reconstruct the tier
     doAssert cert["solverStatus"].getStr == solverStatus

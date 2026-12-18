@@ -15,6 +15,7 @@ import core/trusted/claim_projection
 import core/trusted/trust_commit
 import core/utils/io_utils
 import verification/cert_writer
+import verification/canonical_json
 
 template withHermeticJournalRoot(dir: string; body: untyped) =
   ## DECISION-0673: `activeJournalRoot()` resolves AXIOM_STATE_DIR before the
@@ -70,6 +71,13 @@ proc main() =
       verifiedClaim = some(claim),
       semanticProfileId = "SPV1")
     doAssert ok, "writeCertificateFromUapResult(claim) must succeed, logs: " & logLines.join("; ")
+
+    let certNode = parseFile(tmp / "irhash123.json")
+    doAssert certNode["status"].getStr == "certNoObligation"
+    doAssert certNode["claim"]["status"].getStr == certNode["status"].getStr()
+    doAssert certNode["verificationTier"].getStr == "z3-verified"
+    doAssert certNode["attestation"]["claimDigest"].getStr ==
+      "sha256:" & sha256Hex(canonical_json.canonicalJsonString(certNode["claim"]))
 
     let idsRes = listCommitIds(tmp)
     doAssert idsRes.ok, "journal ids available"

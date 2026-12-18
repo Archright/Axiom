@@ -462,7 +462,18 @@ proc writeCertificateFromUapResult*(
         certJson["solverMeta"]["obligationVerdict"] = newJString("unsupported")
       of ogrIllFormed:
         certJson["solverMeta"]["obligationVerdict"] = newJString("ill_formed")
-    certJson["verificationTier"] = newJString($tier)
+    let p0Evidence = certificateEvidenceFromJson(certJson)
+    let p0Tier = tierFromEvidence(p0Evidence)
+    let evidenceTier = tierFromResults(
+      p0Evidence.z3Passed, p0Evidence.leanVerified and leanEvidenceBound)
+    if not statusConsistentWithEvidence(certJson):
+      certJson["status"] = newJString(tierToStatusString(p0Tier))
+      certJson["reason"] = newJString("evidence-corrected")
+    let finalStatus = certJson["status"].getStr()
+    let finalTier =
+      if finalStatus == tierToStatusString(tier): tier
+      else: evidenceTier
+    certJson["verificationTier"] = newJString($finalTier)
     certJson["solverMeta"]["vacuityProven"] = newJBool(effectiveLeanKernelVerified and vacuityProven)
     certJson["leanProposition"] = %(effectiveLeanProposition)
     # ─── S2 rev.4: durable canonical evidence fields ────────────────────────
@@ -534,19 +545,15 @@ proc writeCertificateFromUapResult*(
     let sourceHash = computeStableSourceFingerprint(canonicalInputSource(modulePath, sourceCode))
     let winningStrategy = if leanVerified: "lean-replay" else: "none"
     # claim: verification claim object mapping tier status to module/function
-    certJson["claim"] = %*{
+    let claimNode = %*{
       "type": "verification",
-      "status": tierToStatusString(tier),
+      "status": finalStatus,
       "modulePath": modulePath,
       "functionName": functionName
     }
+    certJson["claim"] = claimNode
     # claimJsonStr: canonical (RFC 8785) JSON string for claimDigest computation
-    let claimJsonStr = canonical_json.canonicalJsonString(%*{
-      "type": "verification",
-      "status": tierToStatusString(tier),
-      "modulePath": modulePath,
-      "functionName": functionName
-    })
+    let claimJsonStr = canonical_json.canonicalJsonString(claimNode)
     # inputHash: strictly TO ed string concatenation of key-value pairs
     let inputHashRaw = join([
       "modulePath", modulePath,
@@ -595,20 +602,12 @@ proc writeCertificateFromUapResult*(
       "solverStatus", solverStatus,
       "z3Executed", $z3Executed,
       "solverInputBytes", $smtlib2.len,
-      "tier", tierToStatusString(tier)
+      "tier", tierToStatusString(finalTier)
     ], "\n")
     certJson["solverResultDigest"] = newJString("sha256:" & hash_kernel.sha256Hex(solverResultDigestRaw))
     # provenance: journal commit reference and certificate digest (populated after commit)
     # NOTE: journalCommitId and certificateDigest are set below after commit resolves
     # ─── End Certificate v3 fields ──────────────────────────────────────────
-    # P0 evidence-consistency guard (general path — C2 closure). Now that
-    # solverStatus/solverMeta/winningStrategy are populated, verify the derived
-    # status is no stronger than the stored evidence supports; if not, demote to
-    # the evidence-derived tier (mirror of the claim-path guard at :221-224).
-    if not statusConsistentWithEvidence(certJson):
-      certJson["status"] = newJString(tierToStatusString(tierFromEvidence(
-        certificateEvidenceFromJson(certJson))))
-      certJson["reason"] = newJString("evidence-corrected")
     # Compute identityDigest from the FINAL v3 semantic state (AFTER any status
     # demotion above so the stored digest is self-consistent with the emitted
     # status field). Shared with the verifier via compV3Identity/V3IdentityState
@@ -631,7 +630,7 @@ proc writeCertificateFromUapResult*(
       irHash: irHash,
       leanProposition: effectiveLeanProposition,
       solverStatus: solverStatus,
-      status: certJson["status"].getStr(),
+      status: finalStatus,
       winningStrategy: winningStrategy,
       inputHash: v3InputHashVal,
       solverInputDigest: v3SolverInputDigestVal,

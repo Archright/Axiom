@@ -92,6 +92,22 @@ func stripAttestationNode*(certNode: JsonNode): JsonNode {.raises: [].} =
     if k != "attestation":
       result[k] = v
 
+func claimDigestForCertificate*(certNode: JsonNode): string {.raises: [].} =
+  ## DEBT#588 attestation.claimDigest input policy (single SSOT for
+  ## writer/reader compatibility):
+  ##   • claim-bearing v3 generation (nested `claim` object) -> sha256 over the
+  ##     canonical nested claim object. Writer (`cert_writer`) binds this input
+  ##     and the selected-reference reader (`projectAttemptReference`) checks
+  ##     this input.
+  ##   • legacy flat full-cert generation (no nested `claim`) -> sha256 over
+  ##     the canonical certificate payload minus `attestation` (the historical
+  ##     `signCertificatePayload` input). Retained read-only for already-issued
+  ##     legacy records; new writes always bind the nested claim object.
+  let claim = certNode.getOrDefault("claim")
+  if claim != nil and claim.kind == JObject:
+    return "sha256:" & sha256Hex(canonical_json.canonicalJsonString(claim))
+  "sha256:" & sha256Hex(canonical_json.canonicalJsonString(stripAttestationNode(certNode)))
+
 func bytesToString*(b: seq[byte]): string {.raises: [].} =
   ## Convert a byte sequence to a string (binary-safe).
   result = newString(b.len)
@@ -345,7 +361,7 @@ proc reconstructCanonicalBytes*(
   certNode["attestation"] = %*{
     "authority": "axiom",
     "policyVersion": CanonicalCertificateSchemaVersion,
-    "claimDigest": "sha256:" & sha256Hex(canonical_json.canonicalJsonString(stripAttestationNode(certNode))),
+    "claimDigest": claimDigestForCertificate(certNode),
     "journalRef": commitId,
     "algorithm": AxiomAttestationAlgorithm,
     "publicKeyId": attSig.get.publicKeyId,
@@ -936,7 +952,7 @@ proc projectAttemptReference*(receipt: AttemptReceipt; reference: JsonNode;
   if cert{"trustCommitId"}.getStr != cid or cert{"provenance"}{"journalCommitId"}.getStr != cid or
       cert{"provenance"}{"certificateDigest"}.getStr != cert{"identityDigest"}.getStr or
       cert{"attestation"}{"journalRef"}.getStr != cid or
-      cert{"attestation"}{"claimDigest"}.getStr != "sha256:" & sha256Hex(canonical_json.canonicalJsonString(claim)) or
+      cert{"attestation"}{"claimDigest"}.getStr != claimDigestForCertificate(cert) or
       canonicalCertificateString(cert) != body:
     return err("selected certificate binding mismatch")
   let closure = verifyCertificateClosureNode(cert, "selected:" & cid, root, rawDigest)

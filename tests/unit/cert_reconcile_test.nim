@@ -20,6 +20,7 @@ import ../../src/verification/certificate_eligibility
 import ../../src/verification/certificate_verifier
 import ../../src/verification/canonical_certificate_payload
 import ../../src/verification/canonical_json
+from ../../src/infrastructure/certificate_attestation import verifyCertificateAttestation
 import core/json/json_utils
 import core/crypto/hash_kernel
 import std/osproc
@@ -939,6 +940,63 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     let canonNode = parseJson(bytesToString(reconRes.value))
     let kernelVal = canonNode.getOrDefault("kernel").getBool(false)
     check kernelVal == false
+
+  # ── (s2) DEBT#588 digest-input generation policy + reader compatibility ──
+  test "reconstructCanonicalBytes binds claim-bearing v3 claimDigest to the nested claim object":
+    let modulePath = "src/claimdigest_v3_test.nim"
+    let sourceContent = "proc claimDigestV3Fn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+    let irHash = "ir-hash-claimdigest-v3-001"
+    let leanProposition = "(assert true)"
+
+    var certJson = makeCertJson(modulePath, "claimDigestV3Fn", sourceContent, irHash,
+                                    leanProposition, "unsat")
+    let claimNode = %*{
+      "type": "verification",
+      "status": "certGreen",
+      "modulePath": modulePath,
+      "functionName": "claimDigestV3Fn"
+    }
+    certJson["claim"] = claimNode
+    let commitId = writeJournalRecord(testDir, certJson)
+    let commit = readCommit(testDir, commitId).value
+
+    let reconRes = reconstructCanonicalBytes(commit, commitId)
+    check reconRes.isOk()
+    let canonNode = parseJson(bytesToString(reconRes.value))
+    let expected = "sha256:" & sha256Hex(canonical_json.canonicalJsonString(claimNode))
+    check canonNode["claim"] == claimNode
+    check canonNode["attestation"]["claimDigest"].getStr == expected
+    check claimDigestForCertificate(canonNode) == expected
+    # Reader-side attestation verification accepts the reconstructed certificate.
+    check verifyCertificateAttestation(canonNode).isOk()
+
+    # Tampering the nested claim without re-deriving claimDigest is rejected by
+    # the reader-side digest check (fail-closed).
+    var tampered = canonNode
+    tampered["claim"]["status"] = %* "certZ3Candidate"
+    check claimDigestForCertificate(tampered) != tampered["attestation"]["claimDigest"].getStr
+
+  test "legacy flat full-cert digest input is preserved for read compatibility":
+    let modulePath = "src/claimdigest_legacy_test.nim"
+    let sourceContent = "proc claimDigestLegacyFn(x: int): int = x + 1"
+    let _ = writeSourceFile(modulePath, sourceContent)
+    let irHash = "ir-hash-claimdigest-legacy-001"
+    let leanProposition = "(assert true)"
+    let certJson = makeCertJson(modulePath, "claimDigestLegacyFn", sourceContent, irHash,
+                                    leanProposition, "unsat")
+    check not certJson.hasKey("claim")
+
+    let commitId = writeJournalRecord(testDir, certJson)
+    let commit = readCommit(testDir, commitId).value
+    let reconRes = reconstructCanonicalBytes(commit, commitId)
+    check reconRes.isOk()
+    let canonNode = parseJson(bytesToString(reconRes.value))
+    let expected = "sha256:" & sha256Hex(canonical_json.canonicalJsonString(
+      stripAttestationNode(canonNode)))
+    check canonNode["attestation"]["claimDigest"].getStr == expected
+    check claimDigestForCertificate(canonNode) == expected
+    check verifyCertificateAttestation(canonNode).isOk()
 
   # ── (t) kernel normalization control: certGreen + leanCompilerVerified → kernel=true ──
   test "kernel normalization control: certGreen + leanCompilerVerified=true preserves kernel=true":
