@@ -136,7 +136,8 @@ proc main() =
       if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState)
       else: delEnv("AXIOM_STATE_DIR")
       try: removeDir(stateDir)
-      except CatchableError: discard
+      except CatchableError as e:
+        echo "[cleanup] removeDir failed for ", stateDir, ": ", e.msg
     let fd = irFuncDef(irLit(0))
     let key = computeDeterministicCasKey(serializeIRFuncDef(fd))
     saveEvidenceArtifact(key, CompletenessEvidence(
@@ -166,7 +167,8 @@ proc main() =
       if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState)
       else: delEnv("AXIOM_STATE_DIR")
       try: removeDir(stateDir)
-      except CatchableError: discard
+      except CatchableError as e:
+        echo "[cleanup] removeDir failed for ", stateDir, ": ", e.msg
     let fd = irFuncDef(irLit(0))
     let key = computeDeterministicCasKey(serializeIRFuncDef(fd))
     saveEvidenceArtifact(key, CompletenessEvidence(
