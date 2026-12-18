@@ -2,6 +2,7 @@ import std/[json, os, strutils]
 import core/crypto/hash_kernel
 import core/results
 import verification/kernel_reexecution
+import verification/evidence_bundle/lean_replay
 
 ## ═══════════════════════════════════════════════════════════════════════
 ## KernelReexecution — certification continuity Phase 3 tests
@@ -117,8 +118,23 @@ let lineWrappedObs = parsePrintAxiomsObservations(
 checkEq("multiline bracket parsed", lineWrappedObs.names.join(","), "propext,Quot.sound,funext")
 let twoTheoremsObs = parsePrintAxiomsObservations(
   "'a' does not depend on any axioms\n'b' depends on axioms: [Classical.choice]\n")
-checkTrue("two observation blocks", twoTheoremsObs.observedAny)
-checkEq("two observation blocks: union", twoTheoremsObs.names.join(","), "Classical.choice")
+checkTrue("two declarations without target → not observed", not twoTheoremsObs.observedAny)
+checkEq("two declarations without target → no names", $twoTheoremsObs.names.len, "0")
+let namedObs = parsePrintAxiomsObservations(
+  "'b' depends on axioms: [Classical.choice]\n", "b")
+checkTrue("expected declaration observation parsed", namedObs.observedAny)
+checkEq("expected declaration observation names", namedObs.names.join(","), "Classical.choice")
+let foreignNamedObs = parsePrintAxiomsObservations(
+  "'a' does not depend on any axioms\n'b' depends on axioms: [Classical.choice]\n", "b")
+checkTrue("mixed declaration observations → not observed", not foreignNamedObs.observedAny)
+checkEq("mixed declaration observations → no names", $foreignNamedObs.names.len, "0")
+let wrongNamedObs = parsePrintAxiomsObservations(
+  "'b' depends on axioms: [Classical.choice]\n", "a")
+checkTrue("other declaration observation → not observed", not wrongNamedObs.observedAny)
+checkEq("other declaration observation → no names", $wrongNamedObs.names.len, "0")
+let namedPureObs = parsePrintAxiomsObservations("'b' does not depend on any axioms\n", "b")
+checkTrue("expected declaration empty observation parsed", namedPureObs.observedAny)
+checkEq("expected declaration empty observation has no names", $namedPureObs.names.len, "0")
 let malformedObs = parsePrintAxiomsObservations("'t' depends on axioms: sorryAx\n")
 checkTrue("bracketless marker → NOT an observation (fail-closed)", not malformedObs.observedAny)
 checkTrue("warning-only output → no observation", not parsePrintAxiomsObservations("warning: x\n").observedAny)
@@ -467,6 +483,67 @@ if leanAvailable():
     skip("decoy real-kernel leg", "lean run did not pass (environment)")
 else:
   skip("decoy real-kernel leg", "lean/lake not found")
+
+echo "=== P14: declaration-bound observations ==="
+const PureDefClassicalThmSource =
+  "def axiomProbePureDef : Nat := 1\n" &
+  "theorem axiomProbeClassicalThm : True ∨ ¬True := Classical.em True\n"
+const ClassicalDefPureThmSource =
+  "noncomputable def axiomProbeClassicalDef : True ∨ ¬True := Classical.em True\n" &
+  "theorem axiomProbePureThm : True := trivial\n"
+let defOnlyStandalone = reexecuteLeanObserved(
+  makeCert("def onlyDef : Nat := 1"), "/nonexistent/lean", 1_000)
+checkVerdict("standalone def-only source → krMissingInput",
+  defOnlyStandalone.verdict, krMissingInput)
+checkEq("standalone def-only source → no theorem", defOnlyStandalone.theoremName, "")
+let ambiguousStandalone = reexecuteLeanObserved(makeCert(
+  "theorem only_a : True := trivial\ntheorem only_b : True := trivial"),
+  "/nonexistent/lean", 1_000)
+checkVerdict("standalone ambiguous target → krMissingInput",
+  ambiguousStandalone.verdict, krMissingInput)
+checkEq("standalone ambiguous target → no theorem", ambiguousStandalone.theoremName, "")
+if leanAvailable():
+  let localDefFirst = reexecuteLeanObservedKernel(
+    makeCert(PureDefClassicalThmSource), "", 120_000)
+  checkTrue("def+theorem local replay observed", localDefFirst.observed)
+  checkVerdict("def+theorem local replay passed", localDefFirst.verdict, krPassed)
+  checkEq("def+theorem local replay binds theorem",
+    localDefFirst.theoremName, "axiomProbeClassicalThm")
+  checkEq("def+theorem local replay observes theorem axioms",
+    localDefFirst.axiomSet.join(","), "Classical.choice,Quot.sound,propext")
+  let localThmFirst = reexecuteLeanObservedKernel(
+    makeCert(ClassicalDefPureThmSource), "", 120_000)
+  checkTrue("classical def+pure theorem local replay observed", localThmFirst.observed)
+  checkVerdict("classical def+pure theorem local replay passed",
+    localThmFirst.verdict, krPassed)
+  checkEq("classical def+pure theorem local replay binds theorem",
+    localThmFirst.theoremName, "axiomProbePureThm")
+  checkEq("classical def+pure theorem local replay observes empty theorem set",
+    localThmFirst.axiomSet.join(","), "")
+  let standaloneDefFirst = reexecuteLeanObserved(
+    makeCert(PureDefClassicalThmSource), "", 120_000)
+  checkVerdict("def+theorem standalone replay passed",
+    standaloneDefFirst.verdict, krPassed)
+  checkEq("def+theorem standalone replay binds theorem",
+    standaloneDefFirst.theoremName, "axiomProbeClassicalThm")
+  checkEq("def+theorem standalone replay observes three theorem axioms",
+    $standaloneDefFirst.axes.len, "3")
+  checkTrue("def+theorem standalone replay observes Classical.choice",
+    "Classical.choice" in standaloneDefFirst.axes)
+  checkTrue("def+theorem standalone replay observes Quot.sound",
+    "Quot.sound" in standaloneDefFirst.axes)
+  checkTrue("def+theorem standalone replay observes propext",
+    "propext" in standaloneDefFirst.axes)
+  let standaloneThmFirst = reexecuteLeanObserved(
+    makeCert(ClassicalDefPureThmSource), "", 120_000)
+  checkVerdict("classical def+pure theorem standalone replay passed",
+    standaloneThmFirst.verdict, krPassed)
+  checkEq("classical def+pure theorem standalone replay binds theorem",
+    standaloneThmFirst.theoremName, "axiomProbePureThm")
+  checkEq("classical def+pure theorem standalone replay observes empty theorem set",
+    standaloneThmFirst.axes.join(","), "")
+else:
+  skip("real declaration-bound replay suite", "lean/lake not found")
 
 # ---------------------------------------------------------------------------
 echo ""
