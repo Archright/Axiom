@@ -1740,7 +1740,7 @@ Item 5 above is preserved verbatim; this erratum appends after it and rewrites n
 1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following nineteen paths, in six issue groups:
 
    - Issue #1320 / PR #1343: `tests/unit/test_kernel_completeness_inventory.nim`, `tests/unit/test_wpj2_cde.nim`, `tests/unit/test_wpj4_ladder.nim`.
-   - Issue #1321: `docs/design/r4_promotion_eligibility_aggregate.md`, `docs/spec/ci_optimization_tcb_judgments.md`, `docs/spec/counterexample_replay_adapter.md`, `docs/spec/provenance_contract_v3.md`, `docs/spec/z3_pool_determinism.md`, `src/core/trusted/private/canonical_chc_compiler.nim`, `tests/unit/test_counterexample_validator.nim`, `tests/unit/z3_error_response_detector_test.nim`.
+   - Issue #1321 (solver decision and replay alignment): the changed paths are the design note `docs/design/r4_promotion_eligibility_aggregate.md`, the four specification documents `docs/spec/ci_optimization_tcb_judgments.md`, `docs/spec/counterexample_replay_adapter.md`, `docs/spec/provenance_contract_v3.md`, and `docs/spec/z3_pool_determinism.md`, the compiler helper `src/core/trusted/private/canonical_chc_compiler.nim`, and the two unit test suites `tests/unit/test_counterexample_validator.nim` and `tests/unit/z3_error_response_detector_test.nim`.
    - Issue #1323: `src/verification/cegar_adapter.nim`, `tests/gateway/cegar_engine_feature_test.nim`.
    - Issue #1318: `src/verification/evidence_bundle/bundle_export.nim`, `src/verification/evidence_bundle/bundle_schema.nim`.
    - Issue #1319: `tests/unit/test_cert_writer_v3.nim`, `tests/verification/test_cert_writer_claim_branch.nim`, `tests/verification/test_cert_writer_general_path.nim`.
