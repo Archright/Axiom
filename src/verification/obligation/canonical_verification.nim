@@ -271,9 +271,10 @@ func lowerIRExprToLean*(
 ## synthesis in contract_synthesis.nim / semantic_target_extractor).
 ## A non-result free variable that is not a parameter is unsupported.
 
-func lowerPostconditionToLean*(
+func lowerPostconditionToLean*[P](
   post: IRExpr;
   funcDefName: string;
+  orderedParams: openArray[P];
   paramNames: HashSet[string]
 ): string {.raises: [].} =
   ## Lower a postcondition IRExpr, mapping `result` to the body application
@@ -281,12 +282,7 @@ func lowerPostconditionToLean*(
   ## a parameter are outside the bounded subset and fail closed.
   if post == nil:
     return ""
-  # Build the ranks of param names in declaration order for the `result` term.
   var resultTerm: string
-  var orderedParams: seq[string] = @[]
-  for p in paramNames:
-    orderedParams.add(p)
-  orderedParams.sort
   if funcDefName.len > 0:
     if orderedParams.len == 0:
       # Zero-parameter function: `result` IS the body constant `def <name>`.
@@ -294,9 +290,8 @@ func lowerPostconditionToLean*(
     else:
       resultTerm = "(" & funcDefName
       for p in orderedParams:
-        resultTerm.add(" " & p)
+        resultTerm.add(" " & p.name)
       resultTerm.add(")")
-  let paramSet = paramNames
   let resultVarIsBound = funcDefName.len > 0
   # Recursive lowering with `result` substitution.
   proc lower(node: IRExpr): string {.raises: [].} =
@@ -308,7 +303,7 @@ func lowerPostconditionToLean*(
     of irVar:
       if node.varName == "result" and resultVarIsBound:
         result = resultTerm
-      elif node.varName in paramSet:
+      elif node.varName in paramNames:
         result = node.varName
       else:
         result = ""
@@ -571,7 +566,7 @@ func renderLeanForFuncDef*(
 
   var theoremCount = 0
   for post in postExprs:
-    let proposition = lowerPostconditionToLean(post, name, paramNames)
+    let proposition = lowerPostconditionToLean(post, name, funcDef.params, paramNames)
     if proposition.len == 0:
       return ""  # one unsupported postcondition fails the whole funcDef (fail-closed)
     # `unfold <name>` is only meaningful when the goal actually references the

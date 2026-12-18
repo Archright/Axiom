@@ -3592,31 +3592,31 @@
       "severity": "warning"
     },
     {
-      "id": "6657350458657394b622f9baa2671e5c96a4faa84079a2480068bb7f3a5dc5c5",
+      "id": "f386f1cccee12365c58e90881fb9f29d733412532e910dc17abfab12f8798c52",
       "rule": "SOLID",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[soc-surface-area] src/verification/obligation/canonical_verification.nim:274 function lowerPostconditionToLean spans 74 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/obligation/canonical_verification.nim:274 function lowerPostconditionToLean spans 69 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "098ca14e34e51d74c2fc5d15aa279b76aecc6d9c5f9712b8d47acccedba9cd61",
       "rule": "SOLID",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[soc-surface-area] src/verification/obligation/canonical_verification.nim:481 function renderLeanForFuncDef spans 129 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/obligation/canonical_verification.nim:476 function renderLeanForFuncDef spans 129 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "83344f77a39dd2177a0affacfc0bcf1089a8e4a88c2af3a50d799cddac575cfc",
       "rule": "SOLID",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[soc-surface-area] src/verification/obligation/canonical_verification.nim:912 function extractFirstPartyImports spans 63 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/obligation/canonical_verification.nim:907 function extractFirstPartyImports spans 63 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "483f03b2d2d1c6c2773ee35d936f798628a238c8626c363148879d2717d97f0b",
       "rule": "SOLID",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[soc-surface-area] src/verification/obligation/canonical_verification.nim:1712 function verifyGeneratedObligation spans 83 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/obligation/canonical_verification.nim:1707 function verifyGeneratedObligation spans 83 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -9902,21 +9902,21 @@
       "id": "bee0cef9b2764aac728930bec4e9ff6c239c2152c4879f11999d681f059dddad",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[safety-proc-purity] lower (src/verification/obligation/canonical_verification.nim:302) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] lower (src/verification/obligation/canonical_verification.nim:297) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "212cc84b65b446ec55ed512e8cabcb5efa184d9969e4824750c9d7168bb726ef",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[safety-proc-purity] canonicalVerificationPolicy (src/verification/obligation/canonical_verification.nim:735) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] canonicalVerificationPolicy (src/verification/obligation/canonical_verification.nim:730) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
       "id": "976fdf02df4e91b6ef7b629100acd16d821e15cd9d6b0cacba6d84027bd7111f",
       "rule": "SAFETY-proc-purity",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[safety-proc-purity] resolveSubjectModuleSource (src/verification/obligation/canonical_verification.nim:842) is proc but has no transitive I/O calls. Convert to func.",
+      "detail": "[safety-proc-purity] resolveSubjectModuleSource (src/verification/obligation/canonical_verification.nim:837) is proc but has no transitive I/O calls. Convert to func.",
       "severity": "warning"
     },
     {
@@ -19625,182 +19625,182 @@
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:302 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:297 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:646 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:641 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:689 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:684 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:711 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:706 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:724 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:719 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:735 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:730 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:745 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:740 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:768 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:763 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:784 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:779 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:803 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:798 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:842 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:837 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:857 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:852 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:888 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:883 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:912 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:907 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:982 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:977 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1040 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1035 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1068 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1063 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1244 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1239 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1279 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1274 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1309 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1304 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1351 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1346 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1401 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1396 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1437 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1432 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1649 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1644 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1712 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1707 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "643493f8c1d7f9242d6ba96c3e3dc92bde7600dbbdce97cad0012af4aca84196",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/obligation/canonical_verification.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1837 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/obligation/canonical_verification.nim:1832 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {

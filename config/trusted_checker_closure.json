@@ -3859,7 +3859,7 @@
     "src/verification/obligation/canonical_verification.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2accefc7f1c574ee7a8133e46e4b885c673685cf"
+      "sha": "5fcd6fbce934076b70f11467446cb20fb71780f6"
     },
     "src/verification/obligation/golden_fixture_ir.nim": {
       "mode": "100644",
@@ -4164,7 +4164,7 @@
     "src/verification/rust_obligation_render.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1ee6d4d1c04ee29b0929f818b4c1491133f9a2da"
+      "sha": "c02b147f324ae6f5be30a7a01389da627b744bc6"
     },
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
