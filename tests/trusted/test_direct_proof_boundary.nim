@@ -51,6 +51,7 @@ import core/parser_utils
 import core/axiom_pragmas
 import core/trusted/ast_to_ir
 import core/trusted/axiom_ir_helpers
+import core/trusted/ir_to_smt
 import core/trusted/pnode_to_canon
 import infrastructure/external_ir_materializer
 import verification/obligation/canonical_verification
@@ -572,6 +573,37 @@ func pbXorCanon(a, b: int): int =
     # And the same name IS rendered when it is a parameter (renderer live).
     require lowerIRExprToLean(irVar("x", irTypeBitVec64()), params) == "x",
       "parameter irVar must render as its name"
+
+  echo ""
+  echo "[C] DEBT#591 declaration-order applications (declaration order != lexical order)"
+
+  check "C1 Lean postcondition applies elapsed in declaration order (later, earlier)":
+    let bv64 = irTypeBitVec64()
+    var fd = irFuncDef("elapsed",
+      @[("later", bv64), ("earlier", bv64)], bv64,
+      irBinOp(boSub, irVar("later", bv64), irVar("earlier", bv64)))
+    fd.postConditions = @[
+      irBinOp(boEq, irVar("result", bv64), irVar("later", bv64))]
+    let lean = renderLeanForFuncDef(fd)
+    require lean.len > 0, "renderLeanForFuncDef returned empty"
+    require "(elapsed later earlier)" in lean,
+      "declaration-order application missing from: " & lean
+    require "(elapsed earlier later)" notin lean,
+      "lexical-order application leaked into: " & lean
+
+  check "C2 SMT result binding applies elapsed_impl in declaration order (later, earlier)":
+    let bv64 = irTypeBitVec64()
+    var fd = irFuncDef("elapsed",
+      @[("later", bv64), ("earlier", bv64)], bv64,
+      irBinOp(boSub, irVar("later", bv64), irVar("earlier", bv64)))
+    fd.postConditions = @[
+      irBinOp(boEq, irVar("result", bv64), irVar("later", bv64))]
+    let smt = irToSmtScript(fd)
+    require smt.len > 0, "irToSmtScript returned empty"
+    require "(result (elapsed_impl later earlier))" in smt,
+      "declaration-order SMT result binding missing from: " & smt
+    require "(elapsed_impl earlier later)" notin smt,
+      "lexical-order SMT binding leaked into: " & smt
 
   echo ""
   echo "=== Results: " & $passed & " passed, " & $failed & " failed ==="
