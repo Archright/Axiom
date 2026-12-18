@@ -19,7 +19,8 @@ const
     cegarProven:         cvProved,
     cegarCounterexample: cvCounterexample,
     cegarMaxIterations:  cvError,
-    cegarBudgetExceeded: cvTimeout
+    cegarBudgetExceeded: cvTimeout,
+    cegarUnresolved:     cvError
   ]
   canonicalToEngine: array[CegarVerdict, CegarEngineVerdict] = [
     cvProved:         cegarProven,
@@ -40,7 +41,12 @@ func toCanonical*(engineResult: CegarEngineResult): CegarResult {.raises: [].} =
   ## Map rich engine result to canonical boundary result.
   ## Proved invariants are serialized via sExprToString; engine metadata
   ## (iterations, elapsedMs, refinementHistory, unsatCoreVars) stays internal.
-  result.verdict = engineResult.verdict.toCanonical()
+  let effectiveVerdict =
+    if engineResult.verdict == cegarProven and not engineResult.goalDischarged:
+      cegarUnresolved
+    else:
+      engineResult.verdict
+  result.verdict = effectiveVerdict.toCanonical()
   result.invariants = newSeq[string](engineResult.provedInvariants.len)
   for i in 0 ..< engineResult.provedInvariants.len:
     result.invariants[i] = sExprToString(engineResult.provedInvariants[i])

@@ -14,10 +14,11 @@ import core/symbolic/symbolic_types_expr
 
 type
   CegarEngineVerdict* = enum
-    cegarProven          ## Fixed-point reached, all invariants verified
+    cegarProven          ## Goal discharged with independent positive evidence
     cegarCounterexample  ## Real counterexample found (delegate to BMC)
     cegarMaxIterations   ## Max iterations exhausted
     cegarBudgetExceeded  ## Time budget exceeded
+    cegarUnresolved
 
   CegarIteration* = object
     iteration*: int
@@ -29,10 +30,12 @@ type
 
   CegarEngineResult* = object
     verdict*: CegarEngineVerdict
-    provedInvariants*: seq[SymSExpr]
+    provedInvariants*: seq[SymSExpr]  ## inductive invariant / candidate set — NOT goal discharge
     iterations*: int
     elapsedMs*: int64
     refinementHistory*: seq[CegarIteration]
     unsatCoreVars*: seq[string]
+    goalDischarged*: bool            ## true only when the actual goal query was solver-accepted
+    goalEvidenceDigest*: string      ## "sha256:" + digest of the exact discharged goal query
 
 {.pop.}

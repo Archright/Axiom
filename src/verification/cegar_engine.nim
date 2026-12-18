@@ -367,7 +367,8 @@ proc runCegarLoop*(cfg: ControlFlowGraph; headerId: int;
       raises: [CatchableError].};
  maxIterations: int = 20; budgetMs: int64 = int64(cegarBudgetMs);
     llmRefine: LlmRefinementFn = nil;
-    fuel: int = DefaultCegarFuel
+    fuel: int = DefaultCegarFuel;
+    goalQuery: string = ""
 ): CegarEngineResult {.raises: [CatchableError].} =
   ## [impure: calls logStage, getTime — I/O side effects]
   ## Fixed-point convergence loop for loop invariant synthesis.
@@ -392,8 +393,23 @@ proc runCegarLoop*(cfg: ControlFlowGraph; headerId: int;
     state = state.runVerificationPass(cfg, headerId, z3Check, startMs)
     if state.fixedPoint:
       let endMs = int(getTime().toUnixFloat() * 1000)
-      logStage(skCegar, $headerId, "iterations=" & $(state.iteration + 1) & " verdict=cegarProven", elapsedMs=int(endMs - startMs))
-      return state.toResult(cegarProven, state.iteration + 1, int64(endMs - startMs))
+      # Fixed-point convergence only says the candidate invariant set stopped
+      # changing; it is not evidence that the requested goal was discharged.
+      # The goal is proven only when an explicit goal query is solver-accepted.
+      if goalQuery.len > 0:
+        var goalAccepted = false
+        try:
+          goalAccepted = z3Check(goalQuery)
+        except CatchableError:
+          goalAccepted = false
+        if goalAccepted:
+          logStage(skCegar, $headerId, "iterations=" & $(state.iteration + 1) & " verdict=cegarProven", elapsedMs=int(endMs - startMs))
+          var proven = state.toResult(cegarProven, state.iteration + 1, int64(endMs - startMs))
+          proven.goalDischarged = true
+          proven.goalEvidenceDigest = "sha256:" & sha256Hex(goalQuery)
+          return proven
+      logStage(skCegar, $headerId, "iterations=" & $(state.iteration + 1) & " verdict=cegarUnresolved", elapsedMs=int(endMs - startMs))
+      return state.toResult(cegarUnresolved, state.iteration + 1, int64(endMs - startMs))
     state = state.runRefinementPass(headerId, llmRefine, startMs)
     remainingFuel -= FuelPerIteration
     inc state.iteration

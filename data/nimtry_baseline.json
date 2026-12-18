@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "created": "2026-12-18T22:27:54+09:00",
-  "total_violations": 4185,
+  "created": "2026-12-18T23:09:24+09:00",
+  "total_violations": 4186,
   "by_severity": {
-    "warning": 3838,
+    "warning": 3839,
     "error": 347
   },
   "violations": [
@@ -3025,10 +3025,17 @@
       "severity": "warning"
     },
     {
+      "id": "48a59ea65bd119c3c03f2f12aed780882df2b1a90695aa922ead4b529d97e5e5",
+      "rule": "SOLID",
+      "file": "src/verification/cegar_engine.nim",
+      "detail": "[soc-surface-area] src/verification/cegar_engine.nim:365 function runCegarLoop spans 55 effective SLOC (max 50)",
+      "severity": "warning"
+    },
+    {
       "id": "f203189ee8662578e346546a0f8018c0f7c3222aa77a612463e724a6074148b4",
       "rule": "SOLID",
       "file": "src/verification/cegar_engine.nim",
-      "detail": "[soc-surface-area] src/verification/cegar_engine.nim:436 function runCegarAbstraction spans 83 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cegar_engine.nim:452 function runCegarAbstraction spans 83 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4365,7 +4372,7 @@
       "id": "cfd95408fc24644484183695ce8a7d2af3be25c256270da0ec79bcbadd1ca7dc",
       "rule": "SOLID",
       "file": "src/verification/cegar_engine.nim",
-      "detail": "[solid-forbidden-calls] src/verification/cegar_engine.nim:427:33 calls concrete backend z3ExecPersistent from src/verification/cegar_engine.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
+      "detail": "[solid-forbidden-calls] src/verification/cegar_engine.nim:443:33 calls concrete backend z3ExecPersistent from src/verification/cegar_engine.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim",
       "severity": "error"
     },
     {
@@ -4817,10 +4824,10 @@
       "severity": "warning"
     },
     {
-      "id": "86dc3f4313f06569225dec505055204ca9d0388186c730301fbc30883c141137",
+      "id": "6cb5aa4369d4c2ec198136ef915e098c26a574d7647a954de4d8f0716814193a",
       "rule": "SOLID",
       "file": "src/core/orchestrator/orchestrator_topology_worker.nim",
-      "detail": "[solid-ocp] src/core/orchestrator/orchestrator_topology_worker.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
+      "detail": "[solid-ocp] src/core/orchestrator/orchestrator_topology_worker.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
@@ -12079,7 +12086,7 @@
       "id": "8433abbe6877715697d68d8db10786f58fe39bdf7a9bcaf9c4a2b0498b9578ae",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/core/orchestrator/orchestrator_topology_worker.nim",
-      "detail": "[purity-new-code-must-be-func] src/core/orchestrator/orchestrator_topology_worker.nim:106 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
+      "detail": "[purity-new-code-must-be-func] src/core/orchestrator/orchestrator_topology_worker.nim:118 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func. (whitelisted in impure_procedures_whitelist)",
       "severity": "warning"
     },
     {

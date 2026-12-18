@@ -63,7 +63,7 @@ func runSwatStage*(
   let cegarRes = block:
     if input.req.postConditions.len > 0:
       CegarBmcResult(
-        cegarVerdict: cegarProven,
+        cegarVerdict: cegarUnresolved,
         bmcVerdict: GenericBmcVerdict(violationDetected: false),
         concreteWitness: block:
           var w = ""
