@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c86578d78c5777fca8ec54b939740212a7ac60bb"
+      "sha": "51b10113e65a5f61a43f04ff0f6b45b507ddd9c9"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -3574,7 +3574,7 @@
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "86702eb78dc10aed39f3c0f82441915e2307d8d4"
+      "sha": "e025e7ca5b581e48005979d820301da506bb02d8"
     },
     "src/verification/cert_vault_role.nim": {
       "mode": "100644",
