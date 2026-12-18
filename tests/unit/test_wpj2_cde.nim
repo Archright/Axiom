@@ -12,11 +12,12 @@
 ##
 ## Custom main() pattern per tests/unit/ast_to_ir_test.nim precedent.
 
-import std/[strutils, sequtils, json]
+import std/[strutils, sequtils, json, options]
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/private/obligation_smt_lowering
 import core/trusted/semantic_fact_types
+import core/trusted/binding_inventory
 import verification/obligation/semantic_environment
 import core/logic/smt_logic
 
@@ -249,6 +250,104 @@ proc main() =
     let vars = collectLoopVarNames(funcDef)
     doAssert vars.len == 2, "2 loop vars"
     doAssert vars.contains("i") and vars.contains("j")
+
+  echo "=== merged-set provenance, completeness, and conflicts ==="
+
+  check "merged same-value facts preserve both origins":
+    let fd = makeFuncDefWithFact("W", 32)
+    let P = makeProposition("resultBits")
+    let completeness = CompletenessEvidence(
+      translationLossFree: true, bindingUniverseComplete: true,
+      opaqueExpansionStatus: "none", sourceBindingCount: 1, irBindingCount: 1)
+    let base = deriveSemanticFactsFromIR(fd)
+    let witnessFact = SemanticFact(
+      id: "W@instantiation/getBitsBE",
+      proposition: IRExpr(kind: irBinOp, binOp: boEq,
+        binLhs: IRExpr(kind: irVar, varName: "W",
+          varType: irTypeBitVec64(), typ: irTypeBitVec64()),
+        binRhs: irLit(32), typ: irTypeBool()),
+      provenance: FactProvenance(origin: foTemplateInstantiation,
+        occurrenceRef: "witness-ref", sourceRef: "12",
+        bindingSymbol: "W"))
+    var merged = base
+    merged.facts.add(witnessFact)
+    let filtered = filterResolvableFacts(completeness, fd, P, merged)
+    doAssert filtered.facts.len == 2
+    doAssert filtered.facts.anyIt(it.provenance.origin == foCompileTimeBinding)
+    doAssert filtered.facts.anyIt(it.provenance.origin == foTemplateInstantiation)
+    doAssert filtered.facts[0].id != filtered.facts[1].id
+
+  check "merged conflicting values are rejected explicitly":
+    let fd = makeFuncDefWithFact("W", 32)
+    let P = makeProposition("resultBits")
+    let completeness = CompletenessEvidence(
+      translationLossFree: true, bindingUniverseComplete: true,
+      opaqueExpansionStatus: "none", sourceBindingCount: 1, irBindingCount: 1)
+    var merged = deriveSemanticFactsFromIR(fd)
+    merged.facts.add(SemanticFact(
+      id: "W@instantiation/getBitsBE",
+      proposition: IRExpr(kind: irBinOp, binOp: boEq,
+        binLhs: IRExpr(kind: irVar, varName: "W",
+          varType: irTypeBitVec64(), typ: irTypeBitVec64()),
+        binRhs: irLit(64), typ: irTypeBool()),
+      provenance: FactProvenance(origin: foTemplateInstantiation,
+        occurrenceRef: "witness-ref", sourceRef: "12",
+        bindingSymbol: "W")))
+    let filtered = filterResolvableFacts(completeness, fd, P, merged)
+    doAssert filtered.facts.len == 0
+    doAssert filtered.boundaryRecords.anyIt(
+      it.symbol == "W" and it.reason == "conflicting-values")
+
+  check "completeness gate rejects merged witness facts too":
+    let fd = makeFuncDefWithFact("W", 32)
+    let P = makeProposition("resultBits")
+    let failed = CompletenessEvidence(
+      translationLossFree: true, bindingUniverseComplete: false,
+      opaqueExpansionStatus: "none", sourceBindingCount: 1, irBindingCount: 1)
+    var merged = SemanticEnvironment()
+    merged.facts.add(SemanticFact(
+      id: "W@instantiation/getBitsBE",
+      proposition: IRExpr(kind: irBinOp, binOp: boEq,
+        binLhs: IRExpr(kind: irVar, varName: "W",
+          varType: irTypeBitVec64(), typ: irTypeBitVec64()),
+        binRhs: irLit(32), typ: irTypeBool()),
+      provenance: FactProvenance(origin: foTemplateInstantiation,
+        occurrenceRef: "witness-ref", sourceRef: "12",
+        bindingSymbol: "W")))
+    let filtered = filterResolvableFacts(failed, fd, P, merged)
+    doAssert filtered.facts.len == 0
+    doAssert filtered.boundaryRecords.anyIt(
+      it.reason == "completeness unproven")
+
+  check "source binder match enriches provenance and rejects mismatch":
+    let fd = makeFuncDefWithFact("W", 32)
+    let P = makeProposition("resultBits")
+    let completeness = CompletenessEvidence(
+      translationLossFree: true, bindingUniverseComplete: true,
+      opaqueExpansionStatus: "none", sourceBindingCount: 1, irBindingCount: 1)
+    let E_all = deriveSemanticFactsFromIR(fd)
+    var inv = BindingInventory()
+    inv.witnesses.add(BindingWitness(
+      scopePath: "func[test]", bindingKind: "const", localOccurrence: 0,
+      name: "W", lineHint: 7, columnHint: 3, literalObserved: true,
+      literalVal: 32, opaque: false))
+    let ok = filterResolvableFacts(completeness, fd, P, E_all, some(inv))
+    doAssert ok.facts.len == 1
+    doAssert ok.facts[0].provenance.bindingSymbol == "W"
+    doAssert ok.facts[0].provenance.bindingKind == "const"
+    doAssert ok.facts[0].provenance.sourceLine == 7
+    doAssert ok.facts[0].provenance.sourceColumn == 3
+    doAssert ok.facts[0].provenance.bindingValueDigest.len == 64
+    var mismatchInv = BindingInventory()
+    mismatchInv.witnesses.add(BindingWitness(
+      scopePath: "func[test]", bindingKind: "const", localOccurrence: 0,
+      name: "W", lineHint: 7, columnHint: 3, literalObserved: true,
+      literalVal: 31, opaque: false))
+    let bad = filterResolvableFacts(completeness, fd, P, E_all,
+      some(mismatchInv))
+    doAssert bad.facts.len == 0
+    doAssert bad.boundaryRecords.anyIt(
+      it.symbol == "W" and it.reason == "source-binder-value-mismatch")
 
   # =========================================================================
   # Summary

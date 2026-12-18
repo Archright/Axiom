@@ -25,6 +25,7 @@ import std/macros
 import std/strutils
 import std/sequtils
 import std/tables
+import std/sets
 import compiler/ast
 import core/crypto/hash_kernel
 
@@ -45,6 +46,10 @@ type
     localOccurrence*: int
     name*: string
     lineHint*: int = 0
+    columnHint*: int = 0
+    literalObserved*: bool = false
+    literalVal*: int64 = 0
+    literalU64*: uint64 = 0
     opaque*: bool = false
 
   InstantiationWitness* = object
@@ -82,6 +87,42 @@ func lineOf(p: PNode): int =
     int(p.info.line)
   except CatchableError:
     0
+
+func columnOf(n: NimNode): int =
+  try:
+    int(n.lineInfoObj.column)
+  except CatchableError:
+    0
+
+func columnOf(p: PNode): int =
+  try:
+    int(p.info.col) + 1
+  except CatchableError:
+    0
+
+func literalObservationNim(n: NimNode): tuple[observed: bool, value: int64, u64: uint64] =
+  try:
+    if n == nil:
+      return (false, 0'i64, 0'u64)
+    case n.kind
+    of nnkIntLit..nnkInt64Lit, nnkUIntLit..nnkUInt64Lit:
+      (true, int64(n.intVal), 0'u64)
+    else:
+      (false, 0'i64, 0'u64)
+  except CatchableError:
+    (false, 0'i64, 0'u64)
+
+func literalObservationP(p: PNode): tuple[observed: bool, value: int64, u64: uint64] =
+  try:
+    if p == nil:
+      return (false, 0'i64, 0'u64)
+    case p.kind
+    of nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit:
+      (true, int64(p.intVal), 0'u64)
+    else:
+      (false, 0'i64, 0'u64)
+  except CatchableError:
+    (false, 0'i64, 0'u64)
 
 func identNameNim(n: NimNode): string =
   ## Best-effort name extraction from a NimNode ident position.
@@ -176,13 +217,19 @@ func findFuncDefParamsNim(root: NimNode): Table[string, (seq[string], seq[bool])
   ## Non-recursive collection of func/proc def formal params by name.
   ## Stops at opaque boundaries (no body entry).
   var stack: seq[NimNode] = @[root]
+  var ambiguous = initHashSet[string]()
   while stack.len > 0:
     let n = stack.pop()
     if n.isNil: continue
     case n.kind
     of nnkFuncDef, nnkProcDef:
       let name = identNameNim(n[0])
-      result[name] = formalParamsNim(n)
+      if name notin ambiguous:
+        if result.hasKey(name):
+          result.del(name)
+          ambiguous.incl(name)
+        else:
+          result[name] = formalParamsNim(n)
     of nnkTemplateDef, nnkMacroDef, nnkIteratorDef, nnkConverterDef,
        nnkBlockStmt, nnkBlockExpr, nnkWhenStmt, nnkStaticStmt,
        nnkImportStmt, nnkExportStmt, nnkTypeSection:
@@ -221,7 +268,7 @@ func observeTemplateInstantiationsNim(root: NimNode;
               toSeq(0 ..< actuals.len)
             else:
               @[]
-            let callSite = $lineOf(n)
+            let callSite = $lineOf(call)
             let witness = InstantiationWitness(
               callSite: callSite,
               calleeSymbol: callee,
@@ -244,6 +291,7 @@ func observeTemplateInstantiationsNim(root: NimNode;
 func findFuncDefParamsP(root: PNode): Table[string, (seq[string], seq[bool])] =
   ## Non-recursive collection of func/proc def formal params by name (PNode).
   var stack: seq[PNode] = @[root]
+  var ambiguous = initHashSet[string]()
   while stack.len > 0:
     let n = stack.pop()
     if n.isNil: continue
@@ -255,7 +303,12 @@ func findFuncDefParamsP(root: PNode): Table[string, (seq[string], seq[bool])] =
     case n.kind
     of nkFuncDef, nkProcDef:
       let name = identNameP(n[0])
-      result[name] = formalParamsP(n)
+      if name notin ambiguous:
+        if result.hasKey(name):
+          result.del(name)
+          ambiguous.incl(name)
+        else:
+          result[name] = formalParamsP(n)
     of nkTemplateDef, nkMacroDef, nkIteratorDef, nkConverterDef,
        nkBlockStmt, nkBlockExpr, nkWhenStmt, nkStaticStmt,
        nkImportStmt, nkExportStmt, nkTypeSection:
@@ -292,7 +345,7 @@ func observeTemplateInstantiationsP(root: PNode;
             for k, isTd in formalTypedesc:
               if isTd and k < actuals.len:
                 concreteTypeArgument = actuals[k]
-            let callSite = $lineOf(n)
+            let callSite = $lineOf(call)
             let witness = InstantiationWitness(
               callSite: callSite,
               calleeSymbol: callee,
@@ -328,11 +381,14 @@ func observeNim(n: NimNode; scopePath: string; inv: var BindingInventory) =
     for i in 0 ..< n.len:
       let identDefs = n[i]
       if identDefs.kind == nnkIdentDefs and identDefs.len >= 3:
+        let literal = literalObservationNim(identDefs[identDefs.len - 1])
         for j in 0 ..< identDefs.len - 2:
           inv.witnesses.add(BindingWitness(
             scopePath: scopePath, bindingKind: "let",
             localOccurrence: occ, name: stripGensymLoc(identNameNim(identDefs[j])),
-            lineHint: lineOf(identDefs), opaque: false))
+            lineHint: lineOf(identDefs), columnHint: columnOf(identDefs),
+            literalObserved: literal.observed, literalVal: literal.value,
+            literalU64: literal.u64, opaque: false))
           inc occ
     for i in 0 ..< n.len:
       for j in 2 ..< n[i].len:
@@ -342,11 +398,14 @@ func observeNim(n: NimNode; scopePath: string; inv: var BindingInventory) =
     for i in 0 ..< n.len:
       let identDefs = n[i]
       if identDefs.kind == nnkIdentDefs and identDefs.len >= 3:
+        let literal = literalObservationNim(identDefs[identDefs.len - 1])
         for j in 0 ..< identDefs.len - 2:
           inv.witnesses.add(BindingWitness(
             scopePath: scopePath, bindingKind: "var",
             localOccurrence: occ, name: stripGensymLoc(identNameNim(identDefs[j])),
-            lineHint: lineOf(identDefs), opaque: false))
+            lineHint: lineOf(identDefs), columnHint: columnOf(identDefs),
+            literalObserved: literal.observed, literalVal: literal.value,
+            literalU64: literal.u64, opaque: false))
           inc occ
     for i in 0 ..< n.len:
       for j in 2 ..< n[i].len:
@@ -357,11 +416,14 @@ func observeNim(n: NimNode; scopePath: string; inv: var BindingInventory) =
       let identDefs = n[i]
       # NOTE: const sections contain nnkConstDef nodes (not nnkIdentDefs).
       if identDefs.kind in {nnkIdentDefs, nnkConstDef} and identDefs.len >= 3:
+        let literal = literalObservationNim(identDefs[identDefs.len - 1])
         for j in 0 ..< identDefs.len - 2:
           inv.witnesses.add(BindingWitness(
             scopePath: scopePath, bindingKind: "const",
             localOccurrence: occ, name: stripGensymLoc(identNameNim(identDefs[j])),
-            lineHint: lineOf(identDefs), opaque: false))
+            lineHint: lineOf(identDefs), columnHint: columnOf(identDefs),
+            literalObserved: literal.observed, literalVal: literal.value,
+            literalU64: literal.u64, opaque: false))
           inc occ
     for i in 0 ..< n.len:
       for j in 2 ..< n[i].len:
@@ -375,7 +437,8 @@ func observeNim(n: NimNode; scopePath: string; inv: var BindingInventory) =
           inv.witnesses.add(BindingWitness(
             scopePath: scopePath, bindingKind: "param",
             localOccurrence: occ, name: stripGensymLoc(identNameNim(identDefs[j])),
-            lineHint: lineOf(identDefs), opaque: false))
+            lineHint: lineOf(identDefs), columnHint: columnOf(identDefs),
+            opaque: false))
           inc occ
   of nnkForStmt:
     # loop variables: child[0] is nnkIdent or nnkVarTuple
@@ -384,14 +447,14 @@ func observeNim(n: NimNode; scopePath: string; inv: var BindingInventory) =
       inv.witnesses.add(BindingWitness(
         scopePath: scopePath, bindingKind: "loopVar",
         localOccurrence: occ, name: stripGensymLoc(identNameNim(n[0])),
-        lineHint: lineOf(n), opaque: false))
+        lineHint: lineOf(n), columnHint: columnOf(n), opaque: false))
       inc occ
     elif n[0].kind == nnkVarTuple:
       for i in 0 ..< n[0].len:
         inv.witnesses.add(BindingWitness(
           scopePath: scopePath, bindingKind: "loopVar",
           localOccurrence: occ, name: stripGensymLoc(identNameNim(n[0][i])),
-          lineHint: lineOf(n), opaque: false))
+          lineHint: lineOf(n), columnHint: columnOf(n), opaque: false))
         inc occ
     if n.len >= 3:
       observeNim(n[2], scopePath & "/forbody", inv)
@@ -404,7 +467,8 @@ func observeNim(n: NimNode; scopePath: string; inv: var BindingInventory) =
     inv.opaqueBoundaries.add(tag)
     inv.witnesses.add(BindingWitness(
       scopePath: scopePath, bindingKind: tag,
-      localOccurrence: 0, name: "", lineHint: lineOf(n), opaque: true))
+      localOccurrence: 0, name: "", lineHint: lineOf(n),
+      columnHint: columnOf(n), opaque: true))
   else:
     # Recurse into children — the observer must see the WHOLE tree.
     for i in 0 ..< n.len:
@@ -418,11 +482,14 @@ func observeP(p: PNode; scopePath: string; inv: var BindingInventory) =
     for i in 0 ..< p.len:
       let identDefs = p[i]
       if identDefs.kind == nkIdentDefs and identDefs.len >= 3:
+        let literal = literalObservationP(identDefs[identDefs.len - 1])
         for j in 0 ..< identDefs.len - 2:
           inv.witnesses.add(BindingWitness(
             scopePath: scopePath, bindingKind: "let",
             localOccurrence: occ, name: stripGensymLoc(identNameP(identDefs[j])),
-            lineHint: lineOf(identDefs), opaque: false))
+            lineHint: lineOf(identDefs), columnHint: columnOf(identDefs),
+            literalObserved: literal.observed, literalVal: literal.value,
+            literalU64: literal.u64, opaque: false))
           inc occ
     for i in 0 ..< p.len:
       for j in 2 ..< p[i].len:
@@ -432,11 +499,14 @@ func observeP(p: PNode; scopePath: string; inv: var BindingInventory) =
     for i in 0 ..< p.len:
       let identDefs = p[i]
       if identDefs.kind == nkIdentDefs and identDefs.len >= 3:
+        let literal = literalObservationP(identDefs[identDefs.len - 1])
         for j in 0 ..< identDefs.len - 2:
           inv.witnesses.add(BindingWitness(
             scopePath: scopePath, bindingKind: "var",
             localOccurrence: occ, name: stripGensymLoc(identNameP(identDefs[j])),
-            lineHint: lineOf(identDefs), opaque: false))
+            lineHint: lineOf(identDefs), columnHint: columnOf(identDefs),
+            literalObserved: literal.observed, literalVal: literal.value,
+            literalU64: literal.u64, opaque: false))
           inc occ
     for i in 0 ..< p.len:
       for j in 2 ..< p[i].len:
@@ -447,11 +517,14 @@ func observeP(p: PNode; scopePath: string; inv: var BindingInventory) =
       let identDefs = p[i]
       # NOTE: const sections contain nkConstDef nodes (not nkIdentDefs).
       if identDefs.kind in {nkIdentDefs, nkConstDef} and identDefs.len >= 3:
+        let literal = literalObservationP(identDefs[identDefs.len - 1])
         for j in 0 ..< identDefs.len - 2:
           inv.witnesses.add(BindingWitness(
             scopePath: scopePath, bindingKind: "const",
             localOccurrence: occ, name: stripGensymLoc(identNameP(identDefs[j])),
-            lineHint: lineOf(identDefs), opaque: false))
+            lineHint: lineOf(identDefs), columnHint: columnOf(identDefs),
+            literalObserved: literal.observed, literalVal: literal.value,
+            literalU64: literal.u64, opaque: false))
           inc occ
     for i in 0 ..< p.len:
       for j in 2 ..< p[i].len:
@@ -465,7 +538,8 @@ func observeP(p: PNode; scopePath: string; inv: var BindingInventory) =
           inv.witnesses.add(BindingWitness(
             scopePath: scopePath, bindingKind: "param",
             localOccurrence: occ, name: stripGensymLoc(identNameP(identDefs[j])),
-            lineHint: lineOf(identDefs), opaque: false))
+            lineHint: lineOf(identDefs), columnHint: columnOf(identDefs),
+            opaque: false))
           inc occ
   of nkForStmt:
     var occ = 0
@@ -473,14 +547,14 @@ func observeP(p: PNode; scopePath: string; inv: var BindingInventory) =
       inv.witnesses.add(BindingWitness(
         scopePath: scopePath, bindingKind: "loopVar",
         localOccurrence: occ, name: stripGensymLoc(identNameP(p[0])),
-        lineHint: lineOf(p), opaque: false))
+        lineHint: lineOf(p), columnHint: columnOf(p), opaque: false))
       inc occ
     elif p[0].kind == nkVarTuple:
       for i in 0 ..< p[0].len:
         inv.witnesses.add(BindingWitness(
           scopePath: scopePath, bindingKind: "loopVar",
           localOccurrence: occ, name: stripGensymLoc(identNameP(p[0][i])),
-          lineHint: lineOf(p), opaque: false))
+          lineHint: lineOf(p), columnHint: columnOf(p), opaque: false))
         inc occ
     if p.len >= 3:
       observeP(p[2], scopePath & "/forbody", inv)
@@ -491,7 +565,8 @@ func observeP(p: PNode; scopePath: string; inv: var BindingInventory) =
     inv.opaqueBoundaries.add(tag)
     inv.witnesses.add(BindingWitness(
       scopePath: scopePath, bindingKind: tag,
-      localOccurrence: 0, name: "", lineHint: lineOf(p), opaque: true))
+      localOccurrence: 0, name: "", lineHint: lineOf(p),
+      columnHint: columnOf(p), opaque: true))
   else:
     # Atom kinds (ident/sym/literals) have no `sons` — touching p.len raises
     # FieldDefect on them (compiler/ast.nim len() contract). Guard by kind,
