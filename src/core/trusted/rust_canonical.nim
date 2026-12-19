@@ -100,13 +100,14 @@ type
     rtyBool
     rtyRef     ## v1.7 opaque mutable-reference handle (issue #977)
     rtyAdt     ## v1.7 opaque ADT value handle (issue #977)
+    rtyFloat   ## v1.8 opaque IEEE-754 f64 bit-pattern token (issue #984)
 
   RustType* = object
     kind*: RustTypeKind
     widthBits*: int            ## EXPLICIT width (property 2); bool = 1
     signedness*: RustSignedness
     typeTag*: string           ## deterministic opaque tag for rtyRef/rtyAdt;
-                               ## empty for the scalar kinds
+                               ## empty for scalar and rtyFloat kinds
 
   RustBinOpForm* = enum
     ## Operation-form tags for BinaryOp. v1 measured only `==`; the v1.3
@@ -229,9 +230,10 @@ func isSupportedRustType*(t: RustType): bool {.inline.} =
   ## ≥ 2^63 in the u64-domain representation, and plain `+` is admitted where
   ## the no-overflow obligation is discharged (docs/spec/rust_certified_subset.md
   ## section 1 v1.2). v1.7 adds the two opaque handle kinds rtyRef/rtyAdt (issue #977):
-  ## non-empty deterministic typeTag, width 64, unsigned. Everything else
-  ## (i8, i32, signed anything, empty opaque tags) is OUTSIDE the measured
-  ## grammar -> unsupported (fail-closed, never silently widened).
+  ## non-empty deterministic typeTag, width 64, unsigned. v1.8 adds the f64
+  ## bit-pattern token rtyFloat (issue #984): width 64, unsigned, no typeTag.
+  ## Everything else (i8, i32, signed anything, F32, empty opaque tags) is
+  ## OUTSIDE the measured grammar -> unsupported (fail-closed, never widened).
   case t.kind
   of rtyInt:
     t.typeTag.len == 0 and t.signedness == rsgUnsigned and
@@ -241,6 +243,8 @@ func isSupportedRustType*(t: RustType): bool {.inline.} =
   of rtyRef, rtyAdt:
     t.signedness == rsgUnsigned and t.widthBits == 64 and
       t.typeTag.len > 0 and t.typeTag.len <= 512
+  of rtyFloat:
+    t.typeTag.len == 0 and t.signedness == rsgUnsigned and t.widthBits == 64
 
 func rustU8Type*(): RustType {.inline.} =
   RustType(kind: rtyInt, widthBits: 8, signedness: rsgUnsigned)
@@ -269,6 +273,12 @@ func rustAdtType*(tag: string): RustType {.inline.} =
   RustType(kind: rtyAdt, widthBits: 64, signedness: rsgUnsigned,
            typeTag: tag)
 
+func rustF64Type*(): RustType {.inline.} =
+  ## v1.8 opaque IEEE-754 binary64 bit-pattern token (issue #984): width-64
+  ## token, bitwise identity equality only; no arithmetic, ordering, rounding,
+  ## NaN, or float-literal semantics.
+  RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
+
 const u64DomainLow*: uint64 = 0x8000000000000000'u64
   ## The u64-domain literal floor 2^63 — values below it belong to the signed
   ## domain (the two-part split is disjoint by construction).
@@ -283,8 +293,8 @@ func validateRustOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   of ropCopy, ropMove:
     if op.place.len == 0: rceMalformed else: rceNone
   of ropConstant:
-    ## Literals are scalar-only: the opaque v1.7 handle kinds never carry a
-    ## constant value.
+    ## Literals are scalar-only (int/bool): the opaque v1.7 handle kinds and
+    ## the v1.8 f64 bit-pattern token never carry a constant value.
     if op.ty.kind notin {rtyInt, rtyBool} or
         not isSupportedRustType(op.ty): rceUnsupportedGrammar
     elif op.value != 0 and op.valueU64 != 0: rceMalformed

@@ -338,6 +338,11 @@ proc specComparison(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       ## admitted over opaque handles; arithmetic/comparison stay closed.
       return SpecParseResult(ok: true, expr: irEq(lhs.expr, rhs.expr),
                              sort: rustBoolType(), isProp: true, reason: "")
+    if lhs.sort.kind == rtyFloat and rhs.sort.kind == rtyFloat:
+      ## v1.8 f64 bit-pattern token equality (issue #984): bitwise identity
+      ## only; float ordering/arithmetic/constants stay closed.
+      return SpecParseResult(ok: true, expr: irEq(lhs.expr, rhs.expr),
+                             sort: rustBoolType(), isProp: true, reason: "")
     return SpecParseResult(ok: false, reason:
       "spec 'post' '==' compares incompatible sorts - outside the closed grammar")
   if pos < s.len and s[pos] == '<':

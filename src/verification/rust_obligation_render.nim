@@ -288,8 +288,8 @@ func buildWidthPreconditions*(canonical: RustCanonical; body: IRExpr):
         origin: aoTypeDerived,
         pred: irAnd(irLe(irLit(0), irVar(p.name, bv)),
                     irLt(irVar(p.name, bv), irLit(2)))))
-    elif p.ty.kind in {rtyRef, rtyAdt}:
-      # v1.7 opaque handle domain (issue #977): the width-64 token range.
+    elif p.ty.kind in {rtyRef, rtyAdt, rtyFloat}:
+      # v1.7/v1.8 opaque token domains (issues #977/#984): width-64 range.
       result.add(rustTypeRangePrecondition(p.name, p.ty))
   var adds: seq[IRExpr] = @[]
   collectAddNodes(body, adds)
