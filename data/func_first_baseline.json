@@ -6,25 +6,25 @@
     "src"
   ],
   "declaration_coverage": {
-    "enumerated": 9878,
-    "judged": 9581,
+    "enumerated": 9869,
+    "judged": 9590,
     "poison_contracts": 17,
-    "unjudged": 280,
-    "coverage_permille": 969
+    "unjudged": 262,
+    "coverage_permille": 971
   },
   "compiler_version": "2.2.10",
   "source_head": "",
-  "tree_digest": "0e3f8895c09df8ce7a4d489929897f3030a400216c018751e552f45a63d1c2b0",
-  "modules_scanned": 1323,
-  "roots_probed": 1316,
+  "tree_digest": "f58f8d9247e458aefe0fc04f5fcd7f4ab2523fc93839ec3571d764dc1487cd50",
+  "modules_scanned": 1321,
+  "roots_probed": 1314,
   "fragments_included": 7,
-  "total_violations": 814,
-  "unique_fingerprints": 794,
+  "total_violations": 791,
+  "unique_fingerprints": 780,
   "by_rule": {
-    "pure_proc_must_be_func": 767,
-    "oracle_unjudgeable": 19,
+    "pure_proc_must_be_func": 766,
+    "oracle_unjudgeable": 17,
     "missing_raises_contract": 8,
-    "no_side_effect_escape": 20
+    "no_side_effect_escape": 0
   },
   "negative_contracts_total": 17,
   "negative_contracts": [
@@ -100,10 +100,6 @@
   "fingerprints": [
     {
       "fingerprint": "007cae4c192bb93cdfa7e2d226f52b38f85831afd410993e9c6f29484dbde785",
-      "count": 1
-    },
-    {
-      "fingerprint": "00a913bfcde067005cc30b796f75e1e3791ee7411b84f4998280033e0af14652",
       "count": 1
     },
     {
@@ -199,10 +195,6 @@
       "count": 1
     },
     {
-      "fingerprint": "0976e524a8b31d78dcaccd27c0f9487c839990f09d8058f7840b365d832d8623",
-      "count": 1
-    },
-    {
       "fingerprint": "09a637c1b1a553d817dee991b4b30ea76c4e058034ffa0126e3fdabad5a48e2f",
       "count": 1
     },
@@ -260,10 +252,6 @@
     },
     {
       "fingerprint": "0e6fcb4cbe91e2c14395e7449b5f34d60ad7749174103a6f50ec0a3a03f276dd",
-      "count": 1
-    },
-    {
-      "fingerprint": "0f1db8e625b01bf6a40dcff01f16e9981af50fc006355c14733e31d9d5b1f4cb",
       "count": 1
     },
     {
@@ -445,10 +433,6 @@
     {
       "fingerprint": "1f7ba95c0e9a1eda171723e3bff6c0e14516b6a96ff39d921bdfb450ecc3b584",
       "count": 1
-    },
-    {
-      "fingerprint": "1faaa0eb043e7889f06520d1abe9060a0fcdbbeeaab12bdc64b62dbc135b23f6",
-      "count": 4
     },
     {
       "fingerprint": "201aa99cd46cf88a8e4c62c0622ca6d838149d0f8dca887ab068085c1d945f99",
@@ -1063,20 +1047,12 @@
       "count": 1
     },
     {
-      "fingerprint": "508950d2548564b9057e886dff877627c4f8bdc2b71032e94e34ebd2b2ecc3d1",
-      "count": 2
-    },
-    {
       "fingerprint": "509890608e8cf212fbb9766d63b14142b0b955a7dc1259fa894301bdcad115c0",
       "count": 1
     },
     {
       "fingerprint": "5099bd479f7e88a5b9e36e0de26ff18d76db792eefa9387eb26922d1e6254af2",
       "count": 1
-    },
-    {
-      "fingerprint": "50ca8e7b9f064f712c79f9554399e38195ee6bd5b13c83546ca37bbe53c32585",
-      "count": 3
     },
     {
       "fingerprint": "52668fb2ce7cb6b7bdd2dab1f9b68b0a62c9f14e92e2dc06fa18893ebe1e792f",
@@ -1117,10 +1093,6 @@
     {
       "fingerprint": "541762b015c5e42d2c45e5faa334aa8ec10ec76580361877aec97c3a64aafcfb",
       "count": 1
-    },
-    {
-      "fingerprint": "5427ccadf495c5fbd5caf952b80ad26ec12d967fb62cf965505c00db0993883f",
-      "count": 3
     },
     {
       "fingerprint": "5491da8db483018f13706f716a2d023ff30ce157fe0639680313667aa6ff5af2",
@@ -1895,16 +1867,8 @@
       "count": 1
     },
     {
-      "fingerprint": "8e93c6dcd8ec057362904828d7a67e896cfb575eb67907fb44f12b97682c4716",
-      "count": 1
-    },
-    {
       "fingerprint": "8e9d7a2cf5c86381b488c17535b835a01628cca74d7e10acb29f876dc78244ff",
       "count": 1
-    },
-    {
-      "fingerprint": "8ed6ac3a0e5fe34d2e0663fe0adc3dfb77f44db27697aeba20644415673c70ce",
-      "count": 2
     },
     {
       "fingerprint": "8f2503da21295e571cee658f9b06b41e12ee44054caf9eb49acf506774f4f91b",
@@ -1955,10 +1919,6 @@
       "count": 1
     },
     {
-      "fingerprint": "921520d80435d86de01e01eeaf580b52e410340e77d92cab51348f330bc73d85",
-      "count": 1
-    },
-    {
       "fingerprint": "9234acb202ca65b5720ce167e00c1987b0c652daa863120b10e60f551b40b344",
       "count": 1
     },
@@ -1988,10 +1948,6 @@
     },
     {
       "fingerprint": "9303430c01b20ed1945de8ad4e8ab5b94827ad214bd5c25eb3b9ff4ebc247692",
-      "count": 1
-    },
-    {
-      "fingerprint": "930bc45f2183cd851c05608cf59cbe1237d4f804ee85d863fd5b1f0d17991cdf",
       "count": 1
     },
     {
@@ -2236,10 +2192,6 @@
     },
     {
       "fingerprint": "aa4c1f2afc0d4ef4248dc67e1b5b63c83f7fb723f1b547efc13fc5387c2c4854",
-      "count": 1
-    },
-    {
-      "fingerprint": "aa55bdf10087fe0750f4a4c859b29118d2139dec516928350d021e169866c091",
       "count": 1
     },
     {
@@ -2615,10 +2567,6 @@
       "count": 1
     },
     {
-      "fingerprint": "c47307bf7bcfcc889a39a97c902b154bdb118a8d94e5ec38f3cf383c67372bb8",
-      "count": 1
-    },
-    {
       "fingerprint": "c4af086d4c3eb735f80f9a4d590f86d5eec41cebf16bec76211369d3aa47961c",
       "count": 1
     },
@@ -2796,10 +2744,6 @@
     },
     {
       "fingerprint": "d3bfd6a48bfff7a33d0b84448ffb64bf6ff0732061539efa0117a553c6e635ce",
-      "count": 1
-    },
-    {
-      "fingerprint": "d3cd8fea398cae819ff45b8b2793770c68cc919bc4728974dc5ce9bcc86f8c2d",
       "count": 1
     },
     {
