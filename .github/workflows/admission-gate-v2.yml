@@ -56,6 +56,11 @@
 # D6 ledger-list reads are bounded and fail closed on exhaustion; admission-check
 # and release-ship install the canonical tier-2 libpcre pin. TWS/manifest
 # productionExecutionPin = admission-check blob 81829f82 (content commit A).
+# Epoch N+25 rotation (2026-12-19, #699 / DEBT#556): both certificate-mint
+# callees @dfa44ff9 — mint prepare resolves the trusted B supply from the B
+# checkout (no admission base-artifact consumption, no baseArtifact* inputs, no
+# attestations: read grant). The caller drops the four retired with: inputs and
+# the attestations: read permission from both mint wrappers.
 # FORWARD (2026-09-29, recovery D3): repair PR #331/#332/#333/#334 landed —
 # return K to N+5 shape (both wrappers @c55f0482e — ircheck consumption + P3 mkdir
 # + libpcre3 parity prepare·publish). N+5 is incomplete until recovery E's acceptance green
@@ -548,10 +553,10 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────
   # mint-prepare — certificate-mint callee wrapper (SL-12, epoch N+4 promotion).
-  # Current callee pin: @304f67fe (epoch N+21 — #1132 pagination-independent mint witness lookups; uses: below). History: @e736a556, @a22b8e288, @4b7719e153
+  # Current callee pin: @dfa44ff9 (epoch N+25 — #699 / DEBT#556 trusted B supply; uses: below). History: @304f67fe, @e736a556, @a22b8e288, @4b7719e153
   # (callee ssh fix chain: #340 G2a pair + #341 event_name — B3 resolved)
-  # (PR #329 feat/epoch-n5-sl04 — N+5 main merge sha, C5/C1 contract amendment:
-  # prepare consumes build-base-artifacts) stage=prepare
+  # (PR #329 feat/epoch-n5-sl04 — N+5 main merge sha, C5/C1 contract amendment;
+  # prepare consumed build-base-artifacts until N+25 / #699) stage=prepare
   # (read tier — callee prepare job-level contents: read; publish is not called by
   # N+4 K — SL-0713 unsettled).
   # needs: [attest] — callee prepare step (3) uses the same run's
@@ -560,8 +565,9 @@ jobs:
   # needs:[admission] measured re-confirmation). job-level permissions = the callee
   # declaration set (grant < any declaration = entire call graph 0-job
   # startup_failure, 2026-09-26 verified):
-  # contents: write + actions: read + pull-requests: read + attestations: read
-  # (the last one is prepare's base-artifact attestation lookup, #699). The callee-internal
+  # contents: write + actions: read + pull-requests: read
+  # (attestations: read was removed at N+25 / #699 when base-artifact
+  # consumption was retired). The callee-internal
   # [slice-engine] gate, via manifest@B implementedSlices, restricts (4)/(5)/(5b)
   # firing (scope_sl12 — N+4 main: sl12=fire; unsettled main =
   # NO-FIRE, verdict fail-closed).
@@ -569,9 +575,9 @@ jobs:
   mint-prepare:
     needs: [attest, anchor-resolve]
     # Tolerate an upstream attest FAILURE, never survive cancellation.
-    # `needs:` is kept because this callee genuinely consumes two artifacts the
-    # `attest` call produces — `admission-check-base-artifacts` and the
-    # `admission-check-<candidate head>-<run_attempt>` witness — fetched over the run-scoped
+    # `needs:` is kept because this callee consumes the witness artifact the
+    # `attest` call produces — the `admission-check-<candidate head>-<run_attempt>`
+    # witness — fetched over the run-scoped
     # REST API with no poll/retry, so dropping the edge would race the producers and fail-closed
     # nondeterministically. What is wrong is the failure-propagation half: certificate
     # minting is an evidence authority (`signWitness(witness)` — the witness is its sole
@@ -594,8 +600,7 @@ jobs:
       contents: write
       actions: read
       pull-requests: read
-      attestations: read
-    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@304f67fe6ae5c8f963bdac836100af9d11c2ad82
+    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@dfa44ff9edfd11143f13b04b4f80e031243924ca
     with:
       stage: prepare
       runId: ${{ github.run_id }}
@@ -603,14 +608,10 @@ jobs:
       headSha: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
       baseSha: ${{ needs.anchor-resolve.outputs.B_STAR || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
       prNumber: ${{ github.event.pull_request.number || '0' }}
-      baseArtifactId: ${{ needs.attest.outputs.baseArtifactId }}
-      baseArtifactDigest: ${{ needs.attest.outputs.baseArtifactDigest }}
-      baseManifestSha256: ${{ needs.attest.outputs.baseManifestSha256 }}
-      expectedSignerDigest: "3c3093d87d59aa8d59302ac0f9621c913b6f5a89"
 
   # ──────────────────────────────────────────────────────────────
   # mint-publish — certificate-mint callee wrapper (SL-04, epoch N+5 promotion).
-  # Current callee pin: @304f67fe (epoch N+21 — #1132 pagination-independent mint witness lookups; uses: below). History: @e736a556, @a22b8e288, @6edfd7a50
+  # Current callee pin: @dfa44ff9 (epoch N+25 — #699 / DEBT#556 trusted B supply; uses: below). History: @304f67fe, @e736a556, @a22b8e288, @6edfd7a50
   # (PR #329 feat/epoch-n5-sl04 — N+5 main merge sha) stage=publish (write tier — THE single
   # contents: write grant in the gate; callee publish job-level
   # contents: write).
@@ -640,9 +641,9 @@ jobs:
   # actual conclusion as fail-closed, and the final admission-check aggregate
   # independently blocks with RESULT_GATEWAY (never green).
   # job-level permissions = the callee declaration set
-  # (contents: write + actions: read + pull-requests: read + attestations: read —
-  # the same set as the mint-prepare wrapper; the read scope is required because
-  # the callee declares it on prepare, not because publish consumes it). The callee-internal [slice-engine] gate
+  # (contents: write + actions: read + pull-requests: read — the attestations: read
+  # grant was removed at N+25 / #699 with the retired base-artifact lookup; the
+  # same set as the mint-prepare wrapper). The callee-internal [slice-engine] gate
   # restricts publish step firing via manifest@B implementedSlices
   # (scope_sl04 — N+5 main: sl04=fire · sl0713=NO-FIRE — P0/P5/P6/P7
   # skip measurement is in the acceptance record).
@@ -657,8 +658,7 @@ jobs:
       contents: write
       actions: read
       pull-requests: read
-      attestations: read
-    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@304f67fe6ae5c8f963bdac836100af9d11c2ad82
+    uses: Archright/Axiom/.github/workflows/certificate-mint.yml@dfa44ff9edfd11143f13b04b4f80e031243924ca
     with:
       stage: publish
       runId: ${{ github.run_id }}
