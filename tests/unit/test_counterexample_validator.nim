@@ -1,4 +1,5 @@
 import std/[unittest, options, tables, strutils, os, tempfiles]
+import core/crypto/hash_kernel
 import core/trusted/verification_model_types
 import core/trusted/axiom_ir_helpers
 import core/trusted/symbol_table_types
@@ -7,6 +8,7 @@ import core/trusted/candidate_evidence
 import core/types/solver_types
 import verification/counterexample_validator
 import verification/solver_adapter
+import verification/rust_replay_adapter
 import verification/batch_uap/ir_pipeline_runner
 
 let bv64 = irTypeBitVec64()
@@ -349,3 +351,88 @@ suite "P4 cvConfirmed eligibility — error-bearing model script":
       "(check-sat)")
     check outcome.status == sosUnknown
     check toCandidateEvidence(outcome).isEmpty()
+
+suite "replay record identity folds":
+
+  test "Nim payload binds command, output and environment digests plus explicit status":
+    let record = ReplayRecord(
+      verdict: rvAgree,
+      exitCode: 0,
+      observedOutput: "AXIOM_REPLAY_BEGIN\n1\nAXIOM_REPLAY_END",
+      replayCommand: "nim c -r harness.nim",
+      nimVersion: "2.2.10",
+      nimHash: "nim-hash",
+      stdlibHash: "stdlib-hash",
+      hostPlatform: "linux-x86_64",
+      stubStatus: "none",
+      assumptionStatus: "none")
+    let payload = replayRecordPayload(record)
+    let commandDigest = sha256Hex(record.replayCommand)
+    check payload.contains("replay.commandDigest=" & commandDigest)
+    check payload.contains("replay.outputDigest=" & sha256Hex(record.observedOutput))
+    check payload.contains("replay.envDigest=" & sha256Hex(join([
+      "nimVersion", record.nimVersion,
+      "nimHash", record.nimHash,
+      "stdlibHash", record.stdlibHash,
+      "hostPlatform", record.hostPlatform,
+      "commandDigest", commandDigest
+    ], "\n")))
+    check payload.contains("replay.stubStatus=none")
+    check payload.contains("replay.assumptionStatus=none")
+
+    var changed = record
+    changed.observedOutput.add("\n0")
+    let changedPayload = replayRecordPayload(changed)
+    check not changedPayload.contains(
+      "replay.outputDigest=" & sha256Hex(record.observedOutput))
+    check changedPayload.contains("replay.envDigest=" & sha256Hex(join([
+      "nimVersion", record.nimVersion,
+      "nimHash", record.nimHash,
+      "stdlibHash", record.stdlibHash,
+      "hostPlatform", record.hostPlatform,
+      "commandDigest", commandDigest
+    ], "\n")))
+
+    var unset = record
+    unset.stubStatus = ""
+    unset.assumptionStatus = ""
+    let unsetPayload = replayRecordPayload(unset)
+    check unsetPayload.contains("replay.stubStatus=unspecified")
+    check unsetPayload.contains("replay.assumptionStatus=unspecified")
+
+  test "Rust payload binds command, output and environment digests plus explicit status":
+    let record = RustReplayRecord(
+      verdict: rvAgree,
+      outcome: rroAgree,
+      exitCode: 0,
+      observedOutput: "AXIOM_REPLAY_BEGIN\n1\nAXIOM_REPLAY_END",
+      compileCommand: "rustc --edition 2021 harness.rs",
+      compileProfile: "-C overflow-checks=on",
+      rustVersion: "rustc 1.0.0",
+      rustcHash: "rustc-hash",
+      componentsHash: "components-hash",
+      rustChannel: "nightly",
+      rustProfile: "minimal",
+      rustComponents: @["rustc", "cargo"],
+      declaredPin: "nightly-pin",
+      hostPlatform: "linux-x86_64",
+      stubStatus: "none",
+      assumptionStatus: "none")
+    let payload = rustReplayRecordPayload(record)
+    let commandDigest = sha256Hex(record.compileCommand)
+    check payload.contains("replay.commandDigest=" & commandDigest)
+    check payload.contains("replay.outputDigest=" & sha256Hex(record.observedOutput))
+    check payload.contains("replay.envDigest=" & sha256Hex(join([
+      "rustVersion", record.rustVersion,
+      "rustcHash", record.rustcHash,
+      "componentsHash", record.componentsHash,
+      "rustChannel", record.rustChannel,
+      "rustProfile", record.rustProfile,
+      "rustComponents", record.rustComponents.join(","),
+      "rustDeclaredPin", record.declaredPin,
+      "compileProfile", record.compileProfile,
+      "hostPlatform", record.hostPlatform,
+      "commandDigest", commandDigest
+    ], "\n")))
+    check payload.contains("replay.stubStatus=none")
+    check payload.contains("replay.assumptionStatus=none")
