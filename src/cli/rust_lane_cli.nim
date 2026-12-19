@@ -229,6 +229,39 @@ proc specAnd(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
 proc specOr(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
             resultTy: RustType): SpecParseResult {.raises: [].}
 
+func specIntLiteral(s: string; pos: var int): SpecParseResult {.raises: [].} =
+  let start = pos
+  while pos < s.len and s[pos] in {'0'..'9'}: inc pos
+  var value: uint64 = 0
+  for i in start ..< pos:
+    let digit = uint64(s[i].ord - '0'.ord)
+    if value > (uint64.high - digit) div 10:
+      return SpecParseResult(ok: false, reason: "spec 'post' integer literal overflow - outside the closed grammar")
+    value = value * 10 + digit
+  # Two-part literal form: [0, 2^63) in the signed domain, [2^63, 2^64-1]
+  # in the u64 domain - never a truncated reinterpretation.
+  let expr = if value < 0x8000000000000000'u64: irLit(cast[int64](value))
+             else: irLitU64(value)
+  SpecParseResult(ok: true, expr: expr, sort: rustU64Type(),
+                  isProp: false, reason: "")
+
+func specIdent(name: string; env: seq[SpecTypeEnvEntry];
+               resultTy: RustType): SpecParseResult {.raises: [].} =
+  if name == "true" or name == "false":
+    return SpecParseResult(ok: true,
+      expr: irLit(if name == "true": 1'i64 else: 0'i64),
+      sort: rustBoolType(), isProp: false, reason: "")
+  if name == "result":
+    return SpecParseResult(ok: true, expr: irVar(name, irTypeBitVec64()),
+                           sort: resultTy, isProp: false, reason: "")
+  for entry in env:
+    if entry.name == name:
+      return SpecParseResult(ok: true, expr: irVar(name, irTypeBitVec64()),
+                             sort: entry.ty, isProp: false, reason: "")
+  SpecParseResult(ok: false, reason:
+    "spec 'post' references unknown identifier '" & name &
+    "' (neither 'result' nor a declared subject parameter) - fail-closed")
+
 proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                  resultTy: RustType): SpecParseResult {.raises: [].} =
   ## primary := ident | true | false | non-negative-integer | "(" specOr ")"
@@ -238,6 +271,18 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   if pos >= s.len:
     return SpecParseResult(ok: false, reason: "spec 'post' ended where a term was expected")
   let c = s[pos]
+  if c == '!':
+    ## unary boolean negation (issue #977): `!` on a bool value/prop only.
+    inc pos
+    let inner = specPrimary(s, pos, env, resultTy)
+    if not inner.ok:
+      return inner
+    if inner.sort.kind != rtyBool:
+      return SpecParseResult(ok: false, reason:
+        "spec 'post' '!' requires a boolean operand - outside the closed grammar")
+    return SpecParseResult(ok: true,
+      expr: irNot(specBoolPropExpr(inner.expr, inner.sort, inner.isProp)),
+      sort: rustBoolType(), isProp: true, reason: "")
   if c == '(':
     inc pos
     let inner = specOr(s, pos, env, resultTy)
@@ -245,47 +290,20 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       return inner
     while pos < s.len and s[pos] in {' ', '\t'}: inc pos
     if pos >= s.len or s[pos] != ')':
-      return SpecParseResult(ok: false, reason: "spec 'post' expected ')' — outside the closed grammar")
+      return SpecParseResult(ok: false, reason: "spec 'post' expected ')' - outside the closed grammar")
     inc pos
     return inner
   if c in {'0'..'9'}:
-    let start = pos
-    while pos < s.len and s[pos] in {'0'..'9'}: inc pos
-    var value: uint64 = 0
-    for i in start ..< pos:
-      let digit = uint64(s[i].ord - '0'.ord)
-      if value > (uint64.high - digit) div 10:
-        return SpecParseResult(ok: false, reason: "spec 'post' integer literal overflow — outside the closed grammar")
-      value = value * 10 + digit
-    # Two-part literal form: [0, 2^63) in the signed domain, [2^63, 2^64−1]
-    # in the u64 domain — never a truncated reinterpretation.
-    let expr = if value < 0x8000000000000000'u64: irLit(cast[int64](value))
-               else: irLitU64(value)
-    return SpecParseResult(ok: true, expr: expr, sort: rustU64Type(),
-                           isProp: false, reason: "")
+    return specIntLiteral(s, pos)
   if isSpecIdentStart(c):
     let start = pos
     inc pos
     while pos < s.len and isSpecIdentChar(s[pos]): inc pos
-    let name = s[start ..< pos]
-    if name == "true" or name == "false":
-      return SpecParseResult(ok: true,
-        expr: irLit(if name == "true": 1'i64 else: 0'i64),
-        sort: rustBoolType(), isProp: false, reason: "")
-    if name == "result":
-      return SpecParseResult(ok: true, expr: irVar(name, irTypeBitVec64()),
-                             sort: resultTy, isProp: false, reason: "")
-    for entry in env:
-      if entry.name == name:
-        return SpecParseResult(ok: true, expr: irVar(name, irTypeBitVec64()),
-                               sort: entry.ty, isProp: false, reason: "")
-    return SpecParseResult(ok: false, reason:
-      "spec 'post' references unknown identifier '" & name &
-      "' (neither 'result' nor a declared subject parameter) — fail-closed")
+    return specIdent(s[start ..< pos], env, resultTy)
   SpecParseResult(ok: false, reason:
     "spec 'post' character '" & c & "' is outside the closed grammar " &
-    "(identifiers, non-negative integer literals, '+', '==', '<', '&&', " &
-    "'||', parentheses)")
+    "(identifiers, non-negative integer literals, '+', '==', '!=', '<', " &
+    "'<=', '>', '>=', '!', '&&', '||', parentheses)")
 
 proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                   resultTy: RustType): SpecParseResult {.raises: [].} =
@@ -310,10 +328,47 @@ proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     else:
       return
 
+func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
+    raises: [].} =
+  ## Equality family (== / !=, issue #977): int, bool, opaque same-tag handles,
+  ## and the v1.8 f64 bit-pattern token. `!=` is the irNot of the same Eq.
+  var expr: IRExpr
+  if lhs.sort.kind == rtyInt and rhs.sort.kind == rtyInt:
+    expr = irEq(lhs.expr, rhs.expr)
+  elif lhs.sort.kind == rtyBool and rhs.sort.kind == rtyBool:
+    expr = irEq(specBoolValueExpr(lhs.expr, lhs.sort, lhs.isProp),
+                specBoolValueExpr(rhs.expr, rhs.sort, rhs.isProp))
+  elif lhs.sort.kind in {rtyRef, rtyAdt} and
+      lhs.sort.kind == rhs.sort.kind and
+      lhs.sort.typeTag == rhs.sort.typeTag:
+    expr = irEq(lhs.expr, rhs.expr)
+  elif lhs.sort.kind == rtyFloat and rhs.sort.kind == rtyFloat:
+    expr = irEq(lhs.expr, rhs.expr)
+  else:
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' equality compares incompatible sorts - outside the closed grammar")
+  if negated:
+    expr = irNot(expr)
+  SpecParseResult(ok: true, expr: expr, sort: rustBoolType(), isProp: true,
+                  reason: "")
+
+proc specOrdering(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
+                  resultTy: RustType; lhs: SpecParseResult; opText: string;
+                  op: BinOpKind): SpecParseResult {.raises: [].} =
+  let rhs = specAdditive(s, pos, env, resultTy)
+  if not rhs.ok:
+    return rhs
+  if lhs.sort.kind != rtyInt or rhs.sort.kind != rtyInt:
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' '" & opText &
+      "' requires integer operands - outside the closed grammar")
+  SpecParseResult(ok: true, expr: irBinOp(op, lhs.expr, rhs.expr),
+                  sort: rustBoolType(), isProp: true, reason: "")
+
 proc specComparison(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                     resultTy: RustType): SpecParseResult {.raises: [].} =
-  ## comparison := additive (("==" | "<") additive)?
-  ## Both sides int (Eq/Lt) or both bool (Eq; bool RHS embedded as 0/1).
+  ## comparison := additive (("==" | "!=" | "<" | "<=" | ">" | ">=") additive)?
+  ## Equality covers int/bool/opaque/f64; ordering is integer-only.
   let lhs = specAdditive(s, pos, env, resultTy)
   if not lhs.ok:
     return lhs
@@ -323,41 +378,25 @@ proc specComparison(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     let rhs = specAdditive(s, pos, env, resultTy)
     if not rhs.ok:
       return rhs
-    if lhs.sort.kind == rtyInt and rhs.sort.kind == rtyInt:
-      return SpecParseResult(ok: true, expr: irEq(lhs.expr, rhs.expr),
-                             sort: rustBoolType(), isProp: true, reason: "")
-    if lhs.sort.kind == rtyBool and rhs.sort.kind == rtyBool:
-      let lv = specBoolValueExpr(lhs.expr, lhs.sort, lhs.isProp)
-      let rv = specBoolValueExpr(rhs.expr, rhs.sort, rhs.isProp)
-      return SpecParseResult(ok: true, expr: irEq(lv, rv),
-                             sort: rustBoolType(), isProp: true, reason: "")
-    if lhs.sort.kind in {rtyRef, rtyAdt} and
-        lhs.sort.kind == rhs.sort.kind and
-        lhs.sort.typeTag == rhs.sort.typeTag:
-      ## v1.7 opaque handle identity equality (issue #977): the ONLY relation
-      ## admitted over opaque handles; arithmetic/comparison stay closed.
-      return SpecParseResult(ok: true, expr: irEq(lhs.expr, rhs.expr),
-                             sort: rustBoolType(), isProp: true, reason: "")
-    if lhs.sort.kind == rtyFloat and rhs.sort.kind == rtyFloat:
-      ## v1.8 f64 bit-pattern token equality (issue #984): bitwise identity
-      ## only; float ordering/arithmetic/constants stay closed.
-      return SpecParseResult(ok: true, expr: irEq(lhs.expr, rhs.expr),
-                             sort: rustBoolType(), isProp: true, reason: "")
-    return SpecParseResult(ok: false, reason:
-      "spec 'post' '==' compares incompatible sorts - outside the closed grammar")
-  if pos < s.len and s[pos] == '<':
-    if pos + 1 < s.len and s[pos + 1] == '=':
-      return SpecParseResult(ok: false, reason:
-        "spec 'post' '<=' is outside the closed grammar (only '<' and '==')")
-    inc pos
+    return specEquality(lhs, rhs, false)
+  if pos + 1 < s.len and s[pos] == '!' and s[pos + 1] == '=':
+    pos += 2
     let rhs = specAdditive(s, pos, env, resultTy)
     if not rhs.ok:
       return rhs
-    if lhs.sort.kind != rtyInt or rhs.sort.kind != rtyInt:
-      return SpecParseResult(ok: false, reason:
-        "spec 'post' '<' requires integer operands — outside the closed grammar")
-    return SpecParseResult(ok: true, expr: irBinOp(boLt, lhs.expr, rhs.expr),
-                           sort: rustBoolType(), isProp: true, reason: "")
+    return specEquality(lhs, rhs, true)
+  if pos < s.len and s[pos] == '<':
+    inc pos
+    if pos < s.len and s[pos] == '=':
+      inc pos
+      return specOrdering(s, pos, env, resultTy, lhs, "<=", boLe)
+    return specOrdering(s, pos, env, resultTy, lhs, "<", boLt)
+  if pos < s.len and s[pos] == '>':
+    inc pos
+    if pos < s.len and s[pos] == '=':
+      inc pos
+      return specOrdering(s, pos, env, resultTy, lhs, ">=", boGe)
+    return specOrdering(s, pos, env, resultTy, lhs, ">", boGt)
   lhs
 
 proc specAnd(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
@@ -411,8 +450,9 @@ proc specOr(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
 proc parseClosedSpecPost*(text: string; env: seq[SpecTypeEnvEntry];
                           resultTy: RustType): SpecParseResult {.raises: [].} =
   ## The CLOSED spec-post parser: `disjunction`. Builds the lane's IRExpr
-  ## family — "result"/params → irVar(BV64), "+" → irAdd, "==" → irEq,
-  ## "<" → boLt, "&&" → boAnd, "||" → boOr, true/false → 1/0. Bool typing is
+  ## family: "result"/params -> irVar(BV64), "+" -> irAdd, "==" -> irEq,
+  ## "!=" -> irNot(irEq), "<" -> boLt, "<=" -> boLe, ">" -> boGt,
+  ## ">=" -> boGe, "!" -> irNot, "&&" -> boAnd, "||" -> boOr, true/false -> 1/0. Bool typing is
   ## explicit (sort + isProp) so `result == (ch == 34 || …)` lowers to
   ## `result == ite(prop, 1, 0)` — the SAME embed the body derivation uses.
   ## Exactly the specAddAdd shape and the v1.3 bool-expression shape; anything
