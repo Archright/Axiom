@@ -1,6 +1,7 @@
 import core/trusted/layer_declaration
 axiomLayer "infrastructure"
 {.push raises: [].}
+# axiomIoBoundary
 import ../core/trusted/axiom_pragmas
 import core/identity/axiom_prelude
 import core/judge/smart_search
@@ -28,23 +29,22 @@ func buildLeanSkeletonPremises*(nodeId: string; hint: SemanticHint): string {.ra
 # ---------------------------------------------------------------------------
 # Wave 15 Functions: Bridge-Integrated Skeleton
 # ---------------------------------------------------------------------------
-func buildBridgeLeanSkeleton*(nodeId: string; hint: SemanticHint;
-                               nimSource: string; modulePath: string = ""): string {.raises: [], axiom: ["(assert (and (>= (str.len nodeId) 0) (>= (str.len nimSource) 0) (>= (str.len modulePath) 0) (> (str.len parts) 1) (= (option.isSome ctxOpt) true) (> (str.len modulePath) 0) (>= ctx 0)))", "nodeId.length ≥ 0 ∧ nimSource.length ≥ 0 ∧ modulePath.length ≥ 0 ∧ parts.length > 1 ∧ ctxOpt.isSome = true ∧ modulePath.length > 0 ∧ (ctx ≥ 0)"].} =
+proc buildBridgeLeanSkeleton*(nodeId: string; hint: SemanticHint;
+                               nimSource: string; modulePath: string = ""): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiom: ["(assert (and (>= (str.len nodeId) 0) (>= (str.len nimSource) 0) (>= (str.len modulePath) 0) (> (str.len parts) 1) (= (option.isSome ctxOpt) true) (> (str.len modulePath) 0) (>= ctx 0)))", "nodeId.length ≥ 0 ∧ nimSource.length ≥ 0 ∧ modulePath.length ≥ 0 ∧ parts.length > 1 ∧ ctxOpt.isSome = true ∧ modulePath.length > 0 ∧ (ctx ≥ 0)"].} =
   ## Generates a full bridge skeleton: function body def + theorem.
   ## Uses ast_to_lean_bridge to translate Nim source to Lean definitions.
   ## Falls back to legacy skeleton if bridge extraction fails.
   # IR-first: try to get Lean source from the axiom registry
-  {.cast(noSideEffect).}:
-    # Fast path: pre-computed leanSource from registry
-    let leanSrc = lookupAxiomLeanSource(nodeId)
-    if leanSrc.isSome():
-      return leanSrc.get()
-    # Slow path: deserialize IR and convert
-    let irLookup = lookupAxiomIR(nodeId)
-    if irLookup.isSome():
-      let funcDef = deserializeIRFuncDef(irLookup.get())
-      if funcDef.name.len > 0:  # sentinel check
-        return irToLeanModule(funcDef)
+  # Fast path: pre-computed leanSource from registry
+  let leanSrc = lookupAxiomLeanSource(nodeId)
+  if leanSrc.isSome():
+    return leanSrc.get()
+  # Slow path: deserialize IR and convert
+  let irLookup = lookupAxiomIR(nodeId)
+  if irLookup.isSome():
+    let funcDef = deserializeIRFuncDef(irLookup.get())
+    if funcDef.name.len > 0:  # sentinel check
+      return irToLeanModule(funcDef)
 
   let parts = nodeId.split("::")
   let functionName = if parts.len > 1: parts[1] else: nodeId
@@ -58,22 +58,21 @@ func buildBridgeLeanSkeleton*(nodeId: string; hint: SemanticHint;
 
   # Fallback to buildLeanTheoremSkeleton
   buildLeanTheoremSkeleton(nodeId, hint)
-func buildBridgeLeanTheoremOnly*(nodeId: string; hint: SemanticHint;
-                                  nimSource: string; modulePath: string = ""): string {.raises: [], axiom: ["(assert (and (>= (str.len nodeId) 0) (>= (str.len nimSource) 0) (>= (str.len modulePath) 0) (> (str.len parts) 1) (= (option.isSome ctxOpt) true) (> (str.len modulePath) 0) (>= ctx 0)))", "nodeId.length ≥ 0 ∧ nimSource.length ≥ 0 ∧ modulePath.length ≥ 0 ∧ parts.length > 1 ∧ ctxOpt.isSome = true ∧ modulePath.length > 0 ∧ (ctx ≥ 0)"].} =
+proc buildBridgeLeanTheoremOnly*(nodeId: string; hint: SemanticHint;
+                                  nimSource: string; modulePath: string = ""): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiom: ["(assert (and (>= (str.len nodeId) 0) (>= (str.len nimSource) 0) (>= (str.len modulePath) 0) (> (str.len parts) 1) (= (option.isSome ctxOpt) true) (> (str.len modulePath) 0) (>= ctx 0)))", "nodeId.length ≥ 0 ∧ nimSource.length ≥ 0 ∧ modulePath.length ≥ 0 ∧ parts.length > 1 ∧ ctxOpt.isSome = true ∧ modulePath.length > 0 ∧ (ctx ≥ 0)"].} =
   ## Generates only the theorem skeleton (no function def).
   ## Uses the extended prelude with @[aesop] hints.
   # IR-first: try to get Lean source from the axiom registry
-  {.cast(noSideEffect).}:
-    # Fast path: pre-computed leanSource from registry
-    let leanSrc = lookupAxiomLeanSource(nodeId)
-    if leanSrc.isSome():
-      return leanSrc.get()
-    # Slow path: deserialize IR and convert
-    let irLookup = lookupAxiomIR(nodeId)
-    if irLookup.isSome():
-      let funcDef = deserializeIRFuncDef(irLookup.get())
-      if funcDef.name.len > 0:  # sentinel check
-        return irToLeanModule(funcDef)
+  # Fast path: pre-computed leanSource from registry
+  let leanSrc = lookupAxiomLeanSource(nodeId)
+  if leanSrc.isSome():
+    return leanSrc.get()
+  # Slow path: deserialize IR and convert
+  let irLookup = lookupAxiomIR(nodeId)
+  if irLookup.isSome():
+    let funcDef = deserializeIRFuncDef(irLookup.get())
+    if funcDef.name.len > 0:  # sentinel check
+      return irToLeanModule(funcDef)
 
   let parts = nodeId.split("::")
   let functionName = if parts.len > 1: parts[1] else: nodeId
@@ -90,21 +89,20 @@ func buildBridgeLeanTheoremOnly*(nodeId: string; hint: SemanticHint;
 
   # Fallback
   buildLeanTheoremSkeleton(nodeId, hint)
-func buildBridgeLeanSignaturePrefix*(nodeId: string; hint: SemanticHint;
-                                      nimSource: string; modulePath: string = ""): string {.raises: [], axiom: ["(assert (and (>= (str.len nodeId) 0) (>= (str.len nimSource) 0) (>= (str.len modulePath) 0) (> (str.len parts) 1) (= (option.isSome ctxOpt) true) (> (str.len fnDef) 0) (>= defBlock 0)))", "nodeId.length ≥ 0 ∧ nimSource.length ≥ 0 ∧ modulePath.length ≥ 0 ∧ parts.length > 1 ∧ ctxOpt.isSome = true ∧ fnDef.length > 0 ∧ (defBlock ≥ 0)"].} =
+proc buildBridgeLeanSignaturePrefix*(nodeId: string; hint: SemanticHint;
+                                      nimSource: string; modulePath: string = ""): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiom: ["(assert (and (>= (str.len nodeId) 0) (>= (str.len nimSource) 0) (>= (str.len modulePath) 0) (> (str.len parts) 1) (= (option.isSome ctxOpt) true) (> (str.len fnDef) 0) (>= defBlock 0)))", "nodeId.length ≥ 0 ∧ nimSource.length ≥ 0 ∧ modulePath.length ≥ 0 ∧ parts.length > 1 ∧ ctxOpt.isSome = true ∧ fnDef.length > 0 ∧ (defBlock ≥ 0)"].} =
   ## Bridge-aware signature prefix using extended prelude (with @[aesop] hints).
   # IR-first: try to get Lean source from the axiom registry
-  {.cast(noSideEffect).}:
-    # Fast path: pre-computed leanSource from registry
-    let leanSrc = lookupAxiomLeanSource(nodeId)
-    if leanSrc.isSome():
-      return leanSrc.get()
-    # Slow path: deserialize IR and convert
-    let irLookup = lookupAxiomIR(nodeId)
-    if irLookup.isSome():
-      let funcDef = deserializeIRFuncDef(irLookup.get())
-      if funcDef.name.len > 0:  # sentinel check
-        return irToLeanModule(funcDef)
+  # Fast path: pre-computed leanSource from registry
+  let leanSrc = lookupAxiomLeanSource(nodeId)
+  if leanSrc.isSome():
+    return leanSrc.get()
+  # Slow path: deserialize IR and convert
+  let irLookup = lookupAxiomIR(nodeId)
+  if irLookup.isSome():
+    let funcDef = deserializeIRFuncDef(irLookup.get())
+    if funcDef.name.len > 0:  # sentinel check
+      return irToLeanModule(funcDef)
 
   let safeId = sanitizeAxiomToken(nodeId).replace("/", "_")
   let uniqueSig = generateUniqueSignature(nodeId, hint)

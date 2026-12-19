@@ -1,6 +1,7 @@
 import core/trusted/layer_declaration
 axiomLayer "domain"
 {.push raises: [].}
+# axiomIoBoundary
 import checksums/sha2
 import core/pure/json_parse
 import core/results
@@ -113,6 +114,80 @@ proc parseTopologyLock*(path: string): Result[TopologyLock, string] {.raises: []
 
 # --- B. checkTransitionalTTL: func + proc shell ---
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func parseIntSlice(s: string; start, count: int; ok: var bool): int =
+  result = 0
+  if start < 0 or count <= 0 or start + count > s.len:
+    ok = false
+    return
+  for i in start ..< start + count:
+    let c = s[i]
+    if c notin {'0'..'9'}:
+      ok = false
+      return
+    result = result * 10 + (ord(c) - ord('0'))
+
+func isLeapYearInt(year: int): bool =
+  (year mod 4 == 0 and year mod 100 != 0) or (year mod 400 == 0)
+
+func daysInMonth(year, month: int): int =
+  case month
+  of 1, 3, 5, 7, 8, 10, 12: result = 31
+  of 4, 6, 9, 11: result = 30
+  of 2:
+    if isLeapYearInt(year):
+      result = 29
+    else:
+      result = 28
+  else:
+    result = 0
+
+func daysFromCivil(year, month, day: int): int64 =
+  let y = year - (if month <= 2: 1 else: 0)
+  let era = (if y >= 0: y else: y - 399) div 400
+  let yoe = y - era * 400
+  let mp = (month + 9) mod 12
+  let doy = (153 * mp + 2) div 5 + day - 1
+  let doe = yoe * 365 + yoe div 4 - yoe div 100 + doy
+  int64(era * 146097 + doe - 719468)
+
+func parseUtcTimestamp(raw: string): Time {.raises: [TimeParseError].} =
+  ## Pure parser for `yyyy-MM-dd'T'HH:mm:sszzz` (UTC Z or +/-HH:MM offset).
+  if raw.len != 20 and raw.len != 25:
+    raise newException(TimeParseError, "timestamp length is not ISO-8601")
+  if raw[4] != '-' or raw[7] != '-' or raw[10] != 'T' or
+     raw[13] != ':' or raw[16] != ':':
+    raise newException(TimeParseError, "timestamp separators are invalid")
+  var ok = true
+  let year = parseIntSlice(raw, 0, 4, ok)
+  let month = parseIntSlice(raw, 5, 2, ok)
+  let day = parseIntSlice(raw, 8, 2, ok)
+  let hour = parseIntSlice(raw, 11, 2, ok)
+  let minute = parseIntSlice(raw, 14, 2, ok)
+  let second = parseIntSlice(raw, 17, 2, ok)
+  if not ok:
+    raise newException(TimeParseError, "timestamp has non-digit fields")
+  if month < 1 or month > 12 or day < 1 or day > daysInMonth(year, month) or
+     hour > 23 or minute > 59 or second > 59:
+    raise newException(TimeParseError, "timestamp fields are out of range")
+  var offsetSeconds = 0
+  if raw.len == 20:
+    if raw[19] != 'Z':
+      raise newException(TimeParseError, "timestamp zone must be Z or +/-HH:MM")
+  else:
+    let sign = raw[19]
+    if sign notin {'+', '-'} or raw[22] != ':':
+      raise newException(TimeParseError, "timestamp zone must be Z or +/-HH:MM")
+    let offHour = parseIntSlice(raw, 20, 2, ok)
+    let offMinute = parseIntSlice(raw, 23, 2, ok)
+    if not ok or offHour > 23 or offMinute > 59:
+      raise newException(TimeParseError, "timestamp zone offset is invalid")
+    offsetSeconds = offHour * 3600 + offMinute * 60
+    if sign == '-':
+      offsetSeconds = -offsetSeconds
+  let epochSeconds = daysFromCivil(year, month, day) * 86400'i64 +
+                     int64(hour * 3600 + minute * 60 + second - offsetSeconds)
+  result = fromUnix(epochSeconds)
+
 func checkTransitionalTTLWithTime*(lock: TopologyLock, maxAgeDays: int,
     currentTime: DateTime): seq[Violation] =
   ## Pure: check transitional module TTL against a given time.
@@ -121,10 +196,7 @@ func checkTransitionalTTLWithTime*(lock: TopologyLock, maxAgeDays: int,
     if meta.resolvedAt.len > 0:
       continue
     try:
-      var created: Time
-      ## [SEE: nim_effect_system_quirks.md §1.1]
-      {.cast(noSideEffect).}:
-        created = parseTime(meta.createdAt, "yyyy-MM-dd'T'HH:mm:sszzz", utc())
+      let created = parseUtcTimestamp(meta.createdAt)
       let ageDays = (currentTime.toTime - created).inDays
       if ageDays > maxAgeDays:
         let modPath = lock.modules.getOrDefault(mid).currentPath
@@ -215,9 +287,10 @@ func addOrphanEntry*(lock: var TopologyLock; path, uuid: string) {.raises: [].} 
 
 # --- D. removeStaleEntries: func + proc shell ---
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func identifyStaleEntries*(lock: TopologyLock;
-    existsFn: proc(p: string): bool {.noSideEffect, raises: [].}): seq[string] =
-  ## Pure: returns module IDs whose files no longer exist.
+proc identifyStaleEntries*(lock: TopologyLock;
+    existsFn: proc(p: string): bool {.raises: [].}): seq[string]
+    {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Returns module IDs whose files no longer exist through the supplied check.
   result = @[]
   for mid, entry in lock.modules:
     if not existsFn(entry.currentPath):
@@ -228,12 +301,11 @@ func applyStaleRemoval*(lock: var TopologyLock; staleIds: seq[string]) =
   for mid in staleIds:
     lock.modules.del(mid)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func removeStaleEntries*(lock: var TopologyLock): seq[string] {.raises: [].} =
-  ## Shell: wrap fileExists, delegate to pure functions.
-  let existsFn = proc(p: string): bool {.noSideEffect, raises: [].} =
-    ## [SEE: nim_effect_system_quirks.md §1.1]
-    {.cast(noSideEffect).}:
-      fileExists(p)
+proc removeStaleEntries*(lock: var TopologyLock): seq[string]
+    {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Shell: wrap fileExists, delegate to stale-entry removal.
+  let existsFn = proc(p: string): bool {.raises: [].} =
+    fileExists(p)
   let staleIds = identifyStaleEntries(lock, existsFn)
   result = @[]
   for mid in staleIds:

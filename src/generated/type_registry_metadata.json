@@ -17252,7 +17252,21 @@
       "ignorable": false,
       "leanType": "GenericBmcVerdict",
       "module": "src/core/bmc/bmc_generic.nim",
-      "name": "genericExplore[C]",
+      "name": "genericExplore",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "GenericBmcVerdict",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "GenericBmcVerdict",
+      "module": "src/core/bmc/bmc_generic.nim",
+      "name": "genericExploreSystem",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -17309,6 +17323,20 @@
       "leanType": "GenericBmcVerdict",
       "module": "src/core/bmc/bmc_generic.nim",
       "name": "verifyGenericProperty",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "GenericBmcVerdict",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "GenericBmcVerdict",
+      "module": "src/core/bmc/bmc_generic.nim",
+      "name": "verifyGenericPropertyWallClock",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -54147,7 +54175,7 @@
       "typeCategory": "seq"
     },
     {
-      "hasAxiomHint": true,
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "List Violation",
       "module": "src/core/topology/lock.nim",
@@ -54159,6 +54187,28 @@
       "returnType": "seq[Violation]",
       "smtSort": "(Seq Violation)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/core/topology/lock.nim",
+      "name": "daysFromCivil",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int64",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/core/topology/lock.nim",
+      "name": "daysInMonth",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
     },
     {
       "hasAxiomHint": true,
@@ -54203,6 +54253,32 @@
       "typeCategory": "seq"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/topology/lock.nim",
+      "name": "isLeapYearInt",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/core/topology/lock.nim",
+      "name": "parseIntSlice",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "Result[TopologyLock, string]",
@@ -54231,6 +54307,20 @@
       "returnType": "Result[TopologyLock, string]",
       "smtSort": "Int",
       "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Time",
+      "module": "src/core/topology/lock.nim",
+      "name": "parseUtcTimestamp",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Time",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": true,
