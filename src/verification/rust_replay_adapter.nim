@@ -196,6 +196,8 @@ type
     subjectInputsPost*: string  ## (b) subject-inputs digest sha256, post-run
     repoFootprintPre*: string   ## (c)+(d) combined repo-footprint sha256, pre-run
     repoFootprintPost*: string  ## (c)+(d) combined repo-footprint sha256, post-run
+    stubStatus*: string         ## "none" when no stubs/mocks were injected
+    assumptionStatus*: string   ## "none" when the adapter adds no assumptions
     diagnostics*: string        ## first failure reason ("" when verdict == rvAgree)
 
   RustBuildInvocation* = object
@@ -460,6 +462,25 @@ func rustReplayRecordPayload*(record: RustReplayRecord): seq[string] {.raises: [
   result.add("replay.rustComponents=" & record.rustComponents.join(","))
   result.add("replay.rustDeclaredPin=" & record.declaredPin)
   result.add("replay.hostPlatform=" & record.hostPlatform)
+  let commandDigest = sha256Hex(record.compileCommand)
+  result.add("replay.commandDigest=" & commandDigest)
+  result.add("replay.outputDigest=" & sha256Hex(record.observedOutput))
+  result.add("replay.envDigest=" & sha256Hex(join([
+    "rustVersion", record.rustVersion,
+    "rustcHash", record.rustcHash,
+    "componentsHash", record.componentsHash,
+    "rustChannel", record.rustChannel,
+    "rustProfile", record.rustProfile,
+    "rustComponents", record.rustComponents.join(","),
+    "rustDeclaredPin", record.declaredPin,
+    "compileProfile", record.compileProfile,
+    "hostPlatform", record.hostPlatform,
+    "commandDigest", commandDigest
+  ], "\n")))
+  result.add("replay.stubStatus=" &
+    (if record.stubStatus.len > 0: record.stubStatus else: "unspecified"))
+  result.add("replay.assumptionStatus=" &
+    (if record.assumptionStatus.len > 0: record.assumptionStatus else: "unspecified"))
   if record.diagnostics.len > 0:
     result.add("replay.diagnostics=" & record.diagnostics.replace('\n', ' '))
 
@@ -906,6 +927,8 @@ proc runRustCounterexampleReplay*(cfg: RustReplayConfig): RustReplayRecord {.
     exitCode: -1,
     hostPlatform: hostPlatformId,
     worktreeStable: false,
+    stubStatus: "none",
+    assumptionStatus: "none",
     outcome: rroUnavailable)  # explicit fail-closed init — never the enum's
                               # first value by accident
   let bound = bindRustSubjectIntegrity(cfg, record)

@@ -76,3 +76,16 @@ model with `parseModelBindings` and asserts every constant state binding in the
 `validateEvidence` also requires `ReplayEvidence.declaredPredicate` to be an
 exact clause of the adopted `canonicalSpecIR`, so a producer-supplied predicate
 cannot be substituted for the adopted claim.
+
+
+**Replay identity folds (2026-12-19)**: the Nim and Rust replay payloads bind
+three derived digests beside the existing toolchain and subject folds:
+`replay.commandDigest` over the executed compile/run command,
+`replay.outputDigest` over the verbatim observed stdout/stderr, and
+`replay.envDigest` over the recorded toolchain identity plus the command digest
+(Nim: nimVersion/nimHash/stdlibHash/hostPlatform; Rust: measured rustVersion/
+rustcHash/componentsHash/channel/profile/components/declaredPin/
+compileProfile/hostPlatform). `replay.stubStatus` and
+`replay.assumptionStatus` are explicit (`none` for both adapters: the harness
+splices the real subject source without stubs or mocks; absent values serialize
+as `unspecified`, never silently `none`).

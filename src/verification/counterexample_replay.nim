@@ -147,6 +147,9 @@ type
     subjectInputsPost*: string  ## (b) subject-inputs digest sha256, post-run
     repoFootprintPre*: string   ## (c)+(d) combined repo-footprint sha256, pre-run
     repoFootprintPost*: string  ## (c)+(d) combined repo-footprint sha256, post-run
+    replayCommand*: string      ## exact harness compile/run command executed
+    stubStatus*: string         ## "none" when no stubs/mocks were injected
+    assumptionStatus*: string   ## "none" when the adapter adds no assumptions
     diagnostics*: string        ## first failure reason ("" when verdict == rvAgree)
 
   ConcreteValueKind* = enum
@@ -620,6 +623,20 @@ func replayRecordPayload*(record: ReplayRecord): seq[string] {.raises: [].} =
   result.add("replay.nimHash=" & record.nimHash)
   result.add("replay.stdlibHash=" & record.stdlibHash)
   result.add("replay.hostPlatform=" & record.hostPlatform)
+  let commandDigest = sha256Hex(record.replayCommand)
+  result.add("replay.commandDigest=" & commandDigest)
+  result.add("replay.outputDigest=" & sha256Hex(record.observedOutput))
+  result.add("replay.envDigest=" & sha256Hex(join([
+    "nimVersion", record.nimVersion,
+    "nimHash", record.nimHash,
+    "stdlibHash", record.stdlibHash,
+    "hostPlatform", record.hostPlatform,
+    "commandDigest", commandDigest
+  ], "\n")))
+  result.add("replay.stubStatus=" &
+    (if record.stubStatus.len > 0: record.stubStatus else: "unspecified"))
+  result.add("replay.assumptionStatus=" &
+    (if record.assumptionStatus.len > 0: record.assumptionStatus else: "unspecified"))
   if record.diagnostics.len > 0:
     result.add("replay.diagnostics=" & record.diagnostics.replace('\n', ' '))
 
@@ -1206,6 +1223,7 @@ proc synthesizeAndRunHarness(cfg: ReplayConfig; record: var ReplayRecord; repoRo
     subjectRepoDepSearchPaths(repoRoot, toolchain.nimExe))
   let cmd = buildHarnessCmd(toolchain.nimExe, moduleDir, repoRoot, harnessDir,
                             harnessPath, depPaths)
+  record.replayCommand = cmd
   try:
     let (outp, code) = execCmdEx(cmd, options = {poStdErrToStdOut, poUsePath})
     record.exitCode = code
@@ -1282,7 +1300,9 @@ proc runCounterexampleReplay*(cfg: ReplayConfig): ReplayRecord {.raises: [], axi
     verdict: rvUnavailable,
     exitCode: -1,
     hostPlatform: hostPlatformId,
-    worktreeStable: false)
+    worktreeStable: false,
+    stubStatus: "none",
+    assumptionStatus: "none")
   let bound = bindSubjectIntegrity(cfg, record)
   if bound.error.len > 0:
     record.diagnostics = bound.error
