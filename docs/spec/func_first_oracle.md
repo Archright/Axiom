@@ -102,22 +102,14 @@ func_first_gate [--check | --update-baseline] [--tree <path>] [--baseline <path>
 
 ## 7. Outputs and cost
 
-- Target: 665 modules under `src/core` (as of 2026-12-19). All 658 roots are probed; 7 include fragments are audited in their includer probe; 143 roots with zero candidate routines are still compile-probed.
-- Baseline v2: **132 violations / 124 fingerprints**, **17 negative contracts**
-  - R1 `pure_proc_must_be_func` 107: 105 in 34 closure files + 2 in non-closure `src/core/schema/cst_schema.nim` (`$`/`==`; identical-signature duplicate `func` and `solid-srp` LCOM require separate work).
-  - R2 `oracle_unjudgeable` 14 (all module probe failures): 3 pre-existing (`cst_offset_extractor.nim`, `sync_process_runner.nim`, `test_env.nim`) plus 11 newly exposed by probing zero-candidate roots:
-    - `src/core/parsers/cst_surgical_editor.nim` (missing external `tree_sitter/types` via `cst_offset_extractor`)
-    - `src/core/gate/scheduler.nim` (`'recordDuration' can have side effects` - real source effect error)
-    - `src/core/gate/unified_scanner.nim` (`'streamScanAndLex' can have side effects`)
-    - `src/core/protocol/axiom_protocol.nim` (`'safeTimestamp' can have side effects`)
-    - `src/core/runtime/axiom_runner.nim`, `axiom_task.nim`, `script_wrapper.nim` (`'ok' can have side effects` via `axiom_task`)
-    - `src/core/test_support/step_registry.nim` (`'registerStepMapping' can have side effects`)
-    - `src/core/types/symbolic_types_exec.nim` (`cannot export: symbolic_types_exec` under probe flags)
-    - `src/core/compile_time_manifest.nim`, `src/core/trusted/compile_time_manifest.nim` (`staticRead("../../...")` relative path fails under `--skipProjCfg` probe)
+- Target: 667 modules under `src/core` (as of 2026-12-19). All 660 roots are probed; 7 include fragments are audited in their includer probe; 144 roots with zero candidate routines are still compile-probed.
+- Baseline v2: **13 violations / 7 fingerprints**, **17 negative contracts** (tree digest `0b2d15effabf6fb708dbe27341feb94f6ac6ca88b131016feb821b36c84ca911`)
+  - R1 `pure_proc_must_be_func` 1: `src/core/gateway/gateway_types.nim` `requireLen` (closure member; identical-signature duplicate of the `func requireLen` above it; removal needs a generated registry companion outside the rotation allowlist).
+  - R2 `oracle_unjudgeable` 2 (both module probe failures): `src/core/parsers/cst_offset_extractor.nim` and `src/core/parsers/cst_surgical_editor.nim`, which import external `tree_sitter` modules that are not vendored; resolution depends on the CST/tree-sitter product and license decision.
   - R3 `missing_raises_contract` 0 (currently no `src/core` routine with noSE + non-empty inferred raises + no explicit `raises` pragma; rule and tests exist).
-  - R4 `no_side_effect_escape` 11: the same unapproved `cast(noSideEffect)` sites as `core_purity_gate` baseline `escape_hatch` 11 (e.g. `bmc_generic.nim` 3, `topology/lock.nim` 2, `core_pure_utils.nim` 4). `core_purity_gate` also remains enforced as a B-built judge in admission-check.
+  - R4 `no_side_effect_escape` 10: remaining unapproved `cast(noSideEffect)` sites, all in closure members (`bmc_generic.nim` 3, `topology/lock.nim` 2, `core_pure_utils.nim` 4, `boundary_phases.nim` 1). `core_purity_gate` also remains enforced as a B-built judge in admission-check.
   - Negative compilation contracts 17: `layer_guard.nim` poison `proc`/`func` 12, `static_project_matrix.nim` `=copy`/`=sink` 2, `io_token.nim` `=copy` 1, `state_ledger_types.nim` `=sink` 1 (multi-line `{.error.}`), `json/std_redirect.nim` `parseJson` 1.
-- Earlier rounds converted 68 compiler-proven non-closure pure routines across 23 files to `func` and completed non-closure cleanup except `cst_schema.nim`. `policy_schema_enums.nim` split, duplicate `$` removal, `io_token.nim` callback raises contract, and `gate_memo_build_env.nim` raises alignment are recorded in `docs/spec/nim_effect_system_quirks.md` and `proc_to_func_completed.md`.
+- Closure rotation PRs converted 105 compiler-proven pure routines to `func` in 34 closure files and fixed the `symbolic_types_exec` export. The non-closure cleanup fixed effect boundaries in scheduler, unified_scanner, axiom_protocol, axiom_task, axiom_runner, script_wrapper, pbt_engine, step_registry, compile_time_manifest, and sync_process_runner, and split cst_schema into cohesive modules; `policy_schema_enums.nim` split, duplicate `$` removal, `io_token.nim` callback raises contract, and `gate_memo_build_env.nim` raises alignment are recorded in `docs/spec/nim_effect_system_quirks.md` and `proc_to_func_completed.md`.
 - Cost: WSL (Ubuntu 24.04, Nim 2.2.10, 16 vCPU) at `--jobs 8`: baseline update ~140-145 s, check ~148 s. Two repeated executions produced byte-identical baseline files and check output.
 - Baseline update example:
   `bin/func_first_gate --update-baseline --nim /opt/nim-2.2.10/bin/nim --jobs 8`
@@ -140,18 +132,18 @@ func_first_gate [--check | --update-baseline] [--tree <path>] [--baseline <path>
 
 - **Candidate enumeration is line-based**: `proc`/`func` keyword must be line-leading and the name on the same line. Declarations preceded by other syntax on the same line, names split across lines, and template/macro-generated routines are not candidates. Inactive `when` branches are skipped via `when declared`. Generic inference is delegated to the compiler before instantiation (can be conservative). `include` parsing is also line-based and treats includes in inactive branches as edges.
 - R3 flags only the "inferred raises non-empty without explicit `raises` pragma" case. It does not force every pure routine to spell `{.raises: [].}` explicitly (compiler-proven empty inferred raises is accepted). Enforcing explicit contracts would need a separate baseline/policy decision.
-- R4 reuses `core_purity_gate`'s structural approval rule; the 11 pre-existing unapproved sites are anchored debt. `core_purity_gate` itself is separately enforced by the B-built judge path in admission-check.
+- R4 reuses `core_purity_gate`'s structural approval rule; the 10 remaining unapproved sites in closure members are anchored debt. `core_purity_gate` itself is separately enforced by the B-built judge path in admission-check.
 - **Trust boundary (most important unresolved gap)**: `check-func-first` runs in `GATES_STATIC` -> `local-verify-static-ci` -> the required `axiom-operational-slice` `static-gates` job, and `readiness-verdict` requires it. However this path **builds and runs the candidate tree's Makefile, gate, and baseline**. `tools/ci/func_first_gate.nim`, `data/func_first_baseline.json`, tests, and docs are unregistered PRODUCT in `config/repository_surface.json` and not closure members; `Makefile` is CONTROLLED (MODIFY PASS). A malicious PR could weaken the gate or baseline or remove the target from `GATES_STATIC`. `--baseline` can read a separate baseline checkout, but enforcing a B-owned judge, B-owned baseline, and protected wiring requires a separate policy PR (base-policy v121 -> v122 registration/re-freeze), a build-capable CI lane that builds the gate from B (not the data-only attest stage), and possibly closure/epoch governance. This PR lands judgment logic, baseline, and wiring in the operating path; blocking candidate self-approval is a follow-up.
 - Unit/compiler-probe/negative-contract tests run in `TESTS_FAST_UNIT` (local `make test-fast`) and in the `GATES_STATIC` target `check-func-first-selftest`. The latter is part of `local-verify-static-ci` -> `static-gates` -> `readiness-verdict`, so the negative fixture compile-failure contract executes in the merge queue. Because the self-test also runs candidate test sources, it inherits the same self-approval gap until the trust-boundary follow-up lands.
 - Expanding beyond `src/core` (`src/cli`, `src/verification`, etc.) requires extending `ScannedRoot` policy and baseline together.
 - Legacy heuristic queries (`src/gate/nimtry/purity_queries.nim`, `effect_queries.nim`) are FROZEN. Retire only the exact paths that the oracle proves inferior, via a policy PR after evidence.
 - The compile-time procCount ratchet (<= 952) in `src/core/trusted/architecture_invariants.nim` can only decrease with `func` conversions. That file is a closure member and must be re-anchored in a separate rotation PR.
-- Of the remaining 107 R1 items, 105 live in 34 files that are members of `config/trusted_checker_closure.json`. Changing closure members is only allowed through the ROTATION PR path, which cannot carry new tests/docs. `reanchor_pin` only updates values and refuses membership changes (exit 3).
+- The single remaining R1 item lives in closure member `src/core/gateway/gateway_types.nim` (`requireLen`). Changing closure members is only allowed through the ROTATION PR path, which cannot carry new tests/docs; `reanchor_pin` only updates values and refuses membership changes (exit 3).
 - `src/core/trusted/effect_types.nim` is covered by the `config/integrity.nims` Merkle guard; after its `func` conversion `data/expected_merkle_root.txt` was re-anchored with `bin/merkle_hash`.
 
 ## 10. Related documents
 
-- `docs/spec/proc_to_func_completed.md` - historical bulk conversion pipeline record (note mismatch with current state)
+- `docs/spec/proc_to_func_completed.md` - historical bulk conversion pipeline record (current measured state is section 7 above)
 - `docs/spec/nim_effect_system_quirks.md` - Nim effect system quirks
 - `docs/spec/nimtry_policy.md`, `docs/spec/nimtry_transitive_proc_purity.md` - legacy heuristic policies
 - `tests/unit/func_first_gate_test.nim`, `tests/fixtures/func_first/` - judgment core and probe integration tests
