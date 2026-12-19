@@ -1873,6 +1873,7 @@ clean-release-cache: ## release/danger nimcache 만 제거 (release/LTO profile)
 	@echo "✅ release nimcache cleared"
 
 test-unit:
+	@nim c -r tests/ci/test_closure_watcher_libc6_pin.nim
 	@nim c -r tests/test_proof_injector.nim
 	@nim c -r tests/test_ir_generator.nim
 	@nim c -r tests/test_ast_hash_whitespace.nim
