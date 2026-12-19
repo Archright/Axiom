@@ -153,7 +153,7 @@ on:
         description: >-
           Non-authoritative runner liveness diagnosis (not a required check, inactive on the schedule path).
           none = existing behavior. diagnose = read-only snapshot of guest state.
-          reinstall = diagnose + `apt-get install --reinstall -y libc6` once
+          reinstall = diagnose + `apt-get install --reinstall -y libc6=<installed-version>` once
           (destructive — ephemeral runners only; job interruption itself is the signal).
         type: choice
         options:
@@ -1002,18 +1002,34 @@ jobs:
           }
 
           snap PRE
-          echo "=== reinstall libc6 ==="
-          # Do not truncate the output — needrestart's APT hook (DPkg::Post-Invoke →
-          # apt-pinvoke -m u) leaves the NEEDRESTART-* lines in this transaction output, and
-          # that is the only direct evidence of "whether the policy actually triggered".
-          $SUDO apt-get install --reinstall -y libc6 > /tmp/apt-libc6.out 2>&1
-          RC=$?
+          echo "=== reinstall libc6 (installed-version pin) ==="
+          # Pin the reinstall to the currently installed libc6 version so the
+          # destructive trigger cannot pull a different package build from the
+          # archive. needrestart's APT hook still fires on the same-version
+          # reinstall, so the measurement is preserved while the package
+          # identity is deterministic.
+          LIBC6_VERSION="$(dpkg-query -W -f='${Version}' libc6 2>/dev/null)"
+          if [ -z "$LIBC6_VERSION" ] || ! printf '%s' "$LIBC6_VERSION" | grep -qE '^[A-Za-z0-9.+:~_-]+$'; then
+            echo "LIBC6_VERSION_UNRESOLVED version='${LIBC6_VERSION:-}'"
+            RC=1
+          else
+            echo "LIBC6_VERSION=$LIBC6_VERSION"
+            # Do not truncate the output -- needrestart's APT hook (DPkg::Post-Invoke ->
+            # apt-pinvoke -m u) leaves the NEEDRESTART-* lines in this transaction output, and
+            # that is the only direct evidence of "whether the policy actually triggered".
+            $SUDO apt-get install --reinstall -y "libc6=$LIBC6_VERSION" > /tmp/apt-libc6.out 2>&1
+            RC=$?
+          fi
           echo "APT_EXIT=$RC"
-          echo "--- apt output: needrestart hook lines ---"
-          grep -nE 'NEEDRESTART|needrestart|Setting up|Preparing to unpack' /tmp/apt-libc6.out | head -30
-          echo "APT_NEEDRESTART_GREP_EXIT=$?"
-          echo "--- apt output tail ---"
-          tail -20 /tmp/apt-libc6.out
+          if [ -f /tmp/apt-libc6.out ]; then
+            echo "--- apt output: needrestart hook lines ---"
+            grep -nE 'NEEDRESTART|needrestart|Setting up|Preparing to unpack' /tmp/apt-libc6.out | head -30
+            echo "APT_NEEDRESTART_GREP_EXIT=$?"
+            echo "--- apt output tail ---"
+            tail -20 /tmp/apt-libc6.out
+          else
+            echo "APT_OUTPUT_MISSING /tmp/apt-libc6.out not created"
+          fi
           sleep 5
           snap POST
           echo "--- journal tail for the runner unit (restart evidence) ---"
