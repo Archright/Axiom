@@ -662,7 +662,26 @@ proc safeFindExe(name: string): string {.raises: [].} =
   except OSError:
     result = ""
 
-proc findNimToolchainRoot(nimExe: string): string {.raises: [CatchableError].} =
+proc parseCompilerVersion(output: string): string {.raises: [].} =
+  for line in output.splitLines():
+    let idx = line.find("Version")
+    if idx >= 0:
+      let rest = line[idx + 7 .. ^1].strip()
+      var ver = ""
+      for c in rest:
+        if c in {'0'..'9', '.'}: ver.add c
+        else: break
+      if ver.len > 0:
+        return ver
+  ""
+
+proc compilerVersionOf(nimExe: string): string
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let cmd = quoteShellCommand(@[nimExe, "--version"])
+  let res = execCmdEx(cmd)
+  parseCompilerVersion(res.output)
+
+proc findNimToolchainRootUncached(nimExe: string): string {.raises: [CatchableError].} =
   ## Locate the toolchain root that contains `compiler/*.nim`. A symlinked
   ## compiler shim (e.g. /usr/local/bin/nim -> /opt/nim-x/bin/nim) must be
   ## followed to its real target before taking parentDir twice.
@@ -687,23 +706,41 @@ proc findNimToolchainRoot(nimExe: string): string {.raises: [CatchableError].} =
         return root
     except CatchableError:
       discard  # axiom:best-effort(relative path cannot be absolutized — try next candidate)
-  # CI's `nim` on PATH is the choosenim shim under ~/.nimble/bin, whose parent
-  # tree has no compiler/*.nim. Fall back to the installed choosenim toolchains
-  # (the Makefile uses the same deterministic lookup order).
+  # CI's `nim` on PATH can be the choosenim shim under ~/.nimble/bin, whose
+  # parent tree has no compiler/*.nim. Fall back to the installed toolchains
+  # whose directory name matches the exact compiler version reported by the
+  # binary (never pick a different installed version such as nim-2.4.4).
+  let version = compilerVersionOf(resolved)
   let home = if getEnv("HOME").len > 0: getEnv("HOME") else: getHomeDir()
   for base in [home / ".choosenim" / "toolchains", home / ".nimble" / "toolchains"]:
     try:
       if dirExists(base):
         var dirs: seq[string]
         for kind, path in walkDir(base):
-          if kind == pcDir and fileExists(path / "compiler" / "ast.nim"):
-            dirs.add path
+          if kind != pcDir or not fileExists(path / "compiler" / "ast.nim"):
+            continue
+          let name = extractFilename(path)
+          if version.len > 0 and
+             name != "nim-" & version and not name.startsWith("nim-" & version & "-"):
+            continue
+          dirs.add path
         dirs.sort()
         if dirs.len > 0:
           return dirs[^1]
     except CatchableError:
       discard  # axiom:best-effort(toolchain fallback — report empty root if none found)
   ""
+
+var nimToolchainCacheKey = ""
+var nimToolchainCacheRoot = ""
+
+proc findNimToolchainRoot(nimExe: string): string {.raises: [CatchableError].} =
+  if nimExe == nimToolchainCacheKey:
+    return nimToolchainCacheRoot
+  let root = findNimToolchainRootUncached(nimExe)
+  nimToolchainCacheKey = nimExe
+  nimToolchainCacheRoot = root
+  root
 
 proc injectPackagePaths*(): seq[string] {.raises: [OSError].} =
   ## Mirror config/paths.nims `injectAxiomDependencies`: locate each pinned
@@ -744,19 +781,7 @@ proc oracleFlags*(tree, nimExe: string; pkgPaths: seq[string];
 
 proc readCompilerVersion(nimExe: string): string
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  let cmd = quoteShellCommand(@[nimExe, "--version"])
-  let res = execCmdEx(cmd)
-  for line in res.output.splitLines():
-    let idx = line.find("Version")
-    if idx >= 0:
-      let rest = line[idx + 7 .. ^1].strip()
-      var ver = ""
-      for c in rest:
-        if c in {'0'..'9', '.'}: ver.add c
-        else: break
-      if ver.len > 0:
-        return ver
-  ""
+  compilerVersionOf(nimExe)
 
 proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
                 groupMap: Table[string, seq[string]];
