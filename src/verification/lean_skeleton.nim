@@ -29,107 +29,92 @@ func buildLeanSkeletonPremises*(nodeId: string; hint: SemanticHint): string {.ra
 # ---------------------------------------------------------------------------
 # Wave 15 Functions: Bridge-Integrated Skeleton
 # ---------------------------------------------------------------------------
-proc buildBridgeLeanSkeleton*(nodeId: string; hint: SemanticHint;
-                               nimSource: string; modulePath: string = ""): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiom: ["(assert (and (>= (str.len nodeId) 0) (>= (str.len nimSource) 0) (>= (str.len modulePath) 0) (> (str.len parts) 1) (= (option.isSome ctxOpt) true) (> (str.len modulePath) 0) (>= ctx 0)))", "nodeId.length ≥ 0 ∧ nimSource.length ≥ 0 ∧ modulePath.length ≥ 0 ∧ parts.length > 1 ∧ ctxOpt.isSome = true ∧ modulePath.length > 0 ∧ (ctx ≥ 0)"].} =
+type BridgeLeanMode = enum
+  blmSkeleton
+  blmTheoremOnly
+  blmSignaturePrefix
+
+func bridgeFunctionName(nodeId: string): string =
+  let parts = nodeId.split("::")
+  if parts.len > 1: parts[1] else: nodeId
+
+proc buildBridgeLeanRegistered*(
+  nodeId: string;
+  hint: SemanticHint;
+  nimSource: string;
+  modulePath: string;
+  mode: BridgeLeanMode
+): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Single I/O boundary for the bridge skeleton builders: the registry lookup
+  ## is effectful, while every fallback branch below is pure.
+  # Fast path: pre-computed leanSource from registry
+  let leanSrc = lookupAxiomLeanSource(nodeId)
+  if leanSrc.isSome():
+    return leanSrc.get()
+  # Slow path: deserialize IR and convert
+  let irLookup = lookupAxiomIR(nodeId)
+  if irLookup.isSome():
+    let funcDef = deserializeIRFuncDef(irLookup.get())
+    if funcDef.name.len > 0:  # sentinel check
+      return irToLeanModule(funcDef)
+
+  let functionName = bridgeFunctionName(nodeId)
+  let ctxOpt = extractNimFunction(nimSource, functionName)
+  case mode
+  of blmSkeleton:
+    if ctxOpt.isSome:
+      var ctx = ctxOpt.get()
+      if modulePath.len > 0:
+        ctx.modulePath = modulePath
+      return ula.buildUniversalLeanSource(ctx)
+    buildLeanTheoremSkeleton(nodeId, hint)
+  of blmTheoremOnly:
+    if ctxOpt.isSome:
+      var ctx = ctxOpt.get()
+      if modulePath.len > 0:
+        ctx.modulePath = modulePath
+      let defAndTheorem = buildLeanTheoremSkeleton(ctx)
+      return "import Std\n" & getExtendedAxiomPrelude() & "\n\n" &
+             "-- Theorem to prove (tactics supplied by Leanstral)\n" &
+             defAndTheorem.theoremSkeleton
+    buildLeanTheoremSkeleton(nodeId, hint)
+  of blmSignaturePrefix:
+    let safeId = sanitizeAxiomToken(nodeId).replace("/", "_")
+    let uniqueSig = generateUniqueSignature(nodeId, hint)
+    let rawProp = hint.leanProposition
+    var cleanProp = sanitizeLean4AppSyntax(sanitizeLean4Forall(rawProp))
+    if cleanProp.len == 0:
+      cleanProp = "True"
+
+    let imports = "import Std\n" & getExtendedAxiomPrelude() & "\n"
+    let varDecls = buildLeanVariableDeclarations(cleanProp, hint)
+
+    # If we can extract the function body, include it as a def before the theorem
+    var defBlock = ""
+    if ctxOpt.isSome:
+      let ctx = ctxOpt.get()
+      let fnDef = buildLeanFunctionDef(ctx)
+      if fnDef.len > 0:
+        defBlock = "-- Translated Nim function definition\n" & fnDef & "\n\n"
+
+    imports & "\n" & defBlock & varDecls & "\n" &
+      "theorem " & safeId & "_" & uniqueSig & " (h_sys : " & cleanProp & ") :\n" &
+      "  " & cleanProp
+
+template buildBridgeLeanSkeleton*(nodeId: string; hint: SemanticHint;
+                                  nimSource: string; modulePath: string = ""): string =
   ## Generates a full bridge skeleton: function body def + theorem.
-  ## Uses ast_to_lean_bridge to translate Nim source to Lean definitions.
-  ## Falls back to legacy skeleton if bridge extraction fails.
-  # IR-first: try to get Lean source from the axiom registry
-  # Fast path: pre-computed leanSource from registry
-  let leanSrc = lookupAxiomLeanSource(nodeId)
-  if leanSrc.isSome():
-    return leanSrc.get()
-  # Slow path: deserialize IR and convert
-  let irLookup = lookupAxiomIR(nodeId)
-  if irLookup.isSome():
-    let funcDef = deserializeIRFuncDef(irLookup.get())
-    if funcDef.name.len > 0:  # sentinel check
-      return irToLeanModule(funcDef)
+  buildBridgeLeanRegistered(nodeId, hint, nimSource, modulePath, blmSkeleton)
 
-  let parts = nodeId.split("::")
-  let functionName = if parts.len > 1: parts[1] else: nodeId
-
-  let ctxOpt = extractNimFunction(nimSource, functionName)
-  if ctxOpt.isSome:
-    var ctx = ctxOpt.get()
-    if modulePath.len > 0:
-      ctx.modulePath = modulePath
-    return ula.buildUniversalLeanSource(ctx)
-
-  # Fallback to buildLeanTheoremSkeleton
-  buildLeanTheoremSkeleton(nodeId, hint)
-proc buildBridgeLeanTheoremOnly*(nodeId: string; hint: SemanticHint;
-                                  nimSource: string; modulePath: string = ""): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiom: ["(assert (and (>= (str.len nodeId) 0) (>= (str.len nimSource) 0) (>= (str.len modulePath) 0) (> (str.len parts) 1) (= (option.isSome ctxOpt) true) (> (str.len modulePath) 0) (>= ctx 0)))", "nodeId.length ≥ 0 ∧ nimSource.length ≥ 0 ∧ modulePath.length ≥ 0 ∧ parts.length > 1 ∧ ctxOpt.isSome = true ∧ modulePath.length > 0 ∧ (ctx ≥ 0)"].} =
+template buildBridgeLeanTheoremOnly*(nodeId: string; hint: SemanticHint;
+                                     nimSource: string; modulePath: string = ""): string =
   ## Generates only the theorem skeleton (no function def).
-  ## Uses the extended prelude with @[aesop] hints.
-  # IR-first: try to get Lean source from the axiom registry
-  # Fast path: pre-computed leanSource from registry
-  let leanSrc = lookupAxiomLeanSource(nodeId)
-  if leanSrc.isSome():
-    return leanSrc.get()
-  # Slow path: deserialize IR and convert
-  let irLookup = lookupAxiomIR(nodeId)
-  if irLookup.isSome():
-    let funcDef = deserializeIRFuncDef(irLookup.get())
-    if funcDef.name.len > 0:  # sentinel check
-      return irToLeanModule(funcDef)
+  buildBridgeLeanRegistered(nodeId, hint, nimSource, modulePath, blmTheoremOnly)
 
-  let parts = nodeId.split("::")
-  let functionName = if parts.len > 1: parts[1] else: nodeId
-
-  let ctxOpt = extractNimFunction(nimSource, functionName)
-  if ctxOpt.isSome:
-    var ctx = ctxOpt.get()
-    if modulePath.len > 0:
-      ctx.modulePath = modulePath
-    let defAndTheorem = buildLeanTheoremSkeleton(ctx)
-    return "import Std\n" & getExtendedAxiomPrelude() & "\n\n" &
-           "-- Theorem to prove (tactics supplied by Leanstral)\n" &
-           defAndTheorem.theoremSkeleton
-
-  # Fallback
-  buildLeanTheoremSkeleton(nodeId, hint)
-proc buildBridgeLeanSignaturePrefix*(nodeId: string; hint: SemanticHint;
-                                      nimSource: string; modulePath: string = ""): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], axiom: ["(assert (and (>= (str.len nodeId) 0) (>= (str.len nimSource) 0) (>= (str.len modulePath) 0) (> (str.len parts) 1) (= (option.isSome ctxOpt) true) (> (str.len fnDef) 0) (>= defBlock 0)))", "nodeId.length ≥ 0 ∧ nimSource.length ≥ 0 ∧ modulePath.length ≥ 0 ∧ parts.length > 1 ∧ ctxOpt.isSome = true ∧ fnDef.length > 0 ∧ (defBlock ≥ 0)"].} =
+template buildBridgeLeanSignaturePrefix*(nodeId: string; hint: SemanticHint;
+                                         nimSource: string; modulePath: string = ""): string =
   ## Bridge-aware signature prefix using extended prelude (with @[aesop] hints).
-  # IR-first: try to get Lean source from the axiom registry
-  # Fast path: pre-computed leanSource from registry
-  let leanSrc = lookupAxiomLeanSource(nodeId)
-  if leanSrc.isSome():
-    return leanSrc.get()
-  # Slow path: deserialize IR and convert
-  let irLookup = lookupAxiomIR(nodeId)
-  if irLookup.isSome():
-    let funcDef = deserializeIRFuncDef(irLookup.get())
-    if funcDef.name.len > 0:  # sentinel check
-      return irToLeanModule(funcDef)
-
-  let safeId = sanitizeAxiomToken(nodeId).replace("/", "_")
-  let uniqueSig = generateUniqueSignature(nodeId, hint)
-  let rawProp = hint.leanProposition
-  var cleanProp = sanitizeLean4AppSyntax(sanitizeLean4Forall(rawProp))
-  if cleanProp.len == 0:
-    cleanProp = "True"
-
-  var imports = "import Std\n" & getExtendedAxiomPrelude() & "\n"
-
-  let varDecls = buildLeanVariableDeclarations(cleanProp, hint)
-
-  # If we can extract the function body, include it as a def before the theorem
-  let parts = nodeId.split("::")
-  let functionName = if parts.len > 1: parts[1] else: nodeId
-  let ctxOpt = extractNimFunction(nimSource, functionName)
-
-  var defBlock = ""
-  if ctxOpt.isSome:
-    let ctx = ctxOpt.get()
-    let fnDef = buildLeanFunctionDef(ctx)
-    if fnDef.len > 0:
-      defBlock = "-- Translated Nim function definition\n" & fnDef & "\n\n"
-
-  imports & "\n" & defBlock & varDecls & "\n" &
-    "theorem " & safeId & "_" & uniqueSig & " (h_sys : " & cleanProp & ") :\n" &
-    "  " & cleanProp
+  buildBridgeLeanRegistered(nodeId, hint, nimSource, modulePath, blmSignaturePrefix)
 
 func detectSorryInLeanOutput*(leanOutput: string): bool {.raises: [].} =
   ## Detect if Lean output contains sorry usage.

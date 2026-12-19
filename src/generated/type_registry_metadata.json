@@ -17392,7 +17392,7 @@
       "ignorable": false,
       "leanType": "GenericBmcVerdict",
       "module": "src/core/bmc/bmc_generic.nim",
-      "name": "verifyGenericPropertyWallClock",
+      "name": "verifyGenericProperty",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -128782,6 +128782,34 @@
       "returnType": "Z3CheckResult",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/lean_skeleton.nim",
+      "name": "bridgeFunctionName",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/lean_skeleton.nim",
+      "name": "buildBridgeLeanRegistered",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,

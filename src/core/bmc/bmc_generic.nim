@@ -253,43 +253,44 @@ func verifyGenericProperty*(
   let deadlineNs = clk.monoNs() + int64(config.timeoutMs) * 1_000_000
   result = genericExplore(clk, 0, trace, result, config, delta, deadlineNs)
 
-proc verifyGenericPropertyWallClock(
+proc verifyGenericProperty*(
   clk: var SystemClock;
   config: BmcConfig;
   initialValues: seq[int];
   delta: int = 0
 ): GenericBmcVerdict {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Wall-clock overload: only this entry point touches the real clock.
   result.propertyKind = config.property
   let trace = initGenericTrace(config, initialValues)
   let deadlineNs = clk.monoNs() + int64(config.timeoutMs) * 1_000_000
   result = genericExploreSystem(clk, 0, trace, result, config, delta, deadlineNs)
 
-## Verify Integer Overflow - convenience wrapper.
-proc verifyIntegerOverflow*(
+## Verify Integer Overflow - deterministic convenience wrapper.
+func verifyIntegerOverflow*(
   initialValue: int;
   delta: int;
   bitWidth: int = defaultBitWidth
-): GenericBmcVerdict {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+): GenericBmcVerdict {.raises: [].} =
   let config = initBmcConfig(bpkIntegerOverflow, bitWidth = bitWidth)
-  var clk = SystemClock()
-  verifyGenericPropertyWallClock(clk, config, @[initialValue], delta)
+  var clk = deterministicClock(0, 0)
+  verifyGenericProperty(clk, config, @[initialValue], delta)
 
-## Verify Index Bounds - convenience wrapper.
-proc verifyIndexBounds*(
+## Verify Index Bounds - deterministic convenience wrapper.
+func verifyIndexBounds*(
   indexValue: int;
   arrayLength: int = defaultArrayLength
-): GenericBmcVerdict {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+): GenericBmcVerdict {.raises: [].} =
   let config = initBmcConfig(bpkIndexOutOfBounds, arrayLength = arrayLength)
-  var clk = SystemClock()
-  verifyGenericPropertyWallClock(clk, config, @[indexValue], 0)
+  var clk = deterministicClock(0, 0)
+  verifyGenericProperty(clk, config, @[indexValue], 0)
 
-## Verify Null Dereference - convenience wrapper.
-proc verifyNullDereference*(
+## Verify Null Dereference - deterministic convenience wrapper.
+func verifyNullDereference*(
   pointerValue: int
-): GenericBmcVerdict {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+): GenericBmcVerdict {.raises: [].} =
   let config = initBmcConfig(bpkNullDereference)
-  var clk = SystemClock()
-  verifyGenericPropertyWallClock(clk, config, @[pointerValue], 0)
+  var clk = deterministicClock(0, 0)
+  verifyGenericProperty(clk, config, @[pointerValue], 0)
 
 ## Property kind to string — for reporting.
 func propertyKindToString*(kind: BmcPropertyKind): string {.raises: [].} =
