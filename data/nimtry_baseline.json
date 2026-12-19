@@ -498,10 +498,10 @@
       "severity": "warning"
     },
     {
-      "id": "f71600ff72b82152a08ba1aeda080d0d1ecb81cda256eafed8192745141fa4ca",
+      "id": "27c6cee381366a297ff6482b1c0a4392c3d700b93a08efd79f3e6666e69759d0",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:1091 function runRustLaneCli spans 604 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:1091 function runRustLaneCli spans 605 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3137,10 +3137,10 @@
       "severity": "warning"
     },
     {
-      "id": "20af8833154c2c647f5b495595720dc55e84e53d4a3385d6cf031056d0854753",
+      "id": "d995e6e2ef2c489b65dcedf89bc2ff305948c6abdee8ed6fbf022802c46c4a4c",
       "rule": "SOLID",
       "file": "src/verification/cert_writer.nim",
-      "detail": "[soc-surface-area] src/verification/cert_writer.nim:266 function writeCertificateFromUapResult spans 340 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cert_writer.nim:266 function writeCertificateFromUapResult spans 356 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3172,10 +3172,10 @@
       "severity": "warning"
     },
     {
-      "id": "34a96bfdd48b622d9596a4899bf7a0bbdbc76b7474b57f9c4b113e86e2bf9c5d",
+      "id": "73caf9a96cfbfc2fb4c966b0f9c6fd0af27df6cbcd379506013eaf04d3d17039",
       "rule": "SOLID",
       "file": "src/verification/certificate_verifier.nim",
-      "detail": "[soc-surface-area] src/verification/certificate_verifier.nim:414 function verifyCertificateClosureNode spans 80 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/certificate_verifier.nim:414 function verifyCertificateClosureNode spans 85 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3942,10 +3942,10 @@
       "severity": "warning"
     },
     {
-      "id": "eabdbc128a9c814df4b4ca276ae68dd3102e4b391d51dac1cf5838d582109335",
+      "id": "674d5fddb40fa64761666729ed299032eb2e704588aabfb2f6771ae0404b783a",
       "rule": "SOLID",
       "file": "src/verification/rust_rust_pipeline.nim",
-      "detail": "[soc-surface-area] src/verification/rust_rust_pipeline.nim:804 function rustSubjectIssuance spans 258 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/rust_rust_pipeline.nim:804 function rustSubjectIssuance spans 260 effective SLOC (max 50)",
       "severity": "warning"
     },
     {

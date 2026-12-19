@@ -283,6 +283,7 @@ proc writeCertificateFromUapResult*(
   kaa: Option[KernelAcceptanceAttestation] = none(KernelAcceptanceAttestation);
   evidence: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence);
   rustBoundedClaim: Option[RustBoundedClaim] = none(RustBoundedClaim); workUnitIdentity: Option[WorkUnitIdentity] = none(WorkUnitIdentity);
+  cargoFeatures: Option[seq[string]] = none(seq[string]);
   onWritten: CertificateWriteObserver = nil
 ): bool {.axiomDecision(id = "DECISION-0628", reason = "Write guard for canonical path enforced before UAP certificate writing", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v32"), raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect]} =
   doAssert irHash.len > 0, "CAVA Integrity Violation: irHash cannot be empty"
@@ -613,6 +614,21 @@ proc writeCertificateFromUapResult*(
     # status field). Shared with the verifier via compV3Identity/V3IdentityState
     # (certificate_identity.nim) — the field set/order is a single source of
     # truth (START-D), so writer and verifier can never drift.
+    var featureScopeMarker = ""
+    var featureScopeIdentity = ""
+    if cargoFeatures.isSome:
+      var featureTokens = cargoFeatures.get()
+      for i in 1 ..< featureTokens.len:
+        let key = featureTokens[i]
+        var j = i - 1
+        while j >= 0 and featureTokens[j] > key:
+          featureTokens[j + 1] = featureTokens[j]
+          dec j
+        featureTokens[j + 1] = key
+      featureScopeMarker = CargoFeaturesContractV1
+      featureScopeIdentity = canonicalCargoFeatures(featureTokens)
+      certJson["featureScopeContract"] = newJString(featureScopeMarker)
+      certJson["cargoFeatures"] = %featureTokens
     let sourceHashVal = computeStableSourceFingerprint(canonicalInputSource(modulePath, sourceCode))
     let v3InputHashVal = "sha256:" & hash_kernel.sha256Hex(inputHashRaw)
     let v3SolverInputDigestVal = if smtlib2.len > 0:
@@ -638,7 +654,8 @@ proc writeCertificateFromUapResult*(
       evidenceId: (if ev.isSome: ev.get().evidenceId else: ""),
       completenessContract: certJson{"completenessContract"}.getStr(""), completenessEvidenceKey: certJson{"completenessEvidenceKey"}.getStr(""), completenessBindingDigest: certJson{"completenessBindingDigest"}.getStr(""),
       reuseContract: certJson{"reuseContract"}.getStr(""), sourceClosureDigest: certJson{"sourceClosureDigest"}.getStr(""), toolchainDigest: certJson{"toolchainDigest"}.getStr(""),
-      contractDigest: certJson{"contractDigest"}.getStr(""), workUnitExecutionConfigDigest: certJson{"workUnitExecutionConfigDigest"}.getStr(""), workUnitFingerprint: certJson{"workUnitFingerprint"}.getStr("")
+      contractDigest: certJson{"contractDigest"}.getStr(""), workUnitExecutionConfigDigest: certJson{"workUnitExecutionConfigDigest"}.getStr(""), workUnitFingerprint: certJson{"workUnitFingerprint"}.getStr(""),
+      featureScopeContract: featureScopeMarker, cargoFeatures: featureScopeIdentity
     )))
     var journalDigest: string
     var onJournalWritten: JournalWriteObserver
