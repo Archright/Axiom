@@ -1048,7 +1048,7 @@ jobs:
             --env TMPDIR=/tmp \
             --env NIM_TOOLCHAIN_ROOT=/opt/nim \
             --env AXIOM_NIM=/opt/nim/bin/nim \
-            "$IMAGE" /bin/sh -c 'mkdir -p /tmp/home/.nimble && ln -s /pkgs /tmp/home/.nimble/pkgs2 && exec /judge --check --tree /candidate --baseline /b/data/func_first_baseline.json --nim /opt/nim/bin/nim --jobs 4 --timeout 60000' \
+            "$IMAGE" /bin/sh -c 'mkdir -p /tmp/home/.nimble && ln -s /pkgs /tmp/home/.nimble/pkgs2 && exec /judge --check --tree /candidate --baseline /b/data/func_first_baseline.json --nim /opt/nim/bin/nim --jobs 4 --timeout=60000' \
             > "$WORK/oracle.log" 2>&1
           ORACLE_RC=$?
           set -e
