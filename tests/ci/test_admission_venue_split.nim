@@ -452,7 +452,7 @@ suite "ADR-0032 — heavy steps are landing-gated, exactly":
     check Preflight notin guard
 
   test "named heavy steps in certificate-mint are landing-gated":
-    for step in ["[mint] Consume admission B-built bin/ax",
+    for step in ["[mint] Trusted B supply",
                  "(3) Artifact retrieval",
                  "(3b) Merge-candidate tree identity",
                  "(4) Verify + normalize witness",
