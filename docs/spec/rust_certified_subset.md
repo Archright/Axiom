@@ -303,8 +303,8 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
    never a first match. The alias is a lookup spelling only: the resolved
    candidate, lock key, and report name stay the owner-qualified structured
    name, and the canonical keeps its measured modulePath/method. Fixture
-   tests: `tests/unit/test_llbc_to_canonical.nim` (impl-identity suite) and
-   `tests/unit/test_rust_lane_coverage_line.nim` (`laneTargetCandidates`).
+   tests: `tests/unit/test_llbc_to_canonical.nim` (impl-identity suite and
+   `laneTargetCandidates` suite).
    **Observability update (issue #219, `fix/219-rust-coverage-counters`)** — the
    limit above is COUNTABLE, never widened: the enumeration now exposes its own
    ledger (`llbcFunDeclCoverage` — the document's fun_decl count, the

@@ -18,6 +18,7 @@
 
 import std/[unittest, strutils, os, json]
 
+import cli/rust_lane_cli
 import core/trusted/rust_canonical
 import verification/llbc_to_canonical
 import verification/rust_ast_wire
@@ -1844,3 +1845,25 @@ suite "llbc_to_canonical — u64 boundary types (axiom_u64_probe fixture)":
     check not r.ok
     check r.error == rceMalformed
     check r.reason.contains("integer constant typed U64 but its interned type is not u64")
+
+
+suite "issue #977 - <impl> spelling target alias candidates":
+
+  let paths = llbcFunDeclNamePaths(parseJson(readFile(ImplFixturePath)))
+
+  test "documented <impl> alias resolves to the single owner-qualified fullName":
+    check laneTargetCandidates(paths,
+      "axiom_impl_probe::m1::<impl>::speak") ==
+        @["axiom_impl_probe::m1::Dog::speak"]
+    check laneTargetCandidates(paths,
+      "axiom_impl_probe::m2::<impl>::new") ==
+        @["axiom_impl_probe::m2::Cat::new"]
+
+  test "existing fullName, lastSegment, and unknown behavior unchanged":
+    check laneTargetCandidates(paths,
+      "axiom_impl_probe::m1::Dog::speak") ==
+        @["axiom_impl_probe::m1::Dog::speak"]
+    check laneTargetCandidates(paths, "speak") == @[
+      "axiom_impl_probe::m1::Dog::speak",
+      "axiom_impl_probe::m2::Cat::speak"]
+    check laneTargetCandidates(paths, "no_such_decl").len == 0
