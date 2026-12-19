@@ -2029,7 +2029,7 @@
     "src/core/trusted/claim_authority.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "14f4064786cf463e486d0d03ac9e60b642bbda4a"
+      "sha": "def45f27071ccf58206fbbab8bb11fa0b274b06b"
     },
     "src/core/trusted/claim_projection.nim": {
       "mode": "100644",
@@ -2469,7 +2469,7 @@
     "src/core/types/obligation_evidence.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7902d8eb9e899f7f08f064c86edb78163878968c"
+      "sha": "588a555076cde55e47ad7b8329c51b2ed7ecab5a"
     },
     "src/core/types/pipeline_core_types.nim": {
       "mode": "100644",
@@ -3664,7 +3664,7 @@
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ff276eed97b02c35c8559f7f9b899066bc8052ab"
+      "sha": "27adc537c239aeeafd1b0b048fdd01abf79262f9"
     },
     "src/verification/cross_validation.nim": {
       "mode": "100644",
