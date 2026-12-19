@@ -1675,7 +1675,8 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
       extractionLedger = extractionLedger,
       extractionLedgerRepo = ledgerRepo,
       precomputedOutcome = some(outcome),
-      precomputedLlbcRoot = llbcRoot)
+      precomputedLlbcRoot = llbcRoot,
+      cargoFeatures = some(features))
     if rec.issued:
       # Sync the vault manifest row BEFORE declaring success (#247). Fail-open
       # removed: a certificate whose inventory row cannot be recorded is exactly

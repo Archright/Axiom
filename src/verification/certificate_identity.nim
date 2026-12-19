@@ -55,6 +55,11 @@ type V3IdentityState* = object
   contractDigest*: string = ""
   workUnitExecutionConfigDigest*: string = ""
   workUnitFingerprint*: string = ""
+  ## Issue #982 feature-scope extension (Rust lane): participates in the
+  ## identity ONLY when `featureScopeContract == "cargofeatures-v1"`, so
+  ## legacy and non-Rust certificates keep their existing identity.
+  featureScopeContract*: string = ""
+  cargoFeatures*: string = ""
 
 const canonicalV3FieldKeys*: array[13, string] = [
   "schemaVersion", "modulePath", "functionName", "sourceHash", "irHash",
@@ -64,6 +69,61 @@ const canonicalV3FieldKeys*: array[13, string] = [
 
 const CompletenessContractStrictV1* = "strict-v1"
 const WorkUnitReuseContractV1* = "workunit-v1"
+const CargoFeaturesContractV1* = "cargofeatures-v1"
+
+func canonicalCargoFeatures*(features: seq[string]): string {.raises: [].} =
+  ## Canonical identity text for an explicit Cargo feature token list:
+  ## compact JSON array serialization (deterministic and unambiguous).
+  $(%features)
+
+func cargoFeaturesFromJson(node: JsonNode): string {.raises: [].} =
+  var valid = (not node.isNil) and node.kind == JArray
+  var feats: seq[string] = @[]
+  if valid:
+    for e in node.elems:
+      if e.isNil or e.kind != JString:
+        valid = false
+        break
+      feats.add(e.str)
+  if valid: canonicalCargoFeatures(feats) else: "<malformed>"
+
+func featureScopeProblem*(cert: JsonNode): string {.raises: [].} =
+  ## Fail-closed shape check for the optional feature-scope extension.
+  ## Absent marker and absent cargoFeatures is valid (legacy certificate).
+  ## A present marker requires the exact contract marker and a strictly
+  ## sorted, duplicate-free array of non-empty tokens (the writer's canonical
+  ## form). A stray cargoFeatures without the marker is rejected.
+  var problem = ""
+  if cert.isNil or cert.kind != JObject:
+    problem = "certificate is not an object"
+  else:
+    let hasMarker = cert.hasKey("featureScopeContract")
+    let hasFeatures = cert.hasKey("cargoFeatures")
+    if not hasMarker:
+      if hasFeatures:
+        problem = "cargoFeatures present without featureScopeContract"
+    else:
+      let markerNode = cert.getOrDefault("featureScopeContract")
+      if markerNode.isNil or markerNode.kind != JString or
+          markerNode.str != CargoFeaturesContractV1:
+        problem = "featureScopeContract is not '" & CargoFeaturesContractV1 & "'"
+      else:
+        let arr = cert.getOrDefault("cargoFeatures")
+        if arr.isNil or arr.kind != JArray:
+          problem = "cargoFeatures must be a JSON array"
+        else:
+          var prev = ""
+          var first = true
+          for e in arr.elems:
+            if problem.len == 0:
+              if e.isNil or e.kind != JString or e.str.len == 0:
+                problem = "cargoFeatures entries must be non-empty strings"
+              elif not first and e.str <= prev:
+                problem = "cargoFeatures must be strictly sorted and unique"
+              else:
+                prev = e.str
+                first = false
+  problem
 
 func compV3Identity*(state: V3IdentityState): string =
   ## Canonical v3 identity projection (order-sensitive, joined with "\n" → SHA-256).
@@ -89,6 +149,9 @@ func compV3Identity*(state: V3IdentityState): string =
     fields.add(state.contractDigest)
     fields.add(state.workUnitExecutionConfigDigest)
     fields.add(state.workUnitFingerprint)
+  if state.featureScopeContract == CargoFeaturesContractV1:
+    fields.add(state.featureScopeContract)
+    fields.add(state.cargoFeatures)
   computeCertificateIdentity(fields)
 
 func v3IdentityFromJson*(cert: JsonNode): string =
@@ -121,7 +184,10 @@ func v3IdentityFromJson*(cert: JsonNode): string =
     toolchainDigest: cert.getOrDefault("toolchainDigest").getStr(""),
     contractDigest: cert.getOrDefault("contractDigest").getStr(""),
     workUnitExecutionConfigDigest: cert.getOrDefault("workUnitExecutionConfigDigest").getStr(""),
-    workUnitFingerprint: cert.getOrDefault("workUnitFingerprint").getStr("")
+    workUnitFingerprint: cert.getOrDefault("workUnitFingerprint").getStr(""),
+    featureScopeContract: cert.getOrDefault("featureScopeContract").getStr(""),
+    cargoFeatures: (if cert.getOrDefault("featureScopeContract").getStr("") == CargoFeaturesContractV1:
+      cargoFeaturesFromJson(cert.getOrDefault("cargoFeatures")) else: "")
   ))
 
 func reuseIdentityFromCert*(cert: JsonNode): Option[WorkUnitIdentity] {.axiomDecision.} =

@@ -1,4 +1,4 @@
-import std/[json, os, strutils, unittest]
+import std/[json, os, options, strutils, unittest]
 import ../../src/verification/cert_writer
 import ../../src/core/trusted/fingerprint_generator
 import ../../src/core/trusted/trust_commit
@@ -237,3 +237,55 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
       check not certJson.hasKey("proofDigest")
     finally:
       removeDir(tmpDir)
+
+  test "Rust cargo features are recorded in the v3 certificate identity":
+    let baseDir = getTempDir() / "ax_v3_features_" & $getCurrentProcessId()
+    createDir(baseDir)
+    try:
+      proc writeScoped(sub: string; irHash: string;
+          feats: Option[seq[string]]): JsonNode =
+        let dir = baseDir / sub
+        createDir(dir)
+        var logLines: seq[string] = @[]
+        setPromotionActive()
+        defer: clearPromotionActive()
+        let ok = writeCertificateFromUapResult(
+          dir, "module_feat_test.nim", "featProbe",
+          "proc featProbe(x: int): int = x + 1",
+          leanKernelVerified = true, smtlib2 = "(assert true)",
+          solverStatus = "unsat", logLines = logLines,
+          vacuityProven = true, irHash = irHash,
+          leanProposition = "(assert true)",
+          semanticProfileId = "test-profile", cargoFeatures = feats)
+        check ok
+        readEmittedCert(dir, irHash)
+
+      let legacy = writeScoped("legacy", "ir-feat-legacy", none(seq[string]))
+      check not legacy.hasKey("featureScopeContract")
+      check not legacy.hasKey("cargoFeatures")
+
+      let defaultScoped = writeScoped("default", "ir-feat-default",
+        some(newSeq[string]()))
+      check defaultScoped["featureScopeContract"].getStr() ==
+        CargoFeaturesContractV1
+      check defaultScoped["cargoFeatures"] == %*[]
+      check featureScopeProblem(defaultScoped) == ""
+      check v3IdentityFromJson(defaultScoped) ==
+        defaultScoped["identityDigest"].getStr()
+      check defaultScoped["identityDigest"].getStr() !=
+        legacy["identityDigest"].getStr()
+
+      let ordered = writeScoped("ordered", "ir-feat-ordered",
+        some(@["z_feature", "a_feature"]))
+      check ordered["cargoFeatures"] == %*["a_feature", "z_feature"]
+      check featureScopeProblem(ordered) == ""
+      check v3IdentityFromJson(ordered) == ordered["identityDigest"].getStr()
+      check ordered["identityDigest"].getStr() !=
+        defaultScoped["identityDigest"].getStr()
+
+      let again = writeScoped("again", "ir-feat-ordered",
+        some(@["a_feature", "z_feature"]))
+      check again["identityDigest"].getStr() ==
+        ordered["identityDigest"].getStr()
+    finally:
+      removeDir(baseDir)
