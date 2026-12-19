@@ -24,7 +24,7 @@
     "src/cli/action_interpreter_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bf23512389164f985aab7a05f5f39050174930fe"
+      "sha": "be40469ae523b187d04d3123e6ebe35b57baa4d6"
     },
     "src/cli/action_invariants_sync.nim": {
       "mode": "100644",
@@ -39,7 +39,7 @@
     "src/cli/action_plan_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "81560fc7447b542dd7c1b82ddbc9764ad7bb12a3"
+      "sha": "a4e8cfb59c43049e48eb0a8041041c23d7b3a175"
     },
     "src/cli/admission_cli.nim": {
       "mode": "100644",
@@ -114,7 +114,7 @@
     "src/cli/cli_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b6fe2e7221e3ef1467abae4be8e628bce31cd847"
+      "sha": "eceaa50e167725b910aec9ff90c70c49078c62b0"
     },
     "src/cli/commands/command_registry.nim": {
       "mode": "100644",
@@ -144,7 +144,7 @@
     "src/cli/cst_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "df27a4bb01401447c5b5ddc3b184deb25894f6cf"
+      "sha": "af3741b21057dbf9d14cf31b0b89e2c0c6274c21"
     },
     "src/cli/dag_cli.nim": {
       "mode": "100644",
