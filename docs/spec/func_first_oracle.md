@@ -72,8 +72,8 @@ Purity and raises verdicts never use source text, comments, pragma markers, whit
   - R1/R3 `detailKey` = routine name; R2 module failure = `"module"`; R2 skip = `"symbol:<name>"`; R4 = `"cast(noSideEffect)"`
   - Line numbers, absolute paths, timestamps, and probe directories never enter identity -> code moves are not regressions, and identical tree/compiler yields identical fingerprints in any checkout.
 - Poison stub fingerprint = `sha256("negative_compilation_contract::" & file & "::" & name)`. Domain-separated from violation fingerprints.
-- Baseline file: `data/func_first_baseline.json` implements schema version 3 and rule version 2.
-  - Metadata: `compiler_version`, `source_head`, `tree_digest`, `scanned_roots`, `declaration_coverage`, `modules_scanned`, `roots_probed`, `fragments_included`, `total_violations`, `unique_fingerprints`, `by_rule`, `negative_contracts_total`
+- The tracked baseline file is `data/func_first_baseline.json`, and it records schema version 3 together with rule version 2 for this compiler oracle.
+  - The metadata record carries `compiler_version`, `source_head`, `tree_digest`, `scanned_roots`, `declaration_coverage`, `modules_scanned`, `roots_probed`, `fragments_included`, `total_violations`, `unique_fingerprints`, `by_rule`, and `negative_contracts_total`.
   - `fingerprints`: sorted `{fingerprint, count}` - observed count ratchet
   - `negative_contracts`: sorted `{fingerprint, count}` - **exact equality** contract (observed != anchored is a regression)
   - Canonical JSON (no timestamps). Identical inputs produce byte-identical output (verified by regenerating twice).
