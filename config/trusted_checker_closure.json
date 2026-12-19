@@ -319,7 +319,7 @@
     "src/cli/vacuity_classifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "992ac710487b11316d26e50672fc4811ffaf5d81"
+      "sha": "73fc13433f7ce9e0d5fa30194ef5c52d4af00fa6"
     },
     "src/cli/verdict_display.nim": {
       "mode": "100644",
@@ -489,7 +489,7 @@
     "src/core/bmc/bmc_generic.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1dc02e5f6ab0025bed91a9896aba5c22e0895d1b"
+      "sha": "623dbd0ca0833160a6b5598a8bdfc114e0e0e563"
     },
     "src/core/bmc/bmc_race.nim": {
       "mode": "100644",
@@ -624,7 +624,7 @@
     "src/core/boundary/private/boundary_phases.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "63132468bb70ccc56cf73355134dd8635c6a2420"
+      "sha": "106562bd4d5461efc81dce0a7e0e68fb1d2b893b"
     },
     "src/core/boundary/private/semantic_hint_factory.nim": {
       "mode": "100644",
@@ -1804,7 +1804,7 @@
     "src/core/topology/lock.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d86ddaf54f9d75a8d8b06c8aaf3f339bc2ff56fe"
+      "sha": "a6ccb4b6a5b5b010eed86d65666e5a58d2c28177"
     },
     "src/core/topology/lock_update.nim": {
       "mode": "100644",
@@ -2059,7 +2059,7 @@
     "src/core/trusted/core_pure_utils.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "67e7bc02aa31ea11bcfd690e1319d76624d9f4ea"
+      "sha": "26a1b6ec68a6ae376f51951c1ac6a97176fd5295"
     },
     "src/core/trusted/dependency_snapshot.nim": {
       "mode": "100644",
@@ -3219,7 +3219,7 @@
     "src/infrastructure/logging_facade.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "236638fad223550ad11860ee8b2052a89face93c"
+      "sha": "aa786f2e058dfbd41da9edd1696c71811842186e"
     },
     "src/infrastructure/process_utils.nim": {
       "mode": "100644",
@@ -3519,7 +3519,7 @@
     "src/verification/batch_uap/private/request_builder.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "57bafc9807f180f70098556a8f463635d01f9550"
+      "sha": "2654e9ce7b224db547ede30106f500f61ee812a4"
     },
     "src/verification/batch_uap/private/types.nim": {
       "mode": "100644",
@@ -3744,12 +3744,12 @@
     "src/verification/kernel_reexecution.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1ff3c7a3f0f305d0cc0d2598136e3d2fb838a655"
+      "sha": "097acde7977407cb3b7330be3d4890e71ec6e7e2"
     },
     "src/verification/layer1_bmc.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c50fb447030fccde542741916c3a2c5de2752379"
+      "sha": "51f83456a3e65c7af02cde72993016e9f1101e8b"
     },
     "src/verification/lean_build_sandbox.nim": {
       "mode": "100644",
@@ -3804,7 +3804,7 @@
     "src/verification/lean_skeleton.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "03529506e776a10038aa498afd7223a20c0b364a"
+      "sha": "92180058783a81cda10e7665e5731d75217f448c"
     },
     "src/verification/leanstral_gateway.nim": {
       "mode": "100644",
