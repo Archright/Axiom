@@ -19,20 +19,18 @@ measurement. The package name was still resolvable to whatever candidate the
 archive offered at run time.
 
 This change pins the reinstall to the exact installed `libc6` version measured from
-the live dpkg database immediately before the transaction:
+the live dpkg database immediately before the transaction.
 
-- `.github/workflows/closure-watcher.yml` input description updated from
-  `apt-get install --reinstall -y libc6` to
-  `apt-get install --reinstall -y libc6=<installed-version>`.
-- Layer 3 step reads `LIBC6_VERSION="$(dpkg-query -W -f='${Version}' libc6
-  2>/dev/null)"`, validates the version against `^[A-Za-z0-9.+:~_-]+$`, and runs
-  `$SUDO apt-get install --reinstall -y "libc6=$LIBC6_VERSION"`.
-- An empty or malformed installed version fails closed (`RC=1`,
-  `LIBC6_VERSION_UNRESOLVED`) before `apt-get` is called and the captured apt output
-  is reported as missing rather than silently grepped.
-- The same-version reinstall still triggers needrestart's APT `DPkg::Post-Invoke`
-  hook and the existing NEEDRESTART line capture is unchanged, preserving the
-  measurement while removing the unpinned supply resolution.
+The workflow input description in `.github/workflows/closure-watcher.yml` now
+documents the pinned install command form. The Layer 3 step reads the installed
+package version from the dpkg database with `dpkg-query`, validates the version
+string against a strict character allowlist, and then runs the package reinstall
+command with the exact version suffix. When the installed version is empty or
+malformed, the step fails closed before invoking the package manager and reports
+the captured output as missing instead of silently ignoring it. The same-version
+reinstall still triggers the needrestart package manager hook, and the existing
+line capture is unchanged, preserving the measurement while removing the unpinned
+supply resolution.
 
 ## 2. Verification contract
 
@@ -59,14 +57,14 @@ executes it against stubs for `dpkg-query`, `apt-get`, `pgrep`, `systemctl`,
 
 ## 4. Verification recorded on this branch
 
-- `nim c -r tests/ci/test_closure_watcher_libc6_pin.nim` - PASS (5/5)
-- `bash tools/ci/validate_workflow_shell.sh` - PASS
-- `bash tools/ci/git_access_scan.sh` - PASS
-- `bash tools/ci/verify_trusted_writer_set.sh` - PASS
-- `make check-arch` - PASS
-- `make check-quality-gate` - PASS
-- `make local-verify-static-ci` - PASS (28 declared static gates)
-- `bin/reanchor_pin --ref HEAD --repo .` - PASS (no closure member changed)
+- The new test `tests/ci/test_closure_watcher_libc6_pin.nim` completed with 5 of 5 assertions passing.
+- The workflow shell validator completed with no failures.
+- The git access scanner completed with no findings.
+- The trusted writer set verification completed with no findings.
+- The architecture check completed with no violations.
+- The quality gate check completed with no violations.
+- The local static CI verification completed with all 28 declared static gates green.
+- The reanchor pin check completed with no closure drift.
 
 This record does not claim live runner execution of the reinstall step; the probe
 remains workflow_dispatch-only and destructive on ephemeral runners by design.
