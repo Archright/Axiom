@@ -970,12 +970,20 @@ jobs:
           WORK="$RUNNER_TEMP/func-first-work"
           rm -rf "$WORK"
           mkdir -p "$WORK"
-          NIM_REAL="$(readlink -f "$(command -v nim)")"
-          test -x "$NIM_REAL"
-          TC_ROOT="$(cd "$(dirname "$(dirname "$NIM_REAL")")" && pwd)"
-          test -f "$TC_ROOT/compiler/ast.nim"
+          # Toolchain root resolution mirrors Makefile NIM_TOOLCHAIN_ROOT: prefer the
+          # pinned choosenim toolchain, else derive from the resolved nim binary.
+          TC_ROOT="$HOME/.choosenim/toolchains/nim-2.2.10"
+          if [ ! -f "$TC_ROOT/compiler/ast.nim" ]; then
+            NIM_REAL="$(readlink -f "$(command -v nim)")"
+            test -x "$NIM_REAL" || { echo "[func-first-oracle] nim binary not found on PATH (PATH=$PATH)" >&2; exit 1; }
+            TC_ROOT="$(cd "$(dirname "$NIM_REAL")/.." && pwd)"
+          fi
+          test -f "$TC_ROOT/compiler/ast.nim" || { echo "[func-first-oracle] toolchain root has no compiler/ast.nim: $TC_ROOT" >&2; exit 1; }
+          NIM_REAL="$TC_ROOT/bin/nim"
+          test -x "$NIM_REAL" || { echo "[func-first-oracle] toolchain nim binary missing: $NIM_REAL" >&2; exit 1; }
           PKGS2="$(readlink -f "$HOME/.nimble/pkgs2")"
-          test -d "$PKGS2"
+          test -d "$PKGS2" || { echo "[func-first-oracle] nimble pkgs2 directory missing: $PKGS2" >&2; exit 1; }
+          echo "[func-first-oracle] toolchain: nim=$NIM_REAL root=$TC_ROOT pkgs2=$PKGS2"
           NIM_FULL_VERSION="$("$NIM_REAL" --version)"
           NIM_SHA="$(sha256sum "$NIM_REAL" | cut -d' ' -f1)"
           GCC_FP="nogcc"
