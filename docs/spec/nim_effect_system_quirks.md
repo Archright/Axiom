@@ -6,6 +6,73 @@
 
 ---
 
+## §0. 2026-12-19 컴파일러 권위 시대 업데이트 — `func`-first 판정의 단일 권위
+
+> **적용 범위**: 이 섹션은 아래 §1–§31의 기존 기록보다 우선하는 최신 기준입니다. 기존 섹션은 역사적 맥락/특이사항 기록으로 유지하되, `func`/`proc` 순수성 **판정 주체**에 관한 서술은 이 섹션으로 대체됩니다.
+
+### 0.1 단일 권위 (Single Authority)
+
+- `func`-first 순수성 판정의 단일 권위는 **컴파일러**입니다: `tools/ci/func_first_gate.nim`이 `std/effecttraits.hasNoSideEffects`로 각 `proc` 선언을 감사하며, 계약 문서는 `docs/spec/func_first_oracle.md`, 기준선은 `data/func_first_baseline.json`입니다.
+- 소스 텍스트·주석·프래그마 마커(`axiomEffect`, `axiomIoBoundary` 등)·화이트리스트·호출 그래프 BFS는 순수성을 판정하지 않습니다. 텍스트는 후보 루틴 이름 추출과 `include` 엣지 열거에만 사용됩니다.
+- 따라서 nimtry의 `safety-proc-purity`(역방향 BFS + `io_module_registry` 힌트)와 `purity-new-code-must-be-func`(텍스트 스캔)는 **legacy 휴리스틱**이며 `src/gate/**` FROZEN 표면입니다. 정책 PR로 퇴출하기 전까지 기존 기준선(count ratchet)으로만 통과하며, "위반 0건"을 의미하지 않습니다 (`docs/spec/nimtry_policy.md` 참조).
+- 이 문서의 다음 서술은 **대체됨**으로 간주합니다:
+  - §3.2 "컴파일러가 side effect를 놓치는 경우는 존재하지 않습니다(false negative 없음)" — `{.cast(noSideEffect).}`, `debugEcho`의 특례, `{.error.}` 스텁/프로브 실패 같은 예외·미판정 경로가 있으며, 게이트는 미판정을 R2로 가시화합니다. 또한 제네릭/인스턴스화 전 추론은 보수적일 수 있습니다(§0.5).
+  - §11.3–§11.5의 "nimtry BFS + `axiomEffect`가 purity 판정 도구" 서술 — 판정은 컴파일러 `hasNoSideEffects`가 하며, `{.effects.}`는 추론된 효과 힌트 출력용입니다. 힌트/화이트리스트는 참고 표기일 뿐 oracle이 아닙니다.
+  - §1의 "이 함수를 호출하는 함수는 반드시 `proc`으로 유지" — 컴파일러가 순수성을 증명하면 `func`로 선언해야 합니다(증명하지 못하면 `proc` 유지). stdlib 목록은 여전히 유용한 참고이지만 최종 판정은 oracle입니다.
+
+### 0.2 공식 Nim 언어 규칙 (Context7 `/nim-lang/nim`, Nim Manual v2.x)
+
+- `func`는 `{.noSideEffect.}` `proc`의 문법적 설탕(syntactic sugar)입니다.
+- `noSideEffect`: 파라미터를 통한 변경만 허용하며 thread-local/전역 변수 접근이나 side-effect 루틴 호출이 없어야 합니다. 컴파일러가 검증할 수 없는데 `noSideEffect`를 선언하면 static error입니다.
+- side effect는 proc/iterator에 대해 **보통 추론**됩니다(예외 추적 추론과 유사). 컴파일러가 추론할 수 없는 경우(imported functions 등) `{.sideEffect.}`로 주석할 수 있고, 분석을 강제로 override하려면 `{.cast(noSideEffect).}:` 블록을 사용합니다(§2.2 정책상 남용 금지). `{.noSideEffect.}`/`{.sideEffect.}`는 이런 annotation/override 표면입니다.
+- 특례: `debugEcho`는 side effect가 없는 것처럼 **pretend**하므로 `noSideEffect` 루틴 내부 디버깅에 허용됩니다.
+- 예외 추적: **proc 타입을 통한 모든 간접 호출은 proc 타입이 명시적 `raises` 목록을 선언하지 않는 한 `system.Exception`을 raise하는 것으로 가정**됩니다. `.effectsOf: callback`은 콜백 효과를 호출자에게 전파하는 effect polymorphism 장치이며, `{.effects.}` 프래그마는 해당 지점까지 추론된 효과를 출력합니다.
+- `tags`/`forbids`: 사용자 정의 효과 태그 추적이며 추론은 예외 추적과 유사합니다. `raises`/`tags` 목록은 proc 타입 호환성에도 영향을 줍니다.
+- `staticRead`(`system.staticRead`, magic `"Slurp"`, `raises: []`, `tags: []`, `forbids: []`): 컴파일 타임 `readFile`로 리소스를 상수에 임베드합니다. 파일은 컴파일 시점에 읽히며, 경로 해석은 Nim 2.2.10 `opSlurp` 기준 (1) 호출을 포함한 모듈 디렉터리 상대 → (2) import/search 경로 순이며 CWD는 조회하지 않습니다(`docs/spec/nim_2_2_10_stdlib_quirks.md` Q-009). 검색 실패는 non-fatal empty-string/오류로 이어질 수 있어 프로브 설정에 따라 컴파일 실패(R2)로 드러납니다.
+
+### 0.3 관찰된 Nim 2.2.10 특이사항: 동일 시그니처 `func` + `proc` 공존
+
+- Nim 2.2.10에서 같은 시그니처의 `func`와 `proc`이 한 모듈에 공존하고 컴파일됩니다. 기준선 관측 예:
+  - `src/core/schema/cst_schema.nim`: `FilePath`의 `$`/`==` (동일 시그니처 `func` 뒤에 동일 본문 `proc` 중복)
+  - `src/core/schema/io_schema.nim`: `ProcessExitCode`의 `$` (동일 시그니처 `func` 뒤에 동일 본문 `proc` 중복)
+  - `src/core/telemetry/trace_normalizer.nim`: `NormalizedTrace`의 `$` (중복 `proc`은 이 브랜치에서 제거됨)
+- 컴파일러 oracle은 순수한 `proc` 쌍둥이를 R1 `pure_proc_must_be_func`로 플래그합니다. 그러나 그 `proc`을 그대로 `func`로 바꾸면 동일 시그니처 `func`이 이미 존재하므로 `redefinition` 컴파일 오류가 납니다.
+- **안전한 정리**: 중복 `proc` 선언을 제거합니다(`func`로 재선언 금지). `trace_normalizer.nim`의 중복 `proc $`와 `io_schema.nim`의 중복 `proc $`(ProcessExitCode)는 이 브랜치에서 이 방식으로 제거되었습니다. `cst_schema.nim`의 `$`/`==` 중복은 LCOM 앵커 변동 때문에 별도 정리 대상입니다(`docs/spec/func_first_oracle.md` §7 참조).
+
+### 0.4 `{.error.}` 포이즌 스텁과 R2 `oracle_unjudgeable`
+
+- `{.error.}` 스텁은 `when declared(name)`을 true로 만들지만, 이름을 타입체크/사용하는 순간 컴파일 오류를 냅니다.
+- 게이트 프로브는 각 후보에 대해 `when declared(name): when compiles(auditOne(name)): auditOne(name) else: auditSkip(name)`을 생성합니다. 타입체크 불가 후보는 조용히 사라지지 않고 `AXIOM_FUNC_FIRST_SKIP` → R2 `oracle_unjudgeable`, 상세 키 `symbol:<name>`으로 기준선에 기록됩니다. 새로 생긴 R2는 회귀(exit 1)입니다.
+- 관측 예: `src/core/gate/layer_guard.nim`의 `runAxiomEngineCli`/`z3ExecPersistent`, `src/core/gate/static_project_matrix.nim`의 `=copy`/`=sink`, `src/core/trusted/io_token.nim`의 `=copy` 포이즌 스텁. `io_token.nim`은 raises 계약 수정(§0.9) 후 모듈이 컴파일되게 되면서 `=copy` 스텁이 `symbol:=copy` R2로 가시화되었습니다(기준선 총 8건 R2: 포이즌 심볼 5 + 모듈 컴파일 실패 3).
+- 모듈 프로브 자체가 컴파일 실패하면 해당 모듈 전체가 R2 `oracle_unjudgeable`(`detailKey = module`)로 기록됩니다. 숨김이 아니라 가시적 부채입니다.
+
+### 0.5 `hasNoSideEffects`와 제네릭 추론의 한계
+
+- oracle은 `std/effecttraits.hasNoSideEffects(sym)`가 true인 `proc`(본문 있음)만 R1로 판정합니다. `func`로 이미 선언된 루틴은 컴파일러가 부수 효과를 허용하지 않으므로 재판정 대상이 아닙니다.
+- 제네릭 `proc`은 인스턴스화 전 컴파일러가 보수적으로 side effect를 추론할 수 있어 R1에 걸리지 않을 수 있습니다. 이는 문서화된 한계이며, 게이트는 컴파일러 판정을 그대로 신뢰합니다.
+
+### 0.6 `include` 프래그먼트 감사
+
+- `include` 프래그먼트는 단독 프로브되지 않습니다. 포함자(root module)의 프로브에서 함께 컴파일·감사되며, 심볼은 컴파일러가 보고한 정의 위치(`getImpl.lineInfoObj.filename`) 기준으로 정의 파일에 귀속됩니다.
+- 어떤 모듈에도 포함되지 않은 고아 프래그먼트는 일반 모듈처럼 단독 프로브됩니다. 프로브는 `include "<타깃 절대경로>"`로 대상을 스플라이스합니다.
+
+### 0.7 프로브 플래그와 `staticRead` 상대 경로 부채
+
+- 프로브는 `--skipProjCfg --skipParentCfg`로 실행되어 프로젝트/상위 `config.nims`를 로드하지 않습니다. 따라서 `config.nims`가 전제하는 `staticRead("../../data/...")` 같은 상대 경로가 깨질 수 있습니다(프로젝트 설정이 제공하던 경로/앵커가 사라지고, `staticRead`는 모듈 디렉터리→검색 경로 순으로만 해석됨 — §0.2).
+- 이 경우 게이트는 모듈을 건너뛰지 않고 R2 `oracle_unjudgeable`로 기록합니다. `src/core` 전체 소스 스캔에서 gate/utils 계열 모듈의 이러한 상대 경로 전제가 R2 부채로 가시화될 수 있음이 관측되었습니다.
+- 프로브는 후보 트리 소스를 `nim check`로 컴파일하므로 compile-time 코드(`staticRead` 포함)가 실행됩니다. 따라서 이 게이트는 빌드 가능한 트리를 대상으로 하는 build-time 게이트이며, DATA ONLY attest 단계용이 아닙니다.
+
+### 0.8 컴파일러 버전 핀
+
+- 기준선 `data/func_first_baseline.json`은 `compiler_version`(현재 `2.2.10`)을 기록합니다. 실행 컴파일러 버전이 다르면 게이트는 재판정하지 않고 **INDETERMINATE(exit 2)**로 종료합니다. 효과 oracle은 컴파일러 버전에 의존하므로 다른 컴파일러가 같은 트리를 다른 기준으로 채점하지 못하게 합니다.
+
+### 0.9 `io_token.nim` 간접 proc 타입 호출과 `raises`
+
+- 공식 규칙(§0.2): proc 타입을 통한 간접 호출은 proc 타입에 명시적 `raises` 목록이 없으면 `system.Exception`을 raise하는 것으로 가정됩니다.
+- `src/core/trusted/io_token.nim`의 `withIoBoundary`는 콜백 파라미터 타입이 `proc(t: var IoToken) {.tags: [AxiomIOEffect].}`처럼 `raises`를 명시하지 않아, `operation(t)` 호출이 `system.Exception`을 raise할 수 있다고 추론됐고 `{.raises: [CatchableError].}` 계약과 충돌했습니다(모듈 프로브 실패 R2). proc 타입에 `raises: [CatchableError]`를 명시해 수정했고, 모듈 판정이 가능해진 뒤 오라클이 증명한 `=sink`는 `func`로 전환했습니다. 이는 `{.error.}` `=copy` 포이즌 스텁(수정 후 `symbol:=copy` R2로 가시화)과는 별개의 원인입니다.
+
+---
+
 ## §1. Nim stdlib side effect 목록
 
 Nim 표준 라이브러리에서 side effect로 마킹된 함수들입니다. 이 함수들을 호출하는 함수는 **반드시 `proc`으로 유지**해야 합니다.
@@ -29,6 +96,8 @@ Nim 표준 라이브러리에서 side effect로 마킹된 함수들입니다. �
 **근거**: Nim 2.2.10 `lib/pure/json.nim:1043` — `parseJson`은 `{.noSideEffect.}` 미선언.
 
 **대안**: 현재 없음. Nim 표준 라이브러리의 구조적 특성. 향후 Nim 버전에서 `parseJson`이 pure로 마킹되면 재평가 가능.
+
+> **2026-12-19 업데이트**: 위 "반드시 `proc` 유지" 서술은 컴파일러 권위 이전의 휴리스틱 기준입니다. 최종 판정은 `tools/ci/func_first_gate.nim`의 `hasNoSideEffects`이며, stdlib 호출이 `{.cast(noSideEffect).}` 등으로 감싸져 컴파일러가 순수성을 증명하면 `func`여야 합니다 (§0.1, §0.2 참조).
 
 ### 1.2 파일 I/O (`std/syncio`, `std/os`)
 
@@ -134,6 +203,8 @@ Context7 공식 문서:
 > "It is a static error to mark a proc/iterator to have no side effect if the compiler cannot verify this." — Nim manual
 
 컴파일러가 side effect를 놓치는 경우는 **존재하지 않습니다**. false negative는 없고, false positive만 있습니다 (§2 참조).
+
+> **2026-12-19 대체됨 (§0.1)**: 위 단정은 과장입니다. `{.cast(noSideEffect).}`, `debugEcho` 특례, `{.error.}` 포이즌 스텁, 프로브 실패(미판정 R2), 제네릭 사전 인스턴스화 추론의 보수성 같은 경로가 있습니다. 게이트는 컴파일러가 순수성을 증명한 `proc`만 R1로 플래그하고, 증명/타입체크할 수 없는 항목은 R2 `oracle_unjudgeable`로 가시화합니다 (§0.4–§0.5).
 
 ### 3.3 자동 분류 결과 (2026-05-31)
 
@@ -640,6 +711,8 @@ This is a critical distinction:
 - `func` / `{.noSideEffect.}` → "this proc does not mutate global state" (side effects)
 
 `{.effects.}` **cannot** be used to determine whether a proc is safe to convert from `proc` to `func`. For that, nimtry's call-graph BFS + `axiomEffect` pragmas are the correct tools (§11.3).
+
+> **2026-12-19 업데이트 (§0.1)**: `func` 전환 가능 여부의 단일 권위는 컴파일러입니다 — `tools/ci/func_first_gate.nim`이 `std/effecttraits.hasNoSideEffects(sym)`로 판정합니다 (`docs/spec/func_first_oracle.md`). `{.effects.}`는 추론된 효과 힌트 출력용이며, nimtry BFS + `axiomEffect`는 legacy 휴리스틱(FROZEN)입니다.
 
 **Context7 evidence**: Nim Manual — "The `effects` pragma outputs hint messages listing potential effects, such as exceptions that can be raised."
 
@@ -1818,4 +1891,4 @@ None required. AGENTS.md §0.5c's dual binding (`DEBT#` marker + `{.axiomDebt: �
 
 ---
 
-*Last updated: 2026-10-04*
+*Last updated: 2026-12-19 (func-first compiler-authority workstream; see §0)*

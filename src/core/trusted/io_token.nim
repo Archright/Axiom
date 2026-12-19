@@ -42,7 +42,7 @@ proc `=copy`*(dest: var IoToken; src: IoToken) {.error.} =
   ## IoToken cannot be copied. Use sink/move semantics only.
   ## This prevents aliasing — at most one reference exists at any time.
 
-proc `=sink`*(dest: var IoToken; src: IoToken) =
+func `=sink`*(dest: var IoToken; src: IoToken) =
   ## Move semantics: transfer ownership.
   `=destroy`(dest)
   wasMoved(dest)
@@ -56,7 +56,7 @@ func markConsumed*(t: var IoToken) =
 
 # ─── CPS Structural Enclosure ──────────────────────────────────────────────────
 
-proc withIoBoundary*(operation: proc(t: var IoToken) {.tags: [AxiomIOEffect].}) {.raises: [CatchableError].} =
+proc withIoBoundary*(operation: proc(t: var IoToken) {.tags: [AxiomIOEffect], raises: [CatchableError].}) {.raises: [CatchableError].} =
   ## Execute an I/O operation within a structural boundary.
   ## The token is created here and can ONLY be accessed inside the closure.
   ## After the closure returns (normally or via exception), the finally block
@@ -66,7 +66,7 @@ proc withIoBoundary*(operation: proc(t: var IoToken) {.tags: [AxiomIOEffect].}) 
   ## Case 2: Unwinding + unconsumed → append leak info to current exception
   ##
   ## Usage:
-  ##   withIoBoundary(proc(t: var IoToken) {.tags: [AxiomIOEffect].} =
+  ##   withIoBoundary(proc(t: var IoToken) {.tags: [AxiomIOEffect], raises: [CatchableError].} =
   ##     # ... do I/O work with token t ...
   ##     t.markConsumed()
   ##   )

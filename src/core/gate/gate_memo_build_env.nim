@@ -6,6 +6,7 @@
 
 import core/trusted/layer_declaration
 axiomLayer "domain"
+{.push raises: [CatchableError].}
 import std/os
 import std/osproc
 import std/strutils
@@ -149,7 +150,7 @@ proc computeToolchainSalt*(): string {.axiomEffect: IOEffect, tags: [AxiomIOEffe
   cachedToolchainSalt
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc computeBuildEnvHash*(repoRoot: string): string {.raises: [].}=
+proc computeBuildEnvHash*(repoRoot: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Compute SHA-256 of build environment. Cached at runtime — first call computes,
   ## subsequent calls return cached result (zero overhead).
   ## Backward compatible: identical output to pre-split version.
@@ -164,4 +165,6 @@ proc computeBuildEnvHash*(repoRoot: string): string {.raises: [].}=
   cachedBuildEnvHash = $secureHash(Sha_256, parts.join(""))
   buildEnvCacheValid = true
   cachedBuildEnvHash
+
+{.pop.}
 

@@ -80,9 +80,14 @@ func_first_gate [--check | --update-baseline] [--tree <path>] [--nim <exe>] [--j
 
 ## 7. 산출물과 비용
 
-- 대상: `src/core` 하위 664개 모듈(2026-12-19 기준). 초기 기준선은 총 186건 / 184개 지문 — R1 176건(59개 파일, 고유 지문 174), R2 10건(모듈 프로브 실패 6 + 포이즌 스텁 심볼 4)이었다.
-- 비-closure 파일 23개(68개 루틴, 선언 69줄 — 전방 선언 1건 포함)를 컴파일러 오라클 증명에 따라 `func`로 전환하고, `src/core/telemetry/trace_normalizer.nim`의 동일 시그니처 중복 `proc $`(이미 동일 `func $` 존재)를 제거했다. 전환 결과 기준선은 총 118건 / 116개 지문 — R1 108건(36개 파일: closure 34개 파일 105건 + 비-closure 2개 파일 3건), R2 10건이다.
-- 남은 비-closure 3건은 `src/core/schema/cst_schema.nim`의 `$`/`==`, `src/core/schema/io_schema.nim`의 `$`다. 두 파일에는 이미 동일 시그니처 `func`가 있고 뒤에 중복 `proc`이 겹쳐 있어, `proc`을 그대로 `func`로 바꾸면 redefinition 오류가 난다. 중복 제거는 별도 정리(제거 시 `solid-srp` LCOM 앵커 변동)로 분리한다.
+- 대상: `src/core` 하위 665개 모듈(2026-12-19 기준). 초기 기준선은 총 186건 / 184개 지문 — R1 176건(59개 파일, 고유 지문 174), R2 10건(모듈 프로브 실패 6 + 포이즌 스텁 심볼 4)이었다.
+- 비-closure 파일 23개(68개 루틴, 선언 69줄 — 전방 선언 1건 포함)를 컴파일러 오라클 증명에 따라 `func`로 전환하고, `src/core/telemetry/trace_normalizer.nim`의 동일 시그니처 중복 `proc $`(이미 동일 `func $` 존재)를 제거했다(기준선 118건 / 116지문 — R1 108, R2 10).
+- 이어서 판정 불가/중복 정리를 수행해 기준선은 총 115건 / 113개 지문 — R1 107건(closure 34개 파일 105건 + 비-closure `cst_schema.nim` 2건), R2 8건이다:
+  - `src/core/schema/policy_schema.nim`: 타입 선언을 사용처 앞으로 이동, 중복 `proc $`/`==` 제거, enum `$` 추가. 응집도(`solid-srp`) 회귀를 피하기 위해 `GateMode`/`PolicyEnforcement` enum·`$`·파서를 `src/core/schema/policy_schema_enums.nim`으로 분리하고 `policy_schema`가 re-export한다(기존 테스트 35건 통과).
+  - `src/core/schema/io_schema.nim`: 동일 시그니처 중복 `proc $`(ProcessExitCode) 제거(이미 `func $` 존재).
+  - `src/core/trusted/io_token.nim`: 콜백 proc 타입에 `raises: [CatchableError]` 명시, 오라클이 증명한 `=sink`를 `func`로 전환(`=copy` 포이즌 스텁은 `symbol:=copy` R2로 가시화).
+  - `src/core/gate/gate_memo_build_env.nim`: canonical `gate_memo.nim`과 동일하게 `{.push raises: [CatchableError].}`/`{.pop.}` 적용, `computeBuildEnvHash`의 잘못된 `{.raises: [].}` 제거. 모듈 프로브 성공, 순수 `proc` 0건.
+- 남은 비-closure 2건은 `src/core/schema/cst_schema.nim`의 `$`/`==`다. 이 파일에는 이미 동일 시그니처 `func`가 있고 뒤에 중복 `proc`이 겹쳐 있어, `proc`을 그대로 `func`로 바꾸면 redefinition 오류가 난다. 중복 `proc` 제거 시 `solid-srp` LCOM이 0.7424 → 0.7556으로 임계값 0.6을 초과해 새 ERROR 지문이 생기므로, 모듈 분리/정책 예외/기준선 결정이 필요한 별도 작업으로 남긴다.
 - 컴파일러 프로브는 4 동시 실행에서 약 65~75초(WSL, nim 2.2.10).
 - 기준선 갱신 예:
   `bin/func_first_gate --update-baseline --nim /opt/nim-2.2.10/bin/nim --jobs 4`
@@ -92,8 +97,8 @@ func_first_gate [--check | --update-baseline] [--tree <path>] [--nim <exe>] [--j
 
 기준선 생성 시점에 컴파일러가 판정하지 못한 모듈은 숨기지 않고 R2로 기준선에 기록된다. 새로 판정 불가가 된 모듈/심볼은 회귀(exit 1)다. 2026-12-19 관측 목록:
 
-- 모듈 프로브 실패(6): `src/core/gate/gate_memo_build_env.nim`(raises 미선언), `src/core/parsers/cst_offset_extractor.nim`(외부 의존 `tree_sitter/types` 부재), `src/core/schema/policy_schema.nim`(기존 컴파일 오류), `src/core/sync/sync_process_runner.nim`·`src/core/test_support/test_env.nim`(사망 섀도 모듈, `sync_process_types` 부재), `src/core/trusted/io_token.nim`(raises 미선언)
-- 포이즌 스텁 심볼(4): `src/core/gate/layer_guard.nim`의 `runAxiomEngineCli`, `z3ExecPersistent`; `src/core/gate/static_project_matrix.nim`의 `=copy`, `=sink` (`{.error.}` 스텁은 컴파일러가 타입체크를 거부하므로 `auditSkip`으로 가시화)
+- 모듈 프로브 실패(3): `src/core/parsers/cst_offset_extractor.nim`(외부 의존 `tree_sitter/types` 부재), `src/core/sync/sync_process_runner.nim`·`src/core/test_support/test_env.nim`(사망 섀도 모듈, `sync_process_types` 부재)
+- 포이즌 스텁 심볼(5): `src/core/gate/layer_guard.nim`의 `runAxiomEngineCli`, `z3ExecPersistent`; `src/core/gate/static_project_matrix.nim`의 `=copy`, `=sink`; `src/core/trusted/io_token.nim`의 `=copy` (`{.error.}` 스텁은 컴파일러가 타입체크를 거부하므로 `auditSkip`으로 가시화)
 
 ## 9. 알려진 한계와 후속
 
@@ -105,7 +110,7 @@ func_first_gate [--check | --update-baseline] [--tree <path>] [--nim <exe>] [--j
 - `src/core` 밖(`src/cli`, `src/verification` 등)으로 확장하려면 `ScannedRoot` 정책과 기준선을 함께 확장한다.
 - 기존 휴리스틱 쿼리(`src/gate/nimtry/purity_queries.nim`, `effect_queries.nim`)는 FROZEN 표면이며, 정책 PR 경로를 통해 이 오라클로 퇴출하는 것이 후속 과제다.
 - `src/core/trusted/architecture_invariants.nim`의 컴파일 타임 procCount 래칫(≤ 952)은 `func` 전환 시 감소만 가능하다. 이 파일은 closure 멤버이므로 별도 회전 PR에서 재앵커한다.
-- 현재 남은 R1 108건 중 105건은 `config/trusted_checker_closure.json` 멤버 파일(34개)에 있다. closure 멤버 변경은 closure pin 재앵커가 필요한 ROTATION PR 경로로만 가능하며, 새 테스트/문서를 동반할 수 없다.
+- 현재 남은 R1 107건 중 105건은 `config/trusted_checker_closure.json` 멤버 파일(34개)에 있다. closure 멤버 변경은 closure pin 재앵커가 필요한 ROTATION PR 경로로만 가능하며, 새 테스트/문서를 동반할 수 없다.
 - `src/core/trusted/effect_types.nim`은 `config/integrity.nims`의 Merkle 가드 대상이므로, `func` 전환 후 `data/expected_merkle_root.txt`를 `bin/merkle_hash`로 재앵커했다.
 
 ## 10. 관련 문서

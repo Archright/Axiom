@@ -3,6 +3,8 @@ axiomLayer "domain"
 {.push raises: [].}
 
 import std/[tables]
+import core/schema/policy_schema_enums
+export policy_schema_enums
 # ---------------------------------------------------------------------------
 # Distinct types — semantic safety
 # ---------------------------------------------------------------------------
@@ -17,48 +19,6 @@ func `==`*(a, b: PolicyVersion): bool {.inline.} =
 func initPolicyVersion*(raw: string): PolicyVersion =
   PolicyVersion(raw)
 
-# ---------------------------------------------------------------------------
-# Gate enforcement mode
-# ---------------------------------------------------------------------------
-proc `$`*(v: PolicyVersion): string {.inline.} =
-  string(v)
-func parseGateMode*(s: string): GateMode {.raises: [].} =
-  ## Parse a string into GateMode. Returns gmShadow on unknown input.
-  case s
-  of "shadow": gmShadow
-  of "advisory": gmAdvisory
-  of "enforce": gmEnforce
-  else: gmShadow
-
-# ---------------------------------------------------------------------------
-# Policy enforcement level
-# ---------------------------------------------------------------------------
-func parsePolicyEnforcement*(s: string): PolicyEnforcement {.raises: [].} =
-  ## Parse a string into PolicyEnforcement. Returns peWarn on unknown input.
-  case s
-  of "warn": peWarn
-  of "error": peError
-  of "halt": peHalt
-  else: peWarn
-
-# ---------------------------------------------------------------------------
-# PolicyRule — single policy rule with selector and constraints
-# ---------------------------------------------------------------------------
-proc `==`*(a, b: PolicyVersion): bool {.inline.} =
-  string(a) == string(b)
-# ---------------------------------------------------------------------------
-# Gate enforcement mode
-# ---------------------------------------------------------------------------
-type
-  GateMode* = enum
-    gmShadow      ## Log violations only; never block.
-    gmAdvisory    ## Report violations; allow override.
-    gmEnforce     ## Block on violation; no override.
-type
-  PolicyEnforcement* = enum
-    peWarn     ## Emit warnings; never block.
-    peError    ## Emit errors; gate may block.
-    peHalt     ## Halt the pipeline on violation.
 type
   PolicyRule* = object
     id*: string                          ## Unique rule identifier.

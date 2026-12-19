@@ -4,11 +4,11 @@
   "gate": "func_first",
   "scanned_root": "src/core",
   "compiler_version": "2.2.10",
-  "total_violations": 118,
-  "unique_fingerprints": 116,
+  "total_violations": 115,
+  "unique_fingerprints": 113,
   "by_rule": {
-    "pure_proc_must_be_func": 108,
-    "oracle_unjudgeable": 10
+    "pure_proc_must_be_func": 107,
+    "oracle_unjudgeable": 8
   },
   "fingerprints": [
     {
@@ -41,10 +41,6 @@
     },
     {
       "fingerprint": "14c07dbaa6a0a07893e6bcec892366d60caec58c74f8808673f79428cd032bac",
-      "count": 1
-    },
-    {
-      "fingerprint": "21607d359860638087f688ff1ce7859fd39338c0ab79c7f048d258a637c99f25",
       "count": 1
     },
     {
@@ -124,15 +120,7 @@
       "count": 1
     },
     {
-      "fingerprint": "3993b96ca4c15986f67d5871e5df3023339f82a2428df143bb41d73e92a2d26e",
-      "count": 1
-    },
-    {
       "fingerprint": "3a650273b0e6eee052d60d6a5ba267d9ea134076d8fb03ff10f41b89b4538a60",
-      "count": 1
-    },
-    {
-      "fingerprint": "3fff87da246878283faf8d8257aafb7e65fb75f7d81b0e110c4e9365f5849174",
       "count": 1
     },
     {
@@ -253,10 +241,6 @@
     },
     {
       "fingerprint": "87750c3fa3c57445b1ad3419c5d19bfebc96e008bdb9a951120b2c7e59f76bea",
-      "count": 1
-    },
-    {
-      "fingerprint": "8a64f3bba8eade26d86a3cc64d51e2542c3a311cc98c13cf6d86544f3ea6a414",
       "count": 1
     },
     {
@@ -457,6 +441,10 @@
     },
     {
       "fingerprint": "f12ec9185aee6e1e3249fd801941eea25e901699cab8a15c7554b91a79f8d7dd",
+      "count": 1
+    },
+    {
+      "fingerprint": "f5d3f19d0539895be63f76ad90d123a59218e8c13cc22ab22bf8d48c74bf8e13",
       "count": 1
     },
     {

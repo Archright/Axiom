@@ -297,9 +297,6 @@ func validateProcessCommand*(cmd: ProcessCommand): bool {.raises: [].} =
 func `$`*(e: ProcessExitCode): string {.raises: [].} =
   ## String representation of exit code.
   $(int(e))
-proc `$`*(e: ProcessExitCode): string {.raises: [].} =
-  ## String representation of exit code.
-  $(int(e))
 func gitCommandName*(gc: GitCommand): string {.raises: [].} =
   ## Return the string representation of a GitCommand.
   ## Equivalent to $gc but explicit for API consumers.

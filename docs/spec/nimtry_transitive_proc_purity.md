@@ -1,5 +1,15 @@
 # nimtry Transitive Proc Purity Analysis
 
+> **STATUS BANNER (2026-12-19) — SUPERSEDED / HISTORICAL**
+> This document describes the **legacy BFS heuristic** for transitive proc
+> purity (`safety-proc-purity` in `src/gate/nimtry/`). It is **superseded** by
+> the compiler-authority oracle: `tools/ci/func_first_gate.nim` +
+> `docs/spec/func_first_oracle.md` + `data/func_first_baseline.json`
+> (`std/effecttraits.hasNoSideEffects` on compiler-typed symbols). The legacy
+> query remains frozen under `src/gate/**` pending a policy PR retirement and
+> is not the purity authority. The historical content below is kept intact for
+> provenance; do not make new `func`-first decisions from it.
+
 ## Status: Implemented ✅
 
 ## Problem
