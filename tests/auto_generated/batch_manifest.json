@@ -87,13 +87,6 @@
         },
          {
           "imports": [
-            "trusted/layer_declaration"
-          ],
-           "path": "parsers/cst_surgical_editor",
-           "tier": "tier1"
-        },
-         {
-          "imports": [
             "trusted/layer_declaration",
              "utils/constants",
              "trusted/axiom_pragmas",
@@ -2506,14 +2499,6 @@
             "trusted/layer_declaration"
           ],
            "path": "trusted/axiom_defaults",
-           "tier": "tier2"
-        },
-         {
-          "imports": [
-            "trusted/layer_declaration",
-             "trusted/axiom_pragmas"
-          ],
-           "path": "parsers/cst_offset_extractor",
            "tier": "tier2"
         },
          {
