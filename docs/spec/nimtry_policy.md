@@ -1,11 +1,11 @@
 # nimtry Policy — Unified Tier 2d Architecture Gate
 
-> **Status**: Active (architecture rules; purity heuristics legacy/frozen — see 2026-12-19 note)
+> **Status**: Active (architecture rules; purity heuristics legacy/frozen - see 2026-12-19 note)
 > **Enforced by**: `src/gate/nimtry/nimtry_cli.nim` (standalone CLI)  
 > **Baseline**: `src/gate/architecture_policy.lock` (whitelist) + `data/impure_procedures_whitelist_baseline.json` (monotonic count)  
 > **AGENTS.md**: §0.6 (Static First Enforcement), §0.4 (Architecture Governance)
 
-> **2026-12-19 — `func`-first purity authority**: The single authority for
+> **2026-12-19 - `func`-first purity authority**: The single authority for
 > whether a `proc` must be `func` is now the compiler-authority oracle
 > `tools/ci/func_first_gate.nim` (contract `docs/spec/func_first_oracle.md`,
 > baseline `data/func_first_baseline.json`). nimtry's
@@ -15,7 +15,7 @@
 > retirement through a policy PR. nimtry currently still reports anchored
 > debt (baseline): its gates pass via the baseline ratchet, **not** because
 > violations are zero. Do not infer `func`/`proc` purity from nimtry's
-> heuristic output; consult the compiler oracle instead (§2.5, §5).
+> heuristic output; consult the compiler oracle instead (section 2.5, section 5).
 
 ---
 
@@ -183,7 +183,7 @@ chains (4+ levels) may produce false negatives. See
 > **2026-12-19**: This depth-limited BFS heuristic is legacy and superseded by
 > the compiler-authority oracle (`tools/ci/func_first_gate.nim`,
 > `docs/spec/func_first_oracle.md`). The oracle does not approximate
-> transitivity with a call-graph depth — it asks the Nim compiler's own effect
+> transitivity with a call-graph depth - it asks the Nim compiler's own effect
 > inference (`hasNoSideEffects`). The heuristic remains frozen in
 > `src/gate/**` pending retirement.
 

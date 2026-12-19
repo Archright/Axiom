@@ -687,6 +687,22 @@ proc findNimToolchainRoot(nimExe: string): string {.raises: [CatchableError].} =
         return root
     except CatchableError:
       discard  # axiom:best-effort(relative path cannot be absolutized — try next candidate)
+  # CI's `nim` on PATH is the choosenim shim under ~/.nimble/bin, whose parent
+  # tree has no compiler/*.nim. Fall back to the installed choosenim toolchains
+  # (the Makefile uses the same deterministic lookup order).
+  let home = if getEnv("HOME").len > 0: getEnv("HOME") else: getHomeDir()
+  for base in [home / ".choosenim" / "toolchains", home / ".nimble" / "toolchains"]:
+    try:
+      if dirExists(base):
+        var dirs: seq[string]
+        for kind, path in walkDir(base):
+          if kind == pcDir and fileExists(path / "compiler" / "ast.nim"):
+            dirs.add path
+        dirs.sort()
+        if dirs.len > 0:
+          return dirs[^1]
+    except CatchableError:
+      discard  # axiom:best-effort(toolchain fallback — report empty root if none found)
   ""
 
 proc injectPackagePaths*(): seq[string] {.raises: [OSError].} =
