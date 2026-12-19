@@ -191,28 +191,43 @@ func parseModelBindings*(rawOutput: string): seq[ModelBinding] {.raises: [].} =
   ## Parse Z3 (get-model) output into structured ModelBinding entries.
   ## Handles both constants: (define-fun x () Int 42)
   ## and functions: (define-fun f ((x!0 Int)) Int (+ x!0 1))
+  ## Scans balanced blocks anywhere in rawOutput, so `(model (define-fun ...))`
+  ## on one line and `(define-fun ...)` on separate lines parse identically.
   ## Returns @[] on parse failure — never raises.
   result = @[]
-  let lines = rawOutput.splitLines()
   var i = 0
-  while i < lines.len:
-    let trimmed = lines[i].strip()
-    if not trimmed.startsWith("(define-fun "):
-      inc i
-      continue
-    # Accumulate multi-line define-fun block
-    var funBlock = trimmed
-    var balance = countParens(trimmed)
-    inc i
-    while balance > 0 and i < lines.len:
-      let nextLine = lines[i].strip()
-      if nextLine.len > 0:
-        funBlock.add("\n" & nextLine)
-      balance += countParens(nextLine)
-      inc i
-    let binding = parseOneDefineFun(funBlock)
+  while i < rawOutput.len:
+    let start = rawOutput.find("(define-fun ", i)
+    if start < 0:
+      break
+    var depth = 0
+    var j = start
+    var inString = false
+    var blockEnd = -1
+    while j < rawOutput.len:
+      let c = rawOutput[j]
+      if inString:
+        if c == '\\':
+          inc j
+        elif c == '"':
+          inString = false
+      else:
+        if c == '"':
+          inString = true
+        elif c == '(':
+          inc depth
+        elif c == ')':
+          dec depth
+          if depth == 0:
+            blockEnd = j
+            break
+      inc j
+    if blockEnd < 0:
+      break
+    let binding = parseOneDefineFun(rawOutput[start .. blockEnd])
     if binding.name.len > 0:
       result.add(binding)
+    i = blockEnd + 1
 
 ## ─── Z3 Model Extraction ────────────────────────────────────────────────────
 

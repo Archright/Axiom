@@ -71,7 +71,7 @@ suite "CounterexampleValidator — validateCounterexample trivial post":
     var st = SymbolTable()
     st.addSymbol("i", SymbolOrigin(kind: sokLoopIndex), bv64)
     let model = VerificationModel(semantic: sem, metadata: VMMetadata(functionExit: NodeId(0), symbolMap: st, sourceLocation: ""))
-    let ce = candidateEvidence(cesSolver, @[("state", "(>= i 0)")], provenance="solver:sosSat", fingerprint="", model="(model (define-fun i () Int 5))")
+    let ce = candidateEvidence(cesSolver, @[("state", "(>= i 0)")], provenance="solver:sosSat", fingerprint="", model="(model (define-fun i () (_ BitVec 64) #x0000000000000005))")
     let validator = newCounterexampleValidator(z3Path = "z3", timeoutMs = 5000)
     let verdict = validator.validateCounterexample(model, ce, "z3", 5000)
     check verdict == cvSpurious
@@ -85,14 +85,14 @@ suite "CounterexampleValidator — validateCounterexample trivial post":
 
   test "I3: solver SAT + validation confirmed -> vsDisproved":
     let model = makeModel()
-    let ce = candidateEvidence(cesSolver, @[("state", "(>= i 0)")], provenance="solver:sosSat", fingerprint="", model="(model (define-fun i () Int 5))")
+    let ce = candidateEvidence(cesSolver, @[("state", "(>= i 0)")], provenance="solver:sosSat", fingerprint="", model="(model (define-fun i () (_ BitVec 64) #x0000000000000005))")
     let validator = newCounterexampleValidator(z3Path = "z3", timeoutMs = 5000)
     let verdict = validator.validateCounterexample(model, ce, "z3", 5000)
-    let candidateResult = makeCandidateCounterexample("(model (define-fun i () Int 5))", smBMC, pkSpacer)
+    let candidateResult = makeCandidateCounterexample("(model (define-fun i () (_ BitVec 64) #x0000000000000005))", smBMC, pkSpacer)
     let finalResult = finalizeVerdict(candidateResult, verdict)
     if verdict == cvConfirmed:
       check finalResult.status == vsDisproved
-      check finalResult.model == "(model (define-fun i () Int 5))"
+      check finalResult.model == "(model (define-fun i () (_ BitVec 64) #x0000000000000005))"
     else:
       check finalResult.status == vsInconclusive
       check finalResult.reason == rkCandidateCounterexample
@@ -162,6 +162,29 @@ suite "CounterexampleValidator — C20 one-state bool entry bindings":
     check final.status == vsDisproved
     check final.model == ce.model
 
+  test "a candidate model whose value satisfies the property is not confirmed (model-bound validation)":
+    ## The C20 model binds c=8: gate(c) and forbid(c) are both true, so the
+    ## claim holds. A solver answer for some other c must not confirm THIS
+    ## candidate; the validation query asserts the parsed model binding.
+    let cVar = irVar("c", bv64)
+    let body = d2Gate(cVar)
+    let claim = irEq(d2Gate(cVar), d2Forbid(cVar))
+    var fd = IRFuncDef(
+      name: "d2BoolWitnessModelBound",
+      params: @[IRFuncParam(name: "c", ty: bv64)],
+      retType: irTypeBool(),
+      body: body)
+    fd.postConditions = @[claim]
+    let model = lowerPostconditionModel(fd, contractFromFuncDef(fd))
+    check model.isSome
+    let ce = candidateEvidence(cesSolver,
+      @[("c", "#x0000000000000008")],
+      provenance = "solver:sosSat", fingerprint = "",
+      model = "(model (define-fun c () (_ BitVec 64) #x0000000000000008))")
+    let validator = newCounterexampleValidator(z3Path = "z3", timeoutMs = 5000)
+    let verdict = validator.validateCounterexample(model.get, ce, "z3", 5000)
+    check verdict == cvSpurious
+
   test "CHC condition no-confusion: decisive false bool condition under a guarded transition stays a bare condition (cvSpurious)":
     ## A bool initExpr on a GUARDED model is a CHC entry CONDITION, not an
     ## entry binding: the decisive false condition makes the precondition
@@ -181,7 +204,7 @@ suite "CounterexampleValidator — C20 one-state bool entry bindings":
     var st = SymbolTable()
     st.addSymbol("i", SymbolOrigin(kind: sokLoopIndex), bv64)
     let model = VerificationModel(semantic: sem, metadata: VMMetadata(functionExit: NodeId(0), symbolMap: st, sourceLocation: ""))
-    let ce = candidateEvidence(cesSolver, @[("state", "(>= i 0)")], provenance="solver:sosSat", fingerprint="", model="(model (define-fun i () Int 5))")
+    let ce = candidateEvidence(cesSolver, @[("state", "(>= i 0)")], provenance="solver:sosSat", fingerprint="", model="(model (define-fun i () (_ BitVec 64) #x0000000000000005))")
     let validator = newCounterexampleValidator(z3Path = "z3", timeoutMs = 5000)
     let verdict = validator.validateCounterexample(model, ce, "z3", 5000)
     check verdict == cvSpurious
@@ -314,7 +337,7 @@ suite "P4 cvConfirmed eligibility — error-bearing model script":
     let model = makeModel()
     let ce = candidateEvidence(cesSolver, @[("state", "(>= i 0)")],
       provenance = "solver:sosSat", fingerprint = "",
-      model = "(model (define-fun i () Int 5))")
+      model = "(model (define-fun i () (_ BitVec 64) #x0000000000000005))")
     check not ce.isEmpty() and ce.model.len > 0  # the discharger IS reached
     let validator = newCounterexampleValidator(z3Path = incidentStreamZ3, timeoutMs = 5000)
     let verdict = validator.validateCounterexample(model, ce, incidentStreamZ3, 5000)

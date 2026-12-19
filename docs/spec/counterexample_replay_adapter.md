@@ -67,3 +67,12 @@
 
 1. **calcDynamicTimeoutCore** — 파이프라인 BMC 스크립트가 `minDynamicTimeoutMs`/`maxDynamicTimeoutMs` 상수를 SMT 심볼로 미해결 방출(`(error "unknown constant minDynamicTimeoutMs")`)하고, Z3는 오류 응답 뒤 처리 가능 조각에 `sat`을 답해 (0,0,0,0) 모델을 운반했다. 실제 실행은 result=5000으로 사후조건이 **성립** — 정직한 재생은 이 가짜 반증을 rvDisagree로 반박한다(fail-closed cvUnresolved 유지).
 2. **proximityScore** — typed-obligation lowering이 classic 스크립트를 첫 생성 의무(div overflow — `interfaceDistance`만 참조)로 대체(`ir_pipeline_runner.nim:1180`)해 모델이 애초에 `nodeCount`를 선언하지 않는다. 정직한 BMC 스크립트는 in-domain **UNSAT**(위반 없음)다. exact-input 게이트의 부분 모델 기각(§3.0)은 설계대로 — 기본값 채움 재생은 극장이다.
+
+
+**Witness binding (2026-12-19)**: `validateCounterexample` parses the candidate
+model with `parseModelBindings` and asserts every constant state binding in the
+`pre and not post` validation query; a candidate with no bindable state is
+`cvUnresolved`, and a model that does not satisfy the violation is `cvSpurious`.
+`validateEvidence` also requires `ReplayEvidence.declaredPredicate` to be an
+exact clause of the adopted `canonicalSpecIR`, so a producer-supplied predicate
+cannot be substituted for the adopted claim.
