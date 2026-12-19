@@ -22,6 +22,8 @@ import cli/rust_lane_cli
 import core/trusted/rust_canonical
 import verification/llbc_to_canonical
 import verification/rust_ast_wire
+import verification/rust_extraction_agreement
+import verification/rust_obligation_render
 
 ## The committed measured extraction first (CI-reproducible), then the
 ## historical /tmp probe path for environments that keep it there.
@@ -1109,14 +1111,14 @@ suite "llbc_to_canonical — inline fixtures (probe-independent positives)":
     check e.lhs.kind == rexOperand and e.lhs.operand.place == "self"
     check e.rhs.kind == rexOperand and e.rhs.operand.value == 0
 
-  test "synthetic enum tag — &mut / negative integer patterns fail closed":
+  test "synthetic enum tag - null-referent &mut / negative patterns fail closed":
     let path = currentSourcePath().parentDir / ".." / "fixtures" / "rust" /
       "synth_enum_tag.synthetic.json"
     let mutDoc = parseJson(readFile(path).replace("\"Shared\"", "\"Mut\""))
     let mutR = llbcFunctionToCanonical(mutDoc, "synth::is_f64")
     check not mutR.ok
-    check mutR.error == rceUnsupportedGrammar
-    check mutR.reason.contains("shared &self only")
+    check mutR.error == rceMalformed
+    check mutR.reason.contains("reference type without a referent type")
 
     var negDoc = parseJson(readFile(path))
     negDoc["translated"]["fun_decls"][0]["body"]["Structured"]["body"]["statements"][4]["kind"]["Switch"]["data"]["branches"] = %*[
@@ -2258,3 +2260,203 @@ suite "issue #977 - <impl> spelling target alias candidates":
       "axiom_impl_probe::m1::Dog::speak",
       "axiom_impl_probe::m2::Cat::speak"]
     check laneTargetCandidates(paths, "no_such_decl").len == 0
+
+# --- issue #977: typed &mut references and opaque ADT signatures -------------
+
+proc opaqueTypeValue(id: int; payload: JsonNode): JsonNode =
+  %*{"Value": [id, payload]}
+
+proc unsignedScalarPayload(tag: string): JsonNode =
+  %*{"Scalar": {"Integer": {"Unsigned": tag}}}
+
+proc adtPayload(id: int; args: seq[JsonNode]; builtin: JsonNode): JsonNode =
+  %*{"Adt": {
+    "id": id,
+    "generics": {
+      "regions": [],
+      "types": args,
+      "const_generics": [],
+      "trait_refs": []
+    },
+    "builtin": builtin
+  }}
+
+proc opaqueFunDecl(name: string; inputRef, outputRef: JsonNode;
+                   paramName: string; statements: JsonNode): JsonNode =
+  %*{
+    "item_meta": {
+      "name": [{"Ident": ["synth", 0]}, {"Ident": [name, 0]}],
+      "span": {"Untagged": {"data": {
+        "file_id": 0,
+        "beg": {"line": 1, "col": 0},
+        "end": {"line": 1, "col": 1}
+      }, "generated_from_span": newJNull()}},
+      "has_errors": false
+    },
+    "signature": {
+      "is_unsafe": false,
+      "abi": "Rust",
+      "is_variadic": false,
+      "inputs": [inputRef],
+      "output": outputRef,
+      "generics": {
+        "regions": [],
+        "types": [],
+        "const_generics": [],
+        "trait_clauses": []
+      }
+    },
+    "generics": {
+      "regions": [{
+        "index": 0,
+        "name": newJNull(),
+        "variance": "Covariant",
+        "mutability": "Unknown"
+      }],
+      "types": [],
+      "const_generics": [],
+      "trait_clauses": []
+    },
+    "body": {"Structured": {
+      "locals": {"arg_count": 1, "locals": [
+        {"index": 0, "name": newJNull(), "ty": outputRef},
+        {"index": 1, "name": paramName, "ty": inputRef}
+      ]},
+      "body": {"statements": statements}
+    }}
+  }
+
+proc opaqueSignatureDoc(): JsonNode =
+  let usizeRef = opaqueTypeValue(120, unsignedScalarPayload("Usize"))
+  let tuplePayload = adtPayload(1, @[
+    usizeRef, opaqueTypeValue(121, unsignedScalarPayload("Usize"))],
+    %"Tuple")
+  let optionPayload = adtPayload(0, @[
+    opaqueTypeValue(122, tuplePayload)], newJNull())
+  let stringPayload = adtPayload(2, @[], newJNull())
+  let optionRef = opaqueTypeValue(110, optionPayload)
+  let refMutRef = opaqueTypeValue(111, %*{
+    "Ref": [newJNull(), opaqueTypeValue(112, stringPayload), "Mut"]})
+  let boolRef = opaqueTypeValue(113, %*{"Scalar": "Bool"})
+  let boolConst = %*{"Const": {"Value": [130, [
+    {"Bool": true}, opaqueTypeValue(113, %*{"Scalar": "Bool"})]]}}
+  let optIdBody = %*[
+    {"kind": {"Assign": [{"kind": {"Local": 0}},
+      {"Use": [{"Copy": {"kind": {"Local": 1}}}, "Yes"]}]}},
+    {"kind": "Return"}
+  ]
+  let refHoldBody = %*[
+    {"kind": {"Assign": [{"kind": {"Local": 0}},
+      {"Use": [boolConst, "Yes"]}]}},
+    {"kind": "Return"}
+  ]
+  var doc = parseJson(AddFixture)
+  doc["translated"]["type_decls"] = %*[
+    {"def_id": 0, "item_meta": {"name": [
+      {"Ident": ["core", 0]}, {"Ident": ["option", 0]},
+      {"Ident": ["Option", 0]}]}},
+    {"def_id": 1, "item_meta": {"name": [
+      {"Builtin": [{"Tuple": 2}, 0]}]}},
+    {"def_id": 2, "item_meta": {"name": [
+      {"Ident": ["alloc", 0]}, {"Ident": ["string", 0]},
+      {"Ident": ["String", 0]}]}}
+  ]
+  doc["translated"]["fun_decls"] = %*[
+    opaqueFunDecl("opt_id", optionRef, optionRef, "x", optIdBody),
+    opaqueFunDecl("ref_hold", refMutRef, boolRef, "r", refHoldBody)
+  ]
+  doc
+
+suite "issue #977 - typed &mut references and opaque ADT signatures":
+
+  let doc = opaqueSignatureDoc()
+
+  test "opt_id: Option<(usize, usize)> admitted as an opaque rtyAdt handle":
+    let r = llbcFunctionToCanonical(doc, "synth::opt_id")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.params.len == 1
+    check r.canonical.params[0].ty.kind == rtyAdt
+    check r.canonical.params[0].ty.typeTag ==
+      "core::option::Option<(usize, usize)>"
+    check r.canonical.retType.kind == rtyAdt
+    check r.canonical.retType.typeTag == r.canonical.params[0].ty.typeTag
+    let w = serializeCanonicalWire(r.canonical)
+    check w.ok
+    let decoded = deserializeCanonicalWire(w.bytes)
+    check decoded.ok
+    check decoded.canonical.params[0].ty.kind == rtyAdt
+    check decoded.canonical.params[0].ty.typeTag ==
+      r.canonical.params[0].ty.typeTag
+    check decoded.canonical.retType.typeTag == r.canonical.retType.typeTag
+
+  test "ref_hold: &mut String admitted as an opaque rtyRef handle":
+    let r = llbcFunctionToCanonical(doc, "synth::ref_hold")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.params[0].ty.kind == rtyRef
+    check r.canonical.params[0].ty.typeTag ==
+      "&mut alloc::string::String"
+    check r.canonical.retType.kind == rtyBool
+    let w = serializeCanonicalWire(r.canonical)
+    check w.ok
+    let decoded = deserializeCanonicalWire(w.bytes)
+    check decoded.ok
+    check decoded.canonical.params[0].ty.kind == rtyRef
+    check decoded.canonical.params[0].ty.typeTag ==
+      r.canonical.params[0].ty.typeTag
+
+  test "opaque signatures render a closed-template Lean obligation":
+    let optR = llbcFunctionToCanonical(doc, "synth::opt_id")
+    check optR.ok
+    let optPost = parseClosedSpecPost("result == x",
+      @[(name: "x", ty: optR.canonical.params[0].ty)],
+      optR.canonical.retType)
+    check optPost.ok
+    let optRender = renderRustObligationLean(optR.canonical,
+      "0".repeat(64), optPost.expr)
+    check optRender.ok
+    check rustTemplateInFamily(optRender.leanSource)
+    check optRender.proposition.contains("opt_id")
+
+    let refR = llbcFunctionToCanonical(doc, "synth::ref_hold")
+    check refR.ok
+    let refPost = parseClosedSpecPost("result == true",
+      @[(name: "r", ty: refR.canonical.params[0].ty)],
+      refR.canonical.retType)
+    check refPost.ok
+    let refRender = renderRustObligationLean(refR.canonical,
+      "0".repeat(64), refPost.expr)
+    check refRender.ok
+    check rustTemplateInFamily(refRender.leanSource)
+    check refRender.proposition.contains("ref_hold")
+
+  test "opaque spec comparison is identity-only and type-tag-matched":
+    let optTy = rustAdtType("core::option::Option<(usize, usize)>")
+    let okEq = parseClosedSpecPost("result == x",
+      @[(name: "x", ty: optTy)], optTy)
+    check okEq.ok
+    check not parseClosedSpecPost("result < x",
+      @[(name: "x", ty: optTy)], optTy).ok
+    check not parseClosedSpecPost("result == 0",
+      @[(name: "x", ty: optTy)], optTy).ok
+    let dogTy = rustAdtType("synth::Dog")
+    check not parseClosedSpecPost("result == x",
+      @[(name: "x", ty: dogTy)], optTy).ok
+    let refTy = rustRefType("&mut alloc::string::String")
+    check parseClosedSpecPost("result == x",
+      @[(name: "x", ty: refTy)], refTy).ok
+    check not parseClosedSpecPost("result == x",
+      @[(name: "x", ty: refTy)], optTy).ok
+
+  test "opaque handles reject constants and malformed tags fail closed":
+    var badDoc = opaqueSignatureDoc()
+    badDoc["translated"].delete("type_decls")
+    let missing = llbcFunctionToCanonical(badDoc, "synth::opt_id")
+    check not missing.ok
+    check missing.error == rceMalformed
+    check missing.reason.contains("outside the type_decls range")
+    check not isSupportedRustType(rustAdtType(""))
+    check not isSupportedRustType(rustRefType(""))

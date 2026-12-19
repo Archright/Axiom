@@ -34,9 +34,10 @@
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
                 type)
-    types       0x41 + kind + width + signedness; the closed set accepts
-                ONLY int/8/unsigned, int/32/unsigned, int/64/unsigned,
-                bool/1/unsigned
+    types       0x41 + kind + width + signedness [+ str tag for kind 2/3];
+                the closed set accepts ONLY int/8/unsigned, int/32/unsigned,
+                int/64/unsigned, bool/1/unsigned, and (v1.7, issue #977) the
+                opaque ref/adt handles Ref/Adt 64/unsigned with non-empty tag
     document    magic 0xA1, version 3, modulePath, sourceIdentity, funcName,
                 returnPlace, failureMode (0 = noneObserved, 1 =
                 panicOnOverflowObserved), params, retType, body
@@ -86,6 +87,8 @@ namespace AxiomRustRef
 inductive RType where
   | int (width : Nat) (signed : Bool)
   | boolT
+  | refT (tag : String)
+  | adtT (tag : String)
   deriving BEq, Repr, Inhabited
 
 inductive ROperand where
@@ -147,6 +150,8 @@ structure RFunc where
 def rtypeSupported : RType → Bool
   | .int w s => (w == 8 || w == 32 || w == 64) && !s
   | .boolT => true
+  | .refT tag => !tag.isEmpty
+  | .adtT tag => !tag.isEmpty
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- Independent wire decoder (8-byte aligned; own reading of the layout doc)
@@ -199,15 +204,33 @@ private def readRType (data : ByteArray) (offset : Nat) : Option (RType × Nat) 
           match readU64 data off2 with
           | none => none
           | some (sgCode, off3) =>
-            let t : Option RType :=
-              match kindCode, sgCode with
-              | 0, 0 => some (RType.int width.toNat false)
-              | 0, 1 => some (RType.int width.toNat true)
-              | 1, 0 => some RType.boolT
-              | _, _ => none
-            match t with
-            | none => none
-            | some ty => if rtypeSupported ty then some (ty, off3) else none
+            match kindCode, sgCode with
+            | 0, 0 =>
+                let ty := RType.int width.toNat false
+                if rtypeSupported ty then some (ty, off3) else none
+            | 0, 1 =>
+                let ty := RType.int width.toNat true
+                if rtypeSupported ty then some (ty, off3) else none
+            | 1, 0 =>
+                let ty := RType.boolT
+                if rtypeSupported ty then some (ty, off3) else none
+            | 2, 0 =>
+                if width == 64 then
+                  match readString data off3 with
+                  | some (tag, off4) =>
+                      let ty := RType.refT tag
+                      if rtypeSupported ty then some (ty, off4) else none
+                  | none => none
+                else none
+            | 3, 0 =>
+                if width == 64 then
+                  match readString data off3 with
+                  | some (tag, off4) =>
+                      let ty := RType.adtT tag
+                      if rtypeSupported ty then some (ty, off4) else none
+                  | none => none
+                else none
+            | _, _ => none
 
 private def readROperand (data : ByteArray) (offset : Nat) : Option (ROperand × Nat) :=
   match readTag data offset with
@@ -450,9 +473,17 @@ private def envLookup : REnv → String → Option RType
 private def irTypeOf : RType → IRType
   | .int _ _ => IRType.bitVec64
   | .boolT => IRType.bitVec64
+  | .refT _ => IRType.bitVec64
+  | .adtT _ => IRType.bitVec64
+
+private def isScalarRType : RType -> Bool
+  | .int _ _ => true
+  | .boolT => true
+  | _ => false
 
 /-- Operand → IR + the operand's canonical type.
-    Copy and Move are reads of the same value — identical irVar. -/
+    Copy and Move are reads of the same value - identical irVar.
+    v1.7 opaque handles never carry a constant value (both legs fail closed). -/
 private def operandExpr (env : REnv) : ROperand → Option (IRExpr × RType)
   | .copy p =>
       match envLookup env p with
@@ -462,7 +493,7 @@ private def operandExpr (env : REnv) : ROperand → Option (IRExpr × RType)
       match envLookup env p with
       | some t => some (IRExpr.var_ p (irTypeOf t), t)
       | none => none
-  | .constant v t => some (IRExpr.lit v, t)
+  | .constant v t => if isScalarRType t then some (IRExpr.lit v, t) else none
 
 /-- Bool value → Prop coercion: a bool-typed VALUE (Int 0/1) becomes
     `e = 1`; a node already known to be a Prop passes through. The single
@@ -476,6 +507,8 @@ private def sameRTypeKind (a b : RType) : Bool :=
   match a, b with
   | .int _ _, .int _ _ => true
   | .boolT, .boolT => true
+  | .refT ta, .refT tb => ta == tb
+  | .adtT ta, .adtT tb => ta == tb
   | _, _ => false
 
 /-- Collapsed expression tree → IR + type + isProp. `isProp` distinguishes a
@@ -494,8 +527,13 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
         | none => none
         | some (re, rt, rp) =>
           match form with
-          | .eq => some (IRExpr.binOp BinOp.eq le re, RType.boolT, true)
-          | .lt => some (IRExpr.binOp BinOp.lt le re, RType.boolT, true)
+          | .eq =>
+              if (!isScalarRType lt || !isScalarRType rt) &&
+                  !sameRTypeKind lt rt then none
+              else some (IRExpr.binOp BinOp.eq le re, RType.boolT, true)
+          | .lt =>
+              if !isScalarRType lt || !isScalarRType rt then none
+              else some (IRExpr.binOp BinOp.lt le re, RType.boolT, true)
           | .and_ =>
               some (IRExpr.binOp BinOp.and_ (asBoolProp le lt lp)
                       (asBoolProp re rt rp), RType.boolT, true)
@@ -541,8 +579,13 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
         | none => none
         | some (re, rt) =>
           match form with
-          | .eq => some (IRExpr.binOp BinOp.eq le re, RType.boolT)
-          | .lt => some (IRExpr.binOp BinOp.lt le re, RType.boolT)
+          | .eq =>
+              if (!isScalarRType lt || !isScalarRType rt) &&
+                  !sameRTypeKind lt rt then none
+              else some (IRExpr.binOp BinOp.eq le re, RType.boolT)
+          | .lt =>
+              if !isScalarRType lt || !isScalarRType rt then none
+              else some (IRExpr.binOp BinOp.lt le re, RType.boolT)
           | .and_ =>
               some (IRExpr.binOp BinOp.and_ (asBoolProp le lt false)
                       (asBoolProp re rt false), RType.boolT)
@@ -555,7 +598,9 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (le, lt) =>
         match operandExpr env r with
         | none => none
-        | some (re, _) => some (IRExpr.binOp BinOp.add le re, lt)
+        | some (re, rt) =>
+          if !isScalarRType lt || !isScalarRType rt then none
+          else some (IRExpr.binOp BinOp.add le re, lt)
   | .expr e =>
       match exprToIR env e with
       | none => none
