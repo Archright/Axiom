@@ -11,6 +11,7 @@ import core/trusted/verification_model_types
 import core/trusted/verification_result_types
 import core/trusted/candidate_evidence
 import core/types/solver_types
+import core/types/obligation_evidence
 import verification/obligation_discharger
 import core/trusted/ir_to_smt
 import verification/counterexample_replay
@@ -159,11 +160,24 @@ proc validateCounterexample*(validator: CounterexampleValidator; model: Verifica
   if pre.len == 0:
     return cvUnresolved
   let negPost = negatedPostconditionSmt(model)
-  let script =
-    (if decls.len > 0: decls & "\n" else: "") &
-    "(assert " & pre & ")\n" &
-    "(assert " & negPost & ")\n" &
-    "(check-sat)\n"
+  # Bind the candidate model itself, not merely the existential pre and not-post:
+  # a SAT answer for some unrelated state is not evidence for THIS witness.
+  var modelConstraints: seq[string] = @[]
+  for b in parseModelBindings(candidate.model):
+    if b.name.len == 0 or "->" in b.sort:
+      continue
+    for st in model.semantic.states:
+      if st.name == b.name:
+        modelConstraints.add("(= " & b.name & " " & b.value & ")")
+        break
+  if modelConstraints.len == 0:
+    return cvUnresolved
+  var script = if decls.len > 0: decls & "\n" else: ""
+  script.add("(assert " & pre & ")\n")
+  script.add("(assert " & negPost & ")\n")
+  for constraint in modelConstraints:
+    script.add("(assert " & constraint & ")\n")
+  script.add("(check-sat)\n")
   let outcome = validator.discharger.discharge(script)
   if outcome.passed:
     cvSpurious

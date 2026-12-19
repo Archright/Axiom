@@ -97,6 +97,14 @@ proc main() =
     doAssert claim.outcome == clInvalidEvidence
 
   block:
+    # The replay predicate must be the adopted canonical clause, not an
+    # arbitrary string supplied by the replay producer.
+    var wrongPredicate = good
+    wrongPredicate.declaredPredicate = "(iff (is_f64 n) true)"
+    let claim = deriveClaim(ctx(makeBundle(spec, wrongPredicate), spec, psReplayCounterexample), apV1)
+    doAssert claim.outcome == clInvalidEvidence
+
+  block:
     var disagree = good
     disagree.replayVerdict = "rvDisagree"
     let claim = deriveClaim(ctx(makeBundle(spec, disagree), spec, psReplayCounterexample), apV1)

@@ -108,7 +108,8 @@ func validateEvidence*(bundle: EvidenceBundle): EvidenceValidity {.raises: [].} 
   if spec.canonicalSpecIR.len == 0:
     return evInvalid          # corrupt/missing spec identity -> INVALID_EVIDENCE
   if bundle.facts.replay.result.len > 0:
-    if replayWitnessValid(bundle.facts.replay):
+    let r = bundle.facts.replay
+    if replayWitnessValid(r) and r.declaredPredicate in spec.canonicalSpecIR:
       return evValid
     return evInvalid
   if bundle.facts.solver.solverIdentity.len == 0 and bundle.facts.solver.smtHash.len == 0:
