@@ -69,7 +69,7 @@ FROZEN 열거 대상과 근거:
 | `config.nims` | 빌드 입력 주입 (§-1 importEncapsulation 동결) |
 | `config/repository_surface.json` | 본 정책 자신 |
 | `config/trusted_writer_set.json` | `contents: write` 를 가질 수 있는 workflow 집합 (ADR-0022) |
-| `config/executor_authority.json` | mint-domain TrustedExecutorSet (ADR-0021 D7) |
+| `config/executor_authority.json` | Retired from the FROZEN enumeration at v121 (DEBT#484) and kept as an exact CONTROLLED registration: historical ADR-0021 D7 mint-domain TrustedExecutorSet, still a merge_admission trustSurface member and an architect CODEOWNERS path, so the governed re-anchor body PR runs under the normal trust-surface lane. |
 | `config/app_landing_binding.json` | Retired: **historical record** of the Landing App CAS lane (ADR-0041). It carries no runtime mutation authority (`status: RETIRED`; live authority is GitHub native MERGE + merge queue) and is **not** a FROZEN enumeration target: it is absent from `classes.FROZEN` and `frozenExceptions` and resolves to default PRODUCT (DEBT#579 correction, 2026-12-14). |
 | `config/publication_scope.json` | 발행 허용 범위 결합 |
 | `config/policy/**` | 정책 임계값·상태 기록 (epoch manifest, merge admission 등) |
@@ -999,3 +999,19 @@ body PR and manual payload are not substitutes.
 
 If the body is abandoned while v119 is open, close the exception in a newer
 policy-only amendment without changing the live workflow.
+
+
+## Appendix - v121 amendment (2026-12-19, DEBT#484)
+
+The body PR restores the mint-domain TrustedExecutorSet checker and re-anchors
+`config/executor_authority.json` to the live executor blob. That path was
+listed in `classes.FROZEN` under the v51 trust listing, which made the
+governed trust-surface lane unpushable without the accepted-risk bypass. v121
+moves only this exact path from `classes.FROZEN` to `classes.CONTROLLED`.
+
+The App trust-surface manifest does not list this path, the path remains a
+member of the `merge_admission.json` trustSurface (architect CODEOWNERS), and
+its blob identity is still tracked by that lane. No other class, exception,
+rule, selfAmendment path, required check, or merge authority changes. The
+base policy (v120) binds this amendment; the body change lands in a separate
+PR against the merged v121 base.
