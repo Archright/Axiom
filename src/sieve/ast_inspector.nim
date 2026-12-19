@@ -16,15 +16,11 @@ export ast_inspector
 
 proc inspectAstNodeSafe*(sourceCode: string; funcName: string = "";
     unsatVars: seq[string] = @[]): AstInspectionResult =
-  ## Safe wrapper: parse source → inspect AST. Returns empty result on parse failure.
-  ## Cast justification (I/O boundary): parseNimRes is a proc — it invokes
-  ## tree-sitter CLI via temp file (parseWithTreeSitter), which is side-effectful.
-  ## The cast is the I/O boundary seal: once parsing succeeds, all downstream
-  ## work (inspectAstNodeP) is pure func. No external state mutation escapes.
-  ## [SEE: nim_effect_system_quirks.md §9.1]
+  ## Safe wrapper: parse source then inspect AST. Returns empty result on parse failure.
+  ## The enclosing proc is the I/O boundary: parseNimRes may invoke tree-sitter
+  ## via a temp file, and downstream inspectAstNodeP is pure func.
   var parseRes: Result[PNode, string]
-  {.cast(noSideEffect).}:
-    parseRes = parseNimRes(sourceCode)
+  parseRes = parseNimRes(sourceCode)
   if parseRes.isErr:
     return AstInspectionResult()
   inspectAstNodeP(parseRes.get(), funcName, unsatVars)
