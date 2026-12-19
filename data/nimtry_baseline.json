@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "created": "2026-12-19T23:47:33+09:00",
-  "total_violations": 1235,
+  "created": "2026-12-20T00:29:36+09:00",
+  "total_violations": 1233,
   "by_severity": {
-    "warning": 1053,
+    "warning": 1051,
     "error": 182
   },
   "violations": [
@@ -22,24 +22,24 @@
       "severity": "warning"
     },
     {
-      "id": "96787e379da4d38d18b1ea238581608136b53c3be03e887d1c1f1ed7a45fb69a",
+      "id": "2a38a54e951915a131c23cbb5a7ee5e37c5fc49059e08c9e078a27daae50bb98",
       "rule": "SOLID",
       "file": "src/cli/action_plan_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:21 function axCommandHelpEntries spans 162 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:21 function axCommandHelpEntries spans 157 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "fb8879cdef9d7a4cbbd6e78697211ba8c27d9a2d8be27151cbe7e9336a7887f4",
+      "id": "ccdfff2db9362669685a6335fc90a6523bdfdf9f5ec6a96d2d2d4c194e4fcedf",
       "rule": "SOLID",
       "file": "src/cli/action_plan_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:194 function parseAxSubcommandKind spans 68 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:189 function parseAxSubcommandKind spans 66 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "409a522f4730e95bf417f8f564e03b54ebd4447d99d37510a93eecb89e89b34b",
+      "id": "7befe08022ab60f1f5b23a67a93f6bad0a0c4587d85a564cd0f3963d6bd3a4f0",
       "rule": "SOLID",
       "file": "src/cli/action_plan_cli.nim",
-      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:312 function planAxActions spans 127 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:305 function planAxActions spans 124 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -684,13 +684,6 @@
       "rule": "SOLID",
       "file": "src/core/boundary/private/boundary_phases.nim",
       "detail": "[soc-surface-area] src/core/boundary/private/boundary_phases.nim:31 function walk spans 59 effective SLOC (max 50)",
-      "severity": "warning"
-    },
-    {
-      "id": "e59c171930b248aebacad8d53fe4af563da4ab3823846b99e67ee7c6b722ebe6",
-      "rule": "SOLID",
-      "file": "src/core/boundary/private/boundary_phases.nim",
-      "detail": "[soc-surface-area] src/core/boundary/private/boundary_phases.nim:109 function discoverFunction spans 51 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -1362,7 +1355,7 @@
       "id": "119d8646a8f7de089cbfbbd427364e7ecd573b44a1a0033b93d8c6400e456c27",
       "rule": "SOLID",
       "file": "src/core/topology/lock.nim",
-      "detail": "[soc-surface-area] src/core/topology/lock.nim:43 function parseTopologyLockJson spans 57 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/core/topology/lock.nim:44 function parseTopologyLockJson spans 57 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -2986,7 +2979,7 @@
       "id": "2a194c1a075be01cf950884eb82c7f1a0ea42a6cadf197bc27a12731497cb82b",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/private/request_builder.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/private/request_builder.nim:152 function buapBuildUapRequest spans 70 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/private/request_builder.nim:149 function buapBuildUapRequest spans 70 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3371,28 +3364,28 @@
       "id": "c7111aa5a321280af1b78aa93ed53de75b2ab0104e9d520ee8e81bc8ea34c65e",
       "rule": "SOLID",
       "file": "src/verification/kernel_reexecution.nim",
-      "detail": "[soc-surface-area] src/verification/kernel_reexecution.nim:324 function declaredTheorems spans 53 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/kernel_reexecution.nim:325 function declaredTheorems spans 53 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "3a42ebada72cc6a50f555c5e352dd8e1e717915c20478c50be53885de0364370",
       "rule": "SOLID",
       "file": "src/verification/kernel_reexecution.nim",
-      "detail": "[soc-surface-area] src/verification/kernel_reexecution.nim:695 function kernelObservationValidationError spans 51 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/kernel_reexecution.nim:696 function kernelObservationValidationError spans 51 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "83024a08c84bd7fde093af7fb1bf1e916f3363f2bac6b159134e5f646f18b414",
       "rule": "SOLID",
       "file": "src/verification/kernel_reexecution.nim",
-      "detail": "[soc-surface-area] src/verification/kernel_reexecution.nim:1325 function checkLeanWithLeanChecker spans 51 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/kernel_reexecution.nim:1322 function checkLeanWithLeanChecker spans 51 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "dd1caa102d1954334feba02e3fee36a090d1fbf90c7ac13c025b19f0634dd925",
       "rule": "SOLID",
       "file": "src/verification/kernel_reexecution.nim",
-      "detail": "[soc-surface-area] src/verification/kernel_reexecution.nim:1422 function reexecuteLeanObservedKernel spans 86 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/kernel_reexecution.nim:1419 function reexecuteLeanObservedKernel spans 86 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4604,13 +4597,6 @@
       "rule": "SOLID",
       "file": "src/core/bmc/bmc_engine.nim",
       "detail": "[solid-ocp] src/core/bmc/bmc_engine.nim has 16 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
-      "severity": "warning"
-    },
-    {
-      "id": "d747d1736dc3c14046e9654e7eca619008266219d0aa91707e1d5f23df3e57da",
-      "rule": "SOLID",
-      "file": "src/core/bmc/bmc_generic.nim",
-      "detail": "[solid-ocp] src/core/bmc/bmc_generic.nim has 18 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance",
       "severity": "warning"
     },
     {
