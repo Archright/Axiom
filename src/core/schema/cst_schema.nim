@@ -38,7 +38,7 @@ proc `$`*(p: FilePath): string {.raises: [].} =
   string(p)
 proc `==`*(a, b: FilePath): bool {.raises: [].} =
   string(a) == string(b)
-proc initCstSpan*(start, endPos: uint32): CstSpan {.raises: [].} =
+proc initCstSpan*(start, endPos: uint32): CstSpan {.noSideEffect, raises: [].} =
   CstSpan(start: start, endPos: endPos)
 type
   CstNodeKind* = enum
