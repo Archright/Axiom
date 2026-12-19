@@ -50,12 +50,14 @@ Purity and raises verdicts never use source text, comments, pragma markers, whit
    - `include "<absolute target path>"` (relative path from probe directory).
    - For each candidate name: `when declared(\`name\`): when compiles(auditOne(\`name\`)): auditOne(\`name\`) else: auditSkip(\`name\`)`.
 5. **Compiler probe execution**: `nim check` with fixed flags:
-   `--hints:off --warnings:off --warningAsError:off --skipParentCfg --skipProjCfg --styleCheck:off --errorMax:20 --experimental:caseStmtMacros --maxLoopIterationsVM:100000000 --threads:on --mm:arc -d:ssl --path:<tree> --path:<tree>/src --path:<tree>/tools -d:AXIOM_ENFORCE_GATE_PRAGMAS=1 -d:axiomProjectPath=<tree> --import:core/lint/discard_result_linter --nimcache:<probeDir>` plus the toolchain root and pinned nimble package paths plus `--path:<target directory>`.
+   `--hints:off --warnings:off --warningAsError:off --skipParentCfg --skipProjCfg --skipUserCfg --styleCheck:off --errorMax:20 --experimental:caseStmtMacros --maxLoopIterationsVM:100000000 --threads:on --mm:arc -d:ssl --path:<tree> --path:<tree>/src --path:<tree>/tools -d:AXIOM_ENFORCE_GATE_PRAGMAS=1 -d:axiomProjectPath=<tree> --import:core/lint/discard_result_linter --nimcache:<probeDir>` plus the toolchain root and pinned nimble package paths plus `--path:<target directory>`.
+   In check mode the baseline is loaded before any candidate probe runs. Module sources are snapshotted before probing; R4 scans that snapshot and the tree digest plus baseline bytes are verified unchanged after probes (a change is INDETERMINATE).
    `--jobs` (default `min(8, CPU count)`) and `--timeout` (default 180000 ms) affect parallelism only; results are sorted independently of completion order.
 6. **Classification**:
    - Probe success: `rowsToViolations` considers only rows whose defining file belongs to the probe's include closure and that have a body. `nseCast` rows are excluded from R1/R3 (escape hatches are never laundered into `func`). `nskProc && noSE` -> R1. `noSE && raises non-empty && raisesPragma == "none"` -> R3.
    - Probe failure: R2 (`module`).
    - Skipped candidate: `errorStubs` member -> `NegativeContract`; otherwise R2 (`symbol:<name>`).
+   - Probe stdout validation: candidate compile-time code runs in the compiler process and may echo to stdout, so every oracle-prefixed line must name an expected candidate, carry a valid row shape, and never mark one candidate both judged and skipped. Any violation makes the run INDETERMINATE instead of trusting the output.
    - R4: `findUnapprovedCasts` scans every collected module source (count per-file unapproved `cast(noSideEffect)` sites).
 7. **Baseline metadata**: before observation, compute `tree_digest` (SHA-256 over sorted scanned module paths + contents) and `source_head` (`git rev-parse HEAD` of the measured tree; empty for non-git trees).
 
@@ -96,7 +98,7 @@ func_first_gate [--check | --update-baseline] [--tree <path>] [--baseline <path>
 
 - exit 0: no regression
 - exit 1: regression (new fingerprint, count increase, negative-contract mismatch)
-- exit 2: indeterminate (missing tree, missing/empty `src/core`, missing/invalid/schema-mismatched baseline, compiler version mismatch, missing compiler, probe timeout, bad arguments)
+- exit 2: indeterminate (missing tree, missing/empty `src/core`, missing/invalid/schema-mismatched baseline, compiler version mismatch, missing compiler, probe timeout, probe output integrity failure, tree or baseline changed during probes, bad arguments)
 
 **Stage-model caveat**: this gate compiles candidate tree sources with the Nim compiler, executing candidate compile-time code. It must not be placed in the admission-check attest stage where a B-built judge judges the candidate as DATA ONLY. Place it in a build-capable static gate lane (`local-verify-static-ci`, etc.). `--tree`/`--baseline` separation exists for local/development use and explicit separate baseline checkouts; it is not an attestation stamp.
 
