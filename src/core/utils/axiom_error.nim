@@ -50,7 +50,7 @@ func z3Error*(msg: string): AxiomError {.raises: [].} =
   newAxiomError(ekZ3, msg)
 func gateError*(msg: string): AxiomError {.raises: [].} =
   newAxiomError(ekGate, msg)
-proc `$`*(err: AxiomError): string {.raises: [].} =
+func `$`*(err: AxiomError): string {.raises: [].} =
   result = "[" & $err.kind & "] " & err.message
   if err.file.len > 0:
     result &= " (" & err.file

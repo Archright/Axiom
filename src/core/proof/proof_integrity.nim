@@ -54,7 +54,7 @@ type
     noObligationLegitimate    ## expectedObligation := false — no unmet scope contract
     noObligationScopeMismatch ## expectedObligation := true but CHC derived zero obligations
 
-proc classifyNoObligation*(expectedObligation: bool): NoObligationClass =
+func classifyNoObligation*(expectedObligation: bool): NoObligationClass =
   if expectedObligation:
     noObligationScopeMismatch
   else:

@@ -96,7 +96,7 @@ proc initParserUtils*() {.raises: [].} =
   configRef.errorMax = high(int)
 
 # ── Byte Offset Helpers (for CST surgical editor replacement) ──────
-proc buildLineOffsetTable*(source: string): seq[int] {.raises: [].} =
+func buildLineOffsetTable*(source: string): seq[int] {.raises: [].} =
   ## Build a table mapping line number (1-indexed) to byte offset of line start.
   ## O(N) scan, O(1) lookup.
   result = @[0]
@@ -104,7 +104,7 @@ proc buildLineOffsetTable*(source: string): seq[int] {.raises: [].} =
     if ch == '\n':
       result.add(i + 1)  # +1 because next line starts after \n
 
-proc lineInfoToByteOffset*(info: TLineInfo; lineStarts: seq[int]): int {.raises: [].} =
+func lineInfoToByteOffset*(info: TLineInfo; lineStarts: seq[int]): int {.raises: [].} =
   ## Convert TLineInfo (line, col) to exact byte offset in source.
   ## Returns -1 if line is out of range.
   let lineIdx = int(info.line) - 1
@@ -112,7 +112,7 @@ proc lineInfoToByteOffset*(info: TLineInfo; lineStarts: seq[int]): int {.raises:
     return -1
   result = lineStarts[lineIdx] + int(info.col)
 
-proc byteOffsetToLineInfo*(offset: int; source: string; lineStarts: seq[int]): TLineInfo {.raises: [].} =
+func byteOffsetToLineInfo*(offset: int; source: string; lineStarts: seq[int]): TLineInfo {.raises: [].} =
   ## Reverse conversion: byte offset to TLineInfo.
   ## Returns TLineInfo with line/col set (fileIndex = 0).
   for i, start in lineStarts:

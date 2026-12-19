@@ -48,13 +48,13 @@ func tick*(clk: var DeterministicClock) {.inline, noSideEffect.} =
   clk.mono += clk.tickStep
   clk.wall += clk.tickStep div 1_000_000_000
 
-proc tick*(clk: var SystemClock) {.inline, tags: [IOEffect, TimeEffect].} =
+func tick*(clk: var SystemClock) {.inline, tags: [IOEffect, TimeEffect].} =
   ## SystemClock은 하드웨어가 알아서 흐름. Zero-overhead no-op.
   discard
 
 # ── 생성자 (I/O boundary) ──
 
-proc systemClock*(): SystemClock {.inline, tags: [IOEffect].} =
+func systemClock*(): SystemClock {.inline, tags: [IOEffect].} =
   SystemClock()
 
 func deterministicClock*(wall, mono: int64;

@@ -109,7 +109,7 @@ func evalWhen*(n: PNode; ctx: WhenContext): WhenCondition {.raises: [].} =
     else: return whenFalse
   whenUnknown
 
-proc extractEffectiveSourceSpansCtx*(n: PNode; ctx: WhenContext): Result[seq[(int, int)], UnknownReason] {.raises: [], axiomDecision(
+func extractEffectiveSourceSpansCtx*(n: PNode; ctx: WhenContext): Result[seq[(int, int)], UnknownReason] {.raises: [], axiomDecision(
   id = "DECISION-0007",
   reason = "Source-oriented span extraction with WhenContext-aware branch selection for EffectiveSLOC; policy version: " & EffectiveSlocPolicyVersion,
   adr = "docs/spec/effective_sloc.md",

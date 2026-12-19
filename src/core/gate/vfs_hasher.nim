@@ -17,7 +17,7 @@ import checksums/sha2
 import core/axiom_pragmas
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc toHex(digest: ShaDigest_256): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func toHex(digest: ShaDigest_256): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Convert raw SHA-256 digest to lowercase hex string.
   const hexChars = "0123456789abcdef"
   result = newString(64)

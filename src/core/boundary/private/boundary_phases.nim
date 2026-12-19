@@ -221,7 +221,7 @@ func detectEffects*(ctx: var BoundaryContext) {.raises: [].} =
 
 # ── Phase 2b: Constraint Computation ──
 
-proc computeConstraints*(ctx: var BoundaryContext) {.raises: [].} =
+func computeConstraints*(ctx: var BoundaryContext) {.raises: [].} =
   ## Compute boundary constraints for each parameter.
   # Path conditions
   if not ctx.parseFailed and not ctx.fnNode.isNil:

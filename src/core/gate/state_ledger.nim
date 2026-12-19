@@ -196,7 +196,7 @@ func ledgerFileExists*(repoRoot: string): bool {.inline, raises: [].} =
   ## Returns true iff the file exists on disk.
   posixAccess(cstring(getLedgerPath(repoRoot)), 0) == 0  # F_OK == 0
 
-proc openLedger*(repoRoot: string): ptr GateLedger {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func openLedger*(repoRoot: string): ptr GateLedger {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Open the ledger file via mmap read-only.
   ## Validates magic, version, and CRC32 integrity.
   ## Returns nil if validation fails or file doesn't exist.
@@ -241,7 +241,7 @@ proc openLedger*(repoRoot: string): ptr GateLedger {.axiomEffect: IOEffect, tags
 
   result = p
 
-proc closeLedger*(ledger: ptr GateLedger) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func closeLedger*(ledger: ptr GateLedger) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Unmap the ledger. After this call, the pointer is invalid.
   if ledger != nil:
     discard munmap(ledger, csize_t(LedgerTotalSize))

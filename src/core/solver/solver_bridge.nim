@@ -155,14 +155,14 @@ func generateReport*(report: VerificationReport): string {.raises: [].} =
 import std/os
 import core/solver/z3_telemetry
 
-proc toGithubAnnotation*(res: VerificationResult): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func toGithubAnnotation*(res: VerificationResult): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if res.success:
     result = &"::notice file={res.targetProc}::[VERIFIED] {res.kind} passed in {res.durationMs:.0f}ms"
   else:
     let detail = if res.kind == vkZ3BMC: res.counterexample.get("") else: res.message
     result = &"::error file={res.targetProc}::[FAILED] {res.kind} verification failed: {detail}"
 
-proc toJson*(res: VerificationResult): JsonNode {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func toJson*(res: VerificationResult): JsonNode {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   result = %*{
     "targetProc": res.targetProc,
     "kind": $res.kind,

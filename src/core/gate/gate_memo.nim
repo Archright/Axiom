@@ -62,11 +62,11 @@ func receiptConfirmsPass*(contextId, currentTree, receiptTree: string;
   currentTree.len > 0 and tree == currentTree and
     tree == receiptTree and receiptFailedCount == 0
 
-proc casSubdir*(ca: CasAddress): string {.inline, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func casSubdir*(ca: CasAddress): string {.inline, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## The 2-char directory prefix (hash[:2]).
   string(ca)[0..1]
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc casFilename*(ca: CasAddress): string {.inline, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func casFilename*(ca: CasAddress): string {.inline, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## The 62-char filename portion (hash[2:]).
   string(ca)[2..^1]
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
@@ -74,11 +74,11 @@ func casPath*(epochDir: string; ca: CasAddress): string {.inline, raises: [].} =
   ## Full CAS path: epochDir / hash[:2] / hash[2:]
   epochDir / ca.casSubdir() / ca.casFilename()
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc computeCasAddress*(content: string): CasAddress {.inline, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func computeCasAddress*(content: string): CasAddress {.inline, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Compute SHA-256 of content and return as CasAddress.
   CasAddress(hash_kernel.sha256Hex(content))
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc isValid*(ca: CasAddress): bool {.inline, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func isValid*(ca: CasAddress): bool {.inline, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## True if the address is a valid 64-char hex string.
   string(ca).len == 64
 
@@ -369,7 +369,7 @@ proc computeMerkleRootFromPaths*(paths: seq[string]): string {.axiomEffect: IOEf
           files.add(f)
   computeMerkleRoot(files)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc memoPath*(gateId: string; epoch: int): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func memoPath*(gateId: string; epoch: int): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   GateMemoBaseDir / "epoch_" & $epoch & "/" & gateId & ".json"
 var cachedEpoch {.threadvar.}: int
 var epochInitialized {.threadvar.}: bool
@@ -605,7 +605,7 @@ func classifyStructuredMemoOutcome*(passed: bool; category: FailureCategory;
   moVerdictFail
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc parseFindingsFromOutput*(output: string): seq[MemoFinding] {.raises: [].} =
+func parseFindingsFromOutput*(output: string): seq[MemoFinding] {.raises: [].} =
   ## Extract structured finding coordinates from gate output at memo-write
   ## time (DEBT#471). Recognizes coordinate lines of the shape
   ##   <path>:<line>[:<col>] [separator] [detail]
@@ -712,7 +712,7 @@ proc loadLegacyGateMemo*(gateId: string; epoch: int): Option[GateMemoEntry] =
 # Internal: parse GateMemoEntry from JSON content (shared by CAS and legacy)
 # ---------------------------------------------------------------------------
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc parseMemoEntry(j: JsonNode): Option[GateMemoEntry] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func parseMemoEntry(j: JsonNode): Option[GateMemoEntry] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Parse a memo entry from JSON. Pure content-addressed: no time-based expiry.
   ## Cache validity is determined solely by compositeLockHash match in the caller.
   ## Only outcomes on the verdict axis are reusable; moNotEvaluated (an
@@ -786,7 +786,7 @@ proc loadMemoIndex*(epochDir: string): MemoIndex {.axiomEffect: IOEffect, tags: 
         continue
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc lookupMemo*(index: MemoIndex; gateId, compositeLockHash: string): Option[GateMemoEntry] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func lookupMemo*(index: MemoIndex; gateId, compositeLockHash: string): Option[GateMemoEntry] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## O(1) lookup by (gateId, compositeLockHash) compound key.
   ## Multi-entry: each distinct (gateId, lockHash) pair is independently
   ## addressable within one epoch (no last-walk-wins collapse).

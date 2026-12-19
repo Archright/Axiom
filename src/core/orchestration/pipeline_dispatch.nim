@@ -207,7 +207,7 @@ const DispatchTable: array[PipelineCommand, StageHandler] = [
 
 # ── Stage Handlers ──────────────────────────────────────────────────────────
 
-proc createDefaultPipelineDispatch*(): PersonaDispatchFn =
+func createDefaultPipelineDispatch*(): PersonaDispatchFn =
   ## Factory: returns a PersonaDispatchFn that routes PipelineCommand values
   ## to the correct stage handler via compile-time dispatch table.
   ## DEBT#415: a fresh PersonaContext is allocated per invocation and captured by

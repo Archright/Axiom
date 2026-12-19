@@ -24,9 +24,9 @@ type
 
 # JSON serialization helpers for Smart Types
 func `%`*(x: CurrentRunVerified): JsonNode = %(int(x))
-proc `%`*(x: TotalKernelCount): JsonNode = %(int(x))
-proc `%`*(x: ASIRatio): JsonNode = %(toFloat(x))
-proc `%`*(x: VerifiedKernelRatio): JsonNode = %(toFloat(x))
+func `%`*(x: TotalKernelCount): JsonNode = %(int(x))
+func `%`*(x: ASIRatio): JsonNode = %(toFloat(x))
+func `%`*(x: VerifiedKernelRatio): JsonNode = %(toFloat(x))
 
 # Safe division — returns Smart Type
 func `/`*(num: CurrentRunVerified, den: TotalKernelCount): VerifiedKernelRatio =

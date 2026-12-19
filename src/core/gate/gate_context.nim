@@ -8,18 +8,18 @@ type
     result*: GateResult
     verified*: bool
 
-proc initGateContext*(name: string): GateContext =
+func initGateContext*(name: string): GateContext =
   GateContext(name: name, result: grSkipped, verified: false)
 
-proc pass*(ctx: var GateContext) =
+func pass*(ctx: var GateContext) =
   ctx.result = grPass
   ctx.verified = true
 
-proc fail*(ctx: var GateContext, reason: string = "") =
+func fail*(ctx: var GateContext, reason: string = "") =
   ctx.result = grFail
   ctx.verified = true
 
-proc isVerified*(ctx: GateContext): bool =
+func isVerified*(ctx: GateContext): bool =
   ctx.verified
 
 template withGate*(gateName: string, body: untyped): untyped =
