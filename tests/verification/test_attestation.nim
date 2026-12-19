@@ -5,6 +5,7 @@ import core/crypto/hash_kernel
 import core/proof/proof_budget
 import core/results
 import core/trusted/solver_invocation
+import core/trusted/trust_authority_spec
 from infrastructure/certificate_attestation import verifyCertificateAttestation
 import verification/ledger_side_ref
 import verification/attestation_orchestrator
@@ -1235,10 +1236,12 @@ checkTrue("makeSubject rejects malformed headTreeDigest", badIdMade.isErr)
 # DEBT#484 history: this block used to be guarded on
 # `fileExists(tools/ci/verify_executor_membership.sh)` — the checker deleted
 # by the CI=0 cutover (ce92fc2d1, which also removed its attest.yml bind-step
-# consumer; no live equivalent exists under src/ or .github/) — so the suite
-# reported SUCCESS while executing ZERO assertions (Theater/Always-Pass).
-# The checker's contract is re-expressed here as a pure predicate so the
-# fixture-encoded trust transitions stay under real, fail-able assertions:
+# consumer) - so the suite reported SUCCESS while executing ZERO assertions
+# (Theater/Always-Pass). The contract now lives in the shared pure predicate
+# core/trusted/trust_authority_spec.executorMembershipFromText, consumed by
+# the restored Nim checker (tools/ci/verify_executor_membership.nim) and the
+# live issuance gate in src/cli/cert_cli.nim (runSignWitnessCli / runAttestCli).
+# The fixture-encoded trust transitions stay under real, fail-able assertions:
 #
 #   Trusted-state rule (ADR-0021 §4 / V-A'2): the trusted set is read ONLY
 #   from <main-root>/config/executor_authority.json — a hardcoded relative
@@ -1254,11 +1257,10 @@ checkTrue("makeSubject rejects malformed headTreeDigest", badIdMade.isErr)
 #         (missing main root, missing/unparsable set file, malformed blob
 #         or set entry) — also fail-closed
 #
-#   The CI-side artifacts (checker script + attest bind step) and the
-#   re-anchor of config/executor_authority.json trusted[] to the live
-#   executor blob remain the architect-gated DEBT#484 residual; this block
-#   pins the golden FIXTURE contract (data/golden/ci_preflight/
-#   executor_authority_manipulation/), not a live enforcement path.
+#   This block pins the golden FIXTURE contract (data/golden/ci_preflight/
+#   executor_authority_manipulation/) AND the live trust surface: the live
+#   setup-axiom-toolchain action blob (git hash-object of the working-tree
+#   action definition) must be a member of config/executor_authority.json.
 #
 #   Phase 0   fixture (main/phase0) = {E1}: E1-head issuance admitted,
 #             E2-head (not yet registered) and the ATTACKER blob denied —
@@ -1275,7 +1277,8 @@ checkTrue("makeSubject rejects malformed headTreeDigest", badIdMade.isErr)
 #   differ byte-wise from the main set — a copied file would make the teeth
 #   assertion prove nothing.
 #   The authoritative file (config/executor_authority.json in this checkout)
-#   is exercised directly: E1 is admitted and the attacker blob is denied.
+#   is exercised directly: E1 and the live action blob (E6) are admitted and
+#   the attacker blob is denied.
 # ---------------------------------------------------------------------------
 echo "=== P15: TrustedExecutorSet membership (V-A'2) + PR-head manipulation invariance (V-A'4) ==="
 let e1Blob = "65a3c58f305baf46dd9e044316b46a19ccd01ba7"
@@ -1283,38 +1286,22 @@ let e2Blob = "b1561094dd557c800d5e4a65f4e5fc70000621d0"
 let attackerBlob = "e7414d7b9835fa8c163579efb6867ee11c41c182"
 let fixRoot = repoRoot / "data" / "golden" / "ci_preflight" / "executor_authority_manipulation"
 
-proc isExecutorBlobOid(s: string): bool =
-  s.len == 40 and s.allCharsInSet({'0'..'9', 'a'..'f'})
-
 proc membershipVerdict(mainRoot, blob: string): tuple[code: int, outText: string] =
-  ## Pure re-expression of the deleted tools/ci/verify_executor_membership.sh
-  ## contract: 0 = member, 1 = denied (fail-closed), 2 = configuration error
-  ## (fail-closed). Reads ONLY <mainRoot>/config/executor_authority.json —
-  ## no config argument exists, so an untrusted PR head is unreachable.
-  const prefix = "verify_executor_membership: "
+  ## Test-side I/O wrapper over the shared pure predicate
+  ## (core/trusted/trust_authority_spec.executorMembershipFromText): 0 =
+  ## member, 1 = denied (fail-closed), 2 = configuration error (fail-closed).
+  ## Reads ONLY <mainRoot>/config/executor_authority.json -- no config
+  ## argument exists, so an untrusted PR head is unreachable.
+  const prefix = ExecutorMembershipPrefix
   if not dirExists(mainRoot):
     return (2, prefix & "main root '" & mainRoot & "' is not a directory")
   if not isExecutorBlobOid(blob):
     return (2, prefix & "malformed blob OID: '" & blob & "' (expected 40-hex)")
-  let setFile = mainRoot / "config" / "executor_authority.json"
+  let setFile = mainRoot / ExecutorAuthorityConfigRel
   if not fileExists(setFile):
     return (2, prefix & "trusted-set file missing: " & setFile)
-  var stripped: seq[string] = @[]
-  for line in readFile(setFile).splitLines():
-    stripped.add(if line.strip().startsWith("//"): "" else: line)
-  var trusted: seq[string] = @[]
-  try:
-    for entry in parseJson(stripped.join("\n"))["trusted"]:
-      if entry.kind != JString or not isExecutorBlobOid(entry.getStr()):
-        return (2, prefix & "malformed trusted-set entry in " & setFile &
-          " (configuration error)")
-      trusted.add(entry.getStr())
-  except CatchableError:
-    return (2, prefix & "cannot parse trusted set from " & setFile &
-      " (configuration error — fail closed)")
-  if blob in trusted:
-    return (0, prefix & "blob " & blob & " in trusted executor set")
-  (1, prefix & "blob " & blob & " not in trusted executor set (retired)")
+  let verdict = executorMembershipFromText(readFile(setFile), setFile, blob)
+  (verdict.code, verdict.message)
 
 proc bindVerdict(workspaceRoot, mainRoot, blob: string):
     tuple[code: int, outText: string] =
@@ -1393,19 +1380,44 @@ let rNoSet = membershipVerdict(p15NoSetRoot, e1Blob)
 checkEq("config-error: missing trusted-set file fails closed (verdict 2)", $rNoSet.code, "2")
 let rBadBlob = membershipVerdict($(fixRoot / "main" / "phase0"), "zz")
 checkEq("config-error: malformed blob OID fails closed (verdict 2)", $rBadBlob.code, "2")
+let p15BadJsonRoot = getTempDir() / ("ax_p15_badjson_" & runId)
+createDir(p15BadJsonRoot / "config")
+writeFile(p15BadJsonRoot / ExecutorAuthorityConfigRel, "{ not json")
+let rBadJson = membershipVerdict(p15BadJsonRoot, e1Blob)
+checkEq("config-error: unparsable trusted-set JSON fails closed (verdict 2)",
+  $rBadJson.code, "2")
+let p15BadEntryRoot = getTempDir() / ("ax_p15_badentry_" & runId)
+createDir(p15BadEntryRoot / "config")
+writeFile(p15BadEntryRoot / ExecutorAuthorityConfigRel,
+  "{\"trusted\": [\"not-an-oid\"]}")
+let rBadEntry = membershipVerdict(p15BadEntryRoot, e1Blob)
+checkEq("config-error: malformed trusted-set entry fails closed (verdict 2)",
+  $rBadEntry.code, "2")
 let rBindNoWorkspace = bindVerdict(fixRoot / "pr-head" / "absent", mainPhase0, e1Blob)
 checkEq("config-error: absent PR-head workspace fails closed (verdict 2)", $rBindNoWorkspace.code, "2")
 # (h) the authoritative trust surface itself: config/executor_authority.json
-#     in this checkout must parse under the same predicate and keep E1 while
-#     never admitting the attacker blob. (The live executor action blob is NOT
-#     asserted here — re-anchoring trusted[] to it is the architect-gated
-#     DEBT#484 residual.)
+#     in this checkout must parse under the same predicate, keep E1, admit the
+#     LIVE setup-axiom-toolchain action blob (E6 re-anchor), and never admit
+#     the attacker blob.
 let rLiveE1 = membershipVerdict(repoRoot, e1Blob)
 checkEq("live config/executor_authority.json admits the registered E1 executor (authoritative source parses)",
   $rLiveE1.code, "0")
 let rLiveAtt = membershipVerdict(repoRoot, attackerBlob)
 checkEq("live config/executor_authority.json denies the attacker blob (verdict 1)",
   $rLiveAtt.code, "1")
+let liveActionRel = ".github/actions/setup-axiom-toolchain/action.yml"
+let liveActionPath = repoRoot / liveActionRel
+checkTrue("live executor action file present in this checkout", fileExists(liveActionPath))
+var liveActionBlob = ""
+if fileExists(liveActionPath):
+  let (liveHashOut, liveHashCode) = execCmdEx("git hash-object " & liveActionRel,
+    options = {poUsePath, poStdErrToStdOut}, workingDir = repoRoot)
+  checkEq("git hash-object computes the live executor action blob", $liveHashCode, "0")
+  liveActionBlob = liveHashOut.strip()
+checkTrue("live executor action blob is a 40-hex OID", isExecutorBlobOid(liveActionBlob))
+let rLiveAction = membershipVerdict(repoRoot, liveActionBlob)
+checkEq("live config/executor_authority.json admits the live executor action blob (verdict 0)",
+  $rLiveAction.code, "0")
 
 # ---------------------------------------------------------------------------
 # P16 — witness-only golden (DEBT#464 S4 Phase 1a): `ax cert attest

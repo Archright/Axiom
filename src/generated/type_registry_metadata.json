@@ -4228,6 +4228,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "tuple[code: int; message: string]",
+      "module": "src/cli/cert_cli.nim",
+      "name": "enforceExecutorMembership",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[code: int; message: string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Int",
       "module": "src/cli/cert_cli.nim",
       "name": "exportCerts",
@@ -71576,6 +71590,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "ExecutorMembership",
+      "module": "src/core/trusted/trust_authority_spec.nim",
+      "name": "executorMembershipFromText",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ExecutorMembership",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/core/trusted/trust_authority_spec.nim",
       "name": "isAuthoritativeEffect",
@@ -71623,6 +71651,21 @@
       "ignorable": false,
       "leanType": "Bool",
       "module": "src/core/trusted/trust_authority_spec.nim",
+      "name": "isExecutorBlobOid",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/trusted/trust_authority_spec.nim",
       "name": "isTrustRelevantDerived",
       "negativeConstraints": [
         "result >= 0 is invalid — Bool is not numeric",
@@ -71646,6 +71689,20 @@
       "returnType": "PersistenceAuthority",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/trusted/trust_authority_spec.nim",
+      "name": "stripExecutorAuthorityComments",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,

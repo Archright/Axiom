@@ -2,7 +2,11 @@ import core/trusted/layer_declaration
 axiomLayer "trusted"
 {.push raises: [].}
 
+import std/json
+import std/options
 import std/strutils
+import core/json/json_utils
+import core/axiom_pragmas
 
 ## Trust Authority Specification — the single source of truth (SSOT) for the
 ## I7 TrustCommit authority model (Wave7A).
@@ -156,5 +160,97 @@ func isDerivedRepresentation*(path: string): bool {.inline.} =
     if path.contains(r):
       return true
   false
+
+# ---------------------------------------------------------------------------
+# TrustedExecutorSet membership contract (ADR-0021 D7 / ADR-0025 Amendment B)
+# ---------------------------------------------------------------------------
+## Pure issuance-time judgment over the trusted-set document text. Callers own
+## all filesystem I/O and root resolution (the trusted set is read ONLY from
+## the default-branch checkout, never from a PR head); this module provides ONE
+## parser for the CLI issuance gate (src/cli/cert_cli.nim), the standalone
+## checker (tools/ci/verify_executor_membership.nim), and the fixture tests,
+## so the live gate and the contract cannot drift.
+##
+## Verdict codes:
+##   0 -- blob is a member of the trusted executor set
+##   1 -- blob NOT a member (fail-closed denial; message names the set)
+##   2 -- configuration error (malformed blob OID, unparsable document, missing
+##        trusted[] array, malformed entry) -- also fail-closed.
+
+const
+  ExecutorAuthorityConfigRel* = "config/executor_authority.json"
+  ExecutorMembershipPrefix* = "verify_executor_membership: "
+
+type
+  ExecutorMembership* = object
+    code*: int       ## 0 member, 1 denied, 2 configuration error
+    message*: string
+
+func isExecutorBlobOid*(s: string): bool {.axiomDecision(
+  id = "DECISION-0841",
+  reason = "TrustedExecutorSet OID validation is a pure fail-closed predicate shared by the mint gate and checker",
+  adr = "docs/adr/0021-execution-authority.md",
+  introduced = "v121").} =
+  ## True iff `s` is a lowercase 40-hex git blob object id.
+  if s.len != 40:
+    return false
+  for ch in s:
+    if ch notin {'0'..'9', 'a'..'f'}:
+      return false
+  true
+
+func stripExecutorAuthorityComments*(raw: string): string =
+  ## Project away full-line `//` documentation comments before JSON parsing.
+  ## Only whole lines are stripped; inline `//` inside JSON stays a parse error.
+  var lines: seq[string] = @[]
+  for line in raw.splitLines():
+    if line.strip().startsWith("//"):
+      lines.add ""
+    else:
+      lines.add line
+  lines.join("\n")
+
+func executorMembershipFromText*(configText, sourceLabel, blob: string): ExecutorMembership {.axiomDecision(
+  id = "DECISION-0842",
+  reason = "TrustedExecutorSet membership judgment is a pure fail-closed predicate shared by the mint gate and checker",
+  adr = "docs/adr/0021-execution-authority.md",
+  introduced = "v121").} =
+  ## Judge `blob` against the trusted-set document text `configText`.
+  ## `sourceLabel` appears in diagnostic messages only; no file is read here.
+  if not isExecutorBlobOid(blob):
+    return ExecutorMembership(code: 2,
+      message: ExecutorMembershipPrefix & "malformed blob OID: '" & blob &
+        "' (expected 40-hex)")
+  let stripped = stripExecutorAuthorityComments(configText)
+  let parsed = parseJsonOpt(stripped)
+  if parsed.isNone:
+    return ExecutorMembership(code: 2,
+      message: ExecutorMembershipPrefix & "cannot parse trusted set from " &
+        sourceLabel & " (configuration error - fail closed)")
+  let doc = parsed.get()
+  if doc.kind != JObject or not doc.hasKey("trusted"):
+    return ExecutorMembership(code: 2,
+      message: ExecutorMembershipPrefix & "cannot parse trusted set from " &
+        sourceLabel & " (configuration error - fail closed)")
+  let entries = doc{"trusted"}
+  if entries.isNil or entries.kind != JArray:
+    return ExecutorMembership(code: 2,
+      message: ExecutorMembershipPrefix & "cannot parse trusted set from " &
+        sourceLabel & " (configuration error - fail closed)")
+  var trusted: seq[string] = @[]
+  for entry in entries:
+    if entry.kind != JString or not isExecutorBlobOid(entry.getStr()):
+      return ExecutorMembership(code: 2,
+        message: ExecutorMembershipPrefix &
+          "malformed trusted-set entry in " & sourceLabel &
+          " (configuration error)")
+    trusted.add entry.getStr()
+  if blob in trusted:
+    return ExecutorMembership(code: 0,
+      message: ExecutorMembershipPrefix & "blob " & blob &
+        " in trusted executor set")
+  ExecutorMembership(code: 1,
+    message: ExecutorMembershipPrefix & "blob " & blob &
+      " not in trusted executor set (retired)")
 
 {.pop.}

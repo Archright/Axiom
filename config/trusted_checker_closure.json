@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "51b10113e65a5f61a43f04ff0f6b45b507ddd9c9"
+      "sha": "281caa77c662f01b309d27b59e7545a9d0779b2e"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -2304,7 +2304,7 @@
     "src/core/trusted/trust_authority_spec.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "07dda2a2e6c93577eb5fb344e3fc106d292cc910"
+      "sha": "1a18817d449ac22b042d4f3c50c403ae9d7c799a"
     },
     "src/core/trusted/trust_commit.nim": {
       "mode": "100644",

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-12-19T08:25:24+09:00",
+  "created": "2026-12-19T11:21:52+09:00",
   "total_violations": 4185,
   "by_severity": {
     "warning": 3838,
@@ -256,14 +256,14 @@
       "id": "b820e7cfbc068cb8b4804dcdeef00db051a75c75854e5b4f9476fc0e1af9da81",
       "rule": "SOLID",
       "file": "src/cli/cert_cli.nim",
-      "detail": "[soc-surface-area] src/cli/cert_cli.nim:284 function reconcileCerts spans 197 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/cert_cli.nim:285 function reconcileCerts spans 197 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "008ac0c8148a4e5e7d5ffb5d07492497815795d4b73e725d57e56d46abaabd68",
       "rule": "SOLID",
       "file": "src/cli/cert_cli.nim",
-      "detail": "[soc-surface-area] src/cli/cert_cli.nim:933 function runWitnessOnlyCli spans 53 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/cert_cli.nim:934 function runWitnessOnlyCli spans 53 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -4222,10 +4222,10 @@
       "severity": "error"
     },
     {
-      "id": "639adb6c308333cc91b55224ba9e0119412954148021320ba835972b98369612",
+      "id": "f3d0e900691e4dc96d88c499f63a744705124c604b410a45a4fb689319fb4f43",
       "rule": "SOLID",
       "file": "src/core/trusted/trust_authority_spec.nim",
-      "detail": "[solid-srp] src/core/trusted/trust_authority_spec.nim: LCOM=0.7619047619047619 exceeds threshold 0.6 (low cohesion — SRP violation)",
+      "detail": "[solid-srp] src/core/trusted/trust_authority_spec.nim: LCOM=0.7777777777777778 exceeds threshold 0.6 (low cohesion — SRP violation)",
       "severity": "error"
     },
     {
