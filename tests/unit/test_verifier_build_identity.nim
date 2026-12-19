@@ -241,3 +241,43 @@ suite "verifier build identity (Phase 1B engineBuild)":
     var withoutMarker = certJson
     withoutMarker.delete("reuseContract")
     check reuseIdentityFromCert(withoutMarker).isNone
+
+  test "feature scope marker extends identity and round-trips cargoFeatures":
+    let base = V3IdentityState(
+      schemaVersion: "axiom.certificate.v3", modulePath: "src/m.nim",
+      functionName: "f", sourceHash: "s", irHash: "i", leanProposition: "p",
+      solverStatus: "unsat", status: "certGreen", winningStrategy: "lean-replay",
+      inputHash: "ih", solverInputDigest: "sid", solverResultDigest: "srd",
+      evidenceId: "e")
+    var defaultScoped = base
+    defaultScoped.featureScopeContract = CargoFeaturesContractV1
+    defaultScoped.cargoFeatures = canonicalCargoFeatures(@[])
+    var arbitrary = base
+    arbitrary.featureScopeContract = CargoFeaturesContractV1
+    arbitrary.cargoFeatures = canonicalCargoFeatures(@["arbitrary_precision"])
+    check compV3Identity(defaultScoped) != compV3Identity(base)
+    check compV3Identity(arbitrary) != compV3Identity(defaultScoped)
+    let certJson = %*{
+      "schemaVersion": "axiom.certificate.v3", "modulePath": "src/m.nim",
+      "functionName": "f", "sourceHash": "s", "irHash": "i",
+      "leanProposition": "p", "solverStatus": "unsat", "status": "certGreen",
+      "winningStrategy": "lean-replay", "inputHash": "ih",
+      "solverInputDigest": "sid", "solverResultDigest": "srd",
+      "evidenceId": "e",
+      "featureScopeContract": CargoFeaturesContractV1,
+      "cargoFeatures": %["arbitrary_precision"]
+    }
+    check v3IdentityFromJson(certJson) == compV3Identity(arbitrary)
+    check featureScopeProblem(certJson) == ""
+    check featureScopeProblem(%*{"schemaVersion": "axiom.certificate.v3"}) == ""
+    var stray = %*{"schemaVersion": "axiom.certificate.v3", "cargoFeatures": %[]}
+    check featureScopeProblem(stray).len > 0
+    var unsorted = certJson
+    unsorted["cargoFeatures"] = %*["z", "a"]
+    check featureScopeProblem(unsorted).len > 0
+    var duplicate = certJson
+    duplicate["cargoFeatures"] = %*["a", "a"]
+    check featureScopeProblem(duplicate).len > 0
+    var stripped = certJson
+    stripped.delete("featureScopeContract")
+    check v3IdentityFromJson(stripped) == compV3Identity(base)

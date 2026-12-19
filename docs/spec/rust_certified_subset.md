@@ -397,7 +397,11 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
      input (exit 3). No report, certificate or journal entry is issued for that refusal.
      Keep populated legacy roots for reading; use fresh state and vault paths to start a new
      run. Do not infer a feature set from an existing certificate or delete the binding.
-     The binding protects local writes; it is not a new field in a portable v3 certificate.
+     The binding protects local writes. Rust lane v3 certificates also carry the
+     additive, marker-conditional identity extension
+     `featureScopeContract: "cargofeatures-v1"` plus the sorted `cargoFeatures`
+     JSON array; the extension participates in `identityDigest`, while legacy or
+     non-Rust certificates without the marker keep their existing identity.
    - **Batch target manifest (amendment, 2026-12-13).** Without `--target`, the candidate set
      is exactly this `rust_targets` array in declaration order — the lock is the batch
      manifest, not an advisory list; no new flag and no separate manifest file are

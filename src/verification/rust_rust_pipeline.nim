@@ -812,7 +812,8 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
                           extractionLedger: Option[LedgerTransport] = none(LedgerTransport);
                           extractionLedgerRepo: string = "";
                           precomputedOutcome: Option[RustSubjectOutcome] = none(RustSubjectOutcome);
-                          precomputedLlbcRoot: JsonNode = nil): RustIssuanceRecord {.
+                          precomputedLlbcRoot: JsonNode = nil;
+                          cargoFeatures: Option[seq[string]] = none(seq[string])): RustIssuanceRecord {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## Drive ONE (llbcText, funcName, specPost) request through the existing
@@ -1100,6 +1101,7 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
     kaa = some(kaa),
     evidence = some(cleResult.get()),
     rustBoundedClaim = some(claim),
+    cargoFeatures = cargoFeatures,
     axiomVersion = axiomVersion)
   if not wrote:
     var detail = ""
