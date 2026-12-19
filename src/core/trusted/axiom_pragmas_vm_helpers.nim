@@ -268,7 +268,7 @@ func countNestingDepth*(node: NimNode, currentDepth: int = 0): int {.raises: [].
     for i in 0 ..< node.len:
       result = max(result, countNestingDepth(node[i], currentDepth))
 
-proc extractDebtParams(args: NimNode): DebtParams {.raises: [].} =
+func extractDebtParams(args: NimNode): DebtParams {.raises: [].} =
   if args.len == 0: return DebtParams(severity: sevMedium, valid: false)
   if args[0].kind != nnkStrLit:
     error("Axiom Pragma Error: first argument must be a static string debt ID.", args[0])

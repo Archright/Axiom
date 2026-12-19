@@ -26,7 +26,7 @@ proc findProjectRoot*(start: string): string {.compileTime.} =
     current = parent
 
 
-proc resolveProjectRoot*(): string {.compileTime.} =
+func resolveProjectRoot*(): string {.compileTime.} =
   # QUIRK(DEBT#453): currentSourcePath() returns string in const context;
   # wrapping in LogicalPath would break const evaluation and cascade into
   # widely-imported public APIs (enforceLayerImports, enforceLayer).

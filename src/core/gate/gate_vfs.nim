@@ -82,7 +82,7 @@ func vfsExec*(ctx: GateContext, cmd: string, args: seq[string]): SubprocessResul
 # ─── VFS Builders ────────────────────────────────────────────────────────────
 # These procs perform actual I/O and are the I/O boundary for this module.
 
-proc noopSubprocess*(cmd: string, args: seq[string]): SubprocessResult {.noSideEffect.} =
+func noopSubprocess*(cmd: string, args: seq[string]): SubprocessResult {.noSideEffect.} =
   ## Default no-op subprocess provider. Returns exit code 0 with empty output.
   SubprocessResult(exitCode: 0, output: "")
 

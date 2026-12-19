@@ -45,7 +45,7 @@ func isResultType(typeNode: NimNode): bool =
 # (2) skip flagging discard of calls matching those names.
 # ---------------------------------------------------------------------------
 
-proc collectDiscardableNames(node: NimNode; acc: var seq[string]) =
+func collectDiscardableNames(node: NimNode; acc: var seq[string]) =
   ## Recursively walk the AST and collect names of proc/func definitions
   ## that carry the {.discardable.} pragma. Works entirely with NimNode.
   if node.kind in {nnkProcDef, nnkFuncDef}:
@@ -63,7 +63,7 @@ proc collectDiscardableNames(node: NimNode; acc: var seq[string]) =
   for i in 0 ..< node.len:
     collectDiscardableNames(node[i], acc)
 
-proc extractCallTargetName(call: NimNode): string =
+func extractCallTargetName(call: NimNode): string =
   ## Extract the proc name from a call/expression node.
   ## Handles bare identifiers, dot-expressions (mod.proc), and calls.
   case call.kind
@@ -78,7 +78,7 @@ proc extractCallTargetName(call: NimNode): string =
   else:
     result = ""
 
-proc scanForDiscardResultViolations(n: NimNode; discardableProcs: openArray[string]) =
+func scanForDiscardResultViolations(n: NimNode; discardableProcs: openArray[string]) =
   ## Flags `discard <expr>` where `<expr>` has a Result-returning type,
   ## UNLESS the expression is a call to a proc marked {.discardable.}
   ## OR the discard carries a {.bestEffort.} pragma (compile-time exempt).

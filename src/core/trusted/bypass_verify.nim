@@ -21,7 +21,7 @@ import ed25519
 # ── Emergency Bypass Check ────────────────────────────────────────────────────
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc isEmergencyBypass*(): bool {.raises: [].} =
+func isEmergencyBypass*(): bool {.raises: [].} =
   ## Check if AXIOM_EMERGENCY_NO_VERIFY=1 environment variable is set.
   ## Returns true only if the value is "1" or "true" (case-insensitive).
   ## Returns false on any error (Fail-Closed principle).

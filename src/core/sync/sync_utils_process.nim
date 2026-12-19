@@ -254,7 +254,7 @@ proc getCurrentThreadId*(): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, I
 # argument, so routing AT_FDCWD there (as a naive "dirfd" would) is
 # wrong and fails with EINVAL even on filesystems that support the
 # exchange itself.
-proc renameat2Exchange*(oldpath, newpath: cstring): cint {.
+func renameat2Exchange*(oldpath, newpath: cstring): cint {.
   axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Swap two paths atomically via renameat2(2) with RENAME_EXCHANGE.
   ## Returns 0 on success, nonzero errno-style on failure (or -1 when

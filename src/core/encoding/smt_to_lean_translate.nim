@@ -260,7 +260,7 @@ func translateZ3ProofTraceToLeanTactics*(proofTrace: string): seq[string] {.rais
 
 ## Extract Z3 proof trace from solver stdout.
 ## When proof=true is enabled, the trace follows the 'unsat' line as an s-expression.
-proc extractZ3ProofTrace*(stdoutText: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func extractZ3ProofTrace*(stdoutText: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let lines = stdoutText.strip().splitLines()
   var inProof = false
   for line in lines:

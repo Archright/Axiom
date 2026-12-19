@@ -123,7 +123,7 @@ func rebuildSymbolIndex*(engine: var MerkleQueryEngine) {.raises: [].} =
 
 # ─── Merkle Root ────────────────────────────────────────────────────────────
 
-proc computeMerkleRoot*(engine: var MerkleQueryEngine): string {.raises: [].} =
+func computeMerkleRoot*(engine: var MerkleQueryEngine): string {.raises: [].} =
   ## Compute Merkle root over all file content hashes.
   ## Sorted file paths ensure determinism across platforms.
   var hashes: seq[string] = @[]

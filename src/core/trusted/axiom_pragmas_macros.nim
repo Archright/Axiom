@@ -6,7 +6,7 @@ import core/utils/constants
 template axiomGate*(gateId: static string) {.pragma.}
 template axiom*(val: untyped = "") {.pragma.}
 
-proc hasAxiomPragma*(node: NimNode): bool {.raises: [].} =
+func hasAxiomPragma*(node: NimNode): bool {.raises: [].} =
   if node.kind notin {nnkProcDef, nnkFuncDef, nnkTemplateDef}:
     return false
   let pragma = node.pragma
@@ -19,7 +19,7 @@ proc hasAxiomPragma*(node: NimNode): bool {.raises: [].} =
       return true
   return false
 
-proc extractAxiomStrings*(node: NimNode): tuple[smt, lean: string] {.raises: [].} =
+func extractAxiomStrings*(node: NimNode): tuple[smt, lean: string] {.raises: [].} =
   result = ("", "")
   let pragma = node.pragma
   if pragma.kind == nnkEmpty:
@@ -62,7 +62,7 @@ func extractAxiomSpec*(node: NimNode): tuple[pre, post: seq[NimNode], smt, lean:
               if arg.len >= 2: result.post.add(unwrapParenExpr(arg[1]))
             else: discard
 
-proc applyAxiomSpec*(def: NimNode; irDef: var IRFuncDef) {.raises: [].} =
+func applyAxiomSpec*(def: NimNode; irDef: var IRFuncDef) {.raises: [].} =
   let spec = extractAxiomSpec(def)
   if spec.pre.len == 0 and spec.post.len == 0:
     return
@@ -111,7 +111,7 @@ macro axiomStrongHash*(body: untyped): untyped =
             "SHA-1 is broken for signatures.", child)
   result = body
 
-proc verifyNoPointerEscapeTyped*(node: NimNode) {.used, raises: [].} =
+func verifyNoPointerEscapeTyped*(node: NimNode) {.used, raises: [].} =
   if node.kind == nnkStmtList:
     for child in node:
       if child.kind == nnkReturnStmt and child.len > 0:
@@ -179,7 +179,7 @@ macro axiomNoEscape*(body: typed): untyped =
   else:
     error("axiomNoEscape: expected a proc symbol or proc definition, got " & $body.kind)
 
-proc stripAxiomProcPragma(pragmas: NimNode): NimNode {.raises: [].} =
+func stripAxiomProcPragma(pragmas: NimNode): NimNode {.raises: [].} =
   if pragmas.kind == nnkEmpty: return pragmas
   result = newNimNode(pragmas.kind)
   for p in pragmas:
@@ -190,7 +190,7 @@ proc stripAxiomProcPragma(pragmas: NimNode): NimNode {.raises: [].} =
     result.add(p)
   if result.len == 0: result = newEmptyNode()
 
-proc extractParamIdent(param: NimNode): NimNode {.raises: [].} =
+func extractParamIdent(param: NimNode): NimNode {.raises: [].} =
   if param.kind == nnkIdent: return param
   if param.kind == nnkPragmaExpr: return extractParamIdent(param[0])
   if param.kind == nnkPostfix: return param[1]
@@ -651,7 +651,7 @@ macro enforceDomainBoundary*(callerPath: static[string],
             "   → Use '" & suggested & ".nim' instead.\n" &
             "   → Allowed contracts: " & $allowedContracts)
 
-proc extractCleanName(n: NimNode): string {.warning[UnreachableCode]: off.} =
+func extractCleanName(n: NimNode): string {.warning[UnreachableCode]: off.} =
   case n.kind
   of nnkIdent, nnkSym:
     n.strVal

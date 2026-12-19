@@ -303,7 +303,7 @@ func projectionToJson(c: TrustCommit): JsonNode {.raises: [].} =
   else:
     %c.projection
 
-proc commitToJson*(c: TrustCommit): string {.raises: [].} =
+func commitToJson*(c: TrustCommit): string {.raises: [].} =
   ## Canonical JSON serialization of a TrustCommit (self-contained).
   ## Projection payloads are preserved as a JSON string/null field for
   ## deterministic, side-effect-free serialization.
@@ -324,7 +324,7 @@ proc commitToJson*(c: TrustCommit): string {.raises: [].} =
   }
   renderJsonMultiline(o)
 
-proc commitFromJson*(text: string): Result[TrustCommit, string] {.raises: [], axiomDecision(id = "DECISION-0636", reason = "Strict TrustCommit JSON deserialization; malformed required fields fail closed", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v33").} =
+func commitFromJson*(text: string): Result[TrustCommit, string] {.raises: [], axiomDecision(id = "DECISION-0636", reason = "Strict TrustCommit JSON deserialization; malformed required fields fail closed", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v33").} =
   ## Parse a TrustCommit from its canonical JSON. Strict: any malformed required
   ## field fails closed.
   let parsedOpt = parseJsonOpt(text)

@@ -15,7 +15,7 @@ const
   nkHiddenKinds* = {nkHiddenCallConv, nkHiddenStdConv, nkHiddenSubConv,
                      nkHiddenAddr, nkHiddenDeref, nkHiddenTryStmt}
 
-proc extractEffectiveSourceSpans*(n: PNode): seq[(int, int)] {.raises: [], axiomDecision(
+func extractEffectiveSourceSpans*(n: PNode): seq[(int, int)] {.raises: [], axiomDecision(
   id = "DECISION-0003",
   reason = "PNode traversal to collect source-origin effective unit line intervals for EffectiveSLOC computation; policy version: " & EffectiveSlocPolicyVersion,
   adr = "docs/spec/effective_sloc.md",
@@ -56,7 +56,7 @@ proc extractEffectiveSourceSpans*(n: PNode): seq[(int, int)] {.raises: [], axiom
   for i in 0 ..< n.safeLen:
     result.add extractEffectiveSourceSpans(n[i])
 
-proc effectiveSlocFromSpans*(spans: seq[(int, int)]): int {.raises: [], axiomDecision(
+func effectiveSlocFromSpans*(spans: seq[(int, int)]): int {.raises: [], axiomDecision(
   id = "DECISION-0004",
   reason = "Interval union to compute distinct effective source line count from extracted spans; policy version: " & EffectiveSlocPolicyVersion,
   adr = "docs/spec/effective_sloc.md",
@@ -106,7 +106,7 @@ func canonicalProjectVal*(n: PNode): string {.raises: [].} =
   else:
     ""
 
-proc canonicalizePNode*(n: PNode): string {.raises: [].} =
+func canonicalizePNode*(n: PNode): string {.raises: [].} =
   if n.isNil:
     return ""
   var parts: seq[string]
@@ -140,7 +140,7 @@ proc computeCanonicalAstHash*(source: string): Result[string, string] {.raises: 
   let hashHex = sha256Hex(canonical)
   ok("sha256:v2:" & CanonicalHashAlgorithm & ":" & hashHex)
 
-proc sourceSloc*(node: PNode): int {.raises: [], axiomDecision(
+func sourceSloc*(node: PNode): int {.raises: [], axiomDecision(
   id = "DECISION-0008",
   reason = "Public SLOC computation entry point: delegates to extractEffectiveSourceSpans + effectiveSlocFromSpans; decision-bearing public per §0.10 R1",
   adr = "docs/spec/effective_sloc.md",
@@ -149,7 +149,7 @@ proc sourceSloc*(node: PNode): int {.raises: [], axiomDecision(
   let spans = extractEffectiveSourceSpans(node)
   effectiveSlocFromSpans(spans)
 
-proc effectiveSloc*(node: PNode; ctx: WhenContext): Result[int, UnknownReason] {.raises: [], axiomDecision(
+func effectiveSloc*(node: PNode; ctx: WhenContext): Result[int, UnknownReason] {.raises: [], axiomDecision(
   id = "DECISION-0009",
   reason = "EffectiveSLOC with WhenContext-aware branch selection; Result-bearing public per §0.10 R1; policy version: " & EffectiveSlocPolicyVersion,
   adr = "docs/spec/effective_sloc.md",

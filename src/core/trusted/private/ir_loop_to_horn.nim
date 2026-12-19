@@ -139,7 +139,7 @@ func unsignedProjection(smt: string): string {.raises: [].} =
     .replace("bvsge", "bvuge")
     .replace("bvsgt", "bvugt")
 
-proc buildChcTransitionSystem*(loopExpr: IRExpr; symbolTable: SymbolTable; useIntSort: bool = true): ChcModelResult {.axiomDecision(
+func buildChcTransitionSystem*(loopExpr: IRExpr; symbolTable: SymbolTable; useIntSort: bool = true): ChcModelResult {.axiomDecision(
      id = "DECISION-0021",
      reason = "CHC transition system construction — always generates init+trans rules independent of postconditions",
      adr = "docs/spec/loop_bmc_soundness.md",
@@ -240,7 +240,7 @@ func buildChcProperty*(funcDef: IRFuncDef; loopExpr: IRExpr; model: ChcModelResu
     postDeclarations: postDeclarations
   )
 
-proc irLoopToHornScript*(funcDef: IRFuncDef; loopExpr: IRExpr; useIntSort: bool = true): Option[string] {.axiomDecision(
+func irLoopToHornScript*(funcDef: IRFuncDef; loopExpr: IRExpr; useIntSort: bool = true): Option[string] {.axiomDecision(
      id = "DECISION-0015",
      reason = "irLoop to CHC/Spacer bridge proves unresolved-bound for-loops inductively instead of honoring the vpBmcSkipped skip; sound encoding threads idx+result accumulator through the CHC state",
      adr = "docs/spec/loop_bmc_soundness.md",
@@ -265,7 +265,7 @@ proc irLoopToHornScript*(funcDef: IRFuncDef; loopExpr: IRExpr; useIntSort: bool 
   lines.add("(check-sat)")
   some(lines.join("\n"))
 
-proc buildChcFromVerificationModel*(vm: VerificationModel; symbolTable: SymbolTable): ChcBuildResult {.axiomDecision(
+func buildChcFromVerificationModel*(vm: VerificationModel; symbolTable: SymbolTable): ChcBuildResult {.axiomDecision(
      id = "DECISION-0023",
      reason = "Domain VerificationModel → CHC/Spacer script; emits init/trans/obligation rules from the lowered transition system, classifying each non-encodable case explicitly (C12/C13)",
      adr = "docs/spec/loop_bmc_soundness.md",
@@ -397,7 +397,7 @@ proc buildChcFromVerificationModel*(vm: VerificationModel; symbolTable: SymbolTa
   lines.add("(check-sat)")
   chcBuildSuccess(lines.join("\n"))
 
-proc buildChcFromLoop*(loopExpr: IRExpr; symbolTable: SymbolTable;
+func buildChcFromLoop*(loopExpr: IRExpr; symbolTable: SymbolTable;
                        contract: ContractInfo = ContractInfo()): ChcBuildResult {.axiomDecision(
      id = "DECISION-0024",
      reason = "irLoop → VerificationModel → CHC bridge; lowerLoopToTransition builds the domain transition system, buildChcFromVerificationModel emits the script, classifying every non-success explicitly (C13)",

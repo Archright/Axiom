@@ -8,7 +8,7 @@ import std/times
 ## Dependency-inversion hook: infrastructure/ injects a structured logger here
 ## without core/ importing infrastructure/. See logging_facade.nim for the injector.
 type CoreLogSink* = proc(level: int, module: string, msg: string) {.nimcall, noSideEffect.}
-proc defaultCoreLogSink(level: int, module: string, msg: string) {.noSideEffect.} = discard
+func defaultCoreLogSink(level: int, module: string, msg: string) {.noSideEffect.} = discard
 var coreLogSink* {.threadvar.}: CoreLogSink
 coreLogSink = defaultCoreLogSink
 

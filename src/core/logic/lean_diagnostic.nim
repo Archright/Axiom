@@ -189,7 +189,7 @@ func computeProofAttemptTimeoutMs*(complexity: LeanSpecComplexity; attempt: int)
 ## Analyze Spec Complexity.
 # @axiom-hint: lean="generatedSpecSource.length ≥ 0" smt="(assert (and (>= (str.len generatedSpecSource) 0)))"
 # @axiom-hint: lean="complexity ∧ (complexity ≥ 0)" smt="(assert (and complexity (>= complexity 0)))"
-proc analyzeSpecComplexity*(generatedSpecSource: string): LeanSpecComplexity =
+func analyzeSpecComplexity*(generatedSpecSource: string): LeanSpecComplexity =
   ## String-keyword analysis of Lean spec complexity.
   ## Detects recursive definitions, induction needs, case splitting, and pattern matching
   ## via lexical scanning — no external parser required.

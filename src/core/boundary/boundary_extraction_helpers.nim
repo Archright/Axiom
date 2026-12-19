@@ -15,7 +15,7 @@ import compiler/ast
 
 type ObjectType* = tuple[name: string; genericParams: seq[string]; fields: seq[tuple[name, nimType: string]]]
 
-proc extractObjectTypesFromAst*(ast: PNode): seq[ObjectType] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func extractObjectTypesFromAst*(ast: PNode): seq[ObjectType] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Extract object type declarations from Nim AST.
   for decl in findNodesP(ast, {nkTypeDef}):
     var name = ""
@@ -43,7 +43,7 @@ proc extractObjectTypesFromAst*(ast: PNode): seq[ObjectType] {.raises: [], axiom
     if name.len > 0:
       result.add((name: name, genericParams: genericParams, fields: fields))
 
-proc extractTupleTypesFromAst*(ast: PNode): seq[ObjectType] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func extractTupleTypesFromAst*(ast: PNode): seq[ObjectType] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Extract tuple type declarations from Nim AST.
   ## Same structure as object types — both use nkTypeDef.
   for decl in findNodesP(ast, {nkTypeDef}):
@@ -122,7 +122,7 @@ func typeToBoundaryConstraints*(paramName, nimType: string): tuple[smt: string, 
 # @axiom-hint: lean="objectTypeName.length ≥ 0 ∧ paramName.length ≥ 0" smt="(assert (and (>= (str.len objectTypeName) 0) (>= (str.len paramName) 0)))"
 # @axiom-hint: lean="cleanedTypeName.length = 0 ∧ (nested ≥ 0)" smt="(assert (and (= (str.len cleanedTypeName) 0) (>= nested 0)))"
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc extractObjectFieldBoundaries*(ast: PNode; objectTypeName, paramName: string): seq[tuple[smt: string, lean: string, fieldName: string, fieldType: string]] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func extractObjectFieldBoundaries*(ast: PNode; objectTypeName, paramName: string): seq[tuple[smt: string, lean: string, fieldName: string, fieldType: string]] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let cleanedTypeName = objectTypeName.strip().toLowerAscii().replace("var ", "").replace("ref ", "")
   if cleanedTypeName.len == 0: return
   for objType in extractObjectTypesFromAst(ast):
@@ -145,7 +145,7 @@ proc extractObjectFieldBoundaries*(ast: PNode; objectTypeName, paramName: string
 # @axiom-hint: lean="source.length ≥ 0 ∧ functionName.length ≥ 0" smt="(assert (and (>= (str.len source) 0) (>= (str.len functionName) 0)))"
 # @axiom-hint: lean="ast_parse_failed_isolated" smt="(assert (and ast_parse_failed_isolated))"
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc extractParamsFromSourceRegex*(source, functionName: string): seq[tuple[name, nimType: string]] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func extractParamsFromSourceRegex*(source, functionName: string): seq[tuple[name, nimType: string]] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Regex-backed parameter extraction from raw source when AST parsing fails.
   result = @[]
   let prefixes = @["proc " & functionName & "(", "func " & functionName & "("]
@@ -171,7 +171,7 @@ proc extractParamsFromSourceRegex*(source, functionName: string): seq[tuple[name
 
 # @axiom-hint: lean="depth >= 0" smt="(assert (and (>= depth 0)))"
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc extractInfixOperator(expr: PNode): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func extractInfixOperator(expr: PNode): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Extract the operator from an infix_expression node.
   let opOpt = nodeFieldP(expr, "operator")
   if opOpt.isSome:
@@ -401,7 +401,7 @@ proc auxConvertLetVar(expr: PNode): tuple[smt: string, lean: string] {.inline, r
   ("", "")
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc findNodesMultiTag*(node: PNode; tags: openArray[string]): seq[PNode] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func findNodesMultiTag*(node: PNode; tags: openArray[string]): seq[PNode] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
    ## Recursively collect all child nodes matching any of the given tag strings.
    if node.isNil: return
    for tag in tags:
@@ -414,11 +414,11 @@ proc findNodesMultiTag*(node: PNode; tags: openArray[string]): seq[PNode] {.rais
      result.add(findNodesMultiTag(child, tags))
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc determineBoundaryTier*(nimType: string): LoweringTier {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func determineBoundaryTier*(nimType: string): LoweringTier {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   classifyNimType(nimType)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc routeToBoundaryStrategy*(paramName: string;
+func routeToBoundaryStrategy*(paramName: string;
                               nimType: string): tuple[tier: string, smtPrefix: string,
                                                       leanPrefix: string] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let tier = classifyNimType(nimType)

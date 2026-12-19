@@ -60,7 +60,7 @@ macro generateGateway*(spec: static GatewayEndpoint): untyped =
         return err(`errValue`)
       ok(`typeName`(`rawIdent`))
 
-proc genEnumIsValidBody(pairs: seq[EnumMapping]): NimNode =
+func genEnumIsValidBody(pairs: seq[EnumMapping]): NimNode =
   result = newStmtList()
   var c = newTree(nnkCaseStmt, ident("raw"))
   for p in pairs:
@@ -68,14 +68,14 @@ proc genEnumIsValidBody(pairs: seq[EnumMapping]): NimNode =
   c.add newTree(nnkElse, newStmtList(newLit(false)))
   result.add c
 
-proc genEnumStringBody(pairs: seq[EnumMapping]): NimNode =
+func genEnumStringBody(pairs: seq[EnumMapping]): NimNode =
   result = newStmtList()
   var c = newTree(nnkCaseStmt, ident("v"))
   for p in pairs:
     c.add newTree(nnkOfBranch, ident(p.enumVal), newStmtList(newLit(p.raw)))
   result.add c
 
-proc genEnumToBody(pairs: seq[EnumMapping]): NimNode =
+func genEnumToBody(pairs: seq[EnumMapping]): NimNode =
   result = newStmtList()
   var c = newTree(nnkCaseStmt, ident("raw"))
   for p in pairs:

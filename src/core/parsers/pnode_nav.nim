@@ -577,11 +577,11 @@ func findFunctionNode*(ast: PNode; functionName: string): Option[PNode]  {.axiom
 
 # ── PNode Construction Helpers ──
 
-proc newNode*(k: TNodeKind; children: openArray[PNode] = @[]): PNode =
+func newNode*(k: TNodeKind; children: openArray[PNode] = @[]): PNode =
   result = newNode(k)
   for c in children: addSonNilAllowed(result, c)
 
-proc newIdent*(s: string): PNode =
+func newIdent*(s: string): PNode =
   ## Create an identifier PNode using a minimal approach.
   ## Uses newNode with nkIdent kind and stores the name in strVal.
   result = newNode(nkIdent)
@@ -591,11 +591,11 @@ func newStrLit*(s: string): PNode =
   result = newNode(nkStrLit)
   result.strVal = s
 
-proc newInt64Lit*(v: int64): PNode =
+func newInt64Lit*(v: int64): PNode =
   result = newNode(nkInt64Lit)
   result.intVal = v
 
-proc newFloat64Lit*(v: float64): PNode =
+func newFloat64Lit*(v: float64): PNode =
   result = newNode(nkFloat64Lit)
   result.floatVal = v
 

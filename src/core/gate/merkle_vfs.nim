@@ -263,7 +263,7 @@ proc markDirty*(vfs: MerkleVfs; relPath: string) {.axiomEffect: IOEffect, tags: 
     entry.mtime = getLastModificationTime(absPath)
   # Note: rootHash is NOT recalculated here. Call rebuildRootHash() if needed.
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc rebuildRootHash*(vfs: MerkleVfs) {.raises: [].} =
+func rebuildRootHash*(vfs: MerkleVfs) {.raises: [].} =
   ## Recompute the Merkle root after markDirty() calls.
   var hashes: seq[string] = @[]
   for _, entry in vfs.fileIndex:
@@ -323,7 +323,7 @@ proc discoverFiles*(rootPath: string): Result[seq[FileInfo], string] =
   except CatchableError as e:
     err("discoverFiles(" & rootPath & "): " & e.msg)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc diffAgainstCache*(files: seq[FileInfo]; cache: VfsCache):
+func diffAgainstCache*(files: seq[FileInfo]; cache: VfsCache):
     tuple[unchanged: seq[FileInfo]; workQueue: seq[FileInfo]] {.raises: [].} =
   ## Diff file list against cached entries. Returns unchanged (cache hit) and workQueue (needs rehash).
   var unch: seq[FileInfo] = @[]
@@ -336,7 +336,7 @@ proc diffAgainstCache*(files: seq[FileInfo]; cache: VfsCache):
       work.add(f)
   result = (unchanged: unch, workQueue: work)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc buildVfsFromCache*(cache: VfsCache; repoRoot: string): MerkleVfs {.raises: [].} =
+func buildVfsFromCache*(cache: VfsCache; repoRoot: string): MerkleVfs {.raises: [].} =
   ## Build a MerkleVfs from an in-memory VfsCache. No disk I/O.
   var root = FileNode(path: "", isDir: true)
   var fileIndex = initTable[string, VfsEntry]()
@@ -406,7 +406,7 @@ const VfsApiVersion* = 3
   ## Compile-time API version. Gate callers can assert this to detect
   ## silent API breakage during refactoring.
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc vfsSnapshot*(vfs: MerkleVfs; name: string): VfsSnapshot {.raises: [].} =
+func vfsSnapshot*(vfs: MerkleVfs; name: string): VfsSnapshot {.raises: [].} =
   ## Create an immutable snapshot of current VFS file hashes.
   var hashes = initTable[string, string]()
   for path, entry in vfs.fileIndex:
@@ -414,7 +414,7 @@ proc vfsSnapshot*(vfs: MerkleVfs; name: string): VfsSnapshot {.raises: [].} =
       hashes[path] = entry.contentHash
   VfsSnapshot(name: name, vfs: vfs, hashes: hashes)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc toDelta*(snap: VfsSnapshot): VfsDelta {.raises: [].} =
+func toDelta*(snap: VfsSnapshot): VfsDelta {.raises: [].} =
   ## Compare snapshot against current VFS state. Returns delta.
   var added: seq[string] = @[]
   var removed: seq[string] = @[]
@@ -436,18 +436,18 @@ proc toDelta*(snap: VfsSnapshot): VfsDelta {.raises: [].} =
 
   VfsDelta(added: added, removed: removed, changed: changed)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc vfsCommit*(vfs: MerkleVfs; delta: VfsDelta) {.raises: [].} =
+func vfsCommit*(vfs: MerkleVfs; delta: VfsDelta) {.raises: [].} =
   ## Apply delta to VFS by recomputing the Merkle root.
   ## The fileIndex is already current (mutations happened during gate execution);
   ## this only refreshes the root hash.
   rebuildRootHash(vfs)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc vfsDiscard*(snap: VfsSnapshot) {.raises: [].} =
+func vfsDiscard*(snap: VfsSnapshot) {.raises: [].} =
   ## Discard a snapshot. Currently a no-op (snapshot is GC'd).
   ## Exists for API symmetry and future audit logging.
   discard
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc computeSubtreeRoot*(vfs: MerkleVfs; filesPattern: string): string {.raises: [].} =
+func computeSubtreeRoot*(vfs: MerkleVfs; filesPattern: string): string {.raises: [].} =
   ## Compute Merkle root for files matching `filesPattern` (pipe-separated prefixes).
   ## O(N) filter over fileIndex — no tree traversal.
   ## Replaces dirtyHash as the deterministic cache invalidation signal.
