@@ -1,5 +1,7 @@
 import core/trusted/layer_declaration
 axiomLayer "domain"
+# axiomIoBoundary
+import core/trusted/axiom_pragmas
 import core/runtime/axiom_task
 import core/schema/task_schema
 import core/types/results
@@ -51,29 +53,27 @@ func newScriptWrapper*(
 # ---------------------------------------------------------------------------
 # Execution (Strangler Fig dispatch)
 # ---------------------------------------------------------------------------
-func execute*(wrapper: ScriptWrapper, ctx: RuntimeContext): TaskResult {.raises: [].} =
+proc execute*(wrapper: ScriptWrapper, ctx: RuntimeContext): TaskResult
+    {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Execute script via Strangler Fig pattern.
   ## If nimEquivalent is set, call the Nim version directly.
   ## Otherwise, invoke the original script via interpreter subprocess.
+  ## Explicit I/O/time boundary: captures the wall clock for the result.
   if wrapper.nimEquivalent.len > 0:
     # Nim port exists — call directly
     let execResult = ctx.ioExec(wrapper.nimEquivalent, @[])
     if execResult.isOk:
-      TaskResult(taskId: wrapper.id, state: tsCompleted,
-                 output: execResult.get(), timestamp: now())
+      ok(wrapper.id, execResult.get())
     else:
-      TaskResult(taskId: wrapper.id, state: tsFailed,
-                 violations: @[execResult.error()], timestamp: now())
+      fail(wrapper.id, @[execResult.error()])
   else:
     # Not ported yet — invoke original script via interpreter
     let interpreter = $wrapper.scriptType
     let execResult = ctx.ioExec(interpreter, @[wrapper.scriptPath])
     if execResult.isOk:
-      TaskResult(taskId: wrapper.id, state: tsCompleted,
-                 output: execResult.get(), timestamp: now())
+      ok(wrapper.id, execResult.get())
     else:
-      TaskResult(taskId: wrapper.id, state: tsFailed,
-                 violations: @[execResult.error()], timestamp: now())
+      fail(wrapper.id, @[execResult.error()])
 
 # ---------------------------------------------------------------------------
 # AxiomTask Concept Satisfiers (field accessors)

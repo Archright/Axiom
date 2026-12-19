@@ -127,9 +127,11 @@ func madvise(addrArg: pointer, length: csize_t, advice: cint): cint {.importc, h
 
 axiomIoBoundary()
 
-func streamScanAndLex*(entry: var StaticFileEntry; ast: var StaticASTEntry;
-                       fd: cint; fileSize: int64) =
+proc streamScanAndLex*(entry: var StaticFileEntry; ast: var StaticASTEntry;
+                       fd: cint; fileSize: int64)
+    {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Single-pass scan: content hash (FNV-1a) + DFA tokenization + AST extraction.
+  ## Explicit I/O boundary: posix read/mmap/madvise/munmap file scanning.
   ## Uses mmap for large files, stack buffer for small files.
   ## MmapThreshold is a compile-time literal — the branch is a constant comparison.
 

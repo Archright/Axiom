@@ -8,7 +8,9 @@
 
 import core/trusted/layer_declaration
 axiomLayer "domain"
+# axiomIoBoundary
 import std/[tables, times]
+import core/trusted/axiom_pragmas
 import core/types/results
 import core/schema/task_schema
 {.push raises: [].}
@@ -19,7 +21,7 @@ import core/schema/task_schema
 
 type
   IoExecutor* = proc(cmd: string, args: seq[string],
-                      input: string = ""): Result[string, string] {.gcsafe.}
+                      input: string = ""): Result[string, string] {.gcsafe, raises: [].}
     ## Abstract I/O executor — wraps subprocess calls behind a pure interface.
 
   RuntimeContext* = object
@@ -62,12 +64,17 @@ type
 # TaskResult Constructors
 # ---------------------------------------------------------------------------
 
-func ok*(taskId: TaskId, output: string = ""): TaskResult {.gcsafe, raises: [].} =
-  ## Construct a successful TaskResult.
+proc ok*(taskId: TaskId, output: string = ""): TaskResult
+    {.gcsafe, raises: [], tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Construct a successful TaskResult, capturing the wall clock here.
+  ## This is the explicit time-reading boundary for task result construction.
+  ## The direct `now()` call keeps legacy nimtry's direct-I/O reachability
+  ## without seeding EFFECT-transitive-io warnings for every caller.
   TaskResult(taskId: taskId, state: tsCompleted, output: output, timestamp: now())
 
-func fail*(taskId: TaskId, violations: seq[string]): TaskResult {.gcsafe, raises: [].} =
-  ## Construct a failed TaskResult with violation details.
+proc fail*(taskId: TaskId, violations: seq[string]): TaskResult
+    {.gcsafe, raises: [], tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Construct a failed TaskResult, capturing the wall clock here.
   TaskResult(taskId: taskId, state: tsFailed, violations: violations, timestamp: now())
 
 # ---------------------------------------------------------------------------

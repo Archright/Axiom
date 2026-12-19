@@ -33,11 +33,12 @@ func stepName*(procSym: static string): string =
 
 var compileTimeStepRegistry {.compileTime.}: StepMapping
 
-func registerStepMapping*(stepText: string; procName: string) {.compileTime.} =
+template registerStepMapping*(stepText, procName: string) =
   ## Register a step text → proc name mapping at compile time.
+  ## Template so compile-time registry access is not a runtime proc declaration.
   compileTimeStepRegistry.registerStep(stepText, procName)
 
-func getStepMapping*(): StepMapping {.compileTime.} =
+template getStepMapping*(): StepMapping =
   ## Get the current compile-time step mapping.
   compileTimeStepRegistry
 
@@ -52,11 +53,16 @@ macro steps*(body: untyped): untyped =
   ##     "every generated DAG must have hasCycle == false" -> verifyAcyclic
   ##
   ## Each line maps a Gherkin step text (left) to a Nim proc name (right).
+  ## Registrations execute in a compile-time block because the registry is
+  ## compile-time state.
   result = newStmtList()
+  var registrations = newStmtList()
   for stmt in body:
     if stmt.kind == nnkInfix and stmt[0].strVal == "->":
       let stepText = stmt[1].strVal
       let procName = stmt[2].strVal
-      result.add quote do:
+      registrations.add quote do:
         registerStepMapping(`stepText`, `procName`)
+  if registrations.len > 0:
+    result.add newNimNode(nnkStaticStmt).add(registrations)
 

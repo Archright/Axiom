@@ -44247,17 +44247,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Int",
-      "module": "src/core/protocol/axiom_protocol.nim",
-      "name": "safeTimestamp",
-      "resultConstraintTemplate": "(>= result 0)",
-      "returnType": "int64",
-      "smtSort": "Int",
-      "typeCategory": "numeric"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "AxiomProtocol",
       "module": "src/core/protocol/axiom_protocol.nim",
       "name": "skip",
@@ -45389,89 +45378,45 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/schema/cst_schema.nim",
-      "name": "`$`",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/schema/cst_schema.nim",
-      "name": "`$`",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/core/schema/cst_schema.nim",
-      "name": "`==`",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/core/schema/cst_schema.nim",
-      "name": "`==`",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[CstSpan, string]",
-      "module": "src/core/schema/cst_schema.nim",
-      "name": "fromJson",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[CstSpan, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "CstSpan",
-      "module": "src/core/schema/cst_schema.nim",
-      "name": "initCstSpan",
+      "leanType": "ConcreteCstNode",
+      "module": "src/core/schema/cst_node.nim",
+      "name": "newCstNode",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "CstSpan",
+      "returnType": "ConcreteCstNode",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/schema/cst_schema.nim",
+      "name": "`$`",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/schema/cst_schema.nim",
+      "name": "`==`",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -45504,33 +45449,37 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "ConcreteCstNode",
-      "module": "src/core/schema/cst_schema.nim",
-      "name": "newCstNode",
+      "leanType": "Result[CstSpan, string]",
+      "module": "src/core/schema/cst_span.nim",
+      "name": "fromJson",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[CstSpan, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "CstSpan",
+      "module": "src/core/schema/cst_span.nim",
+      "name": "initCstSpan",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "ConcreteCstNode",
+      "returnType": "CstSpan",
       "smtSort": "Int",
       "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Float",
-      "module": "src/core/schema/cst_schema.nim",
-      "name": "successRate",
-      "resultConstraintTemplate": "",
-      "returnType": "float64",
-      "smtSort": "Real",
-      "typeCategory": "float"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "JsonNode",
-      "module": "src/core/schema/cst_schema.nim",
+      "module": "src/core/schema/cst_span.nim",
       "name": "toJson",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
@@ -45543,8 +45492,19 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Float",
+      "module": "src/core/schema/cst_syntax_stats.nim",
+      "name": "successRate",
+      "resultConstraintTemplate": "",
+      "returnType": "float64",
+      "smtSort": "Real",
+      "typeCategory": "float"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Int",
-      "module": "src/core/schema/cst_schema.nim",
+      "module": "src/core/schema/cst_syntax_stats.nim",
       "name": "totalParses",
       "resultConstraintTemplate": "(>= result 0)",
       "returnType": "uint32",
@@ -51611,77 +51571,6 @@
     },
     {
       "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "ManagedProcessResult",
-      "module": "src/core/sync/sync_process_runner.nim",
-      "name": "defaultProcessRunner",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "ManagedProcessResult",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Int",
-      "module": "src/core/sync/sync_process_runner.nim",
-      "name": "epochMilliseconds",
-      "resultConstraintTemplate": "(>= result 0)",
-      "returnType": "int64",
-      "smtSort": "Int",
-      "typeCategory": "numeric"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/core/sync/sync_process_runner.nim",
-      "name": "killManagedProcess",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "ManagedProcessResult",
-      "module": "src/core/sync/sync_process_runner.nim",
-      "name": "runProcessWithTimeout",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "ManagedProcessResult",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/core/sync/sync_process_runner.nim",
-      "name": "terminateProcessForce",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": true,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/core/sync/sync_utils_process.nim",
@@ -52989,34 +52878,6 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "TestEnv",
-      "module": "src/core/test_support/test_env.nim",
-      "name": "newMockTestEnv",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "TestEnv",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "TestEnv",
-      "module": "src/core/test_support/test_env.nim",
-      "name": "newTestEnv",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "TestEnv",
-      "smtSort": "Int",
-      "typeCategory": "object"
     },
     {
       "hasAxiomHint": true,
@@ -63413,20 +63274,6 @@
       "leanType": "untyped",
       "module": "src/core/trusted/compile_time_manifest.nim",
       "name": "validateFeatureManifest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "untyped",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "untyped",
-      "module": "src/core/trusted/compile_time_manifest.nim",
-      "name": "validateGateManifests",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],

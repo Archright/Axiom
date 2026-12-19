@@ -136,16 +136,14 @@ template withSnapshot*(bs: var BitStream; body: untyped): untyped =
     body
   finally:
     bs.cursor = savedCursor
-func initSeed*(): int64 {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc initSeed*(): int64 {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   axiomIoHint("I/O boundary: getEnv + epochTime for seed initialization")
   ## Priority: AXIOM_PBT_SEED env > time-based.
   let envSeed = getAxiomEnv(evPbtSeed)
   if envSeed.len > 0:
     let parsed = safeParseInt(envSeed)
     if parsed.isOk(): return int64(parsed.get())
-  ## [SEE: nim_effect_system_quirks.md §1.1]
-  {.cast(noSideEffect).}:
-    return int64(epochTime() * 1000) and 0x7FFFFFFFFFFFFFFF
+  return int64(epochTime() * 1000) and 0x7FFFFFFFFFFFFFFF
 func initBitStream*(seed: int64): BitStream {.raises: [].} =
   BitStream(rng: initRand(seed), cursor: 0, seed: seed, shrinkDepth: 0)
 proc emitPbtMarker*(kind: string; seed: int64; detail: string = "";

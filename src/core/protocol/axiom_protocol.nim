@@ -9,7 +9,7 @@ axiomLayer "domain"
 ## Architecture: Protocol module in src/core/protocol/.
 ## Imports: std/* only (SOC-leaf, pure data + serialization).
 
-import std/[json, tables, times]
+import std/[json, tables]
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -68,62 +68,62 @@ type
     maxProtocolVersion*: string         ## Maximum protocol version this runner supports
 
 # ---------------------------------------------------------------------------
-# Internal Helpers
-# ---------------------------------------------------------------------------
-
-func safeTimestamp(): int64 {.raises: [].} =
-  ## Get current Unix timestamp. getTime() is effect-tagged but does not raise.
-  toUnix(getTime())
-
-# ---------------------------------------------------------------------------
 # Constructors
 # ---------------------------------------------------------------------------
+# `timestamp` is an explicit Unix-timestamp input (seconds); these constructors
+# never read the system clock. Callers that need wall-clock time capture it at
+# their own I/O boundary (e.g. `toUnix(getTime())`) and pass it in.
 
-func newProtocol*(gateId: string, gateVersion: string = "0.1.0"): AxiomProtocol =
+func newProtocol*(gateId: string, gateVersion: string = "0.1.0",
+                  timestamp: int64 = 0): AxiomProtocol {.raises: [].} =
   ## Construct a fresh protocol envelope with default values.
   AxiomProtocol(
     version: ProtocolVersion,
     gateId: gateId,
     gateVersion: gateVersion,
     status: gsPass,
-    timestamp: safeTimestamp(),
+    timestamp: timestamp,
     metadata: initTable[string, string]()
   )
 
-func ok*(gateId: string, message: string = ""): AxiomProtocol {.raises: [].} =
+func ok*(gateId: string, message: string = "",
+         timestamp: int64 = 0): AxiomProtocol {.raises: [].} =
   ## Construct a passing protocol envelope.
-  var p = newProtocol(gateId)
+  var p = newProtocol(gateId, timestamp = timestamp)
   p.status = gsPass
   p.message = message
   p
 
 func fail*(gateId: string, violations: seq[ProtocolViolation],
-           message: string = ""): AxiomProtocol {.raises: [].} =
+           message: string = "", timestamp: int64 = 0): AxiomProtocol {.raises: [].} =
   ## Construct a failing protocol envelope with violations.
-  var p = newProtocol(gateId)
+  var p = newProtocol(gateId, timestamp = timestamp)
   p.status = gsFail
   p.violations = violations
   p.message = message
   p.metrics.violationsFound = violations.len
   p
 
-func skip*(gateId: string, message: string = ""): AxiomProtocol =
+func skip*(gateId: string, message: string = "",
+           timestamp: int64 = 0): AxiomProtocol {.raises: [].} =
   ## Construct a skipped protocol envelope.
-  var p = newProtocol(gateId)
+  var p = newProtocol(gateId, timestamp = timestamp)
   p.status = gsSkip
   p.message = message
   p
 
-func error*(gateId: string, message: string = ""): AxiomProtocol =
+func error*(gateId: string, message: string = "",
+            timestamp: int64 = 0): AxiomProtocol {.raises: [].} =
   ## Construct an error protocol envelope.
-  var p = newProtocol(gateId)
+  var p = newProtocol(gateId, timestamp = timestamp)
   p.status = gsError
   p.message = message
   p
 
-func timeout*(gateId: string, message: string = ""): AxiomProtocol =
+func timeout*(gateId: string, message: string = "",
+              timestamp: int64 = 0): AxiomProtocol {.raises: [].} =
   ## Construct a timeout protocol envelope.
-  var p = newProtocol(gateId)
+  var p = newProtocol(gateId, timestamp = timestamp)
   p.status = gsTimeout
   p.message = message
   p
