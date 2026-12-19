@@ -18,6 +18,7 @@
 
 import std/[unittest, strutils, os, json]
 
+import cli/rust_lane_cli
 import core/trusted/rust_canonical
 import verification/llbc_to_canonical
 import verification/rust_ast_wire
@@ -1378,6 +1379,13 @@ suite "llbc_to_canonical — impl identity (axiom_impl_probe fixture)":
     # lastSegment is the bare word for every entry
     check paths[3].lastSegment == "new"
     check paths[4].lastSegment == "speak"
+    # issue #977: the documented <impl> alias is exposed per inherent-impl
+    # method; free functions carry no alias
+    check paths[0].implSpelling == ""
+    check paths[3].implSpelling == "axiom_impl_probe::m1::<impl>::new"
+    check paths[4].implSpelling == "axiom_impl_probe::m1::<impl>::speak"
+    check paths[5].implSpelling == "axiom_impl_probe::m2::<impl>::new"
+    check paths[6].implSpelling == "axiom_impl_probe::m2::<impl>::speak"
 
   test "(issue #219) llbcFunDeclCoverage: the ledger of the decls the " &
       "structured-name filter skipped — 8 fun_decls, 7 addressable, 1 " &
@@ -1526,6 +1534,44 @@ suite "llbc_to_canonical — impl identity (axiom_impl_probe fixture)":
         check s.rvalue.operand.value == 1
         check s.rvalue.operand.ty.widthBits == 32
     check constSeen
+
+  test "issue #977: documented <impl> alias resolves the inherent-impl " &
+      "method uniquely (m1 -> Dog::speak, m2 -> Cat::speak)":
+    let dog = llbcFunctionToCanonical(f.root,
+      "axiom_impl_probe::m1::<impl>::speak")
+    check dog.ok
+    check validateRustCanonical(dog.canonical) == rceNone
+    check dog.canonical.funcName == "speak"
+    check dog.canonical.modulePath == "axiom_impl_probe::m1"
+    check dog.canonical.params.len == 1
+    check dog.canonical.params[0].name == "self"
+    let cat = llbcFunctionToCanonical(f.root,
+      "axiom_impl_probe::m2::<impl>::speak")
+    check cat.ok
+    check cat.canonical.funcName == "speak"
+    check cat.canonical.modulePath == "axiom_impl_probe::m2"
+    let doc = prepareLlbcDocument(f.root)
+    let aliasNew = resolveInLlbcDocument(doc,
+      "axiom_impl_probe::m1::<impl>::new")
+    check aliasNew.kind == ldmUnique
+    check doc.fullNames[aliasNew.index] == "axiom_impl_probe::m1::Dog::new"
+    check doc.implSpellings.len == doc.decls.elems.len
+
+  test "issue #977: an <impl> alias shared by two owners is an EXPLICIT " &
+      "Ambiguous rejection naming both owner-qualified full names":
+    var mutated = parseJson(readFile(ImplFixturePath))
+    # Retarget the Cat::speak name prefix from m2 to m1 so both Dog::speak
+    # and Cat::speak present the alias axiom_impl_probe::m1::<impl>::speak.
+    var catNameNode = mutated["translated"]["fun_decls"].elems[7]["item_meta"]["name"]
+    catNameNode.elems[1] = %*{"Ident": ["m1", 0]}
+    let r = llbcFunctionToCanonical(mutated,
+      "axiom_impl_probe::m1::<impl>::speak")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("ambiguous target " &
+      "'axiom_impl_probe::m1::<impl>::speak'")
+    check r.reason.contains("axiom_impl_probe::m1::Dog::speak")
+    check r.reason.contains("axiom_impl_probe::m2::Cat::speak")
 
   test "bare speak → EXPLICIT Ambiguous across impl owners":
     let r = llbcFunctionToCanonical(f.root, "speak")
@@ -1799,3 +1845,25 @@ suite "llbc_to_canonical — u64 boundary types (axiom_u64_probe fixture)":
     check not r.ok
     check r.error == rceMalformed
     check r.reason.contains("integer constant typed U64 but its interned type is not u64")
+
+
+suite "issue #977 - <impl> spelling target alias candidates":
+
+  let paths = llbcFunDeclNamePaths(parseJson(readFile(ImplFixturePath)))
+
+  test "documented <impl> alias resolves to the single owner-qualified fullName":
+    check laneTargetCandidates(paths,
+      "axiom_impl_probe::m1::<impl>::speak") ==
+        @["axiom_impl_probe::m1::Dog::speak"]
+    check laneTargetCandidates(paths,
+      "axiom_impl_probe::m2::<impl>::new") ==
+        @["axiom_impl_probe::m2::Cat::new"]
+
+  test "existing fullName, lastSegment, and unknown behavior unchanged":
+    check laneTargetCandidates(paths,
+      "axiom_impl_probe::m1::Dog::speak") ==
+        @["axiom_impl_probe::m1::Dog::speak"]
+    check laneTargetCandidates(paths, "speak") == @[
+      "axiom_impl_probe::m1::Dog::speak",
+      "axiom_impl_probe::m2::Cat::speak"]
+    check laneTargetCandidates(paths, "no_such_decl").len == 0

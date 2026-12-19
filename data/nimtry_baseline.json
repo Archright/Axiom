@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-12-19T11:21:52+09:00",
+  "created": "2026-12-19T14:50:37+09:00",
   "total_violations": 4185,
   "by_severity": {
     "warning": 3838,
@@ -498,10 +498,10 @@
       "severity": "warning"
     },
     {
-      "id": "8f68e9ca9ad486e9587ddfb0bb278fba9f74afec2520d904cdd36155505c5250",
+      "id": "f71600ff72b82152a08ba1aeda080d0d1ecb81cda256eafed8192745141fa4ca",
       "rule": "SOLID",
       "file": "src/cli/rust_lane_cli.nim",
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:1077 function runRustLaneCli spans 606 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:1091 function runRustLaneCli spans 604 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3525,35 +3525,35 @@
       "id": "3117e94050f5b53709708679fca46d006ce0e7bb80ce22b0d18e847bdfc6850b",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:498 function decodeConstOperand spans 72 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:503 function decodeConstOperand spans 72 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "065c734b4bb2a69d45e51fbd9376d26154b260a5258328c3f5712ddb415edcb5",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:790 function implOwnerNominalPath spans 53 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:795 function implOwnerNominalPath spans 53 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "d55b57a1cd4d6516877670fcc8d93af1e2fb066a4f7b263f1f77de97099c9246",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1169 function decodeOne spans 53 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1185 function decodeOne spans 53 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "225e9ad14ed16567a8ba6a5b097a0c302fccbda4f1e2da7bf6da0d7de2ee84a9",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1826 function extractFunDecl spans 99 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1842 function extractFunDecl spans 99 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "836ddda07672e1a38b9d822d24f6f5c6137de377e5f4176cf3e7eef861cfd0a3",
       "rule": "SOLID",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1960 function validateLlbcFileTable spans 130 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/llbc_to_canonical.nim:1976 function validateLlbcFileTable spans 130 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -19632,42 +19632,42 @@
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2221 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2240 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2264 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2284 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2365 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2398 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2404 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2445 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2425 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2468 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
       "id": "2b2afacb2a16c488c8b253711ba87166211de72b94a7f088c3ecf59d4e70a961",
       "rule": "PURITY-new-code-must-be-func",
       "file": "src/verification/llbc_to_canonical.nim",
-      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2467 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
+      "detail": "[purity-new-code-must-be-func] src/verification/llbc_to_canonical.nim:2510 new proc declaration in non-I/O module. Use 'func' instead of 'proc'. AGENTS.md §0.6: all core logic MUST default to func.",
       "severity": "warning"
     },
     {
