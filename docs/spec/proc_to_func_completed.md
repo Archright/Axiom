@@ -1,12 +1,14 @@
 # proc→func Migration Status
 
-> **2026-12-19 correction**: The "COMPLETE" status in this document is
-> contradicted by measurement. In `src/core`, 176 pure `proc` routines
-> (59 files) that the compiler effect system proves side-effect free remain;
-> judgment and enforcement belong solely to the compiler-authority oracle
+> **2026-12-19 correction**: The "COMPLETE" status in this historical record is
+> superseded by measurement. The compiler-authority oracle
 > `tools/ci/func_first_gate.nim` (`docs/spec/func_first_oracle.md`, baseline
-> `data/func_first_baseline.json`). The auto-conversion pipeline description
-> below is retained only as a historical record.
+> `data/func_first_baseline.json`) anchors 13 remaining violations across 667
+> scanned `src/core` modules: 1 pure `proc` (`gateway_types.nim` requireLen, a
+> closure-member duplicate), 2 unjudgeable CST parser modules, 0 missing
+> `raises` contracts, and 10 escape-hatch `cast(noSideEffect)` sites in closure
+> members, plus 17 exact negative compilation contracts. The auto-conversion
+> pipeline description below is retained only as a historical record.
 
 ## Overview
 
@@ -23,7 +25,7 @@ As of 2026-06-15, the automated migration pipeline reported:
 | Files scanned | 327 |
 | Procs converted to func | 0 (remaining convertible procs) |
 | Whitelist entries (impure) | 0 (newly discovered) |
-| Status | **Historical claim - contradicted by compiler-oracle measurement (176 pure procs remain in `src/core`)** |
+| Status | **Superseded by compiler-oracle measurement (13 anchored violations remain: 1 pure proc, 2 unjudgeable, 10 escape hatches; see `docs/spec/func_first_oracle.md`)** |
 
 ## Enforcement Layers
 
