@@ -2590,3 +2590,62 @@ suite "issue #984 - f64 bit-pattern token signatures":
     check not constR.ok
     check constR.error == rceUnsupportedGrammar
     check constR.reason.contains("outside the closed v1 set")
+
+# --- issue #977: relational spec operators (!, !=, <=, >=, >) ----------------
+
+suite "issue #977 - relational spec operators":
+
+  let addDoc = parseJson(AddFixture)
+
+  test "integer ordering <=, >=, > and != parse to the expected IR":
+    let addRes = llbcFunctionToCanonical(addDoc, "synth_add")
+    check addRes.ok
+    let envA = @[(name: "a", ty: addRes.canonical.params[0].ty),
+                 (name: "b", ty: addRes.canonical.params[1].ty)]
+    let intTy = rustU64Type()
+    let r1 = parseClosedSpecPost("result >= a", envA, intTy)
+    check r1.ok
+    check r1.isProp
+    let r2 = parseClosedSpecPost("result <= a", envA, intTy)
+    check r2.ok
+    let r3 = parseClosedSpecPost("result > a", envA, intTy)
+    check r3.ok
+    let r4 = parseClosedSpecPost("result != a", envA, intTy)
+    check r4.ok
+    check r4.isProp
+    let r5 = parseClosedSpecPost("result >= a && result >= b && result != a", envA, intTy)
+    check r5.ok
+
+  test "bool negation and != are admitted; typed wrong uses fail closed":
+    let boolTy = rustBoolType()
+    let n1 = parseClosedSpecPost("!result", @[], boolTy)
+    check n1.ok
+    check n1.isProp
+    let n2 = parseClosedSpecPost("!(result == x)", @[(name: "x", ty: boolTy)], boolTy)
+    check n2.ok
+    let n3 = parseClosedSpecPost("result != x", @[(name: "x", ty: boolTy)], boolTy)
+    check n3.ok
+    check not parseClosedSpecPost("!x", @[(name: "x", ty: rustU64Type())], boolTy).ok
+    check parseClosedSpecPost("!!result", @[], boolTy).ok
+    check not parseClosedSpecPost("!1", @[], boolTy).ok
+    check not parseClosedSpecPost("result < x", @[(name: "x", ty: boolTy)], boolTy).ok
+    let f = rustF64Type()
+    check parseClosedSpecPost("result != x", @[(name: "x", ty: f)], f).ok
+    check not parseClosedSpecPost("result <= x", @[(name: "x", ty: f)], f).ok
+    check not parseClosedSpecPost("result > x", @[(name: "x", ty: f)], f).ok
+    let optTy = rustAdtType("core::option::Option<(usize, usize)>")
+    check parseClosedSpecPost("result != x", @[(name: "x", ty: optTy)], optTy).ok
+    check not parseClosedSpecPost("result >= x", @[(name: "x", ty: optTy)], optTy).ok
+
+  test "relational specs render closed-template Lean obligations":
+    let addRes = llbcFunctionToCanonical(addDoc, "synth_add")
+    check addRes.ok
+    let envA = @[(name: "a", ty: addRes.canonical.params[0].ty),
+                 (name: "b", ty: addRes.canonical.params[1].ty)]
+    let post = parseClosedSpecPost("result >= a && result != b", envA, addRes.canonical.retType)
+    check post.ok
+    let rendered = renderRustObligationLean(addRes.canonical,
+      "0".repeat(64), post.expr)
+    check rendered.ok
+    check rustTemplateInFamily(rendered.leanSource)
+    check rendered.proposition.contains("synth_add")

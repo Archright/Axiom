@@ -184,6 +184,21 @@ fixtures in `tests/unit/test_llbc_to_canonical.nim` prove `f64` identity and
 constant-bool signatures through canonical, wire round-trip, spec decoding,
 the closed-template renderer, and the Nim/Lean INV-4 byte-equal IR check.
 
+**Spec relational operators (issue #977).** The closed spec-post grammar now
+also admits unary boolean negation `!`, equality complement `!=`, and the
+integer ordering forms `<=`, `>=`, and `>`. `!` applies to a bool value or
+proposition and lowers to `uoNot` (bool values are first promoted by the same
+`e == 1` rule as `&&`/`||`); `!=` is the `irNot` of the admitted `==` on the
+same sort-compatible pairs (int, bool, same-tag opaque handles, and the v1.8
+f64 bit-pattern token); `<=`, `>=`, and `>` are integer-only and lower to
+`boLe`/`boGe`/`boGt`. Non-integer ordering (bool, opaque handles, f64),
+non-bool `!`, mixed-sort equalities, and every construct outside this closed
+set continue to fail closed at spec decode. This extends the restricted
+relational postcondition vocabulary (e.g. `result >= a && result >= b` and
+`!(result == x)`); it does not add cross-function calls or ADT payload
+deconstruction. Synthetic tests in `tests/unit/test_llbc_to_canonical.nim`
+pin each operator, its rejection controls, and Lean obligation rendering.
+
 **Width precondition — TWO conditions with DIFFERENT sources; do not conflate.**
 Axiom IR has a single machine-integer representation, `irtBitVec64`
 ("Machine integer (64-bit, NOT mathematical Int)" — `src/core/trusted/axiom_ir_types.nim:17`).
