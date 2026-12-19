@@ -64,18 +64,36 @@ type
 # TaskResult Constructors
 # ---------------------------------------------------------------------------
 
-proc ok*(taskId: TaskId, output: string = ""): TaskResult
+func okAt*(id: TaskId, timestamp: DateTime, text: string = ""): TaskResult
+    {.gcsafe, raises: [].} =
+  ## Construct a successful TaskResult at an explicit timestamp.
+  TaskResult(taskId: id, state: tsCompleted, output: text, timestamp: timestamp)
+
+func failAt*(id: TaskId, timestamp: DateTime, errs: seq[string]): TaskResult
+    {.gcsafe, raises: [].} =
+  ## Construct a failed TaskResult at an explicit timestamp.
+  TaskResult(taskId: id, state: tsFailed, violations: errs, timestamp: timestamp)
+
+func isTerminal*(r: TaskResult): bool {.gcsafe, raises: [].} =
+  ## True when the task reached a completed or failed state.
+  r.state in {tsCompleted, tsFailed}
+
+func isFailed*(r: TaskResult): bool {.gcsafe, raises: [].} =
+  ## True when the task failed.
+  r.state == tsFailed
+
+proc ok*(id: TaskId, text: string = ""): TaskResult
     {.gcsafe, raises: [], tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Construct a successful TaskResult, capturing the wall clock here.
   ## This is the explicit time-reading boundary for task result construction.
   ## The direct `now()` call keeps legacy nimtry's direct-I/O reachability
   ## without seeding EFFECT-transitive-io warnings for every caller.
-  TaskResult(taskId: taskId, state: tsCompleted, output: output, timestamp: now())
+  let ts = now()
+  okAt(id, ts, text)
 
-proc fail*(taskId: TaskId, violations: seq[string]): TaskResult
-    {.gcsafe, raises: [], tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Construct a failed TaskResult, capturing the wall clock here.
-  TaskResult(taskId: taskId, state: tsFailed, violations: violations, timestamp: now())
+template fail*(id: TaskId, errs: seq[string]): TaskResult =
+  ## Construct a failed TaskResult at an I/O boundary.
+  failAt(id, now(), errs)
 
 # ---------------------------------------------------------------------------
 # Dependency Resolution
