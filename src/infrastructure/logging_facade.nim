@@ -27,7 +27,5 @@ template logDebug*(module: static[string], msg: string) = logMessage(llDebug, mo
 proc installCoreLogSink*() =
   ## Inject structured logger into core layer's hook.
   ## Call once at application bootstrap.
-  coreLogSink = proc(level: int, module: string, msg: string) {.nimcall, noSideEffect.} =
-    ## [SEE: docs/spec/nim_effect_system_quirks.md §cast_noSideEffect]
-    {.cast(noSideEffect).}:
-      logMessage(llWarn, "CORE", msg)
+  coreLogSink = proc(level: int, module: string, msg: string) {.nimcall.} =
+    logMessage(llWarn, "CORE", msg)
