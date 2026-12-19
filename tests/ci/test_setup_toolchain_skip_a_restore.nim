@@ -1,7 +1,7 @@
 ## test_setup_toolchain_skip_a_restore.nim — the skip-a-restore contract test.
 ##
 ## Subject: .github/actions/setup-axiom-toolchain/action.yml (parsed verbatim) +
-## .github/workflows/certificate-mint.yml (the mint-publish call site).
+## .github/workflows/certificate-mint.yml (the mint prepare/publish call sites).
 ##
 ## What this pins down:
 ##   1. The input exists and defaults to 'false' — every existing caller keeps
@@ -16,9 +16,9 @@
 ##   4. The native installers are suppressed only when a verified B supply
 ##      exists — without a B exact hit the cold-build fallback needs nim, so the
 ##      install stays.
-##   5. The mint-publish call site passes skip-a-restore='true' together with
-##      provision-scope='full' (a scope change rotates a_fp -> b-key and forces
-##      a structural B MISS).
+##   5. Both mint call sites (prepare and publish) pass skip-a-restore='true'
+##      together with provision-scope='full' (a scope change rotates a_fp ->
+##      b-key and forces a structural B MISS).
 ##
 ## Fixtures are created only in temporary directories and never touch the
 ## working repository (the same policy as test_b_cache_anchor.nim).
@@ -188,15 +188,16 @@ suite "skip-a-restore: pins verification stays fail-closed":
       check "skip-a-restore" notin cond
 
 
-suite "skip-a-restore: mint-publish caller":
+suite "skip-a-restore: mint callers":
 
-  test "mint-publish sets skip-a-restore='true' without changing scope":
+  test "prepare and publish both set skip-a-restore='true' without changing scope":
     let root = repoRoot()
     let p = root / MintWorkflow
     check fileExists(p)
     let src = readFile(p)
-    ## Only the publish job's toolchain call site matters (the prepare job runs
-    ## at runtime scope).
+    ## Both mint jobs resolve the trusted B supply independently (prepare
+    ## trusted B supply + publish P3): each call site runs at full scope with
+    ## skip-a-restore='true' (DEBT#556 / #699).
     let lines = src.splitLines()
     var callSites: seq[string]
     var cur: seq[string]
@@ -214,15 +215,16 @@ suite "skip-a-restore: mint-publish caller":
         else:
           cur.add line
     if cur.len > 0: callSites.add cur.join("\n")
-    ## At least two call sites (prepare/publish), and skip-a-restore on exactly
-    ## one of them.
+    ## Two call sites (prepare/publish), both skip-a-restore with full scope.
     check callSites.len >= 2
     var withSkip = 0
     for c in callSites:
-      if "'true'" in c or "skip-a-restore" in c:
-        if "skip-a-restore: 'true'" in c:
-          inc withSkip
-          ## scope must stay full — a scope change rotates b-key and forces a
-          ## structural B MISS.
-          check "provision-scope: 'full'" in c
-    check withSkip == 1
+      if "skip-a-restore: 'true'" in c:
+        inc withSkip
+        ## scope must stay full -- a scope change rotates b-key and forces a
+        ## structural B MISS.
+        check "provision-scope: 'full'" in c
+        ## both mint call sites must be selected by the B supply contract
+        check "cache-build-source: ${{ steps.mbh.outputs.mbh_B }}" in c or
+              "cache-build-source: ${{ inputs.baseSha }}" in c
+    check withSkip == 2

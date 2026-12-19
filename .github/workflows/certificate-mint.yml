@@ -14,15 +14,15 @@
 #
 # 2-STAGE STRUCTURE (approved plan rev.7, Phase 2 item 7 -- per-artifact generation
 # authority unification):
-#   * `prepare` (contents: READ at job level): admission lane
-#     build-base-artifacts (B-bound bytes -- manifest build_sha == B + per-file
-#     sha256, SL-08) consume + witness verify + sign + DATA-ONLY cert artifact
-#     upload (trusted-name `subject-certificate-<run_attempt>`; artifact
-#     members = certificate.json + cert-manifest.txt only -- it does not
-#     carry the executable binary; record cert_sha256 in the manifest). Generation authority = single
-#     build site 1 ([B1] -- C5/C1 contract amendment 2026-09-29: write-tier
-#     self-build (contract exception C1) removed; consumer regeneration 0 holds globally -- ADR-0026
-#     C1 amendment reference).
+#   * `prepare` (contents: READ at job level): trusted B supply (same
+#     B-layer exact-hit + --check-provenance | B-checkout ci-compile-ax
+#     resolution as publish, SL-22) + witness verify + sign + DATA-ONLY cert
+#     artifact upload (trusted-name `subject-certificate-<run_attempt>`;
+#     artifact members = certificate.json + cert-manifest.txt only -- it does
+#     not carry the executable binary; record cert_sha256 in the manifest).
+#     DEBT#556 (#699): the admission lane build-base-artifacts artifact is
+#     never consumed by prepare -- no artifact-supplied byte is executed in
+#     the job whose output feeds the ledger writer.
 #   * `publish` (contents: WRITE -- the sole job holding write): prepare artifact
 #     download (artifact-id, avoid TOCTOU) -> [X] 5 binding contracts (artifact
 #     identity / file digest / field binding / Ed25519+closure / CAS atomicity)
@@ -64,13 +64,12 @@
 #    broke against the ubuntu-latest-built nimcache — LTO version mismatch,
 #    run 35963379690; ubuntu-latest itself migrates, so this workflow pins
 #    24.04 -- Phase 3 L2 image determinism). C5/C1 contract amendment (2026-09-29)
-#    subsequently prepare does not perform a build -- it only consumes the B-bound bin/ax in the admission
-#    lane build-base-artifacts, and does not put that binary into the cert
-#    artifact (DATA ONLY). publish resolves the trusted supply
-#    independently: setup-axiom-toolchain B-layer exact hit +
-#    --check-provenance, or (on miss) ci-compile-ax build from B checkout --
-#    artifact bytes are never executed on any branch (cache is
-#    acceleration, never evidence; mint is not a B-layer cache writer).
+#    and DEBT#556 (#699): prepare and publish both resolve the trusted B supply
+#    independently: setup-axiom-toolchain B-layer exact hit + --check-provenance,
+#    or (on miss) ci-compile-ax build from the B checkout -- artifact bytes are
+#    never consumed or executed on any branch (cache is acceleration, never
+#    evidence; mint is not a B-layer cache writer). Neither prepare nor publish
+#    executes bytes from the admission base-artifact artifact.
 #    A-layer save is allowed from any run (A rarely changes -> first save
 #    wins).
 #  * trigger: single workflow_call after Cutover (repository-native orchestrator
@@ -164,26 +163,6 @@ on:
         description: 'PR number -- orchestrator-supplied; re-verified via PR API (base.ref == main)'
         required: true
         type: string
-      baseArtifactId:
-        description: 'Producer-observed admission base artifact id (empty on stages that do not consume it)'
-        required: false
-        default: ''
-        type: string
-      baseArtifactDigest:
-        description: 'Producer-observed admission base artifact digest (sha256:<64-hex>)'
-        required: false
-        default: ''
-        type: string
-      baseManifestSha256:
-        description: 'sha256 of the producer manifest.txt'
-        required: false
-        default: ''
-        type: string
-      expectedSignerDigest:
-        description: 'Pinned commit SHA of the admission-check.yml producer (OIDC job_workflow_sha) required to verify the base-artifact attestation'
-        required: false
-        default: ''
-        type: string
   # Cutover: legacy workflow_run trigger removed -- the sole execution path = admission-gate's
   # workflow_call (stage split -- the job guard below branches).
 
@@ -199,13 +178,13 @@ permissions:
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────
-  # STAGE 1 -- prepare (read tier). Generation authority: single build site 1
-  # (consumes admission lane build-base-artifacts -- C5/C1 contract amendment 2026-09-29,
-  # ADR-0026 C1 amendment; the contract-exception self-build is retired). Produces the signed
-  # subject-continuity certificate + the cert-artifact manifest (cert_sha256
-  # etc. -- [X] 2 provenance records) and uploads the DATA-ONLY
-  # `subject-certificate-<run_attempt>` (certificate.json + cert-manifest.txt;
-  # no bin/ax member) for the publish stage.
+  # STAGE 1 -- prepare (read tier). Trusted B supply (same B-layer exact-hit +
+  # --check-provenance | B-checkout ci-compile-ax resolution as publish P3;
+  # DEBT#556/#699: no admission base-artifact bytes are consumed or executed).
+  # Produces the signed subject-continuity certificate + the cert-artifact
+  # manifest (cert_sha256 etc. -- [X] 2 provenance records) and uploads the
+  # DATA-ONLY `subject-certificate-<run_attempt>` (certificate.json +
+  # cert-manifest.txt; no bin/ax member) for the publish stage.
   # Image-pinned ubuntu-24.04 (NOT 22.04, NOT ubuntu-latest): the restored
   # build/nimcache in actions/cache is produced by same-pinned writers
   # (gcc 13 / LTO 13.1). On 22.04 (gcc 11.3) the link died: "bytecode
@@ -227,9 +206,6 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
-      # Attestation lookup for the base-artifact producer binding (#699).
-      # Read-only; the write scope remains confined to the producer job.
-      attestations: read
     env:
       # Execution facts common to the path -- orchestrator inputs (with the workflow_run trigger removed
       # the event payload path is unreachable; if empty, downstream step format validation
@@ -569,14 +545,14 @@ jobs:
           echo "MINT_MBH: OK — B=${B:0:12} H=${H:0:12} PR=#$N (no M — pre-landing mint)"
 
       # ────────────────────────────────────────────────────────────────
-      # B checkout — the ONLY checkout in prepare. bin/ax (verify/sign),
+      # B checkout -- the ONLY checkout in prepare. bin/ax (verify/sign),
       # the policy/scope digests and trusted_writer_set.json are all read
-      # from B; the trusted bin/ax bytes themselves are the admission lane
-      # build-base-artifacts consumed portion (C5/C1 contract amendment -- the consume step below), and
-      # those bytes are not put back into the signed artifact (DATA ONLY --
-      # VS artifact closure; publish resolves independently in SL-22).
+      # from B; bin/ax is resolved from the trusted B supply (see the
+      # [mint] Trusted B supply step below), and is not put back into the
+      # signed artifact (DATA ONLY -- VS artifact closure; publish resolves
+      # independently in SL-22).
       # NO M/H checkout; the pull_request-run's own SHA is never used as a
-      # ref. No build -- no toolchain restore step needed.
+      # ref. The trusted B supply cold path builds from this B checkout.
       # ────────────────────────────────────────────────────────────────
       - name: "Checkout B only (trusted config/tree; no M/H checkout)"
         # Root checkout (NO path:) is MANDATORY: local action resolution
@@ -638,20 +614,22 @@ jobs:
           echo "$RPT"
 
       # ────────────────────────────────────────────────────────────────
-      # system-deps parity (C5/C1 amendment supplement 2nd, acceptance 3rd run root cause):
-      # 695108a27 precedent -- the B-built ax requires libpcre3 dlopen at runtime
-      # (Nim re module; "could not load: libpcre.so(.3|.1|)" -- old-era publish
-      # P3 measured). Because the build was removed, setup-axiom-toolchain's system-deps provisioning
-      # was dropped, so relocate it as a restore-only reader (cache = acceleration,
-      # never evidence; no build -- cache restore is for runtime environment consistency).
-      # ────────────────────────────────────────────────────────────────
-      # provision-scope runtime: mint executes only the prebuilt bin/ax sign/ledger
-      # (no kernel/build) -- Nim/Lean/nimble restore is skipped.
-      - uses: ./.github/actions/setup-axiom-toolchain
+      # Trusted B supply toolchain restore (same contract as publish P3):
+      # setup-axiom-toolchain restores the exact-key B layer (libpcre3 + B
+      # bin/ax when cached) and skips the ~1084 MB A-layer restore. The
+      # provision-scope stays 'full' because the B key is derived from the
+      # full-scope A namespace; changing scope would rotate b-key and force
+      # structural MISSes. The cold-build fallback (below) still gets the
+      # native toolchain because the installers self-gate on a verified B
+      # supply.
+      - name: "Restore trusted B supply (setup-axiom-toolchain -- exact-key B layer)"
+        id: toolchain
+        uses: ./.github/actions/setup-axiom-toolchain
         with:
           cache-save-enabled: 'false'
           cache-build-source: ${{ steps.mbh.outputs.mbh_B }}
-          provision-scope: 'runtime'
+          provision-scope: 'full'
+          skip-a-restore: 'true'
 
       # ────────────────────────────────────────────────────────────────
       # [preflight] PREPARE leg, PR venue (ADR-0032 (b),(f)): fast static
@@ -686,182 +664,52 @@ jobs:
           echo "[preflight][prepare] checks: policy SSOT certRequired=true + stage input + trusted cert-artifact naming"
           echo "PREFLIGHT PASS — prepare leg: policy SSOT + mint structure contrast (venue=pull_request; preflight success ≠ landing evidence — ADR-0032 (f))"
 
-      # ────────────────────────────────────────────────────────────────
-      # [mint] C5/C1 contract amendment (2026-09-29): remove B self-build (contract exception C1,
-      # ADR-0026 3) -> consume admission lane build-base-artifacts (B-bound
-      # bytes). The verification path (4)/(5) is unchanged -- only the consume source changes:
-      #   (i)   run-scoped API: GET /actions/runs/{run_id}/artifacts — the
-      #         artifact must belong to THIS run instance (workflow_call
-      #         callee job outputs are exposed in the caller run list -- same pattern as the witness (3)
-      #         step)
-      #   (ii)  trusted-name: name == "admission-check-base-artifacts"
-      #         exactly one, expired=false
-      #   (iii) B-binding: manifest.txt build_sha == B ∧ per-file sha256 ==
-      #         manifest record (bin/ax + install_ax_cas + ircheck all -- same contract as SL-08
-      #         '[check] Verify artifact manifest')
-      #   (iv)  install: bin/ax → $B_CHECKOUT_DIR/bin/ax — (4) verify +
-      #         (5) sign's B-built trusted bin/ax input (not put into the artifact
-      #         -- DATA ONLY, VS artifact closure)
-      # ────────────────────────────────────────────────────────────────
-      - name: "[mint] Consume admission B-built bin/ax (build-base-artifacts — run-scoped + build_sha==B + sha256 pin)"
-        if: steps.venue.outputs.venue == 'landing'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BASE_ARTIFACT_ID: ${{ inputs.baseArtifactId }}
-          BASE_ARTIFACT_DIGEST: ${{ inputs.baseArtifactDigest }}
-          BASE_MANIFEST_SHA256: ${{ inputs.baseManifestSha256 }}
-          EXPECTED_SIGNER_DIGEST: ${{ inputs.expectedSignerDigest }}
-          RUN_SHA: ${{ github.sha }}
+      # [mint] Trusted B supply (DEBT#556 / #699). The retired C5/C1
+      # amendment consumed the admission lane build-base-artifacts artifact
+      # (run-scoped API, manifest build_sha == B, per-file sha256, install
+      # bin/ax + ircheck). That manifest is a member of the artifact it
+      # authenticates, so the check was self-referential and a same-run
+      # artifact-name race could substitute executable bytes feeding the
+      # ledger writer. prepare now derives the toolchain from the B checkout
+      # only, exactly like publish (P3):
+      #   1. setup-axiom-toolchain B-layer EXACT hit (b-cache-hit=true) AND
+      #      the restored bin/ax passes --check-provenance against this B
+      #      checkout (embedded BuildSourceHash == B tree).
+      #   2. otherwise (exact miss / discarded payload / provenance reject):
+      #      purge residual payloads and build from the B checkout with the
+      #      release compile authority `make -f ci/checker.mk ci-compile-ax`,
+      #      then re-assert --check-provenance.
+      # No branch executes artifact-supplied bytes. `cert attest --sign`
+      # runs no kernel/ircheck worker, so ircheck is not installed here.
+      - name: "[mint] Trusted B supply (bin/ax: cache exact-hit + provenance | B-checkout build)"
+        if: steps.slice-engine.outputs.scope_sl12 == 'true' && steps.venue.outputs.venue == 'landing'
         run: |
           set -euo pipefail
-          fail() { echo "MINT_BASEART: FAIL — $1 (fail-closed)" >&2; exit 1; }
+          fail() { echo "MINT_PREP_AX: FAIL -- $1 (fail-closed)" >&2; exit 1; }
           : "${B:?B not set}"
-          : "${BASE_ARTIFACT_ID:?baseArtifactId input not set — producer identity binding required}"
-          : "${BASE_ARTIFACT_DIGEST:?baseArtifactDigest input not set — producer identity binding required}"
-          : "${BASE_MANIFEST_SHA256:?baseManifestSha256 input not set — producer manifest binding required}"
-          printf '%s' "$BASE_ARTIFACT_ID" | grep -qE '^[0-9]+$' || fail "baseArtifactId '$BASE_ARTIFACT_ID' is not numeric"
-          printf '%s' "$BASE_ARTIFACT_DIGEST" | grep -qE '^sha256:[0-9a-f]{64}$' || fail "baseArtifactDigest '$BASE_ARTIFACT_DIGEST' is not sha256:<64-hex>"
-          printf '%s' "$BASE_MANIFEST_SHA256" | grep -qE '^[0-9a-f]{64}$' || fail "baseManifestSha256 '$BASE_MANIFEST_SHA256' is not 64-hex"
-          : "${EXPECTED_SIGNER_DIGEST:?expectedSignerDigest input not set — producer attestation identity binding required}"
-          printf '%s' "$EXPECTED_SIGNER_DIGEST" | grep -qE '^[0-9a-f]{40}$' || fail "expectedSignerDigest '$EXPECTED_SIGNER_DIGEST' is not 40-hex"
-          want_name="admission-check-base-artifacts"
-          # DEBT#474 — bounded transport retry (P3 FINAL site-group): 4
-          # attempts, fixed backoff 5/10/20s; transient = curl transport
-          # failure (rc != 0: timeout/connection/DNS/TLS) or final HTTP 5xx;
-          # permanent = final HTTP 4xx incl. 429 (2026-10-15 contract
-          # alignment — NO 429 retry); exhaustion = explicit fail-closed with
-          # the code printed (no success evidence). Optional 4th arg = Accept
-          # header (default JSON API; raw contents legs pass
-          # application/vnd.github.raw+json — wire-identical to the bare curl
-          # this wraps). Idempotent read-path GETs ONLY — fetch-scoped;
-          # ledger appends / attest --sign / POSTs are never wrapped.
-          fetch_bounded() {
-            local url="$1" out="$2" tag="$3" a rc code
-            local accept="${4:-application/vnd.github+json}"
-            for a in 1 2 3 4; do
-              code="$(curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-                -H "Accept: $accept" \
-                -o "$out" -w '%{http_code}' "$url")" \
-                && rc=0 || rc=$?
-              code="${code:-000}"
-              if [ "$rc" -eq 0 ] && [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
-                return 0
-              elif [ "$rc" -eq 0 ]; then
-                case "$code" in
-                  5*)
-                    echo "MINT_FETCH_RETRY: $tag attempt $a/4 — HTTP $code (transient)" >&2 ;;
-                  *)
-                    echo "MINT_FETCH_RETRY: $tag — HTTP $code (permanent — not retried)" >&2
-                    return 2 ;;
-                esac
-              else
-                echo "MINT_FETCH_RETRY: $tag attempt $a/4 — transport error (curl rc=$rc, http_code=$code) (transient)" >&2
-              fi
-              [ "$a" -lt 4 ] || break
-              case "$a" in 1) sleep 5 ;; 2) sleep 10 ;; 3) sleep 20 ;; esac
-            done
-            return 1
-          }
-          arts_f="$RUNNER_TEMP/mint_baseart_artifacts.json"
-          # Q19: exact-name filter + max page (the run can have more than 30 artifacts).
-          fetch_bounded \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=$want_name&per_page=100&page=1" \
-            "$arts_f" "BASEART artifacts-list artifact download (JSON GET)" \
-            || fail "GET runs/$RUN_ID/artifacts failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
-          arts="$(cat "$arts_f")"
-          count="$(printf '%s' "$arts" | jq --arg n "$want_name" '[.artifacts[] | select(.name == $n)] | length')"
-          [ "$count" = "1" ] || fail "expected exactly one artifact named '$want_name', found $count"
-          art_id="$(printf '%s' "$arts" | jq --arg n "$want_name" -r '.artifacts[] | select(.name == $n) | .id')"
-          art_expired="$(printf '%s' "$arts" | jq --arg n "$want_name" -r '.artifacts[] | select(.name == $n) | .expired')"
-          [ "$art_expired" = "false" ] || fail "artifact $art_id ('$want_name') expired=true (fail-closed)"
-          [ "$art_id" = "$BASE_ARTIFACT_ID" ] || fail "run artifact id '$art_id' != producer output baseArtifactId '$BASE_ARTIFACT_ID' (artifact identity mismatch — fail-closed)"
-          obj_f="$RUNNER_TEMP/mint_baseart_object.json"
-          fetch_bounded \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$BASE_ARTIFACT_ID" \
-            "$obj_f" "BASEART artifact object (JSON GET)" \
-            || fail "GET artifacts/$BASE_ARTIFACT_ID failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
-          jq -e --argjson id "$BASE_ARTIFACT_ID" --arg n "$want_name" \
-            --arg d "$BASE_ARTIFACT_DIGEST" --argjson rid "$RUN_ID" --arg h "$RUN_SHA" \
-            '.id == $id and .name == $n and .expired == false and .digest == $d and .workflow_run.id == $rid and .workflow_run.head_sha == $h' \
-            "$obj_f" >/dev/null \
-            || fail "artifact object binding mismatch (id/name/expired/digest/run_id/head_sha — fail-closed)"
-          echo "MINT_BASEART: artifact id=$art_id name=$want_name expired=$art_expired digest=$BASE_ARTIFACT_DIGEST"
-          fetch_bounded \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$art_id/zip" \
-            "$RUNNER_TEMP/base.zip" "BASEART base-artifacts zip download (artifact)" \
-            || fail "artifact zip download failed (bounded retry exhausted or permanent failure — DEBT#474 transport policy)"
-          # Producer-attestation binding (#699 / DEBT#556): verify the exact
-          # zip bytes against the build-provenance attestation created by the
-          # build-base-artifacts job in this run BEFORE any member is parsed,
-          # extracted, or installed. The signer is THIS reusable workflow
-          # (job_workflow_sha == the caller-pinned commit) — not the
-          # orchestrator — and the source digest is the shared caller SHA.
-          got_zip_sha="$(sha256sum "$RUNNER_TEMP/base.zip" | awk '{print $1}')"
-          [ "sha256:$got_zip_sha" = "$BASE_ARTIFACT_DIGEST" ] \
-            || fail "downloaded artifact zip sha256 'sha256:$got_zip_sha' != producer artifact digest '$BASE_ARTIFACT_DIGEST' (artifact bytes mismatch — fail-closed)"
-          verify_json="$RUNNER_TEMP/mint_baseart_attestation.json"
-          gh attestation verify "$RUNNER_TEMP/base.zip" \
-            --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/admission-check.yml" \
-            --signer-digest "$EXPECTED_SIGNER_DIGEST" \
-            --source-digest "$RUN_SHA" \
-            --format json > "$verify_json" \
-            || fail "gh attestation verify failed for the downloaded base artifact (producer signer/source identity — fail-closed)"
-          [ -s "$verify_json" ] || fail "gh attestation verify returned empty JSON (fail-closed)"
-          echo "MINT_BASEART: attestation OK — signer=$GITHUB_REPOSITORY/.github/workflows/admission-check.yml@$EXPECTED_SIGNER_DIGEST source=$RUN_SHA"
-          mkdir -p "$RUNNER_TEMP/base-artifacts"
-          (cd "$RUNNER_TEMP/base-artifacts" && unzip -o -q "$RUNNER_TEMP/base.zip") \
-            || fail "artifact zip extraction failed"
-          manifest="$RUNNER_TEMP/base-artifacts/manifest.txt"
-          [ -f "$manifest" ] || fail "manifest.txt missing inside artifact '$want_name' (SL-08 B-binding absent — fail-closed)"
-          got_manifest_sha="$(sha256sum "$manifest" | awk '{print $1}')"
-          [ "$got_manifest_sha" = "$BASE_MANIFEST_SHA256" ] || fail "manifest.txt sha256 '$got_manifest_sha' != producer output '$BASE_MANIFEST_SHA256' (manifest identity mismatch — fail-closed)"
-          expected_paths="$RUNNER_TEMP/mint_baseart_expected_paths.txt"
-          printf '%s\n' \
-            bin/ax \
-            bin/derive_checker_closure \
-            bin/gate_hook \
-            bin/install_ax_cas \
-            bin/jq \
-            bin/precompile_gates \
-            proofs/.lake/build/bin/ircheck > "$expected_paths"
-          actual_paths="$(awk '/^[0-9a-f]{64}[[:space:]]{2}/{print $2}' "$manifest" | LC_ALL=C sort)"
-          if ! diff -u "$expected_paths" <(printf '%s\n' "$actual_paths"); then
-            fail "manifest path set != expected seven base-artifact members (fail-closed)"
+          ax="$GITHUB_WORKSPACE/bin/ax"
+          b_hit="${{ steps.toolchain.outputs.b-cache-hit }}"
+          provenance_ok() { AXIOM_ROOT="$GITHUB_WORKSPACE" "$ax" --check-provenance >/dev/null 2>&1; }
+          # 1) B-layer exact hit + provenance acceptance.
+          if [ "$b_hit" = "true" ] && [ -x "$ax" ] && provenance_ok; then
+            ax_origin="cache-exact-hit(provenance-verified)"
+          else
+            # 2) Cold fallback: the B checkout is the build authority. Purge
+            #    any residual/discarded payload so a stale binary cannot
+            #    satisfy the provenance probe by accident.
+            if [ -x "$ax" ]; then ax_present=yes; else ax_present=no; fi
+            echo "MINT_PREP_AX: B-layer supply unusable (exact-hit='$b_hit', bin/ax present=$ax_present) -- building from the B checkout"
+            [ "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$B" ] \
+              || fail "workspace HEAD != B (cold build must run on the B checkout)"
+            rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
+            rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
+            make -f ci/checker.mk ci-compile-ax
+            [ -x "$ax" ] || fail "cold build did not produce bin/ax"
+            ax_origin="B-checkout-build(ci-compile-ax)"
           fi
-          if find "$RUNNER_TEMP/base-artifacts" -type l -print -quit | grep -q .; then
-            fail "artifact contains a symlink member (fail-closed)"
-          fi
-          actual_files="$(cd "$RUNNER_TEMP/base-artifacts" && find . -type f -printf '%P\n' | LC_ALL=C sort)"
-          expected_files="$({ cat "$expected_paths"; echo manifest.txt; } | LC_ALL=C sort)"
-          if [ "$actual_files" != "$expected_files" ]; then
-            printf 'expected files:\n%s\nactual files:\n%s\n' "$expected_files" "$actual_files" >&2
-            fail "artifact file set != expected eight members (extra/missing member — fail-closed)"
-          fi
-          m_build="$(awk -F' = ' '/^build_sha =/{print $2; exit}' "$manifest")"
-          [ "$m_build" = "$B" ] || fail "manifest build_sha '${m_build:0:12}' != B '${B:0:12}' (admission lane B-binding mismatch — fail-closed)"
-          while read -r want file_rel; do
-            [ -n "$want" ] || continue
-            case "$file_rel" in
-              ''|/*|*..*|*\\*) fail "unsafe manifest path '$file_rel' (fail-closed)" ;;
-            esac
-            f="$RUNNER_TEMP/base-artifacts/$file_rel"
-            [ -f "$f" ] || fail "manifest-listed file '$file_rel' missing in artifact"
-            got="$(sha256sum "$f" | awk '{print $1}')"
-            [ "$want" = "$got" ] || fail "sha256 mismatch for '$file_rel' (manifest '$want' != actual '$got')"
-          done < <(awk '/^[0-9a-f]{64}[[:space:]]{2}/{print $1 "\t" $2}' "$manifest")
-          [ -f "$RUNNER_TEMP/base-artifacts/bin/ax" ] || fail "bin/ax missing inside artifact '$want_name'"
-          # bin/ is untracked build output — a fresh checkout has no such
-          # directory since VS-R2 deleted the last tracked file under it.
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          install -m 755 "$RUNNER_TEMP/base-artifacts/bin/ax" "$GITHUB_WORKSPACE/bin/ax"
-          # (4) attest --sign executes the ircheck from stage-(b) extraction consensus
-          # (extraction_agreement.nim runReferenceExtractorOnWire — worker =
-          # <root>/proofs/.lake/build/bin/ircheck). When replacing the build, consume this too so the
-          # verification path is preserved (C5/C1 amendment supplement -- acceptance 2nd run root cause).
-          install -m 755 -D "$RUNNER_TEMP/base-artifacts/proofs/.lake/build/bin/ircheck"             "$GITHUB_WORKSPACE/proofs/.lake/build/bin/ircheck"
-          echo "MINT_BASEART: OK — admission B-built bin/ax + ircheck consumed (id=$art_id, build_sha==B, per-file sha256 pinned)"
+          provenance_ok || fail "resolved bin/ax ($ax_origin) failed --check-provenance against B (untrusted supply -- fail-closed)"
+          "$ax" --version >/dev/null 2>&1 || fail "trusted bin/ax not executable (version probe failed)"
+          echo "MINT_PREP_AX: OK -- bin/ax resolved from $ax_origin; B-anchored provenance verified; artifact bytes never executed"
 
       # ────────────────────────────────────────────────────────────────
       # (2a) Admission identity tuple (plan v12 §Admission identity):
@@ -1231,14 +1079,15 @@ jobs:
 
       # ────────────────────────────────────────────────────────────────
       # (4) Witness verification by the B-BUILT trusted bin/ax. The ax
-      #     binary (admission lane consumed -- build-base-artifacts, build_sha==B
-      #     + per-file sha256 pin, C5/C1 contract amendment 2026-09-29) parses
-      #     publisher input strictly: the witness JSON is sent to
-      #     `attest --sign` — which re-derives every digest itself and
-      #     normalizes the canonical certificate representation from the
-      #     semantic block; the witness bytes are never signed as-is.
+      #     binary is resolved from the trusted B supply (prepare supply
+      #     step: cache exact-hit + --check-provenance, or B-checkout
+      #     ci-compile-ax build; DEBT#556/#699 -- no artifact-supplied bytes
+      #     are executed). It parses publisher input strictly: the witness
+      #     JSON is sent to `attest --sign` -- which re-derives every digest
+      #     itself and normalizes the canonical certificate representation
+      #     from the semantic block; the witness bytes are never signed as-is.
       #     Verifies toolCommit == B and that the certificate's baseSha == B
-      #     / headSha == H (semantic identity = (B, H) — no M, plan v12).
+      #     / headSha == H (semantic identity = (B, H) -- no M, plan v12).
       # ────────────────────────────────────────────────────────────────
       - name: "(4) Verify + normalize witness (B-built trusted ax)"
         if: steps.slice-engine.outputs.scope_sl12 == 'true' && steps.venue.outputs.venue == 'landing'
