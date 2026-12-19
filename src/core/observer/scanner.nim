@@ -9,7 +9,7 @@ import core/trusted/axiom_pragmas
 import core/types/results
 import core/interfaces/logging_hub
 import std/[os, osproc, times, algorithm, sequtils, strutils, tables]
-proc sha256hex(content: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func sha256hex(content: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   hash_kernel.sha256Hex(content)
 func pairwiseHash(a, b: string): string {.raises: [].} =
   sha256hex("\x01" & a & b)

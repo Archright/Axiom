@@ -12,14 +12,14 @@ const nnkExprStmt = nnkStmtListExpr
 func canonKind(n: NimNode): CanonKind = nimKindToCanon(n.kind)
 func canonIdent(n: CanonNode): string = getStringValue(n)
 
-proc convertNimTypeToLean*(nimType: string): string =
+func convertNimTypeToLean*(nimType: string): string =
   case nimType
   of "int", "int64": "Int"
   of "string": "String"
   of "bool": "Bool"
   else: nimType
 
-proc isInductiveType*(typeName: string): bool =
+func isInductiveType*(typeName: string): bool =
   const inductivePrefixes = ["seq[", "List[", "Tree["]
   const inductiveExact = ["Nat", "Natural"]
   if typeName in inductiveExact: return true
@@ -27,7 +27,7 @@ proc isInductiveType*(typeName: string): bool =
     if typeName.startsWith(p): return true
   return false
 
-proc toAxiomParam*(param: AxiomIRParam): AxiomParam =
+func toAxiomParam*(param: AxiomIRParam): AxiomParam =
   AxiomParam(
     name: param.name,
     typeStr: convertNimTypeToLean(param.typeName),
@@ -36,12 +36,12 @@ proc toAxiomParam*(param: AxiomIRParam): AxiomParam =
   )
 
 # extractParam works on raw NimNode (index-based AST access)
-proc extractParam*(node: NimNode): AxiomIRParam =
+func extractParam*(node: NimNode): AxiomIRParam =
   let tName = $node[1] # AST에서 타입 노드 추출
   result = AxiomIRParam(name: $node[0], typeName: tName, isInductive: isInductiveType(tName))
 
 # extractParams uses CanonNode for structure validation, NimNode for data extraction
-proc extractParams*(formalParams: NimNode): seq[AxiomParam] =
+func extractParams*(formalParams: NimNode): seq[AxiomParam] =
   let c = toCanon(formalParams)
   result = newSeq[AxiomParam]()
   let total = getChildCount(c)
@@ -63,13 +63,13 @@ proc extractParams*(formalParams: NimNode): seq[AxiomParam] =
         isInductive: isInductiveType(convertNimTypeToLean(typeStr))
       ))
 
-proc unwrapStmt*(node: NimNode): NimNode =
+func unwrapStmt*(node: NimNode): NimNode =
   if node.kind == nnkExprStmt and node.len > 0:
     node[0]
   else:
     node
 
-proc parseExpr*(node: NimNode): IRExpr =
+func parseExpr*(node: NimNode): IRExpr =
   let n = unwrapStmt(node)
   case canonKind(n)
   of ckIdent, ckSym:
@@ -93,7 +93,7 @@ proc parseExpr*(node: NimNode): IRExpr =
   else:
     result = IRExpr(kind: ieConst, val: "true")
 
-proc extractContracts*(body: NimNode, preConds: var seq[IRExpr], postCond: var Option[IRExpr]) =
+func extractContracts*(body: NimNode, preConds: var seq[IRExpr], postCond: var Option[IRExpr]) =
   let c = toCanon(body)
   if getNodeKind(c) in {ckStmtList, ckStmtListExpr}:
     for i in 0 ..< getChildCount(c):
@@ -106,7 +106,7 @@ proc extractContracts*(body: NimNode, preConds: var seq[IRExpr], postCond: var O
         elif head == "ensure":
           postCond = some(parseExpr(stmt[1]))
 
-proc convertFuncDefWithContracts*(fnAst: NimNode): AxiomIRNode =
+func convertFuncDefWithContracts*(fnAst: NimNode): AxiomIRNode =
   let procDef = if fnAst.kind == nnkProcDef: fnAst else: fnAst[0]
   let fnName = $procDef[0]
   let params = extractParams(procDef[3])
@@ -127,7 +127,7 @@ proc convertFuncDefWithContracts*(fnAst: NimNode): AxiomIRNode =
     body: nil
   )
 
-proc convertFuncDef*(fnAst: NimNode): AxiomIRNode =
+func convertFuncDef*(fnAst: NimNode): AxiomIRNode =
   let fnAstCanon = toCanon(fnAst)
   if getNodeKind(fnAstCanon) != ckProcDef:
     error("Expected nnkProcDef", fnAst)

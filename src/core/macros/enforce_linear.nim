@@ -14,7 +14,7 @@ func wrapNimNode(n: NimNode): CanonNode = toCanon(n)
 
 # ── hasConsumeCall: walk CanonNode tree looking for consume(tokenName) ──
 
-proc hasConsumeCall(node: CanonNode, tokenName: string): bool {.noSideEffect.} =
+func hasConsumeCall(node: CanonNode, tokenName: string): bool {.noSideEffect.} =
   case getNodeKind(node)
   of ckCommand, ckCall:
     if getChildCount(node) > 1:
@@ -33,7 +33,7 @@ proc hasConsumeCall(node: CanonNode, tokenName: string): bool {.noSideEffect.} =
 
 # ── branchBody: extract body from control-flow branches ──
 
-proc branchBody(node: CanonNode): CanonNode =
+func branchBody(node: CanonNode): CanonNode =
   case getNodeKind(node)
   of ckElifBranch:
     if getChildCount(node) > 1: getChild(node, 1) else: newNode(ckEmpty)
@@ -44,7 +44,7 @@ proc branchBody(node: CanonNode): CanonNode =
 
 # ── analyzeNode: depth-first traversal tracking must-consume state ──
 
-proc analyzeNode(node: CanonNode, tokenName: string, currentMust: bool, paths: var seq[CanonNode]): bool {.noSideEffect.} =
+func analyzeNode(node: CanonNode, tokenName: string, currentMust: bool, paths: var seq[CanonNode]): bool {.noSideEffect.} =
   case getNodeKind(node)
   of ckReturnStmt:
     let consumed = hasConsumeCall(node, tokenName)
@@ -68,18 +68,18 @@ proc analyzeNode(node: CanonNode, tokenName: string, currentMust: bool, paths: v
       return true
     return currentMust
 
-proc findReturnPaths(node: CanonNode, tokenName: string, paths: var seq[CanonNode]) {.noSideEffect.} =
+func findReturnPaths(node: CanonNode, tokenName: string, paths: var seq[CanonNode]) {.noSideEffect.} =
   var currentMust = false
   discard analyzeNode(node, tokenName, currentMust, paths)
 
 # ── Token/type detection ───────────────────────────────────────────────
 
-proc isProofTokenName(name: string): bool {.noSideEffect.} =
+func isProofTokenName(name: string): bool {.noSideEffect.} =
   let lowered = name.toLowerAscii()
   lowered == "prooftoken" or lowered.startsWith("proof") or lowered.endsWith("token") or
       (lowered.contains("proof") and lowered.contains("token"))
 
-proc isProofTokenType(typeNode: CanonNode): bool {.noSideEffect.} =
+func isProofTokenType(typeNode: CanonNode): bool {.noSideEffect.} =
   case getNodeKind(typeNode)
   of ckIdent, ckSym:
     result = isProofTokenName(getStringValue(typeNode))
@@ -91,7 +91,7 @@ proc isProofTokenType(typeNode: CanonNode): bool {.noSideEffect.} =
       return true
   result = false
 
-proc collectTokenNames(node: CanonNode, tokenNames: var seq[string]) {.noSideEffect.} =
+func collectTokenNames(node: CanonNode, tokenNames: var seq[string]) {.noSideEffect.} =
   case getNodeKind(node)
   of ckVarSection:
     for decl in getChildren(node):
@@ -108,14 +108,14 @@ proc collectTokenNames(node: CanonNode, tokenNames: var seq[string]) {.noSideEff
 
 # ── Proc definition helpers ────────────────────────────────────────────
 
-proc procDefBody(procDef: CanonNode): CanonNode =
+func procDefBody(procDef: CanonNode): CanonNode =
   let cc = getChildCount(procDef)
   if cc >= 7: getChild(procDef, 6)
   elif cc >= 6: getChild(procDef, 5)
   else:
     newNode(ckUnknown)
 
-proc hasBestEffortPragma(procDef: CanonNode): bool {.noSideEffect.} =
+func hasBestEffortPragma(procDef: CanonNode): bool {.noSideEffect.} =
   if getNodeKind(procDef) notin {ckProcDef, ckFuncDef}:
     return false
 

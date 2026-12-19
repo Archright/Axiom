@@ -13,12 +13,12 @@ type
     hgrWarn    ## File is a hotspot, needs attention (warn mode)
     hgrFail    ## File is a hotspot, missing test or SAD too low
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc tierLabel(tier: HotspotTier): string {.raises: [].} =
+func tierLabel(tier: HotspotTier): string {.raises: [].} =
   case tier
   of htCritical, htHigh: "Tier 1 Hotspot"
   of htMedium, htLow: "Tier 2 Hotspot"
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc formatHotspotContext*(entry: HotspotEntry; sinceDays: int): string {.raises: [].} =
+func formatHotspotContext*(entry: HotspotEntry; sinceDays: int): string {.raises: [].} =
   ## Produce a context-rich human-readable message for a hotspot entry.
   let label = tierLabel(entry.tier)
   if not entry.hasTest:

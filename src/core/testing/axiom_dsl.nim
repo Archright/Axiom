@@ -92,7 +92,7 @@ func dslExprIrType(expr: AxiomExpr): IRType {.inline.} =
   of aeMatch, aeApply: irTypeBitVec64()
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc parseBinOp(op: string): BinOp {.raises: [].} =
+func parseBinOp(op: string): BinOp {.raises: [].} =
   case op
   of "+": boAdd
   of "-": boSub
@@ -112,7 +112,7 @@ proc parseBinOp(op: string): BinOp {.raises: [].} =
   else: boAdd  # unsupported DSL op — default; parse-time only, unreachable in validated ASTs
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc validateAxiomExpr*(node: NimNode): AxiomExpr =
+func validateAxiomExpr*(node: NimNode): AxiomExpr =
   case node.kind
   of nnkIntLit:
     result = AxiomExpr(kind: aeInt, intVal: node.intVal.int)
@@ -187,7 +187,7 @@ proc validateAxiomExpr*(node: NimNode): AxiomExpr =
     error("Axiom DSL: unsupported AST kind " & $node.kind, node)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc emitSmtLib2*(expr: AxiomExpr): string =
+func emitSmtLib2*(expr: AxiomExpr): string =
   if expr == nil: return "nil"
   case expr.kind
   of aeInt: result = $expr.intVal

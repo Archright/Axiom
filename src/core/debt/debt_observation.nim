@@ -101,7 +101,7 @@ func observationToJson*(obs: DebtObservation): JsonNode {.raises: [].} =
     discard
   result = base
 
-proc observationFromJson*(node: JsonNode): Option[DebtObservation] {.raises: [CatchableError], axiomDecision(
+func observationFromJson*(node: JsonNode): Option[DebtObservation] {.raises: [CatchableError], axiomDecision(
   id = "DECISION-0655",
   reason = "Parse a canonical JSON observation object into a DebtObservation; nil on structural mismatch",
   adr = "docs/adr/0001-fail-closed-result-type.md",

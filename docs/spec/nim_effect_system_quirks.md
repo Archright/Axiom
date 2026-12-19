@@ -6,6 +6,74 @@
 
 ---
 
+## 0. 2026-12-19 compiler-authority era update - single authority for `func`-first judgment
+
+> **Scope**: This section takes precedence over the historical records in sections 1-31 below. Existing sections remain as historical context and quirk records, but statements about the **judging authority** for `func`/`proc` purity are superseded by this section.
+
+### 0.1 Single Authority
+
+- The single authority for `func`-first purity judgment is the **compiler**: `tools/ci/func_first_gate.nim` audits each `proc` declaration with `std/effecttraits.hasNoSideEffects`; the contract is `docs/spec/func_first_oracle.md` and the baseline is `data/func_first_baseline.json`.
+- Source text, comments, pragma markers (`axiomEffect`, `axiomIoBoundary`, etc.), whitelists, and call-graph BFS never decide purity. Text is used only to enumerate candidate routine names, `include` edges, `{.error.}` poison stubs, and `cast(noSideEffect)` positions.
+- Therefore nimtry's `safety-proc-purity` (reverse BFS + `io_module_registry` hints) and `purity-new-code-must-be-func` (text scan) are **legacy heuristics** on the FROZEN `src/gate/**` surface. Until retired by a policy PR they pass only through their existing count-ratchet baselines and do not mean "zero violations" (see `docs/spec/nimtry_policy.md`).
+- The following statements in this document are **superseded**:
+  - Section 3.2 "the compiler never misses a side effect (no false negatives)" - `{.cast(noSideEffect).}`, the `debugEcho` special case, `{.error.}` stubs, and probe failures are escapes or unjudged paths; the gate surfaces unjudged modules/symbols as R2 debt. Generic pre-instantiation inference can also be conservative (section 0.5).
+  - Sections 11.3-11.5 "nimtry BFS + `axiomEffect` are the purity tools" - judgment belongs to compiler `hasNoSideEffects`; `{.effects.}` prints inferred effect hints only. Hints/whitelists are advisory, not an oracle.
+  - Section 1 "functions calling these must stay `proc`" - if the compiler proves a routine pure, declare it `func`; if it cannot prove purity, keep `proc`. The stdlib list remains a useful reference, but the oracle is the final judge.
+
+### 0.2 Official Nim language rules (Context7 `/nim-lang/nim`, Nim Manual v2.x)
+
+- `func` is syntactic sugar for a `{.noSideEffect.}` `proc`.
+- `noSideEffect`: only mutations through parameters are allowed; thread-local or global state access and calls to side-effecting routines are rejected. If the compiler cannot verify `noSideEffect`, declaring it is a static error.
+- Side effects are usually inferred for procs/iterators (analogous to raises inference). When inference cannot see a body (imported functions, etc.), `{.sideEffect.}` annotates it; `{.cast(noSideEffect).}:` blocks force an override (forbidden by policy except structurally approved sites).
+- Special case: `debugEcho` pretends to have no side effects and is allowed inside `noSideEffect` routines for debugging.
+- Raises tracking: every indirect call through a proc type is assumed to raise `system.Exception` unless the proc type declares an explicit `raises` list. `.effectsOf: callback` propagates callback effects to the caller; `{.effects.}` prints effects inferred up to that point. `raises: []` does not cover `Defect` subclasses.
+- `tags`/`forbids`: user-defined effect tag tracking; tags and raises lists participate in proc type compatibility.
+- `staticRead` (`system.staticRead`, magic `"Slurp"`, `raises: []`, `tags: []`, `forbids: []`) embeds a compile-time `readFile` result into a constant. Path resolution follows Nim 2.2.10 `opSlurp`: module directory relative first, then import/search paths; CWD is not consulted (`docs/spec/nim_2_2_10_stdlib_quirks.md` Q-009). Lookup failure can lead to compile failure and appears as R2 debt in the gate probe.
+
+### 0.3 Observed Nim 2.2.10 quirk: same-signature `func` + `proc` coexist
+
+- Nim 2.2.10 compiles a `func` and a `proc` with the same signature in the same module. Baseline examples:
+  - `src/core/schema/cst_schema.nim`: `FilePath` `$`/`==` (duplicate `proc` body after an already-declared identical-signature `func`)
+  - `src/core/schema/io_schema.nim`: `ProcessExitCode` `$` (duplicate `proc` body after an identical-signature `func`)
+  - `src/core/telemetry/trace_normalizer.nim`: `NormalizedTrace` `$` (duplicate `proc` removed in this branch)
+- The compiler oracle flags the pure `proc` twin as R1 `pure_proc_must_be_func`. Converting that `proc` to `func` directly causes a `redefinition` compile error because the identical-signature `func` already exists.
+- **Safe cleanup**: remove the duplicate `proc` declaration (do not redeclare as `func`). `trace_normalizer.nim` duplicate `proc $` and `io_schema.nim` duplicate `proc $` (ProcessExitCode) were removed this way in this branch. The `cst_schema.nim` `$`/`==` duplicates need separate cleanup because of LCOM anchor churn (see `docs/spec/func_first_oracle.md` section 7).
+
+### 0.4 `{.error.}` poison stubs and `oracle_unjudgeable` / negative contracts
+
+- A `{.error.}` stub makes `when declared(name)` true, but any use or type-check of the name is a compile error.
+- The gate probe generates `when declared(name): when compiles(auditOne(name)): auditOne(name) else: auditSkip(name)` per candidate. A candidate the compiler refuses to type-check is not silently dropped: it is either classified as an intentional negative compilation contract (when its declaration carries `{.error.}`, including multi-line/backtick-operator declarations) or surfaced as R2 `oracle_unjudgeable` with `symbol:<name>`.
+- Observed poison stubs: `layer_guard.nim`, `static_project_matrix.nim`, `io_token.nim`, `state_ledger_types.nim`, `json/std_redirect.nim`. Their negative contracts are anchored separately in the baseline; an anchored stub that becomes compilable, or a new unanchored poison stub, is a regression (`negative_contract_changed`).
+- If the module probe itself fails to compile, the whole module is recorded as R2 `oracle_unjudgeable` (`detailKey = module`). Every root under `src/core` is probed, including roots with zero candidate routines. Hidden debt is not allowed.
+
+### 0.5 Limits of `hasNoSideEffects` and generic inference
+
+- The oracle applies R1 only to `proc` rows with a body where `std/effecttraits.hasNoSideEffects(sym)` is true, excluding rows whose body carries `cast(noSideEffect)` (those are judged by R4 instead). Already declared `func` routines are not R1 candidates because the compiler enforces their declaration.
+- Generic `proc`s may be conservatively inferred before instantiation and not trigger R1; the gate trusts the compiler verdict.
+- R3 `missing_raises_contract` flags compiler-proven pure body-bearing routines whose inferred `getRaisesList` is non-empty without an explicit `raises` pragma. R4 `no_side_effect_escape` reuses `core_purity_gate.escapeHatchApproved` for `cast(noSideEffect)` approval.
+
+### 0.6 `include` fragment auditing
+
+- `include` fragments are not probed standalone. They are compiled and audited in the including root module's probe; symbols are attributed back to the defining file via `getImpl.lineInfoObj.filename`.
+- Orphan fragments included by no module are probed standalone like normal modules. Probes splice the target with `include "<absolute target path>"`.
+
+### 0.7 Probe flags and `staticRead` relative-path debt
+
+- Probes run with `--skipProjCfg --skipParentCfg`, so project/parent `config.nims` is not loaded. Relative `staticRead("../../data/...")` paths that rely on project configuration can therefore fail (`staticRead` resolves module directory then search paths; section 0.2).
+- The gate never skips such a module: it records R2 `oracle_unjudgeable`. Full-tree probing of `src/core` surfaces these relative-path assumptions as R2 debt.
+- Probes compile candidate tree sources with `nim check`, so compile-time code (including `staticRead`) executes. This gate is a build-time gate for trees eligible to build; it is not a DATA ONLY attest-stage judge.
+
+### 0.8 Compiler version pin
+
+- `data/func_first_baseline.json` records `compiler_version` (currently `2.2.10`) plus `source_head`, `tree_digest`, module/root counts, and baseline schema version. A different compiler version makes the gate exit with **INDETERMINATE (exit 2)** instead of grading with a different effect oracle.
+
+### 0.9 `io_token.nim` indirect proc-type calls and `raises`
+
+- Official rule (section 0.2): indirect calls through a proc type assume `system.Exception` unless the proc type declares an explicit `raises` list.
+- In `src/core/trusted/io_token.nim`, `withIoBoundary`'s callback parameter `proc(t: var IoToken) {.tags: [AxiomIOEffect].}` had no `raises` list, so `operation(t)` was inferred to raise `system.Exception`, conflicting with the enclosing `{.raises: [CatchableError].}` contract (module probe failure R2). Adding `raises: [CatchableError]` to the callback type fixed the module probe; the oracle then proved `=sink` pure and it became `func`. This is distinct from the `{.error.}` `=copy` poison stub.
+
+---
+
 ## §1. Nim stdlib side effect 목록
 
 Nim 표준 라이브러리에서 side effect로 마킹된 함수들입니다. 이 함수들을 호출하는 함수는 **반드시 `proc`으로 유지**해야 합니다.
@@ -29,6 +97,8 @@ Nim 표준 라이브러리에서 side effect로 마킹된 함수들입니다. �
 **근거**: Nim 2.2.10 `lib/pure/json.nim:1043` — `parseJson`은 `{.noSideEffect.}` 미선언.
 
 **대안**: 현재 없음. Nim 표준 라이브러리의 구조적 특성. 향후 Nim 버전에서 `parseJson`이 pure로 마킹되면 재평가 가능.
+
+> **2026-12-19 update**: The "must stay proc" statement above reflects the pre-compiler-authority heuristic. The final verdict is the compiler probe in `tools/ci/func_first_gate.nim` (`hasNoSideEffects`); if a stdlib call is wrapped so the compiler proves purity (for example with an approved `{.cast(noSideEffect).}`), the routine must be `func` (see sections 0.1, 0.2).
 
 ### 1.2 파일 I/O (`std/syncio`, `std/os`)
 
@@ -134,6 +204,8 @@ Context7 공식 문서:
 > "It is a static error to mark a proc/iterator to have no side effect if the compiler cannot verify this." — Nim manual
 
 컴파일러가 side effect를 놓치는 경우는 **존재하지 않습니다**. false negative는 없고, false positive만 있습니다 (§2 참조).
+
+> **2026-12-19 superseded (section 0.1)**: The claim above is overstated. Escapes and unjudged paths exist: `{.cast(noSideEffect).}`, the `debugEcho` special case, `{.error.}` poison stubs, probe failures (unjudged R2), and conservative generic pre-instantiation inference. The gate flags only `proc`s the compiler proves pure as R1 and surfaces whatever cannot be proven/type-checked as R2 `oracle_unjudgeable` (sections 0.4-0.5).
 
 ### 3.3 자동 분류 결과 (2026-05-31)
 
@@ -640,6 +712,8 @@ This is a critical distinction:
 - `func` / `{.noSideEffect.}` → "this proc does not mutate global state" (side effects)
 
 `{.effects.}` **cannot** be used to determine whether a proc is safe to convert from `proc` to `func`. For that, nimtry's call-graph BFS + `axiomEffect` pragmas are the correct tools (§11.3).
+
+> **2026-12-19 update (section 0.1)**: The single authority for `func` conversion eligibility is the compiler - `tools/ci/func_first_gate.nim` judges with `std/effecttraits.hasNoSideEffects(sym)` (`docs/spec/func_first_oracle.md`). `{.effects.}` only prints inferred effect hints; nimtry BFS + `axiomEffect` are legacy heuristics (FROZEN).
 
 **Context7 evidence**: Nim Manual — "The `effects` pragma outputs hint messages listing potential effects, such as exceptions that can be raised."
 
@@ -1818,4 +1892,4 @@ None required. AGENTS.md §0.5c's dual binding (`DEBT#` marker + `{.axiomDebt: �
 
 ---
 
-*Last updated: 2026-10-04*
+*Last updated: 2026-12-19 (func-first compiler-authority workstream; see section 0)*

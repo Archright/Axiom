@@ -84,14 +84,14 @@ const HermeticEnvWhitelist*: array[EnvVar, bool] = block:
   t
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc isWhitelisted*(key: EnvVar): bool {.inline, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func isWhitelisted*(key: EnvVar): bool {.inline, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   HermeticEnvWhitelist[key]
 
 # ─── Hash Helpers ─────────────────────────────────────────────────────────────
 # SHA-256 via checksums/sha2 — project standard (see AGENTS.md §0.6).
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc sha256hex(content: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func sha256hex(content: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Compute SHA-256 hex digest of content. Returns "" on error.
   ## Delegates to hash_kernel for consistent hashing.
   result = hash_kernel.sha256Hex(content)
@@ -174,7 +174,7 @@ func buildHermeticConfig*(repoRoot: string;
 # ─── Subprocess Provider ──────────────────────────────────────────────────────
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc hermeticSubprocessProvider*(config: HermeticConfig):
+func hermeticSubprocessProvider*(config: HermeticConfig):
     proc(cmd: string, args: seq[string]): SubprocessResult {.noSideEffect, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Returns a closure matching ``SubprocessProvider`` from gate_vfs.nim.
   ## The closure captures config by value and executes subprocesses
@@ -213,7 +213,7 @@ func buildConflictMessage*(path, gateA, gateB, hashA, hashB: string): string
 # ─── Immutable CAS Assertion ──────────────────────────────────────────────────
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc assertImmutable*(existingHash, newContent: string)
+func assertImmutable*(existingHash, newContent: string)
     {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Assert that content has not changed by comparing SHA-256 hashes.
   ## If hashes differ, the content has been mutated — raise ContentCollisionDefect.

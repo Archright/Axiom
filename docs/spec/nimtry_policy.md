@@ -1,9 +1,21 @@
 # nimtry Policy — Unified Tier 2d Architecture Gate
 
-> **Status**: Active  
+> **Status**: Active (architecture rules; purity heuristics legacy/frozen - see 2026-12-19 note)
 > **Enforced by**: `src/gate/nimtry/nimtry_cli.nim` (standalone CLI)  
 > **Baseline**: `src/gate/architecture_policy.lock` (whitelist) + `data/impure_procedures_whitelist_baseline.json` (monotonic count)  
 > **AGENTS.md**: §0.6 (Static First Enforcement), §0.4 (Architecture Governance)
+
+> **2026-12-19 - `func`-first purity authority**: The single authority for
+> whether a `proc` must be `func` is now the compiler-authority oracle
+> `tools/ci/func_first_gate.nim` (contract `docs/spec/func_first_oracle.md`,
+> baseline `data/func_first_baseline.json`). nimtry's
+> `safety-proc-purity` (reverse-BFS + I/O registry) and
+> `purity-new-code-must-be-func` (source-text scan) purity heuristics are
+> **legacy**, live in the FROZEN `src/gate/**` surface, and are pending
+> retirement through a policy PR. nimtry currently still reports anchored
+> debt (baseline): its gates pass via the baseline ratchet, **not** because
+> violations are zero. Do not infer `func`/`proc` purity from nimtry's
+> heuristic output; consult the compiler oracle instead (section 2.5, section 5).
 
 ---
 
@@ -49,6 +61,18 @@ different domains (e.g., CLI parsing + business logic in the same file).
 ### 2.5 Proc Purity (`safety-proc-purity`)
 Validates that `proc` declarations in core layer have I/O justification.
 Procs without transitive I/O calls MUST be `func` per AGENTS.md §0.6.
+
+> **Legacy / FROZEN (2026-12-19)**: `safety-proc-purity` (reverse-BFS over a
+> call graph, seeded from `io_module_registry`) and `purity-new-code-must-be-func`
+> (line-prefix text scan with whitelist/legacy carve-outs) are **legacy
+> heuristics**, not the purity authority. They live under `src/gate/**`
+> (FROZEN) and are pending retirement through a policy PR. The single
+> authority for `func`-first purity is the compiler-authority oracle:
+> `tools/ci/func_first_gate.nim` + `docs/spec/func_first_oracle.md` +
+> `data/func_first_baseline.json` (`std/effecttraits.hasNoSideEffects` on
+> compiler-typed symbols). nimtry still reports anchored debt and passes
+> through the baseline ratchet (count never increases); PASS does **not**
+> mean zero purity violations.
 
 ---
 
@@ -123,6 +147,11 @@ When a genuinely impure proc is discovered:
 4. Update `data/impure_procedures_whitelist_baseline.json` count
 5. Commit with message: `fix(gate): whitelist <module>:<proc> — <reason>`
 
+> **2026-12-19**: This section describes legacy nimtry bookkeeping only. Whether
+> an unwhitelisted `proc` must be `func` is decided by the compiler-authority
+> oracle (`docs/spec/func_first_oracle.md`), not by this whitelist or nimtry's
+> heuristic purity queries.
+
 ### 4.4 Stale Binary Prevention
 
 nimtry binary MUST be rebuilt after modifying:
@@ -151,10 +180,33 @@ nimtry checks transitive I/O to a default depth of 3 call levels. Deep call
 chains (4+ levels) may produce false negatives. See
 `docs/spec/nimtry_transitive_proc_purity.md` for the detection algorithm.
 
+> **2026-12-19**: This depth-limited BFS heuristic is legacy and superseded by
+> the compiler-authority oracle (`tools/ci/func_first_gate.nim`,
+> `docs/spec/func_first_oracle.md`). The oracle does not approximate
+> transitivity with a call-graph depth - it asks the Nim compiler's own effect
+> inference (`hasNoSideEffects`). The heuristic remains frozen in
+> `src/gate/**` pending retirement.
+
 ### 5.3 `wf_semantic.nim` Pragma Indentation
 The `{.pop.}` pragma at line 608 of `src/cli/wf_semantic.nim` MUST be indented
 2 spaces (not column 0). Column 0 causes a compilation error in downstream
 binaries that import this module. This is a known Nim parser quirk.
+
+### 5.4 Purity Authority (2026-12-19)
+
+- **Single authority**: `tools/ci/func_first_gate.nim` (`hasNoSideEffects`
+  oracle) + `docs/spec/func_first_oracle.md` + `data/func_first_baseline.json`.
+- **nimtry purity queries** (`safety-proc-purity`,
+  `purity-new-code-must-be-func`): legacy heuristics, FROZEN (`src/gate/**`),
+  pending a policy PR retirement.
+- **Baseline ratchet**: nimtry's PASS on purity is a baseline ratchet result
+  (anchored debt does not increase), not evidence that violations are zero.
+  Compiler-authority findings are tracked separately in
+  `data/func_first_baseline.json` (R1 `pure_proc_must_be_func`, R2
+  `oracle_unjudgeable`).
+- **Nim rule of note** (official manual): an indirect call through a proc type
+  is assumed to raise `system.Exception` unless the proc type declares an
+  explicit `raises` list; the oracle probe compiles with that rule active.
 
 ---
 
@@ -163,7 +215,8 @@ binaries that import this module. This is a known Nim parser quirk.
 | Document | Topic |
 |----------|-------|
 | `docs/spec/nim_effect_system_quirks.md` | stdlib side effect registry |
-| `docs/spec/nimtry_transitive_proc_purity.md` | Transitive purity detection algorithm |
+| `docs/spec/func_first_oracle.md` | `func`-first compiler-authority oracle (single purity authority) |
+| `docs/spec/nimtry_transitive_proc_purity.md` | Transitive purity detection algorithm (legacy heuristic) |
 | `docs/spec/nimtry_concurrency_rules_proposal.md` | Proposed concurrency rules |
 | `docs/spec/proc_to_func_completed.md` | Migration completion status |
 | `docs/spec/concurrency_policy.md` | Concurrency rules (AGENTS.md §0.6a) |

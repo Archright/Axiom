@@ -1,21 +1,29 @@
 # proc→func Migration Status
 
+> **2026-12-19 correction**: The "COMPLETE" status in this document is
+> contradicted by measurement. In `src/core`, 176 pure `proc` routines
+> (59 files) that the compiler effect system proves side-effect free remain;
+> judgment and enforcement belong solely to the compiler-authority oracle
+> `tools/ci/func_first_gate.nim` (`docs/spec/func_first_oracle.md`, baseline
+> `data/func_first_baseline.json`). The auto-conversion pipeline description
+> below is retained only as a historical record.
+
 ## Overview
 
 AGENTS.md §0.6 mandates that all core engine logic MUST default to `func`. The
 `proc→func` migration converts pure procedures (no transitive I/O calls) from
 `proc` to `func` to leverage Nim's compile-time effect system.
 
-## Migration Status: COMPLETE
+## Migration Status (historical pipeline record - superseded)
 
-As of 2026-06-15, the automated migration pipeline reports:
+As of 2026-06-15, the automated migration pipeline reported:
 
 | Metric | Value |
 |--------|-------|
 | Files scanned | 327 |
 | Procs converted to func | 0 (remaining convertible procs) |
 | Whitelist entries (impure) | 0 (newly discovered) |
-| Status | **All convertible procs have been migrated** |
+| Status | **Historical claim - contradicted by compiler-oracle measurement (176 pure procs remain in `src/core`)** |
 
 ## Enforcement Layers
 
@@ -67,9 +75,12 @@ converted to `func`. This list must be updated whenever:
 
 | File | Role |
 |------|------|
+| `tools/ci/func_first_gate.nim` | **Current judgment authority** - compiler effect-system based `func`-first ratchet |
+| `data/func_first_baseline.json` | Compiler oracle baseline |
+| `docs/spec/func_first_oracle.md` | Oracle contract, limits, and baseline procedure |
 | `src/core/trusted/architecture_invariants.nim` | Compile-time regression guard |
-| `src/gate/nimtry/purity_queries.nim` | Nimtry gate queries |
-| `tools/ci/auto_convert_proc_to_func.py` | Automated conversion pipeline |
+| `src/gate/nimtry/purity_queries.nim` | (FROZEN) Legacy Nimtry heuristic queries - pending retirement in favor of the oracle |
+| `tools/ci/auto_convert_proc_to_func.py` | (historical) Automated conversion pipeline |
 | `src/gate/architecture_policy.lock` | Whitelist SSOT |
 | `AGENTS.md §0.6` | Policy SSOT |
 

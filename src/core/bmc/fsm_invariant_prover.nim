@@ -224,13 +224,13 @@ proc proveAllInvariants*(z3Path: string  = resolveZ3Path();
   for kind in FsmInvariantKind:
     result.add(proveInvariant(kind, z3Path, timeoutMs))
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc isFullyProved*(results: seq[FsmProverResult]): bool  =
+func isFullyProved*(results: seq[FsmProverResult]): bool  =
   result = true
   for r in results:
     if not r.proved:
       return false
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc summarizeResults*(results: seq[FsmProverResult]): string  =
+func summarizeResults*(results: seq[FsmProverResult]): string  =
   result = "FSM Invariant Proof Summary:\n"
   for r in results:
     let status = if r.proved: "PROVED"
