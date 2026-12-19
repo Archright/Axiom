@@ -3,6 +3,7 @@ axiomLayer "infrastructure"
 {.push raises: [].}
 import std/[tables, os, osproc, sequtils, strutils, times]
 
+import core/proof/proof_budget
 import core/trusted/candidate_evidence
 import core/trusted/solver_invocation
 import core/types/obligation_evidence
@@ -113,11 +114,17 @@ func classifyOutput(raw: string; exitCode: int; elapsedMs: int; timeoutMs: int):
     result = sosTimeout
 
 func decisionInputFor(adapter: SolverAdapter; chcScript: string): string {.raises: [].} =
-  if adapter.printCertificate and not chcScript.contains("(query "):
-    return chcScript
-  if adapter.printCertificate and not chcScript.contains(":fp.print_certificate"):
-    return "(set-option :fp.print_certificate true)\n" & chcScript
-  chcScript
+  result = chcScript
+  if adapter.printCertificate and chcScript.contains("(query ") and
+      not chcScript.contains(":fp.print_certificate"):
+    result = "(set-option :fp.print_certificate true)\n" & chcScript
+  # Prepend every pinned option the caller has not already set. Mirrors
+  # buildZ3QueryEnvelope's missing-option rule so the one-shot adapter carries
+  # the same determinism projection and recorded-option SSOT as the persistent
+  # pool instead of leaving Z3 at its implicit defaults.
+  for spec in deterministicSolverOptions(z3DeterministicBudget, z3SafetyNetMs):
+    if result.find("(set-option :" & spec.name) < 0:
+      result = solverOptionDirective(spec) & "\n" & result
 
 proc solve*(adapter: SolverAdapter; chcScript: string): SolverOutcome {.raises: [].} =
   ## Run the Spacer CHC pipeline via `adapter.z3Path -in -smt2`.
