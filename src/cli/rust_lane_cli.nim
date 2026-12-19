@@ -1074,6 +1074,20 @@ func declaredSymbolList(lockData: JsonNode): seq[string] {.raises: [].} =
     if sym.len > 0:
       result.add(sym)
 
+func laneTargetCandidates*(declNames: seq[LlbcFunDeclNamePath];
+    target: string): seq[string] {.raises: [].} =
+  ## Candidate fullNames for one `--target` spelling (issue #977): an exact
+  ## owner-qualified structured name, an exact documented `<impl>` alias, or
+  ## a bare last segment. The returned candidate is always the owner-qualified
+  ## fullName (the canonical structured address consumed by the declared
+  ## lock and the report).
+  result = @[]
+  for d in declNames:
+    if d.fullName == target or
+        (d.implSpelling.len > 0 and d.implSpelling == target) or
+        d.lastSegment == target:
+      result.add(d.fullName)
+
 proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
     Result[RustLaneCliReport, CliError] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
@@ -1295,9 +1309,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   # fail-closed not-found observation, never a silent drop.
   var candidates: seq[string] = @[]
   if target.len > 0:
-    for d in declNames:
-      if d.fullName == target or d.lastSegment == target:
-        candidates.add(d.fullName)
+    candidates = laneTargetCandidates(declNames, target)
     if candidates.len == 0:
       var msg =
         "[AXIOM] --target " & target & " resolved to no extraction targets " &
