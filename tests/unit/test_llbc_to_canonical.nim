@@ -1605,6 +1605,397 @@ suite "llbc_to_canonical — impl identity (axiom_impl_probe fixture)":
     check not r.ok
     check r.reason.contains("not found")
 
+# --- Suite: trait impl admission (issue #983) --------------------------------
+
+const TraitImplFixture = """
+{
+ "charon_version": "0.1.281",
+ "has_errors": false,
+ "translated": {
+  "crate_name": "synth",
+  "files": [
+   {
+    "id": 0,
+    "name": {"Local": "src/synth.rs"},
+    "crate_name": "synth",
+    "contents": "pub trait Marker { fn tag(&self) -> u32; }\npub struct Dog { pub age: u8 }\nimpl Marker for Dog { fn tag(&self) -> u32 { 7 } }\n"
+   }
+  ],
+  "item_names": [],
+  "type_decls": [
+   null,
+   {
+    "def_id": 1,
+    "item_meta": {
+     "name": [{"Ident": ["synth", 0]}, {"Ident": ["Dog", 0]}],
+     "span": {"Untagged": {"data": {"file_id": 0,
+       "beg": {"line": 2, "col": 0}, "end": {"line": 2, "col": 29}},
+       "generated_from_span": null}},
+     "has_errors": false
+    }
+   }
+  ],
+  "trait_decls": [
+   {
+    "def_id": 0,
+    "item_meta": {
+     "name": [{"Ident": ["synth", 0]}, {"Ident": ["Marker", 0]}],
+     "span": {"Untagged": {"data": {"file_id": 0,
+       "beg": {"line": 1, "col": 0}, "end": {"line": 1, "col": 39}},
+       "generated_from_span": null}},
+     "has_errors": false
+    }
+   }
+  ],
+  "trait_impls": [
+   {
+    "def_id": 0,
+    "item_meta": {
+     "name": [{"Ident": ["synth", 0]}, {"Impl": {"Trait": 0}}],
+     "span": {"Untagged": {"data": {"file_id": 0,
+       "beg": {"line": 3, "col": 0}, "end": {"line": 3, "col": 47}},
+       "generated_from_span": null}},
+     "has_errors": false
+    },
+    "impl_trait": {
+     "id": 0,
+     "generics": {
+      "regions": [],
+      "types": [{"Deduplicated": 3}],
+      "const_generics": [],
+      "trait_refs": []
+     }
+    },
+    "is_negative": false,
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    }
+   }
+  ],
+  "fun_decls": [
+   {
+    "def_id": 0,
+    "item_meta": {
+     "name": [
+      {"Ident": ["synth", 0]},
+      {"Impl": {"Trait": 0}},
+      {"Ident": ["tag", 0]}
+     ],
+     "span": {"Untagged": {"data": {"file_id": 0,
+       "beg": {"line": 3, "col": 27}, "end": {"line": 3, "col": 46}},
+       "generated_from_span": null}},
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [{"index": 0, "name": null, "variance": "Covariant", "mutability": "Unknown"}],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {"Value": [2, {"Ref": [{"Body": 1},
+        {"Value": [3, {"Adt": {"id": 1, "generics": {
+          "regions": [], "types": [], "const_generics": [], "trait_refs": []},
+          "builtin": null}}]}, "Shared"]}]}
+     ],
+     "output": {"Value": [4, {"Scalar": {"Integer": {"Unsigned": "U32"}}}]}
+    },
+    "body": {
+     "Structured": {
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {"index": 0, "name": null, "ty": {"Deduplicated": 4}},
+        {"index": 1, "name": "self", "ty": {"Deduplicated": 2}}
+       ]
+      },
+      "body": {
+       "statements": [
+        {"kind": {"StorageLive": 0}},
+        {"kind": {"Assign": [
+          {"kind": {"Local": 0}, "ty": {"Deduplicated": 4}},
+          {"Use": [{"Const": {"Value": [4, [
+            {"Integer": {"Unsigned": ["U32", "7"]}},
+            {"Deduplicated": 4}]]}}, "Yes"]}
+        ]}},
+        {"kind": "Return"}
+       ]
+      }
+     }
+    }
+   }
+  ]
+ }
+}
+"""
+
+proc traitImplDoc(): JsonNode =
+  parseJson(TraitImplFixture)
+
+proc traitImplSkipBuckets(cover: LlbcFunDeclCoverage): seq[string] =
+  for s in cover.skippedByReason:
+    result.add(s.reason & "=" & $s.count)
+
+suite "llbc_to_canonical - trait impl admission (issue #983)":
+
+  let fullTraitName = "synth::Dog::synth::Marker::tag"
+
+  test "structured name: monomorphic Self-only trait impl method is addressable":
+    let doc = traitImplDoc()
+    let paths = llbcFunDeclNamePaths(doc)
+    check paths.len == 1
+    check paths[0].fullName == fullTraitName
+    check paths[0].lastSegment == "tag"
+    check paths[0].implSpelling == ""
+    let cover = llbcFunDeclCoverage(doc)
+    check cover.measured
+    check cover.funDecls == 1
+    check cover.names.len == 1
+    check cover.names[0].fullName == fullTraitName
+    check cover.skippedByReason.len == 0
+
+  test "extraction: exact structured name and unique bare name extract; no <impl> alias":
+    let doc = traitImplDoc()
+    let r = llbcFunctionToCanonical(doc, fullTraitName)
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.modulePath == "synth"
+    check r.canonical.funcName == "tag"
+    check r.canonical.sourceIdentity == "src/synth.rs:3:27-3:46"
+    check r.canonical.params.len == 1
+    check r.canonical.params[0].name == "self"
+    check r.canonical.params[0].ty.kind == rtyInt
+    check r.canonical.params[0].ty.widthBits == 64
+    check r.canonical.params[0].ty.signedness == rsgUnsigned
+    check r.canonical.retType.kind == rtyInt
+    check r.canonical.retType.widthBits == 32
+    var constSeen = false
+    for s in r.canonical.body:
+      if s.kind == rskAssign and s.rvalue.kind == rrvUse and
+          s.rvalue.operand.kind == ropConstant:
+        constSeen = true
+        check s.rvalue.operand.value == 7
+        check s.rvalue.operand.ty.widthBits == 32
+    check constSeen
+    let bare = llbcFunctionToCanonical(doc, "tag")
+    check bare.ok
+    check bare.canonical.funcName == "tag"
+    check bare.canonical.modulePath == "synth"
+    let alias = resolveInLlbcDocument(prepareLlbcDocument(doc), "synth::<impl>::tag")
+    check alias.kind == ldmNotFound
+
+  test "generic impl block: skip ledger + named extraction rejection via bare fallback":
+    var doc = traitImplDoc()
+    doc["translated"]["trait_impls"][0]["generics"]["types"] =
+      %*[{"index": 0, "name": "T", "variance": "Unknown"}]
+    check llbcFunDeclNamePaths(doc).len == 0
+    check traitImplSkipBuckets(llbcFunDeclCoverage(doc)) ==
+      @["impl-owner-unaddressable=1"]
+    let byFull = llbcFunctionToCanonical(doc, fullTraitName)
+    check not byFull.ok
+    check byFull.reason.contains("not found")
+    let byBare = llbcFunctionToCanonical(doc, "tag")
+    check not byBare.ok
+    check byBare.error == rceUnsupportedGrammar
+    check byBare.reason.contains("trait impl block generic parameter 'types'")
+
+  test "impl-block lifetime rule matches methods: named rejected, anonymous admitted":
+    var named = traitImplDoc()
+    named["translated"]["trait_impls"][0]["generics"]["regions"] =
+      %*[{"index": 0, "name": "'a", "variance": "Unknown", "mutability": "Unknown"}]
+    check llbcFunDeclNamePaths(named).len == 0
+    let r = llbcFunctionToCanonical(named, "tag")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("named lifetime parameter on a trait impl block")
+    var anon = traitImplDoc()
+    anon["translated"]["trait_impls"][0]["generics"]["regions"] =
+      %*[{"index": 0, "name": newJNull(), "variance": "Covariant", "mutability": "Unknown"}]
+    check llbcFunDeclNamePaths(anon).len == 1
+    check llbcFunctionToCanonical(anon, fullTraitName).ok
+
+  test "trait impl reference outside the Self-only slice stays unaddressable":
+    var t = traitImplDoc()
+    t["translated"]["trait_impls"][0]["impl_trait"]["generics"]["types"].add(
+      %*{"Value": [5, {"Scalar": {"Integer": {"Unsigned": "U8"}}}]})
+    check traitImplSkipBuckets(llbcFunDeclCoverage(t)) ==
+      @["impl-owner-unaddressable=1"]
+    let rt = llbcFunctionToCanonical(t, "tag")
+    check not rt.ok
+    check rt.error == rceUnsupportedGrammar
+    check rt.reason.contains("trait impl with 2 trait type arguments")
+    check rt.reason.contains("Self-only trait references only")
+    let byFull = llbcFunctionToCanonical(t, fullTraitName)
+    check not byFull.ok
+    check byFull.reason.contains("not found")
+    for key in ["regions", "const_generics", "trait_refs"]:
+      var d = traitImplDoc()
+      d["translated"]["trait_impls"][0]["impl_trait"]["generics"][key] = %*[1]
+      check llbcFunDeclNamePaths(d).len == 0
+      check traitImplSkipBuckets(llbcFunDeclCoverage(d)) ==
+        @["impl-owner-unaddressable=1"]
+      let r = llbcFunctionToCanonical(d, "tag")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("trait impl reference with " & key &
+        " outside the closed v1 grammar (Self-only trait references only)")
+
+  test "negative trait impl stays unaddressable":
+    var doc = traitImplDoc()
+    doc["translated"]["trait_impls"][0]["is_negative"] = %true
+    check traitImplSkipBuckets(llbcFunDeclCoverage(doc)) ==
+      @["impl-owner-unaddressable=1"]
+    let r = llbcFunctionToCanonical(doc, "tag")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("negative trait impl")
+
+  test "non-Adt Self is unaddressable, not invented":
+    var doc = traitImplDoc()
+    doc["translated"]["trait_impls"].elems[0]["impl_trait"]["generics"]["types"].elems[0] =
+      %*{"Value": [3, {"Scalar": {"Integer": {"Unsigned": "U8"}}}]}
+    check traitImplSkipBuckets(llbcFunDeclCoverage(doc)) ==
+      @["impl-owner-unaddressable=1"]
+    let r = llbcFunctionToCanonical(doc, "tag")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("is not an Adt")
+
+  test "malformed trait impl metadata is malformed (ledger + named reason)":
+    var badPin = traitImplDoc()
+    badPin["translated"]["trait_impls"][0]["def_id"] = %1
+    check traitImplSkipBuckets(llbcFunDeclCoverage(badPin)) ==
+      @["impl-owner-malformed=1"]
+    let pinR = llbcFunctionToCanonical(badPin, "tag")
+    check not pinR.ok
+    check pinR.error == rceMalformed
+    check pinR.reason.contains("trait_impls[0] carries def_id 1")
+
+    var badTraitPin = traitImplDoc()
+    badTraitPin["translated"]["trait_decls"][0]["def_id"] = %2
+    let tpinR = llbcFunctionToCanonical(badTraitPin, "tag")
+    check tpinR.error == rceMalformed
+    check tpinR.reason.contains("trait_decls[0] carries def_id 2")
+
+    var badTraitId = traitImplDoc()
+    badTraitId["translated"]["trait_impls"][0]["impl_trait"]["id"] = %5
+    let tidR = llbcFunctionToCanonical(badTraitId, "tag")
+    check tidR.error == rceMalformed
+    check tidR.reason.contains("trait decl id 5 outside the trait_decls range")
+
+    var noImpls = traitImplDoc()
+    noImpls["translated"]["trait_impls"] = %*[]
+    check traitImplSkipBuckets(llbcFunDeclCoverage(noImpls)) ==
+      @["impl-owner-malformed=1"]
+    let noImplsR = llbcFunctionToCanonical(noImpls, "tag")
+    check noImplsR.error == rceMalformed
+    check noImplsR.reason.contains("outside the trait_impls range")
+
+    var badSelfId = traitImplDoc()
+    badSelfId["translated"]["trait_impls"].elems[0]["impl_trait"]["generics"]["types"].elems[0] =
+      %*{"Deduplicated": 99}
+    let sidR = llbcFunctionToCanonical(badSelfId, "tag")
+    check sidR.error == rceMalformed
+    check sidR.reason.contains("unresolved trait impl Self type id 99")
+
+    var badTraitIndex = traitImplDoc()
+    badTraitIndex["translated"]["fun_decls"].elems[0]["item_meta"]["name"].elems[1] =
+      %*{"Impl": {"Trait": "x"}}
+    check traitImplSkipBuckets(llbcFunDeclCoverage(badTraitIndex)) ==
+      @["impl-owner-malformed=1"]
+    let bidxR = llbcFunctionToCanonical(badTraitIndex, "tag")
+    check bidxR.error == rceMalformed
+    check bidxR.reason.contains("malformed Trait index")
+
+  test "non-Ident nominal trait name is unaddressable, not invented":
+    var badTraitName = traitImplDoc()
+    badTraitName["translated"]["trait_decls"].elems[0]["item_meta"]["name"].elems[1] =
+      %*{"Builtin": ["X", 0]}
+    check traitImplSkipBuckets(llbcFunDeclCoverage(badTraitName)) ==
+      @["impl-owner-unaddressable=1"]
+    let btnR = llbcFunctionToCanonical(badTraitName, "tag")
+    check btnR.error == rceUnsupportedGrammar
+    check btnR.reason.contains("Ident-only paths")
+
+  test "trait Impl name-path element must be penultimate in extraction too":
+    var doc = traitImplDoc()
+    doc["translated"]["fun_decls"][0]["item_meta"]["name"] =
+      %*[{"Ident": ["synth", 0]}, {"Impl": {"Trait": 0}},
+          {"Ident": ["inner", 0]}, {"Ident": ["tag", 0]}]
+    check traitImplSkipBuckets(llbcFunDeclCoverage(doc)) ==
+      @["impl-not-penultimate=1"]
+    let r = llbcFunctionToCanonical(doc, "tag")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("not at the measured penultimate position")
+
+  test "generic trait method on monomorphic impl: addressable name, named extraction reject":
+    var doc = traitImplDoc()
+    doc["translated"]["fun_decls"][0]["generics"]["types"] =
+      %*[{"index": 0, "name": "T", "variance": "Unknown"}]
+    check llbcFunDeclNamePaths(doc).len == 1
+    let r = llbcFunctionToCanonical(doc, fullTraitName)
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("generic parameter 'types' outside the closed v1 grammar")
+
+  test "duplicate trait impl structured names: explicit Ambiguous rejection":
+    var doc = traitImplDoc()
+    doc["translated"]["fun_decls"].add(doc["translated"]["fun_decls"][0].copy())
+    let prepared = prepareLlbcDocument(doc)
+    let m = resolveInLlbcDocument(prepared, fullTraitName)
+    check m.kind == ldmAmbiguousFullName
+    let r = llbcFunctionToCanonical(doc, fullTraitName)
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("share the structured name")
+    let bare = llbcFunctionToCanonical(doc, "tag")
+    check not bare.ok
+    check bare.reason.contains("ambiguous target 'tag'")
+
+  test "Self Adt resolves through item_names owner map first, general interns fallback second":
+    # The base fixture exercises the general-intern fallback (item_names is
+    # empty). Here item_names defines type id 3 as Other while the later
+    # fun_decl signature redefines id 3 as Dog in the general map: the owner
+    # map must win (Q11 collision discipline).
+    var doc = traitImplDoc()
+    doc["translated"]["type_decls"].add(%*{
+      "def_id": 2,
+      "item_meta": {
+        "name": [{"Ident": ["synth", 0]}, {"Ident": ["Other", 0]}],
+        "span": {"Untagged": {"data": {"file_id": 0,
+          "beg": {"line": 1, "col": 0}, "end": {"line": 1, "col": 1}},
+          "generated_from_span": newJNull()}},
+        "has_errors": false}})
+    let otherPayload = %*{"Value": [3, {"Adt": {"id": 2, "generics": {
+      "regions": [], "types": [], "const_generics": [], "trait_refs": []},
+      "builtin": newJNull()}}]}
+    doc["translated"]["item_names"] = %*[
+      {"key": {"Fun": 0}, "value": [
+        {"Ident": ["synth", 0]},
+        {"Impl": {"Ty": {"kind": "InherentImplBlock",
+          "skip_binder": otherPayload}}},
+        {"Ident": ["probe", 0]}]}]
+    let paths = llbcFunDeclNamePaths(doc)
+    check paths.len == 1
+    check paths[0].fullName == "synth::Other::synth::Marker::tag"
+    check llbcFunctionToCanonical(doc,
+      "synth::Other::synth::Marker::tag").ok
+
 # ─── Suite 3: u64 boundary types (axiom_u64_probe fixture, 2026-11-02) ───────
 #
 # The committed fixture (tests/fixtures/rust/axiom_u64_probe/) pins the ③
