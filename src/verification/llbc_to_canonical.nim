@@ -30,9 +30,10 @@ axiomLayer "infrastructure"
 ##                             other BinaryOp form, every other integer
 ##                             type/signedness, places with Projection outside
 ##                             the collapse pattern, generic/unsafe/variadic/
-##                             non-Rust-ABI declarations, trait impl blocks and
-##                             any Impl name-path kind other than a single
-##                             InherentImplBlock (Q11), has_errors extractions,
+##                             non-Rust-ABI declarations, more than one Impl
+##                             name-path element and trait impl shapes outside
+##                             the monomorphic Self-only nominal slice
+##                             (issue #983, Q11), has_errors extractions,
 ##                             unresolvable interned ids.
 ##                             `rceUnsupportedGrammar` names the offending
 ##                             kind (→ eaUnsupported downstream);
@@ -93,14 +94,23 @@ axiomLayer "infrastructure"
 ##      collapse shapes are {"Projection": [base, {"Field": [null, F]}]}.
 ##      A one-element array form is also accepted; longer chains fail
 ##      closed (no multi-field projection is representable in v1).
-##   5. (Q11) An inherent-impl method's item_meta.name carries the impl
-##      block as a path ELEMENT — [Ident(crate), Ident(module),
+##   5. (Q11) An impl method's item_meta.name carries the impl block as a
+##      path ELEMENT. Inherent impls use [Ident(crate), Ident(module),
 ##      {Impl: {Ty: {kind: "InherentImplBlock", skip_binder: <type ref>}}},
-##      Ident(method)] — and the owner resolves through the SAME type intern
-##      table (skip_binder {"Deduplicated": vid} → {"Adt": {"id": N}} →
-##      type_decls[N].item_meta.name). A scalar owner (a primitive type,
-##      not an Adt) has NO nominal path: the decl is unaddressable by
-##      structured name and the enumeration skips it (never invented).
+##      Ident(method)] and the owner resolves through the dedicated
+##      item_names owner map (skip_binder {"Deduplicated": vid} ->
+##      {"Adt": {"id": N}} -> type_decls[N].item_meta.name). Trait impls use
+##      {Impl: {Trait: <trait_impls index>}} (issue #983): the owner resolves
+##      from trait_impls[i].impl_trait.generics.types[0] (item_names owner
+##      map first, translated type interns as fallback) and the trait from
+##      trait_decls[impl_trait.id].item_meta.name; the structured name is
+##      <owner>::<trait>::<method>. A scalar/primitive owner has NO nominal
+##      path: the decl is unaddressable by structured name and the
+##      enumeration skips it (never invented). Trait impls are admitted only
+##      for monomorphic impl blocks whose trait reference is Self-only;
+##      generic impl blocks, extra trait arguments, negative impls and
+##      non-Adt Self types stay unaddressable and extraction rejects them
+##      with a named reason (fail-closed).
 ##   6. (Q12) Layout expressions live ONLY under the "layout" key and reuse
 ##      the {"Value": [id, payload]} form with ids that COLLIDE with the
 ##      type space — the collector never descends into a "layout" key
@@ -152,6 +162,14 @@ type
       ## translated.type_decls (the Adt registry — owner resolution for the
       ## structured names; the array INDEX is the Adt id, cross-checked
       ## against the entry's own def_id, Q11)
+    traitDecls: JsonNode
+      ## translated.trait_decls (trait nominal-path registry for trait impl
+      ## structured names, issue #983; the array INDEX is the trait id,
+      ## cross-checked against the entry's own def_id)
+    traitImpls: JsonNode
+      ## translated.trait_impls (trait impl metadata for Impl{Trait: i}
+      ## name-path elements, issue #983; the array INDEX is the trait impl
+      ## id, cross-checked against the entry's own def_id)
     ownerTypes: Table[int, JsonNode]
       ## (Q11) The impl-OWNER type definitions, collected from
       ## translated.item_names ONLY — the name-path intern list serialized
@@ -706,18 +724,54 @@ func decodeOperand(op: JsonNode; localNames: Table[int, string];
 # function-level decoding
 # ---------------------------------------------------------------------------
 
-func decodeNamePath(name: JsonNode):
+func traitImplNominalPaths(implElem: JsonNode; ctx: LlbcDeclCtx):
+    tuple[e: Err, ownerPath, traitPath: string]
+
+func decodeImplNamePathElement(elem: JsonNode; i, n: int;
+    ctx: LlbcDeclCtx): Err =
+  ## Validate ONE Impl name-path element for extraction. The inherent form
+  ## requires the measured InherentImplBlock Ty object; the trait form
+  ## ({Impl: {Trait: index}}, issue #983) must sit at the penultimate
+  ## position and pass the same trait-impl admission as the structured-name
+  ## filter (traitImplNominalPaths) so extraction cannot bypass it.
+  if i == n - 1:
+    return malformed("name path ending with an Impl element (no method name)")
+  let implObj = jField(elem, "Impl")
+  let implTag = soleKey(implObj)
+  if implTag == "Ty":
+    let ty = jField(implObj, "Ty")
+    if ty.isNil or ty.kind != JObject:
+      return malformed("Impl path element without a Ty object")
+    let implKind = jStr(jField(ty, "kind"), "")
+    if implKind != "InherentImplBlock":
+      return unsupported("impl block kind '" & implKind &
+        "' outside the closed v1 grammar (InherentImplBlock only)")
+    return okErr()
+  if implTag == "Trait":
+    if jIdx(jField(implObj, "Trait")) < 0:
+      return malformed("malformed Trait index in the Impl path element")
+    if i != n - 2:
+      return malformed("trait Impl name-path element is not at the measured " &
+        "penultimate position")
+    let (ie, _, _) = traitImplNominalPaths(elem, ctx)
+    return ie
+  unsupported("name path element Impl " & shapeName(implObj) &
+    " outside the closed v1 grammar")
+
+func decodeNamePath(name: JsonNode; ctx: LlbcDeclCtx):
     tuple[e: Err, modulePath, funcName: string] =
-  ## item_meta.name: [{Ident: [seg, disambiguator}, …] with at most ONE
-  ## {Impl: {Ty: {kind: "InherentImplBlock", …}}} element (Q11). The LAST
-  ## segment is the function name; the Ident segments BEFORE it joined with
-  ## `::` are the module path (for an impl method: the impl block's own
-  ## module — the canonical records the DECL's measured module and method
-  ## names; the owner participates in the STRUCTURED match key only, see
-  ## llbcFunDeclNamePaths). A non-InherentImplBlock Impl kind (trait impl
-  ## blocks), more than one Impl element, an Impl element as the LAST
-  ## element (no method name), and any other path element (Builtin, …) →
-  ## unsupported.
+  ## item_meta.name: [{Ident: [seg, disambiguator}, ...] with at most ONE
+  ## Impl element: either the inherent form
+  ## {Impl: {Ty: {kind: "InherentImplBlock", ...}}} or the trait form
+  ## {Impl: {Trait: <trait_impls index>}} (issue #983; validated against
+  ## the trait tables). The LAST segment is the function name; the Ident
+  ## segments BEFORE it joined with `::` are the module path (for an impl
+  ## method: the impl block's own module - the canonical records the
+  ## DECL's measured module and method names; the owner participates in the
+  ## STRUCTURED match key only, see llbcFunDeclNamePaths). A non-
+  ## InherentImplBlock Ty kind, more than one Impl element, an Impl element
+  ## as the LAST element (no method name), and any other path element
+  ## (Builtin, ...) -> unsupported.
   if name.isNil or name.kind != JArray or name.elems.len < 2:
     return (malformed("item_meta.name must be an Ident path of length >= 2"),
             "", "")
@@ -730,23 +784,16 @@ func decodeNamePath(name: JsonNode):
       inc implCount
       if implCount > 1:
         return (unsupported("name path with more than one Impl element " &
-          "outside the closed v1 grammar (a single inherent impl block only)"),
+          "outside the closed v1 grammar (a single impl block only)"),
           "", "")
-      if i == name.elems.len - 1:
-        return (malformed("name path ending with an Impl element (no method " &
-          "name)"), "", "")
-      let ty = jField(jField(elem, "Impl"), "Ty")
-      if ty.isNil or ty.kind != JObject:
-        return (malformed("Impl path element without a Ty object"), "", "")
-      let implKind = jStr(jField(ty, "kind"), "")
-      if implKind != "InherentImplBlock":
-        return (unsupported("impl block kind '" & implKind &
-          "' outside the closed v1 grammar (InherentImplBlock only)"), "", "")
+      let ie = decodeImplNamePathElement(elem, i, name.elems.len, ctx)
+      if ie.err != rceNone:
+        return (ie, "", "")
       continue
     if key != "Ident":
       return (unsupported("name path element " & shapeName(elem) &
         " outside the closed v1 grammar (Ident paths with at most one " &
-        "inherent Impl block)"), "", "")
+        "impl block)"), "", "")
     let ident = jField(elem, "Ident")
     if ident.kind != JArray or ident.elems.len != 2 or
         ident.elems[0].kind != JString or ident.elems[0].str.len == 0:
@@ -774,12 +821,15 @@ const
   LlbcSkipImplNotPenultimate = "impl-not-penultimate"
     ## Impl element not at the measured penultimate position (or repeated).
   LlbcSkipImplOwnerUnaddressable = "impl-owner-unaddressable"
-    ## `implOwnerNominalPath` returned rceUnsupportedGrammar: trait impl blocks
-    ## (any non-InherentImplBlock kind) and scalar/primitive owners (no nominal
-    ## path) — the two documented UNADDRESSABLE classes (Q11).
+    ## owner/trait resolution returned rceUnsupportedGrammar: scalar/primitive
+    ## owners (no nominal path) and trait impl shapes outside the monomorphic
+    ## Self-only nominal slice (generic impl blocks, extra trait type/const/
+    ## region arguments, negative impls, non-Adt Self - issue #983). The
+    ## documented UNADDRESSABLE classes (Q11).
   LlbcSkipImplOwnerMalformed = "impl-owner-malformed"
-    ## `implOwnerNominalPath` returned rceMalformed: broken document shapes
-    ## (unresolved owner type id, bad Adt id, def_id pin violation, …).
+    ## owner/trait resolution returned rceMalformed: broken document shapes
+    ## (unresolved owner type id, bad Adt id, def_id pin violation, missing
+    ## trait tables, ...).
   LlbcSkipEmptyNameParts = "empty-name-parts"
     ## no Ident segment survived the walk (a name path of Impl elements only).
   LlbcSkipNoLastSegment = "no-last-segment"
@@ -791,6 +841,61 @@ const
     LlbcSkipNoNamePath, LlbcSkipNonIdentElement, LlbcSkipImplNotPenultimate,
     LlbcSkipImplOwnerUnaddressable, LlbcSkipImplOwnerMalformed,
     LlbcSkipEmptyNameParts, LlbcSkipNoLastSegment]
+
+func decodeNominalPath(name: JsonNode; what: string):
+    tuple[e: Err, path: string] =
+  ## A NOMINAL item path (type_decls / trait_decls item_meta.name): every
+  ## segment must be an Ident [non-empty string, disambiguator] (no Impl,
+  ## Builtin, ... elements) and the path must carry at least two segments
+  ## (crate/module prefix + item name).
+  if name.isNil or name.kind != JArray or name.elems.len == 0:
+    return (malformed(what & " name must be a non-empty path"), "")
+  var segs: seq[string] = @[]
+  for elem in name.elems:
+    if soleKey(elem) != "Ident":
+      return (unsupported(what & " name element " & shapeName(elem) &
+        " outside the closed v1 nominal path grammar (Ident-only paths)"), "")
+    let ident = jField(elem, "Ident")
+    if ident.isNil or ident.kind != JArray or ident.elems.len != 2 or
+        ident.elems[0].isNil or ident.elems[0].kind != JString or
+        ident.elems[0].str.len == 0:
+      return (malformed("malformed Ident segment in " & what & " name"), "")
+    segs.add(ident.elems[0].str)
+  if segs.len < 2:
+    return (malformed(what & " name must be an Ident path of length >= 2"), "")
+  (okErr(), segs.join("::"))
+
+func adtNominalPath(payload: JsonNode; ctx: LlbcDeclCtx; what: string):
+    tuple[e: Err, ownerPath: string] =
+  ## The nominal path of an Adt type payload: payload.Adt.id indexes
+  ## type_decls (cross-checked: def_id == array index, measured on every
+  ## document) and the entry's item_meta.name is the nominal Ident path.
+  ## A non-Adt payload (primitive/scalar/etc.) has no nominal path ->
+  ## unsupported (unaddressable, fail-closed).
+  let adt = jField(payload, "Adt")
+  if adt.isNil or adt.kind != JObject:
+    return (unsupported(what & " type payload " & shapeName(payload) &
+      " is not an Adt (primitive/scalar owners have no nominal path - " &
+      "unaddressable, fail-closed)"), "")
+  let adtId = jIdx(jField(adt, "id"))
+  if adtId < 0:
+    return (malformed("malformed Adt id in the " & what & " type"), "")
+  let tds = ctx.typeDecls
+  if tds.isNil or tds.kind != JArray or adtId >= tds.elems.len:
+    return (malformed(what & " Adt id " & $adtId &
+      " outside the type_decls range"), "")
+  let td = tds.elems[adtId]
+  if td.isNil or td.kind != JObject:
+    return (malformed("type_decls[" & $adtId & "] is not an object"), "")
+  let defId = jIdx(jField(td, "def_id"))
+  if defId >= 0 and defId != adtId:
+    return (malformed("type_decls[" & $adtId & "] carries def_id " & $defId &
+      " != its array index (Q11 pin violated)"), "")
+  let (oe, ownerPath) =
+      decodeNominalPath(jField(jField(td, "item_meta"), "name"), "Adt")
+  if oe.err != rceNone:
+    return (oe, "")
+  (okErr(), ownerPath)
 
 func implOwnerNominalPath(implElem: JsonNode; ctx: LlbcDeclCtx):
     tuple[e: Err, ownerPath: string] =
@@ -828,51 +933,222 @@ func implOwnerNominalPath(implElem: JsonNode; ctx: LlbcDeclCtx):
   if payload.isNil or payload.kind != JObject:
     return (unsupported("impl owner type reference shape " & shapeName(sb) &
       " (a Deduplicated/Value type reference is required)"), "")
-  let adt = jField(payload, "Adt")
-  if adt.isNil or adt.kind != JObject:
-    return (unsupported("impl owner type payload " & shapeName(payload) &
-      " is not an Adt (primitive/scalar owners have no nominal path — " &
-      "unaddressable, fail-closed)"), "")
-  let adtId = jIdx(jField(adt, "id"))
-  if adtId < 0:
-    return (malformed("malformed Adt id in the impl owner type"), "")
-  let tds = ctx.typeDecls
-  if tds.isNil or tds.kind != JArray or adtId >= tds.elems.len:
-    return (malformed("impl owner Adt id " & $adtId &
-      " outside the type_decls range"), "")
-  let td = tds.elems[adtId]
+  adtNominalPath(payload, ctx, "impl owner")
+
+func traitImplEntry(implElem: JsonNode; ctx: LlbcDeclCtx):
+    tuple[e: Err, ti: int, te: JsonNode] =
+  ## Resolve ONE {Impl: {Trait: i}} element to its pinned trait_impls entry:
+  ## i in range, entry object with def_id pinned to i, non-negative impl.
+  let impl = jField(implElem, "Impl")
+  let ti = jIdx(jField(impl, "Trait"))
+  if ti < 0:
+    return (malformed("malformed Trait index in the Impl path element"), -1, nil)
+  let impls = ctx.traitImpls
+  if impls.isNil or impls.kind != JArray or ti >= impls.elems.len:
+    return (malformed("trait impl index " & $ti &
+      " outside the trait_impls range"), -1, nil)
+  let te = impls.elems[ti]
+  if te.isNil or te.kind != JObject:
+    return (malformed("trait_impls[" & $ti & "] is not an object"), -1, nil)
+  let defId = jIdx(jField(te, "def_id"))
+  if defId >= 0 and defId != ti:
+    return (malformed("trait_impls[" & $ti & "] carries def_id " & $defId &
+      " != its array index (trait impl pin violated)"), -1, nil)
+  let negative = jField(te, "is_negative")
+  if not negative.isNil:
+    if negative.kind != JBool:
+      return (malformed("trait_impls[" & $ti &
+        "].is_negative is not a bool"), -1, nil)
+    if negative.bval:
+      return (unsupported("negative trait impl outside the closed v1 grammar " &
+        "(no nominal owner/trait pair)"), -1, nil)
+  (okErr(), ti, te)
+
+func traitDeclNominalPath(te: JsonNode; ti: int; ctx: LlbcDeclCtx):
+    tuple[e: Err, traitPath: string] =
+  ## The nominal trait path of a trait_impls entry: impl_trait.id indexes
+  ## trait_decls (def_id pinned), whose item_meta.name is a nominal Ident path.
+  let it = jField(te, "impl_trait")
+  if it.isNil or it.kind != JObject:
+    return (malformed("trait_impls[" & $ti & "] without an impl_trait object"),
+            "")
+  let traitId = jIdx(jField(it, "id"))
+  if traitId < 0:
+    return (malformed("malformed trait decl id in trait_impls[" & $ti & "]"),
+            "")
+  let decls = ctx.traitDecls
+  if decls.isNil or decls.kind != JArray or traitId >= decls.elems.len:
+    return (malformed("trait decl id " & $traitId &
+      " outside the trait_decls range"), "")
+  let td = decls.elems[traitId]
   if td.isNil or td.kind != JObject:
-    return (malformed("type_decls[" & $adtId & "] is not an object"), "")
-  let defId = jIdx(jField(td, "def_id"))
-  if defId >= 0 and defId != adtId:
-    return (malformed("type_decls[" & $adtId & "] carries def_id " & $defId &
-      " != its array index (Q11 pin violated)"), "")
-  let (oe, ownerModule, ownerLast) =
-      decodeNamePath(jField(jField(td, "item_meta"), "name"))
-  if oe.err != rceNone:
-    return (oe, "")
-  (okErr(), ownerModule & "::" & ownerLast)
+    return (malformed("trait_decls[" & $traitId & "] is not an object"), "")
+  let tdDefId = jIdx(jField(td, "def_id"))
+  if tdDefId >= 0 and tdDefId != traitId:
+    return (malformed("trait_decls[" & $traitId & "] carries def_id " &
+      $tdDefId & " != its array index (trait decl pin violated)"), "")
+  let (tre, traitPath) =
+      decodeNominalPath(jField(jField(td, "item_meta"), "name"), "trait decl")
+  if tre.err != rceNone:
+    return (tre, "")
+  (okErr(), traitPath)
+
+func implBlockGenericShapes(te: JsonNode; ti: int): Err =
+  ## The impl block's own generics must be monomorphic (anonymous lifetime
+  ## regions only, the same rule as requireMonomorphic).
+  let implGenerics = jField(te, "generics")
+  if implGenerics.isNil:
+    return okErr()
+  if implGenerics.kind != JObject:
+    return malformed("trait_impls[" & $ti & "].generics is not an object")
+  for k, v in implGenerics.fields:
+    if v.kind != JArray:
+      return malformed("trait_impls[" & $ti & "].generics entry '" & k &
+        "' is not an array")
+    if v.elems.len == 0:
+      continue
+    if k != "regions":
+      return unsupported("trait impl block generic parameter '" & k &
+        "' outside the closed v1 grammar (monomorphic impl blocks only)")
+    for r in v.elems:
+      let name = jField(r, "name")
+      if not name.isNil and name.kind != JNull:
+        return unsupported("named lifetime parameter on a trait impl block " &
+          "outside the closed v1 grammar (anonymous regions only)")
+  okErr()
+
+func traitRefSelfRef(te: JsonNode; ti: int):
+    tuple[e: Err, selfRef: JsonNode] =
+  ## The Self type reference of the trait impl's SELF-ONLY trait reference:
+  ## impl_trait.generics.types has exactly one entry and every other
+  ## trait-ref generics entry (regions/const_generics/trait_refs) is empty.
+  let it = jField(te, "impl_trait")
+  if it.isNil or it.kind != JObject:
+    return (malformed("trait_impls[" & $ti & "] without an impl_trait object"),
+            nil)
+  let itGenerics = jField(it, "generics")
+  if itGenerics.isNil or itGenerics.kind != JObject:
+    return (malformed("trait_impls[" & $ti & "].impl_trait without generics"),
+            nil)
+  let traitTypes = jField(itGenerics, "types")
+  if traitTypes.isNil or traitTypes.kind != JArray:
+    return (malformed("trait_impls[" & $ti & "].impl_trait.generics.types " &
+      "is not an array"), nil)
+  if traitTypes.elems.len != 1:
+    return (unsupported("trait impl with " & $traitTypes.elems.len &
+      " trait type arguments outside the closed v1 grammar (Self-only trait " &
+      "references only)"), nil)
+  for extraKey, extra in itGenerics.fields:
+    if extra.kind != JArray:
+      return (malformed("trait_impls[" & $ti & "].impl_trait.generics entry '" &
+        extraKey & "' is not an array"), nil)
+    if extraKey != "types" and extra.elems.len > 0:
+      return (unsupported("trait impl reference with " & extraKey &
+        " outside the closed v1 grammar (Self-only trait references only)"),
+        nil)
+  (okErr(), traitTypes.elems[0])
+
+func resolveTraitSelfPayload(selfRef: JsonNode; ti: int; ctx: LlbcDeclCtx):
+    tuple[e: Err, payload: JsonNode] =
+  ## Resolve the Self type reference: {"Deduplicated": vid} through the
+  ## item_names owner map first (Q11) and the translated type interns as
+  ## fallback (trait-only documents may omit the owner type from item_names);
+  ## {"Value": [id, payload]} inline. Anything else -> unsupported.
+  var payload: JsonNode = nil
+  if selfRef.kind == JObject and selfRef.fields.len == 1:
+    if selfRef.fields.hasKey("Deduplicated"):
+      let vid = jIdx(jField(selfRef, "Deduplicated"))
+      if vid < 0:
+        return (malformed("malformed Deduplicated Self type id in trait_" &
+          "impls[" & $ti & "]"), nil)
+      payload = ctx.ownerTypes.getOrDefault(vid)
+      if payload.isNil:
+        payload = ctx.interns.types.getOrDefault(vid)
+      if payload.isNil:
+        return (malformed("unresolved trait impl Self type id " & $vid &
+          " (no owner-map or translated type definition)"), nil)
+    elif selfRef.fields.hasKey("Value"):
+      let v = jField(selfRef, "Value")
+      if v.kind == JArray and v.elems.len == 2:
+        payload = v.elems[1]
+  if payload.isNil or payload.kind != JObject:
+    return (unsupported("trait impl Self type reference shape " &
+      shapeName(selfRef) & " (a Deduplicated/Value type reference is " &
+      "required)"), nil)
+  (okErr(), payload)
+
+func traitImplNominalPaths(implElem: JsonNode; ctx: LlbcDeclCtx):
+    tuple[e: Err, ownerPath, traitPath: string] =
+  ## (issue #983) The trait-impl block's OWNER and TRAIT nominal paths from
+  ## a {Impl: {Trait: i}} name-path element. The monomorphic Self-only slice
+  ## admitted here: traitImplEntry (pinned, non-negative), traitDeclNominalPath
+  ## (pinned nominal trait path), implBlockGenericShapes (monomorphic impl
+  ## block), traitRefSelfRef (Self-only trait ref), then Self resolution
+  ## (owner map -> general interns -> inline Value) to an Adt nominal path.
+  ## Every other shape -> unsupported (unaddressable, fail-closed) or malformed
+  ## for broken document shapes.
+  let (ee, ti, te) = traitImplEntry(implElem, ctx)
+  if ee.err != rceNone:
+    return (ee, "", "")
+  let (tre, traitPath) = traitDeclNominalPath(te, ti, ctx)
+  if tre.err != rceNone:
+    return (tre, "", "")
+  let igErr = implBlockGenericShapes(te, ti)
+  if igErr.err != rceNone:
+    return (igErr, "", "")
+  let (sre, selfRef) = traitRefSelfRef(te, ti)
+  if sre.err != rceNone:
+    return (sre, "", "")
+  let (pre, payload) = resolveTraitSelfPayload(selfRef, ti, ctx)
+  if pre.err != rceNone:
+    return (pre, "", "")
+  let (ade, ownerPath) = adtNominalPath(payload, ctx, "trait impl Self")
+  if ade.err != rceNone:
+    return (ade, "", "")
+  (okErr(), ownerPath, traitPath)
+
+func implStructuredPaths(elem: JsonNode; ctx: LlbcDeclCtx):
+    tuple[e: Err, ownerPath, traitPath: string] =
+  ## Resolve an Impl name-path element to its structured owner (and trait)
+  ## nominal paths: the inherent Ty form carries no traitPath, the trait form
+  ## {Impl: {Trait: i}} does. Any other Impl object shape is malformed.
+  let implObj = jField(elem, "Impl")
+  let tag = soleKey(implObj)
+  if tag == "Ty":
+    let (oe, owner) = implOwnerNominalPath(elem, ctx)
+    return (oe, owner, "")
+  if tag == "Trait":
+    return traitImplNominalPaths(elem, ctx)
+  (malformed("Impl path element without a Ty or Trait object"), "", "")
 
 func funDeclStructuredName(ctx: LlbcDeclCtx; fd: JsonNode):
     tuple[ok: bool, fullName, implSpelling, skipReason: string] =
-  ## (Q11/DEBT#510) The decl's structured match keys: `fullName` is the
-  ## addressable name `llbcFunDeclNamePaths` exposes and
+  ## (Q11/DEBT#510/#983) The decl's structured match keys: `fullName` is
+  ## the addressable name `llbcFunDeclNamePaths` exposes and
   ## `llbcFunctionToCanonical` binds exactly:
   ##   - an all-Ident path: segments joined with "::" (the free-function
   ##     full name, unchanged);
-  ##   - ONE InherentImplBlock Impl element at the PENULTIMATE position
-  ##     (the measured shape): the owner's nominal Adt path + "::" + method
-  ##     name (Rust's one-definition rule makes (owner, method) unique per
+  ##   - ONE inherent Impl element at the PENULTIMATE position (the
+  ##     measured shape): the owner's nominal Adt path + "::" + method name
+  ##     (Rust's one-definition rule makes (owner, method) unique per
   ##     crate), PLUS the documented `<impl>` spelling alias
   ##     `<Ident prefix>::<impl>::<method>` (issue #977) for callers that
-  ##     address the inherent impl block directly. The impl block's own
-  ##     module is NOT part of the fullName key (it is the canonical's
-  ##     modulePath, the decl's measured module).
-  ## Any unresolvable shape (trait impl block, scalar owner, non-Ident
-  ## element, Impl not penultimate, more than one Impl) -> ok=false: the
-  ## decl is UNADDRESSABLE, the enumeration skips it, and the producer's
-  ## last-segment fallback still sees it (never silently dropped).
-  ## `implSpelling` is "" for non-impl declarations (never matched).
+  ##     address the inherent impl block directly;
+  ##   - ONE trait Impl element ({Impl: {Trait: i}}, issue #983) at the
+  ##     PENULTIMATE position: the owner's nominal Adt path + "::" + the
+  ##     trait's nominal path + "::" + method name. No `<impl>` alias is
+  ##     exposed for trait impls (the alias remains inherent-only); trait
+  ##     impls outside the monomorphic Self-only nominal slice stay
+  ##     unaddressable (skip ledger) and extraction rejects them.
+  ## The impl block's own module is NOT part of the fullName key (it is the
+  ## canonical's modulePath, the decl's measured module).
+  ## Any unresolvable shape (unadmitted trait impl shape, scalar owner,
+  ## non-Ident element, Impl not penultimate, more than one Impl) ->
+  ## ok=false: the decl is UNADDRESSABLE, the enumeration skips it, and the
+  ## producer's last-segment fallback still sees it (never silently
+  ## dropped).
+  ## `implSpelling` is "" for non-inherent-impl declarations (never
+  ## matched).
   ## `skipReason` (issue #219) is the CLOSED label of the filter that fired
   ## (one of LlbcSkipReasons, "" when ok), carried so the skip is
   ## OBSERVABLE without re-deriving the decision anywhere else.
@@ -882,6 +1158,7 @@ func funDeclStructuredName(ctx: LlbcDeclCtx; fd: JsonNode):
   var parts: seq[string] = @[]
   var prefixParts: seq[string] = @[]
   var implOwner = ""
+  var implTrait = ""
   var implSeen = false
   for i in 0 ..< name.elems.len:
     let elem = name.elems[i]
@@ -899,21 +1176,24 @@ func funDeclStructuredName(ctx: LlbcDeclCtx; fd: JsonNode):
       if implSeen or i != name.elems.len - 2:
         return (false, "", "", LlbcSkipImplNotPenultimate)
       implSeen = true
-      let (oe, owner) = implOwnerNominalPath(elem, ctx)
-      if oe.err != rceNone:
-        # The owner is unresolvable: the documented UNADDRESSABLE classes
-        # (trait impl block, scalar/primitive owner) surface as unsupported;
-        # a broken document shape as malformed. Distinct LOG LABELS only:
-        # the filter's verdict is `oe.err != rceNone`, unchanged.
-        return (false, "", "", (if oe.err == rceUnsupportedGrammar:
+      let (pie, owner, traitPath) = implStructuredPaths(elem, ctx)
+      if pie.err != rceNone:
+        # The owner/trait shape is unresolvable: unadmitted trait impl
+        # shapes and scalar/primitive owners surface as unsupported; a
+        # broken document shape as malformed. Distinct LOG LABELS only:
+        # the filter's verdict is `pie.err != rceNone`, unchanged.
+        return (false, "", "", (if pie.err == rceUnsupportedGrammar:
             LlbcSkipImplOwnerUnaddressable else: LlbcSkipImplOwnerMalformed))
       implOwner = owner
+      implTrait = traitPath
     else:
       return (false, "", "", LlbcSkipNonIdentElement)
   if parts.len == 0:
     return (false, "", "", LlbcSkipEmptyNameParts)
   if implSeen:
     let methodName = parts[parts.len - 1]
+    if implTrait.len > 0:
+      return (true, implOwner & "::" & implTrait & "::" & methodName, "", "")
     let aliasPrefix =
       if prefixParts.len > 0: prefixParts.join("::") & "::<impl>::"
       else: "<impl>::"
@@ -1861,7 +2141,7 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
       "trustworthy (fail-closed)"
     return
 
-  let (ne, modulePath, funcName) = decodeNamePath(jField(meta, "name"))
+  let (ne, modulePath, funcName) = decodeNamePath(jField(meta, "name"), ctx)
   if ne.err != rceNone:
     result.error = ne.err; result.reason = ne.reason; return
 
@@ -2164,6 +2444,8 @@ func buildDeclCtx(translated: JsonNode;
   for e in localFiles:
     ctx.files.add((e.id, e.relPath))
   ctx.typeDecls = jField(translated, "type_decls")
+  ctx.traitDecls = jField(translated, "trait_decls")
+  ctx.traitImpls = jField(translated, "trait_impls")
   ctx
 
 func funDecls(translated: JsonNode): JsonNode =
@@ -2200,7 +2482,8 @@ type
     lastSegment*: string
     implSpelling*: string
       ## The documented `<impl>` alias spelling for inherent-impl methods
-      ## (e.g. `mod::<impl>::method`), "" for non-impl declarations.
+      ## (e.g. `mod::<impl>::method`), "" for non-inherent-impl declarations
+    ## (free functions and trait impl methods; issue #983).
 
   LlbcFunDeclSkip* = object
     ## (issue #219) One skip-reason bucket of the structured-name filter: the
@@ -2241,8 +2524,9 @@ proc llbcFunDeclCoverage*(root: JsonNode): LlbcFunDeclCoverage {.
     raises: [].} =
   ## Every ADDRESSABLE fun_decl name, document order, PLUS the coverage
   ## ledger of the decls the structured-name filter skipped (issue #219). A
-  ## decl whose structured name is unresolvable (trait impl blocks,
-  ## scalar/primitive owners — Q11 — non-Ident elements) is skipped: callers
+  ## decl whose structured name is unresolvable (unadmitted trait impl
+  ## shapes - issue #983 - scalar/primitive owners, non-Ident elements) is
+  ## skipped: callers
   ## report what IS addressable, and the producer's last-segment fallback
   ## still sees every decl. Body form is NOT filtered here (extraction
   ## reports prototypes honestly — "extern prototype" is a measured reason,
@@ -2255,6 +2539,8 @@ proc llbcFunDeclCoverage*(root: JsonNode): LlbcFunDeclCoverage {.
   if decls.isNil or decls.kind != JArray: return
   var ctx: LlbcDeclCtx
   ctx.typeDecls = jField(translated, "type_decls")
+  ctx.traitDecls = jField(translated, "trait_decls")
+  ctx.traitImpls = jField(translated, "trait_impls")
   var ownerInterns: LlbcInternTables
   collectInterns(jField(translated, "item_names"), ownerInterns)
   ctx.ownerTypes = ownerInterns.types

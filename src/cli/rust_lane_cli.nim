@@ -744,8 +744,9 @@ const rustLaneExitContract* = "axiom.rust-lane.exit.v1"
 
 func llbcRawFunDeclCount(root: JsonNode): Option[int] {.raises: [].} =
   ## The discovery denominator: every `fun_decl` in the document, addressable
-  ## or not. `llbcFunDeclNamePaths` filters by construction (trait impl blocks,
-  ## scalar/primitive owners, non-Ident name elements), so its length can never
+  ## or not. `llbcFunDeclNamePaths` filters by construction (unadmitted trait
+  ## impl shapes, scalar/primitive owners, non-Ident name elements), so its
+  ## length can never
   ## stand in for this number — the two would be identical by arithmetic and
   ## the "discovered vs addressable" distinction would be vacuous.
   ##
@@ -1756,8 +1757,9 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   # for another:
   #   `total`          — every fun_decl in the document (measured raw count).
   #     `declNames.len` is NOT this number: `llbcFunDeclNamePaths` skips
-  #     unresolvable declarations by construction (trait impl blocks,
-  #     scalar/primitive owners, non-Ident name elements), so its length is
+  #     unresolvable declarations by construction (unadmitted trait impl
+  #     shapes, scalar/primitive owners, non-Ident name elements), so its
+  #     length is
   #     the ADDRESSABLE count. Reporting it as the discovery count would make
   #     the two keys identical by arithmetic and the distinction vacuous.
   #   `addressable`    — the selected candidate set (`--target` filtered; in

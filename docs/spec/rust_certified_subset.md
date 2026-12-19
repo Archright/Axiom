@@ -305,6 +305,36 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
    name, and the canonical keeps its measured modulePath/method. Fixture
    tests: `tests/unit/test_llbc_to_canonical.nim` (impl-identity suite and
    `laneTargetCandidates` suite).
+   **Issue #983 addressing update (2026-12-19): trait impl methods.** A trait
+   impl method whose item_meta.name carries `{Impl: {Trait: i}}` at the
+   penultimate position is ADDRESSABLE when the trait_impls[i] block is in the
+   monomorphic Self-only nominal slice: trait_impls[i].def_id is pinned to i
+   and is_negative is false; the impl-block generics are monomorphic
+   (anonymous lifetime regions only, the same rule as requireMonomorphic);
+   impl_trait.id indexes trait_decls (def_id pinned) whose item_meta.name is
+   an Ident path; impl_trait.generics has exactly ONE type argument (Self)
+   and empty regions/const_generics/trait_refs; and the Self type reference
+   (Deduplicated id resolved through the item_names owner map first, then
+   the translated type-intern fallback; or inline Value) resolves to an Adt
+   nominal path through type_decls. This supersedes the earlier blanket
+   "trait impl blocks are unaddressable" limit for that slice. The structured
+   name is `<owner nominal path>::<trait nominal path>::<method>`
+   (e.g. `synth::Dog::synth::Marker::tag`); the canonical keeps its measured
+   modulePath/method, and trait impls expose NO `<impl>` alias (the alias
+   stays inherent-only). Every other trait impl shape stays UNADDRESSABLE
+   and fail-closed with a named reason: generic impl blocks, named lifetimes,
+   negative impls, non-Ident nominal trait/owner paths, extra trait arguments
+   or region/const/trait_ref arguments
+   -> `impl-owner-unaddressable` in the coverage ledger; missing tables,
+   out-of-range trait/impl ids, def_id pin violations, malformed Trait
+   indices and unresolved Self ids -> `impl-owner-malformed`. Extraction
+   re-validates the same slice, so the bare last-segment fallback still
+   selects an unaddressable trait impl decl only to reject it with the named
+   `rceUnsupportedGrammar`/`rceMalformed` reason (never bypassed); generic
+   method parameters on an admitted trait impl fail at requireMonomorphic as
+   before, and duplicate structured names are an explicit Ambiguous
+   rejection. Synthetic trait-impl suite:
+   `tests/unit/test_llbc_to_canonical.nim` (issue #983).
    **Observability update (issue #219, `fix/219-rust-coverage-counters`)** — the
    limit above is COUNTABLE, never widened: the enumeration now exposes its own
    ledger (`llbcFunDeclCoverage` — the document's fun_decl count, the
