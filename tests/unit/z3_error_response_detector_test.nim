@@ -12,6 +12,7 @@ import core/trusted/layer_declaration
 ## verdict token without rejecting the error form first records an internal tool
 ## failure as a solver decision.
 
+import core/proof/proof_budget
 import core/results
 import core/sync/sync_utils_process
 import core/trusted/solver_invocation
@@ -500,5 +501,21 @@ block:
     expect(poolSat.modelBindings.len == 1 and
       poolSat.modelBindings[0].name == "x",
       "pool SAT captures the optional model in a separate evidence query")
+
+    echo "=== 10. SolverAdapter one-shot injects the pinned determinism options ==="
+    let capturePath = stateDir / "solver_adapter_envelope.smt2"
+    let captureZ3 = stateDir / "capture_z3.sh"
+    writeFile(captureZ3, "#!/bin/sh\ncat > \"" & capturePath &
+      "\"\nprintf 'unsat\\n'\nexit 0\n")
+    setFilePermissions(captureZ3, {fpUserRead, fpUserWrite, fpUserExec})
+    let captured = newSolverAdapter(captureZ3, 10_000).solve("(query state)\n")
+    expect(captured.status == solver_adapter.sosUnsat,
+      "capture fake answers UNSAT through the adapter")
+    let capturedInput = readFile(capturePath)
+    for spec in deterministicSolverOptions(z3DeterministicBudget, z3SafetyNetMs):
+      expect(capturedInput.contains(solverOptionDirective(spec)),
+        "SolverAdapter forwards the pinned option " & spec.name)
+    expect(capturedInput.contains("(set-option :fp.print_certificate true)"),
+      "SolverAdapter keeps its certificate option on the same input")
 
   echo "=== Z3 Error Response Detector OK ==="

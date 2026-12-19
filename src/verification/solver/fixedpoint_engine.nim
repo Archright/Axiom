@@ -11,6 +11,7 @@ import compiler/ast
 import core/orchestrator/cfg_builder
 import core/results
 import core/axiom_pragmas
+import core/trusted/solver_invocation
 import verification/solver/provers
 import verification/solver/fixedpoint_types
 # axiomIoBoundary
@@ -20,7 +21,8 @@ export fixedpoint_types
 verifySpecification("docs/spec/solver_infrastructure_spec.md")
 
 const
-  chcPrelude = "(set-logic HORN)\n(set-option :produce-proofs true)\n(set-option :random-seed 0)\n(set-option :sat.random_seed 0)\n(set-option :fp.spacer.random_seed 0)\n"
+  chcPrelude = "(set-logic HORN)\n(set-option :produce-proofs true)\n" &
+    solverOptionsPayload(pinnedDeterminismOptions())
   stateRelation = "state"
   errorRelation = "error"
 
