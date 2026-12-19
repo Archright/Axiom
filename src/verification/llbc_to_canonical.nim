@@ -266,6 +266,10 @@ type
                              ## `nameKnown` is false)
     lastSegments*: seq[string]
                              ## per-decl last name segment (`lastNameSegment`)
+    implSpellings*: seq[string]
+                             ## per-decl documented `<impl>` alias spelling
+                             ## ("" when the decl is not an inherent-impl
+                             ## method)
 
   LlbcDeclMatchKind* = enum
     ## TARGET RESOLUTION outcome of one `--target` name against a prepared
@@ -277,6 +281,7 @@ type
     ldmNotFound
     ldmUnique
     ldmAmbiguousFullName
+    ldmAmbiguousImplSpelling
     ldmAmbiguousLastSegment
 
   LlbcDeclMatch* = object
@@ -849,28 +854,33 @@ func implOwnerNominalPath(implElem: JsonNode; ctx: LlbcDeclCtx):
   (okErr(), ownerModule & "::" & ownerLast)
 
 func funDeclStructuredName(ctx: LlbcDeclCtx; fd: JsonNode):
-    tuple[ok: bool, fullName, skipReason: string] =
-  ## (Q11/DEBT#510) The decl's structured match key — the addressable name
-  ## `llbcFunDeclNamePaths` exposes and `llbcFunctionToCanonical` binds
-  ## exactly:
+    tuple[ok: bool, fullName, implSpelling, skipReason: string] =
+  ## (Q11/DEBT#510) The decl's structured match keys: `fullName` is the
+  ## addressable name `llbcFunDeclNamePaths` exposes and
+  ## `llbcFunctionToCanonical` binds exactly:
   ##   - an all-Ident path: segments joined with "::" (the free-function
   ##     full name, unchanged);
   ##   - ONE InherentImplBlock Impl element at the PENULTIMATE position
   ##     (the measured shape): the owner's nominal Adt path + "::" + method
-  ##     name — Rust's one-definition rule makes (owner, method) unique per
-  ##     crate. The impl block's own module is NOT part of the key (it is
-  ##     the canonical's modulePath — the decl's measured module).
+  ##     name (Rust's one-definition rule makes (owner, method) unique per
+  ##     crate), PLUS the documented `<impl>` spelling alias
+  ##     `<Ident prefix>::<impl>::<method>` (issue #977) for callers that
+  ##     address the inherent impl block directly. The impl block's own
+  ##     module is NOT part of the fullName key (it is the canonical's
+  ##     modulePath, the decl's measured module).
   ## Any unresolvable shape (trait impl block, scalar owner, non-Ident
-  ## element, Impl not penultimate, more than one Impl) → ok=false: the
+  ## element, Impl not penultimate, more than one Impl) -> ok=false: the
   ## decl is UNADDRESSABLE, the enumeration skips it, and the producer's
   ## last-segment fallback still sees it (never silently dropped).
+  ## `implSpelling` is "" for non-impl declarations (never matched).
   ## `skipReason` (issue #219) is the CLOSED label of the filter that fired
-  ## (one of LlbcSkipReasons, "" when ok) — carried so the skip is
+  ## (one of LlbcSkipReasons, "" when ok), carried so the skip is
   ## OBSERVABLE without re-deriving the decision anywhere else.
   let name = jField(jField(fd, "item_meta"), "name")
   if name.isNil or name.kind != JArray or name.elems.len == 0:
-    return (false, "", LlbcSkipNoNamePath)
+    return (false, "", "", LlbcSkipNoNamePath)
   var parts: seq[string] = @[]
+  var prefixParts: seq[string] = @[]
   var implOwner = ""
   var implSeen = false
   for i in 0 ..< name.elems.len:
@@ -881,28 +891,34 @@ func funDeclStructuredName(ctx: LlbcDeclCtx; fd: JsonNode):
       if ident.isNil or ident.kind != JArray or ident.elems.len != 2 or
           ident.elems[0].isNil or ident.elems[0].kind != JString or
           ident.elems[0].str.len == 0:
-        return (false, "", LlbcSkipNonIdentElement)
+        return (false, "", "", LlbcSkipNonIdentElement)
       parts.add(ident.elems[0].str)
+      if not implSeen:
+        prefixParts.add(ident.elems[0].str)
     elif key == "Impl":
       if implSeen or i != name.elems.len - 2:
-        return (false, "", LlbcSkipImplNotPenultimate)
+        return (false, "", "", LlbcSkipImplNotPenultimate)
       implSeen = true
       let (oe, owner) = implOwnerNominalPath(elem, ctx)
       if oe.err != rceNone:
         # The owner is unresolvable: the documented UNADDRESSABLE classes
         # (trait impl block, scalar/primitive owner) surface as unsupported;
-        # a broken document shape as malformed. Distinct LOG LABELS only —
+        # a broken document shape as malformed. Distinct LOG LABELS only:
         # the filter's verdict is `oe.err != rceNone`, unchanged.
-        return (false, "", (if oe.err == rceUnsupportedGrammar:
+        return (false, "", "", (if oe.err == rceUnsupportedGrammar:
             LlbcSkipImplOwnerUnaddressable else: LlbcSkipImplOwnerMalformed))
       implOwner = owner
     else:
-      return (false, "", LlbcSkipNonIdentElement)
+      return (false, "", "", LlbcSkipNonIdentElement)
   if parts.len == 0:
-    return (false, "", LlbcSkipEmptyNameParts)
+    return (false, "", "", LlbcSkipEmptyNameParts)
   if implSeen:
-    return (true, implOwner & "::" & parts[parts.len - 1], "")
-  (true, parts.join("::"), "")
+    let methodName = parts[parts.len - 1]
+    let aliasPrefix =
+      if prefixParts.len > 0: prefixParts.join("::") & "::<impl>::"
+      else: "<impl>::"
+    return (true, implOwner & "::" & methodName, aliasPrefix & methodName, "")
+  (true, parts.join("::"), "", "")
 
 func decodeSourceIdentity(span: JsonNode; ctx: LlbcDeclCtx):
     tuple[e: Err, identity: string] =
@@ -2182,6 +2198,9 @@ type
     ## discipline refuses to resolve when more than one decl shares it.
     fullName*: string
     lastSegment*: string
+    implSpelling*: string
+      ## The documented `<impl>` alias spelling for inherent-impl methods
+      ## (e.g. `mod::<impl>::method`), "" for non-impl declarations.
 
   LlbcFunDeclSkip* = object
     ## (issue #219) One skip-reason bucket of the structured-name filter: the
@@ -2255,7 +2274,8 @@ proc llbcFunDeclCoverage*(root: JsonNode): LlbcFunDeclCoverage {.
       let k = skipReasonIndex(LlbcSkipNoLastSegment)
       if k >= 0: inc tally[k]
       continue
-    result.names.add(LlbcFunDeclNamePath(fullName: s.fullName, lastSegment: fn))
+    result.names.add(LlbcFunDeclNamePath(fullName: s.fullName,
+      lastSegment: fn, implSpelling: s.implSpelling))
   for k in 0 ..< LlbcSkipReasons.len:
     if tally[k] > 0:
       result.skippedByReason.add(
@@ -2320,32 +2340,40 @@ func prepareLlbcDocument*(root: JsonNode): LlbcDeclDocument =
   result.nameKnown = newSeq[bool](decls.elems.len)
   result.fullNames = newSeq[string](decls.elems.len)
   result.lastSegments = newSeq[string](decls.elems.len)
+  result.implSpellings = newSeq[string](decls.elems.len)
   for i in 0 ..< decls.elems.len:
     let fd = decls.elems[i]
     let s = funDeclStructuredName(result.ctx, fd)
     result.nameKnown[i] = s.ok
     result.fullNames[i] = if s.ok: s.fullName else: ""
     result.lastSegments[i] = lastNameSegment(fd)
+    result.implSpellings[i] = if s.ok: s.implSpelling else: ""
   result.ok = true
   result.error = rceNone
   result.reason = ""
 
 func resolveInLlbcDocument*(doc: LlbcDeclDocument; funcName: string):
     LlbcDeclMatch =
-  ## TARGET RESOLUTION against a prepared document — the half that is
-  ## genuinely per-target. Same three rules as `llbcFunctionToCanonical`
-  ## (DEBT#510: exact structured name, then a last-segment match only when it
-  ## is unique, then not-found; never a silent first match), expressed as a
-  ## discriminated outcome so a caller can REPORT the class it hit (#494)
-  ## without re-deriving the scan.
+  ## TARGET RESOLUTION against a prepared document, the half that is
+  ## genuinely per-target. Rules, in order (fail-closed, never a silent
+  ## first match):
+  ##   1. exact owner-qualified structured name (`fullNames`);
+  ##   2. exact documented `<impl>` alias (`implSpellings`, issue #977);
+  ##   3. a last-segment match only when it is unique;
+  ##   4. otherwise not-found.
+  ## Expressed as a discriminated outcome so a caller can REPORT the class
+  ## it hit (#494) without re-deriving the scan.
   result = LlbcDeclMatch(kind: ldmNotFound, index: -1)
   if not doc.ok: return
   var exact: seq[int] = @[]
+  var implExact: seq[int] = @[]
   var lastSeg: seq[int] = @[]
   var lastSegNames: seq[string] = @[]
   for i in 0 ..< doc.decls.elems.len:
     if doc.nameKnown[i] and doc.fullNames[i] == funcName:
       exact.add(i)
+    if doc.implSpellings[i].len > 0 and doc.implSpellings[i] == funcName:
+      implExact.add(i)
     if doc.lastSegments[i] == funcName:
       lastSeg.add(i)
       lastSegNames.add(
@@ -2356,6 +2384,11 @@ func resolveInLlbcDocument*(doc: LlbcDeclDocument; funcName: string):
   elif exact.len > 1:
     result.kind = ldmAmbiguousFullName
     for i in exact: result.candidateNames.add(doc.fullNames[i])
+  elif implExact.len == 1:
+    result = LlbcDeclMatch(kind: ldmUnique, index: implExact[0])
+  elif implExact.len > 1:
+    result.kind = ldmAmbiguousImplSpelling
+    for i in implExact: result.candidateNames.add(doc.fullNames[i])
   elif lastSeg.len == 1:
     result = LlbcDeclMatch(kind: ldmUnique, index: lastSeg[0])
   elif lastSeg.len > 1:
@@ -2380,6 +2413,14 @@ proc llbcFunctionToCanonicalIn*(doc: LlbcDeclDocument; funcName: string):
     result.reason = "ambiguous target '" & funcName & "': " &
       $match.candidateNames.len & " declarations share the structured name — " &
       "a malformed document (structured names are unique per crate)"
+    return
+  of ldmAmbiguousImplSpelling:
+    result.error = rceMalformed
+    result.reason = "ambiguous target '" & funcName & "': " &
+      $match.candidateNames.len & " declarations share the <impl> spelling " &
+      "alias (" & match.candidateNames.join(", ") & "); use the " &
+      "owner-qualified structured full name (llbcFunDeclNamePaths); the " &
+      "first document-order match is never taken silently (DEBT#510)"
     return
   of ldmAmbiguousLastSegment:
     result.error = rceMalformed
@@ -2408,12 +2449,14 @@ proc llbcFunctionToCanonical*(root: JsonNode; funcName: string):
   ## GONE, the producer binds the SELECTED decl):
   ##   1. an EXACT structured-name match (llbcFunDeclNamePaths' fullName)
   ##      selects that decl;
-  ##   2. a bare LAST-SEGMENT match selects the decl ONLY when exactly one
+  ##   2. an EXACT documented `<impl>` alias match (implSpelling, issue #977)
+  ##      selects that decl only when exactly one shares the alias;
+  ##   3. a bare LAST-SEGMENT match selects the decl ONLY when exactly one
   ##      fun_decl in the whole document carries that last segment — more
   ##      than one is an EXPLICIT Ambiguous rejection naming every
   ##      candidate (structured names where addressable), never a silent
   ##      first match;
-  ##   3. otherwise NotFound.
+  ##   4. otherwise NotFound.
   ## Fail-closed on every shape outside docs/spec/rust_certified_subset.md
   ## §1/§2.
   ##

@@ -292,6 +292,19 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
    `Discriminant`/integer `Switch`, §1 v1.5), while non-tag `&self` bodies,
    `Adt`, and `Call` remain out-of-subset (`src/verification/
    llbc_to_canonical.nim` — `decodeTagPlace`/`decodeTypePayload`).
+   **Issue #977 addressing update (2026-12-19): `<impl>` alias.** An
+   inherent-impl method is also addressable by the documented `<impl>`
+   alias `<module path>::<impl>::<method>` (measured:
+   `serde_json::number::<impl>::is_f64`; fixture:
+   `axiom_impl_probe::m1::<impl>::speak`). Resolution tries the
+   owner-qualified structured name first, then the `<impl>` alias exactly,
+   then the unique last segment; an alias shared by two owners in one module
+   is an explicit Ambiguous rejection naming every owner-qualified candidate,
+   never a first match. The alias is a lookup spelling only: the resolved
+   candidate, lock key, and report name stay the owner-qualified structured
+   name, and the canonical keeps its measured modulePath/method. Fixture
+   tests: `tests/unit/test_llbc_to_canonical.nim` (impl-identity suite) and
+   `tests/unit/test_rust_lane_coverage_line.nim` (`laneTargetCandidates`).
    **Observability update (issue #219, `fix/219-rust-coverage-counters`)** — the
    limit above is COUNTABLE, never widened: the enumeration now exposes its own
    ledger (`llbcFunDeclCoverage` — the document's fun_decl count, the

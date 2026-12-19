@@ -74,3 +74,24 @@ suite "issue #219 — the lane's printed addressability line":
     check not line.contains(" addressable=") # that word is the SELECTED set
     check not line.contains("attempted=")
     check not line.contains("coverage:")
+
+suite "issue #977 - <impl> spelling target alias candidates":
+
+  let paths = llbcFunDeclNamePaths(parseFile(ImplFixturePath))
+
+  test "documented <impl> alias resolves to the single owner-qualified fullName":
+    check laneTargetCandidates(paths,
+      "axiom_impl_probe::m1::<impl>::speak") ==
+        @["axiom_impl_probe::m1::Dog::speak"]
+    check laneTargetCandidates(paths,
+      "axiom_impl_probe::m2::<impl>::new") ==
+        @["axiom_impl_probe::m2::Cat::new"]
+
+  test "existing fullName, lastSegment, and unknown behavior unchanged":
+    check laneTargetCandidates(paths,
+      "axiom_impl_probe::m1::Dog::speak") ==
+        @["axiom_impl_probe::m1::Dog::speak"]
+    check laneTargetCandidates(paths, "speak") == @[
+      "axiom_impl_probe::m1::Dog::speak",
+      "axiom_impl_probe::m2::Cat::speak"]
+    check laneTargetCandidates(paths, "no_such_decl").len == 0
