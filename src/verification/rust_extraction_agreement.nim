@@ -87,15 +87,16 @@ func rustIrType*(t: RustType): IRType {.raises: [].} =
   case t.kind
   of rtyInt: irTypeBitVec64()
   of rtyBool: irTypeBitVec64()
-  of rtyRef, rtyAdt: irTypeBitVec64()
+  of rtyRef, rtyAdt, rtyFloat: irTypeBitVec64()
 
 func isScalarRustType(t: RustType): bool {.inline.} =
   t.kind in {rtyInt, rtyBool}
 
 func sameRustSort(a, b: RustType): bool {.raises: [].} =
-  ## Type-sort compatibility for value nodes: scalars compare by kind (the
-  ## existing rule), opaque v1.7 handles require the same kind AND typeTag so
-  ## two distinct ADT/reference types never silently collapse.
+  ## Type-sort compatibility for value nodes: scalars and the v1.8 f64
+  ## bit-pattern token compare by kind (the existing rule), opaque v1.7
+  ## handles require the same kind AND typeTag so two distinct ADT/reference
+  ## types never silently collapse.
   if a.kind != b.kind:
     return false
   case a.kind
@@ -148,9 +149,10 @@ func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExp
     ## u64-domain carrier [2^63, 2^64−1] rides litU64, the signed carrier
     ## [−2^63, 2^63−1] rides litVal — the Lean extractor decodes the identical
     ## split, so byte agreement requires the same IR image here. v1.7 opaque
-    ## handle kinds never carry a constant value (fail-closed, both legs).
+    ## handle kinds and the v1.8 f64 bit-pattern token never carry a constant
+    ## value (fail-closed, both legs).
     if not isScalarRustType(op.ty):
-      return (false, nil, op.ty, "constant operand with opaque type " &
+      return (false, nil, op.ty, "constant operand with non-scalar type " &
               $op.ty.kind & " is outside the closed grammar")
     (true, if op.valueU64 != 0'u64: irLitU64(op.valueU64)
            else: irLitRust(op.value), op.ty, "")
@@ -167,13 +169,14 @@ func asBoolProp(e: IRExpr; ty: RustType; isProp: bool): IRExpr {.raises: [].} =
 func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
     raises: [].} =
   ## BinaryOp forms over already-evaluated operands. Scalar pairs admit every
-  ## form; opaque handles admit ONLY identity Eq between the same sort.
+  ## form; opaque handles and the f64 bit-pattern token admit ONLY identity Eq
+  ## between the same sort (ordering stays scalar-only).
   case form
   of rboEq, rboLt:
     if not isScalarRustType(l.ty) or not isScalarRustType(r.ty):
       if form != rboEq or not sameRustSort(l.ty, r.ty):
         return (false, nil, rustBoolType(), true,
-                "opaque handle comparison outside the closed grammar")
+                "non-scalar handle comparison outside the closed grammar")
     let op = if form == rboEq: boEq else: boLt
     (true, irBinOpRust(op, l.expr, r.expr), rustBoolType(), true, "")
   of rboAnd, rboOr:
@@ -247,7 +250,7 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     if (not isScalarRustType(l.ty) or not isScalarRustType(r.ty)) and
         not sameRustSort(l.ty, r.ty):
       return (false, nil, rustBoolType(),
-              "opaque handle BinaryOp outside the closed grammar")
+              "non-scalar handle BinaryOp outside the closed grammar")
     (true, irBinOpRust(boEq, l.expr, r.expr),
      RustType(kind: rtyBool, widthBits: 1, signedness: rsgUnsigned), "")
   of rrvAddChecked:
@@ -256,7 +259,7 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     let r = operandExpr(env, rv.addRhs)
     if not r.ok: return r
     if not isScalarRustType(l.ty) or not isScalarRustType(r.ty):
-      return (false, nil, l.ty, "AddChecked on opaque handle type " &
+      return (false, nil, l.ty, "AddChecked on non-scalar type " &
               $l.ty.kind & " is outside the closed grammar")
     (true, irBinOpRust(boAdd, l.expr, r.expr), l.ty, "")
   of rrvExpr:
@@ -459,7 +462,7 @@ proc rustCanonicalToIrFuncDef*(canonical: RustCanonical; post: IRExpr;
       pres.add(rustTypeRangePred(p.name, p.ty))
     elif p.ty.kind == rtyBool:
       pres.add(rustBoolRangePred(p.name))
-    elif p.ty.kind in {rtyRef, rtyAdt}:
+    elif p.ty.kind in {rtyRef, rtyAdt, rtyFloat}:
       pres.add(rustTypeRangePred(p.name, p.ty))
   for pre in preExtra:
     if pre != nil:

@@ -89,6 +89,7 @@ inductive RType where
   | boolT
   | refT (tag : String)
   | adtT (tag : String)
+  | f64T
   deriving BEq, Repr, Inhabited
 
 inductive ROperand where
@@ -152,6 +153,7 @@ def rtypeSupported : RType → Bool
   | .boolT => true
   | .refT tag => !tag.isEmpty
   | .adtT tag => !tag.isEmpty
+  | .f64T => true
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- Independent wire decoder (8-byte aligned; own reading of the layout doc)
@@ -229,6 +231,11 @@ private def readRType (data : ByteArray) (offset : Nat) : Option (RType × Nat) 
                       let ty := RType.adtT tag
                       if rtypeSupported ty then some (ty, off4) else none
                   | none => none
+                else none
+            | 4, 0 =>
+                if width == 64 then
+                  let ty := RType.f64T
+                  if rtypeSupported ty then some (ty, off3) else none
                 else none
             | _, _ => none
 
@@ -475,6 +482,7 @@ private def irTypeOf : RType → IRType
   | .boolT => IRType.bitVec64
   | .refT _ => IRType.bitVec64
   | .adtT _ => IRType.bitVec64
+  | .f64T => IRType.bitVec64
 
 private def isScalarRType : RType -> Bool
   | .int _ _ => true
@@ -509,6 +517,7 @@ private def sameRTypeKind (a b : RType) : Bool :=
   | .boolT, .boolT => true
   | .refT ta, .refT tb => ta == tb
   | .adtT ta, .adtT tb => ta == tb
+  | .f64T, .f64T => true
   | _, _ => false
 
 /-- Collapsed expression tree → IR + type + isProp. `isProp` distinguishes a
