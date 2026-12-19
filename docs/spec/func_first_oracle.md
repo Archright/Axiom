@@ -1,16 +1,13 @@
 # `func`-First Oracle - Compiler-Authority `func`-First Ratchet
 
-> Status: active (2026-12-19) - Scope: `src/core` - Judge: `tools/ci/func_first_gate.nim` - Baseline: `data/func_first_baseline.json`
+> Status: active (2026-12-19) - Scope: `src` (full source tree; default declared root `src`) - Judge: `tools/ci/func_first_gate.nim` - Baseline: `data/func_first_baseline.json` (schema v3)
 > Parent policy: `AGENTS.md` section 0.2 (Ideal/Elegant/Fundamental/Deterministic), section 0.6 (`func` default + `{.raises: [].}`, `proc` only at I/O boundaries)
 
 ## 1. Why this gate exists
 
-AGENTS.md section 0.6 requires core code to default to `func` and use `proc` only at I/O boundaries. Until now, `func`/`proc` judgment relied on two heuristics:
+AGENTS.md section 0.6 requires source code to default to `func` and use `proc` only at I/O boundaries. The legacy nimtry purity/effect queries used text heuristics and a reverse-BFS call graph; they ignored annotations and effects, produced overload/name-based false positives, and could be bypassed by a marker. The six legacy heuristic rules (`SAFETY-proc-purity`, `PURITY-new-code-must-be-func`, `EFFECT-pragma-consistency`, `EFFECT-transitive-io`, `EFFECT-enforce-proc-purity`, `EFFECT-triple-annotation`) are retired from nimtry gating; the frozen query modules stay in the trusted closure, while `nimtry_cli.nim` filters those six rules out of findings.
 
-- text-based and reverse-BFS purity queries in `src/gate/nimtry/purity_queries.nim` (which fail open when they encounter `axiomIoBoundary` markers)
-- bulk conversion via `tools/ci/auto_convert_proc_to_func.py` (whose historical record in `docs/spec/proc_to_func_completed.md` disagrees with measurement)
-
-Both approximate Nim's effect system and can be bypassed by a single marker. The Nim compiler analyzes routine bodies and infers `tfNoSideEffect` and the `raises` list, exposing them through `std/effecttraits.hasNoSideEffects(sym)` and `getRaisesList(sym)`. Therefore the **single authority for judgment must be the compiler itself**.
+The Nim compiler analyzes routine bodies and infers `tfNoSideEffect` and the `raises` list, exposing them through `std/effecttraits.hasNoSideEffects(sym)` and `getRaisesList(sym)`. Therefore the **single authority for judgment must be the compiler itself**, and its scope is the entire declared source root set (default: `src`). The oracle runs as a B-owned isolated lane: the judge binary, selftest, and baseline come from the trusted base tree B, the candidate tree is archived read-only and run in a network-disabled container.
 
 ## 2. Trust Fact
 
@@ -40,26 +37,34 @@ Purity and raises verdicts never use source text, comments, pragma markers, whit
 
 ## 4. Judgment pipeline
 
-1. **Module collection**: collect every `.nim` file under `<tree>/src/core` as a tree-relative path (forward slashes), sorted (filesystem iteration order never reaches output). Empty scan is indeterminate.
-2. **Include graph**: parse top-level `include` statements (quoted form or comma list), resolving includer directory -> `src` -> `tools` -> root.
-3. **Root selection**: fragments included by another module are excluded from standalone root probes. Their routines are audited inside the including module's probe and attributed to the fragment file via the compiler-reported definition site (`getImpl.lineInfoObj.filename`).
-4. **Probe generation - every root, including zero-candidate roots**: emit one probe per root module. A root whose include closure has zero `proc`/`func` candidates still gets a probe that only `include`s it, checking module-level compile/import soundness (closes the zero-`proc` blind spot).
+1. **Scope declaration**: the scanned roots are explicit. Default is `["src"]`; `--scan-root <path>` is repeatable and recorded in the baseline as `scanned_roots` (sorted, deduplicated, relative paths only, `..` and absolute paths rejected). Every declared root must exist; an empty root set or missing root is INDETERMINATE. The scope is not inferred from git diff and cannot silently shrink.
+2. **Module collection**: collect every `.nim` file under every declared root as a tree-relative path (forward slashes), deduplicated and sorted (filesystem iteration order never reaches output). Empty scan is indeterminate.
+3. **Include graph**: parse top-level `include` statements (quoted form or comma list), resolving includer directory -> `src` -> `tools` -> root.
+4. **Root selection**: fragments included by another module are excluded from standalone root probes. Their routines are audited inside the including module's probe and attributed to the fragment file via the compiler-reported definition site (`getImpl.lineInfoObj.filename`).
+5. **Probe generation - every root, including zero-candidate roots**: emit one probe per root module. A root whose include closure has zero `proc`/`func` candidates still gets a probe that only `include`s it, checking module-level compile/import soundness (closes the zero-`proc` blind spot).
    - `import std/[macros, effecttraits, strutils]`
    - `macro auditOne(sym: typed)`: for each symbol (or symbol choice) emits one 9-field `AXIOM_FUNC_FIRST\t...` row with `getImpl`, `lineInfoObj`, body presence, `hasNoSideEffects(s)`, `getRaisesList(s)` (comma list), declaration `raises` pragma state (`none`/`empty`/`nonempty`), and whether the body contains `cast(noSideEffect)` (`nseCast`).
    - `macro auditSkip(name: untyped)`: emits `AXIOM_FUNC_FIRST_SKIP\t<name>` when `compiles(auditOne(name))` is false.
    - `include "<absolute target path>"` (relative path from probe directory).
    - For each candidate name: `when declared(\`name\`): when compiles(auditOne(\`name\`)): auditOne(\`name\`) else: auditSkip(\`name\`)`.
-5. **Compiler probe execution**: `nim check` with fixed flags:
+6. **Compiler probe execution**: `nim check` with fixed flags:
    `--hints:off --warnings:off --warningAsError:off --skipParentCfg --skipProjCfg --skipUserCfg --styleCheck:off --errorMax:20 --experimental:caseStmtMacros --maxLoopIterationsVM:100000000 --threads:on --mm:arc -d:ssl --path:<tree> --path:<tree>/src --path:<tree>/tools -d:AXIOM_ENFORCE_GATE_PRAGMAS=1 -d:axiomProjectPath=<tree> --import:core/lint/discard_result_linter --nimcache:<probeDir>` plus the toolchain root and pinned nimble package paths plus `--path:<target directory>`.
    In check mode the baseline is loaded before any candidate probe runs. Module sources are snapshotted before probing; R4 scans that snapshot and the tree digest plus baseline bytes are verified unchanged after probes (a change is INDETERMINATE).
-   `--jobs` (default `min(8, CPU count)`) and `--timeout` (default 180000 ms) affect parallelism only; results are sorted independently of completion order.
-6. **Classification**:
+   `--jobs` (default `min(8, CPU count)`) and `--timeout` (default 180000 ms) affect parallelism only; results are sorted independently of completion order. A probe timeout names the offending module in the INDETERMINATE message.
+7. **Classification**:
    - Probe success: `rowsToViolations` considers only rows whose defining file belongs to the probe's include closure and that have a body. `nseCast` rows are excluded from R1/R3 (escape hatches are never laundered into `func`). `nskProc && noSE` -> R1. `noSE && raises non-empty && raisesPragma == "none"` -> R3.
    - Probe failure: R2 (`module`).
    - Skipped candidate: `errorStubs` member -> `NegativeContract`; otherwise R2 (`symbol:<name>`).
    - Probe stdout validation: candidate compile-time code runs in the compiler process and may echo to stdout, so every oracle-prefixed line must name an expected candidate, carry a valid row shape, and never mark one candidate both judged and skipped. Any violation makes the run INDETERMINATE instead of trusting the output.
    - R4: `findUnapprovedCasts` scans every collected module source (count per-file unapproved `cast(noSideEffect)` sites).
-7. **Baseline metadata**: before observation, compute `tree_digest` (SHA-256 over sorted scanned module paths + contents) and `source_head` (`git rev-parse HEAD` of the measured tree; empty for non-git trees).
+8. **Declaration coverage**: every enumerated candidate declaration is accounted for in `declaration_coverage`:
+   - `enumerated`: sum of candidate names across root include closures
+   - `judged`: distinct candidates with at least one compiler oracle row
+   - `poison_contracts`: candidates skipped because they are `{.error.}` stubs
+   - `unjudged`: candidates in failed root probes, non-poison skipped candidates, and enumerated candidates absent from both rows and skip rows (for example declarations in inactive `when` branches)
+   - `coverage_permille`: `judged * 1000 / enumerated` (1000 when `enumerated == 0`)
+   Unjudged declarations are debt: `judgeCoverage` rejects an observed increase over the anchored `unjudged` count, even when an already-anchored failed module keeps the same R2 module fingerprint.
+9. **Baseline metadata**: before observation, compute `tree_digest` (SHA-256 over sorted scanned module paths + contents), `source_head` (`git rev-parse HEAD` of the measured tree; empty for non-git trees), `scanned_roots`, and `declaration_coverage`.
 
 ## 5. Fingerprints and count ratchet
 
@@ -67,55 +72,62 @@ Purity and raises verdicts never use source text, comments, pragma markers, whit
   - R1/R3 `detailKey` = routine name; R2 module failure = `"module"`; R2 skip = `"symbol:<name>"`; R4 = `"cast(noSideEffect)"`
   - Line numbers, absolute paths, timestamps, and probe directories never enter identity -> code moves are not regressions, and identical tree/compiler yields identical fingerprints in any checkout.
 - Poison stub fingerprint = `sha256("negative_compilation_contract::" & file & "::" & name)`. Domain-separated from violation fingerprints.
-- Baseline: `data/func_first_baseline.json` (**version 2, rule_version 2**)
-  - Metadata: `compiler_version`, `source_head`, `tree_digest`, `modules_scanned`, `roots_probed`, `fragments_included`, `total_violations`, `unique_fingerprints`, `by_rule`, `negative_contracts_total`
+- The tracked baseline file is `data/func_first_baseline.json`, and it records schema version 3 together with rule version 2 for this compiler oracle.
+  - The metadata record carries `compiler_version`, `source_head`, `tree_digest`, `scanned_roots`, `declaration_coverage`, `modules_scanned`, `roots_probed`, `fragments_included`, `total_violations`, `unique_fingerprints`, `by_rule`, and `negative_contracts_total`.
   - `fingerprints`: sorted `{fingerprint, count}` - observed count ratchet
   - `negative_contracts`: sorted `{fingerprint, count}` - **exact equality** contract (observed != anchored is a regression)
   - Canonical JSON (no timestamps). Identical inputs produce byte-identical output (verified by regenerating twice).
 - `judge`: observed count > anchored count -> regression; unknown fingerprint -> regression; observed < anchored -> PASS (debt repayment is always allowed). A second copy of an anchored defect (same-name overload, second R4 cast in a file) is also a regression.
+- `judgeCoverage`: observed `unjudged` > anchored `unjudged` -> regression.
 - `judgeNegativeContracts`: differing anchored/observed counts are regressions in both directions (weakened safety/security poison stub or unreviewed new stub).
-- `loadAnchors` validates `version`/`rule_version`/`gate`/`scanned_root`/`compiler_version`, required metadata types, `total_violations`, `unique_fingerprints`, `by_rule` sum, and `negative_contracts_total` consistency. Any mismatch/missing field is indeterminate (exit 2).
+- `loadAnchors` validates `version`/`rule_version`/`gate`/`scanned_roots`/`declaration_coverage`/`compiler_version`, required metadata types, `total_violations`, `unique_fingerprints`, `by_rule` sum, and `negative_contracts_total` consistency. Any mismatch/missing field is indeterminate (exit 2). A baseline whose `scanned_roots` differ from the active scope is rejected.
 - Compiler identity: if baseline `compiler_version` differs from the running compiler, verdict is indeterminate (exit 2); a different compiler cannot grade the tree with a different effect oracle.
 - Baseline binding: check mode logs the current `tree_digest`/`source_head` against baseline values (`baseline: same|changed`, `baseline_head`). `changed` is normal for a code-changing PR; the ratchet uses counts. `--update-baseline` records provenance of the measured tree.
+- **R2 update guard**: `--update-baseline` refuses to auto-anchor new or increased `oracle_unjudgeable` findings unless the fingerprint was already anchored at the same or higher count or appears in `data/func_first_unjudgeable_allowlist.json` (`schema: axiom.func-first-unjudgeable-allowlist.v1`; every entry carries `fingerprint`, `file`, `detail_key`, and non-empty `reason`; the fingerprint is recomputed from the identity fields and duplicates are rejected). Unapproved R2 findings abort the update with exit 2 and the offending identities are printed.
 
 ## 6. CLI contract
 
 ```
-func_first_gate [--check | --update-baseline] [--tree <path>] [--baseline <path>]
+func_first_gate [--check | --update-baseline] [--tree <path>]
+                [--scan-root <path>]... [--baseline <path>]
+                [--unjudgeable-allowlist <path>]
                 [--nim <exe>] [--jobs <n>] [--timeout <ms>] [--verbose]
 ```
 
 | Option | Meaning |
 |--------|---------|
-| `--check` (default) | Judge the current tree by count ratchet against the baseline |
-| `--update-baseline` | Re-anchor current observations into `--baseline` (default: cwd `data/func_first_baseline.json`) |
+| `--check` (default) | Judge the current tree by count/coverage ratchet against the baseline |
+| `--update-baseline` | Re-anchor current observations into `--baseline` (default: cwd `data/func_first_baseline.json`); refuses unapproved R2 |
 | `--tree <path>` | Tree to judge (default: cwd) |
+| `--scan-root <path>` | Declared source root to scan; repeatable. Default `src`. Canonical relative paths only |
 | `--baseline <path>` | Baseline file path (default: cwd `data/func_first_baseline.json`; relative paths resolve from cwd) |
+| `--unjudgeable-allowlist <path>` | R2 allowlist for updates (default: sibling of baseline, `data/func_first_unjudgeable_allowlist.json`) |
 | `--nim <exe>` | Nim compiler to use (default: `AXIOM_NIM` env -> PATH `nim`). Symlink shims resolve to the real toolchain root |
 | `--jobs <n>` | Concurrent probes (default `min(8, CPU count)`) |
-| `--timeout <ms>` | Per-probe timeout |
+| `--timeout <ms>` | Per-probe timeout (default 180000) |
 | `--verbose` | Print full observed violation and negative-contract lists |
 
 - exit 0: no regression
-- exit 1: regression (new fingerprint, count increase, negative-contract mismatch)
-- exit 2: indeterminate (missing tree, missing/empty `src/core`, missing/invalid/schema-mismatched baseline, compiler version mismatch, missing compiler, probe timeout, probe output integrity failure, tree or baseline changed during probes, bad arguments)
+- exit 1: regression (new fingerprint, count increase, coverage regression, negative-contract mismatch)
+- exit 2: indeterminate (missing tree, missing declared root, empty scan universe, missing/invalid/schema-mismatched baseline, compiler version mismatch, missing compiler, probe timeout, probe output integrity failure, tree or baseline changed during probes, R2 update refusal, bad arguments)
 
-**Stage-model caveat**: this gate compiles candidate tree sources with the Nim compiler, executing candidate compile-time code. It must not be placed in the admission-check attest stage where a B-built judge judges the candidate as DATA ONLY. In CI it runs in the dedicated `func-first-oracle` lane inside a pinned, network-none, read-only, non-root container; locally it runs inside the candidate checkout for development feedback. `--tree`/`--baseline` separation exists for local/development use and explicit separate baseline checkouts; it is not an attestation stamp.
+**Trust boundary**: `func-first-oracle` (`.github/workflows/axiom-operational-slice.yml`) is the B-owned gate lane. It resolves trusted base B and candidate G from the event payload, archives both committed trees, checks out B before executing the local toolchain action, builds `tools/ci/func_first_gate.nim` and runs its selftest from B, verifies B tree/baseline/judge digests, and runs the judge in a fresh non-root `ubuntu:24.04` container with `--network none`, read-only rootfs, read-only B/candidate/toolchain mounts, dropped capabilities, `no-new-privileges`, and only tmpfs `/tmp` writable. The candidate archive is a read-only git archive (with the tracked `build_env.nim.default` materialized) and its tree digest is verified unchanged before/after. `readiness-verdict` joins this job by positive equality; the `static-gates` job excludes `check-func-first` and `check-func-first-selftest` via `LOCAL_VERIFY_STATIC_CI_EXCLUDED`. A separate judge binary note: compiling candidate sources with the compiler runs candidate compile-time code, so the container isolation and timeouts are part of the trust boundary.
 
 ## 7. Outputs and cost
 
-- Target: 667 modules under `src/core` (as of 2026-12-19). All 660 roots are probed; 7 include fragments are audited in their includer probe; 144 roots with zero candidate routines are still compile-probed.
-- Baseline v2: **13 violations / 7 fingerprints**, **17 negative contracts** (tree digest `0b2d15effabf6fb708dbe27341feb94f6ac6ca88b131016feb821b36c84ca911`)
-  - R1 `pure_proc_must_be_func` 1: `src/core/gateway/gateway_types.nim` `requireLen` (closure member; identical-signature duplicate of the `func requireLen` above it; its generated `src/generated/type_registry_metadata.json` companion is inside `RotationAllowlistExtra`, so removal is an independent ROTATION PR).
-  - R2 `oracle_unjudgeable` 2 (both module probe failures): `src/core/parsers/cst_offset_extractor.nim` and `src/core/parsers/cst_surgical_editor.nim`, which import external `tree_sitter` modules that are not vendored; resolution depends on the CST/tree-sitter product and license decision.
-  - R3 `missing_raises_contract` 0 (currently no `src/core` routine with noSE + non-empty inferred raises + no explicit `raises` pragma; rule and tests exist).
-  - R4 `no_side_effect_escape` 10: remaining unapproved `cast(noSideEffect)` sites, all in closure members (`bmc_generic.nim` 3, `topology/lock.nim` 2, `core_pure_utils.nim` 4, `boundary_phases.nim` 1). `core_purity_gate` also remains enforced as a B-built judge in admission-check.
-  - Negative compilation contracts 17: `layer_guard.nim` poison `proc`/`func` 12, `static_project_matrix.nim` `=copy`/`=sink` 2, `io_token.nim` `=copy` 1, `state_ledger_types.nim` `=sink` 1 (multi-line `{.error.}`), `json/std_redirect.nim` `parseJson` 1.
-- Closure rotation PRs converted 105 compiler-proven pure routines to `func` in 34 closure files and fixed the `symbolic_types_exec` export. The non-closure cleanup fixed effect boundaries in scheduler, unified_scanner, axiom_protocol, axiom_task, axiom_runner, script_wrapper, pbt_engine, step_registry, compile_time_manifest, and sync_process_runner, and split cst_schema into cohesive modules; `policy_schema_enums.nim` split, duplicate `$` removal, `io_token.nim` callback raises contract, and `gate_memo_build_env.nim` raises alignment are recorded in `docs/spec/nim_effect_system_quirks.md` and `proc_to_func_completed.md`.
-- Cost: WSL (Ubuntu 24.04, Nim 2.2.10, 16 vCPU) at `--jobs 8`: baseline update ~140-145 s, check ~148 s. Two repeated executions produced byte-identical baseline files and check output.
+- Scope: default root `src` (full source tree). On the measured tree the scan covers ~1323 modules across all `src` subdirectories (including `src/core`, `src/cli`, `src/verification`, `src/gate`, `src/infrastructure`, `src/personas`, `src/sieve`, `src/ui`, `src/mcp`, `src/frontend`, `src/engine`, `src/policy`, `src/shared_types`, `src/api`, `src/bin`, `src/generated`).
+- Full-`src` baseline v3: **814 violations / 794 fingerprints**, **17 negative contracts** (tree digest `0e3f8895c09df8ce7a4d489929897f3030a400216c018751e552f45a63d1c2b0`, source head `unknown`).
+  - R1 `pure_proc_must_be_func` 767
+  - R2 `oracle_unjudgeable` 19 (full-src standalone probe failures, explicitly anchored via the R2 allowlist; `src/core/parsers/cst_*` are retired separately)
+  - R3 `missing_raises_contract` 8
+  - R4 `no_side_effect_escape` 20 (debt repayment by the R4 rotation/normal PRs; oracle anchors decrease only)
+  - Negative compilation contracts 17 (exact equality)
+  - Declaration coverage: `judged 9581/9878 (969 permille), poison contracts 17, unjudged 280`
+- The nimtry baseline is re-anchored separately to the non-retired rules: **1235** findings (no retired purity/effect rule remains).
+- Cost: measured on WSL (Ubuntu 24.04, Nim 2.2.10, 16 vCPU) at `--jobs 8`, full-`src` baseline update ~893 s (14m52s); CI container is capped at 4 CPUs and 6 GB with `--network none`; `func-first-oracle` has a 29-minute step budget, a 35-minute job budget, a 1700-second container timeout, and a 180-second per-probe timeout. The scope expansion made the full-tree scan materially larger than the old `src/core` scan; the timeout budget was raised and the timeout diagnostic names the offending module.
 - Baseline update example:
-  `bin/func_first_gate --update-baseline --nim /opt/nim-2.2.10/bin/nim --jobs 8`
-  `bin/func_first_gate --check --nim /opt/nim-2.2.10/bin/nim --jobs 8`
+  `bin/func_first_gate --update-baseline --nim /opt/nim-2.2.10/bin/nim --jobs 8 --timeout 180000`
+  `bin/func_first_gate --check --nim /opt/nim-2.2.10/bin/nim --jobs 8 --timeout 180000`
 
 ## 8. Tests (`tests/unit/func_first_gate_test.nim`, fixtures in `tests/fixtures/func_first/`)
 
@@ -128,24 +140,27 @@ func_first_gate [--check | --update-baseline] [--tree <path>] [--baseline <path>
 - count ratchet (new fingerprint, second same-name copy, repayment allowed)
 - negative contract exact equality (decrease and increase both regressions)
 - canonical baseline byte-identity, provenance recording, schema/total tamper rejection
-- end-to-end compiler probe tree (positive/raises/poison/zero-routine/broken zero-`proc`/cast fixtures) running `planProbes` -> `runProbes`: poison stubs are negative contracts and not R2 debt, and a driver that actually calls a poison stub fails compilation with the intended diagnostic (negative compilation contract).
+- schema v3 declared roots canonicalization, missing/mismatched `scanned_roots` rejection, inconsistent `declaration_coverage` rejection
+- coverage ratchet: equal/better unjudged counts pass, unjudged increase fails
+- R2 update guard: anchored and allowlisted fingerprints accepted, unapproved new/increased R2 refused
+- unjudgeable allowlist schema, fingerprint identity recomputation, non-empty reason and duplicate rejection
+- end-to-end compiler probe tree (positive/raises/poison/zero-routine/broken zero-`proc`/cast fixtures) running `planProbes` -> `runProbes`: poison stubs are negative contracts and not R2 debt, a driver that actually calls a poison stub fails compilation with the intended diagnostic, and `declaration_coverage` accounts for every enumerated candidate.
 
 ## 9. Known limits and follow-ups
 
-- **Candidate enumeration is line-based**: `proc`/`func` keyword must be line-leading and the name on the same line. Declarations preceded by other syntax on the same line, names split across lines, and template/macro-generated routines are not candidates. Inactive `when` branches are skipped via `when declared`. Generic inference is delegated to the compiler before instantiation (can be conservative). `include` parsing is also line-based and treats includes in inactive branches as edges.
+- **Candidate enumeration is line-based**: `proc`/`func` keyword must be line-leading and the name on the same line. Declarations preceded by other syntax on the same line, names split across lines, and template/macro-generated routines are not candidates. Inactive `when` branches are skipped via `when declared`; enumerated names absent from both rows and skips are surfaced as unjudged coverage debt rather than silently ignored. Generic inference is delegated to the compiler before instantiation (can be conservative). `include` parsing is also line-based and treats includes in inactive branches as edges.
 - R3 flags only the "inferred raises non-empty without explicit `raises` pragma" case. It does not force every pure routine to spell `{.raises: [].}` explicitly (compiler-proven empty inferred raises is accepted). Enforcing explicit contracts would need a separate baseline/policy decision.
-- R4 reuses `core_purity_gate`'s structural approval rule; the 10 remaining unapproved sites in closure members are anchored debt. `core_purity_gate` itself is separately enforced by the B-built judge path in admission-check.
-- **Trust boundary (B-owned isolated oracle lane, 2026-12-19)**: `.github/workflows/axiom-operational-slice.yml` defines the parallel `func-first-oracle` lane. It resolves B/G from the event payload (`merge_group` requires `G^1 == base_sha`, `G == merge_group.head_sha == GITHUB_SHA`, and records the PR head as `G^2`; `pull_request` uses event `base.sha`/`head.sha`; push/dispatch use B=G), archives both committed trees from git objects, checks out B before running the workspace-local toolchain action, builds `bin/func_first_gate` and runs `check-func-first-selftest` from B, and runs the B-built judge against the archived candidate tree inside a pinned `ubuntu:24.04` digest container with `--network none`, read-only rootfs, non-root user, `--cap-drop ALL`, `no-new-privileges`, read-only B/candidate/judge/toolchain/package mounts, and only a tmpfs `/tmp`. The judge loads the B baseline before probes, snapshots sources, verifies tree/baseline bytes after probes, skips user config, and validates probe output rows. The lane publishes `func-first-oracle-evidence` with B/G identity hashes, judge source blob and binary SHA-256, baseline blob and SHA-256, Nim version/binary SHA-256/toolchain root, nimble lock blob/SHA-256 and package digest, runner image identity, selftest/oracle exit codes, tree digest, and verdict. `readiness-verdict` asserts the lane result by positive equality; the required context set is unchanged. `LOCAL_VERIFY_STATIC_CI_EXCLUDED` removes the candidate-built `check-func-first` and `check-func-first-selftest` from the `static-gates` CI wrapper so candidate Makefile/test bytes cannot judge themselves there; local `make local-verify-static` still runs both targets. Residual limits: the workflow file itself executes from the candidate merge ref (trust-surface and epoch governance, not an in-repo boundary), the container image is a digest-pinned Docker Hub pull, the host runner still has network and sudo for the trusted steps, and the container has no `git` so `source_head` is `unknown` while candidate SHA is bound in evidence.
-- `tools/ci/func_first_gate.nim`, `data/func_first_baseline.json`, tests, and docs remain unregistered PRODUCT in `config/repository_surface.json`; the B-owned lane prevents candidate copies from judging CI, while policy registration protecting future main changes remains a separate surface-policy change. `check-func-first-selftest` still runs in local `TESTS_FAST_UNIT` and `local-verify-static`; in CI the B-owned selftest replaces the candidate-built copy.
-- Expanding beyond `src/core` (`src/cli`, `src/verification`, etc.) requires extending `ScannedRoot` policy and baseline together.
-- Legacy heuristic queries (`src/gate/nimtry/purity_queries.nim`, `effect_queries.nim`) are FROZEN. Retire only the exact paths that the oracle proves inferior, via a policy PR after evidence.
+- R4 reuses `core_purity_gate`'s structural approval rule; the remaining unapproved sites are anchored debt that only decreases. `core_purity_gate` itself is separately enforced by the B-built judge path in admission-check.
+- The full-`src` R2 debt is explicit in both `data/func_first_baseline.json` and `data/func_first_unjudgeable_allowlist.json`; future R2 increases are refused by `--update-baseline` unless separately approved with a verified fingerprint and reason.
+- Compiler probing compiles candidate sources, so the oracle lane is isolated (B-owned binary/selftest/baseline, read-only candidate archive, network-disabled non-root container, hard timeouts). It is not a data-only attest-stage judge.
+- Unit/compiler-probe/negative-contract tests run in `TESTS_FAST_UNIT` (local `make test-fast`) and in `check-func-first-selftest`; in CI the B-owned lane runs B's selftest before judging the candidate archive.
 - The compile-time procCount ratchet (<= 952) in `src/core/trusted/architecture_invariants.nim` can only decrease with `func` conversions. That file is a closure member and must be re-anchored in a separate rotation PR.
-- The single remaining R1 item lives in closure member `src/core/gateway/gateway_types.nim` (`requireLen`). Changing closure members is only allowed through the ROTATION PR path, which cannot carry new tests/docs; `reanchor_pin` only updates values and refuses membership changes (exit 3).
 - `src/core/trusted/effect_types.nim` is covered by the `config/integrity.nims` Merkle guard; after its `func` conversion `data/expected_merkle_root.txt` was re-anchored with `bin/merkle_hash`.
+- Legacy heuristic query modules (`purity_queries.nim`, `effect_queries.nim`) and `nimtry_query.nim` remain frozen closure members; nimtry CLI filtering retires their findings without modifying those frozen files.
 
 ## 10. Related documents
 
 - `docs/spec/proc_to_func_completed.md` - historical bulk conversion pipeline record (current measured state is section 7 above)
 - `docs/spec/nim_effect_system_quirks.md` - Nim effect system quirks
-- `docs/spec/nimtry_policy.md`, `docs/spec/nimtry_transitive_proc_purity.md` - legacy heuristic policies
+- `docs/spec/nimtry_policy.md`, `docs/spec/nimtry_transitive_proc_purity.md` - legacy heuristic policies (retired from gating; retained as historical contracts)
 - `tests/unit/func_first_gate_test.nim`, `tests/fixtures/func_first/` - judgment core and probe integration tests
