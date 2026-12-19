@@ -8,18 +8,6 @@
       "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
     },
     {
-      "fingerprint": "aa55bdf10087fe0750f4a4c859b29118d2139dec516928350d021e169866c091",
-      "file": "src/core/parsers/cst_offset_extractor.nim",
-      "detail_key": "module",
-      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
-    },
-    {
-      "fingerprint": "0976e524a8b31d78dcaccd27c0f9487c839990f09d8058f7840b365d832d8623",
-      "file": "src/core/parsers/cst_surgical_editor.nim",
-      "detail_key": "module",
-      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
-    },
-    {
       "fingerprint": "2af672a3e2583dfdc1c7bda0bcb1fc038c061304d0f066cce4377654878eca5e",
       "file": "src/gate/dag_executor.nim",
       "detail_key": "module",
