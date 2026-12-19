@@ -47,7 +47,8 @@ GATES_STATIC  := check-arch check-mcp doc-path-validator check-decision-binding 
                  check-manifest-consistency check-cert-manifest-drift \
                  check-cert-integrity check-cert-integrity-fast check-scope-consistency \
                  check-merge-admission-cert-mirror \
-                 check-layer-enforcement check-layer-negative check-quality-gate
+                 check-layer-enforcement check-layer-negative check-quality-gate \
+                 check-bypass-window-records
 GATES_FULL    := check-lean-vacuity check-vacuity-simple
 # ── Pre-push static admissibility subset (선언; 실행 정본은 레시피 마커) ─────
 # push 대상 OID snapshot에서 실행되는 정적 게이트 선언. 실행의 정본은
@@ -177,6 +178,7 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/test_axiom_impl_void.
                   tests/unit/pnode_function_index_test.nim \
                   tests/unit/test_surface_guard.nim \
                   tests/unit/test_rule_suite_bypass_ledger.nim \
+                  tests/unit/test_ruleset_bypass_window_record.nim \
                   tests/ci/test_epoch_transaction_gate_retirement.nim
 
 # Real-Lean kernel unit: it shells out to the 119 MB `ircheck` binary built by
@@ -901,6 +903,11 @@ check-bypass-ledger: ## Ruleset bypass ledger capture freshness (manifest attest
 	  --raw data/ci_optimization/rule_suite_bypass_ledger/raw/bypass_refs_heads_main.json \
 	  --ledger data/ci_optimization/rule_suite_bypass_ledger/ledger.jsonl \
 	  $(if $(NOW),--now "$(NOW)",)
+
+.PHONY: check-bypass-window-records
+check-bypass-window-records: ## Ruleset bypass window records: schema + pre/post-restore completeness (issue #700)
+	AXIOM_HERMETIC_BUILDING=1 $(NIM) c --hints:off --warnings:off -o:bin/ruleset_bypass_window_record tools/ci/ruleset_bypass_window_record.nim
+	./bin/ruleset_bypass_window_record verify --records docs/evidence/ruleset_bypass_windows
 
 check-push-admissibility-integrity: bin/push_admission_integrity_gate ## Declared == executed set equality (recipe @pushGate markers) + universe membership — fail-closed (DEBT#534/535)
 	@echo "=== [check-push-admissibility-integrity] declared == executed (recipe markers) ==="
@@ -1874,6 +1881,7 @@ clean-release-cache: ## release/danger nimcache 만 제거 (release/LTO profile)
 
 test-unit:
 	@nim c -r tests/ci/test_closure_watcher_libc6_pin.nim
+	@nim c -r tests/unit/test_ruleset_bypass_window_record.nim
 	@nim c -r tests/test_proof_injector.nim
 	@nim c -r tests/test_ir_generator.nim
 	@nim c -r tests/test_ast_hash_whitespace.nim
