@@ -253,13 +253,13 @@ func verifyGenericProperty*(
   let deadlineNs = clk.monoNs() + int64(config.timeoutMs) * 1_000_000
   result = genericExplore(clk, 0, trace, result, config, delta, deadlineNs)
 
-proc verifyGenericProperty*(
+proc verifyGenericPropertyWallClock(
   clk: var SystemClock;
   config: BmcConfig;
   initialValues: seq[int];
   delta: int = 0
 ): GenericBmcVerdict {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Wall-clock overload: only this entry point touches the real clock.
+  ## Wall-clock entry point: only this routine touches the real clock.
   result.propertyKind = config.property
   let trace = initGenericTrace(config, initialValues)
   let deadlineNs = clk.monoNs() + int64(config.timeoutMs) * 1_000_000

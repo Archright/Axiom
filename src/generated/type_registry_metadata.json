@@ -17392,7 +17392,7 @@
       "ignorable": false,
       "leanType": "GenericBmcVerdict",
       "module": "src/core/bmc/bmc_generic.nim",
-      "name": "verifyGenericProperty",
+      "name": "verifyGenericPropertyWallClock",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -128789,6 +128789,48 @@
       "leanType": "String",
       "module": "src/verification/lean_skeleton.nim",
       "name": "bridgeFunctionName",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/lean_skeleton.nim",
+      "name": "bridgeLeanSignaturePrefixFallback",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/lean_skeleton.nim",
+      "name": "bridgeLeanSkeletonFallback",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/lean_skeleton.nim",
+      "name": "bridgeLeanTheoremOnlyFallback",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],

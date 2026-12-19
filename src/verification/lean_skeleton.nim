@@ -38,6 +38,52 @@ func bridgeFunctionName(nodeId: string): string =
   let parts = nodeId.split("::")
   if parts.len > 1: parts[1] else: nodeId
 
+func bridgeLeanSkeletonFallback(nodeId: string; hint: SemanticHint;
+                                nimSource, modulePath: string): string =
+  let functionName = bridgeFunctionName(nodeId)
+  let ctxOpt = extractNimFunction(nimSource, functionName)
+  if ctxOpt.isSome:
+    var ctx = ctxOpt.get()
+    if modulePath.len > 0:
+      ctx.modulePath = modulePath
+    return ula.buildUniversalLeanSource(ctx)
+  buildLeanTheoremSkeleton(nodeId, hint)
+
+func bridgeLeanTheoremOnlyFallback(nodeId: string; hint: SemanticHint;
+                                   nimSource, modulePath: string): string =
+  let functionName = bridgeFunctionName(nodeId)
+  let ctxOpt = extractNimFunction(nimSource, functionName)
+  if ctxOpt.isSome:
+    var ctx = ctxOpt.get()
+    if modulePath.len > 0:
+      ctx.modulePath = modulePath
+    let defAndTheorem = buildLeanTheoremSkeleton(ctx)
+    return "import Std\n" & getExtendedAxiomPrelude() & "\n\n" &
+           "-- Theorem to prove (tactics supplied by Leanstral)\n" &
+           defAndTheorem.theoremSkeleton
+  buildLeanTheoremSkeleton(nodeId, hint)
+
+func bridgeLeanSignaturePrefixFallback(nodeId: string; hint: SemanticHint;
+                                       nimSource: string): string =
+  let safeId = sanitizeAxiomToken(nodeId).replace("/", "_")
+  let uniqueSig = generateUniqueSignature(nodeId, hint)
+  let rawProp = hint.leanProposition
+  var cleanProp = sanitizeLean4AppSyntax(sanitizeLean4Forall(rawProp))
+  if cleanProp.len == 0:
+    cleanProp = "True"
+  let imports = "import Std\n" & getExtendedAxiomPrelude() & "\n"
+  let varDecls = buildLeanVariableDeclarations(cleanProp, hint)
+  var defBlock = ""
+  let functionName = bridgeFunctionName(nodeId)
+  let ctxOpt = extractNimFunction(nimSource, functionName)
+  if ctxOpt.isSome:
+    let fnDef = buildLeanFunctionDef(ctxOpt.get())
+    if fnDef.len > 0:
+      defBlock = "-- Translated Nim function definition\n" & fnDef & "\n\n"
+  imports & "\n" & defBlock & varDecls & "\n" &
+    "theorem " & safeId & "_" & uniqueSig & " (h_sys : " & cleanProp & ") :\n" &
+    "  " & cleanProp
+
 proc buildBridgeLeanRegistered*(
   nodeId: string;
   hint: SemanticHint;
@@ -45,61 +91,22 @@ proc buildBridgeLeanRegistered*(
   modulePath: string;
   mode: BridgeLeanMode
 ): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Single I/O boundary for the bridge skeleton builders: the registry lookup
-  ## is effectful, while every fallback branch below is pure.
-  # Fast path: pre-computed leanSource from registry
+  ## Single I/O boundary: the registry lookup is effectful, fallbacks are pure.
   let leanSrc = lookupAxiomLeanSource(nodeId)
   if leanSrc.isSome():
     return leanSrc.get()
-  # Slow path: deserialize IR and convert
   let irLookup = lookupAxiomIR(nodeId)
   if irLookup.isSome():
     let funcDef = deserializeIRFuncDef(irLookup.get())
     if funcDef.name.len > 0:  # sentinel check
       return irToLeanModule(funcDef)
-
-  let functionName = bridgeFunctionName(nodeId)
-  let ctxOpt = extractNimFunction(nimSource, functionName)
   case mode
   of blmSkeleton:
-    if ctxOpt.isSome:
-      var ctx = ctxOpt.get()
-      if modulePath.len > 0:
-        ctx.modulePath = modulePath
-      return ula.buildUniversalLeanSource(ctx)
-    buildLeanTheoremSkeleton(nodeId, hint)
+    bridgeLeanSkeletonFallback(nodeId, hint, nimSource, modulePath)
   of blmTheoremOnly:
-    if ctxOpt.isSome:
-      var ctx = ctxOpt.get()
-      if modulePath.len > 0:
-        ctx.modulePath = modulePath
-      let defAndTheorem = buildLeanTheoremSkeleton(ctx)
-      return "import Std\n" & getExtendedAxiomPrelude() & "\n\n" &
-             "-- Theorem to prove (tactics supplied by Leanstral)\n" &
-             defAndTheorem.theoremSkeleton
-    buildLeanTheoremSkeleton(nodeId, hint)
+    bridgeLeanTheoremOnlyFallback(nodeId, hint, nimSource, modulePath)
   of blmSignaturePrefix:
-    let safeId = sanitizeAxiomToken(nodeId).replace("/", "_")
-    let uniqueSig = generateUniqueSignature(nodeId, hint)
-    let rawProp = hint.leanProposition
-    var cleanProp = sanitizeLean4AppSyntax(sanitizeLean4Forall(rawProp))
-    if cleanProp.len == 0:
-      cleanProp = "True"
-
-    let imports = "import Std\n" & getExtendedAxiomPrelude() & "\n"
-    let varDecls = buildLeanVariableDeclarations(cleanProp, hint)
-
-    # If we can extract the function body, include it as a def before the theorem
-    var defBlock = ""
-    if ctxOpt.isSome:
-      let ctx = ctxOpt.get()
-      let fnDef = buildLeanFunctionDef(ctx)
-      if fnDef.len > 0:
-        defBlock = "-- Translated Nim function definition\n" & fnDef & "\n\n"
-
-    imports & "\n" & defBlock & varDecls & "\n" &
-      "theorem " & safeId & "_" & uniqueSig & " (h_sys : " & cleanProp & ") :\n" &
-      "  " & cleanProp
+    bridgeLeanSignaturePrefixFallback(nodeId, hint, nimSource)
 
 template buildBridgeLeanSkeleton*(nodeId: string; hint: SemanticHint;
                                   nimSource: string; modulePath: string = ""): string =
