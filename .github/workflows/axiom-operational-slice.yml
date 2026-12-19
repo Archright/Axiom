@@ -9,8 +9,9 @@
 # the artifact upload only widens execution (evidence survives a failure).
 # Producers: `tools/ci/run_manifest.jq` + Makefile `verify-contract`.
 #
-# DAG: `axiom-operational-slice`, `static-gates`, `kani-c3-refutation`, and
-# `readiness-tests` are PARALLEL lanes (no `needs:` between them).
+# DAG: `axiom-operational-slice`, `static-gates`, `kani-c3-refutation`,
+# `readiness-tests`, and `func-first-oracle` are PARALLEL lanes (no `needs:`
+# between them).
 # `readiness-payload` joins the PRODUCER only, because every step it runs
 # consumes producer artifacts and nothing else, so its work starts the moment
 # the producer's uploads exist. `readiness-verdict` is the only required context
@@ -55,6 +56,7 @@ jobs:
         timeout-minutes: 6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/setup-axiom-toolchain
         id: setup-tc
         with:
@@ -767,6 +769,7 @@ jobs:
         timeout-minutes: 6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/setup-axiom-toolchain
         id: setup-tc
         with:
@@ -849,6 +852,268 @@ jobs:
           set -euo pipefail
           make local-verify-static-ci
 
+  # func-first-oracle - B-owned, compile-isolated func-first oracle lane.
+  #
+  # A parallel sibling lane (no needs:, no job-level if:) joined by
+  # readiness-verdict through needs: + positive equality. The required context
+  # set stays at seven. Candidate code is never executed on the runner:
+  #   1. resolve B/G from the event payload (merge_group relation G^1=B, G^2=PR
+  #      head; pull_request base.sha/head.sha; push/dispatch B=G),
+  #   2. archive committed G and B trees from git objects,
+  #   3. switch the workspace to B before executing the local toolchain action,
+  #   4. build the judge and run its selftest from B,
+  #   5. run the judge inside a fresh non-root container with --network none,
+  #      read-only rootfs, read-only B/candidate/toolchain mounts, dropped
+  #      capabilities, no-new-privileges and only a tmpfs /tmp writable.
+  # Evidence (identity tuple, binary/baseline/toolchain digests, exit codes,
+  # verdict) is printed, summarized, and uploaded under if: always().
+  func-first-oracle:
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: "Resolve B/G identity, archive both committed trees, checkout trusted B"
+        id: identity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SHA_VALUE: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MG_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MG_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          GH_WORKFLOW_SHA: ${{ github.workflow_sha }}
+          GH_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          fail() { echo "[func-first-oracle] FAIL: $*" >&2; exit 1; }
+          test "${RUNNER_ENVIRONMENT:-}" = "github-hosted" || fail "runner environment is not github-hosted"
+          hex40() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
+          G="$SHA_VALUE"
+          PAYLOAD_HEAD=""
+          case "$EVENT_NAME" in
+            merge_group)
+              B="$MG_BASE_SHA"
+              test "$MG_HEAD_SHA" = "$G" || fail "merge_group.head_sha != GITHUB_SHA"
+              parents="$(git rev-list --parents -n 1 "$G")"
+              set -- $parents
+              test "$#" -eq 3 || fail "merge_group commit must have exactly two parents"
+              test "$1" = "$G" || fail "merge_group rev-list head mismatch"
+              test "$2" = "$B" || fail "merge_group base_sha != G^1"
+              PAYLOAD_HEAD="$3"
+              ;;
+            pull_request)
+              B="$PR_BASE_SHA"
+              PAYLOAD_HEAD="$PR_HEAD_SHA"
+              ;;
+            push|workflow_dispatch)
+              B="$G"
+              ;;
+            *) fail "unsupported event: $EVENT_NAME" ;;
+          esac
+          hex40 "$B" || fail "invalid B sha: $B"
+          hex40 "$G" || fail "invalid G sha: $G"
+          if [ -n "$PAYLOAD_HEAD" ]; then
+            hex40 "$PAYLOAD_HEAD" || fail "invalid payload head sha: $PAYLOAD_HEAD"
+          fi
+          if ! git cat-file -e "${B}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$B" || fail "cannot materialize base commit $B"
+          fi
+          git cat-file -e "${G}^{commit}" 2>/dev/null || fail "candidate commit missing: $G"
+          test "$(git rev-parse HEAD)" = "$G" || fail "checkout HEAD != GITHUB_SHA"
+          test "$(git rev-parse "${G}^{tree}")" = "$(git rev-parse 'HEAD^{tree}')" || fail "checkout tree != G tree"
+          CAND_DIR="$RUNNER_TEMP/axiom-candidate"
+          B_DIR="$RUNNER_TEMP/axiom-base"
+          rm -rf "$CAND_DIR" "$B_DIR"
+          mkdir -p "$CAND_DIR" "$B_DIR"
+          git -c filter.lfs.process= -c filter.lfs.smudge=cat -c filter.lfs.required=false archive "$G" | tar -x -C "$CAND_DIR"
+          git -c filter.lfs.process= -c filter.lfs.smudge=cat -c filter.lfs.required=false archive "$B" | tar -x -C "$B_DIR"
+          B_TREE="$(git rev-parse "${B}^{tree}")"
+          CAND_TREE="$(git rev-parse "${G}^{tree}")"
+          B_WORKFLOW_BLOB="$(git rev-parse "$B:.github/workflows/axiom-operational-slice.yml")"
+          EXEC_WORKFLOW_BLOB="$(git hash-object .github/workflows/axiom-operational-slice.yml)"
+          B_EPOCH="$(git show "$B:config/policy/epoch_manifest.json" | jq -r '.ciEpochId')"
+          B_PIN="$(git show "$B:config/policy/epoch_manifest.json" | jq -r '.productionExecutionPin')"
+          jq -n \
+            --arg venue "$EVENT_NAME" \
+            --arg b_sha "$B" --arg b_tree "$B_TREE" \
+            --arg candidate_sha "$G" --arg candidate_tree "$CAND_TREE" \
+            --arg payload_head "$PAYLOAD_HEAD" \
+            --arg checkout_head "$(git rev-parse HEAD)" \
+            --arg b_workflow_blob "$B_WORKFLOW_BLOB" \
+            --arg workflow_executed_blob "$EXEC_WORKFLOW_BLOB" \
+            --arg github_workflow_sha "${GH_WORKFLOW_SHA:-}" \
+            --arg github_workflow_ref "${GH_WORKFLOW_REF:-}" \
+            --arg b_epoch "$B_EPOCH" --arg b_pin "$B_PIN" \
+            '{schema:"axiom.func-first-oracle-identity.v1", venue:$venue, B_sha:$b_sha, B_tree:$b_tree, candidate_sha:$candidate_sha, candidate_tree:$candidate_tree, payload_head:$payload_head, checkout_head:$checkout_head, B_workflow_blob:$b_workflow_blob, workflow_executed_blob:$workflow_executed_blob, github_workflow_sha:$github_workflow_sha, github_workflow_ref:$github_workflow_ref, B_epoch:$b_epoch, B_productionExecutionPin:$b_pin}' \
+            > "$RUNNER_TEMP/identity.json"
+          git checkout --detach --force "$B"
+          git clean -ffdx
+          test "$(git rev-parse HEAD)" = "$B" || fail "trusted base checkout failed"
+          echo "b_sha=$B" >> "$GITHUB_OUTPUT"
+          echo "[func-first-oracle] identity: B=$B G=$G payload_head=${PAYLOAD_HEAD:-none} workflow_executed_blob=$EXEC_WORKFLOW_BLOB workflow_B_blob=$B_WORKFLOW_BLOB"
+      - uses: ./.github/actions/setup-axiom-toolchain
+        timeout-minutes: 15
+        with:
+          cache-build-source: ${{ steps.identity.outputs.b_sha }}
+      - name: "Build B-owned judge, run B selftest, judge candidate in isolated container"
+        timeout-minutes: 19
+        run: |
+          set -euo pipefail
+          B_DIR="$RUNNER_TEMP/axiom-base"
+          CAND_DIR="$RUNNER_TEMP/axiom-candidate"
+          WORK="$RUNNER_TEMP/func-first-work"
+          rm -rf "$WORK"
+          mkdir -p "$WORK"
+          NIM_REAL="$(readlink -f "$(command -v nim)")"
+          test -x "$NIM_REAL"
+          TC_ROOT="$(cd "$(dirname "$(dirname "$NIM_REAL")")" && pwd)"
+          test -f "$TC_ROOT/compiler/ast.nim"
+          PKGS2="$(readlink -f "$HOME/.nimble/pkgs2")"
+          test -d "$PKGS2"
+          NIM_FULL_VERSION="$("$NIM_REAL" --version)"
+          NIM_SHA="$(sha256sum "$NIM_REAL" | cut -d' ' -f1)"
+          GCC_FP="nogcc"
+          if command -v gcc >/dev/null 2>&1; then GCC_FP="$(gcc --version 2>/dev/null | sha256sum | cut -c1-16)"; fi
+          GLIBC_FP="$(ldd --version 2>/dev/null | head -1 | sha256sum | cut -c1-16)"
+          if [ ! -f "$B_DIR/src/generated/build_env.nim" ]; then
+            cp "$B_DIR/src/generated/build_env.nim.default" "$B_DIR/src/generated/build_env.nim"
+          fi
+          make -C "$B_DIR" bin/func_first_gate NIM="$NIM_REAL" > "$WORK/build-judge.log" 2>&1
+          mkdir -p "$B_DIR/bin"
+          : > "$B_DIR/bin/ax"
+          set +e
+          (cd "$B_DIR" && AXIOM_HERMETIC_BUILDING=1 make check-func-first-selftest NIM="$NIM_REAL") > "$WORK/selftest.log" 2>&1
+          SELFTEST_RC=$?
+          set -e
+          if [ "$SELFTEST_RC" -ne 0 ]; then
+            echo "[func-first-oracle] B-owned selftest FAILED rc=$SELFTEST_RC" >&2
+            tail -80 "$WORK/selftest.log" >&2 || true
+            exit 1
+          fi
+          B_SHA="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          JUDGE="$B_DIR/bin/func_first_gate"
+          JUDGE_SRC_BLOB="$(git -C "$GITHUB_WORKSPACE" rev-parse "$B_SHA:tools/ci/func_first_gate.nim")"
+          JUDGE_SHA="$(sha256sum "$JUDGE" | cut -d' ' -f1)"
+          BASELINE="$B_DIR/data/func_first_baseline.json"
+          BASELINE_GIT_BLOB="$(git -C "$GITHUB_WORKSPACE" rev-parse "$B_SHA:data/func_first_baseline.json")"
+          BASELINE_SHA="$(sha256sum "$BASELINE" | cut -d' ' -f1)"
+          NIMBLE_LOCK_GIT_BLOB="$(git -C "$GITHUB_WORKSPACE" rev-parse "$B_SHA:nimble.lock")"
+          NIMBLE_LOCK_SHA="$(sha256sum "$B_DIR/nimble.lock" | cut -d' ' -f1)"
+          PKGS2_DIGEST="$(cd "$PKGS2" && find -L . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"
+          tree_fingerprint() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
+          CAND_DIGEST_BEFORE="$(tree_fingerprint "$CAND_DIR")"
+          IMAGE="ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18"
+          if ! timeout 180 docker pull "$IMAGE" > "$WORK/docker-pull.log" 2>&1; then
+            echo "[func-first-oracle] container image pull failed" >&2
+            tail -40 "$WORK/docker-pull.log" >&2 || true
+            exit 1
+          fi
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+          set +e
+          timeout 900 docker run --rm \
+            --network none \
+            --read-only \
+            --user "$HOST_UID:$HOST_GID" \
+            --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --pids-limit 512 \
+            --memory 6g \
+            --cpus 4 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g,mode=1777 \
+            --mount "type=bind,source=$B_DIR,target=/b,readonly" \
+            --mount "type=bind,source=$CAND_DIR,target=/candidate,readonly" \
+            --mount "type=bind,source=$JUDGE,target=/judge,readonly" \
+            --mount "type=bind,source=$TC_ROOT,target=/opt/nim,readonly" \
+            --mount "type=bind,source=$PKGS2,target=/pkgs,readonly" \
+            --env HOME=/tmp/home \
+            --env TMPDIR=/tmp \
+            --env NIM_TOOLCHAIN_ROOT=/opt/nim \
+            --env AXIOM_NIM=/opt/nim/bin/nim \
+            "$IMAGE" /bin/sh -c 'mkdir -p /tmp/home/.nimble && ln -s /pkgs /tmp/home/.nimble/pkgs2 && exec /judge --check --tree /candidate --baseline /b/data/func_first_baseline.json --nim /opt/nim/bin/nim --jobs 4 --timeout 60000' \
+            > "$WORK/oracle.log" 2>&1
+          ORACLE_RC=$?
+          set -e
+          CAND_DIGEST_AFTER="$(tree_fingerprint "$CAND_DIR")"
+          test "$CAND_DIGEST_AFTER" = "$CAND_DIGEST_BEFORE" || { echo "[func-first-oracle] candidate archive changed during oracle" >&2; exit 1; }
+          test "$(sha256sum "$BASELINE" | cut -d' ' -f1)" = "$BASELINE_SHA" || { echo "[func-first-oracle] B baseline changed during oracle" >&2; exit 1; }
+          test "$(sha256sum "$JUDGE" | cut -d' ' -f1)" = "$JUDGE_SHA" || { echo "[func-first-oracle] B judge binary changed during oracle" >&2; exit 1; }
+          TREE_DIGEST="$(sed -n 's/^\[func_first\] Tree digest: \([0-9a-f]\{64\}\).*$/\1/p' "$WORK/oracle.log" | head -n 1 || true)"
+          COMPILER_LINE="$(sed -n 's/^\[func_first\] Compiler: nim \(.*\)$/\1/p' "$WORK/oracle.log" | head -n 1 || true)"
+          VIOLATIONS_LINE="$(grep -m1 '^\[func_first\] Violations found:' "$WORK/oracle.log" || true)"
+          VERDICT="INDETERMINATE"
+          if [ "$ORACLE_RC" -eq 0 ] && grep -q '^\[func_first\] PASS:' "$WORK/oracle.log" && [[ "$TREE_DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
+            VERDICT="PASS"
+          elif [ "$ORACLE_RC" -eq 1 ]; then
+            VERDICT="FAIL"
+          fi
+          jq -n \
+            --slurpfile id "$RUNNER_TEMP/identity.json" \
+            --arg judge_src_blob "$JUDGE_SRC_BLOB" \
+            --arg judge_binary_sha256 "$JUDGE_SHA" \
+            --arg baseline_git_blob "$BASELINE_GIT_BLOB" \
+            --arg baseline_sha256 "$BASELINE_SHA" \
+            --arg nim_version_full "$NIM_FULL_VERSION" \
+            --arg nim_binary_path_host "$NIM_REAL" \
+            --arg nim_binary_sha256 "$NIM_SHA" \
+            --arg nim_toolchain_root "$TC_ROOT" \
+            --arg nimble_lock_git_blob "$NIMBLE_LOCK_GIT_BLOB" \
+            --arg nimble_lock_sha256 "$NIMBLE_LOCK_SHA" \
+            --arg nimble_pkgs2_digest "$PKGS2_DIGEST" \
+            --arg gcc_fp "$GCC_FP" \
+            --arg glibc_fp "$GLIBC_FP" \
+            --arg runner_environment "${RUNNER_ENVIRONMENT:-unknown}" \
+            --arg image_os "${ImageOS:-unknown}" \
+            --arg image_version "${ImageVersion:-unknown}" \
+            --arg runner_arch "${RUNNER_ARCH:-unknown}" \
+            --arg selftest_rc "$SELFTEST_RC" \
+            --arg oracle_rc "$ORACLE_RC" \
+            --arg verdict "$VERDICT" \
+            --arg tree_digest "$TREE_DIGEST" \
+            --arg compiler_line "$COMPILER_LINE" \
+            --arg violations_line "$VIOLATIONS_LINE" \
+            --arg cand_before "$CAND_DIGEST_BEFORE" \
+            --arg cand_after "$CAND_DIGEST_AFTER" \
+            --arg image "$IMAGE" \
+            --arg container_uid "$HOST_UID" \
+            '($id[0]) + {schema:"axiom.func-first-oracle-evidence.v1", judge_src_blob_B:$judge_src_blob, judge_binary_sha256:$judge_binary_sha256, baseline_git_blob:$baseline_git_blob, baseline_sha256:$baseline_sha256, nim_version_full:$nim_version_full, nim_binary_path_host:$nim_binary_path_host, nim_binary_sha256:$nim_binary_sha256, nim_toolchain_root:$nim_toolchain_root, nimble_lock_git_blob:$nimble_lock_git_blob, nimble_lock_sha256:$nimble_lock_sha256, nimble_pkgs2_digest:$nimble_pkgs2_digest, gcc_fp:$gcc_fp, glibc_fp:$glibc_fp, runner_environment:$runner_environment, image_os:$image_os, image_version:$image_version, runner_arch:$runner_arch, selftest_exit_code:($selftest_rc|tonumber), oracle_exit_code:($oracle_rc|tonumber), verdict:$verdict, tree_digest:$tree_digest, compiler_log_line:$compiler_line, violations_log_line:$violations_line, candidate_tree_digest_before:$cand_before, candidate_tree_digest_after:$cand_after, sandbox:{image:$image, network:"none", rootfs:"read-only", user:$container_uid, cap_drop:"ALL", no_new_privileges:true, writable_paths:["/tmp tmpfs"], mounts:["B read-only","candidate read-only","judge binary read-only","Nim toolchain read-only","nimble pkgs2 read-only"]}}' \
+            > "$WORK/evidence.json"
+          mkdir -p "$GITHUB_WORKSPACE/build"
+          cp "$WORK/evidence.json" "$GITHUB_WORKSPACE/build/func-first-oracle-evidence.json"
+          cp "$WORK/selftest.log" "$GITHUB_WORKSPACE/build/func-first-selftest.log"
+          cp "$WORK/oracle.log" "$GITHUB_WORKSPACE/build/func-first-oracle.log"
+          jq . "$GITHUB_WORKSPACE/build/func-first-oracle-evidence.json"
+          {
+            echo "## Func-first oracle evidence"
+            echo '```json'
+            jq . "$GITHUB_WORKSPACE/build/func-first-oracle-evidence.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$VERDICT" != "PASS" ]; then
+            echo "[func-first-oracle] verdict=$VERDICT oracle_rc=$ORACLE_RC" >&2
+            tail -80 "$WORK/oracle.log" >&2 || true
+            exit 1
+          fi
+          echo "[func-first-oracle] PASS selftest_rc=0 oracle_rc=0 tree_digest=$TREE_DIGEST"
+      - name: "Upload func-first oracle evidence (always)"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 4
+        with:
+          name: func-first-oracle-evidence
+          path: |
+            build/func-first-oracle-evidence.json
+            build/func-first-selftest.log
+            build/func-first-oracle.log
+          if-no-files-found: ignore
+          overwrite: true
+
   # readiness-tests - the readiness decision test suite and the four independent
   # contract checks, OFF the evidence -> verdict path on their own PARALLEL lane
   # (needs: [], starts at t=0).
@@ -907,6 +1172,7 @@ jobs:
         timeout-minutes: 6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/setup-axiom-toolchain
         id: setup-tc
         with:
@@ -1110,6 +1376,7 @@ jobs:
         timeout-minutes: 6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/setup-axiom-toolchain
         timeout-minutes: 15
         with:
@@ -1318,6 +1585,7 @@ jobs:
         timeout-minutes: 6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/setup-axiom-toolchain
         # Same key inputs as the producer job: cache-build-source = the run's
         # SHA (the merge-group synthetic commit for merge_group, the PR
@@ -1538,8 +1806,9 @@ jobs:
   # below always executes and names the reason, and it can never turn a failed
   # lane into a green verdict. The assertion is a `run:` guard, not an `if:`.
   #
-  # static-gates, kani-c3-refutation, and readiness-tests are dependencies
-  # because the DAG has to carry each lane's verdict into a REQUIRED context,
+  # static-gates, kani-c3-refutation, readiness-tests, and func-first-oracle are
+  # dependencies because the DAG has to carry each lane's verdict into a
+  # REQUIRED context,
   # and this job is that context. That is no longer a serialization of those
   # lanes with the payload: this job starts when the LAST of (payload, gate set,
   # Kani C3 refutation, readiness test suite and the four contract checks it
@@ -1547,7 +1816,7 @@ jobs:
   # instead of being added to them. None of those lanes publishes a separate
   # required context.
   readiness-verdict:
-    needs: [readiness-payload, static-gates, kani-c3-refutation, readiness-tests]
+    needs: [readiness-payload, static-gates, kani-c3-refutation, readiness-tests, func-first-oracle]
     if: ${{ !cancelled() }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 10
@@ -1566,7 +1835,8 @@ jobs:
           g='${{ needs.static-gates.result }}'
           k='${{ needs.kani-c3-refutation.result }}'
           t='${{ needs.readiness-tests.result }}'
-          echo "dependency verdicts: readiness-payload=$r static-gates=$g kani-c3-refutation=$k readiness-tests=$t"
+          f='${{ needs.func-first-oracle.result }}'
+          echo "dependency verdicts: readiness-payload=$r static-gates=$g kani-c3-refutation=$k readiness-tests=$t func-first-oracle=$f"
           if [ "$r" != "success" ]; then
             echo "BLOCKED: readiness-payload result is '$r' (required: success) - the readiness evidence chain did not run or did not pass"
             exit 1
@@ -1581,6 +1851,10 @@ jobs:
           fi
           if [ "$t" != "success" ]; then
             echo "BLOCKED: readiness-tests result is '$t' (required: success) - the readiness decision test suite did not run or did not pass"
+            exit 1
+          fi
+          if [ "$f" != "success" ]; then
+            echo "BLOCKED: func-first-oracle result is '$f' (required: success) - the B-owned isolated func-first oracle did not run or did not pass"
             exit 1
           fi
       - name: Restore the readiness decision artifact (same run, needs-scoped)

@@ -739,9 +739,12 @@ local-verify-static-full: $(GATES_FAST) $(GATES_STATIC) $(GATES_FULL) check-muta
 # invokes, so the workflow stays one `make` line and the gate set has exactly ONE
 # definition. Requires bin/ax (env-check): the workflow runs it AFTER `make ci-compile`.
 #
-# Exclusions: none. Measured on base 5ddebdb3 every member is green; add a gate to
-# LOCAL_VERIFY_STATIC_CI_EXCLUDED only together with its DEBT id in that variable.
-LOCAL_VERIFY_STATIC_CI_EXCLUDED :=
+# Exclusions: check-func-first and check-func-first-selftest are excluded from
+# this candidate-built CI wrapper because the B-owned isolated func-first-oracle
+# job in axiom-operational-slice.yml runs the B-built judge and B selftest, and
+# readiness-verdict asserts that job by positive equality. Local
+# `make local-verify-static` still runs both targets unchanged.
+LOCAL_VERIFY_STATIC_CI_EXCLUDED := check-func-first check-func-first-selftest
 LOCAL_VERIFY_STATIC_CI_GATES := $(filter-out $(LOCAL_VERIFY_STATIC_CI_EXCLUDED),$(GATES_FAST) $(GATES_STATIC))
 local-verify-static-ci: ## Merge-admission enforcement of GATES_FAST ∪ GATES_STATIC (required check step)
 	@echo "=== [local-verify-static-ci] merge-admission static gate set ==="
