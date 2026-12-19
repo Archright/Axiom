@@ -69578,6 +69578,20 @@
       "ignorable": false,
       "leanType": "RustType",
       "module": "src/core/trusted/rust_canonical.nim",
+      "name": "rustF64Type",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "RustType",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "RustType",
+      "module": "src/core/trusted/rust_canonical.nim",
       "name": "rustRefType",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"

@@ -410,7 +410,7 @@ func collectInterns(n: JsonNode; t: var LlbcInternTables) =
   else:
     discard
 
-# type resolution - closed scalar types + v1.7 opaque Ref/ADT handles (#977)
+# type resolution - closed scalar types + opaque Ref/ADT/f64 handles (#977/#984)
 # ---------------------------------------------------------------------------
 
 func decodeScalarTypeTag(scalar: JsonNode): tuple[e: Err, tag: string] =
@@ -418,6 +418,13 @@ func decodeScalarTypeTag(scalar: JsonNode): tuple[e: Err, tag: string] =
     if scalar.str == "Bool": return (okErr(), "bool")
     return (unsupported("scalar type '" & scalar.str &
       "' outside the closed v1 set"), "")
+  let floatTy = jField(scalar, "Float")
+  if not floatTy.isNil:
+    if floatTy.kind != JString:
+      return (malformed("float scalar " & shapeName(floatTy)), "")
+    if floatTy.str == "F64": return (okErr(), "f64")
+    return (unsupported("float type '" & floatTy.str &
+      "' outside the closed v1 set (f64 only)"), "")
   let integer = jField(scalar, "Integer")
   if integer.isNil or integer.kind != JObject:
     return (unsupported("scalar shape " & shapeName(scalar) &
@@ -440,6 +447,7 @@ func scalarTypeFromTag(tag: string): RustType =
   of "bool": rustBoolType()
   of "u8": rustU8Type()
   of "u32": rustU32Type()
+  of "f64": rustF64Type()
   else: rustU64Type()
 
 func nominalPathFromName(name: JsonNode; what: string):
@@ -631,8 +639,10 @@ func decodeTypeTagRef(tref: JsonNode; interns: LlbcInternTables;
 
 func decodeTypePayload(payload: JsonNode; interns: LlbcInternTables;
                        typeDecls: JsonNode): tuple[e: Err, ty: RustType] =
-  ## Closed scalar set plus the v1.7 opaque handle kinds (issue #977):
+  ## Closed scalar set plus the v1.7 opaque handle kinds (issue #977) and the
+  ## v1.8 f64 bit-pattern token (issue #984):
   ##   Scalar Bool/U8/U32/U64/Usize (Usize = U64 on the pinned x86_64 target)
+  ##          and Float F64 (bit-pattern token; F32/F16/F128 rejected)
   ##   Ref Shared  -> legacy Stage 2B tag erasure to u64 (unchanged)
   ##   Ref Mut T   -> rtyRef opaque handle tagged "&mut <T>" (T required)
   ##   Adt N<...>  -> rtyAdt opaque handle tagged with the structural nominal

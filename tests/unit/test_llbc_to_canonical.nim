@@ -2460,3 +2460,133 @@ suite "issue #977 - typed &mut references and opaque ADT signatures":
     check missing.reason.contains("outside the type_decls range")
     check not isSupportedRustType(rustAdtType(""))
     check not isSupportedRustType(rustRefType(""))
+
+# --- issue #984: f64 bit-pattern token signatures ----------------------------
+
+proc f64SignatureDoc(): JsonNode =
+  let f64Ref = opaqueTypeValue(140, %*{"Scalar": {"Float": "F64"}})
+  let boolRef = opaqueTypeValue(141, %*{"Scalar": "Bool"})
+  let boolConst = %*{"Const": {"Value": [142, [
+    {"Bool": true}, opaqueTypeValue(141, %*{"Scalar": "Bool"})]]}}
+  let idBody = %*[
+    {"kind": {"Assign": [{"kind": {"Local": 0}},
+      {"Use": [{"Copy": {"kind": {"Local": 1}}}, "Yes"]}]}},
+    {"kind": "Return"}
+  ]
+  let boolBody = %*[
+    {"kind": {"Assign": [{"kind": {"Local": 0}},
+      {"Use": [boolConst, "Yes"]}]}},
+    {"kind": "Return"}
+  ]
+  var doc = parseJson(AddFixture)
+  doc["translated"]["fun_decls"] = %*[
+    opaqueFunDecl("f64_id", f64Ref, f64Ref, "x", idBody),
+    opaqueFunDecl("f64_hold", f64Ref, boolRef, "x", boolBody)
+  ]
+  doc
+
+suite "issue #984 - f64 bit-pattern token signatures":
+
+  let doc = f64SignatureDoc()
+
+  test "f64_id: F64 signature admitted as width-64 rtyFloat token":
+    let r = llbcFunctionToCanonical(doc, "synth::f64_id")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.params.len == 1
+    check r.canonical.params[0].ty.kind == rtyFloat
+    check r.canonical.params[0].ty.widthBits == 64
+    check r.canonical.params[0].ty.signedness == rsgUnsigned
+    check r.canonical.params[0].ty.typeTag == ""
+    check r.canonical.retType.kind == rtyFloat
+    let w = serializeCanonicalWire(r.canonical)
+    check w.ok
+    let decoded = deserializeCanonicalWire(w.bytes)
+    check decoded.ok
+    check decoded.canonical.params[0].ty.kind == rtyFloat
+    check decoded.canonical.params[0].ty.widthBits == 64
+    check decoded.canonical.retType.kind == rtyFloat
+
+  test "f64 signatures render closed-template Lean obligations":
+    let idR = llbcFunctionToCanonical(doc, "synth::f64_id")
+    check idR.ok
+    let idPost = parseClosedSpecPost("result == x",
+      @[(name: "x", ty: idR.canonical.params[0].ty)],
+      idR.canonical.retType)
+    check idPost.ok
+    let idRender = renderRustObligationLean(idR.canonical,
+      "0".repeat(64), idPost.expr)
+    check idRender.ok
+    check rustTemplateInFamily(idRender.leanSource)
+    check idRender.proposition.contains("f64_id")
+
+    let holdR = llbcFunctionToCanonical(doc, "synth::f64_hold")
+    check holdR.ok
+    check holdR.canonical.retType.kind == rtyBool
+    let holdPost = parseClosedSpecPost("result == true",
+      @[(name: "x", ty: holdR.canonical.params[0].ty)],
+      holdR.canonical.retType)
+    check holdPost.ok
+    let holdRender = renderRustObligationLean(holdR.canonical,
+      "0".repeat(64), holdPost.expr)
+    check holdRender.ok
+    check rustTemplateInFamily(holdRender.leanSource)
+    check holdRender.proposition.contains("f64_hold")
+
+  test "f64 spec grammar is bitwise identity only and fail-closed elsewhere":
+    let f = rustF64Type()
+    check parseClosedSpecPost("result == x",
+      @[(name: "x", ty: f)], f).ok
+    check not parseClosedSpecPost("result < x",
+      @[(name: "x", ty: f)], f).ok
+    check not parseClosedSpecPost("result <= x",
+      @[(name: "x", ty: f)], f).ok
+    check not parseClosedSpecPost("result + x == x",
+      @[(name: "x", ty: f)], f).ok
+    check not parseClosedSpecPost("result == 0",
+      @[(name: "x", ty: f)], f).ok
+    check not parseClosedSpecPost("result == true",
+      @[(name: "x", ty: f)], f).ok
+    check not parseClosedSpecPost("result == x",
+      @[(name: "x", ty: rustU64Type())], f).ok
+    check not parseClosedSpecPost("result == x",
+      @[(name: "x", ty: f)], rustU64Type()).ok
+    check isSupportedRustType(f)
+    check not isSupportedRustType(RustType(kind: rtyFloat, widthBits: 32,
+      signedness: rsgUnsigned))
+    check not isSupportedRustType(RustType(kind: rtyFloat, widthBits: 64,
+      signedness: rsgSigned))
+
+  test "F32 and float constants fail closed with named reasons":
+    let idBody = %*[
+      {"kind": {"Assign": [{"kind": {"Local": 0}},
+        {"Use": [{"Copy": {"kind": {"Local": 1}}}, "Yes"]}]}},
+      {"kind": "Return"}
+    ]
+    let f32Ref = opaqueTypeValue(150, %*{"Scalar": {"Float": "F32"}})
+    var f32Doc = parseJson(AddFixture)
+    f32Doc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("f32_id", f32Ref, f32Ref, "x", idBody)
+    ]
+    let f32R = llbcFunctionToCanonical(f32Doc, "synth::f32_id")
+    check not f32R.ok
+    check f32R.error == rceUnsupportedGrammar
+    check f32R.reason.contains("float type 'F32'")
+
+    let f64Ref = opaqueTypeValue(140, %*{"Scalar": {"Float": "F64"}})
+    let floatConst = %*{"Const": {"Value": [151, [
+      {"Float": "1.5"}, opaqueTypeValue(140, %*{"Scalar": {"Float": "F64"}})]]}}
+    let constBody = %*[
+      {"kind": {"Assign": [{"kind": {"Local": 0}},
+        {"Use": [floatConst, "Yes"]}]}},
+      {"kind": "Return"}
+    ]
+    var constDoc = parseJson(AddFixture)
+    constDoc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("f64_const", f64Ref, f64Ref, "x", constBody)
+    ]
+    let constR = llbcFunctionToCanonical(constDoc, "synth::f64_const")
+    check not constR.ok
+    check constR.error == rceUnsupportedGrammar
+    check constR.reason.contains("outside the closed v1 set")
