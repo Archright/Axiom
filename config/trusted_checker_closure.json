@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ff4f3c75ff0ecec7cadccd892ea28475ccbdb281"
+      "sha": "77ae2ec684abcd57a19c9d955b531aa774881c52"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -3584,7 +3584,7 @@
     "src/verification/cert_writer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "32ccfe78af27f493fa46021ad3ff41d6afef66de"
+      "sha": "0f9499763e18b6eeec02ed6f83192e07dc38b83f"
     },
     "src/verification/certificate_eligibility.nim": {
       "mode": "100644",
@@ -3599,7 +3599,7 @@
     "src/verification/certificate_identity.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "01e6b757e647bcf104b78bac105889e4f32a82a4"
+      "sha": "e761f3f3617352e0bd1badfd042aed6df192bff5"
     },
     "src/verification/certificate_manager.nim": {
       "mode": "100644",
@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e226a37f1976bc620fad4743ced72cad5d7ac51c"
+      "sha": "662754451015b098fa40bed6348819d225cd0010"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",
@@ -4174,7 +4174,7 @@
     "src/verification/rust_rust_pipeline.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "aaf87f97d9a7338c0d34f68ff3dc8562a08b8ee8"
+      "sha": "c2a103c386f7141cb6745c772c319c849f318b1c"
     },
     "src/verification/rust_symbolic_test_synth.nim": {
       "mode": "100644",
