@@ -109,9 +109,7 @@ func sequenceElementBinderName(base: string; params: seq[ParamBoundary]): string
 proc discoverFunction*(ctx: var BoundaryContext) {.raises: [].} =
   ## Parse AST and find the target function. Sets ctx.parseFailed/foundFn/fnNode/ast.
   var parseResult: Result[PNode, string]
-  ## [SEE: nim_effect_system_quirks.md]
-  {.cast(noSideEffect).}:
-    parseResult = parseNimRes(ctx.effectiveFileContext)
+  parseResult = parseNimRes(ctx.effectiveFileContext)
   if parseResult.isErr:
     ctx.parseFailed = true
     ctx.regexFallback = true

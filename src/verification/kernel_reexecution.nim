@@ -22,6 +22,7 @@ import std/os
 import std/osproc
 import std/strutils
 import std/times
+from core/pure/json_parse import pureParseJson
 import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/proof/proof_budget
@@ -797,11 +798,7 @@ func parseKaaProjection(canonicalKaa: string): JsonNode {.raises: [].} =
   if canonicalKaa.len == 0: return nil
   var node: JsonNode
   try:
-    ## [SEE: docs/spec/nim_effect_system_quirks.md §cast_noSideEffect]
-    ## parseJson's only mutation is its private buffer; the parsed tree is
-    ## fresh and nothing outside this proc is touched.
-    {.cast(noSideEffect).}:
-      node = parseJson(canonicalKaa)
+    node = pureParseJson(canonicalKaa)
   except CatchableError:
     return nil
   if node.isNil or node.kind != JObject: return nil

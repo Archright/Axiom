@@ -189,45 +189,44 @@ func extractCallArgs(callBody: string): seq[string] =
 func classifyTriviality*(sourceCode: string; functionName: string): TrivialPattern =
   ## Classify a Nim function as trivial by design using text-based pattern matching.
   ## Returns tpNone for any parsing failure or non-trivial function.
-  {.cast(noSideEffect).}:
-    try:
-      if sourceCode.len == 0 or functionName.len == 0:
-        return tpNone
-      let body = extractBody(sourceCode, functionName)
-      if body.len == 0:
-        return tpNone
-      # If control flow is present, not trivial
-      if hasControlFlow(body):
-        return tpNone
-      # Normalize: strip `return` / `result =` prefix for analysis
-      var expr = body.strip()
-      if expr.startsWith("return "):
-        expr = expr[7 .. ^1].strip()
-      elif expr.startsWith("result"):
-        let eqIdx = expr.find('=')
-        if eqIdx >= 0:
-          expr = expr[(eqIdx + 1) .. ^1].strip()
-      # Pattern 1: tpIdentityReturn — body is just the first param name
-      let firstParam = extractFirstParam(sourceCode, functionName)
-      if firstParam.len > 0 and expr == firstParam:
-        return tpIdentityReturn
-      # Pattern 2: tpConstantFactory — only literals/constructors
-      if isLiteralOrConstructor(expr):
-        return tpConstantFactory
-      # Pattern 3: tpPassthroughDelegation — single function call with id/typeconv args
-      if expr.endsWith(")"):
-        let openParen = expr.find('(')
-        if openParen > 0:
-          let args = extractCallArgs(expr)
-          if args.len > 0:
-            var allIds = true
-            for arg in args:
-              if not isIdentifierOrTypeConv(arg):
-                allIds = false
-                break
-            if allIds:
-              return tpPassthroughDelegation
-      tpNone
-    except CatchableError:
-      tpNone
+  try:
+    if sourceCode.len == 0 or functionName.len == 0:
+      return tpNone
+    let body = extractBody(sourceCode, functionName)
+    if body.len == 0:
+      return tpNone
+    # If control flow is present, not trivial
+    if hasControlFlow(body):
+      return tpNone
+    # Normalize: strip `return` / `result =` prefix for analysis
+    var expr = body.strip()
+    if expr.startsWith("return "):
+      expr = expr[7 .. ^1].strip()
+    elif expr.startsWith("result"):
+      let eqIdx = expr.find('=')
+      if eqIdx >= 0:
+        expr = expr[(eqIdx + 1) .. ^1].strip()
+    # Pattern 1: tpIdentityReturn — body is just the first param name
+    let firstParam = extractFirstParam(sourceCode, functionName)
+    if firstParam.len > 0 and expr == firstParam:
+      return tpIdentityReturn
+    # Pattern 2: tpConstantFactory — only literals/constructors
+    if isLiteralOrConstructor(expr):
+      return tpConstantFactory
+    # Pattern 3: tpPassthroughDelegation — single function call with id/typeconv args
+    if expr.endsWith(")"):
+      let openParen = expr.find('(')
+      if openParen > 0:
+        let args = extractCallArgs(expr)
+        if args.len > 0:
+          var allIds = true
+          for arg in args:
+            if not isIdentifierOrTypeConv(arg):
+              allIds = false
+              break
+          if allIds:
+            return tpPassthroughDelegation
+    tpNone
+  except CatchableError:
+    tpNone
 

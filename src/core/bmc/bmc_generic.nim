@@ -1,6 +1,8 @@
 import core/trusted/layer_declaration
 axiomLayer "domain"
 {.push raises: [].}
+# axiomIoBoundary
+import core/trusted/axiom_pragmas
 import ../utils/axiom_clock
 import std/options
 import std/times  # for initDuration
@@ -153,28 +155,26 @@ func applyGenericTransition(
   of gpcDone:
     discard
   result.steps = step + 1
-func genericExplore[C](
-  clk: var C;
+func genericExplore(
+  clk: var DeterministicClock;
   step: int;
   trace: GenericBmcTrace;
   verdict: GenericBmcVerdict;
   config: BmcConfig;
   delta: int;
   deadlineNs: int64
-): GenericBmcVerdict =
+): GenericBmcVerdict {.raises: [].} =
   result = verdict
   if result.violationDetected:
     return  # early exit on first violation
 
   # Wall-clock timeout guard (checked every N steps for performance)
   if step mod bmcTimeoutCheckInterval == 0:
-    ## [SEE: nim_effect_system_quirks.md]
-    {.cast(noSideEffect).}:
-      if clk.monoNs() > deadlineNs:
-        result.timedOut = true
-        result.violationDetected = true
-        result.violationDetail = "BMC wall-clock timeout (" & $config.timeoutMs & "ms) exceeded"
-        return
+    if clk.monoNs() > deadlineNs:
+      result.timedOut = true
+      result.violationDetected = true
+      result.violationDetail = "BMC wall-clock timeout (" & $config.timeoutMs & "ms) exceeded"
+      return
 
   # Check violation at current step
   let violation = checkViolation(config, trace, step)
@@ -193,53 +193,103 @@ func genericExplore[C](
     if trace.pcs[threadIdx][step] == gpcDone:
       continue
     let next = applyGenericTransition(trace, step, threadIdx, config, delta)
-    ## [SEE: nim_effect_system_quirks.md]
-    {.cast(noSideEffect).}:
-      clk.tick()
-    result = genericExplore[C](clk, step + 1, next, result, config, delta, deadlineNs)
+    clk.tick()
+    result = genericExplore(clk, step + 1, next, result, config, delta, deadlineNs)
     if result.violationDetected:
       return
 
-## Verify Generic Property — main entry point for generalized BMC.
-func verifyGenericProperty*[C](
-  clk: var C;
+proc genericExploreSystem(
+  clk: var SystemClock;
+  step: int;
+  trace: GenericBmcTrace;
+  verdict: GenericBmcVerdict;
+  config: BmcConfig;
+  delta: int;
+  deadlineNs: int64
+): GenericBmcVerdict {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result = verdict
+  if result.violationDetected:
+    return  # early exit on first violation
+
+  # Wall-clock timeout guard (checked every N steps for performance)
+  if step mod bmcTimeoutCheckInterval == 0:
+    if clk.monoNs() > deadlineNs:
+      result.timedOut = true
+      result.violationDetected = true
+      result.violationDetail = "BMC wall-clock timeout (" & $config.timeoutMs & "ms) exceeded"
+      return
+
+  # Check violation at current step
+  let violation = checkViolation(config, trace, step)
+  if violation.isSome:
+    result.violationDetected = true
+    result.violationDetail = violation.get
+    result.witness = trace
+    return
+
+  if step >= config.stepBound:
+    inc result.exploredPaths
+    return
+
+  # Try each thread acting at this step
+  for threadIdx in 0 ..< config.threadCount:
+    if trace.pcs[threadIdx][step] == gpcDone:
+      continue
+    let next = applyGenericTransition(trace, step, threadIdx, config, delta)
+    clk.tick()
+    result = genericExploreSystem(clk, step + 1, next, result, config, delta, deadlineNs)
+    if result.violationDetected:
+      return
+
+## Verify Generic Property - main entry point for generalized BMC.
+func verifyGenericProperty*(
+  clk: var DeterministicClock;
   config: BmcConfig;
   initialValues: seq[int];
   delta: int = 0
 ): GenericBmcVerdict {.raises: [].} =
   result.propertyKind = config.property
   let trace = initGenericTrace(config, initialValues)
-  var deadlineNs: int64
-  ## [SEE: nim_effect_system_quirks.md]
-  {.cast(noSideEffect).}:
-    deadlineNs = clk.monoNs() + config.timeoutMs * 1_000_000
-  result = genericExplore[C](clk, 0, trace, result, config, delta, deadlineNs)
+  let deadlineNs = clk.monoNs() + int64(config.timeoutMs) * 1_000_000
+  result = genericExplore(clk, 0, trace, result, config, delta, deadlineNs)
 
-## Verify Integer Overflow — convenience wrapper.
+proc verifyGenericPropertyWallClock(
+  clk: var SystemClock;
+  config: BmcConfig;
+  initialValues: seq[int];
+  delta: int = 0
+): GenericBmcVerdict {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Wall-clock entry point: only this routine touches the real clock.
+  result.propertyKind = config.property
+  let trace = initGenericTrace(config, initialValues)
+  let deadlineNs = clk.monoNs() + int64(config.timeoutMs) * 1_000_000
+  result = genericExploreSystem(clk, 0, trace, result, config, delta, deadlineNs)
+
+## Verify Integer Overflow - deterministic convenience wrapper.
 func verifyIntegerOverflow*(
   initialValue: int;
   delta: int;
   bitWidth: int = defaultBitWidth
 ): GenericBmcVerdict {.raises: [].} =
   let config = initBmcConfig(bpkIntegerOverflow, bitWidth = bitWidth)
-  var clk = SystemClock()
+  var clk = deterministicClock(0, 0)
   verifyGenericProperty(clk, config, @[initialValue], delta)
 
-## Verify Index Bounds — convenience wrapper.
+## Verify Index Bounds - deterministic convenience wrapper.
 func verifyIndexBounds*(
   indexValue: int;
   arrayLength: int = defaultArrayLength
 ): GenericBmcVerdict {.raises: [].} =
   let config = initBmcConfig(bpkIndexOutOfBounds, arrayLength = arrayLength)
-  var clk = SystemClock()
+  var clk = deterministicClock(0, 0)
   verifyGenericProperty(clk, config, @[indexValue], 0)
 
-## Verify Null Dereference — convenience wrapper.
+## Verify Null Dereference - deterministic convenience wrapper.
 func verifyNullDereference*(
   pointerValue: int
 ): GenericBmcVerdict {.raises: [].} =
   let config = initBmcConfig(bpkNullDereference)
-  var clk = SystemClock()
+  var clk = deterministicClock(0, 0)
   verifyGenericProperty(clk, config, @[pointerValue], 0)
 
 ## Property kind to string — for reporting.

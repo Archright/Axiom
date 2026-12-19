@@ -7,7 +7,7 @@ import std/times
 ## ── CoreLogSink hook ─────────────────────────────────────────────────────────
 ## Dependency-inversion hook: infrastructure/ injects a structured logger here
 ## without core/ importing infrastructure/. See logging_facade.nim for the injector.
-type CoreLogSink* = proc(level: int, module: string, msg: string) {.nimcall, noSideEffect.}
+type CoreLogSink* = proc(level: int, module: string, msg: string) {.nimcall.}
 func defaultCoreLogSink(level: int, module: string, msg: string) {.noSideEffect.} = discard
 var coreLogSink* {.threadvar.}: CoreLogSink
 coreLogSink = defaultCoreLogSink
@@ -29,27 +29,23 @@ template coreLog*(msg: string) =
   block:
     let evaluatedMsg = msg  # 호출부의 부작용은 여기서 먼저 컴파일러에게 검증받음
     ## [SEE: docs/spec/nim_effect_system_quirks.md §cast_noSideEffect]
-    {.cast(noSideEffect).}:
-      if coreDebugMode:
-        coreLogSink(0, "CORE", evaluatedMsg)
+    if coreDebugMode:
+      coreLogSink(0, "CORE", evaluatedMsg)
 template coreTimestamp*(): float =
   ## 코어 로직 내 타임스탬프. 부작용을 격리.
   block:
     let ts = epochTime()  # 호출부에서 평가
     ## [SEE: docs/spec/nim_effect_system_quirks.md §cast_noSideEffect]
-    {.cast(noSideEffect).}:
-      ts
+    ts
 template coreEnv*(key: string): string =
   ## 코어 로직 내 환경변수 접근. 부작용을 격리.
   block:
     let envKey = key  # 호출부에서 평가
     ## [SEE: docs/spec/nim_effect_system_quirks.md §cast_noSideEffect]
-    {.cast(noSideEffect).}:
-      getEnv(envKey)
+    getEnv(envKey)
 template coreEnvExists*(key: string): bool =
   ## 코어 로직 내 환경변수 존재 확인. 부작용을 격리.
   block:
     let envKey = key  # 호출부에서 평가
     ## [SEE: docs/spec/nim_effect_system_quirks.md §cast_noSideEffect]
-    {.cast(noSideEffect).}:
-      existsEnv(envKey)
+    existsEnv(envKey)

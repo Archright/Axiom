@@ -69,6 +69,23 @@ type
     allModuleFacts*: seq[ModuleFacts]
     violations*: seq[ArchitectureViolationArtifact]
 
+const
+  ## Purity/effect query rules retired in favor of the compiler-authority
+  ## `func_first_gate` (R1-R4). The query modules remain untouched as frozen
+  ## closure members; the CLI filters their findings so nimtry no longer gates
+  ## on text/call-graph heuristics.
+  RetiredOracleQueryRules* = [
+    "SAFETY-proc-purity",
+    "PURITY-new-code-must-be-func",
+    "EFFECT-pragma-consistency",
+    "EFFECT-transitive-io",
+    "EFFECT-enforce-proc-purity",
+    "EFFECT-triple-annotation"
+  ]
+
+func isRetiredOracleQueryRule*(rule: string): bool {.raises: [].} =
+  rule in RetiredOracleQueryRules
+
 proc loadBaseline*(path: string): Option[Baseline] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Load ratchet baseline from JSON file.
   ## Returns none if file missing or malformed — graceful degradation.
@@ -447,7 +464,8 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
     return NimtryResult(status: nsFail, message: "policy invalid", exitCode: 1)
   let policy = parsedPolicy.policy
 
-  let violations = runAllQueries(allModuleFacts, policy)
+  let allViolations = runAllQueries(allModuleFacts, policy)
+  let violations = allViolations.filterIt(not isRetiredOracleQueryRule(it.rule))
 
   # Live-count sidecar: current measured violations, consumed by
   # debt_integrity_gate.nim for the "Active Violations" metric. This is the
