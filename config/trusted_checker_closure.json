@@ -2324,7 +2324,7 @@
     "src/core/trusted/verification_result_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "02292d3ffe8a662d5e2a53f90cb873631baa64be"
+      "sha": "2ea302ca7f60727af4fd68905cc8996027ba1aa6"
     },
     "src/core/trusted/verifier_build_identity.nim": {
       "mode": "100644",
@@ -3494,7 +3494,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a4f52de7162ff4cc72a1d49177c6a349b0747a18"
+      "sha": "6491714c715f8850c07d00e5832b5e92fdc57cf9"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
@@ -3664,7 +3664,7 @@
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "50bbbc8d306884f9a3bad9dcf71f4e5cd5b1f552"
+      "sha": "ff276eed97b02c35c8559f7f9b899066bc8052ab"
     },
     "src/verification/cross_validation.nim": {
       "mode": "100644",

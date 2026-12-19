@@ -47,6 +47,8 @@
 
 **승격 규칙 불변 (fail-closed promotion — 변경 없음)**: 두 어댑터 모두 Authority = 0 관측자다. 솔버 sat 단독으로는 PROPOSITION_DISPROVED가 발행되지 않으며(`batch_uap/ir_pipeline_runner.nim` 1450-1458 기존 fail-closed 게이트), Rust 주체의 PROPOSITION_DISPROVED에도 **Rust 실행 관측(rvAgree)**이 요구된다 — Rust 어댑터가 그 관측을 생산한다. replay 불일치(rvDisagree)·불가용(rvUnavailable)은 기존대로 호출부가 `vsDisproved` → `makeInconclusive(rkCandidateCounterexample)`로 강등한다.
 
+**F11 demotion invariant**: on replay rejection, `solverStatus` is set to `solverUnknown` (and the verdict factories default to `solverUnknown`); P4 `finalizeVerdict` also normalizes `cvSpurious`/`cvUnresolved` to `solverStatus = solverUnknown`. Solver SAT is candidate evidence, not a verdict, so a downstream raw-SAT terminal cannot re-promote a demoted candidate into a deterministic counterexample. The raw model string is retained only as diagnostic metadata.
+
 ## 4. 수용 기준 (Acceptance)
 
 - 유닛(`tests/unit/test_counterexample_replay.nim`, `TESTS_FAST_UNIT` 등록):
