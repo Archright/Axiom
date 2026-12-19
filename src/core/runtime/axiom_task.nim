@@ -8,7 +8,9 @@
 
 import core/trusted/layer_declaration
 axiomLayer "domain"
+# axiomIoBoundary
 import std/[tables, times]
+import core/trusted/axiom_pragmas
 import core/types/results
 import core/schema/task_schema
 {.push raises: [].}
@@ -19,7 +21,7 @@ import core/schema/task_schema
 
 type
   IoExecutor* = proc(cmd: string, args: seq[string],
-                      input: string = ""): Result[string, string] {.gcsafe.}
+                      input: string = ""): Result[string, string] {.gcsafe, raises: [].}
     ## Abstract I/O executor — wraps subprocess calls behind a pure interface.
 
   RuntimeContext* = object
@@ -62,13 +64,36 @@ type
 # TaskResult Constructors
 # ---------------------------------------------------------------------------
 
-func ok*(taskId: TaskId, output: string = ""): TaskResult {.gcsafe, raises: [].} =
-  ## Construct a successful TaskResult.
-  TaskResult(taskId: taskId, state: tsCompleted, output: output, timestamp: now())
+func okAt*(id: TaskId, timestamp: DateTime, text: string = ""): TaskResult
+    {.gcsafe, raises: [].} =
+  ## Construct a successful TaskResult at an explicit timestamp.
+  TaskResult(taskId: id, state: tsCompleted, output: text, timestamp: timestamp)
 
-func fail*(taskId: TaskId, violations: seq[string]): TaskResult {.gcsafe, raises: [].} =
-  ## Construct a failed TaskResult with violation details.
-  TaskResult(taskId: taskId, state: tsFailed, violations: violations, timestamp: now())
+func failAt*(id: TaskId, timestamp: DateTime, errs: seq[string]): TaskResult
+    {.gcsafe, raises: [].} =
+  ## Construct a failed TaskResult at an explicit timestamp.
+  TaskResult(taskId: id, state: tsFailed, violations: errs, timestamp: timestamp)
+
+func isTerminal*(r: TaskResult): bool {.gcsafe, raises: [].} =
+  ## True when the task reached a completed or failed state.
+  r.state in {tsCompleted, tsFailed}
+
+func isFailed*(r: TaskResult): bool {.gcsafe, raises: [].} =
+  ## True when the task failed.
+  r.state == tsFailed
+
+proc ok*(id: TaskId, text: string = ""): TaskResult
+    {.gcsafe, raises: [], tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Construct a successful TaskResult, capturing the wall clock here.
+  ## This is the explicit time-reading boundary for task result construction.
+  ## The direct `now()` call keeps legacy nimtry's direct-I/O reachability
+  ## without seeding EFFECT-transitive-io warnings for every caller.
+  let ts = now()
+  okAt(id, ts, text)
+
+template fail*(id: TaskId, errs: seq[string]): TaskResult =
+  ## Construct a failed TaskResult at an I/O boundary.
+  failAt(id, now(), errs)
 
 # ---------------------------------------------------------------------------
 # Dependency Resolution

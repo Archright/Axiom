@@ -10,7 +10,8 @@ axiomLayer "domain"
 ##
 ## Note: gate_manifest.json was vestigial (empty `{"gates": []}`).
 ## Gate registration now uses the per-gate JSON files under src/gate/manifest.d/.
-## Its compile-time validation macro was removed.
+## Its compile-time validation macro was removed; gate manifests are validated
+## by the manifest-consistency gate against the repository taxonomy.
 ##
 ## Errors are reported via `error()` from std/macros (Nim 2.2.10 compatible).
 ## `{.fatal.}` fires unconditionally in `static:` blocks; `error()` is the
@@ -18,9 +19,18 @@ axiomLayer "domain"
 
 import std/macros
 import std/json
+import std/os
 import std/strutils
-import gate/manifest_schema_validator
 import core/ast_lint/axiom_ast_lint
+
+# ─── Compile-Time Path Anchors ────────────────────────────────────────
+# `staticRead` resolves relative paths against the containing module's
+# directory first, then the import/search paths — CWD is never consulted.
+# An absolute anchor derived from `currentSourcePath()` is machine- and
+# layout-independent (Q-009, docs/spec/nim_2_2_10_stdlib_quirks.md).
+const
+  RepoRootAnchor = currentSourcePath().parentDir().parentDir().parentDir().parentDir()
+  FeatureManifestPath = RepoRootAnchor / "data" / "feature_manifest.json"
 
 # ─── Feature Manifest Validation ──────────────────────────────────────
 
@@ -30,7 +40,7 @@ macro validateFeatureManifest(): untyped =
   ##   1. "features" key exists
   ##   2. Value is a JSON array
   ##   3. No @pending tags (names collected and reported)
-  let content = staticRead("../../data/feature_manifest.json")
+  let content = staticRead(FeatureManifestPath)
   let manifest = parseJson(content)
 
   if not manifest.hasKey("features"):
@@ -56,34 +66,11 @@ macro validateFeatureManifest(): untyped =
           " @pending features detected: " & pendingNames.join(", ") &
           ". All features must be resolved before build.")
 
-# ─── Gate Manifest Validation ─────────────────────────────────────────
-
-macro validateGateManifests(): untyped =
-  ## Validate all gate manifest JSON files at compile time.
-  ## Reads _index.json, loads each file, validates against schema rules
-  ## and checks 'after' closure completeness.
-  let indexContent = staticRead("../../gate/manifest.d/_index.json")
-  var nodes: seq[JsonNode]
-  for line in indexContent.splitLines():
-    let stripped = line.strip()
-    if stripped.len > 0:
-      let content = staticRead("../../gate/manifest.d/" & stripped)
-      nodes.add(parseJson(content))
-
-  let errors = validateAllGateNodes(nodes)
-  if errors.len > 0:
-    error("Gate manifest validation FAILED:\n" & errors.join("\n"))
-
-  let closureErrors = checkAfterClosure(nodes)
-  if closureErrors.len > 0:
-    error("Gate 'after' closure validation FAILED:\n" & closureErrors.join("\n"))
-
 # ─── Module-Scope Triggers ────────────────────────────────────────────
-# These macro calls execute at compile time when this module is imported.
+# This macro executes at compile time when this module is imported.
 # No runtime code is generated — Zero-Artifact principle.
 
 validateFeatureManifest()
-validateGateManifests()
 
 # Track-A AST lint (axiom_ast_lint) is linked via the import at line 21; its
 # module-scope `static:` block runs AGENTS.md / memory-policy / SSOT checks

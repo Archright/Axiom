@@ -1,5 +1,7 @@
 import core/trusted/layer_declaration
 axiomLayer "domain"
+# axiomIoBoundary
+import core/trusted/axiom_pragmas
 import core/runtime/axiom_task
 import core/schema/task_schema
 import core/types/results
@@ -39,20 +41,20 @@ func newGateTask*(id: TaskId, title: string, legacyPath: string,
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
-func execute*(task: GateTask, ctx: RuntimeContext): TaskResult {.raises: [].} =
+proc execute*(task: GateTask, ctx: RuntimeContext): TaskResult
+    {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Execute legacy gate script via RuntimeContext.ioExec (DI pattern).
   ## No direct dependency on gate/lib/runner_common — I/O is injected.
+  ## Explicit I/O/time boundary: captures the wall clock for the result.
   var args: seq[string] = @[]
   if task.updateBaseline: args.add("--update-baseline")
   if ctx.verbose: args.add("--verbose")
 
   let execResult = ctx.ioExec(task.legacyPath, args)
   if execResult.isOk:
-    TaskResult(taskId: task.id, state: tsCompleted,
-               output: execResult.get(), timestamp: now())
+    ok(task.id, execResult.get())
   else:
-    TaskResult(taskId: task.id, state: tsFailed,
-               violations: @[execResult.error()], timestamp: now())
+    fail(task.id, @[execResult.error()])
 
 # ---------------------------------------------------------------------------
 # AxiomTask Concept Satisfiers (field accessors)
