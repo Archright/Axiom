@@ -53,25 +53,22 @@ proc buapDetectPropertyFromAst(astJson: string): BmcPropertyKind {.raises: [].} 
   ## AST-based property detection: parse JSON nodes to determine what to check.
   var hasMemoryRead = false
   var hasArithmetic = false
-  ## [SEE: nim_effect_system_quirks.md] — parseJson side-effect quirk
-  {.cast(noSideEffect).}:
-    {.cast(raises: []).}:
-      try:
-        let parsed = parseJson(astJson)
-        if parsed.hasKey("nodes"):
-          for node in parsed["nodes"]:
-            let kind = node{"kind"}.getStr("")
-            case kind
-            of "memory_read":
-              hasMemoryRead = true
-            of "assign":
-              let op = node{"op"}.getStr("assign")
-              if op in ["mul", "div", "add", "sub"]:
-                hasArithmetic = true
-            else:
-              discard
-      except CatchableError:
-        discard  # axiom:best-effort(ioboundary catch)
+  try:
+    let parsed = parseJson(astJson)
+    if parsed.hasKey("nodes"):
+      for node in parsed["nodes"]:
+        let kind = node{"kind"}.getStr("")
+        case kind
+        of "memory_read":
+          hasMemoryRead = true
+        of "assign":
+          let op = node{"op"}.getStr("assign")
+          if op in ["mul", "div", "add", "sub"]:
+            hasArithmetic = true
+        else:
+          discard
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
   if hasMemoryRead:
     return bpkIndexOutOfBounds
   if hasArithmetic:

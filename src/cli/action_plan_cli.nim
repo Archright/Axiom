@@ -101,11 +101,6 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
       description: "Git maintenance helpers — atomic stages all changes and creates a signed commit; sync fetches and rebases the current branch onto origin/main; --dry-run previews."
     ),
     CommandHelpEntry(
-      name: "ax cst",
-      usage: "[--dry-run]",
-      description: "Validate vendor/tree-sitter prerequisites, then compile-check and smoke-test the CST parser tool; --dry-run checks prerequisites only."
-    ),
-    CommandHelpEntry(
       name: "ax help",
       usage: "",
       description: "Show this help message and exit."
@@ -227,8 +222,6 @@ func parseAxSubcommandKind(token: string): Option[AxSubcommandKind] =
     some(axSubcommandShape)
   of "git":
     some(axSubcommandGit)
-  of "cst":
-    some(axSubcommandCst)
   of "scope":
     some(axSubcommandScope)
   of "release":
@@ -392,9 +385,6 @@ func planAxActions*(args: seq[string]): seq[CliAction] =
     return
   of axSubcommandGit:
     result.add(dispatchCommandAction(cliCommandGit, subArgs))
-    return
-  of axSubcommandCst:
-    result.add(dispatchCommandAction(cliCommandCst, subArgs))
     return
   of axSubcommandScope:
     result.add(dispatchCommandAction(cliCommandScope, subArgs))

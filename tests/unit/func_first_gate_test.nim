@@ -8,8 +8,8 @@
 ## module, a raising func, a cast(noSideEffect) proc, and an intentional
 ## `{.error.}` poison stub (negative compilation contract).
 
-import std/[algorithm, json, os, osproc, sequtils, streams, strutils, tables,
-            tempfiles, unittest]
+import std/[algorithm, json, os, osproc, sequtils, sets, streams, strutils,
+            tables, tempfiles, unittest]
 import ci/func_first_gate
 
 const FixtureDir = currentSourcePath().parentDir() / ".." / "fixtures" / "func_first"
@@ -332,8 +332,12 @@ suite "func first gate — baseline schema and determinism":
                                     name: "poison", line: 1)]
       let p1 = dir / "b1.json"
       let p2 = dir / "b2.json"
-      writeBaseline(p1, "2.2.10", "0123abcd", "deadbeef", violations, negs, 10, 8, 2)
-      writeBaseline(p2, "2.2.10", "0123abcd", "deadbeef", violations, negs, 10, 8, 2)
+      let cov = finalizeCoverage(CoverageMetric(enumerated: 12, judged: 10,
+                                                poisonContracts: 1, unjudged: 1))
+      writeBaseline(p1, "2.2.10", "0123abcd", "deadbeef", violations, negs,
+                    10, 8, 2, @["src"], cov)
+      writeBaseline(p2, "2.2.10", "0123abcd", "deadbeef", violations, negs,
+                    10, 8, 2, @["src"], cov)
       check readFile(p1) == readFile(p2)
       let loaded = loadAnchors(p1, "2.2.10")
       check loaded.error == ""
@@ -341,11 +345,98 @@ suite "func first gate — baseline schema and determinism":
       check loaded.treeDigest == "deadbeef"
       check loaded.anchors.len == 3
       check loaded.negativeAnchors[fp] == 1
+      check loaded.scannedRoots == @["src"]
+      check loaded.coverage == cov
       check loadAnchors(p1, "2.2.11").error.len > 0
+      check loadAnchors(p1, "2.2.10", @["src/core"]).error.len > 0
       var node = parseJson(readFile(p1))
       node["total_violations"] = %999
       writeFile(p1, $node)
       check loadAnchors(p1, "2.2.10").error.len > 0
+      var missingRoots = parseJson(readFile(p2))
+      missingRoots.delete("scanned_roots")
+      writeFile(p1, $missingRoots)
+      check loadAnchors(p1, "2.2.10").error.len > 0
+      var badCoverage = parseJson(readFile(p2))
+      badCoverage["declaration_coverage"]["unjudged"] = %99
+      writeFile(p1, $badCoverage)
+      check loadAnchors(p1, "2.2.10").error.len > 0
+    finally:
+      removeDir(dir)
+
+  test "declared roots are canonicalized and default to src":
+    check normalizeScanRoots(@[]) == @["src"]
+    check normalizeScanRoots(@["./src//", "tools", "src", "../escape",
+                               "/abs", "C:/win"]) == @["src", "tools"]
+    check normalizeScanRoots(@["src/core"]) == @["src/core"]
+
+  test "coverage ratchet rejects unjudged declaration growth only":
+    let anchored = finalizeCoverage(CoverageMetric(enumerated: 10, judged: 7,
+                                                   poisonContracts: 1, unjudged: 2))
+    let same = finalizeCoverage(CoverageMetric(enumerated: 10, judged: 7,
+                                               poisonContracts: 1, unjudged: 2))
+    let better = finalizeCoverage(CoverageMetric(enumerated: 10, judged: 8,
+                                                 poisonContracts: 1, unjudged: 1))
+    let worse = finalizeCoverage(CoverageMetric(enumerated: 11, judged: 7,
+                                                poisonContracts: 1, unjudged: 3))
+    check judgeCoverage(same, anchored) == ""
+    check judgeCoverage(better, anchored) == ""
+    check "coverage regressed" in judgeCoverage(worse, anchored)
+
+  test "R2 update guard accepts only anchored or allowlisted unjudgeable entries":
+    let r2a = v(rUnjudgeable, "src/core/a.nim", "module")
+    let r2b = v(rUnjudgeable, "src/core/b.nim", "symbol:gone")
+    let r1 = v(rPureProc, "src/core/c.nim", "pure")
+    let fpA = fingerprint(r2a)
+    let fpB = fingerprint(r2b)
+    var existing = initTable[string, int]()
+    existing[fpA] = 1
+    var approved = initHashSet[string]()
+    check unapprovedUnjudgeable(@[r2a, r2b, r1], existing, approved) ==
+      @["oracle_unjudgeable src/core/b.nim key=symbol:gone (observed 1, anchored 0)"]
+    approved.incl fpB
+    check unapprovedUnjudgeable(@[r2a, r2b, r1], existing, approved).len == 0
+    existing[fpA] = 2
+    check unapprovedUnjudgeable(@[r2a], existing, initHashSet[string]()).len == 0
+
+  test "unjudgeable allowlist validates fingerprint identity and reason":
+    let dir = createTempDir("axiom_func_first_allow_", "")
+    try:
+      let fp = idOf(rUnjudgeable, "src/core/parser.nim", "module")
+      let okPath = dir / "ok.json"
+      writeFile(okPath, $(%*{
+        "schema": UnjudgeableAllowlistSchema,
+        "entries": [{
+          "fingerprint": fp,
+          "file": "src/core/parser.nim",
+          "detail_key": "module",
+          "reason": "fixture"
+        }]
+      }))
+      let (approved, err) = loadUnjudgeableAllowlist(okPath)
+      check err == ""
+      check fp in approved
+      let badPath = dir / "bad.json"
+      writeFile(badPath, $(%*{
+        "schema": UnjudgeableAllowlistSchema,
+        "entries": [{
+          "fingerprint": fp,
+          "file": "src/core/other.nim",
+          "detail_key": "module",
+          "reason": "mismatch"
+        }]
+      }))
+      check loadUnjudgeableAllowlist(badPath).error.len > 0
+      writeFile(badPath, $(%*{
+        "schema": UnjudgeableAllowlistSchema,
+        "entries": [{
+          "fingerprint": fp,
+          "file": "src/core/parser.nim",
+          "detail_key": "module",
+          "reason": ""
+        }]
+      }))
+      check loadUnjudgeableAllowlist(badPath).error.len > 0
     finally:
       removeDir(dir)
 
@@ -411,6 +502,10 @@ suite "func first gate — end-to-end compiler probe tree":
       check res.negativeContracts[0].file == "src/core/poison_module.nim"
       check res.negativeContracts[0].fingerprint ==
             negativeFingerprint("src/core/poison_module.nim", "poisonStub")
+      check res.coverage.enumerated > 0
+      check res.coverage.poisonContracts == 1
+      check res.coverage.judged > 0
+      check coverageConsistent(res.coverage)
 
       # The allowed-use half is above (poison_module probe compiled, result 0).
       # Forbidden-use half: using the poison stub MUST fail to compile with

@@ -90,15 +90,17 @@ axiomLayer "tools"
 {.push raises: [CatchableError].}
 
 import core/trusted/axiom_pragmas ## axiomEffect / tags pragmas
-import std/[algorithm, json, monotimes, os, osproc, sequtils, streams,
+import std/[algorithm, json, monotimes, os, osproc, sequtils, sets, streams,
             strutils, tables, times]
 import checksums/sha2
 from ci/core_purity_gate import stripCode, escapeHatchApproved
 
 const
-  ScannedRoot* = "src/core"
+  DefaultScannedRoots* = ["src"]
   BaselineRelPath* = "data/func_first_baseline.json"
-  BaselineVersion* = 2
+  UnjudgeableAllowlistRelPath* = "data/func_first_unjudgeable_allowlist.json"
+  UnjudgeableAllowlistSchema* = "axiom.func-first-unjudgeable-allowlist.v1"
+  BaselineVersion* = 3
   RuleVersion* = 2
   GateId* = "func_first"
   OraclePrefix* = "AXIOM_FUNC_FIRST\t"
@@ -152,11 +154,19 @@ type
     errorStubs*: Table[string, string] ## poison-stub name -> declaring file
     candidateCount*: int
 
+  CoverageMetric* = object
+    enumerated*: int
+    judged*: int
+    poisonContracts*: int
+    unjudged*: int
+    coveragePermille*: int
+
   ProbeResult* = object
     indeterminate*: bool
     message*: string
     violations*: seq[Violation]
     negativeContracts*: seq[NegativeContract]
+    coverage*: CoverageMetric
 
   BaselineData* = object
     anchors*: Table[string, int]
@@ -165,6 +175,8 @@ type
     sourceHead*: string
     treeDigest*: string
     compilerVersion*: string
+    scannedRoots*: seq[string]
+    coverage*: CoverageMetric
 
 const AllRules: array[4, Rule] = [rPureProc, rUnjudgeable, rRaisesContract, rEscapeHatch]
 
@@ -175,6 +187,57 @@ func ruleId*(r: Rule): string {.raises: [].} =
   of rRaisesContract: "missing_raises_contract"
   of rEscapeHatch: "no_side_effect_escape"
   of rNegativeContract: "negative_contract_changed"
+
+func finalizeCoverage*(c: CoverageMetric): CoverageMetric {.raises: [].} =
+  ## Coverage denominator is every enumerated declaration. `judged` counts
+  ## declarations the compiler actually audited; poison stubs are intentionally
+  ## refused (negative contracts), everything else is unjudged debt.
+  result = c
+  result.coveragePermille =
+    if result.enumerated <= 0: 1000
+    else: (result.judged * 1000) div result.enumerated
+
+func coverageConsistent*(c: CoverageMetric): bool {.raises: [].} =
+  c.enumerated >= 0 and c.judged >= 0 and c.poisonContracts >= 0 and
+    c.unjudged >= 0 and c.judged + c.poisonContracts + c.unjudged == c.enumerated and
+    c.coveragePermille == (if c.enumerated == 0: 1000
+                           else: (c.judged * 1000) div c.enumerated)
+
+func judgeCoverage*(observed, anchored: CoverageMetric): string {.raises: [].} =
+  ## Unjudged declarations are debt: an observed increase is a regression even
+  ## when the module-level R2 fingerprint is unchanged (for example an already
+  ## broken root gaining new candidate declarations).
+  if observed.unjudged > anchored.unjudged:
+    return "declaration coverage regressed: unjudged " & $observed.unjudged &
+           " > anchored " & $anchored.unjudged &
+           " (judged " & $observed.judged & "/" & $observed.enumerated &
+           ", anchored " & $anchored.judged & "/" & $anchored.enumerated & ")"
+  ""
+
+func normalizeScanRoots*(roots: seq[string]): seq[string] {.raises: [].} =
+  ## Canonical declared-root list recorded in the baseline. Rejects absolute
+  ## paths and parent traversal; empty input falls back to the default root.
+  var seen = initTable[string, bool]()
+  for raw in roots:
+    var r = raw.replace('\\', '/').strip()
+    while r.startsWith("./"):
+      r = r[2 .. ^1]
+    r = r.strip(leading = false, trailing = true, chars = {'/'})
+    if r.len == 0 or r.startsWith("/") or ':' in r:
+      continue
+    var bad = false
+    for part in r.split('/'):
+      if part.len == 0 or part == "." or part == "..":
+        bad = true
+        break
+    if bad or r in seen:
+      continue
+    seen[r] = true
+    result.add r
+  if result.len == 0:
+    for r in DefaultScannedRoots:
+      result.add r
+  result.sort()
 
 # ── Pure judgment core ───────────────────────────────────────────────────────
 
@@ -201,6 +264,27 @@ func fingerprint*(v: Violation): string {.raises: [].} =
   var hasher = initSha_256()
   hasher.update(ruleId(v.rule) & "::" & normalizeRel(v.file) & "::" & v.detailKey)
   $hasher.digest()
+
+func unapprovedUnjudgeable*(violations: seq[Violation];
+                            existingAnchors: Table[string, int];
+                            approved: HashSet[string]): seq[string] {.raises: [].} =
+  ## Pure policy for `--update-baseline`: R2 fingerprints already anchored at
+  ## the same or higher count may be re-anchored, and explicitly allowlisted
+  ## fingerprints are accepted; every other R2 item is refused.
+  var counts = initTable[string, int]()
+  var byFp = initTable[string, Violation]()
+  for v in violations:
+    if v.rule == rUnjudgeable:
+      let fp = fingerprint(v)
+      byFp[fp] = v
+      counts[fp] = counts.getOrDefault(fp) + 1
+  for fp, v in byFp:
+    let anchored = existingAnchors.getOrDefault(fp)
+    let observed = counts.getOrDefault(fp)
+    if observed > anchored and fp notin approved:
+      result.add ruleId(v.rule) & " " & v.file & " key=" & v.detailKey &
+                 " (observed " & $observed & ", anchored " & $anchored & ")"
+  result.sort()
 
 func negativeFingerprint*(file, name: string): string {.raises: [].} =
   ## Identity of an intentional `{.error.}` poison stub. This is a contract,
@@ -591,30 +675,40 @@ proc log(msg: string) {.raises: [IOError], axiomEffect: IOEffect, tags: [AxiomIO
 proc warn(msg: string) {.raises: [IOError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   stderr.writeLine(msg)
 
-proc resolveScanRoot*(tree, cwd: string): (string, string) {.raises: [IOError, OSError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Returns (treeAbs, scanRoot) on success, or ("", reason) on failure.
+proc resolveScanRoots*(tree, cwd: string; roots: seq[string]): (string, seq[string], string) {.raises: [IOError, OSError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Returns (treeAbs, canonicalRoots, "") on success, or ("", @[], reason).
+  ## Every declared root must exist; a missing root makes the scan universe
+  ## open, so the gate is indeterminate instead of silently shrinking scope.
   let base = if tree.len > 0: tree else: cwd
   if base.len == 0:
-    return ("", "no scan tree given and cwd is empty")
+    return ("", @[], "no scan tree given and cwd is empty")
   let baseAbs = if isAbsolute(base): normalizedPath(base)
                else: normalizedPath(getCurrentDir() / base)
   if not dirExists(baseAbs):
-    return ("", "scan tree does not exist or is not a directory: " & base)
-  let scanRoot = normalizedPath(baseAbs / ScannedRoot)
-  if not dirExists(scanRoot):
-    return ("", "scan universe is not closed — no " & ScannedRoot &
-                " under: " & base)
-  (baseAbs, scanRoot)
+    return ("", @[], "scan tree does not exist or is not a directory: " & base)
+  let canonical = normalizeScanRoots(roots)
+  for root in canonical:
+    let absRoot = normalizedPath(baseAbs / root)
+    if not dirExists(absRoot):
+      return ("", @[], "scan universe is not closed - no declared root '" &
+                       root & "' under: " & base)
+  (baseAbs, canonical, "")
 
-proc collectModules(treeAbs, scanRoot: string): seq[string] {.raises: [OSError, IOError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Tree-relative paths of every module under the scan root, lexicographically
-  ## sorted so filesystem iteration order can never reach the output.
+proc collectModules(treeAbs: string; scanRoots: seq[string]): seq[string] {.raises: [OSError, IOError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Tree-relative paths of every module under every declared root, deduplicated
+  ## and lexicographically sorted so filesystem iteration order can never reach
+  ## the output.
   let treeNorm = treeAbs.replace('\\', '/').strip(leading = false, trailing = true, chars = {'/'})
-  for path in walkDirRec(scanRoot):
-    if path.endsWith(".nim"):
-      let p = path.replace('\\', '/')
-      let rel = if p.startsWith(treeNorm & "/"): p[(treeNorm.len + 1) .. ^1] else: p
-      result.add normalizeRel(rel)
+  var seen = initTable[string, bool]()
+  for root in scanRoots:
+    let scanRoot = normalizedPath(treeAbs / root)
+    for path in walkDirRec(scanRoot):
+      if path.endsWith(".nim"):
+        let p = path.replace('\\', '/')
+        let rel = normalizeRel(if p.startsWith(treeNorm & "/"): p[(treeNorm.len + 1) .. ^1] else: p)
+        if rel notin seen:
+          seen[rel] = true
+          result.add rel
   result.sort()
 
 proc resolveInclude(tree, includerRel, rawSpec: string): string {.raises: [].} =
@@ -833,6 +927,7 @@ proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
   var running: seq[Running]
   var nextJob = 0
   var timedOut = false
+  var timedOutRel = ""
   template launch(jobSlot: int) =
     let job = jobs[jobSlot]
     var args = oracleFlags(treeAbs, nimExe, pkgPaths, job.probeDir)
@@ -865,19 +960,25 @@ proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
         results[idx] = (-2, "timeout")
         running.delete(k)
         progressed = true
+        if not timedOut:
+          timedOutRel = jobs[idx].relPath
         timedOut = true
       dec k
     if not progressed and (nextJob < jobs.len or running.len > 0):
       sleep(5)
   if timedOut:
     return ProbeResult(indeterminate: true,
-                       message: "a compiler probe timed out after " & $timeoutMs & " ms")
+                       message: "compiler probe timed out after " & $timeoutMs &
+                                " ms: " & timedOutRel)
   var violations: seq[Violation]
   var negativeContracts: seq[NegativeContract]
+  var coverage = CoverageMetric()
   for i in 0 ..< jobs.len:
     let (code, outp) = results[i]
     let rel = jobs[i].relPath
+    coverage.enumerated += jobs[i].candidateCount
     if code != 0:
+      coverage.unjudged += jobs[i].candidateCount
       let first = firstErrorLine(outp)
       violations.add Violation(
         rule: rUnjudgeable,
@@ -894,15 +995,22 @@ proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
                            message: "probe output integrity failure in " & rel & ": " &
                                     validation)
       let rows = parseOracleOutput(outp, treeAbs)
-      violations.add rowsToViolations(rows, treeAbs, groupMap.getOrDefault(rel))
+      var judgedNames = initHashSet[string]()
+      for row in rows:
+        judgedNames.incl row.name
+      coverage.judged += judgedNames.len
+      var skippedCount = 0
       for name in parseSkipNames(outp):
+        inc skippedCount
         if jobs[i].errorStubs.hasKey(name):
+          inc coverage.poisonContracts
           let stubFile = jobs[i].errorStubs[name]
           negativeContracts.add NegativeContract(
             fingerprint: negativeFingerprint(stubFile, name),
             file: stubFile, name: name, line: 1
           )
         else:
+          inc coverage.unjudged
           let owner = if jobs[i].owners.hasKey(name): jobs[i].owners[name] else: rel
           violations.add Violation(
             rule: rUnjudgeable,
@@ -912,13 +1020,20 @@ proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
             detail: "compiler cannot type candidate '" & name &
                     "' (not an {.error.} poison stub); oracle cannot judge it"
           )
+      # Candidates enumerated from source but absent from both oracle rows and
+      # skip rows (for example declarations inside an inactive `when` branch)
+      # are still unjudged coverage gaps; never silently count them as covered.
+      if judgedNames.len + skippedCount < jobs[i].candidateCount:
+        coverage.unjudged += jobs[i].candidateCount - judgedNames.len - skippedCount
+      violations.add rowsToViolations(rows, treeAbs, groupMap.getOrDefault(rel))
   violations.sortViolations()
   negativeContracts.sort(proc (a, b: NegativeContract): int {.raises: [].} =
     result = cmp(a.file, b.file)
     if result == 0: result = cmp(a.name, b.name)
     if result == 0: result = cmp(a.fingerprint, b.fingerprint))
   ProbeResult(indeterminate: false, violations: violations,
-              negativeContracts: negativeContracts)
+              negativeContracts: negativeContracts,
+              coverage: finalizeCoverage(coverage))
 
 proc planProbes*(treeAbs: string; modules: seq[string]; probeRoot: string):
                 (seq[ProbeJob], Table[string, seq[string]])
@@ -1015,10 +1130,62 @@ proc sourceHead(treeAbs: string): string
     discard  # axiom:best-effort(source HEAD is provenance, not judgment)
   ""
 
-proc loadAnchors*(path, expectedCompiler: string): BaselineData
+proc loadUnjudgeableAllowlist*(path: string): tuple[approved: HashSet[string], error: string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Explicit approvals for `oracle_unjudgeable` fingerprints. Baseline updates
+  ## may only anchor R2 debt that was already anchored or that appears here with
+  ## a verified identity and a non-empty reason. Missing file = no approvals.
+  result.approved = initHashSet[string]()
+  if not fileExists(path):
+    return
+  let node = try: parseJson(readFile(path))
+             except JsonParsingError as e:
+               result.error = "unjudgeable allowlist is not valid JSON: " & e.msg
+               return
+  if node.kind != JObject:
+    result.error = "unjudgeable allowlist root is not a JSON object"
+    return
+  if not node.hasKey("schema") or node["schema"].kind != JString or
+     node["schema"].getStr != UnjudgeableAllowlistSchema:
+    result.error = "unjudgeable allowlist schema mismatch: expected " &
+                   UnjudgeableAllowlistSchema
+    return
+  if not node.hasKey("entries") or node["entries"].kind != JArray:
+    result.error = "unjudgeable allowlist has no 'entries' array"
+    return
+  for entry in node["entries"].elems:
+    if entry.kind != JObject or not entry.hasKey("fingerprint") or
+       not entry.hasKey("file") or not entry.hasKey("detail_key") or
+       not entry.hasKey("reason"):
+      result.error = "unjudgeable allowlist entry lacks required fields"
+      return
+    for field in ["fingerprint", "file", "detail_key", "reason"]:
+      if entry[field].kind != JString:
+        result.error = "unjudgeable allowlist entry field '" & field & "' is not a string"
+        return
+    let fp = entry["fingerprint"].getStr
+    let file = normalizeRel(entry["file"].getStr)
+    let detailKey = entry["detail_key"].getStr
+    let reason = entry["reason"].getStr.strip()
+    if reason.len == 0:
+      result.error = "unjudgeable allowlist entry has an empty reason: " & fp
+      return
+    let expectedFp = fingerprint(Violation(rule: rUnjudgeable, file: file,
+                                           detailKey: detailKey))
+    if fp != expectedFp:
+      result.error = "unjudgeable allowlist fingerprint does not match its file/detail_key: " & fp
+      return
+    if fp in result.approved:
+      result.error = "unjudgeable allowlist contains duplicate fingerprint: " & fp
+      return
+    result.approved.incl fp
+
+proc loadAnchors*(path, expectedCompiler: string;
+                  expectedRoots: seq[string] = @[]): BaselineData
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   result.anchors = initTable[string, int]()
   result.negativeAnchors = initTable[string, int]()
+  let canonicalRoots = normalizeScanRoots(expectedRoots)
   if not fileExists(path):
     result.error = "baseline missing: " & BaselineRelPath
     return
@@ -1041,10 +1208,21 @@ proc loadAnchors*(path, expectedCompiler: string): BaselineData
      node["gate"].getStr != GateId:
     result.error = "baseline gate mismatch: expected " & GateId
     return
-  if not node.hasKey("scanned_root") or node["scanned_root"].kind != JString or
-     node["scanned_root"].getStr != ScannedRoot:
-    result.error = "baseline scanned_root mismatch: expected " & ScannedRoot
+  if not node.hasKey("scanned_roots") or node["scanned_roots"].kind != JArray or
+     node["scanned_roots"].elems.len == 0:
+    result.error = "baseline has no non-empty 'scanned_roots' array"
     return
+  var declaredRoots: seq[string]
+  for entry in node["scanned_roots"].elems:
+    if entry.kind != JString:
+      result.error = "baseline scanned_roots contains a non-string entry"
+      return
+    declaredRoots.add entry.getStr
+  if declaredRoots != canonicalRoots:
+    result.error = "baseline scanned_roots mismatch: expected [" &
+                   canonicalRoots.join(", ") & "]"
+    return
+  result.scannedRoots = declaredRoots
   for field in ["compiler_version", "source_head", "tree_digest"]:
     if not node.hasKey(field) or node[field].kind != JString:
       result.error = "baseline has no string '" & field & "'"
@@ -1053,6 +1231,25 @@ proc loadAnchors*(path, expectedCompiler: string): BaselineData
     if not node.hasKey(field) or node[field].kind != JInt:
       result.error = "baseline has no integer '" & field & "'"
       return
+  if not node.hasKey("declaration_coverage") or
+     node["declaration_coverage"].kind != JObject:
+    result.error = "baseline has no 'declaration_coverage' object"
+    return
+  var covNode = node["declaration_coverage"]
+  for field in ["enumerated", "judged", "poison_contracts", "unjudged", "coverage_permille"]:
+    if not covNode.hasKey(field) or covNode[field].kind != JInt:
+      result.error = "baseline declaration_coverage has no integer '" & field & "'"
+      return
+  let cov = CoverageMetric(
+    enumerated: covNode["enumerated"].getInt,
+    judged: covNode["judged"].getInt,
+    poisonContracts: covNode["poison_contracts"].getInt,
+    unjudged: covNode["unjudged"].getInt,
+    coveragePermille: covNode["coverage_permille"].getInt)
+  if not coverageConsistent(cov):
+    result.error = "baseline declaration_coverage is inconsistent"
+    return
+  result.coverage = cov
   if not node.hasKey("fingerprints") or node["fingerprints"].kind != JArray:
     result.error = "baseline has no 'fingerprints' array"
     return
@@ -1136,7 +1333,8 @@ proc ruleBreakdown(violations: seq[Violation]): string {.raises: [].} =
 
 proc writeBaseline*(path, compilerVersion, head, treeDigest: string;
                     violations: seq[Violation]; negativeContracts: seq[NegativeContract];
-                    modulesScanned, rootsProbed, fragments: int)
+                    modulesScanned, rootsProbed, fragments: int;
+                    scannedRoots: seq[string]; coverage: CoverageMetric)
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Canonical, timestamp-free, path-free serialization — byte-identical for
   ## identical inputs (tree, compiler version, policy, observed violations).
@@ -1162,11 +1360,22 @@ proc writeBaseline*(path, compilerVersion, head, treeDigest: string;
   var counts = baselineByRule(violations)
   for r in AllRules:
     byRule[ruleId(r)] = %counts.getOrDefault(ruleId(r))
+  var rootsJson = newJArray()
+  for r in normalizeScanRoots(scannedRoots):
+    rootsJson.add %r
+  let cov = finalizeCoverage(coverage)
+  var covJson = newJObject()
+  covJson["enumerated"] = %cov.enumerated
+  covJson["judged"] = %cov.judged
+  covJson["poison_contracts"] = %cov.poisonContracts
+  covJson["unjudged"] = %cov.unjudged
+  covJson["coverage_permille"] = %cov.coveragePermille
   var root = newJObject()
   root["version"] = %BaselineVersion
   root["rule_version"] = %RuleVersion
   root["gate"] = %GateId
-  root["scanned_root"] = %ScannedRoot
+  root["scanned_roots"] = rootsJson
+  root["declaration_coverage"] = covJson
   root["compiler_version"] = %compilerVersion
   root["source_head"] = %head
   root["tree_digest"] = %treeDigest
@@ -1184,7 +1393,8 @@ proc writeBaseline*(path, compilerVersion, head, treeDigest: string;
     createDir(parent)
   writeFile(path, pretty(root, indent = 2) & "\n")
 
-proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: int;
+proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
+         nimExe: string; jobsMax, timeoutMs: int;
          updateBaseline, verbose: bool): int
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if nimExe.len == 0:
@@ -1194,17 +1404,15 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
   if compilerVersion.len == 0:
     warn("[" & GateId & "] INDETERMINATE: cannot determine compiler version from " & nimExe)
     return 2
-  if not dirExists(treeAbs / "src/core"):
-    warn("[" & GateId & "] INDETERMINATE: tree has no src/core: " & treeAbs)
-    return 2
-  let modules = collectModules(treeAbs, scanRoot)
+  let modules = collectModules(treeAbs, scanRoots)
   if modules.len == 0:
-    warn("[" & GateId & "] INDETERMINATE: scan universe is empty: " & ScannedRoot)
+    warn("[" & GateId & "] INDETERMINATE: scan universe is empty: [" &
+         scanRoots.join(", ") & "]")
     return 2
   var loaded: BaselineData
   var baselineHashBefore = ""
   if not updateBaseline:
-    loaded = loadAnchors(baselinePath, compilerVersion)
+    loaded = loadAnchors(baselinePath, compilerVersion, scanRoots)
     if loaded.error.len > 0:
       warn("[" & GateId & "] INDETERMINATE: " & loaded.error)
       warn("[" & GateId & "] Generate it with: func_first_gate --update-baseline")
@@ -1219,6 +1427,7 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
   createDir(probeRoot)
   var violations: seq[Violation]
   var negativeContracts: seq[NegativeContract]
+  var coverage = CoverageMetric()
   var rootsProbed = 0
   var zeroCandidateRoots = 0
   var indeterminate = false
@@ -1232,6 +1441,7 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
     indetMsg = res.message
     violations = res.violations
     negativeContracts = res.negativeContracts
+    coverage = res.coverage
   finally:
     try:
       removeDir(probeRoot)
@@ -1261,14 +1471,43 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
       log("  negative-contract " & c.file & " symbol=" & c.name & " fp=" & c.fingerprint)
 
   if updateBaseline:
+    let allowPath =
+      if allowlistPath.len > 0: allowlistPath
+      elif baselinePath.parentDir.len > 0:
+        baselinePath.parentDir / "func_first_unjudgeable_allowlist.json"
+      else: UnjudgeableAllowlistRelPath
+    let (approved, allowErr) = loadUnjudgeableAllowlist(allowPath)
+    if allowErr.len > 0:
+      warn("[" & GateId & "] REFUSING baseline update: " & allowErr)
+      return 2
+    var existingAnchors = initTable[string, int]()
+    if fileExists(baselinePath):
+      let existing = loadAnchors(baselinePath, compilerVersion, scanRoots)
+      if existing.error.len == 0:
+        existingAnchors = existing.anchors
+    var refused = unapprovedUnjudgeable(violations, existingAnchors, approved)
+    if refused.len > 0:
+      refused.sort()
+      warn("[" & GateId & "] REFUSING baseline update: " & $refused.len &
+           " unapproved oracle_unjudgeable declaration(s) would be auto-anchored; " &
+           "fix the probe or add a verified entry with reason to the allowlist")
+      for line in refused:
+        warn(line)
+      return 2
     writeBaseline(baselinePath, compilerVersion, head, treeDigest, violations,
-                  negativeContracts, modules.len, rootsProbed, fragments)
+                  negativeContracts, modules.len, rootsProbed, fragments,
+                  scanRoots, coverage)
     var anchors = anchorCounts(violations)
     log("[" & GateId & "] Baseline updated: " & BaselineRelPath)
     log("[" & GateId & "] Compiler: nim " & compilerVersion)
+    log("[" & GateId & "] Scanned roots: " & scanRoots.join(", "))
     log("[" & GateId & "] Modules scanned: " & $modules.len & " (roots probed: " &
         $rootsProbed & ", fragments: " & $fragments & ", zero-candidate roots: " &
         $zeroCandidateRoots & ")")
+    log("[" & GateId & "] Declaration coverage: judged " & $coverage.judged & "/" &
+        $coverage.enumerated & " (" & $coverage.coveragePermille &
+        " permille), poison contracts " & $coverage.poisonContracts &
+        ", unjudged " & $coverage.unjudged)
     log("[" & GateId & "] Tree digest: " & treeDigest & " (source_head: " &
         (if head.len > 0: head else: "unknown") & ")")
     log("[" & GateId & "] Violations anchored: " & $violations.len &
@@ -1280,6 +1519,7 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
     return 0
 
   var regressed = judge(violations, loaded.anchors)
+  let coverageRegression = judgeCoverage(coverage, loaded.coverage)
   let negObserved = negativeCounts(negativeContracts)
   var negInfo = initTable[string, NegativeContract]()
   for c in negativeContracts:
@@ -1290,9 +1530,15 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
     if result == 0: result = cmp(ruleId(a.rule), ruleId(b.rule))
     if result == 0: result = cmp(a.fingerprint, b.fingerprint))
   log("[" & GateId & "] Compiler: nim " & compilerVersion)
+  log("[" & GateId & "] Scanned roots: " & scanRoots.join(", "))
   log("[" & GateId & "] Modules scanned: " & $modules.len & " (roots probed: " &
       $rootsProbed & ", fragments: " & $fragments & ", zero-candidate roots: " &
       $zeroCandidateRoots & ")")
+  log("[" & GateId & "] Declaration coverage: judged " & $coverage.judged & "/" &
+      $coverage.enumerated & " (" & $coverage.coveragePermille &
+      " permille), poison contracts " & $coverage.poisonContracts &
+      ", unjudged " & $coverage.unjudged &
+      " (anchored unjudged: " & $loaded.coverage.unjudged & ")")
   log("[" & GateId & "] Tree digest: " & treeDigest & " (baseline: " &
       (if loaded.treeDigest == treeDigest: "same" else: "changed") &
       "; source_head: " & (if head.len > 0: head else: "unknown") &
@@ -1303,15 +1549,19 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
       $negativeContracts.len & " (anchored: " & $loaded.negativeAnchors.len & " fingerprints)")
   log("[" & GateId & "] Baseline anchors: " & $loaded.anchors.len & " fingerprints")
 
-  if regressed.len == 0:
-    log("[" & GateId & "] PASS: no new compiler-proven pure proc, raises/escape violation, or broken contract; debt does not increase.")
+  if regressed.len == 0 and coverageRegression.len == 0:
+    log("[" & GateId & "] PASS: no new compiler-proven pure proc, raises/escape violation, or broken contract; declaration coverage and debt do not increase.")
     return 0
 
-  log("[" & GateId & "] FAIL: " & $regressed.len & " func-first regression(s).")
+  log("[" & GateId & "] FAIL: " & $regressed.len &
+      " func-first regression(s), coverage regression: " &
+      (if coverageRegression.len > 0: "yes" else: "no") & ".")
   for r in regressed:
     let lines = r.extraLines.mapIt($it).join(", ")
-    log("  " & r.file & ":" & lines & ": " & ruleId(r.rule) & " — " & r.detail &
+    log("  " & r.file & ":" & lines & ": " & ruleId(r.rule) & " - " & r.detail &
         " (observed " & $r.observed & ", anchored " & $r.anchored & ")")
+  if coverageRegression.len > 0:
+    log("  coverage: " & coverageRegression)
   return 1
 
 proc main(): int
@@ -1320,6 +1570,8 @@ proc main(): int
   var verbose = false
   var tree = ""
   var baselinePath = ""
+  var allowlistPath = ""
+  var scanRoots: seq[string] = @[]
   var nimExe = ""
   var jobsMax = min(8, max(1, countProcessors()))
   var timeoutMs = DefaultTimeoutMs
@@ -1331,6 +1583,10 @@ proc main(): int
       tree = arg["--tree=".len .. ^1]
     elif arg.startsWith("--baseline="):
       baselinePath = arg["--baseline=".len .. ^1]
+    elif arg.startsWith("--scan-root="):
+      scanRoots.add arg["--scan-root=".len .. ^1]
+    elif arg.startsWith("--unjudgeable-allowlist="):
+      allowlistPath = arg["--unjudgeable-allowlist=".len .. ^1]
     elif arg.startsWith("--nim="):
       nimExe = arg["--nim=".len .. ^1]
     elif arg.startsWith("--jobs="):
@@ -1360,6 +1616,18 @@ proc main(): int
           return 2
         inc i
         baselinePath = params[i]
+      of "--scan-root":
+        if i + 1 >= params.len:
+          warn("[" & GateId & "] --scan-root requires a path argument")
+          return 2
+        inc i
+        scanRoots.add params[i]
+      of "--unjudgeable-allowlist":
+        if i + 1 >= params.len:
+          warn("[" & GateId & "] --unjudgeable-allowlist requires a path argument")
+          return 2
+        inc i
+        allowlistPath = params[i]
       of "--nim":
         if i + 1 >= params.len:
           warn("[" & GateId & "] --nim requires a path argument")
@@ -1377,7 +1645,7 @@ proc main(): int
           return 2
       else:
         warn("[" & GateId & "] Unknown argument: " & arg)
-        warn("Usage: func_first_gate [--check | --update-baseline] [--tree <path>] [--baseline <path>] [--nim <exe>] [--jobs <n>] [--timeout <ms>]")
+        warn("Usage: func_first_gate [--check | --update-baseline] [--tree <path>] [--scan-root <path>]... [--baseline <path>] [--unjudgeable-allowlist <path>] [--nim <exe>] [--jobs <n>] [--timeout <ms>]")
         return 2
     inc i
 
@@ -1401,15 +1669,18 @@ proc main(): int
     return 2
 
   let cwd = getCurrentDir()
-  let (treeAbs, scanRoot) = resolveScanRoot(tree, cwd)
+  let (treeAbs, canonicalRoots, rootErr) = resolveScanRoots(tree, cwd, scanRoots)
   if treeAbs.len == 0:
-    warn("[" & GateId & "] INDETERMINATE: " & scanRoot)
+    warn("[" & GateId & "] INDETERMINATE: " & rootErr)
     return 2
   if baselinePath.len == 0:
     baselinePath = cwd / BaselineRelPath
   elif not baselinePath.isAbsolute:
     baselinePath = cwd / baselinePath
-  run(treeAbs, scanRoot, baselinePath, nimExe, jobsMax, timeoutMs, updateBaseline, verbose)
+  if allowlistPath.len > 0 and not allowlistPath.isAbsolute:
+    allowlistPath = cwd / allowlistPath
+  run(treeAbs, canonicalRoots, baselinePath, allowlistPath, nimExe, jobsMax,
+      timeoutMs, updateBaseline, verbose)
 
 when isMainModule:
   quit(main())

@@ -16,24 +16,22 @@ proc detectPropertyKindsFromAst(astJson: string): seq[BmcPropertyKind] {.raises:
   result = @[]
   var hasMemoryRead = false
   var hasArithmetic = false
-  {.cast(noSideEffect).}:
-    {.cast(raises: []).}:
-      try:
-        let parsed = parseJson(astJson)
-        if parsed.hasKey("nodes"):
-          for node in parsed["nodes"]:
-            let kind = node{"kind"}.getStr("")
-            case kind
-            of "memory_read":
-              hasMemoryRead = true
-            of "assign":
-              let op = node{"op"}.getStr("assign")
-              if op in ["mul", "div", "add", "sub"]:
-                hasArithmetic = true
-            else:
-              discard
-      except CatchableError:
-        discard  # axiom:best-effort(ioboundary catch)
+  try:
+    let parsed = parseJson(astJson)
+    if parsed.hasKey("nodes"):
+      for node in parsed["nodes"]:
+        let kind = node{"kind"}.getStr("")
+        case kind
+        of "memory_read":
+          hasMemoryRead = true
+        of "assign":
+          let op = node{"op"}.getStr("assign")
+          if op in ["mul", "div", "add", "sub"]:
+            hasArithmetic = true
+        else:
+          discard
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
   if hasMemoryRead:
     result.add bpkIndexOutOfBounds
   if hasArithmetic:
@@ -45,17 +43,15 @@ proc runLayer1Bmc*(req: UniversalPipelineRequest): Layer1BmcResult {.raises: [],
   let startTicks = getMonoTime().ticks
   let propertyKinds = detectPropertyKindsFromAst(req.astJson)
   var hasLoops = false
-  {.cast(noSideEffect).}:
-    {.cast(raises: []).}:
-      try:
-        let parsed = parseJson(req.astJson)
-        if parsed.hasKey("nodes"):
-          for node in parsed["nodes"]:
-            if node{"kind"}.getStr("") == "loop":
-              hasLoops = true
-              break
-      except CatchableError:
-        discard  # axiom:best-effort(ioboundary catch)
+  try:
+    let parsed = parseJson(req.astJson)
+    if parsed.hasKey("nodes"):
+      for node in parsed["nodes"]:
+        if node{"kind"}.getStr("") == "loop":
+          hasLoops = true
+          break
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
   if hasLoops:
     let ems = (getMonoTime().ticks - startTicks) div 1_000_000
     logStage(skSwat, req.functionName, "inconclusive: has loops", elapsedMs=int(ems))

@@ -869,7 +869,7 @@ jobs:
   # verdict) is printed, summarized, and uploaded under if: always().
   func-first-oracle:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -969,7 +969,7 @@ jobs:
         with:
           cache-build-source: ${{ steps.identity.outputs.b_sha }}
       - name: "Build B-owned judge, run B selftest, judge candidate in isolated container"
-        timeout-minutes: 19
+        timeout-minutes: 29
         run: |
           set -euo pipefail
           B_DIR="$RUNNER_TEMP/axiom-base"
@@ -1036,7 +1036,7 @@ jobs:
           HOST_UID="$(id -u)"
           HOST_GID="$(id -g)"
           set +e
-          timeout 900 docker run --rm \
+          timeout 1700 docker run --rm \
             --network none \
             --read-only \
             --user "$HOST_UID:$HOST_GID" \
@@ -1055,7 +1055,7 @@ jobs:
             --env TMPDIR=/tmp \
             --env NIM_TOOLCHAIN_ROOT=/opt/nim \
             --env AXIOM_NIM=/opt/nim/bin/nim \
-            "$IMAGE" /bin/sh -c 'mkdir -p /tmp/home/.nimble && ln -s /pkgs /tmp/home/.nimble/pkgs2 && exec /judge --check --tree /candidate --baseline /b/data/func_first_baseline.json --nim /opt/nim/bin/nim --jobs 4 --timeout=60000' \
+            "$IMAGE" /bin/sh -c 'mkdir -p /tmp/home/.nimble && ln -s /pkgs /tmp/home/.nimble/pkgs2 && exec /judge --check --tree /candidate --baseline /b/data/func_first_baseline.json --nim /opt/nim/bin/nim --jobs 4 --timeout=180000' \
             > "$WORK/oracle.log" 2>&1
           ORACLE_RC=$?
           set -e

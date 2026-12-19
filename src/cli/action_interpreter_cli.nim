@@ -17,7 +17,7 @@ import cli/cli_outcome
 import cli/commands/topology_cli
 import cli/commands/observability
 import cli/config_cli
-import cli/cst_cli
+import cli/cst_cli  # retired `ax cst` closure-preserved stub (no dispatch edge)
 import cli/dag_cli
 import cli/evidence_cli
 import cli/gate_cli
@@ -127,10 +127,6 @@ let interpretCliActions* = proc (actions: seq[CliAction]) {.raises: [CatchableEr
         shape_cli.run(action.args)
       of cliCommandGit:
         let exitCode = git_cli.runGitCli(action.args)
-        if exitCode != 0:
-          quit(exitCode)
-      of cliCommandCst:
-        let exitCode = runCstCli(action.args)
         if exitCode != 0:
           quit(exitCode)
       of cliCommandScope:

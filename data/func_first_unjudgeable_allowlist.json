@@ -1,0 +1,119 @@
+{
+  "schema": "axiom.func-first-unjudgeable-allowlist.v1",
+  "entries": [
+    {
+      "fingerprint": "8e7bc4b7bc3045e24d93af8e8c185bff37cf70a958878e6445fbedeb1a7a1e47",
+      "file": "src/cli/gate_admin.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "aa55bdf10087fe0750f4a4c859b29118d2139dec516928350d021e169866c091",
+      "file": "src/core/parsers/cst_offset_extractor.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "0976e524a8b31d78dcaccd27c0f9487c839990f09d8058f7840b365d832d8623",
+      "file": "src/core/parsers/cst_surgical_editor.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "2af672a3e2583dfdc1c7bda0bcb1fc038c061304d0f066cce4377654878eca5e",
+      "file": "src/gate/dag_executor.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "6e5aac38da12924efa57a820acadabba20d85964266ba4c064cb1709a5f2ce3e",
+      "file": "src/gate/feature_universe.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "fe966cf7d0a3e3e121ad1ce5201bbf1b020f20c84053d9b872653e2709861330",
+      "file": "src/gate/framework/topology_checker.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "d38711ec6971b47f32c642dcfd965428b08f0c5f91f9d01b3b91ff426d11c78c",
+      "file": "src/gate/gate_cache.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "3450ce9e67c422ed166a554e421bfd220c311b19a4003abf31252ac867678f8a",
+      "file": "src/gate/process_selector.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "4d8c0c0a973cc3174498ed15f1c7961903285ddc724d5729d8ab88a3f3c8118b",
+      "file": "src/gate/resource_guard.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "6e4861a6216f54bc0bcd03456c67e1eef74801b1c9504a1e062b5fa1b2c9f2c0",
+      "file": "src/gate/static_gate_scanner.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "6da005d90921c51c5c09559f6beb85be0bf6a86b5f23c722853fdbae05969242",
+      "file": "src/gate/utils/command_policy_gate.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "171eafdb651684cda68d4dee009fb8e48daa956b6808071cdecf507bc01242ee",
+      "file": "src/gate/utils/git_wrapper.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "bf0229b9f9d04a86c40d1542820e65f31c008e07452723df5dd339eb7391409b",
+      "file": "src/infrastructure/push_context.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "a215d7c1bd00648833cdf081936a6e6ed55b3533dc2515a633cbbb7bbd6c049b",
+      "file": "src/personas/swat.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "fb346543af2e387f32c944ea9ec644207541320cd19b6617168195226fc53462",
+      "file": "src/shared_types/telemetry_bridge.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "83189521822ddcb974356f51249bf38c87728e4f9b2a315b44b9ad39da84c2f8",
+      "file": "src/verification/audit_impl/jsonl_audit_store.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "09db18859079dfc8fe1a48b1897abfa3d0bbea62c8da911f61e2f172f01e42aa",
+      "file": "src/verification/batch_uap/deterministic_scheduler.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "aaab090621b290cbaf5fa63da9d06ec7fda03d07f53cb995758569eeb170751c",
+      "file": "src/verification/orchestrator/private/healing_orchestrator_part1.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    },
+    {
+      "fingerprint": "06cfd256f79f56bd04c52f1175d43db01c93be2b14994381cff5432a835b36a6",
+      "file": "src/verification/orchestrator/private/healing_orchestrator_part2.nim",
+      "detail_key": "module",
+      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
+    }
+  ]
+}

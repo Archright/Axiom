@@ -686,7 +686,7 @@ check-core-purity: bin/core_purity_gate ## Core purity ratchet (src/core side ef
 bin/func_first_gate: tools/ci/func_first_gate.nim data/func_first_baseline.json
 	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
 
-check-func-first: bin/func_first_gate ## Compiler-authority func-first ratchet (src/core; baseline-anchored, fail-closed)
+check-func-first: bin/func_first_gate ## Compiler-authority func-first ratchet (declared root src; baseline v3 count/coverage/negative-contract ratchet)
 	@echo "=== [check-func-first] compiler-authority func-first ratchet ==="
 	@bin/func_first_gate --check
 	@echo "✅ func-first gate PASS — no new compiler-proven pure proc in src/core"
