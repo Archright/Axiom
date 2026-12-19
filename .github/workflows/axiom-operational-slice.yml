@@ -935,6 +935,13 @@ jobs:
           git -c filter.lfs.process= -c filter.lfs.smudge=cat -c filter.lfs.required=false archive "$B" | tar -x -C "$B_DIR"
           B_TREE="$(git rev-parse "${B}^{tree}")"
           CAND_TREE="$(git rev-parse "${G}^{tree}")"
+          # The tracked tree ships build_env.nim.default; a build materializes the
+          # #include'd build_env.nim from it. Give the read-only candidate archive
+          # exactly that same materialization so the judged tree is the buildable
+          # tree a checkout produces (never any locally generated content).
+          if [ ! -f "$CAND_DIR/src/generated/build_env.nim" ]; then
+            cp "$CAND_DIR/src/generated/build_env.nim.default" "$CAND_DIR/src/generated/build_env.nim"
+          fi
           B_WORKFLOW_BLOB="$(git rev-parse "$B:.github/workflows/axiom-operational-slice.yml")"
           EXEC_WORKFLOW_BLOB="$(git hash-object .github/workflows/axiom-operational-slice.yml)"
           B_EPOCH="$(git show "$B:config/policy/epoch_manifest.json" | jq -r '.ciEpochId')"
