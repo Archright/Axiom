@@ -458,6 +458,39 @@ func parseOracleOutput*(output: string; tree: string): seq[OracleRow] {.raises: 
       if ok:
         result.add row
 
+func validateProbeOutput*(output: string; expectedNames: seq[string]): string {.raises: [].} =
+  ## Fail-closed validation of one probe's captured stdout. Candidate
+  ## compile-time code executes inside the same compiler process and can echo
+  ## arbitrary text, so every oracle-prefixed line must be attributable to an
+  ## expected candidate: no unknown symbols, no malformed rows, and no
+  ## candidate that is both judged and skipped.
+  var expected = initTable[string, bool]()
+  for name in expectedNames:
+    expected[name] = true
+  var rowNames = initTable[string, bool]()
+  var skipNames = initTable[string, bool]()
+  for line in output.splitLines():
+    if line.startsWith(OraclePrefix):
+      let (ok, row) = parseProbeLine(line)
+      if not ok:
+        return "malformed oracle row"
+      if row.name.len == 0 or row.name notin expected:
+        return "oracle row for unexpected symbol '" & row.name & "'"
+      if row.symKind notin ["nskProc", "nskFunc"]:
+        return "oracle row for '" & row.name & "' has unexpected symKind '" & row.symKind & "'"
+      rowNames[row.name] = true
+    elif line.startsWith(SkipPrefix):
+      let name = line[SkipPrefix.len .. ^1].strip().strip(chars = {'`'})
+      if name.len == 0:
+        return "malformed oracle skip row"
+      if name notin expected:
+        return "oracle skip for unexpected symbol '" & name & "'"
+      skipNames[name] = true
+  for name in rowNames.keys():
+    if name in skipNames:
+      return "candidate '" & name & "' was both judged and skipped"
+  ""
+
 func parseSkipNames*(output: string): seq[string] {.raises: [].} =
   ## Candidate names the compiler refused to type-check (for example an
   ## `{.error.}` poison stub). They are surfaced as visible unjudgeable debt,
@@ -764,7 +797,7 @@ proc oracleFlags*(tree, nimExe: string; pkgPaths: seq[string];
                  probeDir: string): seq[string] {.raises: [CatchableError].} =
   result = @[
     "check", "--hints:off", "--warnings:off", "--warningAsError:off",
-    "--skipParentCfg", "--skipProjCfg", "--styleCheck:off", "--errorMax:20",
+    "--skipParentCfg", "--skipProjCfg", "--skipUserCfg", "--styleCheck:off", "--errorMax:20",
     "--experimental:caseStmtMacros", "--maxLoopIterationsVM:100000000",
     "--threads:on", "--mm:arc", "-d:ssl",
     "--path:" & tree, "--path:" & (tree / "src"), "--path:" & (tree / "tools"),
@@ -855,6 +888,11 @@ proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
                 (if first.len > 0: ": " & first.replace(treeAbs, "").replace(jobs[i].probeDir, "<probe>") else: "")
       )
     else:
+      let validation = validateProbeOutput(outp, toSeq(jobs[i].owners.keys()))
+      if validation.len > 0:
+        return ProbeResult(indeterminate: true,
+                           message: "probe output integrity failure in " & rel & ": " &
+                                    validation)
       let rows = parseOracleOutput(outp, treeAbs)
       violations.add rowsToViolations(rows, treeAbs, groupMap.getOrDefault(rel))
       for name in parseSkipNames(outp):
@@ -934,17 +972,34 @@ proc planProbes*(treeAbs: string; modules: seq[string]; probeRoot: string):
     inc idx
   (jobs, groupMap)
 
-proc computeTreeDigest*(treeAbs: string; modules: seq[string]): string
-    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func computeTreeDigestFromSources*(modules: seq[string];
+                                   sources: Table[string, string]): string {.raises: [].} =
   ## Deterministic content digest over the exact scanned module set (path +
-  ## content, sorted). Binds a baseline to what was actually measured.
+  ## content, sorted) from a pre-probe source snapshot.
   var hasher = initSha_256()
   hasher.update($modules.len & "\n")
   for rel in modules:
     hasher.update(normalizeRel(rel) & "\n")
-    let content = readFile(treeAbs / rel)
+    let content = sources.getOrDefault(rel)
     hasher.update($content.len & "\n")
     hasher.update(content)
+  $hasher.digest()
+
+proc readModuleSources*(treeAbs: string; modules: seq[string]): Table[string, string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result = initTable[string, string]()
+  for rel in modules:
+    result[rel] = readFile(treeAbs / rel)
+
+proc computeTreeDigest*(treeAbs: string; modules: seq[string]): string
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Deterministic content digest over the exact scanned module set (path +
+  ## content, sorted). Binds a baseline to what was actually measured.
+  computeTreeDigestFromSources(modules, readModuleSources(treeAbs, modules))
+
+func sha256Hex(data: string): string {.raises: [].} =
+  var hasher = initSha_256()
+  hasher.update(data)
   $hasher.digest()
 
 proc sourceHead(treeAbs: string): string
@@ -1146,7 +1201,17 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
   if modules.len == 0:
     warn("[" & GateId & "] INDETERMINATE: scan universe is empty: " & ScannedRoot)
     return 2
-  let treeDigest = computeTreeDigest(treeAbs, modules)
+  var loaded: BaselineData
+  var baselineHashBefore = ""
+  if not updateBaseline:
+    loaded = loadAnchors(baselinePath, compilerVersion)
+    if loaded.error.len > 0:
+      warn("[" & GateId & "] INDETERMINATE: " & loaded.error)
+      warn("[" & GateId & "] Generate it with: func_first_gate --update-baseline")
+      return 2
+    baselineHashBefore = sha256Hex(readFile(baselinePath))
+  let sources = readModuleSources(treeAbs, modules)
+  let treeDigest = computeTreeDigestFromSources(modules, sources)
   let head = sourceHead(treeAbs)
   let probeRoot = getTempDir() / ("axiom_func_first_gate_" & $getCurrentProcessId())
   if dirExists(probeRoot):
@@ -1176,8 +1241,17 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
     warn("[" & GateId & "] INDETERMINATE: " & indetMsg)
     return 2
   for rel in modules:
-    violations.add findUnapprovedCasts(rel, readFile(treeAbs / rel))
+    violations.add findUnapprovedCasts(rel, sources.getOrDefault(rel))
   violations.sortViolations()
+  let treeDigestAfter = computeTreeDigest(treeAbs, modules)
+  if treeDigestAfter != treeDigest:
+    warn("[" & GateId & "] INDETERMINATE: scanned tree changed during compiler probes")
+    return 2
+  if not updateBaseline:
+    let baselineHashAfter = sha256Hex(readFile(baselinePath))
+    if baselineHashAfter != baselineHashBefore:
+      warn("[" & GateId & "] INDETERMINATE: baseline changed during compiler probes")
+      return 2
   let fragments = modules.len - rootsProbed
   if verbose:
     for v in violations:
@@ -1204,12 +1278,6 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
         $negativeContracts.len & " (" & $negativeCounts(negativeContracts).len &
         " unique fingerprints)")
     return 0
-
-  let loaded = loadAnchors(baselinePath, compilerVersion)
-  if loaded.error.len > 0:
-    warn("[" & GateId & "] INDETERMINATE: " & loaded.error)
-    warn("[" & GateId & "] Generate it with: func_first_gate --update-baseline")
-    return 2
 
   var regressed = judge(violations, loaded.anchors)
   let negObserved = negativeCounts(negativeContracts)

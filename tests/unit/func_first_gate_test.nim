@@ -110,6 +110,33 @@ suite "func first gate — oracle row decoding":
                  "a\tnskProc\tfalse\ttrue\t/t/a.nim\t1\t\tnone\tfalse\n"
     check parseSkipNames(output) == @["poison"]
 
+  test "probe output validation accepts attributable judged and skipped candidates":
+    let expected = @["a", "poison"]
+    let good = OraclePrefix &
+               "a\tnskProc\ttrue\ttrue\t/t/a.nim\t1\t\tnone\tfalse\n" &
+               SkipPrefix & "`poison`\n"
+    check validateProbeOutput(good, expected) == ""
+    check validateProbeOutput("hint: noise\n", expected) == ""
+
+  test "probe output validation rejects unknown forged symbols":
+    let expected = @["a"]
+    check validateProbeOutput(
+      OraclePrefix & "ghost\tnskProc\ttrue\ttrue\t/t/a.nim\t1\t\tnone\tfalse\n",
+      expected).len > 0
+    check validateProbeOutput(SkipPrefix & "`ghost`\n", expected).len > 0
+
+  test "probe output validation rejects malformed and contradictory rows":
+    let expected = @["a"]
+    check validateProbeOutput(OraclePrefix & "a\tshort\n", expected).len > 0
+    check validateProbeOutput(SkipPrefix & "\n", expected).len > 0
+    let both = OraclePrefix &
+               "a\tnskProc\ttrue\ttrue\t/t/a.nim\t1\t\tnone\tfalse\n" &
+               SkipPrefix & "`a`\n"
+    check validateProbeOutput(both, expected).len > 0
+    check validateProbeOutput(
+      OraclePrefix & "a\tnskIterator\ttrue\ttrue\t/t/a.nim\t1\t\tnone\tfalse\n",
+      expected).len > 0
+
 suite "func first gate — compiler-authority classification":
   test "only proc + body + compiler-proven no-side-effect is R1":
     let rows = @[
@@ -202,6 +229,12 @@ suite "func first gate — probe source generation":
     let src = buildProbeSource("../src/core/zero.nim", @[])
     check "include \"../src/core/zero.nim\"" in src
     check "when declared" notin src
+
+  test "oracle flags skip user, parent, and project configuration":
+    let flags = oracleFlags("/tree", getCurrentCompilerExe(), @[], "/tree/.probe")
+    check "--skipUserCfg" in flags
+    check "--skipParentCfg" in flags
+    check "--skipProjCfg" in flags
 
 suite "func first gate — fingerprint identity":
   test "fingerprint is line-independent and path-normalized":
@@ -315,6 +348,19 @@ suite "func first gate — baseline schema and determinism":
       check loadAnchors(p1, "2.2.10").error.len > 0
     finally:
       removeDir(dir)
+
+  test "tree digest binds paths and contents from a pre-probe snapshot":
+    var a = initTable[string, string]()
+    a["src/core/a.nim"] = "proc a() = discard\n"
+    a["src/core/b.nim"] = "proc b() = discard\n"
+    let baseline = computeTreeDigestFromSources(@["src/core/a.nim", "src/core/b.nim"], a)
+    a["src/core/b.nim"] = "proc b() = discard # changed\n"
+    check computeTreeDigestFromSources(@["src/core/a.nim", "src/core/b.nim"], a) != baseline
+    var b = initTable[string, string]()
+    b["src/core/a.nim"] = "proc a() = discard\n"
+    b["src/core/b.nim"] = "proc b() = discard\n"
+    check computeTreeDigestFromSources(@["src/core/a.nim", "src/core/b.nim"], b) == baseline
+    check computeTreeDigestFromSources(@["src/core/a.nim"], b) != baseline
 
 suite "func first gate — end-to-end compiler probe tree":
   ## Compiler-probe a fixture tree that exercises zero-proc coverage, negative
