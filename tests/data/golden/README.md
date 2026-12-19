@@ -60,7 +60,6 @@ Each `.sample.json` file follows this structure:
 | # | Script | Description |
 |---|--------|-------------|
 | 16 | `tools/restructure_agents.py` | AGENTS.md section restructure utility |
-| 17 | `tools/cst_nim_parser.py` | tree-sitter-nim CST parser core |
 | 18 | `tools/generate_agents_docs.py` | Generate docs/agents/*.md from policy lock |
 | 19 | `tools/ci/annotation_hygiene_gate.py` | Effect annotation hygiene gate |
 | 20 | `tools/ci/validate_effect_hints.py` | Effect hints validation against compiler |
