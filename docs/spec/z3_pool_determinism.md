@@ -113,32 +113,38 @@ worst case — different `sat`/`unsat` results. This breaks the determinism cont
 "identical input → identical output" for CHC paths that do not route through the
 pool envelope.
 
-### The Three Seed Options
+### The Four Pinned Determinism Options
 
-Applied consistently across every SMT-LIB2 entry point:
-- `(set-option :random-seed 0)` — global solver random seed
-- `(set-option :sat.random_seed 0)` — SAT engine seed (`axiom_dsl.nim:233`)
-- `(set-option :fp.spacer.random_seed 0)` — Spacer (fixedpoint) seed (`axiom_dsl.nim:234`)
+SMT-LIB 2.7 section 4.1.7 defines `:random-seed 0` as an opt-out: the solver
+MAY use a different seed on every run of the same script. Axiom therefore pins
+the non-zero `Z3PinnedRandomSeed = 42` and projects the one option set from
+`pinnedDeterminismOptions()` in `src/core/trusted/solver_invocation.nim`:
+- `(set-option :random-seed 42)` - global solver random seed
+- `(set-option :sat.random_seed 42)` - SAT engine seed
+- `(set-option :fp.spacer.random_seed 42)` - Spacer (fixedpoint) seed
+- `(set-option :parallel.enable false)` - no parallel portfolio default drift
 
-Z3's default seed is already 0, so these are **behavior-preserving** — they make
-the existing default explicit and immune to future toolchain changes, rather than
-changing current solver behavior.
+The option projection, not a hand-written seed literal, is the single source of
+truth for every emitter.
 
 ### Single Choke-Point Design
 
-All pool-routed queries are normalized in one place — `buildZ3QueryEnvelope`
-(`src/verification/solver/z3_pool.nim`). The three seed options are injected
-**after** the existing rlimit + timeout injection and **before** the `(reset)`
-prepend, so they are preserved across the reset and applied to every query that
-flows through the persistent pool. This fixes ALL pool-routed queries at once
-(no per-callsite drift).
+All pool-routed queries are normalized in one place - `buildZ3QueryEnvelope`
+(`src/verification/solver/z3_pool.nim`). The pinned determinism options are
+injected **after** the existing rlimit + timeout injection and **before** the
+`(reset)` prepend, so they are preserved across the reset and applied to every
+query that flows through the persistent pool. This fixes ALL pool-routed queries
+at once (no per-callsite drift).
 
-### Defense-in-Depth in HORN Scripts
+### Defense-in-Depth in HORN and One-Shot Scripts
 
-Two CHC paths do not use the pool envelope, so they pin the seed directly in the
-emitted HORN prelude/script:
-- `spacer_chc_router.nim` `buildSpacerScript` — right after `(set-logic HORN)`
-- `fixedpoint_engine.nim` `chcPrelude`
+Paths that do not use the pool envelope project the same option set from
+`pinnedDeterminismOptions()`:
+- `spacer_chc_router.nim` `buildSpacerScript` - right after `(set-logic HORN)`
+- `fixedpoint_engine.nim` `chcPrelude` - right after `(set-logic HORN)` and
+  `(set-option :produce-proofs true)`
+- `solver_adapter.nim` `solve` - every missing pinned option is prepended to the
+  one-shot decision input (and therefore also to the optional model query)
 
 This guarantees the same deterministic starting state regardless of which Z3
 front-end (pool vs. one-shot script) is used.
@@ -147,10 +153,11 @@ front-end (pool vs. one-shot script) is used.
 
 | Entry point | Location | Seed pinning | Notes |
 |-------------|----------|-------------|-------|
-| Pool envelope | `buildZ3QueryEnvelope` (`z3_pool.nim`) | 3 options after rlimit+timeout, before `(reset)` | Single choke point; fixes all pool-routed queries |
-| HORN script | `buildSpacerScript` (`spacer_chc_router.nim`) | 3 options after `(set-logic HORN)` | Legacy one-shot CHC path |
-| CHC prelude | `chcPrelude` (`fixedpoint_engine.nim`) | 3 options after `(set-logic HORN)` | Fixedpoint/PDR CHC path |
-| DSL query | `queryZ3` (`axiom_dsl.nim:233-234`) | `sat.random_seed` + `fp.spacer.random_seed` | Pre-existing reference |
+| Pool envelope | `buildZ3QueryEnvelope` (`z3_pool.nim`) | pinned options after rlimit+timeout, before `(reset)` | Single choke point; fixes all pool-routed queries |
+| HORN script | `buildSpacerScript` (`spacer_chc_router.nim`) | pinned options after `(set-logic HORN)` | Legacy one-shot CHC path |
+| CHC prelude | `chcPrelude` (`fixedpoint_engine.nim`) | pinned options after `(set-logic HORN)` and `produce-proofs` | Fixedpoint/PDR CHC path |
+| One-shot adapter | `SolverAdapter.solve` (`solver_adapter.nim`) | missing pinned options prepended to decision input | Model query reuses the same input |
+| DSL query | `queryZ3` (`axiom_dsl.nim`) | full `pinnedDeterminismOptions()` before user code | Test/DSL helper |
 
 ### SSOT Timeout Hygiene (P2a)
 
