@@ -39,6 +39,9 @@ suite "CounterexampleValidator — finalizeVerdict":
     check result.status == vsInconclusive
     check result.reason == rkCandidateCounterexample
     check result.model == "(model (define-fun i () Int 5))"
+    # Solver SAT is candidate evidence, not a verdict: demotion must not
+    # leave raw SAT for downstream terminals (F11).
+    check result.solverStatus == solverUnknown
 
   test "cvUnresolved -> stays rkCandidateCounterexample, vsInconclusive":
     let candidate = makeCandidateCounterexample("(model (define-fun i () Int 5))", smBMC, pkSpacer)
@@ -46,6 +49,14 @@ suite "CounterexampleValidator — finalizeVerdict":
     check result.status == vsInconclusive
     check result.reason == rkCandidateCounterexample
     check result.model == "(model (define-fun i () Int 5))"
+    check result.solverStatus == solverUnknown
+
+  test "verdict factories do not inherit enum-default solverSat":
+    let inconclusive = makeInconclusive(rkCandidateCounterexample)
+    check inconclusive.status == vsInconclusive
+    check inconclusive.solverStatus == solverUnknown
+    let timeout = makeTimeout()
+    check timeout.solverStatus == solverUnknown
 
 suite "CounterexampleValidator — validateCounterexample trivial post":
   test "trivially-true postcondition yields cvSpurious (no real counterexample)":

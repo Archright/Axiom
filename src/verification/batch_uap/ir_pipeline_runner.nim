@@ -1712,7 +1712,11 @@ proc runIrPipelineWithCas*(ve: ValidatedIrEntry,
       let carriedModel = result.verification.model
       result.verification = makeInconclusive(rkCandidateCounterexample)
       result.verification.solverMethod = smBMC
-      result.verification.solverStatus = coreSolverTypes.solverSat
+      # Solver SAT alone is never a verdict (F11): replay rejected the
+      # candidate, so the raw SAT must not survive as a deterministic
+      # counterexample for downstream terminals. The carried model is
+      # diagnostic evidence only.
+      result.verification.solverStatus = coreSolverTypes.solverUnknown
       result.verification.model = carriedModel
       result.verification.evidence = "replay:" & replay.diagnostics
       logInfo("ir_pipeline_runner", "[ce-replay] " & ve.funcDef.name &

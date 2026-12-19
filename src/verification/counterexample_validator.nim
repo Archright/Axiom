@@ -191,5 +191,8 @@ func finalizeVerdict*(candidate: VerificationResult; verdict: CounterexampleVerd
     result.solverStatus = solverSat
   of cvSpurious, cvUnresolved:
     result = candidate
+    # Solver SAT is candidate input, not a verdict. Demotion withdraws the
+    # SAT claim so downstream raw-SAT terminals cannot re-promote it.
+    result.solverStatus = solverUnknown
 
 {.pop.}

@@ -96,7 +96,12 @@ func deriveVerdict*(status: VerificationStatus; reason: ReasonKind;
     termination: termination,
     reason: coercedReason,
     solverMethod: solverMethod,
-    provenance: provenance
+    provenance: provenance,
+    # solverSat is enum ordinal 0: leaving this unset made every
+    # makeInconclusive()/makeTimeout()/... carry raw solverSat by default
+    # (the trap documented in test_chc_pipeline_preservation). A verdict
+    # factory that knows no solver answer must say solverUnknown.
+    solverStatus: solverUnknown
   )
 
 func makeProved*(solverMethod: SolverMethod = smCHC; provenance: ProvenanceKind = pkSpacer;
