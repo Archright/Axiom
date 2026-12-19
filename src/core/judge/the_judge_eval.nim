@@ -35,7 +35,7 @@ proc executeProof*[T: ProverInterface](prover: T; query: string; timeoutMs: int)
 ##   unsat
 ##   (h0 h1)
 ## Returns parsed unsat core hypothesis IDs.
-func parseUnsatCore*(z3Output: string): seq[string] {.raises: [].} =
+proc parseUnsatCore*(z3Output: string): seq[string] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   for line in z3Output.splitLines():
     let s = line.strip()
     if s.startsWith("(") and s.endsWith(")"):
