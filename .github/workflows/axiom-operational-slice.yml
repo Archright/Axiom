@@ -984,8 +984,12 @@ jobs:
           if [ ! -f "$B_DIR/src/generated/build_env.nim" ]; then
             cp "$B_DIR/src/generated/build_env.nim.default" "$B_DIR/src/generated/build_env.nim"
           fi
-          make -C "$B_DIR" bin/func_first_gate NIM="$NIM_REAL" > "$WORK/build-judge.log" 2>&1
           mkdir -p "$B_DIR/bin"
+          if ! make -C "$B_DIR" bin/func_first_gate NIM="$NIM_REAL" > "$WORK/build-judge.log" 2>&1; then
+            echo "[func-first-oracle] B-owned judge build FAILED" >&2
+            tail -80 "$WORK/build-judge.log" >&2 || true
+            exit 1
+          fi
           : > "$B_DIR/bin/ax"
           set +e
           (cd "$B_DIR" && AXIOM_HERMETIC_BUILDING=1 make check-func-first-selftest NIM="$NIM_REAL") > "$WORK/selftest.log" 2>&1
