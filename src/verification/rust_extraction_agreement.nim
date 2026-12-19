@@ -69,6 +69,9 @@ type
 
   RustTypeEnv = seq[tuple[name: string, ty: RustType]]
 
+  RustExprIr = tuple[ok: bool, expr: IRExpr, ty: RustType, isProp: bool,
+                     err: string]
+
 func rustIrType*(t: RustType): IRType {.raises: [].} =
   ## Rust type → IR type. Width-uniform lifting (docs/spec/
   ## rust_certified_subset.md §1): Axiom IR has the single machine-integer
@@ -84,6 +87,20 @@ func rustIrType*(t: RustType): IRType {.raises: [].} =
   case t.kind
   of rtyInt: irTypeBitVec64()
   of rtyBool: irTypeBitVec64()
+  of rtyRef, rtyAdt: irTypeBitVec64()
+
+func isScalarRustType(t: RustType): bool {.inline.} =
+  t.kind in {rtyInt, rtyBool}
+
+func sameRustSort(a, b: RustType): bool {.raises: [].} =
+  ## Type-sort compatibility for value nodes: scalars compare by kind (the
+  ## existing rule), opaque v1.7 handles require the same kind AND typeTag so
+  ## two distinct ADT/reference types never silently collapse.
+  if a.kind != b.kind:
+    return false
+  case a.kind
+  of rtyRef, rtyAdt: a.typeTag == b.typeTag
+  else: true
 
 func envLookup(env: RustTypeEnv; name: string): tuple[found: bool, ty: RustType] {.raises: [].} =
   for entry in env:
@@ -130,7 +147,11 @@ func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExp
     ## The disjoint two-part literal split (rust_canonical u64DomainLow): the
     ## u64-domain carrier [2^63, 2^64−1] rides litU64, the signed carrier
     ## [−2^63, 2^63−1] rides litVal — the Lean extractor decodes the identical
-    ## split, so byte agreement requires the same IR image here.
+    ## split, so byte agreement requires the same IR image here. v1.7 opaque
+    ## handle kinds never carry a constant value (fail-closed, both legs).
+    if not isScalarRustType(op.ty):
+      return (false, nil, op.ty, "constant operand with opaque type " &
+              $op.ty.kind & " is outside the closed grammar")
     (true, if op.valueU64 != 0'u64: irLitU64(op.valueU64)
            else: irLitRust(op.value), op.ty, "")
 
@@ -143,9 +164,25 @@ func asBoolProp(e: IRExpr; ty: RustType; isProp: bool): IRExpr {.raises: [].} =
   else:
     e
 
-func exprToIr(env: RustTypeEnv; e: RustExpr):
-    tuple[ok: bool, expr: IRExpr, ty: RustType, isProp: bool, err: string] {.
+func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
     raises: [].} =
+  ## BinaryOp forms over already-evaluated operands. Scalar pairs admit every
+  ## form; opaque handles admit ONLY identity Eq between the same sort.
+  case form
+  of rboEq, rboLt:
+    if not isScalarRustType(l.ty) or not isScalarRustType(r.ty):
+      if form != rboEq or not sameRustSort(l.ty, r.ty):
+        return (false, nil, rustBoolType(), true,
+                "opaque handle comparison outside the closed grammar")
+    let op = if form == rboEq: boEq else: boLt
+    (true, irBinOpRust(op, l.expr, r.expr), rustBoolType(), true, "")
+  of rboAnd, rboOr:
+    let op = if form == rboAnd: boAnd else: boOr
+    let lp = asBoolProp(l.expr, l.ty, l.isProp)
+    let rp = asBoolProp(r.expr, r.ty, r.isProp)
+    (true, irBinOpRust(op, lp, rp), rustBoolType(), true, "")
+
+func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
   ## bool node (comparison/combinator) from a bool VALUE (operand/ite, Int
   ## 0/1). The distinction is what makes the coercion explicit and identical
@@ -163,15 +200,7 @@ func exprToIr(env: RustTypeEnv; e: RustExpr):
     if not l.ok: return l
     let r = exprToIr(env, e.rhs)
     if not r.ok: return r
-    case e.form
-    of rboEq, rboLt:
-      let op = if e.form == rboEq: boEq else: boLt
-      (true, irBinOpRust(op, l.expr, r.expr), rustBoolType(), true, "")
-    of rboAnd, rboOr:
-      let op = if e.form == rboAnd: boAnd else: boOr
-      let lp = asBoolProp(l.expr, l.ty, l.isProp)
-      let rp = asBoolProp(r.expr, r.ty, r.isProp)
-      (true, irBinOpRust(op, lp, rp), rustBoolType(), true, "")
+    combineBinaryOp(e.form, l, r)
   of rexIte:
     let c = exprToIr(env, e.cond)
     if not c.ok: return c
@@ -181,7 +210,7 @@ func exprToIr(env: RustTypeEnv; e: RustExpr):
     if not el.ok: return el
     if c.ty.kind != rtyBool:
       return (false, nil, t.ty, false, "ite condition is not bool-typed")
-    if t.ty.kind != el.ty.kind:
+    if not sameRustSort(t.ty, el.ty):
       return (false, nil, t.ty, false, "ite branch type mismatch")
     let cond = asBoolProp(c.expr, c.ty, c.isProp)
     # Bool branches are VALUES (0/1); int branches are values. A Prop branch
@@ -215,6 +244,10 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     if not l.ok: return l
     let r = operandExpr(env, rv.rhs)
     if not r.ok: return r
+    if (not isScalarRustType(l.ty) or not isScalarRustType(r.ty)) and
+        not sameRustSort(l.ty, r.ty):
+      return (false, nil, rustBoolType(),
+              "opaque handle BinaryOp outside the closed grammar")
     (true, irBinOpRust(boEq, l.expr, r.expr),
      RustType(kind: rtyBool, widthBits: 1, signedness: rsgUnsigned), "")
   of rrvAddChecked:
@@ -222,6 +255,9 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     if not l.ok: return l
     let r = operandExpr(env, rv.addRhs)
     if not r.ok: return r
+    if not isScalarRustType(l.ty) or not isScalarRustType(r.ty):
+      return (false, nil, l.ty, "AddChecked on opaque handle type " &
+              $l.ty.kind & " is outside the closed grammar")
     (true, irBinOpRust(boAdd, l.expr, r.expr), l.ty, "")
   of rrvExpr:
     let e = exprToIr(env, rv.expr)
@@ -423,6 +459,8 @@ proc rustCanonicalToIrFuncDef*(canonical: RustCanonical; post: IRExpr;
       pres.add(rustTypeRangePred(p.name, p.ty))
     elif p.ty.kind == rtyBool:
       pres.add(rustBoolRangePred(p.name))
+    elif p.ty.kind in {rtyRef, rtyAdt}:
+      pres.add(rustTypeRangePred(p.name, p.ty))
   for pre in preExtra:
     if pre != nil:
       pres.add(pre)

@@ -27,6 +27,7 @@
 
 | Operation | v1 policy |
 |---|---|
+| opaque Ref/ADT handles (**v1.7** - issue #977) | ADMITTED through the signature gate as width-64 opaque handles: `Ref` with `Mut` mutability becomes `rtyRef` tagged `&mut <T>` (the referent type is required; `T` is a closed scalar/ADT tag); an `Adt` type payload becomes `rtyAdt` tagged with its structural nominal name (Ident path with recursive type arguments; builtin Tuple; lifetime/const generics and depth > 6 rejected). `Usize` scalars are admitted as width-64 unsigned on the pinned x86_64 target. Both opaque kinds map to the single Int token sort with a type-derived width-64 range precondition, admit only copy/move/return and identity equality in specs, and reject constants, arithmetic, ordering, and cross-tag comparison; they carry NO dereference, field/payload, variant, mutation, or aliasing semantics. The v1.5 `Ref Shared -> u64` tag erasure stays unchanged. Measured: `serde_json::error::parse_line_col` passes signature admission and fails closed at the body `Ref` rvalue (its `Call`/`Loop`/String body remains #983/#985/#986); synthetic `Option<(usize, usize)>` and `&mut String` identities reach rendering. Detail below |
 | `u8`, `u32`, `bool` | allowed **subject to width representation** (Axiom IR is `irtBitVec64` only — see `src/core/trusted/axiom_ir_types.nim:17`; use width-uniform Int-domain specs with range preconditions) |
 | `bool` expressions (**v1.4** — `feat/rust-escape-slice`) | `bool` parameters/returns ADMITTED; binary forms `Eq`, `Lt`, `And`, `Or` (`rwcBinOpEq=1`/`Lt=2`/`And=3`/`Or=4` — `src/verification/rust_ast_wire.nim:128-131`); `if`/`&&`/`||` ADMITTED only through the measured `Switch` collapse (`src/verification/llbc_to_canonical.nim:1066-1100,:1410`); Bool has no IR sort of its own — it is embedded as the Int value `ite(prop,1,0)` (`proofs/IR/RustReferenceExtractor.lean:450-452,:603-610`; `src/cli/rust_lane_cli.nim:177-195`); `rust_ast_wire` version 3 adds tags `rwExpr=0x24`/`rwExprOperand=0x25`/`rwExprBinaryOp=0x26`/`rwExprIte=0x27` (`src/verification/rust_ast_wire.nim:112-116`, version `3` at `:95`). Honest limit: ONLY the measured `Switch` shapes collapse; every other `Switch`/control-flow shape still fails closed (detail below) |
 | enum tag via anonymous `&self` (**v1.5** — `feat/serde-json-stage2b-grammar`) | ADMITTED only as an opaque discriminant read: an anonymous shared-reference parameter (`Ref` with `Shared` mutability; the measured `&self`) is erased to `u64`; the sole admitted projection is `Deref` then `Field 0` (the measured `self.n`), whose value is `Discriminant(self)` and canonicalizes to a copy of the base local. `PlaceMention`/`Borrowck(FakeRead)` validate the same tag place and emit no value. A non-negative integer `Switch` discriminant (`Isize`/`I8`/`I16`/`I32`/`I64`) collapses to equality conditions grouped per target and nested `ite`; the measured `Borrowck`+`UndefinedBehavior` fallback is bottom and totalized to the continuation (sound refinement; v1.6: a bool `true` continuation totalizes to bool `false`). Honest limits: no payload, pointer/aliasing, `&mut`, named-lifetime, signed/negative-discriminant, or general memory semantics; the certificate claims only the tag/discriminant property, never the reference address. Bool one-pattern `Switch` keeps the v1.4 `and`/`or`/bare-cond shape. Detail below |
@@ -77,7 +78,8 @@ whole-function Rust correctness claim; the experiment records the exact scope
 The producer admits an anonymous shared `&self` only as a tag value:
 `requireMonomorphic` accepts a `regions` entry whose `name` is null and rejects
 named lifetimes; `decodeTypePayload` erases a `Ref` with `Shared` mutability to
-`u64` (`&mut` and every other reference payload fail closed); and
+`u64` (v1.7 admits `&mut` as an opaque typed handle; other mutabilities fail
+closed); and
 `decodeTagPlace` admits exactly `Projection(Projection(Local, "Deref"),
 Field 0)` — the measured `self.n`. `Discriminant` of that place canonicalizes to
 a copy of the base local, so the canonical carries no pointer, payload, or
@@ -128,6 +130,36 @@ certificate's `leanProposition` is the implication from
 `propositionHash`
 `07ad771a82ad3e9e5abd22bf48b88e33cc98604f8ac81f900f72c8eea09dc5a9`
 (`experiments/serde-json-ub-bool-refinement-2026-12/runs/default/cert_is_u64.json`).
+
+**v1.7 opaque Ref/ADT signature handles and `usize` (issue #977).** The
+canonical type grammar adds two opaque kinds: `rtyRef` for a mutable reference
+(`Ref` with `Mut` mutability and a required referent type; the canonical tag is
+`&mut <referent tag>`) and `rtyAdt` for an ADT value (the canonical tag is the
+structural nominal spelling from `type_decls`, e.g.
+`core::option::Option<(usize, usize)>`; Ident paths recurse through type
+arguments, tuple builtins use `(A, B)`, lifetime and const generics must be
+empty, and nesting is capped at depth 6 with a 512-char tag cap). `Usize`
+scalars decode to the width-64 unsigned type on the pinned x86_64 target, and
+`Usize` integer constants are accepted at width 64. Both opaque kinds map to
+the single IR Int token sort (`irtBitVec64`) with the width-64 type-derived
+range precondition `0 <= p <= 2^64 - 1`, and the spec grammar admits ONLY
+identity `==` between two opaque handles of the same kind and tag. Constants
+of opaque types, arithmetic, `<`, cross-tag comparison, dereference, field or
+payload projection, variant construction/match, mutation, and aliasing remain
+fail-closed (the lean template family, `rust_ast_wire` kind codes 2/3, and the
+Lean reference extractor are extended in lockstep; old wire readers reject the
+new kind codes). The `Ref Shared` legacy tag erasure to `u64` is byte-identical
+to v1.5, including its Stage 2B certificates. Honest limits: an opaque handle
+certificate is a token-model claim (identity/copy/move/return and independent
+properties), never a claim about the reference address, pointee contents, ADT
+payload, or alias state. Measured on serde_json v1.0.154: the typed
+`parse_line_col(&mut String) -> Option<(usize, usize)>` signature is now
+admitted and the target fails closed at the body `Ref` rvalue rather than at
+signature decoding; the body still needs the `Call`/`Loop`/String work tracked
+by #983/#985/#986. Synthetic fixtures in
+`tests/unit/test_llbc_to_canonical.nim` prove an opaque `Option<(usize, usize)>`
+identity and a `&mut String` signature through canonical, wire round-trip,
+spec decoding, and the closed-template renderer.
 
 **Width precondition — TWO conditions with DIFFERENT sources; do not conflate.**
 Axiom IR has a single machine-integer representation, `irtBitVec64`
@@ -335,6 +367,18 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
    before, and duplicate structured names are an explicit Ambiguous
    rejection. Synthetic trait-impl suite:
    `tests/unit/test_llbc_to_canonical.nim` (issue #983).
+   **Issue #977 signature update (2026-12-19): opaque Ref/ADT handles.** The
+   earlier "Adt and non-tag &self signatures remain out-of-subset" limitation
+   is superseded at the SIGNATURE layer by v1.7: `&mut T` becomes `rtyRef`
+   (`&mut <T>` tag) and an `Adt` type becomes `rtyAdt` (structural nominal
+   tag), both opaque width-64 Int tokens with identity-only spec equality;
+   `Usize` decodes as width-64 unsigned. The canonical type, wire kind codes
+   2/3 (additive on wire version 3), Lean reference extractor, IR derivation,
+   range preconditions, and closed-template renderer all carry the same tag
+   and fail-closed rules. Body admission is unchanged: `parse_line_col` now
+   fails at its body `Ref` rvalue (not at the signature), and `Call`/`Loop`/
+   String bodies remain #983/#985/#986 work. Fixture tests:
+   `tests/unit/test_llbc_to_canonical.nim` (issue #977 opaque suite).
    **Observability update (issue #219, `fix/219-rust-coverage-counters`)** — the
    limit above is COUNTABLE, never widened: the enumeration now exposes its own
    ledger (`llbcFunDeclCoverage` — the document's fun_decl count, the

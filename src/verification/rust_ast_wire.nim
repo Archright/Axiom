@@ -30,9 +30,14 @@ axiomLayer "infrastructure"
 ##               0 = signed int64 payload, 1 = unsigned u64 payload (≥ 2^63
 ##               enforced — the u64 domain never travels as a negative
 ##               reinterpretation))
-##   types       0x41 + kind(0=int,1=bool) + widthBits + signedness(0/1);
-##               the v1 closed set accepts ONLY int/8/unsigned,
-##               int/32/unsigned, bool/1/unsigned (isSupportedRustType)
+##   types       0x41 + kind(0=int,1=bool,2=ref,3=adt) + widthBits +
+##               signedness(0/1) [+ str typeTag for kind 2/3];
+##               the closed set accepts int/8|32|64/unsigned,
+##               bool/1/unsigned, ref/64/unsigned and adt/64/unsigned with a
+##               non-empty typeTag (isSupportedRustType). The kind 2/3 payload
+##               is an additive v3 extension: kind 0/1 encodings and the wire
+##               version stay byte-identical, and older readers fail closed on
+##               the unknown kind codes.
 ##   failureMode uint64: 0 = noneObserved, 1 = panicOnOverflowObserved —
 ##               a TOOL-LAYER observation record (rustc/Charon, this build
 ##               profile), NOT a program-meaning claim (ADR-0030 D2:
@@ -60,6 +65,7 @@ axiomLayer "infrastructure"
 ##   · type retType · body
 ##   body := 0x10 · uint64 count · stmt*
 ##   type := 0x41 · uint64 kind · uint64 widthBits · uint64 signedness
+##           [+ str typeTag when kind is 2 (ref) or 3 (adt)]
 ##   constant := 0x33 · uint64 value-bits · uint64 domain (0=signed int64,
 ##               1=unsigned u64) · type
 
@@ -123,6 +129,8 @@ const
   # enum payload codes (closed domains)
   rwcTypeInt* = 0'u64
   rwcTypeBool* = 1'u64
+  rwcTypeRef* = 2'u64
+  rwcTypeAdt* = 3'u64
   rwcSignednessUnsigned* = 0'u64
   rwcSignednessSigned* = 1'u64
   rwcBinOpEq* = 1'u64
@@ -238,12 +246,16 @@ func serializeTypeWire(buf: var seq[byte]; t: RustType): RustWireOutcome =
   let kindCode = case t.kind
                  of rtyInt: rwcTypeInt
                  of rtyBool: rwcTypeBool
+                 of rtyRef: rwcTypeRef
+                 of rtyAdt: rwcTypeAdt
   writeU64Aligned(buf, kindCode)
   writeU64Aligned(buf, uint64(t.widthBits))
   let sgCode = case t.signedness
                of rsgUnsigned: rwcSignednessUnsigned
                of rsgSigned: rwcSignednessSigned
   writeU64Aligned(buf, sgCode)
+  if t.kind in {rtyRef, rtyAdt}:
+    writeStrAligned(buf, t.typeTag)
   okOutcome()
 
 func serializeOperandWire(buf: var seq[byte]; op: RustOperand): RustWireOutcome =
@@ -416,6 +428,8 @@ func deserializeTypeWire*(r: var WireReader; outTy: out RustType;
   case kindCode
   of rwcTypeInt: k = rtyInt
   of rwcTypeBool: k = rtyBool
+  of rwcTypeRef: k = rtyRef
+  of rwcTypeAdt: k = rtyAdt
   else:
     err = rweUnsupportedKind
     outKind = "type-kind/" & $kindCode
@@ -431,7 +445,13 @@ func deserializeTypeWire*(r: var WireReader; outTy: out RustType;
   if width == 0 or width > uint64(int.high):
     outKind = "width/" & $width
     return false
-  outTy = RustType(kind: k, widthBits: int(width), signedness: sg)
+  var typeTag = ""
+  if k in {rtyRef, rtyAdt}:
+    if not r.tryReadStr(typeTag):
+      outKind = "type-tag"
+      return false
+  outTy = RustType(kind: k, widthBits: int(width), signedness: sg,
+                   typeTag: typeTag)
   if not isSupportedRustType(outTy):
     err = rweUnsupportedType
     outKind = $k & "/" & $outTy.widthBits

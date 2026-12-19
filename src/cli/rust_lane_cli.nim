@@ -331,8 +331,15 @@ proc specComparison(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       let rv = specBoolValueExpr(rhs.expr, rhs.sort, rhs.isProp)
       return SpecParseResult(ok: true, expr: irEq(lv, rv),
                              sort: rustBoolType(), isProp: true, reason: "")
+    if lhs.sort.kind in {rtyRef, rtyAdt} and
+        lhs.sort.kind == rhs.sort.kind and
+        lhs.sort.typeTag == rhs.sort.typeTag:
+      ## v1.7 opaque handle identity equality (issue #977): the ONLY relation
+      ## admitted over opaque handles; arithmetic/comparison stay closed.
+      return SpecParseResult(ok: true, expr: irEq(lhs.expr, rhs.expr),
+                             sort: rustBoolType(), isProp: true, reason: "")
     return SpecParseResult(ok: false, reason:
-      "spec 'post' '==' compares int with bool — outside the closed grammar")
+      "spec 'post' '==' compares incompatible sorts - outside the closed grammar")
   if pos < s.len and s[pos] == '<':
     if pos + 1 < s.len and s[pos + 1] == '=':
       return SpecParseResult(ok: false, reason:

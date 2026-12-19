@@ -410,87 +410,271 @@ func collectInterns(n: JsonNode; t: var LlbcInternTables) =
   else:
     discard
 
-# ---------------------------------------------------------------------------
-# type resolution — the closed v1 type set ONLY
+# type resolution - closed scalar types + v1.7 opaque Ref/ADT handles (#977)
 # ---------------------------------------------------------------------------
 
-func decodeTypePayload(payload: JsonNode): tuple[e: Err, ty: RustType] =
-  ## Closed set: {"Scalar": {"Integer": {"Unsigned": "U8"|"U32"|"U64"}}} and
-  ## {"Scalar": "Bool"} (measured bool shape). U64 is the v1.2 full-domain
-  ## row (usize on the pinned x86_64 target) — params/returns/constants are
-  ## admitted over [0, 2^64−1] and plain '+' is admitted where the no-overflow
-  ## obligation `lhs+rhs ≤ 18446744073709551615` is discharged (§1 v1.2).
-  ## Everything else → unsupported, naming the offending shape.
-  if payload.isNil or payload.kind != JObject:
-    return (unsupported("type shape " & shapeName(payload) &
-      " outside the closed v1 set (u8/u32/u64/bool only)"), rustU8Type())
-  let refPayload = jField(payload, "Ref")
-  if not refPayload.isNil:
-    ## The ANONYMOUS `&self` admission (Stage 2B): a shared reference is
-    ## erased to an opaque u64 tag. Only Shared is measured; `&mut` stays
-    ## out-of-subset. Projection through this value is admitted ONLY by the
-    ## tag-place rule (Deref + Field 0 + Discriminant/Switch); plain reads
-    ## remain rejected by plainPlace.
-    if refPayload.kind != JArray or refPayload.elems.len != 3:
-      return (malformed("reference type payload " & shapeName(refPayload)),
-              rustU8Type())
-    let mutability = refPayload.elems[2]
-    if mutability.kind != JString or mutability.str != "Shared":
-      return (unsupported("reference mutability " & shapeName(mutability) &
-        " outside the closed v1 grammar (shared &self only)"), rustU8Type())
-    return (okErr(), rustU64Type())
-  let scalar = jField(payload, "Scalar")
-  if scalar.isNil:
-    return (unsupported("type shape " & shapeName(payload) &
-      " outside the closed v1 set (u8/u32/u64/bool only)"), rustU8Type())
+func decodeScalarTypeTag(scalar: JsonNode): tuple[e: Err, tag: string] =
   if scalar.kind == JString:
-    if scalar.str == "Bool":
-      return (okErr(), rustBoolType())
+    if scalar.str == "Bool": return (okErr(), "bool")
     return (unsupported("scalar type '" & scalar.str &
-      "' outside the closed v1 set"), rustU8Type())
+      "' outside the closed v1 set"), "")
   let integer = jField(scalar, "Integer")
   if integer.isNil or integer.kind != JObject:
     return (unsupported("scalar shape " & shapeName(scalar) &
-      " outside the closed v1 set"), rustU8Type())
+      " outside the closed v1 set"), "")
   let unsigned = jField(integer, "Unsigned")
   if unsigned.isNil or unsigned.kind != JString:
     return (unsupported("integer scalar " & shapeName(integer) &
-      " outside the closed v1 set (unsigned u8/u32/u64 only)"), rustU8Type())
+      " outside the closed v1 set (unsigned u8/u32/u64/usize only)"), "")
   case unsigned.str
-  of "U8": (okErr(), rustU8Type())
-  of "U32": (okErr(), rustU32Type())
-  of "U64": (okErr(), rustU64Type())
+  of "U8": (okErr(), "u8")
+  of "U32": (okErr(), "u32")
+  of "U64": (okErr(), "u64")
+  of "Usize": (okErr(), "usize")
   else:
     (unsupported("integer type '" & unsigned.str &
-      "' outside the closed v1 set (u8/u32/u64 only)"), rustU8Type())
+      "' outside the closed v1 set (u8/u32/u64/usize only)"), "")
 
-func decodeTypeRef(tref: JsonNode; interns: LlbcInternTables):
-    tuple[e: Err, ty: RustType] =
-  ## A type REFERENCE: inline definition {"Value": [id, payload]} or
-  ## interned {"Deduplicated": id}. Unresolvable id → malformed (fail-closed).
+func scalarTypeFromTag(tag: string): RustType =
+  case tag
+  of "bool": rustBoolType()
+  of "u8": rustU8Type()
+  of "u32": rustU32Type()
+  else: rustU64Type()
+
+func nominalPathFromName(name: JsonNode; what: string):
+    tuple[e: Err, path: string] =
+  ## Ident-only nominal path for an Adt type tag (same closed rule as
+  ## decodeNominalPath, local to the type-tag decoder).
+  if name.isNil or name.kind != JArray or name.elems.len == 0:
+    return (malformed(what & " name must be a non-empty path"), "")
+  var segs: seq[string] = @[]
+  for elem in name.elems:
+    if soleKey(elem) != "Ident":
+      return (unsupported(what & " name element " & shapeName(elem) &
+        " outside the closed v1 nominal path grammar (Ident-only paths)"), "")
+    let ident = jField(elem, "Ident")
+    if ident.isNil or ident.kind != JArray or ident.elems.len != 2 or
+        ident.elems[0].isNil or ident.elems[0].kind != JString or
+        ident.elems[0].str.len == 0:
+      return (malformed("malformed Ident segment in " & what & " name"), "")
+    segs.add(ident.elems[0].str)
+  if segs.len < 2:
+    return (malformed(what & " name must be an Ident path of length >= 2"), "")
+  (okErr(), segs.join("::"))
+
+func tupleArityOfName(name: JsonNode): int =
+  if name.isNil or name.kind != JArray or name.elems.len != 1: return -1
+  let elem = name.elems[0]
+  if elem.kind != JObject or soleKey(elem) != "Builtin": return -1
+  let bv = jField(elem, "Builtin")
+  if bv.kind != JArray or bv.elems.len != 2 or bv.elems[0].kind != JObject:
+    return -1
+  if not bv.elems[0].fields.hasKey("Tuple"): return -1
+  let n = jIdx(jField(bv.elems[0], "Tuple"))
+  if n < 0: return -1
+  n
+
+func adtTypeBase(payload: JsonNode; typeDecls: JsonNode):
+    tuple[e: Err, base: string, isTuple: bool, arity: int] =
+  let adt = jField(payload, "Adt")
+  if adt.isNil or adt.kind != JObject:
+    return (unsupported("type payload " & shapeName(payload) &
+      " is not an Adt"), "", false, 0)
+  let adtId = jIdx(jField(adt, "id"))
+  if adtId < 0:
+    return (malformed("malformed Adt id in type tag"), "", false, 0)
+  if typeDecls.isNil or typeDecls.kind != JArray or
+      adtId >= typeDecls.elems.len:
+    return (malformed("Adt id " & $adtId &
+      " outside the type_decls range in type tag"), "", false, 0)
+  let td = typeDecls.elems[adtId]
+  if td.isNil or td.kind != JObject:
+    return (malformed("type_decls[" & $adtId & "] is not an object"),
+            "", false, 0)
+  let defId = jIdx(jField(td, "def_id"))
+  if defId >= 0 and defId != adtId:
+    return (malformed("type_decls[" & $adtId & "] carries def_id " & $defId &
+      " != its array index (Q11 pin violated)"), "", false, 0)
+  let name = jField(jField(td, "item_meta"), "name")
+  let arity = tupleArityOfName(name)
+  if arity >= 0:
+    return (okErr(), "", true, arity)
+  let (oe, path) = nominalPathFromName(name, "Adt type tag")
+  if oe.err != rceNone:
+    return (oe, "", false, 0)
+  (okErr(), path, false, 0)
+
+func refMutabilityPrefix(mutability: JsonNode): tuple[e: Err, prefix: string] =
+  if mutability.kind == JString and mutability.str == "Mut":
+    return (okErr(), "&mut ")
+  if mutability.kind == JString and mutability.str == "Shared":
+    return (okErr(), "&")
+  (unsupported("reference mutability " & shapeName(mutability) &
+    " outside the closed v1 grammar (shared &self or &mut only)"), "")
+
+func resolveTypePayload(tref: JsonNode; interns: LlbcInternTables):
+    tuple[e: Err, payload: JsonNode] =
   if tref.isNil:
-    return (malformed("missing type reference"), rustU8Type())
+    return (malformed("missing type reference"), nil)
   if tref.kind == JObject and tref.fields.len == 1 and
       tref.fields.hasKey("Deduplicated"):
     let id = jIdx(jField(tref, "Deduplicated"))
     if id < 0:
       return (malformed("malformed Deduplicated type id " &
-        shapeName(jField(tref, "Deduplicated"))), rustU8Type())
+        shapeName(jField(tref, "Deduplicated"))), nil)
     let payloadNode = interns.types.getOrDefault(id)
     if payloadNode.isNil:
       return (malformed("unresolved interned type id " & $id &
-        " (no prior {\"Value\": [id, ty]} definition)"), rustU8Type())
-    return decodeTypePayload(payloadNode)
+        " (no prior {\"Value\": [id, ty]} definition)"), nil)
+    return (okErr(), payloadNode)
   if tref.kind == JObject and tref.fields.len == 1 and
       tref.fields.hasKey("Value"):
     let v = jField(tref, "Value")
     if v.kind == JArray and v.elems.len == 2:
-      return decodeTypePayload(v.elems[1])
-    return (malformed("malformed inline type reference " & shapeName(v)),
-            rustU8Type())
-  # A bare type payload where a reference was expected — decode it directly
-  # (tolerates inline types without interning), still closed-set only.
-  decodeTypePayload(tref)
+      return (okErr(), v.elems[1])
+    return (malformed("malformed inline type reference " & shapeName(v)), nil)
+  (okErr(), tref)
+
+func decodeTypeTagRef(tref: JsonNode; interns: LlbcInternTables;
+                      typeDecls: JsonNode; depth: int):
+    tuple[e: Err, tag: string]
+
+func adtTypeTag(payload: JsonNode; interns: LlbcInternTables;
+                typeDecls: JsonNode; depth: int):
+    tuple[e: Err, tag: string] =
+  let (be, base, isTuple, arity) = adtTypeBase(payload, typeDecls)
+  if be.err != rceNone: return (be, "")
+  let adt = jField(payload, "Adt")
+  let gen = jField(adt, "generics")
+  if gen.isNil or gen.kind != JObject:
+    return (malformed("Adt type without generics object"), "")
+  for k in ["regions", "const_generics"]:
+    let arr = jField(gen, k)
+    if arr.isNil or arr.kind != JArray:
+      return (malformed("Adt generics '" & k & "' is not an array"), "")
+    if arr.elems.len > 0:
+      return (unsupported("Adt type with non-empty '" & k &
+        "' outside the closed signature type tag grammar"), "")
+  let tr = jField(gen, "trait_refs")
+  if not tr.isNil and tr.kind != JArray:
+    return (malformed("Adt generics 'trait_refs' is not an array"), "")
+  let tys = jField(gen, "types")
+  if tys.isNil or tys.kind != JArray:
+    return (malformed("Adt generics 'types' is not an array"), "")
+  let builtin = jField(adt, "builtin")
+  if isTuple:
+    if builtin.isNil or builtin.kind != JString or builtin.str != "Tuple":
+      return (malformed("tuple Adt payload without builtin=Tuple"), "")
+  elif not builtin.isNil and builtin.kind != JNull:
+    return (unsupported("Adt builtin " & shapeName(builtin) &
+      " outside the closed signature type tag grammar"), "")
+  var args: seq[string] = @[]
+  for tref in tys.elems:
+    let (ae, tag) = decodeTypeTagRef(tref, interns, typeDecls, depth + 1)
+    if ae.err != rceNone: return (ae, "")
+    args.add(tag)
+  var tag = ""
+  if isTuple:
+    if args.len != arity:
+      return (malformed("tuple Adt arity " & $arity & " != type args " &
+        $args.len), "")
+    if arity == 0: tag = "()"
+    elif arity == 1: tag = "(" & args[0] & ",)"
+    else: tag = "(" & args.join(", ") & ")"
+  else:
+    tag = base
+    if args.len > 0: tag.add("<" & args.join(", ") & ">")
+  if tag.len > 512:
+    return (unsupported("Adt type tag exceeds 512 chars"), "")
+  (okErr(), tag)
+
+func refTypeTag(refPayload: JsonNode; interns: LlbcInternTables;
+                typeDecls: JsonNode; depth: int):
+    tuple[e: Err, tag: string] =
+  if refPayload.kind != JArray or refPayload.elems.len != 3:
+    return (malformed("reference type payload " & shapeName(refPayload)), "")
+  let (pe, prefix) = refMutabilityPrefix(refPayload.elems[2])
+  if pe.err != rceNone: return (pe, "")
+  let inner = refPayload.elems[1]
+  if inner.isNil or inner.kind == JNull:
+    return (malformed("reference type without a referent type"), "")
+  let (ie, innerTag) = decodeTypeTagRef(inner, interns, typeDecls, depth + 1)
+  if ie.err != rceNone: return (ie, "")
+  (okErr(), prefix & innerTag)
+
+func decodeTypeTagPayload(payload: JsonNode; interns: LlbcInternTables;
+                          typeDecls: JsonNode; depth: int):
+    tuple[e: Err, tag: string] =
+  if depth > 6:
+    return (unsupported("type tag nesting exceeds depth 6"), "")
+  if payload.isNil or payload.kind != JObject or payload.fields.len != 1:
+    return (malformed("type tag payload " & shapeName(payload)), "")
+  let key = soleKey(payload)
+  case key
+  of "Scalar":
+    decodeScalarTypeTag(jField(payload, "Scalar"))
+  of "Adt":
+    adtTypeTag(payload, interns, typeDecls, depth)
+  of "Ref":
+    refTypeTag(jField(payload, "Ref"), interns, typeDecls, depth)
+  else:
+    (unsupported("type shape " & shapeName(payload) &
+      " outside the closed signature type tag grammar"), "")
+
+func decodeTypeTagRef(tref: JsonNode; interns: LlbcInternTables;
+                      typeDecls: JsonNode; depth: int):
+    tuple[e: Err, tag: string] =
+  let (re, payload) = resolveTypePayload(tref, interns)
+  if re.err != rceNone: return (re, "")
+  decodeTypeTagPayload(payload, interns, typeDecls, depth)
+
+func decodeTypePayload(payload: JsonNode; interns: LlbcInternTables;
+                       typeDecls: JsonNode): tuple[e: Err, ty: RustType] =
+  ## Closed scalar set plus the v1.7 opaque handle kinds (issue #977):
+  ##   Scalar Bool/U8/U32/U64/Usize (Usize = U64 on the pinned x86_64 target)
+  ##   Ref Shared  -> legacy Stage 2B tag erasure to u64 (unchanged)
+  ##   Ref Mut T   -> rtyRef opaque handle tagged "&mut <T>" (T required)
+  ##   Adt N<...>  -> rtyAdt opaque handle tagged with the structural nominal
+  ##                  name (no lifetime/const generics, depth <= 6)
+  ## Everything else remains fail-closed with a named reason.
+  if payload.isNil or payload.kind != JObject:
+    return (unsupported("type shape " & shapeName(payload) &
+      " outside the closed v1 set (scalars and opaque ref/adt only)"),
+      rustU8Type())
+  let refPayload = jField(payload, "Ref")
+  if not refPayload.isNil:
+    if refPayload.kind != JArray or refPayload.elems.len != 3:
+      return (malformed("reference type payload " & shapeName(refPayload)),
+              rustU8Type())
+    let mutability = refPayload.elems[2]
+    if mutability.kind == JString and mutability.str == "Shared":
+      return (okErr(), rustU64Type())
+    if mutability.kind != JString or mutability.str != "Mut":
+      return (unsupported("reference mutability " & shapeName(mutability) &
+        " outside the closed v1 grammar (shared &self or &mut only)"),
+        rustU8Type())
+    let (te, tag) = refTypeTag(refPayload, interns, typeDecls, 0)
+    if te.err != rceNone: return (te, rustU8Type())
+    return (okErr(), rustRefType(tag))
+  let scalar = jField(payload, "Scalar")
+  if not scalar.isNil:
+    let (se, tag) = decodeScalarTypeTag(scalar)
+    if se.err != rceNone: return (se, rustU8Type())
+    return (okErr(), scalarTypeFromTag(tag))
+  if not jField(payload, "Adt").isNil:
+    let (ae, tag) = decodeTypeTagPayload(payload, interns, typeDecls, 0)
+    if ae.err != rceNone: return (ae, rustU8Type())
+    return (okErr(), rustAdtType(tag))
+  (unsupported("type shape " & shapeName(payload) &
+    " outside the closed v1 set (scalars and opaque ref/adt only)"),
+    rustU8Type())
+
+func decodeTypeRef(tref: JsonNode; interns: LlbcInternTables;
+                   typeDecls: JsonNode = nil): tuple[e: Err, ty: RustType] =
+  let (re, payload) = resolveTypePayload(tref, interns)
+  if re.err != rceNone: return (re, rustU8Type())
+  decodeTypePayload(payload, interns, typeDecls)
 
 # ---------------------------------------------------------------------------
 # operand decoding — Copy / Move / Const ONLY. The collapse pattern's
@@ -518,37 +702,81 @@ func parseUintText(s: string): Result[uint64, string] =
     acc = acc * 10 + d
   ok(acc)
 
-func decodeConstOperand(payload: JsonNode; interns: LlbcInternTables):
-    tuple[e: Err, op: RustOperand] =
-  ## {"Value": [id, [kindExpr, tyRef]]} or {"Deduplicated": id} →
-  ## ropConstant. Accepted kinds: {"Integer": {"Unsigned":
-  ## ["U8"|"U32"|"U64", "<decimal>"]}} and {"Bool": true|false}. The literal
-  ## must be within the resolved type's range (`value ≥ 2^width` → malformed,
-  ## full u64 range check included); type/width mismatch → malformed.
-  ## Literals ≥ 2^63 travel in the u64-domain representation (`valueU64`) —
-  ## never reinterpreted into the signed `value`.
-  let bad = RustOperand(kind: ropConstant, value: 0, ty: rustU8Type())
-  var kindExpr, tyRef: JsonNode
+func constIntWidth(tyTag: string): int =
+  ## Width of an integer constant's declared type tag; 0 = outside the
+  ## closed unsigned set (u8/u32/u64/usize).
+  case tyTag
+  of "U8": 8
+  of "U32": 32
+  of "U64", "Usize": 64
+  else: 0
+
+func constKindAndTyRef(payload: JsonNode; interns: LlbcInternTables):
+    tuple[e: Err, kindExpr: JsonNode, tyRef: JsonNode] =
+  ## Resolve the constant payload shape to its kind expression and type ref.
   if payload.kind == JObject and payload.fields.len == 1 and
       payload.fields.hasKey("Deduplicated"):
     let id = jIdx(jField(payload, "Deduplicated"))
     if id < 0:
-      return (malformed("malformed Deduplicated constant id"), bad)
+      return (malformed("malformed Deduplicated constant id"), nil, nil)
     let entry = interns.consts.getOrDefault(id)
     if entry.kind.isNil:
-      return (malformed("unresolved interned constant id " & $id), bad)
-    kindExpr = entry.kind
-    tyRef = entry.ty
-  elif payload.kind == JObject and payload.fields.len == 1 and
+      return (malformed("unresolved interned constant id " & $id), nil, nil)
+    return (okErr(), entry.kind, entry.ty)
+  if payload.kind == JObject and payload.fields.len == 1 and
       payload.fields.hasKey("Value"):
     let v = jField(payload, "Value")
     if v.kind != JArray or v.elems.len != 2 or
         v.elems[1].kind != JArray or v.elems[1].elems.len != 2:
-      return (malformed("malformed constant payload " & shapeName(v)), bad)
-    kindExpr = v.elems[1].elems[0]
-    tyRef = v.elems[1].elems[1]
-  else:
-    return (malformed("constant operand shape " & shapeName(payload)), bad)
+      return (malformed("malformed constant payload " & shapeName(v)), nil, nil)
+    return (okErr(), v.elems[1].elems[0], v.elems[1].elems[1])
+  (malformed("constant operand shape " & shapeName(payload)), nil, nil)
+
+func decodeIntegerConst(integer: JsonNode; ty: RustType; bad: RustOperand):
+    tuple[e: Err, op: RustOperand] =
+  if integer.isNil or integer.kind != JObject or integer.fields.len != 1:
+    return (malformed("integer constant shape " & shapeName(integer)), bad)
+  let unsigned = jField(integer, "Unsigned")
+  if unsigned.isNil or unsigned.kind != JArray or unsigned.elems.len != 2:
+    return (malformed("integer constant shape " & shapeName(unsigned) &
+      " (expected [ty, literal])"), bad)
+  let tyTag = jStr(unsigned.elems[0], "")
+  let parsed = parseUintText(jStr(unsigned.elems[1], ""))
+  if parsed.isErr:
+    return (malformed(parsed.error), bad)
+  let value = parsed.get
+  let width = constIntWidth(tyTag)
+  if width == 0:
+    return (unsupported("integer constant type '" & tyTag &
+      "' outside the closed v1 set (u8/u32/u64/usize only)"), bad)
+  if ty.kind != rtyInt or ty.widthBits != width or
+      ty.signedness != rsgUnsigned:
+    return (malformed("integer constant typed " & tyTag &
+      " but its interned type is not u" & $width), bad)
+  let inRange = case width
+                of 8: value < 256'u64
+                of 32: value < 4294967296'u64
+                else: true  # width 64: the FULL u64 domain [0, 2^64-1]
+  if not inRange:
+    return (malformed("integer constant " & $value &
+      " out of range for u" & $width), bad)
+  if value >= u64DomainLow:
+    return (okErr(), RustOperand(kind: ropConstant, valueU64: value, ty: ty))
+  (okErr(), RustOperand(kind: ropConstant, value: cast[int64](value), ty: ty))
+
+func decodeConstOperand(payload: JsonNode; interns: LlbcInternTables):
+    tuple[e: Err, op: RustOperand] =
+  ## {"Value": [id, [kindExpr, tyRef]]} or {"Deduplicated": id} ->
+  ## ropConstant. Accepted kinds: {"Integer": {"Unsigned":
+  ## ["U8"|"U32"|"U64"|"Usize", "<decimal>"]}} and {"Bool": true|false}. The
+  ## literal must be within the resolved type's range (`value >= 2^width` ->
+  ## malformed, full u64 range check included); type/width mismatch -> malformed.
+  ## Literals >= 2^63 travel in the u64-domain representation (`valueU64`) -
+  ## never reinterpreted into the signed `value`.
+  let bad = RustOperand(kind: ropConstant, value: 0, ty: rustU8Type())
+  let (shapeErr, kindExpr, tyRef) = constKindAndTyRef(payload, interns)
+  if shapeErr.err != rceNone:
+    return (shapeErr, bad)
   let (tyErr, ty) = decodeTypeRef(tyRef, interns)
   if tyErr.err != rceNone:
     return (tyErr, bad)
@@ -556,36 +784,7 @@ func decodeConstOperand(payload: JsonNode; interns: LlbcInternTables):
     return (malformed("constant kind shape " & shapeName(kindExpr)), bad)
   let integer = jField(kindExpr, "Integer")
   if not integer.isNil:
-    if integer.isNil or integer.kind != JObject or integer.fields.len != 1:
-      return (malformed("integer constant shape " & shapeName(integer)), bad)
-    let unsigned = jField(integer, "Unsigned")
-    if unsigned.isNil or unsigned.kind != JArray or unsigned.elems.len != 2:
-      return (malformed("integer constant shape " & shapeName(unsigned) &
-        " (expected [ty, literal])"), bad)
-    let tyTag = jStr(unsigned.elems[0], "")
-    let parsed = parseUintText(jStr(unsigned.elems[1], ""))
-    if parsed.isErr:
-      return (malformed(parsed.error), bad)
-    let value = parsed.get
-    if tyTag != "U8" and tyTag != "U32" and tyTag != "U64":
-      return (unsupported("integer constant type '" & tyTag &
-        "' outside the closed v1 set (u8/u32/u64 only)"), bad)
-    let width: int = if tyTag == "U8": 8 elif tyTag == "U64": 64 else: 32
-    if ty.kind != rtyInt or ty.widthBits != width or
-        ty.signedness != rsgUnsigned:
-      return (malformed("integer constant typed " & tyTag &
-        " but its interned type is not u" & $width), bad)
-    let inRange = case width
-                  of 8: value < 256'u64
-                  of 32: value < 4294967296'u64
-                  else: true  # width 64 — the FULL u64 domain [0, 2^64−1]
-    if not inRange:
-      return (malformed("integer constant " & $value &
-        " out of range for u" & $width), bad)
-    if value >= u64DomainLow:
-      return (okErr(), RustOperand(kind: ropConstant, valueU64: value, ty: ty))
-    return (okErr(), RustOperand(kind: ropConstant,
-      value: cast[int64](value), ty: ty))
+    return decodeIntegerConst(integer, ty, bad)
   let b = jField(kindExpr, "Bool")
   if not b.isNil:
     if not isBool(b, true) and not isBool(b, false):
@@ -2119,88 +2318,121 @@ func collapseBody(ctx: CollapseCtx; stmts: JsonNode; params: seq[RustParam];
 # declaration-level entry points
 # ---------------------------------------------------------------------------
 
-func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
-  ## ONE fun_decl → RustCanonical (or an explicit fail-closed rejection).
-  ## The five preserved properties are constructed explicitly:
-  ##   1. funcName + params(ident, ty) + retType — item_meta.name +
-  ##      signature.inputs/output (interning resolved)
-  ##   2. widthBits + signedness                 — decodeTypeRef (closed set)
-  ##   3. AddChecked form tag                    — rrvAddChecked (collapse)
-  ##   4. failureMode (tool-layer)               — Assert on_failure Panic
-  ##   5. modulePath / sourceIdentity            — item_meta.name / span
-  result = LlbcToCanonicalResult(ok: false, error: rceMalformed, reason: "")
+func decodeSignatureTypes(sig: JsonNode; paramNames: seq[string];
+                          ctx: LlbcDeclCtx):
+    tuple[e: Err, params: seq[RustParam], retTy: RustType] =
+  ## Signature inputs/output -> closed-set param types + return type
+  ## (scalars, the legacy shared-reference tag erasure, and the v1.7 opaque
+  ## ref/adt handles). The caller has already matched input arity to
+  ## locals.arg_count.
+  let inputs = jField(sig, "inputs")
+  for i in 0 ..< paramNames.len:
+    let (te, ty) = decodeTypeRef(inputs.elems[i], ctx.interns, ctx.typeDecls)
+    if te.err != rceNone:
+      return ((err: te.err, reason: "parameter " & paramNames[i] & ": " &
+               te.reason), @[], rustU8Type())
+    result.params.add(RustParam(name: paramNames[i], ty: ty))
+  let (rte, retTy) = decodeTypeRef(jField(sig, "output"), ctx.interns,
+                                   ctx.typeDecls)
+  if rte.err != rceNone:
+    return ((err: rte.err, reason: "return type: " & rte.reason), @[],
+            rustU8Type())
+  (okErr(), result.params, retTy)
+
+func decodeDeclIdentity(ctx: LlbcDeclCtx; fd: JsonNode):
+    tuple[e: Err, modulePath: string, funcName: string,
+          sourceIdentity: string] =
+  ## item_meta validation + name path + source identity for one fun_decl.
   if fd.isNil or fd.kind != JObject:
-    result.reason = "fun_decl is not an object"
-    return
+    return (malformed("fun_decl is not an object"), "", "", "")
   let meta = jField(fd, "item_meta")
   if meta.isNil or meta.kind != JObject:
-    result.reason = "fun_decl without item_meta"
-    return
+    return (malformed("fun_decl without item_meta"), "", "", "")
   if isBool(jField(meta, "has_errors"), true):
-    result.reason = "item_meta.has_errors is set — extraction is not " &
-      "trustworthy (fail-closed)"
-    return
-
+    return (malformed("item_meta.has_errors is set - extraction is not " &
+      "trustworthy (fail-closed)"), "", "", "")
   let (ne, modulePath, funcName) = decodeNamePath(jField(meta, "name"), ctx)
   if ne.err != rceNone:
-    result.error = ne.err; result.reason = ne.reason; return
-
+    return (ne, "", "", "")
   let (se, sourceIdentity) = decodeSourceIdentity(jField(meta, "span"), ctx)
   if se.err != rceNone:
-    result.error = se.err; result.reason = se.reason; return
+    return (se, "", "", "")
+  (okErr(), modulePath, funcName, sourceIdentity)
 
-  let sig = jField(fd, "signature")
-  let sigShape = requireSignatureShape(sig)
-  if sigShape.err != rceNone:
-    result.error = sigShape.err; result.reason = sigShape.reason; return
-  let mono = requireMonomorphic(fd)
-  if mono.err != rceNone:
-    result.error = mono.err; result.reason = mono.reason; return
-
+func decodeStructuredBody(fd: JsonNode):
+    tuple[e: Err, structured: JsonNode] =
+  ## Body wrapper must be the closed Structured form.
   let bodyWrapper = jField(fd, "body")
   if bodyWrapper.isNil or bodyWrapper.kind != JObject or
       bodyWrapper.fields.len != 1 or
       not bodyWrapper.fields.hasKey("Structured"):
-    result.error = rceUnsupportedGrammar
-    result.reason = "body form " & shapeName(bodyWrapper) &
-      " outside the closed v1 grammar (Structured bodies only)"
-    return
-  let structured = jField(bodyWrapper, "Structured")
+    return (unsupported("body form " & shapeName(bodyWrapper) &
+      " outside the closed v1 grammar (Structured bodies only)"), nil)
+  (okErr(), jField(bodyWrapper, "Structured"))
 
+func decodeDeclPreamble(ctx: LlbcDeclCtx; fd: JsonNode):
+    tuple[e: Err, params: seq[RustParam], retTy: RustType,
+          returnPlaceName: string, localNames: Table[int, string],
+          bodyStmts: JsonNode] =
+  ## Signature shape, monomorphic generics, local names, signature types and
+  ## the body statement list for one fun_decl.
+  let sig = jField(fd, "signature")
+  let sigShape = requireSignatureShape(sig)
+  if sigShape.err != rceNone:
+    return (sigShape, @[], rustU8Type(), "", initTable[int, string](), nil)
+  let mono = requireMonomorphic(fd)
+  if mono.err != rceNone:
+    return (mono, @[], rustU8Type(), "", initTable[int, string](), nil)
+  let (be, structured) = decodeStructuredBody(fd)
+  if be.err != rceNone:
+    return (be, @[], rustU8Type(), "", initTable[int, string](), nil)
   let localsNode = jField(structured, "locals")
   let argCount = jIdx(jField(localsNode, "arg_count"))
   if argCount < 0:
-    result.reason = "locals without integer arg_count"
-    return
+    return (malformed("locals without integer arg_count"), @[], rustU8Type(),
+            "", initTable[int, string](), nil)
   let (le, localNames, paramNames) = buildLocalNames(localsNode, argCount)
   if le.err != rceNone:
-    result.error = le.err; result.reason = le.reason; return
-
+    return (le, @[], rustU8Type(), "", initTable[int, string](), nil)
   let inputs = jField(sig, "inputs")
   var inputCount = -1
   if not inputs.isNil and inputs.kind == JArray:
     inputCount = inputs.elems.len
   if inputCount != argCount:
-    result.reason = "signature.inputs arity " & $inputCount &
-      " != locals.arg_count " & $argCount
-    return
-  var params: seq[RustParam] = @[]
-  for i in 0 ..< argCount:
-    let (te, ty) = decodeTypeRef(inputs.elems[i], ctx.interns)
-    if te.err != rceNone:
-      result.error = te.err
-      result.reason = "parameter " & paramNames[i] & ": " & te.reason
-      return
-    params.add(RustParam(name: paramNames[i], ty: ty))
-
-  let (rte, retTy) = decodeTypeRef(jField(sig, "output"), ctx.interns)
-  if rte.err != rceNone:
-    result.error = rte.err; result.reason = "return type: " & rte.reason
-    return
-
+    return (malformed("signature.inputs arity " & $inputCount &
+      " != locals.arg_count " & $argCount), @[], rustU8Type(), "",
+      initTable[int, string](), nil)
+  let (te, params, retTy) = decodeSignatureTypes(sig, paramNames, ctx)
+  if te.err != rceNone:
+    return (te, @[], rustU8Type(), "", initTable[int, string](), nil)
   let returnPlaceName = localNames.getOrDefault(0, "")
   if returnPlaceName.len == 0:
-    result.reason = "missing return-place local index 0"
+    return (malformed("missing return-place local index 0"), @[],
+            rustU8Type(), "", initTable[int, string](), nil)
+  let bodyStmts = jField(jField(structured, "body"), "statements")
+  (okErr(), params, retTy, returnPlaceName, localNames, bodyStmts)
+
+func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
+  ## ONE fun_decl -> RustCanonical (or an explicit fail-closed rejection).
+  ## The five preserved properties are constructed explicitly:
+  ##   1. funcName + params(ident, ty) + retType - item_meta.name +
+  ##      signature.inputs/output (interning resolved)
+  ##   2. widthBits + signedness                 - decodeTypeRef (closed set)
+  ##   3. AddChecked form tag                    - rrvAddChecked (collapse)
+  ##   4. failureMode (tool-layer)               - Assert on_failure Panic
+  ##   5. modulePath / sourceIdentity            - item_meta.name / span
+  result = LlbcToCanonicalResult(ok: false, error: rceMalformed, reason: "")
+  let (ie, modulePath, funcName, sourceIdentity) =
+    decodeDeclIdentity(ctx, fd)
+  if ie.err != rceNone:
+    result.error = ie.err
+    result.reason = ie.reason
+    return
+  let (pe, params, retTy, returnPlaceName, localNames, bodyStmts) =
+    decodeDeclPreamble(ctx, fd)
+  if pe.err != rceNone:
+    result.error = pe.err
+    result.reason = pe.reason
     return
   var c = RustCanonical(
     modulePath: modulePath,
@@ -2211,8 +2443,6 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
     params: params,
     retType: retTy,
     body: @[])
-
-  let bodyStmts = jField(jField(structured, "body"), "statements")
   if bodyHasSwitch(bodyStmts):
     let cctx = CollapseCtx(localNames: localNames, interns: ctx.interns,
                            returnPlace: returnPlaceName)
@@ -2224,8 +2454,9 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
   else:
     let walkErr = walkStatements(bodyStmts, localNames, ctx.interns, c)
     if walkErr.err != rceNone:
-      result.error = walkErr.err; result.reason = walkErr.reason; return
-
+      result.error = walkErr.err
+      result.reason = walkErr.reason
+      return
   let v = validateRustCanonical(c)
   if v != rceNone:
     result.error = v
@@ -2234,8 +2465,8 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
     return
   # The width-64 '+' wall (v1.1 boundary-type admission) is RETIRED in v1.2
   # (`work/u64-add-2026-11-02`): the IR literal two-part form carries values
-  # ≥ 2^63 in the u64-domain representation and the no-overflow obligation
-  # discharges in the equivalent form `lhs + rhs ≤ 18446744073709551615` —
+  # >= 2^63 in the u64-domain representation and the no-overflow obligation
+  # discharges in the equivalent form `lhs + rhs <= 18446744073709551615` -
   # the AddChecked collapse proceeds for width 64 exactly like u8/u32. The
   # exact refusal reason is preserved verbatim in `retiredWidth64WallReason`
   # (above) for regression tracking; the width-64 path no longer emits it.
