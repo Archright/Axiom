@@ -47,6 +47,7 @@ GATES_STATIC  := check-arch check-mcp doc-path-validator check-decision-binding 
                  check-manifest-consistency check-cert-manifest-drift \
                  check-cert-integrity check-cert-integrity-fast check-scope-consistency \
                  check-merge-admission-cert-mirror check-func-first \
+                 check-func-first-selftest \
                  check-layer-enforcement check-layer-negative check-quality-gate
 GATES_FULL    := check-lean-vacuity check-vacuity-simple
 # ── Pre-push static admissibility subset (선언; 실행 정본은 레시피 마커) ─────
@@ -687,6 +688,11 @@ check-func-first: bin/func_first_gate ## Compiler-authority func-first ratchet (
 	@echo "=== [check-func-first] compiler-authority func-first ratchet ==="
 	@bin/func_first_gate --check
 	@echo "✅ func-first gate PASS — no new compiler-proven pure proc in src/core"
+
+check-func-first-selftest: ## func-first oracle unit + negative-contract compiler-probe selftest (required static lane)
+	@echo "=== [check-func-first-selftest] func-first oracle selftest ==="
+	@$(MAKE) --no-print-directory test-fast-one T=tests/unit/func_first_gate_test.nim
+	@echo "✅ func-first oracle selftest PASS"
 
 # DEBT#483: deterministic full-tree scan over src/, ratcheted against
 # data/quality_gate_baseline.json. The previous `git diff HEAD --name-only`

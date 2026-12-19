@@ -19,17 +19,41 @@
 ## item), so a new unjudgeable module is a regression.
 ##
 ## Rules (the complete set — no others):
-##   R1 pure_proc_must_be_func — a `proc` with a body whose symbol the compiler
-##                                proves `hasNoSideEffects == true` must be
-##                                declared `func`
-##   R2 oracle_unjudgeable      — the module's compiler probe failed to compile,
-##                                so its `proc`s could not be judged
+##   R1 pure_proc_must_be_func   — a `proc` with a body whose symbol the compiler
+##                                  proves `hasNoSideEffects == true` must be
+##                                  declared `func` (unless it uses an escape
+##                                  hatch, which is never laundered into `func`)
+##   R2 oracle_unjudgeable       — the module's compiler probe failed to compile,
+##                                  or a non-poison candidate could not be
+##                                  type-checked, so it could not be judged
+##   R3 missing_raises_contract  — a body-bearing routine the compiler proves
+##                                  side-effect free can raise (non-empty
+##                                  `getRaisesList`) without an explicit
+##                                  `{.raises: [...].}` contract
+##   R4 no_side_effect_escape    — an unapproved `{.cast(noSideEffect).}` site;
+##                                  approval reuses the authoritative
+##                                  `core_purity_gate.escapeHatchApproved`
+##
+## Every module under the scan root is probed, including modules with zero
+## `proc` declarations: a probe that only includes the module still checks
+## module-level compilation soundness, so a zero-`proc` module cannot hide a
+## broken import or failed compile behind the candidate-name list.
+##
+## Intentional `{.error.}` poison stubs are NOT debt. A skipped candidate whose
+## declaration carries `{.error.}` is classified as a negative compilation
+## contract, anchored separately in the baseline; the contract is "this symbol
+## must stay uncompilable to use". If an anchored poison stub becomes
+## compilable (or a new unanchored poison stub appears) the gate fails.
 ##
 ## Approval is the baseline, and only the baseline:
 ## `data/func_first_baseline.json` anchors every pre-existing violation by a
 ## SHA-256 fingerprint over (rule, tree-relative file, routine name) and its
 ## observed occurrence count. Line numbers are normalized out, so moving code is
 ## not a regression; a changed declaration line is not identity churn either.
+## The baseline also records the compiler version, `source_head` and a
+## `tree_digest` over every scanned module, binding the anchor to the measured
+## tree; `rule_version` / `scanned_root` / `version` mismatches are
+## INDETERMINATE (exit 2).
 ##
 ## The anchor is a COUNT ratchet, not a membership set:
 ##   observed > anchored  → regression (exit 1)
@@ -43,9 +67,9 @@
 ##
 ## Tree and policy are separate by construction: the scanned tree comes from
 ## `--tree` (default: cwd) so CI can judge a candidate checkout, while the
-## baseline is ALWAYS read from cwd — the judge and its policy come from the
-## base commit, the payload from the head. NOTE: probing a tree invokes the
-## Nim compiler on that tree's sources, which runs their compile-time code; this
+## baseline is read from cwd by default (or from a separate `--baseline <path>`
+## for an explicit base checkout). NOTE: probing a tree invokes the Nim
+## compiler on that tree's sources, which runs their compile-time code; this
 ## gate is a build-time gate for trees that are already eligible to be built
 ## (it is NOT a data-only attest-stage judge).
 ##
@@ -57,6 +81,7 @@
 ##   nim c --hints:off -d:release -o:bin/func_first_gate tools/ci/func_first_gate.nim
 ##   bin/func_first_gate                     # --check (default), cwd tree
 ##   bin/func_first_gate --tree _candidate   # judge a candidate checkout, cwd baseline
+##   bin/func_first_gate --baseline <path>   # read the anchor from another checkout
 ##   bin/func_first_gate --update-baseline   # re-anchor current violations
 ##   bin/func_first_gate --nim /path/to/nim --jobs 4
 
@@ -68,28 +93,36 @@ import core/trusted/axiom_pragmas ## axiomEffect / tags pragmas
 import std/[algorithm, json, monotimes, os, osproc, sequtils, streams,
             strutils, tables, times]
 import checksums/sha2
+from ci/core_purity_gate import stripCode, escapeHatchApproved
 
 const
   ScannedRoot* = "src/core"
   BaselineRelPath* = "data/func_first_baseline.json"
-  BaselineVersion* = 1
-  RuleVersion* = 1
+  BaselineVersion* = 2
+  RuleVersion* = 2
   GateId* = "func_first"
   OraclePrefix* = "AXIOM_FUNC_FIRST\t"
   SkipPrefix* = "AXIOM_FUNC_FIRST_SKIP\t"
+  CastPattern* = "cast(noSideEffect)"
   DefaultTimeoutMs* = 180_000
   NimPackages* = ["checksums", "ed25519", "fusion", "malebolgia", "nimcrypto"]
 
 type
   Rule* = enum
-    rPureProc, rUnjudgeable
+    rPureProc, rUnjudgeable, rRaisesContract, rEscapeHatch, rNegativeContract
 
   Violation* = object
     rule*: Rule
     file*: string       ## tree-relative, forward slashes
-    detailKey*: string  ## proc name for R1, "module" for R2
+    detailKey*: string  ## proc name for R1/R3, "module" for R2, cast pattern for R4
     line*: int
     detail*: string     ## human-readable, never part of identity
+
+  NegativeContract* = object
+    fingerprint*: string
+    file*: string       ## tree-relative, forward slashes
+    name*: string       ## poison-stub symbol name
+    line*: int
 
   Regressed* = object
     fingerprint*: string
@@ -107,19 +140,41 @@ type
     hasBody*: bool
     defFile*: string
     defLine*: int
+    raises*: string        ## comma-separated compiler `getRaisesList` names
+    raisesPragma*: string  ## "none" | "empty" | "nonempty"
+    nseCast*: bool         ## body contains `{.cast(noSideEffect).}`
 
   ProbeJob* = object
     relPath*: string      ## tree-relative module path
     probeDir*: string
     driverPath*: string
-    owners*: Table[string, string]  ## candidate name -> declaring file
+    owners*: Table[string, string]     ## candidate name -> declaring file
+    errorStubs*: Table[string, string] ## poison-stub name -> declaring file
+    candidateCount*: int
 
-const AllRules: array[2, Rule] = [rPureProc, rUnjudgeable]
+  ProbeResult* = object
+    indeterminate*: bool
+    message*: string
+    violations*: seq[Violation]
+    negativeContracts*: seq[NegativeContract]
+
+  BaselineData* = object
+    anchors*: Table[string, int]
+    negativeAnchors*: Table[string, int]
+    error*: string
+    sourceHead*: string
+    treeDigest*: string
+    compilerVersion*: string
+
+const AllRules: array[4, Rule] = [rPureProc, rUnjudgeable, rRaisesContract, rEscapeHatch]
 
 func ruleId*(r: Rule): string {.raises: [].} =
   case r
   of rPureProc: "pure_proc_must_be_func"
   of rUnjudgeable: "oracle_unjudgeable"
+  of rRaisesContract: "missing_raises_contract"
+  of rEscapeHatch: "no_side_effect_escape"
+  of rNegativeContract: "negative_contract_changed"
 
 # ── Pure judgment core ───────────────────────────────────────────────────────
 
@@ -145,6 +200,13 @@ func fingerprint*(v: Violation): string {.raises: [].} =
   ## fingerprint in any checkout.
   var hasher = initSha_256()
   hasher.update(ruleId(v.rule) & "::" & normalizeRel(v.file) & "::" & v.detailKey)
+  $hasher.digest()
+
+func negativeFingerprint*(file, name: string): string {.raises: [].} =
+  ## Identity of an intentional `{.error.}` poison stub. This is a contract,
+  ## not debt: it is anchored separately from violation fingerprints.
+  var hasher = initSha_256()
+  hasher.update("negative_compilation_contract::" & normalizeRel(file) & "::" & name)
   $hasher.digest()
 
 func compareViolations(a, b: Violation): int {.raises: [].} =
@@ -193,7 +255,65 @@ func judge*(violations: seq[Violation], anchors: Table[string, int]): seq[Regres
     if result == 0: result = cmp(ruleId(a.rule), ruleId(b.rule))
     if result == 0: result = cmp(a.fingerprint, b.fingerprint))
 
+func judgeNegativeContracts*(observed, anchors: Table[string, int];
+                             observedInfo: Table[string, NegativeContract]):
+                            seq[Regressed] {.raises: [].} =
+  ## Negative compilation contracts are exact, not a debt ratchet: an anchored
+  ## `{.error.}` stub that stops failing to compile weakens a safety contract,
+  ## and an unanchored new poison stub must be anchored explicitly.
+  var keys = initTable[string, bool]()
+  for k in observed.keys(): keys[k] = true
+  for k in anchors.keys(): keys[k] = true
+  var ordered: seq[string]
+  for k in keys.keys(): ordered.add k
+  ordered.sort()
+  for fp in ordered:
+    let obs = observed.getOrDefault(fp)
+    let anc = anchors.getOrDefault(fp)
+    if obs == anc: continue
+    var file = "negative_contracts"
+    var detail = "negative compilation contract count changed"
+    let info = observedInfo.getOrDefault(fp)
+    if info.file.len > 0:
+      file = info.file
+      detail = "poison stub '" & info.name & "' contract changed"
+    result.add Regressed(fingerprint: fp, rule: rNegativeContract, file: file,
+                         detail: detail, observed: obs, anchored: anc)
+  result.sort(proc (a, b: Regressed): int {.raises: [].} =
+    result = cmp(a.file, b.file)
+    if result == 0: result = cmp(ruleId(a.rule), ruleId(b.rule))
+    if result == 0: result = cmp(a.fingerprint, b.fingerprint))
+
+func negativeCounts*(contracts: seq[NegativeContract]): Table[string, int] {.raises: [].} =
+  result = initTable[string, int]()
+  for c in contracts:
+    result[c.fingerprint] = result.getOrDefault(c.fingerprint) + 1
+
 # ── Probe source generation (pure string building) ───────────────────────────
+
+func declName*(line: string; keyword: string): string {.raises: [].} =
+  ## Extract the declared routine name when `line` starts with `keyword`
+  ## (after indentation). Identifier names and backtick operators are accepted.
+  var i = 0
+  while i < line.len and line[i] in {' ', '\t'}: inc i
+  if i + keyword.len > line.len or line[i ..< i + keyword.len] != keyword:
+    return ""
+  let after = i + keyword.len
+  if after >= line.len or line[after] notin {' ', '\t', '`'}:
+    return ""
+  var j = after
+  while j < line.len and line[j] in {' ', '\t'}: inc j
+  if j >= line.len: return ""
+  if line[j] == '`':
+    inc j
+    let start = j
+    while j < line.len and line[j] != '`': inc j
+    if j >= line.len or j == start: return ""
+    return line[start ..< j]
+  if not (line[j].isAlphaAscii or line[j] == '_'): return ""
+  let start = j
+  while j < line.len and (line[j].isAlphaNumeric or line[j] == '_'): inc j
+  line[start ..< j]
 
 func extractProcNames*(source: string): seq[string] {.raises: [].} =
   ## Enumerate candidate `proc` declaration names from source text. This is
@@ -201,44 +321,89 @@ func extractProcNames*(source: string): seq[string] {.raises: [].} =
   ## identifier names and operator names in backticks are recognized.
   var seen = initTable[string, bool]()
   for line in source.splitLines():
-    var i = 0
-    while i < line.len and line[i] in {' ', '\t'}: inc i
-    if i + 5 >= line.len or line[i .. i + 3] != "proc":
-      continue
-    let after = i + 4
-    if after < line.len and line[after] notin {' ', '\t', '`'}:
-      continue
-    var j = after
-    while j < line.len and line[j] in {' ', '\t'}: inc j
-    if j >= line.len: continue
-    var name = ""
-    if line[j] == '`':
-      inc j
-      let start = j
-      while j < line.len and line[j] != '`': inc j
-      if j >= line.len or j == start: continue
-      name = line[start ..< j]
-      inc j
-    else:
-      if not (line[j].isAlphaAscii or line[j] == '_'): continue
-      let start = j
-      while j < line.len and (line[j].isAlphaNumeric or line[j] == '_'): inc j
-      name = line[start ..< j]
+    let name = declName(line, "proc")
     if name.len > 0 and name notin seen:
       seen[name] = true
       result.add name
   result.sort()
 
+func extractRoutineNames*(source: string): seq[string] {.raises: [].} =
+  ## Candidate `proc` and `func` names for the compiler probe. `func` rows are
+  ## needed for the raises-contract rule (R3); R1 still applies only to
+  ## `nskProc` rows. Text is only an enumeration; the compiler judges effects.
+  var seen = initTable[string, bool]()
+  for line in source.splitLines():
+    for kw in ["proc", "func"]:
+      let name = declName(line, kw)
+      if name.len > 0 and name notin seen:
+        seen[name] = true
+        result.add name
+  result.sort()
+
+func extractErrorStubNames*(source: string): seq[string] {.raises: [].} =
+  ## Names of `proc`/`func` declarations whose signature carries an `{.error.}`
+  ## pragma before the body. This is only used to classify a compiler skip as
+  ## an intentional poison stub (negative compilation contract) rather than
+  ## generic unjudgeable debt; purity is still decided by the compiler.
+  var seen = initTable[string, bool]()
+  let lines = source.splitLines()
+  for i in 0 ..< lines.len:
+    let name =
+      if declName(lines[i], "proc").len > 0: declName(lines[i], "proc")
+      else: declName(lines[i], "func")
+    if name.len == 0 or name in seen: continue
+    var sig = lines[i].strip()
+    proc hasTopLevelEq(s: string): bool {.raises: [].} =
+      var inBacktick = false
+      for ch in s:
+        if ch == '`': inBacktick = not inBacktick
+        elif ch == '=' and not inBacktick: return true
+      false
+    var j = i + 1
+    while not hasTopLevelEq(sig) and j < min(lines.len, i + 8):
+      let nxt = lines[j].strip()
+      if nxt.startsWith("proc ") or nxt.startsWith("proc`") or
+         nxt.startsWith("func ") or nxt.startsWith("func`") or
+         nxt.startsWith("type ") or nxt.startsWith("const ") or
+         nxt.startsWith("var ") or nxt.startsWith("template ") or
+         nxt.startsWith("macro "):
+        break
+      sig.add " " & nxt
+      inc j
+    let compact = sig.replace(" ", "").replace("\t", "").replace("\r", "").replace("\n", "")
+    if "{.error" in compact:
+      seen[name] = true
+      result.add name
+  result.sort()
+
+func findUnapprovedCasts*(relPath, source: string): seq[Violation] {.raises: [].} =
+  ## R4: unapproved `{.cast(noSideEffect).}` sites. Structural approval is the
+  ## same authority as `tools/ci/core_purity_gate.nim` (SEE annotation on the
+  ## immediately preceding line AND minimal enclosing `func` carrying
+  ## `{.noSideEffect`), reused rather than re-implemented.
+  let lines = source.splitLines()
+  for i, line in lines:
+    if CastPattern in stripCode(line) and not escapeHatchApproved(lines, i):
+      result.add Violation(
+        rule: rEscapeHatch,
+        file: normalizeRel(relPath),
+        detailKey: CastPattern,
+        line: i + 1,
+        detail: "unapproved cast(noSideEffect): missing ## [SEE: annotation or enclosing func {.noSideEffect.}"
+      )
+
 func parseProbeLine*(line: string): (bool, OracleRow) {.raises: [].} =
   ## Parse one ORACLE row: prefix already matched by caller. Returns (ok, row).
-  ## Fields: name, symKind, noSE, hasBody, defFile, defLine.
+  ## Fields: name, symKind, noSE, hasBody, defFile, defLine, raises,
+  ## raisesPragma, nseCast.
   if not line.startsWith(OraclePrefix):
     return (false, OracleRow())
   let parts = line[OraclePrefix.len .. ^1].split('\t')
-  if parts.len < 6:
+  if parts.len < 9:
     return (false, OracleRow())
   var row = OracleRow(name: parts[0], symKind: parts[1], noSE: parts[2] == "true",
-                      hasBody: parts[3] == "true", defFile: parts[4], defLine: 0)
+                      hasBody: parts[3] == "true", defFile: parts[4], defLine: 0,
+                      raises: parts[6], raisesPragma: parts[7], nseCast: parts[8] == "true")
   try:
     row.defLine = parseInt(parts[5])
   except ValueError:
@@ -247,11 +412,14 @@ func parseProbeLine*(line: string): (bool, OracleRow) {.raises: [].} =
 
 func rowsToViolations*(rows: seq[OracleRow]; tree: string;
                        group: seq[string]): seq[Violation] {.raises: [].} =
-  ## Compiler-authority classification: a row is a violation iff the compiler
-  ## itself says `proc` (not `func`) with a body and `hasNoSideEffects` true,
-  ## and its definition site belongs to this probe's module/include group.
-  ## Every other row is silent. Attribution is by definition file, so procs
-  ## declared in an included fragment count for the fragment file.
+  ## Compiler-authority classification. R1: a `proc` with a body whose symbol
+  ## the compiler proves `hasNoSideEffects` must be `func`. Rows carrying an
+  ## explicit noSideEffect cast are excluded from R1 so conversion cannot
+  ## launder an escape hatch (R4 judges the cast site separately). R3: any
+  ## body-bearing routine the compiler proves side-effect free whose inferred
+  ## `getRaisesList` is non-empty must carry an explicit `raises` pragma.
+  ## Attribution is by definition file, so included fragments count for the
+  ## fragment file.
   var groupSet = initTable[string, bool]()
   for g in group:
     groupSet[normalizeRel(g)] = true
@@ -259,15 +427,28 @@ func rowsToViolations*(rows: seq[OracleRow]; tree: string;
     let defRel = foldPath(tree, row.defFile)
     if defRel.len == 0 or defRel notin groupSet:
       continue
-    if row.symKind != "nskProc" or not row.noSE or not row.hasBody:
+    if (row.symKind != "nskProc" and row.symKind != "nskFunc") or
+       not row.hasBody or not row.noSE:
       continue
-    result.add Violation(
-      rule: rPureProc,
-      file: defRel,
-      detailKey: row.name,
-      line: row.defLine,
-      detail: "compiler proves proc '" & row.name & "' has no side effects; declare it func"
-    )
+    if row.nseCast:
+      continue
+    if row.symKind == "nskProc":
+      result.add Violation(
+        rule: rPureProc,
+        file: defRel,
+        detailKey: row.name,
+        line: row.defLine,
+        detail: "compiler proves proc '" & row.name & "' has no side effects; declare it func"
+      )
+    if row.raises.len > 0 and row.raisesPragma == "none":
+      result.add Violation(
+        rule: rRaisesContract,
+        file: defRel,
+        detailKey: row.name,
+        line: row.defLine,
+        detail: "compiler proves '" & row.name & "' side-effect free but it can raise [" &
+                row.raises & "] without an explicit raises contract"
+      )
 
 func parseOracleOutput*(output: string; tree: string): seq[OracleRow] {.raises: [].} =
   discard tree
@@ -304,6 +485,14 @@ func buildProbeSource*(includeRelPath: string; groupNames: seq[string]): string 
   result = "import std/macros\n" &
            "import std/effecttraits\n" &
            "import std/strutils\n\n" &
+           "proc nseCastIn(n: NimNode): bool =\n" &
+           "  if n.kind == nnkPragma:\n" &
+           "    for c in n:\n" &
+           "      if c.kind == nnkCast and c.len >= 2 and c[1].kind in {nnkIdent, nnkSym} and c[1].repr == \"noSideEffect\":\n" &
+           "        return true\n" &
+           "  for c in n:\n" &
+           "    if nseCastIn(c): return true\n" &
+           "  false\n\n" &
            "macro auditOne(sym: typed): untyped =\n" &
            "  var procs: seq[NimNode]\n" &
            "  if sym.kind == nnkSym:\n" &
@@ -315,17 +504,40 @@ func buildProbeSource*(includeRelPath: string; groupNames: seq[string]): string 
            "      var fname = \"\"\n" &
            "      var fline = 0\n" &
            "      var hasBody = false\n" &
+           "      var raisesStr = \"\"\n" &
+           "      var raisesPragma = \"none\"\n" &
+           "      var nseCast = false\n" &
            "      try:\n" &
+           "        let rl = getRaisesList(s)\n" &
+           "        if rl.kind in {nnkBracket, nnkTupleConstr}:\n" &
+           "          var parts = \"\"\n" &
+           "          for c in rl:\n" &
+           "            if parts.len > 0: parts.add \",\"\n" &
+           "            parts.add c.repr\n" &
+           "          raisesStr = parts\n" &
+           "        else:\n" &
+           "          raisesStr = rl.repr\n" &
            "        let impl = s.getImpl\n" &
            "        if impl.kind in {nnkProcDef, nnkFuncDef}:\n" &
            "          let li = impl.lineInfoObj\n" &
            "          fname = li.filename\n" &
            "          fline = li.line\n" &
            "          hasBody = impl.len > 6 and impl[6].kind != nnkEmpty\n" &
+           "          if impl.len > 4 and impl[4].kind == nnkPragma:\n" &
+           "            for p in impl[4]:\n" &
+           "              if p.kind == nnkExprColonExpr and p.len >= 2 and p[0].kind in {nnkIdent, nnkSym} and p[0].repr == \"raises\":\n" &
+           "                if p[1].kind == nnkBracket and p[1].len == 0:\n" &
+           "                  raisesPragma = \"empty\"\n" &
+           "                else:\n" &
+           "                  raisesPragma = \"nonempty\"\n" &
+           "          if impl.len > 6:\n" &
+           "            nseCast = nseCastIn(impl[6])\n" &
            "      except CatchableError:\n" &
            "        discard\n" &
+           "      let raisesSafe = raisesStr.replace(\"\\t\", \" \").replace(\"\\n\", \" \").replace(\"\\r\", \" \")\n" &
            "      echo \"AXIOM_FUNC_FIRST\\t\", s.repr, \"\\t\", s.symKind, \"\\t\", " &
-           "hasNoSideEffects(s), \"\\t\", hasBody, \"\\t\", fname, \"\\t\", fline\n" &
+           "hasNoSideEffects(s), \"\\t\", hasBody, \"\\t\", fname, \"\\t\", fline, \"\\t\", " &
+           "raisesSafe, \"\\t\", raisesPragma, \"\\t\", nseCast\n" &
            "  result = newEmptyNode()\n\n" &
            "macro auditSkip(name: untyped): untyped =\n" &
            "  echo \"" & SkipPrefix & "\", name.repr.strip(chars = {'`'})\n" &
@@ -530,14 +742,12 @@ proc readCompilerVersion(nimExe: string): string
         return ver
   ""
 
-proc runProbes(treeAbs, nimExe: string; jobs: seq[ProbeJob];
-               groupMap: Table[string, seq[string]];
-               jobsMax: int; timeoutMs: int
-              ): (bool, string, seq[Violation])
+proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
+                groupMap: Table[string, seq[string]];
+                jobsMax: int; timeoutMs: int): ProbeResult
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Run up to jobsMax compiler probes concurrently. Returns
-  ## (indeterminate, message, violations); deterministic output comes from
-  ## sorting violations afterward, never from completion order.
+  ## Run up to jobsMax compiler probes concurrently. Deterministic output comes
+  ## from sorting afterward, never from completion order.
   var results = newSeq[(int, string)](jobs.len)
   for i in 0 ..< results.len:
     results[i] = (-999, "")
@@ -586,8 +796,10 @@ proc runProbes(treeAbs, nimExe: string; jobs: seq[ProbeJob];
     if not progressed and (nextJob < jobs.len or running.len > 0):
       sleep(5)
   if timedOut:
-    return (true, "a compiler probe timed out after " & $timeoutMs & " ms", @[])
+    return ProbeResult(indeterminate: true,
+                       message: "a compiler probe timed out after " & $timeoutMs & " ms")
   var violations: seq[Violation]
+  var negativeContracts: seq[NegativeContract]
   for i in 0 ..< jobs.len:
     let (code, outp) = results[i]
     let rel = jobs[i].relPath
@@ -605,24 +817,38 @@ proc runProbes(treeAbs, nimExe: string; jobs: seq[ProbeJob];
       let rows = parseOracleOutput(outp, treeAbs)
       violations.add rowsToViolations(rows, treeAbs, groupMap.getOrDefault(rel))
       for name in parseSkipNames(outp):
-        let owner = if jobs[i].owners.hasKey(name): jobs[i].owners[name] else: rel
-        violations.add Violation(
-          rule: rUnjudgeable,
-          file: owner,
-          detailKey: "symbol:" & name,
-          line: 1,
-          detail: "compiler cannot type candidate '" & name &
-                  "' (e.g. {.error.} poison stub); oracle cannot judge it"
-        )
+        if jobs[i].errorStubs.hasKey(name):
+          let stubFile = jobs[i].errorStubs[name]
+          negativeContracts.add NegativeContract(
+            fingerprint: negativeFingerprint(stubFile, name),
+            file: stubFile, name: name, line: 1
+          )
+        else:
+          let owner = if jobs[i].owners.hasKey(name): jobs[i].owners[name] else: rel
+          violations.add Violation(
+            rule: rUnjudgeable,
+            file: owner,
+            detailKey: "symbol:" & name,
+            line: 1,
+            detail: "compiler cannot type candidate '" & name &
+                    "' (not an {.error.} poison stub); oracle cannot judge it"
+          )
   violations.sortViolations()
-  (false, "", violations)
+  negativeContracts.sort(proc (a, b: NegativeContract): int {.raises: [].} =
+    result = cmp(a.file, b.file)
+    if result == 0: result = cmp(a.name, b.name)
+    if result == 0: result = cmp(a.fingerprint, b.fingerprint))
+  ProbeResult(indeterminate: false, violations: violations,
+              negativeContracts: negativeContracts)
 
-proc planProbes(treeAbs: string; modules: seq[string];
-                probeRoot: string): (seq[ProbeJob], Table[string, seq[string]])
+proc planProbes*(treeAbs: string; modules: seq[string]; probeRoot: string):
+                (seq[ProbeJob], Table[string, seq[string]])
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Build the include graph across the scanned modules, exclude fragments
-  ## from root probing, and emit one probe per root module with all candidate
-  ## names from its include closure.
+  ## Build the include graph across the scanned modules, exclude fragments from
+  ## root probing, and emit one probe per root module — including roots whose
+  ## include closure has zero candidate `proc` names, so module-level compile
+  ## soundness is still checked. `include` fragments are audited inside their
+  ## including module's probe.
   var files = initTable[string, string]()
   for rel in modules:
     files[rel] = readFile(treeAbs / rel)
@@ -639,16 +865,19 @@ proc planProbes(treeAbs: string; modules: seq[string];
     groupMap[rel] = group
     var names: seq[string]
     var owners = initTable[string, string]()
+    var errorStubs = initTable[string, string]()
     var seen = initTable[string, bool]()
     for member in group:
-      for n in extractProcNames(files.getOrDefault(member)):
+      let src = files.getOrDefault(member)
+      for n in extractErrorStubNames(src):
+        if n notin errorStubs:
+          errorStubs[n] = member
+      for n in extractRoutineNames(src):
         if n notin seen:
           seen[n] = true
           names.add n
           owners[n] = member
     names.sort()
-    if names.len == 0:
-      continue
     let d = probeRoot / ("p" & $idx)
     createDir(d)
     let targetAbs = treeAbs / rel
@@ -659,42 +888,140 @@ proc planProbes(treeAbs: string; modules: seq[string];
     writeFile(d / "probe.nim", probeSrc)
     writeFile(d / "driver.nim", "import probe\n")
     jobs.add ProbeJob(relPath: rel, probeDir: d, driverPath: d / "driver.nim",
-                      owners: owners)
+                      owners: owners, errorStubs: errorStubs,
+                      candidateCount: names.len)
     inc idx
   (jobs, groupMap)
 
-proc loadAnchors(path, expectedCompiler: string): (Table[string, int], string)
+proc computeTreeDigest*(treeAbs: string; modules: seq[string]): string
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  result[0] = initTable[string, int]()
+  ## Deterministic content digest over the exact scanned module set (path +
+  ## content, sorted). Binds a baseline to what was actually measured.
+  var hasher = initSha_256()
+  hasher.update($modules.len & "\n")
+  for rel in modules:
+    hasher.update(normalizeRel(rel) & "\n")
+    let content = readFile(treeAbs / rel)
+    hasher.update($content.len & "\n")
+    hasher.update(content)
+  $hasher.digest()
+
+proc sourceHead(treeAbs: string): string
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Best-effort git HEAD of the measured tree; empty when the tree is not a
+  ## git checkout (e.g. unit-test temp fixtures).
+  try:
+    let cmd = quoteShellCommand(@["git", "-C", treeAbs, "rev-parse", "HEAD"])
+    let res = execCmdEx(cmd)
+    if res.exitCode == 0:
+      return res.output.strip()
+  except CatchableError:
+    discard  # axiom:best-effort(source HEAD is provenance, not judgment)
+  ""
+
+proc loadAnchors*(path, expectedCompiler: string): BaselineData
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result.anchors = initTable[string, int]()
+  result.negativeAnchors = initTable[string, int]()
   if not fileExists(path):
-    result[1] = "baseline missing: " & BaselineRelPath
+    result.error = "baseline missing: " & BaselineRelPath
     return
   let node = try: parseJson(readFile(path))
              except JsonParsingError as e:
-               result[1] = "baseline is not valid JSON: " & e.msg
+               result.error = "baseline is not valid JSON: " & e.msg
                return
-  if not node.hasKey("fingerprints") or node["fingerprints"].kind != JArray:
-    result[1] = "baseline has no 'fingerprints' array"
+  if node.kind != JObject:
+    result.error = "baseline root is not a JSON object"
     return
-  if not node.hasKey("compiler_version") or node["compiler_version"].kind != JString:
-    result[1] = "baseline has no 'compiler_version'"
+  if not node.hasKey("version") or node["version"].kind != JInt or
+     node["version"].getInt != BaselineVersion:
+    result.error = "baseline version mismatch: expected " & $BaselineVersion
+    return
+  if not node.hasKey("rule_version") or node["rule_version"].kind != JInt or
+     node["rule_version"].getInt != RuleVersion:
+    result.error = "baseline rule_version mismatch: expected " & $RuleVersion
+    return
+  if not node.hasKey("gate") or node["gate"].kind != JString or
+     node["gate"].getStr != GateId:
+    result.error = "baseline gate mismatch: expected " & GateId
+    return
+  if not node.hasKey("scanned_root") or node["scanned_root"].kind != JString or
+     node["scanned_root"].getStr != ScannedRoot:
+    result.error = "baseline scanned_root mismatch: expected " & ScannedRoot
+    return
+  for field in ["compiler_version", "source_head", "tree_digest"]:
+    if not node.hasKey(field) or node[field].kind != JString:
+      result.error = "baseline has no string '" & field & "'"
+      return
+  for field in ["modules_scanned", "roots_probed", "total_violations", "unique_fingerprints"]:
+    if not node.hasKey(field) or node[field].kind != JInt:
+      result.error = "baseline has no integer '" & field & "'"
+      return
+  if not node.hasKey("fingerprints") or node["fingerprints"].kind != JArray:
+    result.error = "baseline has no 'fingerprints' array"
+    return
+  if not node.hasKey("negative_contracts") or node["negative_contracts"].kind != JArray:
+    result.error = "baseline has no 'negative_contracts' array"
     return
   let baseCompiler = node["compiler_version"].getStr
+  result.compilerVersion = baseCompiler
+  result.sourceHead = node["source_head"].getStr
+  result.treeDigest = node["tree_digest"].getStr
   if expectedCompiler.len > 0 and baseCompiler != expectedCompiler:
-    result[1] = "compiler version mismatch: baseline anchored under " &
-                baseCompiler & ", current compiler is " & expectedCompiler
+    result.error = "compiler version mismatch: baseline anchored under " &
+                   baseCompiler & ", current compiler is " & expectedCompiler
     return
+  var total = 0
   for entry in node["fingerprints"].elems:
     if entry.kind != JObject or not entry.hasKey("fingerprint") or
        not entry.hasKey("count"):
-      result[1] = "baseline anchor lacks 'fingerprint'/'count'"
+      result.error = "baseline anchor lacks 'fingerprint'/'count'"
       return
     let fp = entry["fingerprint"].getStr
     let n = entry["count"].getInt
     if n < 0:
-      result[1] = "baseline anchor has a negative count"
+      result.error = "baseline anchor has a negative count"
       return
-    result[0][fp] = result[0].getOrDefault(fp) + n
+    result.anchors[fp] = result.anchors.getOrDefault(fp) + n
+    total += n
+  if total != node["total_violations"].getInt:
+    result.error = "baseline total_violations inconsistent with anchor counts"
+    return
+  if node["fingerprints"].elems.len != node["unique_fingerprints"].getInt:
+    result.error = "baseline unique_fingerprints inconsistent with fingerprints array"
+    return
+  if not node.hasKey("by_rule") or node["by_rule"].kind != JObject:
+    result.error = "baseline has no 'by_rule' object"
+    return
+  var byRuleSum = 0
+  for r in AllRules:
+    let key = ruleId(r)
+    if not node["by_rule"].hasKey(key) or node["by_rule"][key].kind != JInt or
+       node["by_rule"][key].getInt < 0:
+      result.error = "baseline by_rule missing/non-integer for " & key
+      return
+    byRuleSum += node["by_rule"][key].getInt
+  if byRuleSum != total:
+    result.error = "baseline by_rule sum inconsistent with total_violations"
+    return
+  var negTotal = 0
+  for entry in node["negative_contracts"].elems:
+    if entry.kind != JObject or not entry.hasKey("fingerprint") or
+       not entry.hasKey("count"):
+      result.error = "baseline negative_contract lacks 'fingerprint'/'count'"
+      return
+    let fp = entry["fingerprint"].getStr
+    let n = entry["count"].getInt
+    if n < 0:
+      result.error = "baseline negative_contract has a negative count"
+      return
+    result.negativeAnchors[fp] = result.negativeAnchors.getOrDefault(fp) + n
+    negTotal += n
+  if not node.hasKey("negative_contracts_total") or
+     node["negative_contracts_total"].kind != JInt or
+     node["negative_contracts_total"].getInt != negTotal:
+    result.error = "baseline negative_contracts_total inconsistent"
+    return
 
 proc baselineByRule(violations: seq[Violation]): Table[string, int] {.raises: [].} =
   result = initTable[string, int]()
@@ -711,10 +1038,12 @@ proc ruleBreakdown(violations: seq[Violation]): string {.raises: [].} =
     parts.add ruleId(r) & "=" & $counts.getOrDefault(ruleId(r))
   parts.join(" ")
 
-proc writeBaseline(path, compilerVersion: string; violations: seq[Violation])
+proc writeBaseline*(path, compilerVersion, head, treeDigest: string;
+                    violations: seq[Violation]; negativeContracts: seq[NegativeContract];
+                    modulesScanned, rootsProbed, fragments: int)
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Canonical, timestamp-free, path-free serialization — byte-identical for
-  ## identical inputs (tree, compiler version, policy).
+  ## identical inputs (tree, compiler version, policy, observed violations).
   var anchors = anchorCounts(violations)
   var ordered = toSeq(anchors.keys())
   ordered.sort()
@@ -724,6 +1053,15 @@ proc writeBaseline(path, compilerVersion: string; violations: seq[Violation])
     entry["fingerprint"] = %fp
     entry["count"] = %anchors[fp]
     anchorsJson.add entry
+  var negAnchors = negativeCounts(negativeContracts)
+  var negOrdered = toSeq(negAnchors.keys())
+  negOrdered.sort()
+  var negJson = newJArray()
+  for fp in negOrdered:
+    var entry = newJObject()
+    entry["fingerprint"] = %fp
+    entry["count"] = %negAnchors[fp]
+    negJson.add entry
   var byRule = newJObject()
   var counts = baselineByRule(violations)
   for r in AllRules:
@@ -734,9 +1072,16 @@ proc writeBaseline(path, compilerVersion: string; violations: seq[Violation])
   root["gate"] = %GateId
   root["scanned_root"] = %ScannedRoot
   root["compiler_version"] = %compilerVersion
+  root["source_head"] = %head
+  root["tree_digest"] = %treeDigest
+  root["modules_scanned"] = %modulesScanned
+  root["roots_probed"] = %rootsProbed
+  root["fragments_included"] = %fragments
   root["total_violations"] = %violations.len
   root["unique_fingerprints"] = %ordered.len
   root["by_rule"] = byRule
+  root["negative_contracts_total"] = %negativeContracts.len
+  root["negative_contracts"] = negJson
   root["fingerprints"] = anchorsJson
   let parent = path.parentDir()
   if parent.len > 0 and not dirExists(parent):
@@ -744,7 +1089,7 @@ proc writeBaseline(path, compilerVersion: string; violations: seq[Violation])
   writeFile(path, pretty(root, indent = 2) & "\n")
 
 proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: int;
-         updateBaseline: bool): int
+         updateBaseline, verbose: bool): int
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if nimExe.len == 0:
     warn("[" & GateId & "] INDETERMINATE: no Nim compiler found")
@@ -757,20 +1102,30 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
     warn("[" & GateId & "] INDETERMINATE: tree has no src/core: " & treeAbs)
     return 2
   let modules = collectModules(treeAbs, scanRoot)
+  if modules.len == 0:
+    warn("[" & GateId & "] INDETERMINATE: scan universe is empty: " & ScannedRoot)
+    return 2
+  let treeDigest = computeTreeDigest(treeAbs, modules)
+  let head = sourceHead(treeAbs)
   let probeRoot = getTempDir() / ("axiom_func_first_gate_" & $getCurrentProcessId())
   if dirExists(probeRoot):
     removeDir(probeRoot)
   createDir(probeRoot)
   var violations: seq[Violation]
+  var negativeContracts: seq[NegativeContract]
+  var rootsProbed = 0
+  var zeroCandidateRoots = 0
   var indeterminate = false
   var indetMsg = ""
   try:
     let (jobs, groupMap) = planProbes(treeAbs, modules, probeRoot)
-    let (ind, msg, found) = runProbes(treeAbs, nimExe, jobs, groupMap,
-                                      jobsMax, timeoutMs)
-    indeterminate = ind
-    indetMsg = msg
-    violations = found
+    rootsProbed = jobs.len
+    zeroCandidateRoots = jobs.countIt(it.candidateCount == 0)
+    let res = runProbes(treeAbs, nimExe, jobs, groupMap, jobsMax, timeoutMs)
+    indeterminate = res.indeterminate
+    indetMsg = res.message
+    violations = res.violations
+    negativeContracts = res.negativeContracts
   finally:
     try:
       removeDir(probeRoot)
@@ -779,33 +1134,68 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
   if indeterminate:
     warn("[" & GateId & "] INDETERMINATE: " & indetMsg)
     return 2
+  for rel in modules:
+    violations.add findUnapprovedCasts(rel, readFile(treeAbs / rel))
+  violations.sortViolations()
+  let fragments = modules.len - rootsProbed
+  if verbose:
+    for v in violations:
+      log("  observed " & ruleId(v.rule) & " " & v.file & ":" & $v.line &
+          " key=" & v.detailKey & " — " & v.detail)
+    for c in negativeContracts:
+      log("  negative-contract " & c.file & " symbol=" & c.name & " fp=" & c.fingerprint)
 
   if updateBaseline:
-    writeBaseline(baselinePath, compilerVersion, violations)
+    writeBaseline(baselinePath, compilerVersion, head, treeDigest, violations,
+                  negativeContracts, modules.len, rootsProbed, fragments)
     var anchors = anchorCounts(violations)
     log("[" & GateId & "] Baseline updated: " & BaselineRelPath)
     log("[" & GateId & "] Compiler: nim " & compilerVersion)
-    log("[" & GateId & "] Modules scanned: " & $modules.len)
+    log("[" & GateId & "] Modules scanned: " & $modules.len & " (roots probed: " &
+        $rootsProbed & ", fragments: " & $fragments & ", zero-candidate roots: " &
+        $zeroCandidateRoots & ")")
+    log("[" & GateId & "] Tree digest: " & treeDigest & " (source_head: " &
+        (if head.len > 0: head else: "unknown") & ")")
     log("[" & GateId & "] Violations anchored: " & $violations.len &
         " (" & $anchors.len & " unique fingerprints)")
     log("[" & GateId & "] By rule: " & ruleBreakdown(violations))
+    log("[" & GateId & "] Negative compilation contracts anchored: " &
+        $negativeContracts.len & " (" & $negativeCounts(negativeContracts).len &
+        " unique fingerprints)")
     return 0
 
-  let (anchors, loadError) = loadAnchors(baselinePath, compilerVersion)
-  if loadError.len > 0:
-    warn("[" & GateId & "] INDETERMINATE: " & loadError)
+  let loaded = loadAnchors(baselinePath, compilerVersion)
+  if loaded.error.len > 0:
+    warn("[" & GateId & "] INDETERMINATE: " & loaded.error)
     warn("[" & GateId & "] Generate it with: func_first_gate --update-baseline")
     return 2
 
-  let regressed = judge(violations, anchors)
+  var regressed = judge(violations, loaded.anchors)
+  let negObserved = negativeCounts(negativeContracts)
+  var negInfo = initTable[string, NegativeContract]()
+  for c in negativeContracts:
+    negInfo[c.fingerprint] = c
+  regressed.add judgeNegativeContracts(negObserved, loaded.negativeAnchors, negInfo)
+  regressed.sort(proc (a, b: Regressed): int {.raises: [].} =
+    result = cmp(a.file, b.file)
+    if result == 0: result = cmp(ruleId(a.rule), ruleId(b.rule))
+    if result == 0: result = cmp(a.fingerprint, b.fingerprint))
   log("[" & GateId & "] Compiler: nim " & compilerVersion)
-  log("[" & GateId & "] Modules scanned: " & $modules.len)
+  log("[" & GateId & "] Modules scanned: " & $modules.len & " (roots probed: " &
+      $rootsProbed & ", fragments: " & $fragments & ", zero-candidate roots: " &
+      $zeroCandidateRoots & ")")
+  log("[" & GateId & "] Tree digest: " & treeDigest & " (baseline: " &
+      (if loaded.treeDigest == treeDigest: "same" else: "changed") &
+      "; source_head: " & (if head.len > 0: head else: "unknown") &
+      ", baseline_head: " & (if loaded.sourceHead.len > 0: loaded.sourceHead else: "unknown") & ")")
   log("[" & GateId & "] Violations found: " & $violations.len & " (" &
       ruleBreakdown(violations) & ")")
-  log("[" & GateId & "] Baseline anchors: " & $anchors.len & " fingerprints")
+  log("[" & GateId & "] Negative compilation contracts observed: " &
+      $negativeContracts.len & " (anchored: " & $loaded.negativeAnchors.len & " fingerprints)")
+  log("[" & GateId & "] Baseline anchors: " & $loaded.anchors.len & " fingerprints")
 
   if regressed.len == 0:
-    log("[" & GateId & "] PASS: no new compiler-proven pure proc; debt does not increase.")
+    log("[" & GateId & "] PASS: no new compiler-proven pure proc, raises/escape violation, or broken contract; debt does not increase.")
     return 0
 
   log("[" & GateId & "] FAIL: " & $regressed.len & " func-first regression(s).")
@@ -818,9 +1208,11 @@ proc run(treeAbs, scanRoot, baselinePath, nimExe: string; jobsMax, timeoutMs: in
 proc main(): int
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var updateBaseline = false
+  var verbose = false
   var tree = ""
+  var baselinePath = ""
   var nimExe = ""
-  var jobsMax = min(4, max(1, countProcessors()))
+  var jobsMax = min(8, max(1, countProcessors()))
   var timeoutMs = DefaultTimeoutMs
   let params = commandLineParams()
   var i = 0
@@ -828,6 +1220,8 @@ proc main(): int
     let arg = params[i]
     if arg.startsWith("--tree="):
       tree = arg["--tree=".len .. ^1]
+    elif arg.startsWith("--baseline="):
+      baselinePath = arg["--baseline=".len .. ^1]
     elif arg.startsWith("--nim="):
       nimExe = arg["--nim=".len .. ^1]
     elif arg.startsWith("--jobs="):
@@ -844,12 +1238,19 @@ proc main(): int
       case arg
       of "--check": discard
       of "--update-baseline": updateBaseline = true
+      of "--verbose": verbose = true
       of "--tree":
         if i + 1 >= params.len:
           warn("[" & GateId & "] --tree requires a path argument")
           return 2
         inc i
         tree = params[i]
+      of "--baseline":
+        if i + 1 >= params.len:
+          warn("[" & GateId & "] --baseline requires a path argument")
+          return 2
+        inc i
+        baselinePath = params[i]
       of "--nim":
         if i + 1 >= params.len:
           warn("[" & GateId & "] --nim requires a path argument")
@@ -867,7 +1268,7 @@ proc main(): int
           return 2
       else:
         warn("[" & GateId & "] Unknown argument: " & arg)
-        warn("Usage: func_first_gate [--check | --update-baseline] [--tree <path>] [--nim <exe>] [--jobs <n>]")
+        warn("Usage: func_first_gate [--check | --update-baseline] [--tree <path>] [--baseline <path>] [--nim <exe>] [--jobs <n>] [--timeout <ms>]")
         return 2
     inc i
 
@@ -895,7 +1296,11 @@ proc main(): int
   if treeAbs.len == 0:
     warn("[" & GateId & "] INDETERMINATE: " & scanRoot)
     return 2
-  run(treeAbs, scanRoot, cwd / BaselineRelPath, nimExe, jobsMax, timeoutMs, updateBaseline)
+  if baselinePath.len == 0:
+    baselinePath = cwd / BaselineRelPath
+  elif not baselinePath.isAbsolute:
+    baselinePath = cwd / baselinePath
+  run(treeAbs, scanRoot, baselinePath, nimExe, jobsMax, timeoutMs, updateBaseline, verbose)
 
 when isMainModule:
   quit(main())

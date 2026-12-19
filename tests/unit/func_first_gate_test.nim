@@ -1,15 +1,16 @@
-## func_first_gate_test — judgment, attribution and ratchet logic of the
-## compiler-authority func-first gate.
+## func_first_gate_test — judgment, attribution, ratchet, baseline schema and
+## compiler-probe coverage of the compiler-authority func-first gate.
 ##
 ## The gate's authority is the Nim compiler's own effect system
-## (`std/effecttraits.hasNoSideEffects`). These tests cover the pure judgment
-## core (probe parsing, include-closure attribution, fingerprint
-## line-independence, count ratchet) and one end-to-end compiler probe against
-## an in-repo fixture module so the oracle path itself is exercised.
+## (`std/effecttraits.hasNoSideEffects` / `getRaisesList`). These tests cover
+## the pure judgment core, the baseline binding/schema, and an end-to-end
+## compiler-probe tree containing a zero-proc module, a broken zero-proc
+## module, a raising func, a cast(noSideEffect) proc, and an intentional
+## `{.error.}` poison stub (negative compilation contract).
 
-import std/[algorithm, os, osproc, sequtils, streams, strutils, tables,
+import std/[algorithm, json, os, osproc, sequtils, streams, strutils, tables,
             tempfiles, unittest]
-import tools/ci/func_first_gate
+import ci/func_first_gate
 
 const FixtureDir = currentSourcePath().parentDir() / ".." / "fixtures" / "func_first"
 
@@ -18,6 +19,24 @@ func v(rule: Rule, file: string, detailKey: string; line = 1): Violation =
 
 func idOf(rule: Rule, file, detailKey: string): string =
   fingerprint(v(rule, file, detailKey))
+
+func row(name, symKind: string; noSE = true; hasBody = true;
+         raises = ""; raisesPragma = "none"; nseCast = false;
+         defFile = "/tree/src/core/a.nim"; defLine = 1): OracleRow =
+  OracleRow(name: name, symKind: symKind, noSE: noSE, hasBody: hasBody,
+            defFile: defFile, defLine: defLine, raises: raises,
+            raisesPragma: raisesPragma, nseCast: nseCast)
+
+proc runCheck(tree, nimExe, driverPath, probeDir: string): (int, string) =
+  let pkgPaths = injectPackagePaths()
+  var args = oracleFlags(tree, nimExe, pkgPaths, probeDir)
+  args.add driverPath
+  let p = startProcess(nimExe, workingDir = tree, args = args,
+                       options = {poStdErrToStdOut, poUsePath})
+  let outp = p.outputStream.readAll()
+  let code = waitForExit(p)
+  p.close()
+  (code, outp)
 
 suite "func first gate — candidate enumeration":
   test "top-level proc names are extracted, operators included, duplicates collapsed":
@@ -39,48 +58,65 @@ suite "func first gate — candidate enumeration":
   test "a name that merely starts with 'proc' is not a declaration":
     check extractProcNames("procedureCall()\nprocessor = 1\n").len == 0
 
+  test "routine names include both proc and func for the raises audit":
+    let names = extractRoutineNames(
+      "proc alpha(): int = 1\n" &
+      "func beta(): int = 2\n" &
+      "func alpha(): int = 3\n")
+    check names == @["alpha", "beta"]
+
+  test "error-pragma stubs are recognized for proc, func and backtick operators":
+    let src = "proc normal(x: int): int = x\n" &
+              "proc poisonA*() {.error: \"no\".} = discard\n" &
+              "proc `=copy`*(a, b: int) {.error.} = discard\n" &
+              "proc multiLine*(x = 1) {.error: \"multi\".} =\n  discard\n" &
+              "func poisonFunc*() {.error.} = discard\n" &
+              "func `=sink`*(a, b: int) {.\n  error: \"wrapped\".}\n"
+    check extractErrorStubNames(src) == @["=copy", "=sink", "multiLine", "poisonA", "poisonFunc"]
+
 suite "func first gate — oracle row decoding":
-  test "a well-formed oracle row parses all fields":
-    let line = OraclePrefix & "pureOne\tnskProc\ttrue\ttrue\t/tree/src/core/a.nim\t12"
-    let (ok, row) = parseProbeLine(line)
+  test "a well-formed oracle row parses all nine fields":
+    let line = OraclePrefix & "pureOne\tnskProc\ttrue\ttrue\t/tree/src/core/a.nim\t12\tValueError\tnonempty\ttrue"
+    let (ok, r) = parseProbeLine(line)
     check ok
-    check row.name == "pureOne"
-    check row.symKind == "nskProc"
-    check row.noSE
-    check row.hasBody
-    check row.defFile == "/tree/src/core/a.nim"
-    check row.defLine == 12
+    check r.name == "pureOne"
+    check r.symKind == "nskProc"
+    check r.noSE
+    check r.hasBody
+    check r.defFile == "/tree/src/core/a.nim"
+    check r.defLine == 12
+    check r.raises == "ValueError"
+    check r.raisesPragma == "nonempty"
+    check r.nseCast
 
   test "malformed rows are rejected rather than guessed":
     check parseProbeLine("not an oracle row")[0] == false
     check parseProbeLine(OraclePrefix & "short\trow")[0] == false
+    check parseProbeLine(OraclePrefix & "a\tnskProc\ttrue\ttrue\t/t/a.nim\t1")[0] == false
 
   test "a non-numeric line number degrades to zero without losing the row":
-    let line = OraclePrefix & "f\tnskProc\ttrue\ttrue\t/tree/a.nim\tNaN"
-    let (ok, row) = parseProbeLine(line)
+    let line = OraclePrefix & "f\tnskProc\ttrue\ttrue\t/tree/a.nim\tNaN\t\tnone\tfalse"
+    let (ok, r) = parseProbeLine(line)
     check ok
-    check row.defLine == 0
+    check r.defLine == 0
 
   test "output with noise around oracle rows yields only oracle rows":
-    let output = "hint: something\n" & OraclePrefix & "a\tnskProc\ttrue\ttrue\t/t/a.nim\t1\n" &
-                 "warning: other\n"
+    let output = "hint: something\n" & OraclePrefix &
+                 "a\tnskProc\ttrue\ttrue\t/t/a.nim\t1\t\tnone\tfalse\nwarning: other\n"
     check parseOracleOutput(output, "/t").len == 1
 
   test "compiler-refused candidates are parsed as named skips":
-    let output = SkipPrefix & "`poison`\n" & OraclePrefix & "a\tnskProc\tfalse\ttrue\t/t/a.nim\t1\n"
+    let output = SkipPrefix & "`poison`\n" & OraclePrefix &
+                 "a\tnskProc\tfalse\ttrue\t/t/a.nim\t1\t\tnone\tfalse\n"
     check parseSkipNames(output) == @["poison"]
 
 suite "func first gate — compiler-authority classification":
-  test "only proc + body + compiler-proven no-side-effect is a violation":
+  test "only proc + body + compiler-proven no-side-effect is R1":
     let rows = @[
-      OracleRow(name: "pureProc", symKind: "nskProc", noSE: true, hasBody: true,
-                defFile: "/tree/src/core/a.nim", defLine: 3),
-      OracleRow(name: "impureProc", symKind: "nskProc", noSE: false, hasBody: true,
-                defFile: "/tree/src/core/a.nim", defLine: 4),
-      OracleRow(name: "alreadyFunc", symKind: "nskFunc", noSE: true, hasBody: true,
-                defFile: "/tree/src/core/a.nim", defLine: 5),
-      OracleRow(name: "forwardDecl", symKind: "nskProc", noSE: true, hasBody: false,
-                defFile: "/tree/src/core/a.nim", defLine: 6),
+      row("pureProc", "nskProc", defLine = 3),
+      row("impureProc", "nskProc", noSE = false, defLine = 4),
+      row("alreadyFunc", "nskFunc", defLine = 5),
+      row("forwardDecl", "nskProc", hasBody = false, defLine = 6),
     ]
     let hits = rowsToViolations(rows, "/tree", @["src/core/a.nim"])
     check hits.len == 1
@@ -89,20 +125,38 @@ suite "func first gate — compiler-authority classification":
     check hits[0].detailKey == "pureProc"
     check hits[0].line == 3
 
+  test "inferred non-empty raises without a contract is R3; explicit contract passes":
+    let rows = @[
+      row("pureRaisingProc", "nskProc", raises = "ValueError"),
+      row("inferredRaisingFunc", "nskFunc", raises = "ValueError"),
+      row("explicitRaisingFunc", "nskFunc", raises = "ValueError",
+          raisesPragma = "nonempty"),
+      row("cleanFunc", "nskFunc", raises = "", raisesPragma = "none"),
+    ]
+    let hits = rowsToViolations(rows, "/tree", @["src/core/a.nim"])
+    check hits.countIt(it.rule == rPureProc and it.detailKey == "pureRaisingProc") == 1
+    check hits.countIt(it.rule == rRaisesContract and it.detailKey == "pureRaisingProc") == 1
+    check hits.countIt(it.rule == rRaisesContract and it.detailKey == "inferredRaisingFunc") == 1
+    check hits.countIt(it.detailKey == "explicitRaisingFunc") == 0
+    check hits.countIt(it.detailKey == "cleanFunc") == 0
+
+  test "a proc using cast(noSideEffect) is never laundered into R1/R3":
+    let rows = @[
+      row("castedPureProc", "nskProc", nseCast = true, raises = "ValueError"),
+    ]
+    check rowsToViolations(rows, "/tree", @["src/core/a.nim"]) == []
+
   test "stdlib or imported definitions never leak into the violation set":
     let rows = @[
-      OracleRow(name: "stdHelper", symKind: "nskProc", noSE: true, hasBody: true,
-                defFile: "/opt/nim/lib/pure/os.nim", defLine: 10),
+      row("stdHelper", "nskProc", defFile = "/opt/nim/lib/pure/os.nim", defLine = 10),
     ]
     check rowsToViolations(rows, "/tree", @["src/core/a.nim"]) == []
 
   test "an included fragment's pure proc is attributed to the fragment file":
     let rows = @[
-      OracleRow(name: "fragPure", symKind: "nskProc", noSE: true, hasBody: true,
-                defFile: "/tree/src/core/frag.nim", defLine: 2),
+      row("fragPure", "nskProc", defFile = "/tree/src/core/frag.nim", defLine = 2),
     ]
-    let hits = rowsToViolations(rows, "/tree",
-                                @["src/core/root.nim", "src/core/frag.nim"])
+    let hits = rowsToViolations(rows, "/tree", @["src/core/root.nim", "src/core/frag.nim"])
     check hits.len == 1
     check hits[0].file == "src/core/frag.nim"
 
@@ -111,14 +165,43 @@ suite "func first gate — compiler-authority classification":
     check firstErrorLine(output) == "/t/a.nim(2, 3) Error: undeclared identifier: 'y'"
     check firstErrorLine("hint: clean\n") == ""
 
+suite "func first gate — escape hatch (R4)":
+  test "unapproved cast(noSideEffect) is reported; SEE + noSideEffect func passes":
+    let unapproved = "proc f(x: int): int =\n" &
+                     "  {.cast(noSideEffect).}:\n" &
+                     "    result = x\n"
+    let hits = findUnapprovedCasts("src/core/a.nim", unapproved)
+    check hits.len == 1
+    check hits[0].rule == rEscapeHatch
+    check hits[0].file == "src/core/a.nim"
+    let approved = "func f(x: int): int {.noSideEffect.} =\n" &
+                   "  ## [SEE: approved structural escape]\n" &
+                   "  {.cast(noSideEffect).}:\n" &
+                   "    result = x\n"
+    check findUnapprovedCasts("src/core/a.nim", approved) == []
+
+  test "a cast inside a plain func without explicit noSideEffect is unapproved":
+    let src = "func f(x: int): int =\n" &
+              "  ## [SEE: incomplete approval]\n" &
+              "  {.cast(noSideEffect).}:\n" &
+              "    result = x\n"
+    check findUnapprovedCasts("src/core/a.nim", src).len == 1
+
 suite "func first gate — probe source generation":
-  test "the probe includes the target, imports strutils, and guards each name":
+  test "the probe includes the target and imports raises/cast inspection":
     let src = buildProbeSource("../src/core/a.nim", @["alpha", "`+`"])
     check "include \"../src/core/a.nim\"" in src
     check "import std/strutils" in src
+    check "getRaisesList" in src
+    check "nseCastIn" in src
     check "when declared(`alpha`):" in src
     check "when compiles(auditOne(`alpha`)):" in src
     check "auditSkip(`alpha`)" in src
+
+  test "an empty candidate list still emits a probe that includes the module":
+    let src = buildProbeSource("../src/core/zero.nim", @[])
+    check "include \"../src/core/zero.nim\"" in src
+    check "when declared" notin src
 
 suite "func first gate — fingerprint identity":
   test "fingerprint is line-independent and path-normalized":
@@ -130,6 +213,15 @@ suite "func first gate — fingerprint identity":
   test "rule and detail key are part of identity":
     check idOf(rPureProc, "a.nim", "f") != idOf(rPureProc, "a.nim", "g")
     check idOf(rPureProc, "a.nim", "module") != idOf(rUnjudgeable, "a.nim", "module")
+    check idOf(rRaisesContract, "a.nim", "f") != idOf(rPureProc, "a.nim", "f")
+
+  test "negative-contract fingerprint is distinct and path-normalized":
+    check negativeFingerprint("src/core/p.nim", "poison") ==
+          negativeFingerprint("src\\core\\p.nim", "poison")
+    check negativeFingerprint("src/core/p.nim", "poison") !=
+          negativeFingerprint("src/core/p.nim", "other")
+    check negativeFingerprint("src/core/p.nim", "poison") !=
+          idOf(rUnjudgeable, "src/core/p.nim", "symbol:poison")
 
   test "foldPath strips the tree prefix and keeps relative paths stable":
     check foldPath("/tree", "/tree/src/core/a.nim") == "src/core/a.nim"
@@ -142,7 +234,6 @@ suite "func first gate — count ratchet":
     let r = judge(@[v(rPureProc, "src/core/a.nim", "new")], cleanAnchors)
     check r.len == 1
     check r[0].observed == 1
-    check r[0].anchored == 0
 
   test "observed equal to anchored passes; below anchored passes too":
     let fp = idOf(rPureProc, "src/core/a.nim", "f")
@@ -177,42 +268,119 @@ suite "func first gate — count ratchet":
     check ja.mapIt(it.fingerprint) == jb.mapIt(it.fingerprint)
     check ja[0].file == "a.nim"
 
-suite "func first gate — end-to-end compiler probe":
-  ## The judge is the compiler itself. Run the built-in probe machinery over
-  ## the fixture module (a pure proc, an impure proc and a func) and demand
-  ## exactly the compiler's verdict, not a text heuristic.
-  test "the compiler probe classifies the fixture by its effect system":
-    let tree = createTempDir("axiom_func_first_test_", "")
+suite "func first gate — negative compilation contracts":
+  test "exact anchored poison stubs pass; missing or new contracts fail":
+    let fp = negativeFingerprint("src/core/p.nim", "poison")
+    var observed = initTable[string, int]()
+    var anchors = initTable[string, int]()
+    var info = initTable[string, NegativeContract]()
+    observed[fp] = 1
+    anchors[fp] = 1
+    info[fp] = NegativeContract(fingerprint: fp, file: "src/core/p.nim", name: "poison")
+    check judgeNegativeContracts(observed, anchors, info) == []
+    check judgeNegativeContracts(initTable[string, int](), anchors, info).len == 1
+    let extra = judgeNegativeContracts(observed, initTable[string, int](), info)
+    check extra.len == 1
+    check extra[0].rule == rNegativeContract
+    check extra[0].observed == 1
+    check extra[0].anchored == 0
+
+suite "func first gate — baseline schema and determinism":
+  test "canonical baseline is byte-identical, binds provenance, and validates":
+    let dir = createTempDir("axiom_func_first_base_", "")
+    try:
+      let violations = @[
+        v(rPureProc, "src/core/a.nim", "f", 10),
+        v(rRaisesContract, "src/core/a.nim", "f", 10),
+        v(rEscapeHatch, "src/core/b.nim", "cast(noSideEffect)", 7),
+      ]
+      let fp = negativeFingerprint("src/core/p.nim", "poison")
+      let negs = @[NegativeContract(fingerprint: fp, file: "src/core/p.nim",
+                                    name: "poison", line: 1)]
+      let p1 = dir / "b1.json"
+      let p2 = dir / "b2.json"
+      writeBaseline(p1, "2.2.10", "0123abcd", "deadbeef", violations, negs, 10, 8, 2)
+      writeBaseline(p2, "2.2.10", "0123abcd", "deadbeef", violations, negs, 10, 8, 2)
+      check readFile(p1) == readFile(p2)
+      let loaded = loadAnchors(p1, "2.2.10")
+      check loaded.error == ""
+      check loaded.sourceHead == "0123abcd"
+      check loaded.treeDigest == "deadbeef"
+      check loaded.anchors.len == 3
+      check loaded.negativeAnchors[fp] == 1
+      check loadAnchors(p1, "2.2.11").error.len > 0
+      var node = parseJson(readFile(p1))
+      node["total_violations"] = %999
+      writeFile(p1, $node)
+      check loadAnchors(p1, "2.2.10").error.len > 0
+    finally:
+      removeDir(dir)
+
+suite "func first gate — end-to-end compiler probe tree":
+  ## Compiler-probe a fixture tree that exercises zero-proc coverage, negative
+  ## compilation contracts, raises-contract classification and the escape
+  ## hatch exclusion in one run.
+  test "probes cover every root, classify poison as contract, and reject broken zero-proc module":
+    let tree = createTempDir("axiom_func_first_tree_", "")
     try:
       createDir(tree / "src" / "core" / "lint")
       writeFile(tree / "src" / "core" / "lint" / "discard_result_linter.nim",
                 "# empty linter stand-in for the isolated fixture tree\n")
+      var modules: seq[string]
       for f in walkDir(FixtureDir):
         if f.path.endsWith(".nim"):
-          copyFile(f.path, tree / "src" / "core" / extractFilename(f.path))
+          let name = extractFilename(f.path)
+          copyFile(f.path, tree / "src" / "core" / name)
+          modules.add "src/core/" & name
+      modules.add "src/core/zero_proc_module.nim"
+      modules.sort()
+      modules = modules.deduplicate()
       let nimExe = getCurrentCompilerExe()
-      let want = extractProcNames(readFile(FixtureDir / "sample_module.nim"))
-      let probeDir = tree / ".probe"
-      createDir(probeDir)
-      let targetAbs = tree / "src" / "core" / "sample_module.nim"
-      let includeRel = relativePath(targetAbs, probeDir).replace('\\', '/')
-      writeFile(probeDir / "probe.nim", buildProbeSource(includeRel, want))
-      writeFile(probeDir / "driver.nim", "import probe\n")
-      let pkgPaths = injectPackagePaths()
-      var args = oracleFlags(tree, nimExe, pkgPaths, probeDir / "nc")
-      args.add probeDir / "driver.nim"
-      let p = startProcess(nimExe, workingDir = tree, args = args,
-                           options = {poStdErrToStdOut, poUsePath})
-      let outp = p.outputStream.readAll()
-      discard waitForExit(p)
-      p.close()
-      let rows = parseOracleOutput(outp, tree)
-      let hits = rowsToViolations(rows, tree, @["src/core/sample_module.nim"])
-      check rows.len == 2
-      check hits.len == 1
-      check hits[0].rule == rPureProc
-      check hits[0].file == "src/core/sample_module.nim"
-      check hits[0].detailKey == "pureAdd"
-      check rows.anyIt(it.name == "impureLog" and not it.noSE)
+      let probeRoot = tree / ".probes"
+      createDir(probeRoot)
+      let (jobs, groupMap) = planProbes(tree, modules, probeRoot)
+      check jobs.len == modules.len
+      check jobs.anyIt(it.relPath == "src/core/zero_proc_module.nim")
+      check jobs.anyIt(it.relPath == "src/core/broken_zero_module.nim")
+      let res = runProbes(tree, nimExe, jobs, groupMap, 4, 120_000)
+      check not res.indeterminate
+      check res.violations.countIt(it.rule == rPureProc and
+            it.file == "src/core/sample_module.nim" and it.detailKey == "pureAdd") == 1
+      check res.violations.countIt(it.rule == rUnjudgeable and
+            it.file == "src/core/broken_zero_module.nim") == 1
+      check res.violations.countIt(it.rule == rRaisesContract and
+            it.detailKey == "inferredRaisingFunc") == 1
+      check res.violations.countIt(it.rule == rRaisesContract and
+            it.detailKey == "explicitRaisingFunc") == 0
+      check res.violations.countIt(it.rule == rRaisesContract and
+            it.detailKey == "pureRaisingProc") == 1
+      check res.violations.countIt(it.file == "src/core/zero_proc_module.nim") == 0
+      check res.violations.countIt(it.file == "src/core/cast_module.nim") == 0
+      check res.violations.countIt(it.file == "src/core/poison_module.nim" and
+            it.rule == rUnjudgeable) == 0
+      check res.violations.countIt(it.file == "src/core/poison_module.nim" and
+            it.rule == rPureProc and it.detailKey == "normalPure") == 1
+      check res.negativeContracts.len == 1
+      check res.negativeContracts[0].name == "poisonStub"
+      check res.negativeContracts[0].file == "src/core/poison_module.nim"
+      check res.negativeContracts[0].fingerprint ==
+            negativeFingerprint("src/core/poison_module.nim", "poisonStub")
+
+      # The allowed-use half is above (poison_module probe compiled, result 0).
+      # Forbidden-use half: using the poison stub MUST fail to compile with
+      # the intended diagnostic (negative compilation contract).
+      let negDir = tree / ".neg"
+      createDir(negDir)
+      let poisonPath = (tree / "src" / "core" / "poison_module.nim").replace('\\', '/')
+      writeFile(negDir / "driver.nim",
+                "include \"" & poisonPath & "\"\n" &
+                "when declared(poisonStub):\n" &
+                "  discard poisonStub()\n")
+      let (negCode, negOut) = runCheck(tree, nimExe, negDir / "driver.nim", negDir / "nc")
+      check negCode != 0
+      check "func_first fixture poison stub must not compile" in negOut
+
+      let castSrc = readFile(tree / "src" / "core" / "cast_module.nim")
+      check findUnapprovedCasts("src/core/cast_module.nim", castSrc).len == 1
     finally:
       removeDir(tree)
