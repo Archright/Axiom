@@ -43,6 +43,7 @@ import verification/subject_store
 import verification/subject_continuity_writer
 import verification/verification_subject
 import core/trusted/trust_commit
+import core/trusted/trust_authority_spec
 
 when fileExists("src/generated/build_env.nim"):
   import generated/build_env
@@ -993,6 +994,53 @@ proc runWitnessOnlyCli(parsed: AttestCliArgs): int {.raises: [CatchableError], a
     " tool " & b[0 ..< 12] &
     " run " & parsed.runId & "/" & parsed.runAttempt
   return 0
+const
+  ExecutorActionBlobRelPath = ".github/actions/setup-axiom-toolchain/action.yml"
+
+proc enforceExecutorMembership(root: string): tuple[code: int; message: string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Issuance-time TrustedExecutorSet gate (ADR-0021 D7 / ADR-0025 Amendment B).
+  ## The live setup-axiom-toolchain action blob hashed from the B checkout
+  ## root must be a member of the trusted executor set read from the SAME B
+  ## checkout root (config/executor_authority.json). The PR head is never a
+  ## trust input; any unusable trust basis is fail-closed (verdict 2), and
+  ## verdict 0 is the only admitting outcome. `git hash-object` hashes the
+  ## working-tree file content; it performs no history/parent access
+  ## (https://git-scm.com/docs/git-hash-object, depth-1 safe).
+  try:
+    if root.len == 0 or not dirExists(root):
+      return (2, ExecutorMembershipPrefix & "main root '" & root &
+        "' is not a directory")
+    let configPath = root / ExecutorAuthorityConfigRel
+    if not fileExists(configPath):
+      return (2, ExecutorMembershipPrefix & "trusted-set file missing: " &
+        configPath)
+    var configText: string
+    try:
+      configText = readFile(configPath)
+    except CatchableError as e:
+      return (2, ExecutorMembershipPrefix & "trusted-set read failed: " &
+        configPath & " (" & e.msg & ")")
+    let actionPath = root / ExecutorActionBlobRelPath
+    if not fileExists(actionPath):
+      return (2, ExecutorMembershipPrefix & "executor action blob missing: " &
+        actionPath)
+    var hashOut = ""
+    var hashCode = 1
+    try:
+      (hashOut, hashCode) = runGitEx(findRealGit(),
+        "hash-object " & ExecutorActionBlobRelPath, workingDir = root)
+    except CatchableError as e:
+      return (2, ExecutorMembershipPrefix &
+        "executor action blob hash failed: " & e.msg)
+    if hashCode != 0:
+      return (2, ExecutorMembershipPrefix &
+        "executor action blob hash failed: exit " & $hashCode)
+    let verdict = executorMembershipFromText(configText, configPath,
+      hashOut.strip())
+    return (verdict.code, verdict.message)
+  except CatchableError as e:
+    return (2, ExecutorMembershipPrefix & "membership gate raised: " & e.msg)
+
 proc runSignWitnessCli(parsed: AttestCliArgs): int {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## usage: ax cert attest --sign <witness-file> (DEBT#464 S4 Phase 1a)
   ## Verify → normalize → reconstruct the canonical certificate representation →
@@ -1016,6 +1064,10 @@ proc runSignWitnessCli(parsed: AttestCliArgs): int {.raises: [CatchableError], a
     bundle = parsedRes.get
   except Exception as e:
     logError("cert_cli", "attest --sign: witness parse raised: " & e.msg & " (fail-closed)")
+    return 1
+  let memberGate = enforceExecutorMembership(repoRootForPath(getCurrentDir()))
+  if memberGate.code != 0:
+    logError("cert_cli", "attest --sign: " & memberGate.message)
     return 1
   let signRes =
     try: signWitness(bundle, defaultAttestationOptions().certDir)
@@ -1086,6 +1138,10 @@ proc runAttestCli(args: seq[string]): int {.raises: [CatchableError], axiomEffec
     return runWitnessOnlyCli(parsed)
   if parsed.mode == amSign:
     return runSignWitnessCli(parsed)
+  let memberGate = enforceExecutorMembership(repoRootForPath(getCurrentDir()))
+  if memberGate.code != 0:
+    logError("cert_cli", "attest: " & memberGate.message)
+    return 1
   let loadedRes = loadAttestInputs(parsed)
   if loadedRes.isErr:
     logError("cert_cli", "attest: " & loadedRes.error)

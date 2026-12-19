@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "fingerprint": "ba0498271c30d81371eeed7f6d0d171889244084f8019b1ba13d411f015863b1",
+  "fingerprint": "528882e6f403e50a83278cdab563086a7faeee17d7cc67bb7ed0cf0d01e807c9",
   "generatedBy": "tools/sync_decisions.nim",
   "nodes": [
     {
@@ -1322,6 +1322,30 @@
       "dependsOn": [],
       "status": "accepted",
       "date": "v33"
+    },
+    {
+      "id": "DECISION-0841",
+      "category": "architecture",
+      "title": "TrustedExecutorSet OID validation is a pure fail-closed predicate shared by the mint gate and checker",
+      "rationale": "TrustedExecutorSet OID validation is a pure fail-closed predicate shared by the mint gate and checker",
+      "files": [
+        "src/core/trusted/trust_authority_spec.nim"
+      ],
+      "dependsOn": [],
+      "status": "accepted",
+      "date": "v121"
+    },
+    {
+      "id": "DECISION-0842",
+      "category": "architecture",
+      "title": "TrustedExecutorSet membership judgment is a pure fail-closed predicate shared by the mint gate and checker",
+      "rationale": "TrustedExecutorSet membership judgment is a pure fail-closed predicate shared by the mint gate and checker",
+      "files": [
+        "src/core/trusted/trust_authority_spec.nim"
+      ],
+      "dependsOn": [],
+      "status": "accepted",
+      "date": "v121"
     },
     {
       "id": "DECISION-HELPERS-1",

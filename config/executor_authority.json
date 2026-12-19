@@ -56,6 +56,17 @@
 //                  eb48f902745f53e96285d33876ccf2075519add6. E5 enters the set
 //                  (same-diff registration, PR #87/#100 precedent); 31cd390d
 //                  stays for grandfathering.
+//   PR (E6 -- action blob re-registration, DEBT#484 / issue #690, 2026-12-19):
+//                  the live setup-axiom-toolchain action blob is
+//                  72523a3a4ae8b1ab6644c9927306fb98d86501af
+//                  (git hash-object .github/actions/setup-axiom-toolchain/action.yml).
+//                  E6 enters the set (same-diff registration precedent); the
+//                  historical entries stay for grandfathering. The issuance-time
+//                  membership gate reads this set from the B (main) checkout and
+//                  compares the live action blob against it, so an unregistered
+//                  live executor is refused fail-closed. Policy v121 moved this
+//                  path from FROZEN to CONTROLLED so the re-anchor can land as
+//                  the body of the two-step trust-surface change.
 {
   "schemaVersion": 1,
   "policyId": "axiom-executor-authority-v1",
@@ -67,6 +78,7 @@
     "fdf64839988461a4d7c1bf211bb77e0a60c0d75e",
     "5ed8e1080e8092ad28129e1ef2aa657771fe036b",
     "31cd390def1a9fbbfabd425728851ace05c67bd8",
-    "eb48f902745f53e96285d33876ccf2075519add6"
+    "eb48f902745f53e96285d33876ccf2075519add6",
+    "72523a3a4ae8b1ab6644c9927306fb98d86501af"
   ]
 }
