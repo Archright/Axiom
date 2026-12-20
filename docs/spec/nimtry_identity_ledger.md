@@ -116,7 +116,7 @@ The only accepted schema is `nimtry.baseline.v3` with version `3`:
       "id": "sha256 identity",
       "rule": "SOLID",
       "family": "soc-surface-area",
-      "file": "src/example.nim",
+      "file": "src/core/utils/repo_root.nim",
       "subject": "function:example@1",
       "severity": "warning",
       "anchor_count": 1,
