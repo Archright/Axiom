@@ -251,7 +251,7 @@ proc signCertificatePayload*(certNode: JsonNode): Result[AttestedSignature, stri
   except CatchableError as e:
     err("attestation: signing failed: " & e.msg)
 
-proc signAttestationMessage*(message: string): Result[AttestedSignature, string] {.raises: [], axiomDecision.} =
+func signAttestationMessage*(message: string): Result[AttestedSignature, string] {.raises: [], axiomDecision.} =
   ## Deterministic Ed25519 signature over an arbitrary domain-separated
   ## message using the existing pinned Axiom attestation key. Same honesty
   ## boundary as certificates: integrity-only, not producer authentication.
