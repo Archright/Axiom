@@ -37,6 +37,7 @@ import core/trusted/assurance_profile  ## S2: VerificationOutcomeRef (clProved c
 
 import verification/certificate_identity
 import verification/certificate_manager
+import verification/counterexample_replay
 import verification/cert_vault_role
 import verification/obligation/obligation_ir
 import verification/obligation/kernel_acceptance_authority
@@ -263,6 +264,19 @@ proc attachWorkUnitIdentity(
 
 type CertificateWriteObserver* = proc(unitId, commitId, body, journalDigest: string) {.raises: [], gcsafe, tags: [].}
 
+proc validateNegativeWitness(verifiedClaim: Option[VerifiedClaim];
+    counterExample: seq[string]) {.raises: [CatchableError].} =
+  ## Negative certificate consistency gate: a clDisproved claim must carry the
+  ## schema-valid replay-agreed PROPOSITION_DISPROVED witness that justifies
+  ## its certRed status; absence or malformation refuses the mint fail-closed.
+  if verifiedClaim.isSome and verifiedClaim.get().outcome == clDisproved:
+    if counterExample.len == 0:
+      raise newException(CatchableError, "negative certificate gate: clDisproved claim without counterExample payload")
+    let witnessProblem = propositionDisprovedPayloadProblem(counterExample)
+    if witnessProblem.len > 0:
+      raise newException(CatchableError,
+        "negative certificate gate: invalid PROPOSITION_DISPROVED witness: " & witnessProblem)
+
 proc writeCertificateFromUapResult*(
   certDir: string;
   modulePath: string;
@@ -345,12 +359,9 @@ proc writeCertificateFromUapResult*(
     # outcome REQUIRES canonical evidence backing this run. Mismatch = reject.
     if verifiedClaim.isSome and verifiedClaim.get().outcome == clProved and ev.isNone:
       raise newException(CatchableError, "S2 consistency gate: clProved claim without CanonicalLeanEvidence")
-    # Negative certificate consistency gate: a clDisproved claim must carry the
-    # replay-agreed PROPOSITION_DISPROVED payload that justifies its certRed
-    # status; accepting the claim without the witness would mint a red
-    # certificate with no bindable counterexample.
-    if verifiedClaim.isSome and verifiedClaim.get().outcome == clDisproved and counterExample.len == 0:
-      raise newException(CatchableError, "negative certificate gate: clDisproved claim without counterExample payload")
+    # Negative certificate consistency gate (helper keeps this writer within
+    # its anchored effective-SLOC surface).
+    validateNegativeWitness(verifiedClaim, counterExample)
     # Effective KAA: explicit param wins; evidence carries the same KAA.
     let kaaEff = if kaa.isSome: kaa elif ev.isSome: some(ev.get().kaa)
                  else: none(KernelAcceptanceAttestation)

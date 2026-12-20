@@ -461,6 +461,7 @@ func rustReplayRecordPayload*(record: RustReplayRecord): seq[string] {.raises: [
   result.add("replay.rustProfile=" & record.rustProfile)
   result.add("replay.rustComponents=" & record.rustComponents.join(","))
   result.add("replay.rustDeclaredPin=" & record.declaredPin)
+  result.add("replay.compileProfile=" & record.compileProfile)
   result.add("replay.hostPlatform=" & record.hostPlatform)
   let commandDigest = sha256Hex(record.compileCommand)
   result.add("replay.commandDigest=" & commandDigest)
@@ -1015,7 +1016,15 @@ proc replayConfirmedRustDisproof*(subjectRepoRoot: string; sourcePath: string;
     let pcSmt = irExprToSmt(pc)
     propertySmt = if propertySmt.len == 0: pcSmt
                   else: "(and " & propertySmt & " " & pcSmt & ")"
-  result.payload = inputLiteralsPayload(paramNames, replayInputs) &
+  var callLiterals: seq[string] = @[]
+  for i, lit in replayInputs:
+    let isBool = i < paramBool.len and paramBool[i]
+    let rendered = if isBool: rustHarnessLiteral(lit, true) else: lit
+    callLiterals.add(if rendered.len > 0: rendered else: lit)
+  result.payload = witnessEnvelopePayload(WitnessAdapterRust, subjectRepoRoot,
+                     sourcePath, funcDef.name, paramNames, callLiterals,
+                     "none") &
+                   inputLiteralsPayload(paramNames, replayInputs) &
                    @["propertyViolated=" & propertySmt] &
                    rustReplayRecordPayload(replay)
 
