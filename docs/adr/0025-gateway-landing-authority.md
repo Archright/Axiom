@@ -1781,3 +1781,23 @@ configuration; the prior text is unchanged.
   and `cd /tmp/btree`, that all three binaries are copied to
   `$GITHUB_WORKSPACE/bin/`, and that the selector invocation consumes
   `bin/impact-closure`.
+
+
+## Amendment A30 (2026-12-20)
+
+**Scope**: finite amendment of A2 (i) for the Lean sorry-gate fail-closed rotation. This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: `src/core/judge/lean_replay.nim` is a trusted-closure member. Its `sorryGateValid(sectionPresent, axioms)` helper currently returns true when the `#print axioms` dependency section is absent, so a successful Lean compile whose observation is missing is accepted by `runLeanReplay`. Closing that section-absent fail-open requires a ROTATION delta whose non-closure companions are the aligned contract document and its native unit contract. The closure member itself, `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), and `tests/cli/test_merge_cli.nim` (A2 companion) are already admitted.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following two paths:
+
+   - `docs/spec/lean_sorry_gate.md` (the contract records the fail-closed rule that an absent observation rejects).
+   - `tests/unit/lean_replay_sorry_gate_test.nim` (the native unit contract asserts section-absent rejection and malformed-section rejection).
+
+2. **Scope bound**: this authorizes two exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A30 suite in `tests/cli/test_merge_cli.nim` exercises the Lean sorry-gate delta and rejects same-directory, exact-prefix, and sibling companions with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A30 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A29 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-20. Basis: the owner's session-level authorization on 2026-12-20 to resolve all remaining open Axiom issues autonomously, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
