@@ -58,7 +58,7 @@ proc hydrateVerifiedSetFromClaims*(claimsDir: string): tuple[store: ClaimStore, 
         result.store.claims[subjectId] = claim
       result.verified = buildVerifiedSetFromClaims(result.store)
   except CatchableError:
-    discard
+    discard  # axiom:best-effort(ioboundary catch)
 
 func isLegacyFree*(store: ClaimStore): bool {.raises: [].} =
   true
