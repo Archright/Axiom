@@ -5,6 +5,7 @@ import std/json
 import std/os
 import std/options
 import std/strutils
+import std/sequtils
 import core/crypto/hash_kernel
 import core/trusted/layer_declaration
 import core/trusted/specification_artifact
@@ -15,6 +16,7 @@ import core/trusted/claim_projection
 import core/trusted/trust_commit
 import core/utils/io_utils
 import verification/cert_writer
+import infrastructure/certificate_attestation
 import verification/canonical_json
 
 template withHermeticJournalRoot(dir: string; body: untyped) =
@@ -29,6 +31,19 @@ template withHermeticJournalRoot(dir: string; body: untyped) =
   finally:
     if prevStateDir.len > 0: putEnv("AXIOM_STATE_DIR", prevStateDir)
     else: delEnv("AXIOM_STATE_DIR")
+
+proc disprovedClaim(): VerifiedClaim =
+  ## A claim whose outcome is clDisproved - legacyProjection renders "certRed".
+  ## The negative certificate gate requires a replay-agreed counterExample payload.
+  let s = SpecificationArtifact(canonicalSpecIR: @["(>= result x)"], origin: soExplicit,
+                                ruleId: "s", ruleVersion: "v1")
+  var ctx = ClaimContext(
+    subjectId: "src/mod.nim::f", sourceIdentity: "h", specification: s,
+    semanticProfileId: "SPV1", obligationGenerated: true, supported: true,
+    dependenciesSatisfied: true, proofSignal: psCounterexample, policyId: "apV1")
+  ctx.evidenceBundle.specificationArtifact = s
+  ctx.evidenceBundle.facts.solver.solverIdentity = "z3"
+  deriveClaim(ctx, apV1)
 
 proc noSpecClaim(): VerifiedClaim =
   ## A claim whose outcome is clNoSpecification (MINED spec => no authorized spec).
@@ -122,6 +137,59 @@ proc main() =
     doAssert foundUapCommit, "journal includes batch-uap-loop commit"
     doAssert foundV2Commit, "journal includes v2-verified commit"
   echo "  OK: claim-authoritative status + TrustCommit journal"
+
+  # Negative certificate: clDisproved without a witness is refused fail-closed;
+  # with the replay-agreed payload it is serialized inside the signed cert.
+  let negTmp = getTempDir() / "ax_writer_neg" & $getCurrentProcessId()
+  try:
+    removeDir(negTmp)
+  except CatchableError:
+    # axiom:best-effort(cleanup of a temp directory from an earlier run; outcome asserted below)
+    discard
+  discard existsOrCreateDirOpt(negTmp)
+  let dclaim = disprovedClaim()
+  doAssert dclaim.outcome == clDisproved
+  var negLog: seq[string] = @[]
+  withHermeticJournalRoot(negTmp):
+    let refusedOk = writeCertificateFromUapResult(
+      certDir = negTmp, modulePath = "src/mod.nim", functionName = "f",
+      sourceCode = "func f(x:int):int = x", leanKernelVerified = false,
+      smtlib2 = "(set-logic QF_BV)", solverStatus = "sat", logLines = negLog,
+      irHash = "neghash123", verifiedClaim = some(dclaim),
+      semanticProfileId = "SPV1")
+    doAssert not refusedOk,
+      "clDisproved without counterExample must be refused fail-closed"
+    doAssert negLog.anyIt("negative certificate gate" in it),
+      "refusal must be logged: " & negLog.join("; ")
+    doAssert not fileExists(negTmp / "neghash123.json"),
+      "refused negative certificate must not be persisted"
+    let negPayload = @["input.x=3", "propertyViolated=(>= result 4)",
+                       "replay.verdict=rvAgree"]
+    let wrote = writeCertificateFromUapResult(
+      certDir = negTmp, modulePath = "src/mod.nim", functionName = "f",
+      sourceCode = "func f(x:int):int = x", leanKernelVerified = false,
+      smtlib2 = "(set-logic QF_BV)", solverStatus = "sat", logLines = negLog,
+      irHash = "neghash123", verifiedClaim = some(dclaim),
+      semanticProfileId = "SPV1", counterExample = negPayload)
+    doAssert wrote, "clDisproved with counterExample must write"
+    let negCert = parseFile(negTmp / "neghash123.json")
+    doAssert negCert["status"].getStr == "certRed"
+    doAssert negCert["counterExample"].kind == JArray
+    doAssert negCert["counterExample"].len == negPayload.len
+    for i, line in negPayload:
+      doAssert negCert["counterExample"][i].getStr == line
+    doAssert verifyCertificateAttestation(negCert).ok,
+      "negative certificate attestation must verify over the full payload"
+    var tampered = negCert.copy()
+    tampered["counterExample"] = %*["input.x=999", "propertyViolated=(>= result 4)", "replay.verdict=rvAgree"]
+    doAssert not verifyCertificateAttestation(tampered).ok,
+      "tampering the counterExample payload must break the attestation"
+  echo "  OK: negative certificate gate + signed counterExample payload"
+  try:
+    removeDir(negTmp)
+  except CatchableError:
+    # axiom:best-effort(temp dir teardown is cleanup; test outcome already asserted above)
+    discard
   try:
     removeDir(tmp)
   except CatchableError:

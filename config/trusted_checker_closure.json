@@ -3499,12 +3499,12 @@
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fda3648f4b8df8468f1855cba7ac422e6007b0b7"
+      "sha": "9936c5bc23e2f742f6a0afa01efd71c2794e90f6"
     },
     "src/verification/batch_uap/loop_driver.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3309f55827f51c73135f0e4509d5343c5a9cac9f"
+      "sha": "d98e0fbb68a2987c6fa1c22da829baa6af4afe2a"
     },
     "src/verification/batch_uap/loop_topology.nim": {
       "mode": "100644",
@@ -3539,7 +3539,7 @@
     "src/verification/batch_uap/stages.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "097e3b88953e6fd44322b8e40671cbc00c838ad2"
+      "sha": "bb55ff0c9487bbee0819629a0e0d5d4ada7324ba"
     },
     "src/verification/batch_uap/unsat_core_cache.nim": {
       "mode": "100644",
@@ -3584,7 +3584,7 @@
     "src/verification/cert_writer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0f9499763e18b6eeec02ed6f83192e07dc38b83f"
+      "sha": "45fb2d79b793227da6073ff4de7fe93388ea6665"
     },
     "src/verification/certificate_eligibility.nim": {
       "mode": "100644",
