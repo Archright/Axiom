@@ -4399,14 +4399,14 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "tuple[certPath, projectRoot: string; kernelMode: bool; err: string]",
+      "leanType": "tuple[certPath, projectRoot: string; kernelMode: bool; independentMode: bool; err: string]",
       "module": "src/cli/cert_cli.nim",
       "name": "parseCertVerifyArgs",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "tuple[certPath, projectRoot: string; kernelMode: bool; err: string]",
+      "returnType": "tuple[certPath, projectRoot: string; kernelMode: bool; independentMode: bool; err: string]",
       "smtSort": "Int",
       "typeCategory": "object"
     },
