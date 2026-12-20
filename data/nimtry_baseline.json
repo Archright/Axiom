@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-20T20:37:47+09:00",
-  "total_violations": 633,
-  "unique_identities": 610,
+  "created": "2026-12-20T21:59:30+09:00",
+  "total_violations": 634,
+  "unique_identities": 611,
   "by_severity": {
-    "warning": 512,
+    "warning": 513,
     "error": 121
   },
   "violations": [
@@ -3121,6 +3121,23 @@
         "occurrences": 2
       },
       "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/orphan_probe_gate.nim:2 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
+    },
+    {
+      "id": "2268461940b14174e6db695779dfe8ead5f91d579154baa347087577452b8c60",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "family": "hygiene-when-isMainModule-in-test",
+      "file": "tests/unit/test_d2_persist.nim",
+      "subject": "when-isMainModule",
+      "severity": "warning",
+      "anchor_count": 1,
+      "measurement": {
+        "metric": "occurrences",
+        "observed": 1.0,
+        "direction": "higher_is_worse",
+        "unit": "occurrences",
+        "occurrences": 1
+      },
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_d2_persist.nim:190 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
     },
     {
       "id": "cc4f2a3862a1ad6943f5409e03bb526301fbab65bebe31a73bd4467e9209dd97",
