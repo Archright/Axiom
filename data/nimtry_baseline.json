@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-21T03:47:01+09:00",
-  "total_violations": 325,
-  "unique_identities": 317,
+  "created": "2026-12-21T05:21:27+09:00",
+  "total_violations": 311,
+  "unique_identities": 303,
   "by_severity": {
-    "warning": 283,
+    "warning": 269,
     "error": 42
   },
   "violations": [
@@ -248,244 +248,6 @@
         "occurrences": 1
       },
       "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/counterexample_replay.nim::subjectInputsDigestFrom; src/verification/rust_replay_adapter.nim::subjectInputsDigestFrom"
-    },
-    {
-      "id": "ea50731191996fefa8402ae6338118d0a671a7faf477577192205d718b993c7a",
-      "rule": "FEATURE-missing-runner",
-      "family": "feature-cardinality",
-      "file": "tests/features/proof_universe_checkpoint.feature",
-      "subject": "missing-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/features/proof_universe_checkpoint.feature has no matching tests/gateway/proof_universe_checkpoint_feature_test.nim (nor tests/gateway_coverage/proof_universe_checkpoint_feature_test.nim). Add a test runner or remove the @executable tag."
-    },
-    {
-      "id": "7c7eac76f3ffe56a522a871e047eab4c4b8dfa9c75636c1693212070365ea166",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/anti_theater_gate_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/anti_theater_gate_feature_test.nim has no matching tests/features/anti_theater_gate.feature. Delete the runner or create the missing .feature."
-    },
-    {
-      "id": "485f8b75eb6d2f6c1b9a168d11e7a098589356439eeb3862fc23f4b24f64e344",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/ast_signature_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/ast_signature_feature_test.nim has matching tests/features/ast_signature.feature which is @manual or @legacy. Remove the runner or update tags."
-    },
-    {
-      "id": "b949572bf9e5d8f2398d3cb78395ca6430c1d33008e37d6e32bd872fec50b4e0",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/ast_to_ir_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/ast_to_ir_feature_test.nim has matching tests/features/ast_to_ir.feature which is @manual or @legacy. Remove the runner or update tags."
-    },
-    {
-      "id": "3c0b2f2cf9b2342496f61cef4270639d5430078e796edf3d76bc4ab1020faa7d",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/axiom_ir_helpers_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/axiom_ir_helpers_feature_test.nim has matching tests/features/axiom_ir_helpers.feature which is @manual or @legacy. Remove the runner or update tags."
-    },
-    {
-      "id": "081a2e9105d09bccd4139c1255088990b67bea315bf8cc4c5275952e5c170e88",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/cegar_engine_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/cegar_engine_feature_test.nim has matching tests/features/cegar_engine.feature which is @manual or @legacy. Remove the runner or update tags."
-    },
-    {
-      "id": "ee4c3d54536c6b15b87dc594f865792f61d697c356b729e5a84102a83eca3528",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/cst_adapter_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/cst_adapter_feature_test.nim has matching tests/features/cst_adapter.feature which is @manual or @legacy. Remove the runner or update tags."
-    },
-    {
-      "id": "d3cf4f4052993e7d0f5240b7b910299b6d0c5c483ff0fbe5fbf74d32b4413378",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/hermetic_policy_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/hermetic_policy_feature_test.nim has no matching tests/features/hermetic_policy.feature. Delete the runner or create the missing .feature."
-    },
-    {
-      "id": "9c44041143a426a8c86d4f69678a27e78bc4092e7df266f6a65f436afe6936a3",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/ir_to_lean_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/ir_to_lean_feature_test.nim has matching tests/features/ir_to_lean.feature which is @manual or @legacy. Remove the runner or update tags."
-    },
-    {
-      "id": "e25cfdbfc8c0d85d47415c373914c68044ce34be95df6ce39df13736d22287ec",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/ir_to_smt_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/ir_to_smt_feature_test.nim has matching tests/features/ir_to_smt.feature which is @manual or @legacy. Remove the runner or update tags."
-    },
-    {
-      "id": "b7a217eae9c9718868d933f3fbedbddba49ab1894de39204bf86a730880d9004",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/productization_start_vertical_slice_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/productization_start_vertical_slice_feature_test.nim has no matching tests/features/productization_start_vertical_slice.feature. Delete the runner or create the missing .feature."
-    },
-    {
-      "id": "e5f7fd04fbc106082f873ed2b2ac2fe2afd86920a546b31a516bb9882cc68301",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/run_gate_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/run_gate_feature_test.nim has no matching tests/features/run_gate.feature. Delete the runner or create the missing .feature."
-    },
-    {
-      "id": "d89c8ff1aae0dde3e91e3a64d33dc3b4f2b2f780a3b5c0670b746b59cfa75f45",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/skreport_comparison_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/skreport_comparison_feature_test.nim has no matching tests/features/skreport_comparison.feature. Delete the runner or create the missing .feature."
-    },
-    {
-      "id": "40b4e1fb5faaa68e574722b78f07a0701d31d670fa23fa6074707d0b028c9628",
-      "rule": "FEATURE-zombie-runner",
-      "family": "feature-cardinality",
-      "file": "tests/gateway/sync_metadata_feature_test.nim",
-      "subject": "zombie-runner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[feature-cardinality] tests/gateway/sync_metadata_feature_test.nim has no matching tests/features/sync_metadata.feature. Delete the runner or create the missing .feature."
     },
     {
       "id": "2268461940b14174e6db695779dfe8ead5f91d579154baa347087577452b8c60",
@@ -1933,7 +1695,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:224 function exportToDir spans 228 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:881 function exportToDir spans 228 effective SLOC (max 150)"
     },
     {
       "id": "23257cd04c690067655ddd3076d09fc9765cd5ad80ebf758944cc502752b0ca2",
@@ -1951,7 +1713,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:574 function verifyBundle spans 265 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:1231 function verifyBundle spans 265 effective SLOC (max 150)"
     },
     {
       "id": "fba78b6df095832b8b75765c02a546efb3f61de58debb4b2b8110b3c0da62e4a",

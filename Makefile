@@ -123,6 +123,8 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/test_axiom_impl_void.
                   tests/unit/test_nimtry_sidecar_consistency.nim \
                   tests/unit/test_nimtry_repo_root.nim \
                   tests/unit/test_nimtry_identity_ledger.nim \
+                  tests/unit/test_feature_universe.nim \
+                  tests/unit/test_nimtry_precision_batch.nim \
                   tests/unit/test_trust_surface_divergence.nim \
                   tests/unit/test_theater_allowlist_structure.nim \
                   tests/unit/test_lane_module_resolution.nim \

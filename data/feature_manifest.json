@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "total_count": 764,
+  "total_count": 769,
   "generated_count": 421,
-  "hand_written_count": 343,
-  "source_hash": "5a19a0a4ab319577d1e3b926577247c265e17710d2d65d5155e9cba2d7ff0a60",
+  "hand_written_count": 348,
+  "source_hash": "f0648198505c3479c8afcf0dff25eb145c0fe2dd380b02c4092a2839303c0517",
   "features": [
     {
       "name": "action_cache",
@@ -71,13 +71,13 @@
       "origin": "hand-written"
     },
     {
-      "name": "anti_theater",
-      "path": "anti_theater.feature",
+      "name": "anti_theater_gate",
+      "path": "anti_theater_gate.feature",
       "tags": [],
       "domain": "",
       "source_module": "",
       "priority": "",
-      "runner": "",
+      "runner": "anti_theater_gate_feature_test.nim",
       "origin": "hand-written"
     },
     {
@@ -233,7 +233,7 @@
       "name": "ast_signature",
       "path": "ast_signature.feature",
       "tags": [
-        "@legacy"
+        "@executable"
       ],
       "domain": "",
       "source_module": "",
@@ -245,7 +245,7 @@
       "name": "ast_to_ir",
       "path": "ast_to_ir.feature",
       "tags": [
-        "@legacy"
+        "@executable"
       ],
       "domain": "",
       "source_module": "",
@@ -509,7 +509,7 @@
       "name": "axiom_ir_helpers",
       "path": "axiom_ir_helpers.feature",
       "tags": [
-        "@legacy"
+        "@executable"
       ],
       "domain": "",
       "source_module": "",
@@ -789,7 +789,6 @@
       "name": "cegar_engine",
       "path": "cegar_engine.feature",
       "tags": [
-        "@legacy",
         "@executable"
       ],
       "domain": "",
@@ -957,7 +956,6 @@
       "name": "cst_adapter",
       "path": "cst_adapter.feature",
       "tags": [
-        "@legacy",
         "@executable"
       ],
       "domain": "",
@@ -7378,6 +7376,16 @@
       "origin": "hand-written"
     },
     {
+      "name": "hermetic_policy",
+      "path": "hermetic_policy.feature",
+      "tags": [],
+      "domain": "",
+      "source_module": "",
+      "priority": "",
+      "runner": "hermetic_policy_feature_test.nim",
+      "origin": "hand-written"
+    },
+    {
       "name": "hermetic_sandbox",
       "path": "hermetic_sandbox.feature",
       "tags": [
@@ -7540,7 +7548,7 @@
       "name": "ir_to_lean",
       "path": "ir_to_lean.feature",
       "tags": [
-        "@legacy"
+        "@executable"
       ],
       "domain": "",
       "source_module": "",
@@ -7552,7 +7560,7 @@
       "name": "ir_to_smt",
       "path": "ir_to_smt.feature",
       "tags": [
-        "@legacy"
+        "@executable"
       ],
       "domain": "",
       "source_module": "",
@@ -8219,6 +8227,16 @@
       "origin": "hand-written"
     },
     {
+      "name": "productization_start_vertical_slice",
+      "path": "productization_start_vertical_slice.feature",
+      "tags": [],
+      "domain": "",
+      "source_module": "",
+      "priority": "",
+      "runner": "productization_start_vertical_slice_feature_test.nim",
+      "origin": "hand-written"
+    },
+    {
       "name": "project_root",
       "path": "project_root.feature",
       "tags": [],
@@ -8308,7 +8326,7 @@
       "name": "proof_universe_checkpoint",
       "path": "proof_universe_checkpoint.feature",
       "tags": [
-        "@executable"
+        "@legacy"
       ],
       "domain": "",
       "source_module": "",
@@ -8497,6 +8515,16 @@
       "source_module": "",
       "priority": "",
       "runner": "",
+      "origin": "hand-written"
+    },
+    {
+      "name": "run_gate",
+      "path": "run_gate.feature",
+      "tags": [],
+      "domain": "",
+      "source_module": "",
+      "priority": "",
+      "runner": "run_gate_feature_test.nim",
       "origin": "hand-written"
     },
     {
@@ -8703,6 +8731,16 @@
       "source_module": "src/gate/runners/documentation_first_gate.nim",
       "priority": "high",
       "runner": "",
+      "origin": "hand-written"
+    },
+    {
+      "name": "skreport_comparison",
+      "path": "skreport_comparison.feature",
+      "tags": [],
+      "domain": "",
+      "source_module": "",
+      "priority": "",
+      "runner": "skreport_comparison_feature_test.nim",
       "origin": "hand-written"
     },
     {
@@ -8919,6 +8957,16 @@
       "source_module": "",
       "priority": "",
       "runner": "",
+      "origin": "hand-written"
+    },
+    {
+      "name": "sync_metadata",
+      "path": "sync_metadata.feature",
+      "tags": [],
+      "domain": "",
+      "source_module": "",
+      "priority": "",
+      "runner": "sync_metadata_feature_test.nim",
       "origin": "hand-written"
     },
     {

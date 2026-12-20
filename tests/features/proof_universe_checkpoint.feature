@@ -1,4 +1,4 @@
-@executable
+@legacy
 Feature: State-Aware Proof Universe Lock Gate
   As an Axiom engineer
   I want the pre-push proof gate to make bounded, checkpointed progress

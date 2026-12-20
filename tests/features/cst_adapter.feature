@@ -1,4 +1,3 @@
-@legacy
 @executable
 Feature: CstAdapter tree-sitter CST parsing
   As an Axiom developer
