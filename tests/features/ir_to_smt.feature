@@ -1,4 +1,4 @@
-@legacy
+@executable
 Feature: IR → SMT-LIB2 Conversion
   Converts Axiom Core IR into valid SMT-LIB2 strings suitable for Z3
   bitvector verification. Maps IR types and operations to SMT-LIB2

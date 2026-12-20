@@ -12,6 +12,7 @@ axiomLayer "gate"
 import std/os
 import std/strutils
 import std/algorithm
+import std/tables
 import gate/tag_parser
 import gate/nimtry/nimtry_registry
 import gate/architecture_ast_facts
@@ -27,6 +28,12 @@ type
     detail*: string
     severity*: string
 
+  FeatureUniverseEntry = object
+    name: string
+    relPath: string
+    executable: bool
+    exempt: bool
+
 func toRepoRelative*(path: string; repoRoot: string): string {.raises: [].} =
   ## Convert an absolute path to repo-relative for deterministic violation
   ## details (environment-independent fingerprints).
@@ -36,6 +43,43 @@ func toRepoRelative*(path: string; repoRoot: string): string {.raises: [].} =
     norm[root.len + 1 .. ^1]
   else:
     norm
+
+proc collectFeatureEntries(featuresDir: string): seq[FeatureUniverseEntry] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Collect every .feature file under featuresDir (including generated
+  ## subdirectories) in deterministic relative-path order.
+  ##
+  ## Explicit @executable opt-in: only a feature tagged @executable (and not
+  ## @manual/@legacy) requires a runner. Untagged features are documentation
+  ## specs; they may still have a runner but are not required to.
+  var relPaths: seq[string] = @[]
+  try:
+    for rawPath in walkDirRec(featuresDir, relative = true):
+      let relPath = rawPath.replace("\\", "/")
+      if relPath.endsWith(".feature"):
+        relPaths.add(relPath)
+  except CatchableError:
+    discard  # file system walk failed — empty set  # axiom:best-effort(ioboundary catch)
+  relPaths.sort(system.cmp[string])
+
+  for relPath in relPaths:
+    let content = try: readFileSafe(featuresDir / relPath) except CatchableError: ""
+    if content.len == 0:
+      continue
+    var executable = false
+    var exempt = false
+    try:
+      let tags = parseFeatureTags(content)
+      let manual = isManual(tags)
+      let legacy = isLegacy(tags)
+      executable = isExecutable(tags) and not manual and not legacy
+      exempt = manual or legacy
+    except CatchableError:
+      discard  # malformed tag preamble — treat as untagged  # axiom:best-effort(parse catch)
+    result.add(FeatureUniverseEntry(
+      name: splitFile(relPath).name,
+      relPath: relPath,
+      executable: executable,
+      exempt: exempt))
 
 proc scanFeatureUniverse*(
   featuresDir: string;
@@ -100,30 +144,17 @@ proc scanFeatureUniverse*(
   if gatewayDir.len == 0:
     return
 
-  # 2a: Collect all executable feature names (skip @manual and @legacy)
-  var executableFeatures: seq[string] = @[]
-  try:
-    for kind, path in walkDir(featuresDir):
-      if kind != pcFile:
-        continue
-      let (_, name, ext) = splitFile(path)
-      if ext != ".feature":
-        continue
-
-      let content = readFileSafe(path)
-      if content.len == 0:
-        continue
-
-      let tags = parseFeatureTags(content)
-      if isManual(tags) or isLegacy(tags):
-        continue
-
-      # @executable or untagged (= default executable) — needs a runner
-      executableFeatures.add(name)
-  except CatchableError:
-    discard  # axiom:best-effort(ioboundary catch)
-
-  executableFeatures.sort(system.cmp[string])
+  # 2a: Collect executable features. Explicit @executable opt-in: untagged
+  # features are documentation specs; only @executable (and not @manual or
+  # @legacy) features require a runner. Generated subdirectories are included.
+  let featureEntries = collectFeatureEntries(featuresDir)
+  var executableFeatures: seq[FeatureUniverseEntry] = @[]
+  var featureByName = initTable[string, FeatureUniverseEntry]()
+  for entry in featureEntries:
+    if entry.executable:
+      executableFeatures.add(entry)
+    if not featureByName.hasKey(entry.name):
+      featureByName[entry.name] = entry
 
   # 2b: Collect all _feature_test.nim names from the gateway universe
   #     (landing lane tests/gateway + coverage plane tests/gateway_coverage)
@@ -147,22 +178,22 @@ proc scanFeatureUniverse*(
 
   runnerNames.sort(system.cmp[string])
 
-  # 2c: Detect missing runners (feature exists, runner does not)
-  for featureName in executableFeatures:
-    let expectedRunner = featureName & "_feature_test.nim"
+  # 2c: Detect missing runners (explicit @executable feature, runner does not)
+  for entry in executableFeatures:
+    let expectedRunner = entry.name & "_feature_test.nim"
     let runnerPath = gatewayDir / expectedRunner
     let coverageRunnerPath = coverageDir / expectedRunner
     if not fileExists(runnerPath) and not fileExists(coverageRunnerPath):
       result.add(FeatureViolation(
         rule: "FEATURE-missing-runner",
-        detail: toRepoRelative(featuresDir, repoRoot) / featureName & ".feature" &
+        detail: toRepoRelative(featuresDir / entry.relPath, repoRoot) &
                 " has no matching " & toRepoRelative(runnerPath, repoRoot) &
                 (if coverageDir.len > 0: " (nor " & toRepoRelative(coverageRunnerPath, repoRoot) & ")" else: "") &
-                ". Add a test runner or tag the feature @manual.",
+                ". Add a test runner or remove the @executable tag.",
         severity: "warning",
       ))
 
-  # 2d: Detect zombie runners (runner exists, no matching executable feature)
+  # 2d: Detect zombie runners (runner exists, no matching non-exempt feature)
   for runnerName in runnerNames:
     # Locate the runner's actual home (landing lane or coverage plane)
     let landingRunnerPath = gatewayDir / runnerName & "_feature_test.nim"
@@ -172,41 +203,26 @@ proc scanFeatureUniverse*(
       elif fileExists(coverageRunnerPath2): coverageRunnerPath2
       else: landingRunnerPath
 
-    # Check if there is an executable feature with this name
-    var found = false
-    for featureName in executableFeatures:
-      if featureName == runnerName:
-        found = true
-        break
-    if found:
-      continue
-
-    # Also check if the feature exists but is @manual/@legacy (not a true zombie)
-    let featurePath = featuresDir / runnerName & ".feature"
-    if fileExists(featurePath):
-      # Feature exists but is @manual or @legacy — runner is orphaned
-      let content = readFileSafe(featurePath)
-      var isExempt = false
-      try:
-        let tags = parseFeatureTags(content)
-        isExempt = isManual(tags) or isLegacy(tags)
-      except CatchableError:
-        discard  # axiom:best-effort(ioboundary catch)
-      if isExempt:
+    # A runner is legitimate when a matching feature exists anywhere under
+    # featuresDir (top-level or generated subdirectories) and it is not
+    # @manual/@legacy. Untagged features may optionally carry a runner.
+    if featureByName.hasKey(runnerName):
+      let entry = featureByName.getOrDefault(runnerName)
+      if entry.exempt:
         result.add(FeatureViolation(
           rule: "FEATURE-zombie-runner",
           detail: toRepoRelative(actualRunnerPath, repoRoot) &
-                  " has matching " & toRepoRelative(featurePath, repoRoot) &
+                  " has matching " & toRepoRelative(featuresDir / entry.relPath, repoRoot) &
                   " which is @manual or @legacy. Remove the runner or update tags.",
           severity: "error",
         ))
-        continue
+      continue
 
     # No matching .feature at all
     result.add(FeatureViolation(
       rule: "FEATURE-zombie-runner",
       detail: toRepoRelative(actualRunnerPath, repoRoot) &
-              " has no matching " & toRepoRelative(featurePath, repoRoot) &
+              " has no matching " & toRepoRelative(featuresDir / runnerName & ".feature", repoRoot) &
               ". Delete the runner or create the missing .feature.",
       severity: "error",
     ))

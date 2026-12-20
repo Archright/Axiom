@@ -1,4 +1,4 @@
-@legacy
+@executable
 Feature: AST-Based Axiom Signature
   Provides deterministic structure-level matching. Two functions with
   identical IR structure produce the same signature regardless of variable

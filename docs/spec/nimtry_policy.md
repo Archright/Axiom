@@ -74,6 +74,19 @@ Procs without transitive I/O calls MUST be `func` per AGENTS.md §0.6.
 > through the baseline ratchet (count never increases); PASS does **not**
 > mean zero purity violations.
 
+### 2.6 Feature Cardinality (`feature-cardinality`)
+The feature universe scan applies an explicit `@executable` opt-in contract.
+Only features tagged `@executable` (and not `@manual` or `@legacy`) require a
+matching `_feature_test.nim` runner in `tests/gateway/` or
+`tests/gateway_coverage/`. Untagged features are documentation specifications:
+they may carry a runner, but a runner is not mandatory. `@manual` and `@legacy`
+features remain exempt and must not carry a runner. Feature discovery walks
+`tests/features/` recursively, including generated specifications under
+`tests/features/generated/`, and matches runners by feature basename in
+deterministic relative-path order. A runner is valid when a matching
+non-exempt feature exists in the walk; otherwise it is reported as a zombie
+runner.
+
 ---
 
 ## 3. Baseline Management

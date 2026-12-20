@@ -1,4 +1,4 @@
-@legacy
+@executable
 Feature: Nim AST → Axiom Core IR Conversion
   Converts Nim function definitions into Axiom Core IR for the formal
   verification pipeline. Handles int/bool types, arithmetic ops,
