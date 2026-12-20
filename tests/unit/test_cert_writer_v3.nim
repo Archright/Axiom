@@ -11,6 +11,7 @@ import ../../src/verification/cert_promotion
 import ../../src/verification/canonical_json
 import ../../src/verification/certificate_identity
 import ../../src/verification/certificate_verifier
+import ../../src/verification/cert_export
 
 suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
 
@@ -348,3 +349,202 @@ suite "Journal-free independent verification":
       putEnv("AXIOM_STATE_DIR", prevState)
       setCurrentDir(prevCwd)
       removeDir(rootDir)
+
+
+suite "Evidence capsule manifest digest wire":
+  proc capsuleSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc directProofManifest(): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.evidence-capsule.v1",
+      "subject": {
+        "repository": "acme/subject",
+        "commit": repeat('a', 40),
+        "tree": repeat('b', 40),
+        "sourceSetDigest": capsuleSha('c')
+      },
+      "claims": [{
+        "kind": "direct_proof",
+        "proposition": {"digest": capsuleSha('d')},
+        "modelBinding": nil,
+        "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+        "evidenceRefs": ["obs/axioms.txt"]
+      }],
+      "certificateSet": [{
+        "identityDigest": capsuleSha('e'),
+        "bodySha256": capsuleSha('f')
+      }],
+      "certificateSetDigest": "sha256:440ba89137ef4e55de74b39c338ac4e9a136e60bbcb3f366d1fda3d346ae5a1d",
+      "inventory": [{
+        "path": "obs/axioms.txt",
+        "role": "observation",
+        "size": 12,
+        "sha256": capsuleSha('9')
+      }],
+      "policyScope": {"policySha256": capsuleSha('6'), "scopeSha256": capsuleSha('7')},
+      "toolchainIdentity": [{
+        "name": "lean",
+        "version": "4.33.0",
+        "binarySha256": capsuleSha('8'),
+        "publicSource": "https://example.invalid/lean"
+      }],
+      "replayInputs": {
+        "commands": ["leanchecker Module"],
+        "environment": {"workers": 1, "seed": 0},
+        "inputCorpusDigest": capsuleSha('a'),
+        "expectedOutputDigest": capsuleSha('b')
+      },
+      "modelBinding": nil,
+      "nonClaims": ["whole-repository correctness"],
+      "capsuleDigest": "sha256:2d22f7222851b196af0847d40cef31997f8c5f143ebcfa0ee69edfd78cf627fc",
+      "signature": nil
+    }
+
+  proc adoptedModelManifest(): JsonNode =
+    var manifest = directProofManifest()
+    manifest["modelBinding"] = %*{
+      "proposalDigest": capsuleSha('1'),
+      "propositionDigest": capsuleSha('2'),
+      "adoptedModelDigest": capsuleSha('3'),
+      "specSubsetDigest": capsuleSha('4'),
+      "adoptionRecordDigest": capsuleSha('5'),
+      "modelBindingDigest": "sha256:97c7338c958b9d708c4d898fb565ac6d8840adf36c5c99340f80af15698b9cc1"
+    }
+    manifest["claims"] = %*[{
+      "kind": "adopted_model",
+      "proposition": {"digest": capsuleSha('2')},
+      "modelBinding": {"modelBindingDigest": "sha256:97c7338c958b9d708c4d898fb565ac6d8840adf36c5c99340f80af15698b9cc1"},
+      "requiredAxes": ["reproducibility", "provenanceAuthenticity"],
+      "evidenceRefs": ["obs/axioms.txt"]
+    }]
+    manifest["capsuleDigest"] = %"sha256:aa327dd15796d8fc269f07e4cd7f8247cfc3f46842e512655281fb2c4dcf3a0e"
+    manifest
+
+  test "known fixture digests match the independent contract reference":
+    let manifest = directProofManifest()
+    check capsuleManifestProblem(manifest) == ""
+    check capsuleDigestOfManifest(manifest) ==
+      "sha256:2d22f7222851b196af0847d40cef31997f8c5f143ebcfa0ee69edfd78cf627fc"
+    check capsuleCertificateSetDigest(manifest["certificateSet"]) ==
+      "sha256:440ba89137ef4e55de74b39c338ac4e9a136e60bbcb3f366d1fda3d346ae5a1d"
+    let bound = adoptedModelManifest()
+    check capsuleManifestProblem(bound) == ""
+    check capsuleModelBindingDigest(bound["modelBinding"]) ==
+      "sha256:97c7338c958b9d708c4d898fb565ac6d8840adf36c5c99340f80af15698b9cc1"
+    check capsuleDigestOfManifest(bound) ==
+      "sha256:aa327dd15796d8fc269f07e4cd7f8247cfc3f46842e512655281fb2c4dcf3a0e"
+
+  test "tampering inventory, digest, axes, refs, and model binding is rejected":
+    let manifest = directProofManifest()
+    var sizeTampered = manifest.copy()
+    sizeTampered["inventory"] = %*[{
+      "path": "obs/axioms.txt",
+      "role": "observation",
+      "size": 13,
+      "sha256": capsuleSha('9')
+    }]
+    check capsuleManifestProblem(sizeTampered).contains("capsuleDigest")
+
+    var digestTampered = manifest.copy()
+    digestTampered["capsuleDigest"] = %capsuleSha('0')
+    check capsuleManifestProblem(digestTampered).contains("capsuleDigest")
+
+    var axisTampered = manifest.copy()
+    axisTampered["claims"] = %*[{
+      "kind": "direct_proof",
+      "proposition": {"digest": capsuleSha('d')},
+      "modelBinding": nil,
+      "requiredAxes": ["proofValidity"],
+      "evidenceRefs": ["obs/axioms.txt"]
+    }]
+    axisTampered["capsuleDigest"] = %capsuleDigestOfManifest(axisTampered)
+    check capsuleManifestProblem(axisTampered).contains("requiredAxes")
+
+    var refTampered = manifest.copy()
+    refTampered["claims"] = %*[{
+      "kind": "direct_proof",
+      "proposition": {"digest": capsuleSha('d')},
+      "modelBinding": nil,
+      "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+      "evidenceRefs": ["../secret"]
+    }]
+    refTampered["capsuleDigest"] = %capsuleDigestOfManifest(refTampered)
+    check capsuleManifestProblem(refTampered).contains("evidenceRefs")
+
+    var mbTampered = adoptedModelManifest()
+    mbTampered["modelBinding"] = %*{
+      "proposalDigest": capsuleSha('1'),
+      "propositionDigest": capsuleSha('2'),
+      "adoptedModelDigest": capsuleSha('0'),
+      "specSubsetDigest": capsuleSha('4'),
+      "adoptionRecordDigest": capsuleSha('5'),
+      "modelBindingDigest": "sha256:97c7338c958b9d708c4d898fb565ac6d8840adf36c5c99340f80af15698b9cc1"
+    }
+    check capsuleManifestProblem(mbTampered).contains("modelBindingDigest")
+
+    var dupSet = manifest.copy()
+    dupSet["certificateSet"] = %*[
+      {"identityDigest": capsuleSha('e'), "bodySha256": capsuleSha('f')},
+      {"identityDigest": capsuleSha('e'), "bodySha256": capsuleSha('f')}]
+    dupSet["certificateSetDigest"] = %capsuleCertificateSetDigest(dupSet["certificateSet"])
+    dupSet["capsuleDigest"] = %capsuleDigestOfManifest(dupSet)
+    check capsuleManifestProblem(dupSet).contains("certificateSet")
+
+    var mixed = adoptedModelManifest()
+    mixed["claims"] = %*[{
+      "kind": "adopted_model",
+      "proposition": {"digest": capsuleSha('2')},
+      "modelBinding": {"modelBindingDigest": capsuleSha('9')},
+      "requiredAxes": ["reproducibility", "provenanceAuthenticity"],
+      "evidenceRefs": ["obs/axioms.txt"]
+    }]
+    mixed["capsuleDigest"] = %capsuleDigestOfManifest(mixed)
+    check capsuleManifestProblem(mixed).contains("mixes")
+
+  test "path normalization rejects escapes, traversal, backslash, and manifest.json":
+    check capsulePathProblem("obs/axioms.txt") == ""
+    check capsulePathProblem("lean/Theorem.lean") == ""
+    for bad in ["", "manifest.json", "/abs/path", "trailing/", "a//b",
+                "./a", "a/../b", "..", "a\\b", "a\x01b", "a/./b"]:
+      check capsulePathProblem(bad) != ""
+
+  test "directory verification checks exact inventory, size, and sha256":
+    let root = getTempDir() / "ax_capsule_dir_" & $getCurrentProcessId()
+    removeDir(root)
+    createDir(root / "obs")
+    let content = "0123456789ab"
+    let fileSha = "sha256:" & hash_kernel.sha256Hex(content)
+    var manifest = directProofManifest()
+    manifest["inventory"] = %*[{
+      "path": "obs/axioms.txt",
+      "role": "observation",
+      "size": content.len,
+      "sha256": fileSha
+    }]
+    manifest["capsuleDigest"] = %capsuleDigestOfManifest(manifest)
+    writeFile(root / "obs" / "axioms.txt", content)
+    writeFile(root / "manifest.json", $manifest)
+    try:
+      check capsuleDirectoryProblem(root) == ""
+      writeFile(root / "extra.txt", "extra")
+      check capsuleDirectoryProblem(root).contains("uninventoried")
+      removeFile(root / "extra.txt")
+      writeFile(root / "obs" / "axioms.txt", "0123456789ac")
+      check capsuleDirectoryProblem(root).contains("sha256")
+      writeFile(root / "obs" / "axioms.txt", content)
+      var sized = manifest.copy()
+      sized["inventory"] = %*[{
+        "path": "obs/axioms.txt",
+        "role": "observation",
+        "size": content.len - 1,
+        "sha256": fileSha
+      }]
+      sized["capsuleDigest"] = %capsuleDigestOfManifest(sized)
+      writeFile(root / "manifest.json", $sized)
+      check capsuleDirectoryProblem(root).contains("size")
+      writeFile(root / "manifest.json", $manifest)
+      removeFile(root / "obs" / "axioms.txt")
+      check capsuleDirectoryProblem(root).contains("missing")
+    finally:
+      removeDir(root)
