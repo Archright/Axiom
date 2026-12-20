@@ -198,8 +198,8 @@ protocol version increase and is not part of v3.
 
 ## 8. References
 
-- Nim language manual: https://nim-lang.org/docs/manual.html
-- Nim JSON module: https://nim-lang.org/docs/json.html
+- For Nim language rules on functions, effects, and side effects, consult the official Nim manual at https://nim-lang.org/docs/manual.html.
+- For JSON parsing and serialization behavior, consult the official Nim JSON module documentation at https://nim-lang.org/docs/json.html.
 - Git diff options (rename detection): https://git-scm.com/docs/diff-options
 - Local contract: `docs/spec/nimtry_policy.md`
 - Producer and loader: `src/gate/nimtry/nimtry_cli.nim`
