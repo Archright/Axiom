@@ -3584,7 +3584,7 @@
     "src/verification/cert_writer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "45fb2d79b793227da6073ff4de7fe93388ea6665"
+      "sha": "a41b847662758537e12b4dc3c9c20e57a73ba8a4"
     },
     "src/verification/certificate_eligibility.nim": {
       "mode": "100644",
@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "73ea86af5015035c3517d639d64bf5f979d8a8a3"
+      "sha": "af3d99fd214fa6fb49ec77599d537655b6d3dd0e"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
@@ -4169,7 +4169,7 @@
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8525487dfea62f567d1ac7bbe38d8ee3c0677d20"
+      "sha": "40a73ce729a2f6556e886a10f831e686b142d907"
     },
     "src/verification/rust_rust_pipeline.nim": {
       "mode": "100644",

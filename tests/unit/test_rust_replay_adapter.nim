@@ -239,6 +239,7 @@ suite "rust_replay_adapter — harness end-to-end (real rustc)":
     check payload.contains("replay.rustProfile=" & record.rustProfile)
     check payload.anyIt(it.startsWith("replay.rustComponents="))
     check payload.contains("replay.rustDeclaredPin=")
+    check payload.contains("replay.compileProfile=" & record.compileProfile)
     # Predicate-v2 folds: the relative worktree-stability state rides the
     # payload (deterministic order — worktreeStable, subjectInputs pair,
     # combined repo-footprint pair).
@@ -437,6 +438,12 @@ suite "rust_replay_adapter — replayConfirmedRustDisproof (pipeline entry)":
     check replay.payload.anyIt(it.startsWith("propertyViolated="))
     check replay.payload.anyIt(it == "replay.verdict=rvAgree")
     check replay.payload.anyIt(it.startsWith("replay.rustVersion="))
+    check replay.payload.contains("witness.schema=" & PropositionDisprovedSchema)
+    check replay.payload.contains("witness.adapter=" & WitnessAdapterRust)
+    check replay.payload.contains("witness.target=subject.rs::add_u8")
+    check replay.payload.anyIt(it.startsWith("witness.call=add_u8("))
+    let witnessProblem = propositionDisprovedPayloadProblem(replay.payload)
+    check witnessProblem == ""
 
   test "partial model → exact-input fail-closed (defaulted input never replayed)":
     putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_replay_state")

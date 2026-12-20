@@ -1,4 +1,4 @@
-import std/[unittest, options, tables, strutils, os, tempfiles]
+import std/[unittest, options, tables, strutils, os, tempfiles, sequtils]
 import core/crypto/hash_kernel
 import core/trusted/verification_model_types
 import core/trusted/axiom_ir_helpers
@@ -6,6 +6,7 @@ import core/trusted/symbol_table_types
 import core/trusted/verification_result_types
 import core/trusted/candidate_evidence
 import core/types/solver_types
+import verification/counterexample_replay
 import verification/counterexample_validator
 import verification/solver_adapter
 import verification/rust_replay_adapter
@@ -452,3 +453,126 @@ suite "negative certificate payload propagation":
       SorterNodeId("node"), req, default(UniversalPipelineResult),
       counterExample = payload)
     check result.certInput.counterExample == payload
+
+
+proc validWitnessPayload(): seq[string] =
+    let moduleSha = sha256Hex("subject-module")
+    let inputsSha = sha256Hex("subject-inputs")
+    let footSha = sha256Hex("repo-footprint")
+    let commandDigest = sha256Hex("nim c -r harness.nim")
+    let outputDigest = sha256Hex("AXIOM_REPLAY_BEGIN\n4\nAXIOM_REPLAY_END")
+    let envDigest = sha256Hex(join([
+      "nimVersion", "2.2.10",
+      "nimHash", "nim-hash",
+      "stdlibHash", "stdlib-hash",
+      "hostPlatform", "linux-x86_64",
+      "commandDigest", commandDigest
+    ], "\n"))
+    witnessEnvelopePayload(WitnessAdapterNim, "acme/subject", "src/subject_mod.nim",
+      "f", @["x"], @["3"], "none") &
+      inputLiteralsPayload(@["x"], @["3"]) &
+      @[
+        "propertyViolated=(>= result 4)",
+        "replay.verdict=rvAgree",
+        "replay.exitCode=0",
+        "replay.subjectGitRef=" & repeat('a', 40),
+        "replay.treeMerkle=" & repeat('b', 40),
+        "replay.moduleSha256=" & moduleSha,
+        "replay.moduleSha256AfterRun=" & moduleSha,
+        "replay.worktreeStable=true",
+        "replay.subjectInputsPre=" & inputsSha,
+        "replay.subjectInputsPost=" & inputsSha,
+        "replay.repoFootprintPre=" & footSha,
+        "replay.repoFootprintPost=" & footSha,
+        "replay.nimVersion=2.2.10",
+        "replay.nimHash=nim-hash",
+        "replay.stdlibHash=stdlib-hash",
+        "replay.hostPlatform=linux-x86_64",
+        "replay.commandDigest=" & commandDigest,
+        "replay.outputDigest=" & outputDigest,
+        "replay.envDigest=" & envDigest,
+        "replay.stubStatus=none",
+        "replay.assumptionStatus=none"
+      ]
+
+suite "Proposition-disproved witness schema":
+  test "valid Nim witness payload passes the strict schema validator":
+    let payload = validWitnessPayload()
+    check propositionDisprovedPayloadProblem(payload) == ""
+    check payload.contains("witness.schema=" & PropositionDisprovedSchema)
+    check payload.contains("witness.adapter=" & WitnessAdapterNim)
+    check payload.contains("witness.target=src/subject_mod.nim::f")
+    check payload.contains("witness.call=f(x=3)")
+    check payload.contains("witness.fixture=none")
+
+  test "missing or malformed schema key is rejected":
+    let valid = validWitnessPayload()
+    let legacy = valid.filterIt(not it.startsWith("witness.schema="))
+    check propositionDisprovedPayloadProblem(legacy).len > 0
+    var wrongSchema = valid
+    wrongSchema[0] = "witness.schema=axiom.proposition-disproved.v0"
+    check propositionDisprovedPayloadProblem(wrongSchema).len > 0
+    var badCall = valid
+    for i, line in badCall:
+      if line.startsWith("witness.call="):
+        badCall[i] = "witness.call=f("
+    check propositionDisprovedPayloadProblem(badCall).len > 0
+    check propositionDisprovedPayloadProblem(valid.filterIt(not it.startsWith("input."))).len > 0
+
+  test "tampered replay binding or environment digest is rejected":
+    let valid = validWitnessPayload()
+    var tamperedEnv = valid
+    for i, line in tamperedEnv:
+      if line.startsWith("replay.nimVersion="):
+        tamperedEnv[i] = "replay.nimVersion=9.9.9"
+    check propositionDisprovedPayloadProblem(tamperedEnv).contains("envDigest")
+    var tamperedVerdict = valid
+    for i, line in tamperedVerdict:
+      if line.startsWith("replay.verdict="):
+        tamperedVerdict[i] = "replay.verdict=rvDisagree"
+    check propositionDisprovedPayloadProblem(tamperedVerdict).len > 0
+    var drifted = valid
+    for i, line in drifted:
+      if line.startsWith("replay.moduleSha256AfterRun="):
+        drifted[i] = "replay.moduleSha256AfterRun=" & repeat('c', 64)
+    check propositionDisprovedPayloadProblem(drifted).len > 0
+
+  test "Rust record payload carries compileProfile and validates via the shared schema":
+    let record = RustReplayRecord(
+      verdict: rvAgree,
+      outcome: rroAgree,
+      exitCode: 0,
+      observedOutput: "AXIOM_REPLAY_BEGIN\n1\nAXIOM_REPLAY_END",
+      compileCommand: "rustc --edition 2021 harness.rs",
+      compileProfile: "-C overflow-checks=on",
+      rustVersion: "rustc 1.0.0",
+      rustcHash: "rustc-hash",
+      componentsHash: "components-hash",
+      rustChannel: "nightly",
+      rustProfile: "minimal",
+      rustComponents: @["rustc", "cargo"],
+      declaredPin: "nightly-pin",
+      hostPlatform: "linux-x86_64",
+      subjectGitRef: repeat('a', 40),
+      subjectTreeMerkle: repeat('b', 40),
+      moduleSha256: sha256Hex("module"),
+      moduleSha256AfterRun: sha256Hex("module"),
+      worktreeStable: true,
+      subjectInputsPre: sha256Hex("inputs"),
+      subjectInputsPost: sha256Hex("inputs"),
+      repoFootprintPre: sha256Hex("footprint"),
+      repoFootprintPost: sha256Hex("footprint"),
+      stubStatus: "none",
+      assumptionStatus: "none")
+    let replayLines = rustReplayRecordPayload(record)
+    check replayLines.contains("replay.compileProfile=-C overflow-checks=on")
+    let payload = witnessEnvelopePayload(WitnessAdapterRust, "acme/subject",
+      "src/subject.rs", "add_u8", @["a"], @["true"], "none") &
+      inputLiteralsPayload(@["a"], @["1"]) &
+      @["propertyViolated=(<= result 7)"] & replayLines
+    check propositionDisprovedPayloadProblem(payload) == ""
+    var tampered = payload
+    for i, line in tampered:
+      if line.startsWith("replay.compileProfile="):
+        tampered[i] = "replay.compileProfile=-C overflow-checks=off"
+    check propositionDisprovedPayloadProblem(tampered).contains("envDigest")

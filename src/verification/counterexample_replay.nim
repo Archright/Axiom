@@ -603,6 +603,75 @@ func inputLiteralsPayload*(paramNames: seq[string]; literals: seq[string]): seq[
   for i in 0 ..< n:
     result.add("input." & paramNames[i] & "=" & literals[i])
 
+const
+  PropositionDisprovedSchema* = "axiom.proposition-disproved.v1"
+  WitnessAdapterNim* = "nim-replay-v1"
+  WitnessAdapterRust* = "rust-replay-v1"
+
+func renderWitnessCall(symbol: string; paramNames, literals: seq[string]): string {.raises: [].} =
+  ## Canonical call sequence text: symbol(param=literal, ...). Positional
+  ## input order is preserved; an arity mismatch renders "" (fail-closed).
+  if symbol.len == 0 or paramNames.len != literals.len:
+    return ""
+  var parts: seq[string] = @[]
+  for i in 0 ..< paramNames.len:
+    if paramNames[i].len == 0:
+      return ""
+    parts.add(paramNames[i] & "=" & literals[i])
+  symbol & "(" & parts.join(", ") & ")"
+
+func witnessModulePath(repoRoot, sourcePath: string): string {.raises: [].} =
+  ## Deterministic repo-relative module identity for witness.target. Relative
+  ## paths are normalized to '/'; absolute paths are reduced to repo-relative
+  ## when under repoRoot, else to their basename - producer-local absolute
+  ## paths never enter an identity-bearing witness line.
+  let normalized = sourcePath.replace('\\', '/')
+  if normalized.len == 0:
+    return ""
+  if not isAbsolute(sourcePath):
+    var rel = normalized
+    while rel.startsWith("./"):
+      rel = rel[2 .. ^1]
+    return rel
+  let rootNorm = repoRoot.replace('\\', '/').strip(chars = {'/'})
+  if rootNorm.len > 0:
+    let prefix = rootNorm & "/"
+    if normalized.startsWith(prefix) and normalized.len > prefix.len:
+      return normalized[prefix.len .. ^1]
+  normalized.split('/')[^1]
+
+func witnessFixtureDigest(fixtureSource: string): string {.raises: [].} =
+  ## Fixture identity: digest of explicit stamped-harness text, "none" for a
+  ## synthesized harness (no external fixture bytes).
+  if fixtureSource.len == 0: "none"
+  else: "sha256:" & sha256Hex(fixtureSource)
+
+func witnessEnvelopePayload*(adapter, repoRoot, sourcePath, symbol: string;
+    paramNames, literals: seq[string]; fixture: string = "";
+    callOverride: string = ""): seq[string] {.raises: [].} =
+  ## Schema-marked witness envelope shared by every language adapter. The
+  ## module path is repo-relative; callOverride carries a language-specific
+  ## composite call sequence when the plain symbol(args) form is not used.
+  let callSeq = if callOverride.len > 0: callOverride
+                else: renderWitnessCall(symbol, paramNames, literals)
+  result = @[
+    "witness.schema=" & PropositionDisprovedSchema,
+    "witness.adapter=" & adapter,
+    "witness.target=" & witnessModulePath(repoRoot, sourcePath) & "::" & symbol,
+    "witness.call=" & callSeq,
+    "witness.fixture=" & (if fixture.len > 0: fixture else: "none")
+  ]
+
+func replayEnvDigestNim(nimVersion, nimHash, stdlibHash, hostPlatform,
+    commandDigest: string): string {.raises: [].} =
+  sha256Hex(join([
+    "nimVersion", nimVersion,
+    "nimHash", nimHash,
+    "stdlibHash", stdlibHash,
+    "hostPlatform", hostPlatform,
+    "commandDigest", commandDigest
+  ], "\n"))
+
 func replayRecordPayload*(record: ReplayRecord): seq[string] {.raises: [].} =
   ## Replay record folds (PROPOSITION_DISPROVED element 4): subject binding + GateEnvLock
   ## triple + hostPlatform + outcome. Signed wholesale with the certificate
@@ -626,19 +695,208 @@ func replayRecordPayload*(record: ReplayRecord): seq[string] {.raises: [].} =
   let commandDigest = sha256Hex(record.replayCommand)
   result.add("replay.commandDigest=" & commandDigest)
   result.add("replay.outputDigest=" & sha256Hex(record.observedOutput))
-  result.add("replay.envDigest=" & sha256Hex(join([
-    "nimVersion", record.nimVersion,
-    "nimHash", record.nimHash,
-    "stdlibHash", record.stdlibHash,
-    "hostPlatform", record.hostPlatform,
-    "commandDigest", commandDigest
-  ], "\n")))
+  result.add("replay.envDigest=" & replayEnvDigestNim(
+    record.nimVersion, record.nimHash, record.stdlibHash,
+    record.hostPlatform, commandDigest))
   result.add("replay.stubStatus=" &
     (if record.stubStatus.len > 0: record.stubStatus else: "unspecified"))
   result.add("replay.assumptionStatus=" &
     (if record.assumptionStatus.len > 0: record.assumptionStatus else: "unspecified"))
   if record.diagnostics.len > 0:
     result.add("replay.diagnostics=" & record.diagnostics.replace('\n', ' '))
+
+type WitnessValue = object
+  found, duplicate: bool
+  value: string
+
+func witnessPayloadValue(payload: seq[string]; key: string): WitnessValue {.raises: [].} =
+  ## Exact-key extraction from `key=value` witness lines; duplicates are
+  ## reported instead of silently taking one.
+  for line in payload:
+    let eq = line.find('=')
+    if eq <= 0: continue
+    if line[0 ..< eq] == key:
+      if result.found: result.duplicate = true
+      else:
+        result.found = true
+        result.value = line[eq + 1 .. ^1]
+
+func isWitnessHex(value: string; n: int): bool {.raises: [].} =
+  value.len == n and value.allCharsInSet({'0'..'9', 'a'..'f'})
+
+func witnessHexValue(payload: seq[string]; key: string; n: int;
+    problem: var string): string {.raises: [].} =
+  let v = witnessPayloadValue(payload, key)
+  if not v.found: problem = key & " is missing"
+  elif v.duplicate: problem = key & " is duplicated"
+  elif not isWitnessHex(v.value, n):
+    problem = key & " must be " & $n & " lowercase hex"
+  else: return v.value
+  ""
+
+func witnessTextValue(payload: seq[string]; key: string;
+    problem: var string; allowEmpty = false): string {.raises: [].} =
+  let v = witnessPayloadValue(payload, key)
+  if not v.found: problem = key & " is missing"
+  elif v.duplicate: problem = key & " is duplicated"
+  elif not allowEmpty and v.value.len == 0: problem = key & " is empty"
+  else: return v.value
+  ""
+
+func witnessEnvelopeProblem(payload: seq[string]): string {.raises: [].} =
+  let schema = witnessPayloadValue(payload, "witness.schema")
+  if not schema.found: return "witness.schema is missing (strict witness schema required)"
+  if schema.duplicate: return "witness.schema is duplicated"
+  if schema.value != PropositionDisprovedSchema:
+    return "witness.schema must be '" & PropositionDisprovedSchema & "'"
+  let adapter = witnessPayloadValue(payload, "witness.adapter")
+  if adapter.duplicate: return "witness.adapter is duplicated"
+  if not adapter.found or adapter.value notin [WitnessAdapterNim, WitnessAdapterRust]:
+    return "witness.adapter must be '" & WitnessAdapterNim & "' or '" & WitnessAdapterRust & "'"
+  let target = witnessPayloadValue(payload, "witness.target")
+  if not target.found or target.duplicate:
+    return "witness.target is missing or duplicated"
+  let sep = target.value.find("::")
+  if sep <= 0 or sep + 2 >= target.value.len:
+    return "witness.target must be <module>::<symbol>"
+  let call = witnessPayloadValue(payload, "witness.call")
+  if not call.found or call.duplicate or call.value.len == 0 or
+      not call.value.endsWith(")"):
+    return "witness.call is missing or malformed"
+  let fixture = witnessPayloadValue(payload, "witness.fixture")
+  if not fixture.found or fixture.duplicate or fixture.value.len == 0:
+    return "witness.fixture is missing or empty"
+  var inputCount = 0
+  var seenInputs: seq[string] = @[]
+  for line in payload:
+    if line.startsWith("input."):
+      let eq = line.find('=')
+      if eq <= "input.".len: return "input.<param>=<value> line is malformed"
+      let name = line["input.".len ..< eq]
+      if name.len == 0 or name in seenInputs:
+        return "input.<param>=<value> has an empty or duplicate parameter"
+      seenInputs.add(name)
+      inputCount.inc
+  if inputCount == 0: return "witness has no input.<param>=<value> valuation"
+  let property = witnessPayloadValue(payload, "propertyViolated")
+  if not property.found or property.duplicate or property.value.strip().len == 0:
+    return "propertyViolated is missing or empty"
+  ""
+
+func witnessReplayCoreProblem(payload: seq[string]): string {.raises: [].} =
+  let verdict = witnessPayloadValue(payload, "replay.verdict")
+  if not verdict.found or verdict.duplicate or verdict.value != "rvAgree":
+    return "replay.verdict must be rvAgree for a replay-agreed witness"
+  var problem = ""
+  discard witnessHexValue(payload, "replay.subjectGitRef", 40, problem)
+  if problem.len > 0: return problem
+  discard witnessHexValue(payload, "replay.treeMerkle", 40, problem)
+  if problem.len > 0: return problem
+  let moduleSha = witnessHexValue(payload, "replay.moduleSha256", 64, problem)
+  if problem.len > 0: return problem
+  let moduleAfter = witnessHexValue(payload, "replay.moduleSha256AfterRun", 64, problem)
+  if problem.len > 0: return problem
+  if moduleSha != moduleAfter:
+    return "replay.moduleSha256AfterRun differs from replay.moduleSha256"
+  let stable = witnessPayloadValue(payload, "replay.worktreeStable")
+  if not stable.found or stable.duplicate or stable.value != "true":
+    return "replay.worktreeStable must be true"
+  let inputsPre = witnessHexValue(payload, "replay.subjectInputsPre", 64, problem)
+  if problem.len > 0: return problem
+  let inputsPost = witnessHexValue(payload, "replay.subjectInputsPost", 64, problem)
+  if problem.len > 0: return problem
+  if inputsPre != inputsPost: return "replay.subjectInputsPre/Post differ (worktree drift)"
+  let footPre = witnessHexValue(payload, "replay.repoFootprintPre", 64, problem)
+  if problem.len > 0: return problem
+  let footPost = witnessHexValue(payload, "replay.repoFootprintPost", 64, problem)
+  if problem.len > 0: return problem
+  if footPre != footPost: return "replay.repoFootprintPre/Post differ (worktree drift)"
+  discard witnessHexValue(payload, "replay.commandDigest", 64, problem)
+  if problem.len > 0: return problem
+  discard witnessHexValue(payload, "replay.outputDigest", 64, problem)
+  if problem.len > 0: return problem
+  discard witnessTextValue(payload, "replay.hostPlatform", problem)
+  if problem.len > 0: return problem
+  discard witnessTextValue(payload, "replay.stubStatus", problem)
+  if problem.len > 0: return problem
+  discard witnessTextValue(payload, "replay.assumptionStatus", problem)
+  if problem.len > 0: return problem
+  ""
+
+func witnessNimEnvProblem(payload: seq[string]): string {.raises: [].} =
+  var problem = ""
+  let nimVersion = witnessTextValue(payload, "replay.nimVersion", problem)
+  if problem.len > 0: return problem
+  let nimHash = witnessTextValue(payload, "replay.nimHash", problem)
+  if problem.len > 0: return problem
+  let stdlibHash = witnessTextValue(payload, "replay.stdlibHash", problem)
+  if problem.len > 0: return problem
+  let host = witnessTextValue(payload, "replay.hostPlatform", problem)
+  if problem.len > 0: return problem
+  let commandDigest = witnessHexValue(payload, "replay.commandDigest", 64, problem)
+  if problem.len > 0: return problem
+  let envDigest = witnessHexValue(payload, "replay.envDigest", 64, problem)
+  if problem.len > 0: return problem
+  if envDigest != replayEnvDigestNim(nimVersion, nimHash, stdlibHash, host, commandDigest):
+    return "replay.envDigest does not recompute from the recorded Nim environment"
+  ""
+
+func witnessRustEnvProblem(payload: seq[string]): string {.raises: [].} =
+  var problem = ""
+  let rustVersion = witnessTextValue(payload, "replay.rustVersion", problem)
+  if problem.len > 0: return problem
+  let rustcHash = witnessTextValue(payload, "replay.rustcHash", problem)
+  if problem.len > 0: return problem
+  let componentsHash = witnessTextValue(payload, "replay.componentsHash", problem)
+  if problem.len > 0: return problem
+  let channel = witnessTextValue(payload, "replay.rustChannel", problem)
+  if problem.len > 0: return problem
+  let profile = witnessTextValue(payload, "replay.rustProfile", problem)
+  if problem.len > 0: return problem
+  let components = witnessTextValue(payload, "replay.rustComponents", problem, allowEmpty = true)
+  if problem.len > 0: return problem
+  let declaredPin = witnessTextValue(payload, "replay.rustDeclaredPin", problem, allowEmpty = true)
+  if problem.len > 0: return problem
+  let compileProfile = witnessTextValue(payload, "replay.compileProfile", problem)
+  if problem.len > 0: return problem
+  let host = witnessTextValue(payload, "replay.hostPlatform", problem)
+  if problem.len > 0: return problem
+  let commandDigest = witnessHexValue(payload, "replay.commandDigest", 64, problem)
+  if problem.len > 0: return problem
+  let envDigest = witnessHexValue(payload, "replay.envDigest", 64, problem)
+  if problem.len > 0: return problem
+  let expected = sha256Hex(join([
+    "rustVersion", rustVersion,
+    "rustcHash", rustcHash,
+    "componentsHash", componentsHash,
+    "rustChannel", channel,
+    "rustProfile", profile,
+    "rustComponents", components,
+    "rustDeclaredPin", declaredPin,
+    "compileProfile", compileProfile,
+    "hostPlatform", host,
+    "commandDigest", commandDigest
+  ], "\n"))
+  if envDigest != expected:
+    return "replay.envDigest does not recompute from the recorded Rust environment"
+  ""
+
+func propositionDisprovedPayloadProblem*(payload: seq[string]): string {.raises: [].} =
+  ## Strict, language-neutral validator for a schema-marked PROPOSITION_DISPROVED
+  ## witness payload. Returns "" only when the shared envelope, exact input
+  ## valuation(s), violated property, replay agreement, subject/worktree
+  ## binding, toolchain digests and adapter-specific measured environment all
+  ## agree. Legacy payloads without witness.schema are rejected: new negative
+  ## certificates must carry the replayable witness schema.
+  if payload.len == 0: return "witness payload is empty"
+  let envProblem = witnessEnvelopeProblem(payload)
+  if envProblem.len > 0: return envProblem
+  let coreProblem = witnessReplayCoreProblem(payload)
+  if coreProblem.len > 0: return coreProblem
+  let adapter = witnessPayloadValue(payload, "witness.adapter").value
+  if adapter == WitnessAdapterNim:
+    return witnessNimEnvProblem(payload)
+  witnessRustEnvProblem(payload)
 
 # ---------------------------------------------------------------------------
 # Harness synthesis (pure string building)
@@ -1574,7 +1832,10 @@ proc replayConfirmedDisproof*(subjectRepoRoot: string; sourcePath: string;
     let pcSmt = irExprToSmt(pc)
     propertySmt = if propertySmt.len == 0: pcSmt
                   else: "(and " & propertySmt & " " & pcSmt & ")"
-  result.payload = inputLiteralsPayload(paramNames, replayInputs) &
+  result.payload = witnessEnvelopePayload(WitnessAdapterNim, subjectRepoRoot,
+                     sourcePath, funcDef.name, paramNames, replayInputs,
+                     witnessFixtureDigest(harnessSource), callOverride = callExpr) &
+                   inputLiteralsPayload(paramNames, replayInputs) &
                    @["propertyViolated=" & propertySmt] &
                    replayRecordPayload(replay)
 

@@ -16,8 +16,49 @@ import core/trusted/claim_projection
 import core/trusted/trust_commit
 import core/utils/io_utils
 import verification/cert_writer
+import verification/counterexample_replay
 import infrastructure/certificate_attestation
 import verification/canonical_json
+
+proc validNegativeWitness(): seq[string] =
+  let moduleSha = sha256Hex("module-f")
+  let inputSha = sha256Hex("inputs-pre")
+  let footprintSha = sha256Hex("footprint-pre")
+  let commandDigest = sha256Hex("nim c -r harness.nim")
+  let outputDigest = sha256Hex("AXIOM_REPLAY_BEGIN\n4\nAXIOM_REPLAY_END")
+  let envDigest = sha256Hex(join([
+    "nimVersion", "2.2.10",
+    "nimHash", "nim-hash",
+    "stdlibHash", "stdlib-hash",
+    "hostPlatform", "linux-x86_64",
+    "commandDigest", commandDigest
+  ], "\n"))
+  witnessEnvelopePayload(WitnessAdapterNim, "acme/subject", "src/mod.nim",
+    "f", @["x"], @["3"], "none") &
+    inputLiteralsPayload(@["x"], @["3"]) &
+    @[
+      "propertyViolated=(>= result 4)",
+      "replay.verdict=rvAgree",
+      "replay.exitCode=0",
+      "replay.subjectGitRef=" & repeat('a', 40),
+      "replay.treeMerkle=" & repeat('b', 40),
+      "replay.moduleSha256=" & moduleSha,
+      "replay.moduleSha256AfterRun=" & moduleSha,
+      "replay.worktreeStable=true",
+      "replay.subjectInputsPre=" & inputSha,
+      "replay.subjectInputsPost=" & inputSha,
+      "replay.repoFootprintPre=" & footprintSha,
+      "replay.repoFootprintPost=" & footprintSha,
+      "replay.nimVersion=2.2.10",
+      "replay.nimHash=nim-hash",
+      "replay.stdlibHash=stdlib-hash",
+      "replay.hostPlatform=linux-x86_64",
+      "replay.commandDigest=" & commandDigest,
+      "replay.outputDigest=" & outputDigest,
+      "replay.envDigest=" & envDigest,
+      "replay.stubStatus=none",
+      "replay.assumptionStatus=none"
+    ]
 
 template withHermeticJournalRoot(dir: string; body: untyped) =
   ## DECISION-0673: `activeJournalRoot()` resolves AXIOM_STATE_DIR before the
@@ -163,8 +204,21 @@ proc main() =
       "refusal must be logged: " & negLog.join("; ")
     doAssert not fileExists(negTmp / "neghash123.json"),
       "refused negative certificate must not be persisted"
-    let negPayload = @["input.x=3", "propertyViolated=(>= result 4)",
-                       "replay.verdict=rvAgree"]
+    let negPayload = validNegativeWitness()
+    doAssert propositionDisprovedPayloadProblem(negPayload) == "",
+      "fixture witness must validate: " & propositionDisprovedPayloadProblem(negPayload)
+    var badWitness = negPayload
+    badWitness[0] = "witness.schema=axiom.proposition-disproved.v0"
+    let badWrote = writeCertificateFromUapResult(
+      certDir = negTmp, modulePath = "src/mod.nim", functionName = "f",
+      sourceCode = "func f(x:int):int = x", leanKernelVerified = false,
+      smtlib2 = "(set-logic QF_BV)", solverStatus = "sat", logLines = negLog,
+      irHash = "negbad123", verifiedClaim = some(dclaim),
+      semanticProfileId = "SPV1", counterExample = badWitness)
+    doAssert not badWrote,
+      "clDisproved with a malformed witness schema must be refused fail-closed"
+    doAssert not fileExists(negTmp / "negbad123.json"),
+      "refused malformed negative certificate must not be persisted"
     let wrote = writeCertificateFromUapResult(
       certDir = negTmp, modulePath = "src/mod.nim", functionName = "f",
       sourceCode = "func f(x:int):int = x", leanKernelVerified = false,

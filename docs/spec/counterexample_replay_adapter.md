@@ -100,3 +100,58 @@ non-empty `counterExample` is refused fail-closed (negative certificate gate).
 The batch UAP loop threads the IR pipeline's payload through `BudgetedPayload`,
 `buildFinalNodeReport`, and `FinalReportCertInput` so a promoted disproof reaches
 the writer unchanged.
+
+
+## 5. Language-neutral witness schema (`axiom.proposition-disproved.v1`)
+
+Every new `PROPOSITION_DISPROVED` payload produced by `replayConfirmedDisproof`
+(Nim) or `replayConfirmedRustDisproof` (Rust) starts with a shared,
+language-neutral envelope:
+
+```
+witness.schema=axiom.proposition-disproved.v1
+witness.adapter=nim-replay-v1 | rust-replay-v1
+witness.target=<repo-relative module>::<symbol>
+witness.call=<canonical call sequence>
+witness.fixture=none | sha256:<digest of stamped harness text>
+```
+
+The envelope is followed by the exact input valuation(s) (`input.<param>=<literal>`),
+`propertyViolated=<smt>`, and the adapter's replay record folds. Producer-local
+absolute paths never enter `witness.target`; absolute inputs are reduced to a
+repo-relative path when under the subject root, otherwise to their basename.
+
+`propositionDisprovedPayloadProblem` is the single strict validator shared by
+both adapters, the negative-certificate writer, and independent verification.
+It rejects a payload unless all of the following hold:
+
+- `witness.schema` is exactly `axiom.proposition-disproved.v1`; legacy unsigned
+  payloads without a schema line are refused at new negative-certificate mint;
+- `witness.adapter` is a known adapter, `witness.target` has the
+  `<module>::<symbol>` shape, `witness.call` is non-empty, and
+  `witness.fixture` is non-empty;
+- at least one `input.<param>=<value>` line exists with unique non-empty names,
+  and `propertyViolated` is non-empty;
+- `replay.verdict=rvAgree`, `replay.subjectGitRef` and `replay.treeMerkle` are
+  40 lowercase hex, `replay.moduleSha256` equals `replay.moduleSha256AfterRun`
+  (64 lowercase hex), `replay.worktreeStable=true`, and the subject-inputs and
+  repo-footprint pre/post pairs are equal 64-hex digests;
+- `replay.commandDigest` and `replay.outputDigest` are 64 lowercase hex,
+  `replay.hostPlatform`, `replay.stubStatus`, and `replay.assumptionStatus` are
+  non-empty;
+- adapter-specific measured fields are present and `replay.envDigest`
+  recomputes from the witness's own recorded environment preimage.
+  Nim folds `nimVersion`, `nimHash`, `stdlibHash`, `hostPlatform`, and
+  `commandDigest`. Rust folds `rustVersion`, `rustcHash`, `componentsHash`,
+  `rustChannel`, `rustProfile`, `rustComponents`, `rustDeclaredPin`,
+  `compileProfile`, `hostPlatform`, and `commandDigest`.
+
+The Rust payload now records `replay.compileProfile=<flags>` explicitly; the
+compile profile was already inside the Rust `replay.envDigest` preimage but was
+previously omitted from the payload, so its omission blocked independent
+recomputation and lost the pinned profile state from the witness.
+
+The negative-certificate gate in `cert_writer.nim` refuses a `clDisproved`
+claim unless its `counterExample` payload passes this validator. Schema
+validation remains an Authority-0 observation gate: it does not create a
+verdict or replace replay agreement.
