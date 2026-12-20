@@ -3184,7 +3184,7 @@
     "src/infrastructure/certificate_attestation.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c1528a3549a5b433ae3682efc6146898608e116b"
+      "sha": "4c6a349e2b90f742c3497be95f4e21130f8a46d1"
     },
     "src/infrastructure/evidence_artifact_io.nim": {
       "mode": "100644",
@@ -3564,7 +3564,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "291fb2087901b47e841fb7513ae197396bd5a043"
+      "sha": "3dc9b7126d54dd1c9eebceac414928b38e91d272"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",

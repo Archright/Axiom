@@ -12,6 +12,7 @@ import ../../src/verification/canonical_json
 import ../../src/verification/certificate_identity
 import ../../src/verification/certificate_verifier
 import ../../src/verification/cert_export
+import ../../src/infrastructure/certificate_attestation
 
 suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
 
@@ -508,6 +509,42 @@ suite "Evidence capsule manifest digest wire":
     for bad in ["", "manifest.json", "/abs/path", "trailing/", "a//b",
                 "./a", "a/../b", "..", "a\\b", "a\x01b", "a/./b"]:
       check capsulePathProblem(bad) != ""
+
+  test "manifest signature verifies domain-separated message and fails closed":
+    let manifest = directProofManifest()
+    let message = capsuleSignatureMessage(
+      manifest["capsuleDigest"].getStr(""))
+    check message == ("axiom.evidence-capsule.v1\x00" &
+      manifest["capsuleDigest"].getStr(""))
+    let signed = signAttestationMessage(message)
+    check signed.ok
+    var signedManifest = manifest.copy()
+    signedManifest["signature"] = %*{
+      "algorithm": "Ed25519",
+      "publicKeyId": signed.value.publicKeyId,
+      "signature": signed.value.signature
+    }
+    check capsuleManifestProblem(signedManifest) == ""
+    check capsuleSignatureProblem(signedManifest) == ""
+    var tamperedSig = signedManifest.copy()
+    var badHex = signed.value.signature
+    if badHex[0] == '0': badHex[0] = '1' else: badHex[0] = '0'
+    tamperedSig["signature"] = %*{
+      "algorithm": "Ed25519",
+      "publicKeyId": signed.value.publicKeyId,
+      "signature": badHex
+    }
+    check capsuleSignatureProblem(tamperedSig).contains("invalid")
+    check capsuleManifestProblem(tamperedSig).contains("signature")
+    var wrongAlg = signedManifest.copy()
+    wrongAlg["signature"] = %*{
+      "algorithm": "RSA",
+      "publicKeyId": signed.value.publicKeyId,
+      "signature": signed.value.signature
+    }
+    check capsuleSignatureProblem(wrongAlg).contains("algorithm")
+    let emptySig = manifest
+    check capsuleManifestProblem(emptySig) == ""
 
   test "directory verification checks exact inventory, size, and sha256":
     let root = getTempDir() / "ax_capsule_dir_" & $getCurrentProcessId()

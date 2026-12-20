@@ -803,9 +803,12 @@ unexpected or missing manifest fields, malformed inventory entries or
 unsorted/duplicate paths, invalid certificate-set ordering or digest,
 unsupported required-axis floors, unresolved evidence references, mixed
 `modelBindingDigest` values, malformed toolchain/replay records, invalid
-`modelBindingDigest`, and any `capsuleDigest` recompute mismatch. Signature
-verification (section 5.5) remains separate: a non-null `signature` is refused
-by this structural validator rather than accepted without verification.
+`modelBindingDigest`, and any `capsuleDigest` recompute mismatch. An optional
+manifest `signature` object (`algorithm`, `publicKeyId`, `signature`) is
+verified over `UTF8("axiom.evidence-capsule.v1") || 0x00 || UTF8(capsuleDigest)`
+against the pinned Axiom attestation key; an invalid signature is a structural
+failure (section 5.5), and a valid signature remains integrity-only, never
+sufficient for `provenanceAuthenticity` `PASS`.
 
 
 ### 12.1 Capsule directory inventory verification
