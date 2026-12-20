@@ -1,6 +1,8 @@
-import std/[unittest, os, osproc]
+import std/[unittest, os, osproc, strutils]
 import ../../src/core/types/results
 import ../../src/core/judge/lean_replay
+import ../../src/verification/lean_lsp_protocol
+import ../../src/verification/lean_lsp_compiler
 
 ## Fail-closed sorry gate tests for runLeanReplay (docs/spec/lean_sorry_gate.md).
 ##
@@ -69,3 +71,35 @@ suite "Lean replay sorry gate (fail-closed)":
     check noBracket == false
     check nbAxioms.len == 0
     check sorryGateValid(noBracket, nbAxioms) == false
+
+  test "unit: LSP axiom report parsing stays exact":
+    check extractAxiomsFromDiagnosticMessage(
+      "'x' depends on axioms: [propext, Quot.sound]") == @["propext", "Quot.sound"]
+    check extractAxiomsFromDiagnosticMessage(
+      "'x' does not depend on any axioms").len == 0
+    check extractAxiomsFromDiagnosticMessage(
+      "'x' depends on axioms: [propext").len == 0
+
+  test "compiler gate accepts a clean theorem (verified=true)":
+    if hasLean:
+      let src = "theorem compiler_gate_clean : 1 + 1 = 2 := by\n  decide\n"
+      let tmp = getTempDir() / "ax_lean_compiler_clean_" & $getCurrentProcessId() & ".lean"
+      let res = verifyGeneratedLeanSourceWithCompiler(src, tmp)
+      check res.exitCode == 0
+      check res.verified == true
+    else:
+      echo "SKIP: lean not available"
+
+  test "compiler gate rejects a custom axiom (verified=false)":
+    if hasLean:
+      let src = "axiom cheatTrue : True\n\ntheorem compiler_gate_axiom : True := by\n  exact cheatTrue\n"
+      let tmp = getTempDir() / "ax_lean_compiler_axiom_" & $getCurrentProcessId() & ".lean"
+      let res = verifyGeneratedLeanSourceWithCompiler(src, tmp)
+      check res.verified == false
+      var sawReason = false
+      for d in res.diagnostics:
+        if "allowlist" in d.message or "missing #print axioms" in d.message:
+          sawReason = true
+      check sawReason
+    else:
+      echo "SKIP: lean not available"

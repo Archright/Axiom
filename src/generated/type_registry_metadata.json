@@ -127751,6 +127751,20 @@
       "typeCategory": "object"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/lean_lsp_compiler.nim",
+      "name": "appendAxiomProbeSource",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": true,
       "leanType": "Unit",
@@ -127767,6 +127781,20 @@
       "typeCategory": "void"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[ok: bool; reason: string]",
+      "module": "src/verification/lean_lsp_compiler.nim",
+      "name": "axiomObservationValid",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[ok: bool; reason: string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "String",
@@ -127781,7 +127809,7 @@
       "typeCategory": "string"
     },
     {
-      "hasAxiomHint": true,
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "LeanCompilerResult",
       "module": "src/verification/lean_lsp_compiler.nim",
@@ -127819,6 +127847,22 @@
       "returnType": "bool",
       "smtSort": "Bool",
       "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/lean_lsp_compiler.nim",
+      "name": "rejectUnobservedAxioms",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,

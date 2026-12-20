@@ -159,15 +159,13 @@ including an absent or malformed `#print axioms` section, so callers that consum
 
 ### 5.2 `runLeanCompiler` (src/verification/lean_lsp_compiler.nim)
 
-`verified` requires `exitCode == 0` **and** the combined output to contain none of:
-`declaration uses 'sorry'`, `sorryAx`, `Lean.sorryAx` (case-insensitive).
-
-```nim
-if exitCode == 0:
-  let lowerOutput = combinedOutput.toLowerAscii()
-  result.verified = not ("declaration uses 'sorry'" in lowerOutput or
-                         "sorryax" in lowerOutput or "lean.sorryax" in lowerOutput)
-```
+`compileLeanSource` appends one `#print axioms <declaration>` probe per declared
+theorem/lemma/def. `verified` requires `exitCode == 0`, the combined output to
+contain none of `declaration uses 'sorry'`, `sorryAx`, `Lean.sorryAx`
+(case-insensitive), and a well-formed `#print axioms` report whose names are all
+on the primitive allowlist. An absent/malformed report or any non-allowlisted
+name fails closed (`verified = false`). The LSP diagnostic drain uses the same
+strict report-line check (`axiomReportMessageValid`).
 
 ### 5.3 Judge Leanstral shortcut (src/personas/judge.nim)
 

@@ -120,6 +120,61 @@ proc runLeanCompiler(artifactPath: string; leanExe: string = ""): LeanCompilerRe
       message: "Lean compiler exception: " & e.msg
     )]
 
+func appendAxiomProbeSource(theoremSource: string): string {.raises: [].} =
+  ## Append one `#print axioms <declaration>` probe per declared theorem/lemma/
+  ## def so the compiler gate observes each declaration's dependency set.
+  var targets: seq[string] = @[]
+  for line in theoremSource.splitLines():
+    let stripped = line.strip()
+    for kw in ["theorem ", "lemma ", "def "]:
+      if stripped.startsWith(kw):
+        let rest = stripped[kw.len .. ^1]
+        var n = 0
+        while n < rest.len and
+            (rest[n].isAlphaAscii or rest[n].isDigit or rest[n] in {'_', '\''}):
+          inc n
+        if n > 0:
+          let name = rest[0 ..< n]
+          if name notin targets:
+            targets.add(name)
+        break
+  if targets.len == 0:
+    return theoremSource & "\n#print axioms\n"
+  var probeSrc = theoremSource
+  for target in targets:
+    probeSrc.add("\n#print axioms " & target)
+  probeSrc.add("\n")
+  probeSrc
+
+func axiomObservationValid(output: string): tuple[ok: bool; reason: string] {.raises: [].} =
+  ## Require at least one well-formed `#print axioms` report line and reject any
+  ## observed name outside the INV-6 allowlist (including sorryAx). A missing or
+  ## malformed report fails closed.
+  var axioms: seq[string] = @[]
+  var reportSeen = false
+  for line in output.splitLines():
+    let stripped = line.strip()
+    let cleanReport = "does not depend on any axioms" in stripped
+    let openBracket = stripped.find('[')
+    let depReport = "depends on axioms:" in stripped and openBracket >= 0 and
+      stripped.rfind(']') > openBracket
+    if not cleanReport and not depReport:
+      continue
+    reportSeen = true
+    if cleanReport:
+      continue
+    let names = extractAxiomsFromDiagnosticMessage(stripped)
+    if names.len == 0:
+      return (false, "malformed #print axioms dependency list")
+    for name in names:
+      if name notin axioms:
+        axioms.add(name)
+  if not reportSeen:
+    return (false, "missing #print axioms dependency observation")
+  if containsUnsafeAxiom(axioms):
+    return (false, "axiom outside the INV-6 allowlist or sorryAx")
+  (true, "")
+
 func findTacticConclusionAnchor(source: string): int {.raises: [].} =
   ## Index of the `:=` separating a theorem's type from its tactic proof,
   ## or -1. Renderer output uses either `:= by` (single line) or `:=\nby`
@@ -168,6 +223,18 @@ func buildNegativeTestSource*(theoremSource: string): string {.raises: [].} =
 
 # @axiom-hint: lean="theoremSource.length ≥ 0 ∧ artifactPath.length ≥ 0 ∧ leanExe.length ≥ 0 ∧ external_io_isolated" smt="(assert (and (>= (str.len theoremSource) 0) (>= (str.len artifactPath) 0) (>= (str.len leanExe) 0) external_io_isolated))"
 # @axiom-hint: lean="artifactPath.length = 0 ∧ result ∧ artifactPath.length = 0 → result = result ∧ (result ≥ 0) ∧ external_io_isolated" smt="(assert (and (= (str.len artifactPath) 0) result (=> (= (str.len artifactPath) 0) (= result result)) (>= result 0) external_io_isolated))"
+func rejectUnobservedAxioms(result: var LeanCompilerResult) {.raises: [].} =
+  ## Compiler-level gate: a successful compile still needs a well-formed,
+  ## allowlisted `#print axioms` observation. Fail closed otherwise.
+  if result.exitCode != 0 or not result.verified:
+    return
+  let obs = axiomObservationValid(result.output)
+  if not obs.ok:
+    result.verified = false
+    result.diagnostics.add(LeanDiagnostic(
+      line: 0, character: 0, severity: 1,
+      message: "Lean compiler rejected: " & obs.reason))
+
 proc compileLeanSource(
   theoremSource: string;
   artifactPath: string;
@@ -187,7 +254,7 @@ proc compileLeanSource(
   const lintOption = "set_option linter.unusedVariables false\n\n"
   ## Lean 4.29: set_option must come AFTER ALL imports; insert lintOption after last import block
   ## W1-A locale: removable once the renderer emits header-only imports
-  var postProcessed = lintComment & theoremSource
+  var postProcessed = lintComment & appendAxiomProbeSource(theoremSource)
   let lastImportStart = postProcessed.rfind("import ")
   if lastImportStart >= 0:
     let importEnd = postProcessed.find('\n', lastImportStart)
@@ -217,6 +284,7 @@ proc compileLeanSource(
     )]
     return result
   result = runLeanCompiler(result.artifactPath, leanExe)
+  rejectUnobservedAxioms(result)
 
 func negativeMutationPassed*(compilerResult: LeanCompilerResult): bool {.raises: [].} =
   ## The negative mutation test genuinely validates non-vacuity:
