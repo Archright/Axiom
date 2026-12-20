@@ -3584,7 +3584,7 @@
     "src/verification/cert_writer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0458f0a74c647080d0a0781061301a1fdb2cd8a4"
+      "sha": "a41b847662758537e12b4dc3c9c20e57a73ba8a4"
     },
     "src/verification/certificate_eligibility.nim": {
       "mode": "100644",
