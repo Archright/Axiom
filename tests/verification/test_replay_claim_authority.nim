@@ -3,6 +3,8 @@
 # specification at one exact in-domain input. It is NOT a solver proof and NOT
 # a whole-module correctness claim. Labels never feed deriveClaim.
 
+import std/json
+import core/results
 import core/trusted/specification_artifact
 import core/trusted/evidence_calculus
 import core/trusted/assurance_profile
@@ -12,6 +14,11 @@ const
   SubjectCommit = "f51fa15a7015c7d02817a46d2db44c899a0016e8"
   SubjectTree = "a428bd2128316e398abdf3eec298a208833adf3c"
   ModuleSha = "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073"
+
+proc typedOverlay(ir: string; role = "post"): JsonNode =
+  %*{"specOrigin": "soExplicit", "ruleId": "typed-ir-bad",
+     "ruleVersion": "v1",
+     "typedClaims": [{"role": role, "ir": ir}]}
 
 proc makeSpec(): SpecificationArtifact =
   SpecificationArtifact(
@@ -137,6 +144,61 @@ proc main() =
     doAssert claim.outcome == clDisproved
     doAssert claim.assurance.solverEvidence
     doAssert not claim.assurance.replayability
+
+  block:
+    # Typed claim overlay: canonical Bool IRExpr clauses populate raw pre/post
+    # and contribute a role-aware digest to specIdentity.
+    let typed = %*{
+      "specOrigin": "soExplicit", "ruleId": "typed-ir-test", "ruleVersion": "v1",
+      "typedClaims": [
+        {"role": "pre", "ir": "BIN(boLe,L(0),V(n:BV64))"},
+        {"role": "post", "ir": "BIN(boEq,V(n:BV64),L(5))"}
+      ]}
+    let tsRes = explicitSpecFromOverlay(typed)
+    doAssert tsRes.isOk
+    let ts = tsRes.get()
+    doAssert ts.canonicalSpecIR == @[
+      "BIN(boLe,L(0),V(n:BV64))", "BIN(boEq,V(n:BV64),L(5))"]
+    doAssert ts.rawPreConditions.len == 1 and ts.rawPostConditions.len == 1
+    doAssert ts.typedClaimRoleDigest.len == 64
+    let swapped = %*{
+      "specOrigin": "soExplicit", "ruleId": "typed-ir-test", "ruleVersion": "v1",
+      "typedClaims": [
+        {"role": "post", "ir": "BIN(boLe,L(0),V(n:BV64))"},
+        {"role": "pre", "ir": "BIN(boEq,V(n:BV64),L(5))"}
+      ]}
+    let ss = explicitSpecFromOverlay(swapped).get()
+    doAssert ss.canonicalSpecIR == ts.canonicalSpecIR
+    doAssert ss.typedClaimRoleDigest != ts.typedClaimRoleDigest
+    doAssert ss.specIdentity != ts.specIdentity
+    # Typed canonical clause is the replay predicate binding.
+    var typedReplay = good
+    typedReplay.declaredPredicate = "BIN(boEq,V(n:BV64),L(5))"
+    let typedClaim = deriveClaim(ctx(makeBundle(ts, typedReplay), ts, psReplayCounterexample), apV1)
+    doAssert typedClaim.outcome == clDisproved
+
+  block:
+    # Typed claims fail closed: malformed, trailing, non-Bool, non-canonical,
+    # quantifier syntax, and unsupported IR operator are rejected.
+    for bad in [
+      "BIN(boEq,V(n:BV64),L(5)) trailing",
+      "(forall ((n BV64)) true)",
+      "L(5)",
+      "BIN(boEq, V(n:BV64), L(5))",
+      "UN(uoNot,BIN(boUnsupported,L(0),L(1)))"]:
+      doAssert explicitSpecFromOverlay(typedOverlay(bad)).isErr(), bad
+    var mismatch = %*{
+      "specOrigin": "soExplicit", "ruleId": "typed-ir-mismatch", "ruleVersion": "v1",
+      "canonicalSpecIR": ["BIN(boEq,V(n:BV64),L(5))"],
+      "typedClaims": [{"role": "post", "ir": "BIN(boEq,V(n:BV64),L(6))"}]}
+    doAssert explicitSpecFromOverlay(mismatch).isErr()
+    # Legacy untyped overlay path remains accepted with no typed digest.
+    var legacy = %*{
+      "specOrigin": "soExplicit", "ruleId": "legacy-ir", "ruleVersion": "v1",
+      "canonicalSpecIR": ["0 <= n", "n <= 7"]}
+    let ls = explicitSpecFromOverlay(legacy).get()
+    doAssert ls.rawPreConditions.len == 0 and ls.rawPostConditions.len == 0
+    doAssert ls.typedClaimRoleDigest.len == 0
 
   block:
     let replayClaim = deriveClaim(ctx(makeBundle(spec, good), spec, psReplayCounterexample), apV1)

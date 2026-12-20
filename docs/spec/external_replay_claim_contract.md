@@ -392,3 +392,15 @@ pre-merge acceptance is `tools/verification/serde_ap_enum_acceptance.sh`; its
 canonical-main evidence is
 `docs/evidence/serde_json_ap_enum_canonical_prove_2026-12-06.md`. The
 docs-contract divergences remain BUG_SUSPECTED; no BUG_FOUND is claimed.
+
+
+**Typed claim overlay (2026-12-19)**: an explicit overlay may declare
+`typedClaims` as an array of `{role: "pre"|"post", ir: "<serializeIRExpr>"}`
+entries. `explicitSpecFromOverlay` parses each `ir` with `parseIRExpr` under
+complete-consumption validation, recomputes types, requires a Bool-typed
+canonical serialization, and rejects quantifier syntax, non-canonical text, and
+`boUnsupported`. Typed entries populate `rawPreConditions`/`rawPostConditions`;
+their role-tagged digest enters `specIdentity` so pre/post swaps have distinct
+identities. When both `typedClaims` and `canonicalSpecIR` are present they must
+match exactly. Legacy untyped `canonicalSpecIR` overlays remain accepted with an
+empty typed digest (zero identity drift).
