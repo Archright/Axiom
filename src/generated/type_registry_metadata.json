@@ -103917,6 +103917,21 @@
       "ignorable": false,
       "leanType": "Result[AttestedSignature, string]",
       "module": "src/infrastructure/certificate_attestation.nim",
+      "name": "signAttestationMessage",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[AttestedSignature, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[AttestedSignature, string]",
+      "module": "src/infrastructure/certificate_attestation.nim",
       "name": "signCertificatePayload",
       "negativeConstraints": [
         "result >= 0 is invalid — Result is not numeric",
@@ -103954,6 +103969,21 @@
       "returnType": "seq[uint16]",
       "smtSort": "(Seq uint16)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/infrastructure/certificate_attestation.nim",
+      "name": "verifyAttestationMessage",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -118176,6 +118206,34 @@
       "leanType": "String",
       "module": "src/verification/cert_export.nim",
       "name": "capsuleReplayInputsProblem",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/cert_export.nim",
+      "name": "capsuleSignatureMessage",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/cert_export.nim",
+      "name": "capsuleSignatureProblem",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],

@@ -33,6 +33,7 @@ import core/types/verification_tier
 import verification/canonical_json
 import verification/certificate_verifier
 import verification/kernel_reexecution
+from infrastructure/certificate_attestation import AxiomAttestationAlgorithm, verifyAttestationMessage
 
 const
   ExportManifestName* = "vault-manifest.json"
@@ -603,6 +604,41 @@ func capsuleModelBindingMixProblem(manifestMb, claims: JsonNode): string {.raise
     return "capsule mixes claims with different modelBindingDigest values"
   ""
 
+func capsuleSignatureMessage*(capsuleDigest: string): string {.raises: [].} =
+  ## Contract section 5.5 domain-separated message:
+  ## UTF8("axiom.evidence-capsule.v1") || 0x00 || UTF8(capsuleDigest).
+  CapsuleDigestDomain & "\x00" & capsuleDigest
+
+func capsuleSignatureProblem*(manifest: JsonNode): string {.raises: [], axiomDecision.} =
+  ## Verify an optional manifest signature (section 5.5). Missing or null is
+  ## valid; a present signature must be an attestation-shaped object over the
+  ## exact domain-separated capsuleDigest message with the pinned key.
+  if manifest.isNil or manifest.kind != JObject:
+    return "manifest is not a JSON object"
+  let signature = manifest.getOrDefault("signature")
+  if signature.isNil or signature.kind == JNull:
+    return ""
+  if signature.kind != JObject:
+    return "manifest signature must be null or an object"
+  if not capsuleExactKeys(signature, ["algorithm", "publicKeyId", "signature"]):
+    return "manifest signature must contain exactly algorithm, publicKeyId, signature"
+  if not capsuleHasStr(signature, "algorithm") or
+      signature.getOrDefault("algorithm").getStr("") != AxiomAttestationAlgorithm:
+    return "manifest signature.algorithm must be " & AxiomAttestationAlgorithm
+  if not capsuleHasStr(signature, "publicKeyId"):
+    return "manifest signature.publicKeyId must be a non-empty string"
+  if not capsuleHasStr(signature, "signature"):
+    return "manifest signature.signature must be a non-empty string"
+  let digestNode = manifest.getOrDefault("capsuleDigest")
+  if digestNode.isNil or digestNode.kind != JString or not isCapsuleDigest(digestNode.getStr("")):
+    return "manifest signature cannot verify without a valid capsuleDigest"
+  let message = capsuleSignatureMessage(digestNode.getStr(""))
+  if not verifyAttestationMessage(message,
+      signature.getOrDefault("publicKeyId").getStr(""),
+      signature.getOrDefault("signature").getStr("")):
+    return "manifest signature is invalid"
+  ""
+
 func capsuleManifestProblem*(manifest: JsonNode): string {.raises: [], axiomDecision.} =
   if manifest.isNil or manifest.kind != JObject:
     return "manifest is not a JSON object"
@@ -619,7 +655,9 @@ func capsuleManifestProblem*(manifest: JsonNode): string {.raises: [], axiomDeci
       return "manifest is missing required field: " & key
   let signature = manifest.getOrDefault("signature")
   if not signature.isNil and signature.kind != JNull:
-    return "manifest signature must be null in the structural validator"
+    let signatureProblem = capsuleSignatureProblem(manifest)
+    if signatureProblem.len > 0:
+      return signatureProblem
   if not capsuleHasStr(manifest, "schemaVersion") or
       manifest.getOrDefault("schemaVersion").getStr("") != CapsuleSchema:
     return "schemaVersion must be " & CapsuleSchema
