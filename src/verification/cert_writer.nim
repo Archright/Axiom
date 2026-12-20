@@ -431,6 +431,8 @@ proc writeCertificateFromUapResult*(
       certJson["claimId"] = newJString(claim.claimId)
       certJson["specificationId"] = newJString(claim.specificationId)
       certJson["policyId"] = newJString(claim.policyId)
+      certJson["claimBindingContract"] = newJString(ClaimBindingContractV1)
+      certJson["subjectCommit"] = newJString(claimWitnessSubjectCommit(counterExample))
       certJson["schemaVersion"] = newJString("1")
       # P0 (verification_density.md): a claim-derived status must not overclaim
       # certGreen without dual evidence. If the claim maps to certGreen but the
@@ -631,11 +633,9 @@ proc writeCertificateFromUapResult*(
     # ─── End Certificate v3 fields ──────────────────────────────────────────
     # Compute identityDigest from the FINAL v3 semantic state (AFTER any status
     # demotion above so the stored digest is self-consistent with the emitted
-    # status field). Shared with the verifier via compV3Identity/V3IdentityState
-    # (certificate_identity.nim) — the field set/order is a single source of
-    # truth (START-D), so writer and verifier can never drift.
-    var featureScopeMarker = ""
-    var featureScopeIdentity = ""
+    # status field). The writer and verifier share the same JSON projection
+    # (v3IdentityFromJson -> compV3Identity) so the identity field set and
+    # order cannot drift apart (START-D).
     if cargoFeatures.isSome:
       var featureTokens = cargoFeatures.get()
       for i in 1 ..< featureTokens.len:
@@ -645,38 +645,9 @@ proc writeCertificateFromUapResult*(
           featureTokens[j + 1] = featureTokens[j]
           dec j
         featureTokens[j + 1] = key
-      featureScopeMarker = CargoFeaturesContractV1
-      featureScopeIdentity = canonicalCargoFeatures(featureTokens)
-      certJson["featureScopeContract"] = newJString(featureScopeMarker)
+      certJson["featureScopeContract"] = newJString(CargoFeaturesContractV1)
       certJson["cargoFeatures"] = %featureTokens
-    let sourceHashVal = computeStableSourceFingerprint(canonicalInputSource(modulePath, sourceCode))
-    let v3InputHashVal = "sha256:" & hash_kernel.sha256Hex(inputHashRaw)
-    let v3SolverInputDigestVal = if smtlib2.len > 0:
-      "sha256:" & hash_kernel.sha256Hex(smtlib2)
-    elif effectiveLeanProposition.len > 0:
-      "sha256:" & hash_kernel.sha256Hex(effectiveLeanProposition)
-    else:
-      "sha256:" & hash_kernel.sha256Hex("")
-    let v3SolverResultDigestVal = "sha256:" & hash_kernel.sha256Hex(solverResultDigestRaw)
-    certJson["identityDigest"] = newJString(compV3Identity(V3IdentityState(
-      schemaVersion: CertificateV3SchemaVersion,
-      modulePath: modulePath,
-      functionName: functionName,
-      sourceHash: sourceHashVal,
-      irHash: irHash,
-      leanProposition: effectiveLeanProposition,
-      solverStatus: solverStatus,
-      status: finalStatus,
-      winningStrategy: winningStrategy,
-      inputHash: v3InputHashVal,
-      solverInputDigest: v3SolverInputDigestVal,
-      solverResultDigest: v3SolverResultDigestVal,
-      evidenceId: (if ev.isSome: ev.get().evidenceId else: ""),
-      completenessContract: certJson{"completenessContract"}.getStr(""), completenessEvidenceKey: certJson{"completenessEvidenceKey"}.getStr(""), completenessBindingDigest: certJson{"completenessBindingDigest"}.getStr(""),
-      reuseContract: certJson{"reuseContract"}.getStr(""), sourceClosureDigest: certJson{"sourceClosureDigest"}.getStr(""), toolchainDigest: certJson{"toolchainDigest"}.getStr(""),
-      contractDigest: certJson{"contractDigest"}.getStr(""), workUnitExecutionConfigDigest: certJson{"workUnitExecutionConfigDigest"}.getStr(""), workUnitFingerprint: certJson{"workUnitFingerprint"}.getStr(""),
-      featureScopeContract: featureScopeMarker, cargoFeatures: featureScopeIdentity
-    )))
+    certJson["identityDigest"] = newJString(v3IdentityFromJson(certJson))
     var journalDigest: string
     var onJournalWritten: JournalWriteObserver
     if onWritten != nil:

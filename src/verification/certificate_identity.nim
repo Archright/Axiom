@@ -5,6 +5,8 @@ axiomLayer "infrastructure"
 
 import std/json
 import std/options
+import std/strutils
+import core/crypto/hash_kernel
 import core/trusted/fingerprint_generator
 import verification/obligation/identity
 export identity.WorkUnitIdentity, identity.isCanonicalSha256Hex
@@ -60,6 +62,17 @@ type V3IdentityState* = object
   ## legacy and non-Rust certificates keep their existing identity.
   featureScopeContract*: string = ""
   cargoFeatures*: string = ""
+  ## Issue #1174 claim-bound identity extension: participates in the identity
+  ## ONLY when `claimBindingContract == "claim-v1"`, so legacy certificates
+  ## (including pre-extension claim-derived certificates) keep their stored
+  ## identityDigest valid. Binds the VerifiedClaim identity (claim id, spec
+  ## digest, policy id), the witness subject commit, and the witness digest.
+  claimBindingContract*: string = ""
+  claimId*: string = ""
+  specificationId*: string = ""
+  policyId*: string = ""
+  subjectCommit*: string = ""
+  witnessDigest*: string = ""
 
 const canonicalV3FieldKeys*: array[13, string] = [
   "schemaVersion", "modulePath", "functionName", "sourceHash", "irHash",
@@ -70,6 +83,78 @@ const canonicalV3FieldKeys*: array[13, string] = [
 const CompletenessContractStrictV1* = "strict-v1"
 const WorkUnitReuseContractV1* = "workunit-v1"
 const CargoFeaturesContractV1* = "cargofeatures-v1"
+const ClaimBindingContractV1* = "claim-v1"
+
+func claimWitnessSubjectCommit*(payload: seq[string]): string {.raises: [].} =
+  ## Extract the subject commit recorded in a validated PROPOSITION_DISPROVED
+  ## witness payload. Empty when the payload has no subjectGitRef line.
+  const prefix = "replay.subjectGitRef="
+  for line in payload:
+    if line.startsWith(prefix):
+      if line.len > prefix.len:
+        return line[prefix.len .. ^1]
+      return ""
+  ""
+
+func claimWitnessDigest*(cert: JsonNode): string {.raises: [].} =
+  ## Deterministic digest of the certificate's counterExample witness lines.
+  ## "" when the certificate carries no counterExample array. Lines are hashed
+  ## in order joined by newline; malformed entries map to a sentinel so a
+  ## malformed extension can never collide with a well-formed digest.
+  if cert.isNil or cert.kind != JObject:
+    return ""
+  let cx = cert.getOrDefault("counterExample")
+  if cx.isNil:
+    return ""
+  if cx.kind != JArray or cx.len == 0:
+    return "<malformed>"
+  var lines: seq[string] = @[]
+  for item in cx.items:
+    if item.isNil or item.kind != JString:
+      return "<malformed>"
+    lines.add item.getStr("")
+  "sha256:" & sha256Hex(lines.join("\n"))
+
+func claimBindingProblem*(cert: JsonNode): string {.raises: [].} =
+  ## Fail-closed shape check for the optional claim-binding identity extension.
+  ## Absent marker is valid for legacy certificates (including legacy
+  ## claim-derived certificates); a stray subjectCommit without the marker is
+  ## rejected. A present marker requires the exact contract marker, non-empty
+  ## claimId/specificationId/policyId, a string subjectCommit, and -- when a
+  ## counterExample array is present -- a 40-hex witness subjectGitRef equal to
+  ## subjectCommit.
+  if cert.isNil or cert.kind != JObject:
+    return "certificate is not an object"
+  if not cert.hasKey("claimBindingContract"):
+    if cert.hasKey("subjectCommit"):
+      return "subjectCommit present without claimBindingContract"
+    return ""
+  let marker = cert.getOrDefault("claimBindingContract")
+  if marker.isNil or marker.kind != JString or marker.str != ClaimBindingContractV1:
+    return "claimBindingContract is not '" & ClaimBindingContractV1 & "'"
+  for key in ["claimId", "specificationId", "policyId"]:
+    let v = cert.getOrDefault(key)
+    if v.isNil or v.kind != JString or v.str.len == 0:
+      return key & " must be a non-empty string under claimBindingContract"
+  let sc = cert.getOrDefault("subjectCommit")
+  if sc.isNil or sc.kind != JString:
+    return "subjectCommit must be a string under claimBindingContract"
+  let cx = cert.getOrDefault("counterExample")
+  if cx.isNil:
+    if sc.str.len > 0:
+      return "subjectCommit present without counterExample witness"
+    return ""
+  if cx.kind != JArray or cx.len == 0:
+    return "counterExample must be a non-empty array under claimBindingContract"
+  var lines: seq[string] = @[]
+  for item in cx.items:
+    if item.isNil or item.kind != JString:
+      return "counterExample entries must be strings"
+    lines.add item.getStr("")
+  let commit = claimWitnessSubjectCommit(lines)
+  if commit.len != 40 or sc.str != commit:
+    return "subjectCommit does not match witness replay.subjectGitRef"
+  ""
 
 func canonicalCargoFeatures*(features: seq[string]): string {.raises: [].} =
   ## Canonical identity text for an explicit Cargo feature token list:
@@ -152,6 +237,13 @@ func compV3Identity*(state: V3IdentityState): string =
   if state.featureScopeContract == CargoFeaturesContractV1:
     fields.add(state.featureScopeContract)
     fields.add(state.cargoFeatures)
+  if state.claimBindingContract == ClaimBindingContractV1:
+    fields.add(state.claimBindingContract)
+    fields.add(state.claimId)
+    fields.add(state.specificationId)
+    fields.add(state.policyId)
+    fields.add(state.subjectCommit)
+    fields.add(state.witnessDigest)
   computeCertificateIdentity(fields)
 
 func v3IdentityFromJson*(cert: JsonNode): string =
@@ -187,7 +279,14 @@ func v3IdentityFromJson*(cert: JsonNode): string =
     workUnitFingerprint: cert.getOrDefault("workUnitFingerprint").getStr(""),
     featureScopeContract: cert.getOrDefault("featureScopeContract").getStr(""),
     cargoFeatures: (if cert.getOrDefault("featureScopeContract").getStr("") == CargoFeaturesContractV1:
-      cargoFeaturesFromJson(cert.getOrDefault("cargoFeatures")) else: "")
+      cargoFeaturesFromJson(cert.getOrDefault("cargoFeatures")) else: ""),
+    claimBindingContract: cert.getOrDefault("claimBindingContract").getStr(""),
+    claimId: cert.getOrDefault("claimId").getStr(""),
+    specificationId: cert.getOrDefault("specificationId").getStr(""),
+    policyId: cert.getOrDefault("policyId").getStr(""),
+    subjectCommit: cert.getOrDefault("subjectCommit").getStr(""),
+    witnessDigest: (if cert.getOrDefault("claimBindingContract").getStr("") == ClaimBindingContractV1:
+      claimWitnessDigest(cert) else: "")
   ))
 
 func reuseIdentityFromCert*(cert: JsonNode): Option[WorkUnitIdentity] {.axiomDecision.} =

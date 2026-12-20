@@ -759,3 +759,32 @@ The check runs inside `isDeepVerified` (via the status/provenance coherence
 gate) before the closure stages, so a `certRed` certificate cannot pass by
 attestation alone. `certRed` remains non-promotion-eligible and never
 contributes to VKD (whose admission also requires dual positive evidence).
+\n
+## 11. Claim-bound certificate identity (`claim-v1`)
+
+Claim-derived certificates written from a `VerifiedClaim` carry the
+`claimBindingContract = "claim-v1"` marker and project an extended
+`identityDigest` over the 13 base fields plus, in order:
+
+- `claimId` (the claim identity derived from subject, outcome, assurance,
+  specification, policy, evidence, and dependency snapshot),
+- `specificationId` (the specification identity digest),
+- `policyId`,
+- `subjectCommit` (the 40-hex subject git commit bound in the
+  `certRed` witness `replay.subjectGitRef` line; empty when the claim has no
+  witness),
+- `witnessDigest` (`sha256:` over the certificate's `counterExample` witness
+  lines joined by newline; empty when the claim has no witness).
+
+Legacy certificates without the marker keep their existing identityDigest and
+remain readable; a stray `subjectCommit` without the marker is rejected.
+Under the marker, `claimId`, `specificationId`, and `policyId` must be
+non-empty strings; when `counterExample` is present, `subjectCommit` must
+equal the witness `replay.subjectGitRef` line and `witnessDigest` is
+recomputed from the witness bytes. Both writer and verifier route through the
+single `compV3Identity`/`v3IdentityFromJson` projection. A re-signed
+certificate whose claim id, witness payload, or subject commit was altered
+therefore fails closure independently with `ccsIdentityDigestMismatch` (or
+the preceding deep-verification witness gate), even though the Ed25519
+attestation was re-signed. `certRed` remains non-promotion-eligible and
+excluded from VKD.
