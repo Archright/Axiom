@@ -10,6 +10,10 @@ import verification/counterexample_validator
 import verification/solver_adapter
 import verification/rust_replay_adapter
 import verification/batch_uap/ir_pipeline_runner
+import verification/batch_uap/stages
+import core/contracts/universal_pipeline_contract
+import core/pipeline_core_types
+import core/types/hubs/sorter_node_id
 
 let bv64 = irTypeBitVec64()
 
@@ -436,3 +440,15 @@ suite "replay record identity folds":
     ], "\n")))
     check payload.contains("replay.stubStatus=none")
     check payload.contains("replay.assumptionStatus=none")
+
+
+suite "negative certificate payload propagation":
+
+  test "buildFinalNodeReport carries counterExample into FinalReportCertInput":
+    let req = UniversalPipelineRequest(
+      modulePath: "src/mod.nim", functionName: "f", sourceCode: "func f(x:int):int = x")
+    let payload = @["input.x=3", "replay.verdict=rvAgree"]
+    let result = buildFinalNodeReport(
+      SorterNodeId("node"), req, default(UniversalPipelineResult),
+      counterExample = payload)
+    check result.certInput.counterExample == payload

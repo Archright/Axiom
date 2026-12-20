@@ -89,3 +89,14 @@ compileProfile/hostPlatform). `replay.stubStatus` and
 `replay.assumptionStatus` are explicit (`none` for both adapters: the harness
 splices the real subject source without stubs or mocks; absent values serialize
 as `unspecified`, never silently `none`).
+
+
+**Negative certificate binding (2026-12-19)**: `writeCertificateFromUapResult`
+accepts the replay-agreed `counterExample: seq[string]` payload and serializes
+it as the top-level `counterExample` JSON array before `identityDigest`,
+journal commit, and Ed25519 attestation, so the full PROPOSITION_DISPROVED
+payload is covered by the signed payload. A `clDisproved` claim without a
+non-empty `counterExample` is refused fail-closed (negative certificate gate).
+The batch UAP loop threads the IR pipeline's payload through `BudgetedPayload`,
+`buildFinalNodeReport`, and `FinalReportCertInput` so a promoted disproof reaches
+the writer unchanged.

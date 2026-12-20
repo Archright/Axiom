@@ -3,7 +3,7 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-20T14:01:46+09:00",
+  "created": "2026-12-20T15:10:08+09:00",
   "total_violations": 1233,
   "unique_identities": 1209,
   "by_severity": {
@@ -6371,7 +6371,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1885 function MergeAdmissible spans 183 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1893 function MergeAdmissible spans 183 effective SLOC (max 50)"
     },
     {
       "id": "43029e5f631ac92f435276aa84a7f9481f0a869b48ba3122a723a209eb9fc812",
@@ -6389,7 +6389,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1774 function buildDryRunJson spans 65 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:1782 function buildDryRunJson spans 65 effective SLOC (max 50)"
     },
     {
       "id": "fbb460ca4b9269f38763e9dce9287c80c40dd9fbab4687cf6727425ff88e91d1",
@@ -6407,7 +6407,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2669 function collectAdmissionFacts spans 84 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:2677 function collectAdmissionFacts spans 84 effective SLOC (max 50)"
     },
     {
       "id": "a065e744d568500bb47e8c560bfd7cf26c0752e3877334e1fdfc24ca86fab385",
@@ -6425,7 +6425,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3470 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3478 function collectVaultCertFactsCore spans 79 effective SLOC (max 50)"
     },
     {
       "id": "4a3c68ad7db645a2f783edeea7b53edc49c82b94784460994788f201ac041d95",
@@ -6443,7 +6443,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3747 function runMergeActuatorCli spans 100 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3755 function runMergeActuatorCli spans 100 effective SLOC (max 50)"
     },
     {
       "id": "6fd7c2a03b7153e017a1247880e171b74eca206c3c150e35e2e1b68c39d7f2b8",
@@ -6461,7 +6461,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3595 function runMergeCli spans 78 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/cli/merge_cli.nim:3603 function runMergeCli spans 78 effective SLOC (max 50)"
     },
     {
       "id": "222c7e25fbfd1a007fa36f5886150c3ade611a37b84c59a290a791fdf04f09d5",
@@ -12887,7 +12887,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:234 function processOneNodeParallelBody spans 240 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:235 function processOneNodeParallelBody spans 240 effective SLOC (max 50)"
     },
     {
       "id": "a91debb20110c8b32f48d2b36d28af134dd8abde5dba3b19f05fd7be51bb5876",
@@ -12905,7 +12905,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:575 function runParallelDepthBatchUap spans 229 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:576 function runParallelDepthBatchUap spans 229 effective SLOC (max 50)"
     },
     {
       "id": "00fe4be2096b4cc38acbb54146bda1e258760954120370b153acbf94e22e0c68",
@@ -12917,13 +12917,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "effective_sloc",
-        "observed": 661.0,
+        "observed": 662.0,
         "threshold": 50.0,
         "direction": "higher_is_worse",
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:870 function runBatchUapOrchestration spans 661 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:873 function runBatchUapOrchestration spans 662 effective SLOC (max 50)"
     },
     {
       "id": "53a7416fdfc1c17e0655bbb38b6efbda8f4d27faf793bacca5f56013200f9db6",
@@ -12941,7 +12941,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:239 function stage1CacheCheck spans 118 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:241 function stage1CacheCheck spans 118 effective SLOC (max 50)"
     },
     {
       "id": "ad47087197d7b4e27eb24d4a26ac45e366e230fb30b7cca0c946eb3b361690cc",
@@ -12953,13 +12953,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "effective_sloc",
-        "observed": 282.0,
+        "observed": 283.0,
         "threshold": 50.0,
         "direction": "higher_is_worse",
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:441 function stage2Budget spans 282 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:443 function stage2Budget spans 283 effective SLOC (max 50)"
     },
     {
       "id": "276d9831f7eab9288c0968a98b06578437bcfacd453ff5f03712798e35b60083",
@@ -13049,7 +13049,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/batch_uap/stages.nim:230 function tryTypeDirectedProof spans 55 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/verification/batch_uap/stages.nim:233 function tryTypeDirectedProof spans 55 effective SLOC (max 50)"
     },
     {
       "id": "35b7449955947eae42f54c86a294078355fbd544c86e116593629d890cde1402",
@@ -13367,13 +13367,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "effective_sloc",
-        "observed": 356.0,
+        "observed": 362.0,
         "threshold": 50.0,
         "direction": "higher_is_worse",
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_writer.nim:266 function writeCertificateFromUapResult spans 356 effective SLOC (max 50)"
+      "detail": "[soc-surface-area] src/verification/cert_writer.nim:266 function writeCertificateFromUapResult spans 362 effective SLOC (max 50)"
     },
     {
       "id": "ae48081c33f9a3e7d376c976d9b19aac6da9dfd32e6ebe70d0260470cfa88372",

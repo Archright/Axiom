@@ -225,6 +225,7 @@ proc writeParallelCertificate(
     negativeTestResult = false,
     workUnitIdentity = (if workUnitIdentities.hasKey(nodeIdStr):
       some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)),
+    counterExample = ci.counterExample,
     onWritten = onWritten)
   if wroteOk:
     result.wroteOk = true

@@ -1010,7 +1010,15 @@ const
     "tests/verification/test_cert_writer_claim_branch.nim",
     "tests/verification/test_cert_writer_general_path.nim",
     # (f) recorded obligation/theorem binding spike (issue #1316):
-    "tests/unit/test_proximity_score_canonical_spike.nim"]
+    "tests/unit/test_proximity_score_canonical_spike.nim",
+    # Amendment A30 (2026-12-20, Lean sorry gate fail-closed): the rotation
+    # subject edits the closure member `src/core/judge/lean_replay.nim` so an
+    # absent `#print axioms` dependency section is rejected instead of passing
+    # open. The two companions are the aligned sorry-gate contract document and
+    # its native unit contract. Enumeration only -- no globs (A4 rule).
+    # Authority: ADR-0025 Amendment A30.
+    "docs/spec/lean_sorry_gate.md",
+    "tests/unit/lean_replay_sorry_gate_test.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
