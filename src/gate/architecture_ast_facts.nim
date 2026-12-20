@@ -43,6 +43,7 @@ type
   TypeDefFact* = object
     name*: string
     exported*: bool
+    shape*: string             # canonical structural shape (positions/comments ignored)
     location*: SourceLocation
 
   ParamInfo* = object

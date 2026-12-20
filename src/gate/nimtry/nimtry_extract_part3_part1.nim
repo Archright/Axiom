@@ -387,7 +387,8 @@ func extractTypeDefsV4*(root: PNode; path: string): seq[TypeDefFact] {.
           let typeName = extractName(child[0])
           let exported = isExportMarker(child[0])
           if typeName.len > 0:
-            acc.add(TypeDefFact(name: typeName, exported: exported, location: SourceLocation(
+            acc.add(TypeDefFact(name: typeName, exported: exported,
+                shape: canonicalizePNode(child), location: SourceLocation(
                 path: path, line: child.info.line.int,
                 column: child.info.col.int + 1)))
         inc i

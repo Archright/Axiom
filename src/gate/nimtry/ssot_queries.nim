@@ -73,28 +73,41 @@ func registerSsotQueries*(queries: var seq[NimtryQuery]) {.raises: [].} =
     severity: "warning",
     taxonomy: buildRule,
     checker: proc(allFacts: seq[ModuleFacts]; policy: ArchitecturePolicy): seq[ArchitectureViolationArtifact] {.raises: [].} =
-      # Collect all type definitions across modules
-      var typeToFiles: Table[string, seq[string]]
+      # Collect all type definitions across modules, keyed by BOTH name and
+      # canonical structural shape. Same-named types with different fields or
+      # enum values in different namespaces are not duplicates; only identical
+      # definitions (name + shape) are SSOT duplication candidates.
+      type ShapeGroup = tuple[typeName: string, shape: string]
+      var keyToFiles: Table[ShapeGroup, seq[string]]
       for m in allFacts:
         for td in m.typeDefs:
-          let key = td.name
-          var acc = typeToFiles.getOrDefault(key)
+          let key: ShapeGroup = (td.name, td.shape)
+          var acc = keyToFiles.getOrDefault(key)
           if m.path notin acc:
             acc.add(m.path)
-          typeToFiles[key] = acc
+          keyToFiles[key] = acc
+      var keys: seq[ShapeGroup] = @[]
+      for key in keyToFiles.keys:
+        keys.add(key)
+      keys.sort(proc(a, b: ShapeGroup): int =
+        result = cmp(a.typeName, b.typeName)
+        if result == 0:
+          result = cmp(a.shape, b.shape))
       # Report types defined in 2+ files
       # NOTE: fileList must be SORTED before fingerprinting — violation
       # fingerprints use files[0], and Table iteration order is
       # non-deterministic (cache presence changes module processing order).
       # Unsorted lists made the same violation look "new" on fresh-CI vs
       # cached-local (DEBT: CI check-arch 43 false-new SSOT failures).
-      for typeName, fileList in typeToFiles:
+      for key in keys:
+        let fileList = keyToFiles.getOrDefault(key)
         if fileList.len > 1:
           var sortedFiles = fileList
           algorithm.sort(sortedFiles)
           result.add(ArchitectureViolationArtifact(
             rule: "SSOT-type-duplication",
-            detail: "Type '" & typeName & "' defined in " & $sortedFiles.len & " files: " & sortedFiles.join(", "),
+            detail: "Type '" & key.typeName & "' defined with identical structure in " &
+              $sortedFiles.len & " files: " & sortedFiles.join(", "),
             files: sortedFiles,
             severity: "warning",
           ))

@@ -22,6 +22,34 @@ type
     files*: seq[string]
     severity*: string
 
+func codeHasToken*(line, token: string): bool {.raises: [].} =
+  ## True iff `token` occurs in executable source text on `line`, ignoring
+  ## occurrences inside double-quoted string literals or `#` comments.
+  ## Used by source-text scanners so test names, fixture strings, and comments
+  ## do not produce phantom violations.
+  var inString = false
+  var i = 0
+  while i < line.len:
+    let ch = line[i]
+    if inString:
+      if ch == '\\' and i + 1 < line.len:
+        inc i, 2
+        continue
+      if ch == '"':
+        inString = false
+      inc i
+      continue
+    if ch == '#':
+      return false
+    if ch == '"':
+      inString = true
+      inc i
+      continue
+    if i + token.len <= line.len and line[i ..< i + token.len] == token:
+      return true
+    inc i
+  false
+
 # ---------------------------------------------------------------------------
 # Rule: SoC — Layer Edge Violations
 # ---------------------------------------------------------------------------
