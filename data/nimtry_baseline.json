@@ -3,12 +3,12 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-21T03:38:29+09:00",
-  "total_violations": 345,
-  "unique_identities": 335,
+  "created": "2026-12-21T03:47:01+09:00",
+  "total_violations": 325,
+  "unique_identities": 317,
   "by_severity": {
     "warning": 283,
-    "error": 62
+    "error": 42
   },
   "violations": [
     {
@@ -505,23 +505,6 @@
       "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_d2_persist.nim:190 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
     },
     {
-      "id": "5c1df3a089c96ee9b6f30a764ebb7f2bb4473b3ecbefecd68cb0bba1ed346e28",
-      "rule": "SAFETY-hardcoded-home",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/schema/git_schema.nim",
-      "subject": "pattern:SAFETY-hardcoded-home",
-      "severity": "error",
-      "anchor_count": 3,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 3.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 3
-      },
-      "detail": "[safety-forbidden-patterns] src/core/schema/git_schema.nim:510 hardcoded home directory path. Use getHomeDir() or getAxiomEnv(evHome)."
-    },
-    {
       "id": "9b6f3fffbccfffff116cec103221d4b1db970bb30f7e77e67636e68c33920d8e",
       "rule": "SAFETY-include-guard",
       "family": "safety-forbidden-patterns",
@@ -556,40 +539,6 @@
       "detail": "[safety-forbidden-patterns] src/core/trusted/ir_to_smt.nim:49 'include 'core/trusted/private/ir_to_smt_chunk1' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
     },
     {
-      "id": "a4ddad881e60d231a83d4c8e79e3b153f65f425be7c7fa5f593a2c285a48dfc9",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/gate/compile_time_checks.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/gate/compile_time_checks.nim:361 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "dc3cd80aed2aa65f1e009e0a0d997784902b1f46e088611010fb3ca98eeaac6f",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/gate/config_loader.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/gate/config_loader.nim:169 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
       "id": "878e81c2d8c3f03390dd6e7aee3f3d8bc1c40110458848eb94e5cf0b9ba27f15",
       "rule": "SAFETY-no-main-module-in-src",
       "family": "safety-forbidden-patterns",
@@ -604,7 +553,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/debug_mode_state.nim:32 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/debug_mode_state.nim:32 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, or a guard that dispatches to a main procedure."
     },
     {
       "id": "d977d663731afb82ea25f1b9002a550cfa093d26b16a80116ae6d66064ecc430",
@@ -621,7 +570,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/gate_cache.nim:215 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/gate_cache.nim:215 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, or a guard that dispatches to a main procedure."
     },
     {
       "id": "c7446b1a3723617b865757de02dccaa9827674bf46c04413832da356c2b5230a",
@@ -638,58 +587,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/gate_loader.nim:258 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "750063dd1d32cdd9b6354d67276f61fc5aa697dc20a5540c80d889b1666feca8",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/gate/gateway.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/gate/gateway.nim:1000 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "956f05736a0a9704dbadb85def1dfeb3d3feef43c16dbb8d84f7326209f0b6ed",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/gate/handlers/security_handlers.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/gate/handlers/security_handlers.nim:290 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "3449e2671b86dccc388a762687d0df8044825dbc2c22a6552bf33c607d360daa",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/gate/nimtry.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/gate/nimtry.nim:9 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/gate_loader.nim:258 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, or a guard that dispatches to a main procedure."
     },
     {
       "id": "9dae1572787093a809f3b0af49df2c7c9e83329bcfb5a4c82b126e198bb72c3f",
@@ -706,7 +604,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/policy_loader.nim:123 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/policy_loader.nim:123 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, or a guard that dispatches to a main procedure."
     },
     {
       "id": "1e5267ce8b49d42acafcd0eabe481a3e53decc96e6e7a8184b33f8c768183d9a",
@@ -723,126 +621,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/self_ref_detect.nim:60 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "6d60bc49f5b73ba02b7313c384616520e386b94a89ae15dd08e276f7e2d24a49",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/gate/utils/command_policy_gate.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/gate/utils/command_policy_gate.nim:292 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "cb54a54e33f3c9b30f2bb6d4a118718bad823515899823fdcca515e4ecae77ab",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/gate/utils/git_wrapper.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/gate/utils/git_wrapper.nim:243 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "920169aad2543d217a200d1f74ff404a1a9e27983f2b09842055b7da66b5f66f",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/infrastructure/gate_signing/axiom_prove.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/infrastructure/gate_signing/axiom_prove.nim:325 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "af9b67414c11b938aebd3638e6bf9250293729ef96d6c18ccd0cf21fc42fad2f",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/verification/leanstral/leanstral_cli.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/verification/leanstral/leanstral_cli.nim:414 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "bc9437bd417332d9786a7d375099b52dc34c4f9b9f342f85dd6a70a1d45edb8c",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/verification/obligation/metrics_materializer.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/verification/obligation/metrics_materializer.nim:97 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "5ebe18bfe19867835e203244f9431c434284891513adeed894edc4dd733a9d69",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/verification/orchestrator/healing_orchestrator.nim:623 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "973bcf42ab928f9d5d5f29123915eb830a6f183f05b01b62f0728f16c997d374",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/verification/projections/effect_contract_projection.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/verification/projections/effect_contract_projection.nim:316 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/self_ref_detect.nim:60 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, or a guard that dispatches to a main procedure."
     },
     {
       "id": "69eb8df1fc82901ade1f32c5cd691da31914855254ad560dac5f9b8058d25579",
@@ -5523,96 +5302,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/verification/solver/proof_cache.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "ce4900d120cccf375645d9ca808ef8919cab2b96fbd0407e2d6c01dd1998591e",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/core/resilience/leanstral_validator.nim",
-      "subject": "metric:lcom",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "lcom",
-        "observed": 1.0,
-        "threshold": 0.8,
-        "direction": "higher_is_worse",
-        "unit": "LCOM",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/core/resilience/leanstral_validator.nim: LCOM=1.0 exceeds threshold 0.8 (low cohesion — SRP violation)"
-    },
-    {
-      "id": "756b2f5ef7468ce2b4b2c24874fcb44c96eefe898b05cd3e89c41ef386bca4cd",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/core/trusted/project_setup.nim",
-      "subject": "metric:lcom",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "lcom",
-        "observed": 1.0,
-        "threshold": 0.8,
-        "direction": "higher_is_worse",
-        "unit": "LCOM",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/core/trusted/project_setup.nim: LCOM=1.0 exceeds threshold 0.8 (low cohesion — SRP violation)"
-    },
-    {
-      "id": "4b4df5bd1d3b269d8145f80ebb8479dd4be769a9e57e3468cc26715b01d8c27f",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/verification/batch_uap/refactor_executor.nim",
-      "subject": "metric:lcom",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "lcom",
-        "observed": 1.0,
-        "threshold": 0.8,
-        "direction": "higher_is_worse",
-        "unit": "LCOM",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/verification/batch_uap/refactor_executor.nim: LCOM=1.0 exceeds threshold 0.8 (low cohesion — SRP violation)"
-    },
-    {
-      "id": "ee505cfdee7484c61b13cc83907ed42f3964b5c42f98e6f1be35084025136bcc",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/verification/canonical_certificate_payload.nim",
-      "subject": "metric:lcom",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "lcom",
-        "observed": 0.8333333333333334,
-        "threshold": 0.8,
-        "direction": "higher_is_worse",
-        "unit": "LCOM",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/verification/canonical_certificate_payload.nim: LCOM=0.8333333333333334 exceeds threshold 0.8 (low cohesion — SRP violation)"
-    },
-    {
-      "id": "345a852426669ec77e6d39c2e118735d6fdc11b92076b90b3ab08fe0475cc179",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/verification/solver/replay_runner.nim",
-      "subject": "metric:lcom",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "lcom",
-        "observed": 1.0,
-        "threshold": 0.8,
-        "direction": "higher_is_worse",
-        "unit": "LCOM",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/verification/solver/replay_runner.nim: LCOM=1.0 exceeds threshold 0.8 (low cohesion — SRP violation)"
     },
     {
       "id": "61e3b0d0670c1bea6bc3598d0802eba2cd6ae03aabbc688f116fe4bcde5a0fe9",
