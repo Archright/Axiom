@@ -1,11 +1,14 @@
 ## Lean Axiom Set Verifier — Phase 5B
 ##
-## Verifies that axioms used by Lean proofs are in the approved axiom set.
-## Unapproved axioms (e.g. Classical.choice) cause hard fail.
+## Verifies that axioms used by Lean proofs are on the canonical INV-6
+## primitive allowlist {propext, Classical.choice, Quot.sound} owned by
+## `core/judge/lean_replay.nim`. Any other name (including heuristic lookalikes
+## such as `Quot.*`, `*.rec`, `Eq.mpr`, `Iff.rfl`, or `Classical.em`) fails
+## closed; a recognized category never substitutes for approval.
 ##
 ## AGENTS.md §0.6: All pure logic uses `func` with `{.raises: [].}`.
 ## AGENTS.md §0.2: Ideal (compile-time enum dispatch), Elegant (seq scan),
-##   Fundamental (no hardcoded exceptions), Deterministic (identical input → output).
+##   Fundamental (no hardcoded exceptions), Deterministic (identical input -> output).
 ##
 ## Naming: `LeanAxiomCategory` (not `AxiomCategory`) to avoid collision
 ## with the Nim-verification `AxiomCategory` in verified_axioms_core.nim.
@@ -15,6 +18,7 @@ axiomLayer "infrastructure"
 {.push raises: [].}
 
 import std/strutils
+import core/judge/lean_replay
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Types
@@ -27,8 +31,8 @@ type
     acProp        ## Propositional extensionality and prop-logic axioms
     acType        ## Type-theoretic axioms (Eq, HEq, cast)
     acInductive   ## Inductive type eliminators
-    acQuotient    ## Quotient type axioms (Quot.sound, Quot.lift, Quot.ind)
-    acClassical   ## Classical logic axioms (choice, excluded middle) — UNAPPROVED
+    acQuotient    ## Quotient type axioms (Quot.sound)
+    acClassical   ## Classical logic axioms (canonical Classical.choice)
     acUnapproved  ## Any axiom not recognized in the approved set
 
   ApprovedAxiom* = object
@@ -48,39 +52,13 @@ type
 # ═══════════════════════════════════════════════════════════════════════════════
 
 const approvedAxioms*: seq[ApprovedAxiom] = @[
-  # ── Propositional logic (approved) ────────────────────────────────────────
+  # INV-6 canonical primitive axioms (SSOT: core/judge/lean_replay.nim).
   ApprovedAxiom(name: "propext",
                 category: acProp, approved: true),
-  # ── Type theory basics (approved) ────────────────────────────────────────
-  ApprovedAxiom(name: "Eq.rec",
-                category: acType, approved: true),
-  ApprovedAxiom(name: "HEq",
-                category: acType, approved: true),
-  ApprovedAxiom(name: "cast",
-                category: acType, approved: true),
-  # ── Inductive eliminators (approved) ─────────────────────────────────────
-  ApprovedAxiom(name: "False.elim",
-                category: acInductive, approved: true),
-  ApprovedAxiom(name: "Nat.rec",
-                category: acInductive, approved: true),
-  ApprovedAxiom(name: "Nat.recAux",
-                category: acInductive, approved: true),
-  ApprovedAxiom(name: "WellFounded.fix",
-                category: acInductive, approved: true),
-  # ── Quotient axioms (approved) ───────────────────────────────────────────
+  ApprovedAxiom(name: "Classical.choice",
+                category: acClassical, approved: true),
   ApprovedAxiom(name: "Quot.sound",
                 category: acQuotient, approved: true),
-  ApprovedAxiom(name: "Quot.lift",
-                category: acQuotient, approved: true),
-  ApprovedAxiom(name: "Quot.ind",
-                category: acQuotient, approved: true),
-  # ── Classical logic (UNAPPROVED) ─────────────────────────────────────────
-  ApprovedAxiom(name: "Classical.choice",
-                category: acClassical, approved: false),
-  ApprovedAxiom(name: "Classical.em",
-                category: acClassical, approved: false),
-  ApprovedAxiom(name: "Classical.byContradiction",
-                category: acClassical, approved: false),
 ]
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -117,7 +95,8 @@ func parseAxiomOutput*(output: string): seq[string] {.raises: [].} =
       result.add(name)
 
 func categorizeAxiom*(name: string): LeanAxiomCategory {.raises: [].} =
-  ## Map an axiom name to its Lean axiom category.
+  ## Map an axiom name to its Lean axiom category (descriptive only; never an
+  ## approval decision -- `verifyAxiomSet` is the fail-closed gate).
   ##
   ## Lookup order:
   ##   1. Exact match in `approvedAxioms` registry → returns that category
@@ -142,24 +121,21 @@ func categorizeAxiom*(name: string): LeanAxiomCategory {.raises: [].} =
   acUnapproved
 
 func verifyAxiomSet*(axioms: seq[string]): (bool, seq[string]) {.raises: [].} =
-  ## Verify that all axioms in the list are approved.
+  ## Verify that every axiom is explicitly approved on the canonical INV-6
+  ## primitive allowlist. Fail-closed: heuristic categorization alone never
+  ## approves a name.
   ##
   ## Returns:
   ##   - (true, @[])  if all axioms are approved
   ##   - (false, unapprovedList)  if any axiom is not approved
   var unapproved: seq[string] = @[]
   for axiom in axioms:
-    let category = categorizeAxiom(axiom)
-    # Check the registry for explicit approval status
-    var found = false
+    var approved = false
     for entry in approvedAxioms:
       if entry.name == axiom:
-        found = true
-        if not entry.approved and axiom notin unapproved:
-          unapproved.add(axiom)
+        approved = entry.approved and isCanonicalAxiom(axiom)
         break
-    # Not in registry AND unrecognizable → unapproved
-    if not found and category == acUnapproved and axiom notin unapproved:
+    if not approved and axiom notin unapproved:
       unapproved.add(axiom)
 
   (unapproved.len == 0, unapproved)

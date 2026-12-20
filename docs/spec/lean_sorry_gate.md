@@ -27,12 +27,12 @@ substance. This gate makes them fail-closed.
 
 ## 2. Fail-Closed Sorry Gate
 
-The gate is **fail-closed**: absence of proof (missing/empty `axiomsUsed`, rejected axiom)
-yields `isValid = false` / `verified = false` / `dvcLeanNotVerified` — never an implicit
-success. A legitimate proof must *prove* its honesty by the absence of any banned axiom. The
-one narrow exception is the legacy replay behavior of §3.1 (an absent `#print axioms`
-section, not a present sorry); capsule flows disable that exception and require the
-observation (see §3.2).
+The gate is **fail-closed**: absence of proof (missing/malformed `#print axioms` section,
+missing/empty `axiomsUsed`, rejected axiom) yields `isValid = false` / `verified = false` /
+`dvcLeanNotVerified`, never an implicit success. A legitimate proof must *prove* its
+honesty by presenting a well-formed dependency observation with no banned axiom (section
+3.1). Capsule flows additionally bind that observation to the explicitly requested
+declaration and a kernel replay (section 3.2).
 
 ## 3. `#print axioms` Mechanism
 
@@ -54,18 +54,18 @@ or, when the proof depends on axioms:
 `parsePrintedAxioms` (in `lean_replay.nim`) parses the bracketed, comma-separated name
 list. The section is considered **present** only when a `depends on axioms` line is found.
 
-### 3.1 Only enforce when the section is present
+### 3.1 Absent or malformed section rejects (fail-closed)
 
-If the compiler output contains **no** `#print axioms` dependency line, the strict
-allowlist check is not applied (the command was not emitted, or the theorem could not be
-named). This is a deliberate, narrow **legacy, non-capsule** fail-open: it never admits a
-*present* sorry, it only skips the check when the audit trail is absent. A missing section
-is itself a red flag (see §6).
+If the compiler output contains no well-formed `#print axioms` dependency line,
+`parsePrintedAxioms` reports the section as absent and `sorryGateValid` returns `false`.
+A malformed dependency line (for example an unclosed bracketed list) is also reported as
+absent, never as an empty dependency set. A missing observation is itself a red flag (see
+section 6) and never an implicit success.
 
-**Capsule flows are fail-closed here.** In the evidence capsule contract
+**Capsule flows are equally fail-closed here.** In the evidence capsule contract
 ([evidence_capsule_contract.md](evidence_capsule_contract.md) §2.1), an absent
 `#print axioms` observation is missing evidence: the claim is `UNKNOWN`/`FAIL`, never
-`PASS`. This legacy fail-open must not be reused as the capsule rule.
+`PASS`.
 
 ### 3.2 `#print axioms` is an observation; `leanchecker` is the replay step
 
@@ -153,8 +153,9 @@ let replayIsValid = sorryGateValid(axiomSectionPresent, printedAxioms)
 ok(LeanReplayResult(isValid: replayIsValid, ...))
 ```
 
-The replay still returns `ok(...)` but with `isValid = false` when the sorry gate rejects
-— callers that consume `isValid` (notably the Judge) now inherit the fail-closed verdict.
+The replay still returns `ok(...)` but with `isValid = false` when the sorry gate rejects,
+including an absent or malformed `#print axioms` section, so callers that consume
+`isValid` (notably the Judge) inherit the fail-closed verdict.
 
 ### 5.2 `runLeanCompiler` (src/verification/lean_lsp_compiler.nim)
 
@@ -200,9 +201,10 @@ recorded `axiomsUsed` field now fails deep verification. This is intentional —
 have no auditable proof-dependency trail and must be re-issued with the field. Regress
 only by adding a genuine `axiomsUsed` list, never by weakening the gate.
 
-The same principle governs capsule flows: an absent `#print axioms` observation is not the
-legacy §3.1 skip. It is missing evidence, so `proofValidity` is `UNKNOWN`/`FAIL`
-([evidence_capsule_contract.md](evidence_capsule_contract.md) §2.1).
+The same fail-closed principle governs capsule flows: an absent `#print axioms`
+observation is missing evidence, so `proofValidity` is `UNKNOWN`/`FAIL`
+([evidence_capsule_contract.md](evidence_capsule_contract.md) section 2.1). There is no
+section-absent pass in either replay or capsule verification.
 
 ## 7. Relation to DEBT#296
 

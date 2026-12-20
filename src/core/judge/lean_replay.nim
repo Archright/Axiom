@@ -183,34 +183,38 @@ func isCanonicalAxiom*(name: string): bool {.raises: [],
   false
 
 ## Parse `#print axioms <thm>` output into a (sectionPresent, axiomNames) pair.
-## Lean 4.29 renders the named command as either
-##   "'name' does not depend on any axioms"          -> present, empty list
+## Lean 4.33 renders the named command as either
+##   "'name' does not depend on any axioms"           -> present, empty list
 ##   "'name' depends on axioms: [propext, Quot.sound]" -> present, listed names
-## The section is considered present only when such a dependency line is found;
-## otherwise the strict sorry/allowlist check is NOT applied (fail-open only for
-## the absence of the section, never for a present sorry — see §lean_sorry_gate).
+## A line is recognized as the dependency section only when it matches one of
+## those two forms and any bracketed list is well formed. An absent or malformed
+## section is reported as sectionPresent = false so the gate rejects fail-closed.
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func parsePrintedAxioms*(leanOutput: string): tuple[sectionPresent: bool, axioms: seq[string]] {.raises: [].} =
   result = (sectionPresent: false, axioms: @[])
   for line in leanOutput.splitLines():
     let stripped = line.strip()
-    if "depend" in stripped and "axioms" in stripped:
+    if "does not depend on any axioms" in stripped:
       result.sectionPresent = true
+    elif "depends on axioms:" in stripped:
       let openBracket = stripped.find('[')
       let closeBracket = stripped.rfind(']')
       if openBracket >= 0 and closeBracket > openBracket:
+        result.sectionPresent = true
         for name in stripped[openBracket + 1 ..< closeBracket].split(','):
           let n = name.strip()
           if n.len > 0 and n notin result.axioms:
             result.axioms.add(n)
 
 ## Fail-closed sorry gate over a parsed `#print axioms` section.
-## Returns false (reject) if ANY named axiom is `sorryAx`/`Lean.sorryAx` or is
-## not on the builtin allowlist. Returns true only when no offending axiom exists.
+## Returns false (reject) when the dependency section is absent or malformed, or
+## when ANY named axiom is `sorryAx`/`Lean.sorryAx` or is not on the builtin
+## allowlist. Returns true only for a confirmed section whose names are all
+## allowlisted (an empty confirmed list is the kernel-pure case).
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func sorryGateValid*(sectionPresent: bool; axioms: seq[string]): bool {.raises: [].} =
   if not sectionPresent:
-    return true
+    return false
   for ax in axioms:
     if ax == "sorryAx" or ax == "Lean.sorryAx":
       return false
@@ -374,8 +378,8 @@ proc runLeanReplay*(nodeId: string; leanSource: string): Result[LeanReplayResult
     let thmName = extractTheoremName(leanSource)
     let hyps = extractHypotheses(leanSource)
     ## Fail-closed sorry gate: parse the collected `#print axioms` section and
-    ## reject the replay verdict if it lists sorryAx/Lean.sorryAx or any axiom
-    ## outside the builtin allowlist. See docs/spec/lean_sorry_gate.md (DEBT#296).
+    ## reject the replay verdict if it is absent/malformed or lists sorryAx /
+    ## Lean.sorryAx or any axiom outside the builtin allowlist (DEBT#296).
     let (axiomSectionPresent, printedAxioms) = parsePrintedAxioms(output)
     let replayIsValid = sorryGateValid(axiomSectionPresent, printedAxioms)
     ok(LeanReplayResult(isValid: replayIsValid, proofTerm: leanSource,
