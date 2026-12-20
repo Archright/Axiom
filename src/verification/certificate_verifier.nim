@@ -19,6 +19,7 @@ import core/io/file_utils
 import core/judge/lean_replay
 import verification/canonical_json
 import verification/certificate_identity
+import verification/counterexample_replay
 import verification/kernel_reexecution
 import infrastructure/certificate_attestation
 {.push raises: [].}
@@ -55,13 +56,51 @@ proc certSourceHashMatchesSource*(cert: JsonNode; projectRoot: string): bool {.r
 
 # ─── Canonical Genuine Qualification Predicate ────────────────────────────────────
 
+func negativeCertificateProblem(cert: JsonNode): string {.raises: [].} =
+  ## Fail-closed evidence gate for a certRed negative certificate: the raw
+  ## status must be exactly certRed, solverStatus must be sat, and
+  ## counterExample must be a non-empty string array that passes the shared
+  ## language-neutral witness validator and binds the certificate's own
+  ## modulePath::functionName target. "" = valid.
+  if cert.isNil or cert.kind != JObject:
+    return "certificate is not a JSON object"
+  if cert.getOrDefault("status").getStr("") != "certRed":
+    return "negative certificate status must be certRed"
+  if cert.getOrDefault("solverStatus").getStr("") != "sat":
+    return "certRed requires solverStatus=sat"
+  let cx = cert.getOrDefault("counterExample")
+  if cx.isNil or cx.kind != JArray or cx.len == 0:
+    return "certRed requires a non-empty counterExample witness array"
+  var lines: seq[string] = @[]
+  for item in cx.items:
+    if item.kind != JString:
+      return "counterExample entries must be strings"
+    lines.add item.getStr("")
+  let witnessProblem = propositionDisprovedPayloadProblem(lines)
+  if witnessProblem.len > 0:
+    return "counterExample witness invalid: " & witnessProblem
+  let targetLine = "witness.target=" &
+    cert.getOrDefault("modulePath").getStr("") & "::" &
+    cert.getOrDefault("functionName").getStr("")
+  var targetBound = false
+  for line in lines:
+    if line == targetLine:
+      targetBound = true
+      break
+  if not targetBound:
+    return "counterExample witness target does not match certificate modulePath::functionName"
+  ""
+
 func leanProvenanceConsistent*(cert: JsonNode): bool {.raises: [], axiomDecision(id = "DECISION-CERT-PROVENANCE-01", reason = "A certLeanVerified claim must name the Lean engine and its Lean toolchain pin, and must not claim a Z3 execution", adr = "docs/spec/provenance_contract_v3.md", introduced = "v34-ws-a").} =
   ## A forged Lean-only certificate must not be accepted as deep truth merely
   ## because its status string says certLeanVerified. Missing legacy provenance
   ## is left to the status/evidence gate; present provenance must be coherent.
   if cert.isNil or cert.kind != JObject:
     return false
-  if cert.getOrDefault("status").getStr("") != "certLeanVerified":
+  let certStatus = cert.getOrDefault("status").getStr("")
+  if certStatus == "certRed":
+    return negativeCertificateProblem(cert).len == 0
+  if certStatus != "certLeanVerified":
     return true
   let inv = cert.getOrDefault("solverInvocation")
   if not inv.isNil and inv.kind == JObject:
@@ -156,7 +195,7 @@ proc isDeepVerified*(cert: JsonNode; certPath: string;
   # certDualVerified is mapped to certGreen via tierToStatusString, never standalone)
   let status = cert.getOrDefault("status").getStr("")
   let parsedStatus = parseCertificateStatus(status)
-  if parsedStatus notin {certGreen, certZ3Candidate, certLeanVerified, certDualVerified, certVerifiedAxiom}:
+  if parsedStatus notin {certGreen, certZ3Candidate, certLeanVerified, certDualVerified, certVerifiedAxiom, certRed}:
     return dvcTamperedStatus
   # VS-188 Phase 1: a subject-continuity certGreen/dual-verified claim is a
   # claim about a FRESH kernel observation. Without a recorded, self-consistent,

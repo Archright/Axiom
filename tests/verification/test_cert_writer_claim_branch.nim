@@ -17,6 +17,7 @@ import core/trusted/trust_commit
 import core/utils/io_utils
 import verification/cert_writer
 import verification/counterexample_replay
+import verification/certificate_verifier
 import infrastructure/certificate_attestation
 import verification/canonical_json
 
@@ -238,6 +239,59 @@ proc main() =
     tampered["counterExample"] = %*["input.x=999", "propertyViolated=(>= result 4)", "replay.verdict=rvAgree"]
     doAssert not verifyCertificateAttestation(tampered).ok,
       "tampering the counterExample payload must break the attestation"
+    # Journal-free independent verification accepts the schema-valid negative
+    # certificate and refuses a re-signed malformed/mismatched witness.
+    try:
+      createDir(negTmp / "src")
+    except CatchableError:
+      # axiom:best-effort(temp dir creation; assertion below catches failure)
+      discard
+    writeFile(negTmp / "src" / "mod.nim", "func f(x:int):int = x")
+    let negPath = negTmp / "neghash123.json"
+    let validVerify = verifyCertificateClosure(negPath, negTmp, requireJournal = false)
+    doAssert validVerify.status == ccsPass,
+      "schema-valid certRed must pass independent verification, got " &
+        $validVerify.status & " (" & validVerify.detail & ")"
+    var badWitnessCert = negCert.copy()
+    var changedWitness = false
+    var badLines = newJArray()
+    for item in badWitnessCert["counterExample"].items:
+      let line = item.getStr("")
+      if line.startsWith("replay.verdict="):
+        badLines.add(%"replay.verdict=rvDisagree")
+        changedWitness = true
+      else:
+        badLines.add(%line)
+    doAssert changedWitness, "fixture must contain a replay.verdict line"
+    badWitnessCert["counterExample"] = badLines
+    let reSign = signCertificatePayload(badWitnessCert)
+    doAssert reSign.ok, "re-signing tampered cert for negative control"
+    badWitnessCert["attestation"]["publicKeyId"] = %reSign.value.publicKeyId
+    badWitnessCert["attestation"]["signature"] = %reSign.value.signature
+    let badPath = negTmp / "badwitness.json"
+    writeFile(badPath, $badWitnessCert)
+    let badVerify = verifyCertificateClosure(badPath, negTmp, requireJournal = false)
+    doAssert badVerify.status == ccsNotDeepVerified,
+      "re-signed tampered witness must fail deep verification, got " & $badVerify.status
+    # A witness for another target must also be refused after re-signing.
+    var wrongTargetCert = negCert.copy()
+    var wrongTargetLines = newJArray()
+    for item in wrongTargetCert["counterExample"].items:
+      let line = item.getStr("")
+      if line.startsWith("witness.target="):
+        wrongTargetLines.add(%"witness.target=src/mod.nim::other")
+      else:
+        wrongTargetLines.add(%line)
+    wrongTargetCert["counterExample"] = wrongTargetLines
+    let reSignTarget = signCertificatePayload(wrongTargetCert)
+    doAssert reSignTarget.ok
+    wrongTargetCert["attestation"]["publicKeyId"] = %reSignTarget.value.publicKeyId
+    wrongTargetCert["attestation"]["signature"] = %reSignTarget.value.signature
+    let wrongTargetPath = negTmp / "wrongtarget.json"
+    writeFile(wrongTargetPath, $wrongTargetCert)
+    let wrongTargetVerify = verifyCertificateClosure(wrongTargetPath, negTmp, requireJournal = false)
+    doAssert wrongTargetVerify.status == ccsNotDeepVerified,
+      "re-signed witness for another target must fail, got " & $wrongTargetVerify.status
   echo "  OK: negative certificate gate + signed counterExample payload"
   try:
     removeDir(negTmp)
