@@ -1801,3 +1801,24 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A30 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A29 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-20. Basis: the owner's session-level authorization on 2026-12-20 to resolve all remaining open Axiom issues autonomously, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+
+## Amendment A31 (2026-12-20)
+
+**Scope**: finite amendment of A2 (i) for the nimtry v3 Identity Ledger + Measurement Ledger rotation. This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: `src/gate/nimtry/nimtry_cli.nim` is a trusted-closure member. The v3 ledger protocol separates violation identity from measurement and regenerates `data/nimtry_baseline.json` with a strict schema predicate. The changed closure member itself, `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), `tests/cli/test_merge_cli.nim` (A2 companion), `Makefile`, `data/nimtry_baseline.json`, and `src/generated/type_registry_metadata.json` (A6) are already admitted. The PR #1395 merge_group admission-gate run `50592852605` recorded `ROT_ALLOWLIST` on exactly three remaining paths: `docs/spec/nimtry_identity_ledger.md`, `docs/spec/nimtry_policy.md`, and `tests/unit/test_nimtry_identity_ledger.nim`.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following three paths:
+
+   - `docs/spec/nimtry_identity_ledger.md` (the new ledger contract defines identity, measurement, invariants, schema, zero state, and rename policy).
+   - `docs/spec/nimtry_policy.md` (the policy note points the baseline workflow at the v3 contract).
+   - `tests/unit/test_nimtry_identity_ledger.nim` (the native unit contract covers identity stability, aggregation, regression, improvement, zero proof, and tamper rejection).
+
+2. **Scope bound**: this authorizes three exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A31 suite in `tests/cli/test_merge_cli.nim` exercises the measured twelve-path delta and rejects same-directory, exact-prefix, and sibling companions with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A31 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A30 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-20. Basis: the owner's session-level authorization on 2026-12-20 granting full authority for permission-requiring parts of this task, plus the measured PR #1395 merge_group `ROT_ALLOWLIST` verdict (run `50592852605`, three paths blocked). This approval covers this finite registration only and is not manual-merge authorization.

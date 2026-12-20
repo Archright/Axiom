@@ -1018,7 +1018,16 @@ const
     # its native unit contract. Enumeration only -- no globs (A4 rule).
     # Authority: ADR-0025 Amendment A30.
     "docs/spec/lean_sorry_gate.md",
-    "tests/unit/lean_replay_sorry_gate_test.nim"]
+    "tests/unit/lean_replay_sorry_gate_test.nim",
+    # Amendment A31 (2026-12-20, nimtry v3 identity ledger): the rotation
+    # subject edits the closure member `src/gate/nimtry/nimtry_cli.nim` to
+    # split violation identity from measurement under the v3 ledger protocol.
+    # The three companions are the new ledger contract, the updated policy
+    # note, and the native identity-ledger unit contract. Enumeration only --
+    # no globs (A4 rule). Authority: ADR-0025 Amendment A31.
+    "docs/spec/nimtry_identity_ledger.md",
+    "docs/spec/nimtry_policy.md",
+    "tests/unit/test_nimtry_identity_ledger.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

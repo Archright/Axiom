@@ -113,6 +113,18 @@ genuinely impure (has transitive I/O calls that cannot be refactored away).
 4. Commit both files atomically
 ```
 
+### 3.4 Identity Ledger and Measurement Ledger (v3)
+
+`data/nimtry_baseline.json` uses schema `nimtry.baseline.v3` and fingerprint
+policy `nimtry-identity-v1`. The identity id hashes family, rule, canonical
+file, and stable subject only. Measured values live in a separate measurement
+record. New identities and worsened measurements fail closed, while improved
+and resolved identities are reported. The complete contract, including zero
+state, rename policy, and operator commands, is in
+`docs/spec/nimtry_identity_ledger.md`. Legacy v2 baselines whose measurements
+were embedded in fingerprint strings are rejected by both the loader and
+`make nimtry-baseline-check`.
+
 ---
 
 ## 4. Agent Workflow
@@ -216,6 +228,7 @@ binaries that import this module. This is a known Nim parser quirk.
 |----------|-------|
 | `docs/spec/nim_effect_system_quirks.md` | stdlib side effect registry |
 | `docs/spec/func_first_oracle.md` | `func`-first compiler-authority oracle (single purity authority) |
+| `docs/spec/nimtry_identity_ledger.md` | Identity Ledger and Measurement Ledger protocol (v3 baseline) |
 | `docs/spec/nimtry_transitive_proc_purity.md` | Transitive purity detection algorithm (legacy heuristic) |
 | `docs/spec/nimtry_concurrency_rules_proposal.md` | Proposed concurrency rules |
 | `docs/spec/proc_to_func_completed.md` | Migration completion status |

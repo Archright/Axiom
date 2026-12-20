@@ -43,12 +43,61 @@ type
   Baseline* = object
     totalViolations*: int
     errorCount*: int
+  NimtryMeasurement* = object
+    ## Measurement ledger record for one stable violation identity.
+    metric*: string
+    observed*: float
+    threshold*: float
+    hasThreshold*: bool
+    direction*: string
+    unit*: string
+    occurrences*: int
+
+  NimtryIdentity* = object
+    ## Identity ledger record: stable across measurement-only changes.
+    id*: string
+    rule*: string
+    family*: string
+    file*: string
+    subject*: string
+    severity*: string
+    anchorCount*: int
+    measurement*: NimtryMeasurement
+    hasMeasurement*: bool
+    detail*: string
+
+  NimtryLedgerVerdict* = object
+    valid*: bool
+    newIds*: seq[string]
+    worseIds*: seq[string]
+    improvedIds*: seq[string]
+    resolvedIds*: seq[string]
+    stableCount*: int
+
   ViolationBaseline* = object
     version*: int
+    schema*: string
+    state*: string
     created*: string
     totalViolations*: int
+    uniqueIdentities*: int
     bySeverity*: Table[string, int]
-    fingerprints*: HashSet[string]
+    anchors*: Table[string, NimtryIdentity]
+    valid*: bool
+
+  ParsedViolation = object
+    family: string
+    file: string
+    baseSubject: string
+    metric: string
+    observed: float
+    threshold: float
+    hasThreshold: bool
+    direction: string
+    unit: string
+    ordinalKey: string
+    ordinalLine: int
+    needsOrdinal: bool
 
   NimtryStatus* = enum
     nsPass = "PASS"
@@ -86,6 +135,12 @@ const
 func isRetiredOracleQueryRule*(rule: string): bool {.raises: [].} =
   rule in RetiredOracleQueryRules
 
+const
+  NimtryLedgerVersion* = 3
+  NimtryLedgerSchema* = "nimtry.baseline.v3"
+  NimtryIdentityPolicy* = "nimtry-identity-v1"
+  NimtryMeasurementEpsilon = 1e-9
+
 proc loadBaseline*(path: string): Option[Baseline] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Load ratchet baseline from JSON file.
   ## Returns none if file missing or malformed — graceful degradation.
@@ -101,7 +156,7 @@ proc loadBaseline*(path: string): Option[Baseline] {.raises: [], axiomEffect: IO
   except CatchableError:
     return none(Baseline)
 
-proc normalizeDetail(detail: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func normalizeDetail(detail: string): string {.raises: [].} =
   ## Strip line:col numbers from detail to make fingerprints stable across edits.
   ## "src/foo.nim:42:5: message" → "src/foo.nim::: message"
   result = detail
@@ -150,65 +205,631 @@ proc resolveRepoRoot*(fallback = ""): string {.raises: [], axiomEffect: IOEffect
     except OSError:
       result = fallback
 
-proc computeViolationFingerprint(rule, file, detail: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  var normalized = normalizeDetail(detail)
-  let root = resolveRepoRoot()
-  let prefix = root.replace("\\", "/").strip(chars = {'/'}) & "/"
-  if prefix != "/" and prefix.len > 1:
-    normalized = normalized.replace(prefix, "")
-  let input = rule & "::" & file & "::" & normalized
+func safeInt(s: string; defaultVal = 0): int {.raises: [].} =
+  let r = strictParseInt(s.strip())
+  if r.isOk: r.get else: defaultVal
+
+func safeFloat(s: string; defaultVal = 0.0): float {.raises: [].} =
+  let r = safeParseFloat(s.strip())
+  if r.isOk: r.get else: defaultVal
+
+func findBetween(s, a, b: string; defaultVal = ""): string {.raises: [].} =
+  let i = s.find(a)
+  if i < 0:
+    return defaultVal
+  let st = i + a.len
+  let j = s.find(b, st)
+  if j < 0:
+    return defaultVal
+  result = s[st ..< j]
+
+func tokenAfter(s, marker: string): string {.raises: [].} =
+  let i = s.find(marker)
+  if i < 0:
+    return ""
+  let st = i + marker.len
+  if st >= s.len:
+    return ""
+  var e = st
+  while e < s.len and s[e] notin {' ', '\t', '\n', '\r'}:
+    inc e
+  result = s[st ..< e]
+
+func lineAfterNimColon(prefix: string): int {.raises: [].} =
+  let i = prefix.rfind(".nim:")
+  if i < 0:
+    return 0
+  let st = i + ".nim:".len
+  if st >= prefix.len:
+    return 0
+  var e = st
+  while e < prefix.len and prefix[e] in {'0'..'9'}:
+    inc e
+  result = safeInt(prefix[st ..< e])
+
+func splitFamily(detail: string): (string, string) {.raises: [].} =
+  let lb = detail.find('[')
+  let rb = detail.find(']')
+  if lb == 0 and rb > lb:
+    return (detail[1 ..< rb], detail[rb + 1 .. ^1].strip)
+  ("", detail)
+
+func initParsed(family, file: string): ParsedViolation {.raises: [].} =
+  ParsedViolation(
+    family: family,
+    file: file.replace("\\", "/"),
+    baseSubject: "",
+    metric: "occurrences",
+    observed: 1.0,
+    threshold: 0.0,
+    hasThreshold: false,
+    direction: "higher_is_worse",
+    unit: "occurrences",
+    ordinalKey: "",
+    ordinalLine: 0,
+    needsOrdinal: false)
+
+func applySurfaceSloc(p: var ParsedViolation; rule, body: string) {.raises: [].} =
+  let name = findBetween(body, " function ", " spans ")
+  let nStr = findBetween(body, " spans ", " effective SLOC")
+  let tStr = findBetween(body, "(max ", ")")
+  let fi = body.find(" function ")
+  let prefix = if fi > 0: body[0 ..< fi] else: ""
+  p.ordinalLine = lineAfterNimColon(prefix)
+  if p.file.len == 0:
+    let ci = prefix.rfind(".nim:")
+    if ci >= 0:
+      p.file = prefix[0 ..< ci + 4]
+  p.baseSubject = "function:" & name
+  p.needsOrdinal = true
+  p.ordinalKey = p.family & "::" & rule & "::" & p.file & "::" & name
+  p.metric = "effective_sloc"
+  p.observed = float(safeInt(nStr))
+  p.threshold = float(safeInt(tStr))
+  p.hasThreshold = true
+  p.unit = "SLOC"
+
+func applySurfaceCount(p: var ParsedViolation; body: string) {.raises: [].} =
+  if " imports (layer " in body:
+    p.baseSubject = "module:imports"
+    p.metric = "import_count"
+    p.observed = float(safeInt(findBetween(body, " has ", " imports")))
+    p.threshold = float(safeInt(findBetween(body, "max ", ")")))
+    p.hasThreshold = true
+    p.unit = "imports"
+  elif " exported functions (layer " in body:
+    p.baseSubject = "module:exported_functions"
+    p.metric = "exported_function_count"
+    p.observed = float(safeInt(findBetween(body, " has ", " exported functions")))
+    p.threshold = float(safeInt(findBetween(body, "max ", ")")))
+    p.hasThreshold = true
+    p.unit = "functions"
+
+func applySolidOcp(p: var ParsedViolation; body: string) {.raises: [].} =
+  p.baseSubject = "module:ocp"
+  p.metric = "case_branches_without_registry"
+  p.observed = float(safeInt(findBetween(body, " has ", " case branches")))
+  p.unit = "branches"
+
+func applySolidSrp(p: var ParsedViolation; body: string) {.raises: [].} =
+  if "LCOM=" in body:
+    p.baseSubject = "metric:lcom"
+    p.metric = "lcom"
+    p.observed = safeFloat(tokenAfter(body, "LCOM="))
+    p.threshold = safeFloat(tokenAfter(body, "threshold "))
+    p.hasThreshold = true
+    p.direction = "higher_is_worse"
+    p.unit = "LCOM"
+  elif "TCC=" in body:
+    p.baseSubject = "metric:tcc"
+    p.metric = "tcc"
+    p.observed = safeFloat(tokenAfter(body, "TCC="))
+    p.threshold = safeFloat(tokenAfter(body, "threshold "))
+    p.hasThreshold = true
+    p.direction = "lower_is_worse"
+    p.unit = "TCC"
+
+func applyFeature(p: var ParsedViolation; rule, body: string) {.raises: [].} =
+  let sp = body.find(' ')
+  let path = if sp > 0: body[0 ..< sp] else: body
+  p.file = path.replace("\\", "/")
+  if rule == "FEATURE-missing-runner":
+    p.baseSubject = "missing-runner"
+  elif rule == "FEATURE-zombie-runner":
+    p.baseSubject = "zombie-runner"
+  else:
+    p.baseSubject = "feature:" & rule
+
+func applyTypeDup(p: var ParsedViolation; body: string) {.raises: [].} =
+  let name = findBetween(body, "Type '", "'")
+  var nStr = findBetween(body, "defined in ", " files")
+  if nStr.len == 0:
+    nStr = findBetween(body, "defined in ", " file")
+  p.baseSubject = "type:" & name
+  p.metric = "definition_files"
+  p.observed = float(safeInt(nStr))
+  p.threshold = 1.0
+  p.hasThreshold = true
+  p.unit = "files"
+
+func applyPatternRules(p: var ParsedViolation; rule, family, body: string) {.raises: [].} =
+  if family == "safety-forbidden-patterns":
+    p.baseSubject = "pattern:" & rule
+  elif family == "hygiene-when-isMainModule-in-test":
+    p.baseSubject = "when-isMainModule"
+  elif family == "safety-language-ban":
+    p.baseSubject = "extension:" & findBetween(body, "extension '", "'")
+  elif family == "safety-duplicate-import":
+    p.baseSubject = "duplicate-import:" & findBetween(body, "duplicate import of '", "'")
+  elif family == "solid-forbidden-pragmas":
+    let pragmaName = findBetween(body, "{.", ".}")
+    let target = findBetween(body, ".} on ", " from ")
+    p.baseSubject = "pragma:" & pragmaName & ":" & target
+  elif family == "solid-forbidden-calls":
+    p.baseSubject = "call:" & findBetween(body, " calls concrete backend ", " from ")
+  elif family == "dry-duplicates":
+    let idx = body.find("duplicate: ")
+    if idx >= 0:
+      let st = idx + "duplicate: ".len
+      p.baseSubject = "duplicate:" & (if st < body.len: body[st .. ^1] else: "")
+    else:
+      p.baseSubject = "duplicate:" & body
+
+func applyStructureRules(p: var ParsedViolation; family, body: string) {.raises: [].} =
+  if family == "soc-leaf-module-imports":
+    let fi = body.find("Found: ")
+    let found = if fi >= 0 and fi + 7 < body.len: body[fi + 7 .. ^1].strip else: ""
+    var cnt = 0
+    if found.len > 0:
+      cnt = 1
+      for c in found:
+        if c == ',':
+          inc cnt
+    p.baseSubject = "leaf-imports"
+    p.metric = "imported_non_stdlib_modules"
+    p.observed = float(cnt)
+    p.unit = "imports"
+  elif family == "ssot-ratio-owner":
+    p.baseSubject = "ratio-division"
+  elif family == "soc-layer-imports":
+    const marker = "imports from forbidden layer "
+    let idx = body.find(marker)
+    let tail = if idx >= 0 and idx + marker.len < body.len:
+      body[idx + marker.len .. ^1].strip
+    else:
+      body.strip
+    p.baseSubject = "layer-import:" & tail
+  elif family == "soc-domain-placement":
+    p.baseSubject = "domain-placement"
+
+func analyzeViolation(rule, file, detail: string): ParsedViolation {.raises: [].} =
+  let parts = splitFamily(detail)
+  let family = parts[0]
+  let body = parts[1]
+  result = initParsed(family, file)
+  if family == "soc-surface-area":
+    if " spans " in body and " effective SLOC " in body:
+      applySurfaceSloc(result, rule, body)
+    else:
+      applySurfaceCount(result, body)
+  elif family == "solid-ocp":
+    applySolidOcp(result, body)
+  elif family == "solid-srp":
+    applySolidSrp(result, body)
+  elif family == "feature-cardinality":
+    applyFeature(result, rule, body)
+  elif family == "ssot-type-duplication":
+    applyTypeDup(result, body)
+  else:
+    applyPatternRules(result, rule, family, body)
+    applyStructureRules(result, family, body)
+  if result.baseSubject.len == 0:
+    result.baseSubject = "legacy:" & normalizeDetail(detail)
+    result.metric = "occurrences"
+    result.observed = 1.0
+    result.hasThreshold = false
+    result.direction = "higher_is_worse"
+    result.unit = "occurrences"
+
+func identityHash(family, rule, file, subject: string): string {.raises: [].} =
   var hasher = initSha_256()
-  hasher.update(input)
+  hasher.update("nimtry-identity-v3::" & family & "::" & rule & "::" & file & "::" & subject)
   result = $hasher.digest()
 
-proc loadBaselineV2(path: string): ViolationBaseline {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Load baseline from JSON. Falls back to v1 (count-only) if no violations array.
-  if not fileExists(path):
-    return ViolationBaseline(version: 2, fingerprints: initHashSet[string]())
-  try:
-    let j = parseFile(path)
-    result.version = if j.hasKey("version"): j["version"].getInt else: 1
-    result.totalViolations = if j.hasKey("total_violations"): j["total_violations"].getInt else: 0
-    result.bySeverity = initTable[string, int]()
-    if j.hasKey("by_severity"):
-      for k, v in j["by_severity"]:
-        result.bySeverity[k] = v.getInt
-    result.fingerprints = initHashSet[string]()
-    if j.hasKey("violations"):
-      for v in j["violations"]:
-        let idNode = v{"id"}
-        if idNode != nil:
-          result.fingerprints.incl(idNode.getStr)
-  except CatchableError:
-    result = ViolationBaseline(version: 2, fingerprints: initHashSet[string]())
+func cmpIdentity(a, b: NimtryIdentity): int {.raises: [].} =
+  result = cmp(a.family, b.family)
+  if result == 0: result = cmp(a.file, b.file)
+  if result == 0: result = cmp(a.subject, b.subject)
+  if result == 0: result = cmp(a.id, b.id)
 
-proc saveBaselineV2(path: string; violations: seq[ArchitectureViolationArtifact]) {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Save current violations as the new baseline with per-violation fingerprints.
-  var j = newJObject()
-  j["version"] = %2
-  let ts = try: now().format("yyyy-MM-dd'T'HH:mm:sszzz") except CatchableError: ""
-  j["created"] = %ts
-  j["total_violations"] = %violations.len
-  var bySev = newJObject()
+func assignOrdinals(parsed: var seq[ParsedViolation]) {.raises: [].} =
+  var ordTuples: seq[(string, int, int)] = @[]
+  for i in 0 ..< parsed.len:
+    if parsed[i].needsOrdinal:
+      ordTuples.add((parsed[i].ordinalKey, parsed[i].ordinalLine, i))
+  ordTuples.sort()
+  var lastKey = ""
+  var rank = 0
+  for t in ordTuples:
+    if t[0] != lastKey:
+      lastKey = t[0]
+      rank = 0
+    inc rank
+    parsed[t[2]].baseSubject = parsed[t[2]].baseSubject & "@" & $rank
+
+func mergeIdentity(result: var seq[NimtryIdentity]; index: var Table[string, int];
+                   v: ArchitectureViolationArtifact; p: ParsedViolation) {.raises: [].} =
+  let id = identityHash(p.family, v.rule, p.file, p.baseSubject)
+  let existing = index.getOrDefault(id, -1)
+  if existing < 0:
+    index[id] = result.len
+    let observed = if p.metric == "occurrences": 1.0 else: p.observed
+    result.add(NimtryIdentity(
+      id: id, rule: v.rule, family: p.family, file: p.file,
+      subject: p.baseSubject, severity: v.severity, anchorCount: 1,
+      measurement: NimtryMeasurement(
+        metric: p.metric, observed: observed, threshold: p.threshold,
+        hasThreshold: p.hasThreshold, direction: p.direction, unit: p.unit,
+        occurrences: 1),
+      hasMeasurement: true, detail: v.detail))
+  else:
+    let k = existing
+    inc result[k].anchorCount
+    inc result[k].measurement.occurrences
+    if result[k].measurement.metric == "occurrences":
+      result[k].measurement.observed = float(result[k].anchorCount)
+    elif p.direction == "lower_is_worse":
+      if p.observed < result[k].measurement.observed:
+        result[k].measurement.observed = p.observed
+    elif p.observed > result[k].measurement.observed:
+      result[k].measurement.observed = p.observed
+    if v.severity == "error":
+      result[k].severity = "error"
+
+func buildNimtryLedger*(violations: seq[ArchitectureViolationArtifact]): seq[NimtryIdentity] {.raises: [].} =
+  ## Build the Identity Ledger and Measurement Ledger from raw violations.
+  ## Identity = family + rule + canonical file + stable subject (+ ordinal for
+  ## same-name functions). Multiple raw occurrences with the same identity are
+  ## aggregated into one entry whose occurrence count and observed value are
+  ## tracked in the measurement.
+  let n = violations.len
+  var parsed = newSeq[ParsedViolation](n)
+  for i in 0 ..< n:
+    let file = if violations[i].files.len > 0: violations[i].files[0] else: ""
+    parsed[i] = analyzeViolation(violations[i].rule, file, violations[i].detail)
+  assignOrdinals(parsed)
+  var index = initTable[string, int]()
+  for i in 0 ..< n:
+    mergeIdentity(result, index, violations[i], parsed[i])
+  result.sort(cmpIdentity)
+
+func measurementToJson(m: NimtryMeasurement): JsonNode {.raises: [].} =
+  result = newJObject()
+  result["metric"] = %m.metric
+  result["observed"] = %m.observed
+  if m.hasThreshold:
+    result["threshold"] = %m.threshold
+  result["direction"] = %m.direction
+  result["unit"] = %m.unit
+  result["occurrences"] = %m.occurrences
+
+func renderNimtryBaselineV3*(violations: seq[ArchitectureViolationArtifact];
+                             created: string;
+                             sourceFileCount = 0;
+                             measuredHead = "",
+                             compilerVersion = ""): string {.raises: [].} =
+  ## Serialize the current ledger as schema nimtry.baseline.v3.
+  let ledger = buildNimtryLedger(violations)
+  var total = 0
   var counts = initTable[string, int]()
-  for v in violations:
-    counts.mgetOrPut(v.severity, 0).inc
+  for e in ledger:
+    total += e.anchorCount
+    counts.mgetOrPut(e.severity, 0).inc(e.anchorCount)
+  var j = newJObject()
+  j["version"] = %NimtryLedgerVersion
+  j["schema"] = %NimtryLedgerSchema
+  j["fingerprint_policy"] = %NimtryIdentityPolicy
+  j["state"] = %(if ledger.len == 0: "zero" else: "active")
+  j["created"] = %created
+  j["total_violations"] = %total
+  j["unique_identities"] = %ledger.len
+  var bySev = newJObject()
   for k, c in counts:
     bySev[k] = %c
   j["by_severity"] = bySev
-  var jViolations = newJArray()
-  for v in violations:
-    var jv = newJObject()
-    let file = if v.files.len > 0: v.files[0] else: ""
-    jv["id"] = %computeViolationFingerprint(v.rule, file, v.detail)
-    jv["rule"] = %v.rule
-    jv["file"] = %file
-    jv["detail"] = %v.detail
-    jv["severity"] = %v.severity
-    jViolations.add(jv)
-  j["violations"] = jViolations
+  var arr = newJArray()
+  for e in ledger:
+    var o = newJObject()
+    o["id"] = %e.id
+    o["rule"] = %e.rule
+    o["family"] = %e.family
+    o["file"] = %e.file
+    o["subject"] = %e.subject
+    o["severity"] = %e.severity
+    o["anchor_count"] = %e.anchorCount
+    o["measurement"] = measurementToJson(e.measurement)
+    o["detail"] = %e.detail
+    arr.add(o)
+  j["violations"] = arr
+  if ledger.len == 0:
+    var zp = newJObject()
+    zp["source_file_count"] = %sourceFileCount
+    zp["compiler_version"] = %(if compilerVersion.len > 0: compilerVersion else: NimVersion)
+    zp["measured_at"] = %created
+    zp["measured_head_sha"] = %measuredHead
+    j["zero_proof"] = zp
+  result = j.pretty
+
+func jsonNumberToFloat(n: JsonNode; outVal: var float): bool {.raises: [].} =
+  if n == nil:
+    return false
+  if n.kind == JInt:
+    outVal = float(n.getInt)
+    return true
+  if n.kind == JFloat:
+    outVal = n.getFloat
+    return true
+  false
+
+func jsonStrField(n: JsonNode; key: string): string {.raises: [].} =
+  if n == nil or n.kind != JObject:
+    return ""
+  let v = n{key}
+  if v != nil and v.kind == JString:
+    result = v.getStr
+
+func isHexSha(s: string): bool {.raises: [].} =
+  if s.len != 40:
+    return false
+  for c in s:
+    if c notin {'0'..'9', 'a'..'f'}:
+      return false
+  true
+
+func zeroProofValid(zp: JsonNode): bool {.raises: [].} =
+  if zp == nil or zp.kind != JObject:
+    return false
+  let sfc = zp{"source_file_count"}
+  if sfc == nil or sfc.kind != JInt or sfc.getInt <= 0:
+    return false
+  if jsonStrField(zp, "compiler_version").len == 0 or
+     jsonStrField(zp, "measured_at").len == 0:
+    return false
+  isHexSha(jsonStrField(zp, "measured_head_sha"))
+
+func parseMeasurementNode(mNode: JsonNode; outM: var NimtryMeasurement): bool {.raises: [].} =
+  if mNode == nil or mNode.kind != JObject:
+    return false
+  let metric = jsonStrField(mNode, "metric")
+  let direction = jsonStrField(mNode, "direction")
+  if metric.len == 0 or
+     (direction != "higher_is_worse" and direction != "lower_is_worse"):
+    return false
+  var observed = 0.0
+  if not jsonNumberToFloat(mNode{"observed"}, observed):
+    return false
+  var threshold = 0.0
+  var hasThreshold = false
+  let thrNode = mNode{"threshold"}
+  if thrNode != nil and thrNode.kind != JNull:
+    if not jsonNumberToFloat(thrNode, threshold):
+      return false
+    hasThreshold = true
+  let occNode = mNode{"occurrences"}
+  if occNode == nil or occNode.kind != JInt or occNode.getInt <= 0:
+    return false
+  outM = NimtryMeasurement(metric: metric, observed: observed,
+    threshold: threshold, hasThreshold: hasThreshold, direction: direction,
+    unit: jsonStrField(mNode, "unit"), occurrences: occNode.getInt)
+  true
+
+func parseAnchor(v: JsonNode): Option[NimtryIdentity] {.raises: [].} =
+  if v == nil or v.kind != JObject:
+    return none(NimtryIdentity)
+  let id = jsonStrField(v, "id")
+  let rule = jsonStrField(v, "rule")
+  let family = jsonStrField(v, "family")
+  let file = jsonStrField(v, "file")
+  let subject = jsonStrField(v, "subject")
+  let severity = jsonStrField(v, "severity")
+  if id.len == 0 or rule.len == 0 or family.len == 0 or subject.len == 0 or
+     severity.len == 0:
+    return none(NimtryIdentity)
+  let acNode = v{"anchor_count"}
+  if acNode == nil or acNode.kind != JInt or acNode.getInt <= 0:
+    return none(NimtryIdentity)
+  var m: NimtryMeasurement
+  if not parseMeasurementNode(v{"measurement"}, m):
+    return none(NimtryIdentity)
+  some(NimtryIdentity(
+    id: id, rule: rule, family: family, file: file, subject: subject,
+    severity: severity, anchorCount: acNode.getInt, measurement: m,
+    hasMeasurement: true, detail: jsonStrField(v, "detail")))
+
+func rootStateValid(root: JsonNode; state: string; vs: JsonNode): bool {.raises: [].} =
+  if jsonStrField(root, "fingerprint_policy") != NimtryIdentityPolicy:
+    return false
+  let totalNode = root{"total_violations"}
+  let uniqNode = root{"unique_identities"}
+  if totalNode == nil or totalNode.kind != JInt or
+     uniqNode == nil or uniqNode.kind != JInt:
+    return false
+  if uniqNode.getInt != vs.len or totalNode.getInt < 0:
+    return false
+  if state == "active":
+    return vs.len > 0 and totalNode.getInt > 0
+  if vs.len != 0 or totalNode.getInt != 0:
+    return false
+  zeroProofValid(root{"zero_proof"})
+
+func countAnchor(v: JsonNode; sevSum: var Table[string, int]; sum: var int): bool {.raises: [].} =
+  if v == nil or v.kind != JObject:
+    return false
+  let id = jsonStrField(v, "id")
+  let family = jsonStrField(v, "family")
+  let rule = jsonStrField(v, "rule")
+  let file = jsonStrField(v, "file")
+  let subject = jsonStrField(v, "subject")
+  let severity = jsonStrField(v, "severity")
+  if id.len == 0 or family.len == 0 or rule.len == 0 or subject.len == 0 or
+     severity.len == 0:
+    return false
+  let acNode = v{"anchor_count"}
+  if acNode == nil or acNode.kind != JInt or acNode.getInt <= 0:
+    return false
+  if id != identityHash(family, rule, file, subject):
+    return false
+  var m: NimtryMeasurement
+  if not parseMeasurementNode(v{"measurement"}, m):
+    return false
+  if m.observed < 0.0:
+    return false
+  if m.occurrences != acNode.getInt:
+    return false
+  if m.metric == "occurrences":
+    if m.observed < float(acNode.getInt) - NimtryMeasurementEpsilon or
+       m.observed > float(acNode.getInt) + NimtryMeasurementEpsilon:
+      return false
+  sum += acNode.getInt
+  sevSum.mgetOrPut(severity, 0).inc(acNode.getInt)
+  true
+
+func severityTotalsMatch(root: JsonNode; sevSum: Table[string, int]; sum: int): bool {.raises: [].} =
+  let bs = root{"by_severity"}
+  if bs == nil or bs.kind != JObject:
+    return false
+  var total = 0
+  for k, v in bs:
+    if v.kind != JInt or v.getInt != sevSum.getOrDefault(k, 0):
+      return false
+    total += v.getInt
+  total == sum
+
+proc parseNimtryBaselineV3*(content: string): ViolationBaseline {.raises: [].} =
+  result = ViolationBaseline(version: 0, valid: false,
+    bySeverity: initTable[string, int](), anchors: initTable[string, NimtryIdentity]())
+  var root: JsonNode
   try:
-    writeFile(path, j.pretty)
+    root = parseJson(content)
+  except CatchableError:
+    return
+  if root == nil or root.kind != JObject:
+    return
+  let vNode = root{"version"}
+  if vNode == nil or vNode.kind != JInt or vNode.getInt != NimtryLedgerVersion:
+    return
+  if jsonStrField(root, "schema") != NimtryLedgerSchema:
+    return
+  let state = jsonStrField(root, "state")
+  if state != "active" and state != "zero":
+    return
+  let vs = root{"violations"}
+  if vs == nil or vs.kind != JArray or not rootStateValid(root, state, vs):
+    return
+  var sum = 0
+  var sevSum = initTable[string, int]()
+  var items = newSeq[NimtryIdentity]()
+  for iv in vs:
+    if not countAnchor(iv, sevSum, sum):
+      return
+    let parsed = parseAnchor(iv)
+    if parsed.isNone:
+      return
+    items.add(parsed.get)
+  let total = root{"total_violations"}.getInt
+  if sum != total or not severityTotalsMatch(root, sevSum, sum):
+    return
+  for item in items:
+    if item.id in result.anchors:
+      return
+    result.anchors[item.id] = item
+  for k, v in root{"by_severity"}:
+    result.bySeverity[k] = v.getInt
+  result.version = NimtryLedgerVersion
+  result.schema = NimtryLedgerSchema
+  result.state = state
+  result.created = jsonStrField(root, "created")
+  result.totalViolations = total
+  result.uniqueIdentities = vs.len
+  result.valid = true
+
+proc loadBaselineV3(path: string): ViolationBaseline {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if not fileExists(path):
+    return ViolationBaseline(version: 0, valid: false,
+      bySeverity: initTable[string, int](), anchors: initTable[string, NimtryIdentity]())
+  var content = ""
+  try:
+    content = readFile(path)
+  except CatchableError:
+    return ViolationBaseline(version: 0, valid: false,
+      bySeverity: initTable[string, int](), anchors: initTable[string, NimtryIdentity]())
+  result = parseNimtryBaselineV3(content)
+
+func isWorseMeasurement(cur, base: NimtryIdentity): bool {.raises: [].} =
+  if cur.measurement.metric != base.measurement.metric:
+    return true
+  if cur.measurement.direction != base.measurement.direction:
+    return true
+  if cur.anchorCount > base.anchorCount:
+    return true
+  if cur.measurement.direction == "lower_is_worse":
+    if cur.measurement.observed < base.measurement.observed - NimtryMeasurementEpsilon:
+      return true
+  else:
+    if cur.measurement.observed > base.measurement.observed + NimtryMeasurementEpsilon:
+      return true
+  if cur.measurement.occurrences > base.measurement.occurrences:
+    return true
+  false
+
+func isBetterMeasurement(cur, base: NimtryIdentity): bool {.raises: [].} =
+  if cur.measurement.metric != base.measurement.metric:
+    return false
+  if cur.measurement.direction != base.measurement.direction:
+    return false
+  if cur.measurement.direction == "lower_is_worse":
+    if cur.measurement.observed > base.measurement.observed + NimtryMeasurementEpsilon:
+      return true
+  else:
+    if cur.measurement.observed < base.measurement.observed - NimtryMeasurementEpsilon:
+      return true
+  if cur.anchorCount < base.anchorCount:
+    return true
+  if cur.measurement.occurrences < base.measurement.occurrences:
+    return true
+  false
+
+func judgeNimtryLedger*(baseline: ViolationBaseline; current: seq[NimtryIdentity]): NimtryLedgerVerdict {.raises: [].} =
+  result.valid = baseline.valid
+  if not baseline.valid:
+    return
+  var seen = initHashSet[string]()
+  for cur in current:
+    seen.incl(cur.id)
+    if cur.id notin baseline.anchors:
+      result.newIds.add(cur.id)
+    else:
+      let base = baseline.anchors.getOrDefault(cur.id)
+      if isWorseMeasurement(cur, base):
+        result.worseIds.add(cur.id)
+      elif isBetterMeasurement(cur, base):
+        result.improvedIds.add(cur.id)
+      else:
+        inc result.stableCount
+  for id in baseline.anchors.keys:
+    if id notin seen:
+      result.resolvedIds.add(id)
+  result.newIds.sort()
+  result.worseIds.sort()
+  result.improvedIds.sort()
+  result.resolvedIds.sort()
+
+proc saveBaselineV3(path: string; violations: seq[ArchitectureViolationArtifact];
+                    sourceFileCount: int; measuredHead: string) {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let ts = try: now().format("yyyy-MM-dd'T'HH:mm:sszzz") except CatchableError: ""
+  let text = renderNimtryBaselineV3(violations, ts, sourceFileCount, measuredHead, NimVersion)
+  try:
+    writeFile(path, text)
   except CatchableError:
     discard  # axiom:best-effort(ioboundary catch)
 
@@ -502,151 +1123,102 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
     except IOError:
       discard
 
-  # ── Baseline Fingerprint Protocol (v2) ──
+  # Identity Ledger + Measurement Ledger protocol (v3).
   let baselinePath = repoRoot / "data/nimtry_baseline.json"
 
   # Update baseline: freeze current violations as new baseline
   if updateBaseline:
-    saveBaselineV2(baselinePath, violations)
+    saveBaselineV3(baselinePath, violations, allModuleFacts.len, measuredHeadSha(repoRoot))
     try:
-      logger.info("[nimtry] Baseline updated with " & $violations.len & " violations.")
+      logger.info("[nimtry] Baseline v3 updated: " & $violations.len & " violations.")
     except IOError:
       discard
     return NimtryResult(status: nsPass, message: "baseline updated", exitCode: 0)
 
-  # ── Debt Anchoring: Fingerprint-based v2 Protocol (PRIMARY) ──
-  # Existing violations are anchored as debt; only NEW violations trigger failure.
-  let baselineV2 = loadBaselineV2(baselinePath)
-  if baselineV2.version >= 2 and baselineV2.fingerprints.len > 0:
-    var newViolations: seq[ArchitectureViolationArtifact]
-    var resolvedCount = 0
-    var currentFingerprints = initHashSet[string]()
-
-    for v in violations:
-      let file = if v.files.len > 0: v.files[0] else: ""
-      let fp = computeViolationFingerprint(v.rule, file, v.detail)
-      currentFingerprints.incl(fp)
-      if fp notin baselineV2.fingerprints:
-        newViolations.add(v)
-
-    for fp in baselineV2.fingerprints:
-      if fp notin currentFingerprints:
-        inc resolvedCount
-
-    # --diff-baseline: show diff without gating
-    if diffBaseline:
-      try:
-        logger.info("=== Baseline Diff ===")
-        logger.info "New: " & $newViolations.len
-        logger.info "Resolved: " & $resolvedCount
-        logger.info "Stable: " & $(violations.len - newViolations.len)
-        for v in newViolations:
-          logger.info "  NEW: [" & v.severity & "] " & v.rule & " — " & v.detail
-      except IOError: # axiom:best-effort(logging failure must not block gate result)
-        discard
-      return NimtryResult(status: nsPass, message: "diff shown", exitCode: 0)
-
-    # Primary gating: block on any NEW violation not in baseline
-    let newErrors = newViolations.filterIt(it.severity == "error")
-    if newErrors.len > 0:
-      try:
-        logError("nimtry_cli", "[nimtry] FAIL: " & $newErrors.len & " new ERROR violations not in baseline (debt anchoring)")
-        for v in newErrors:
-          logError("nimtry_cli", "  [error] " & v.rule & " — " & v.detail)
-      except IOError: # axiom:best-effort(logging failure must not block gate result)
-        discard
-      return NimtryResult(status: nsFail, message: "new ERROR violations", exitCode: 1)
-    if newViolations.len > 0:
-      try:
-        logError("nimtry_cli", "[nimtry] FAIL: " & $newViolations.len & " new violations not in baseline (debt anchoring)")
-        for v in newViolations:
-          logInfo("nimtry_cli", "  [" & v.severity & "] " & v.rule & " — " & v.detail)
-      except IOError: # axiom:best-effort(logging failure must not block gate result)
-        discard
-      return NimtryResult(status: nsFail, message: "new violations", exitCode: 1)
-
-    # No new violations → PASS with debt status
-    let total = violations.len
-    let errorCount = violations.filterIt(it.severity == "error").len
-    let warningCount = total - errorCount
-    if total > 0:
-      let resolved = if resolvedCount > 0: ", " & $resolvedCount & " resolved" else: ""
-      try:
-        logError("nimtry_cli", "[nimtry] PASS — " & $total & " violations (debt anchored)" &
-          " (errors: " & $errorCount & ", warnings: " & $warningCount &
-          resolved & ")" &
-          " (cache: " & $cacheHits & " hits, " & $cacheMisses & " misses)")
-      except IOError: # axiom:best-effort(logging failure must not block gate result)
-        discard
-    else:
-      try:
-        logger.info "[nimtry] PASSED — no violations. (cache: " & $cacheHits &
-            " hits, " & $cacheMisses & " misses)"
-      except IOError: # axiom:best-effort(logging failure must not block gate result)
-        discard
-    return NimtryResult(status: nsPass, message: "pass", exitCode: 0)
-
-  # ── Ratchet Protocol (FALLBACK: v1 baselines only) ──
-  # Activates only when v2 fingerprint baseline is unavailable.
-  let baseline = loadBaseline(baselinePath)
-  if baseline.isNone:
-    # #462: a missing baseline is not "no ratchet". The limits below would
-    # otherwise be seeded from the observed counts (limit = total), making every
-    # comparison `x > x` and every verdict a green exit 0 - the DEBT#563 defect
-    # class (missing evidence read as a valid empty set) one level up from the
-    # sidecar. Governed consumers already refuse to invoke this binary in that
-    # state (Makefile `nimtry-baseline-check`); the producer now agrees with
-    # them instead of disagreeing.
+  # Identity Ledger + Measurement Ledger protocol (v3).
+  # Identity stability is independent of measurement values; measurement
+  # worsening and new identities are both regressions.
+  let baselineV3 = loadBaselineV3(baselinePath)
+  if not baselineV3.valid:
     try:
-      logError("nimtry_cli", "[nimtry] UNMEASURED - baseline unavailable (" &
-        baselinePath & " is absent or carries no v1 limits); refusing to report" &
-        " a clean tree (#462)")
+      logError("nimtry_cli", "[nimtry] UNMEASURED - baseline unavailable or not schema " &
+        NimtryLedgerSchema & " (" & baselinePath & "); refusing to report a clean tree")
     except IOError: # axiom:best-effort(logging failure must not block gate result)
       discard
-    return NimtryResult(status: nsFail,
-      message: "baseline unavailable (UNMEASURED)", exitCode: 1)
-  let base = baseline.get
+    return NimtryResult(status: nsFail, message: "baseline unavailable (UNMEASURED)", exitCode: 1)
+
+  let currentLedger = buildNimtryLedger(violations)
+  let verdict = judgeNimtryLedger(baselineV3, currentLedger)
+
+  var byId = initTable[string, NimtryIdentity]()
+  for e in currentLedger:
+    byId[e.id] = e
+
+  if diffBaseline:
+    try:
+      logger.info("=== Baseline Diff ===")
+      logger.info "New: " & $verdict.newIds.len
+      logger.info "Worsened: " & $verdict.worseIds.len
+      logger.info "Improved: " & $verdict.improvedIds.len
+      logger.info "Resolved: " & $verdict.resolvedIds.len
+      logger.info "Stable: " & $verdict.stableCount
+      for id in verdict.newIds:
+        if id in byId:
+          let e = byId.getOrDefault(id)
+          logger.info "  NEW: [" & e.severity & "] " & e.rule & " - " & e.detail
+      for id in verdict.worseIds:
+        if id in byId:
+          let e = byId.getOrDefault(id)
+          logger.info "  WORSE: " & e.family & " " & e.file & " " & e.subject &
+            " observed=" & $e.measurement.observed & " anchored=" &
+            $baselineV3.anchors.getOrDefault(id).measurement.observed
+    except IOError: # axiom:best-effort(logging failure must not block gate result)
+      discard
+    return NimtryResult(status: nsPass, message: "diff shown", exitCode: 0)
+
+  if verdict.newIds.len > 0:
+    try:
+      logError("nimtry_cli", "[nimtry] FAIL: " & $verdict.newIds.len &
+        " new identities not in baseline (identity ledger)")
+      for id in verdict.newIds:
+        if id in byId:
+          let e = byId.getOrDefault(id)
+          logError("nimtry_cli", "  [" & e.severity & "] " & e.rule & " - " & e.detail)
+    except IOError: # axiom:best-effort(logging failure must not block gate result)
+      discard
+    return NimtryResult(status: nsFail, message: "new violations", exitCode: 1)
+
+  if verdict.worseIds.len > 0:
+    try:
+      logError("nimtry_cli", "[nimtry] FAIL: " & $verdict.worseIds.len &
+        " identities worsened beyond anchored measurement")
+      for id in verdict.worseIds:
+        if id in byId:
+          let e = byId.getOrDefault(id)
+          let b = baselineV3.anchors.getOrDefault(id)
+          logError("nimtry_cli", "  [worse] " & e.family & " " & e.file &
+            " " & e.subject & " (" & e.measurement.metric & " observed " &
+            $e.measurement.observed & " > anchored " & $b.measurement.observed & ")")
+    except IOError: # axiom:best-effort(logging failure must not block gate result)
+      discard
+    return NimtryResult(status: nsFail, message: "measurement regression", exitCode: 1)
+
   let total = violations.len
   let errorCount = violations.filterIt(it.severity == "error").len
   let warningCount = total - errorCount
-  let limit = base.totalViolations
-  let errorLimit = base.errorCount
-
-  if errorCount > errorLimit:
-    try:
-      logError("nimtry_cli", "[nimtry] REGRESSION — error violations: " & $errorCount &
-        " > baseline " & $errorLimit & " (+" & $(errorCount - errorLimit) & ")")
-      if not listViolations:
-        let newErrors = violations.filterIt(it.severity == "error")
-        for v in newErrors:
-          logError("nimtry_cli", "  [ERROR] " & v.rule & ": " & v.detail)
-    except IOError:
-      discard
-    return NimtryResult(status: nsFail, message: "error regression", exitCode: 1)
-
-  if total > limit:
-    try:
-      logInfo("nimtry_cli", "[nimtry] REGRESSION — total violations: " & $total &
-        " > baseline " & $limit & " (+" & $(total - limit) & ")")
-      logInfo("nimtry_cli", "[nimtry] New violations must not increase the total count.")
-    except IOError:
-      discard
-    return NimtryResult(status: nsFail, message: "total regression", exitCode: 1)
-
   if total > 0:
-    let trend = if total < limit: " ↓" & $(limit - total) & " improving"
-                elif total == limit: " stable"
-                else: ""
+    let improved = if verdict.improvedIds.len > 0: ", " & $verdict.improvedIds.len & " improved" else: ""
+    let resolved = if verdict.resolvedIds.len > 0: ", " & $verdict.resolvedIds.len & " resolved" else: ""
     try:
-      logError("nimtry_cli", "[nimtry] PASS — " & $total & " violations " &
-        "(errors: " & $errorCount & ", warnings: " & $warningCount &
-        ", baseline: " & $limit & trend & ")" &
+      logError("nimtry_cli", "[nimtry] PASS - " & $total & " violations (debt anchored)" &
+        " (identities: " & $currentLedger.len & ", errors: " & $errorCount &
+        ", warnings: " & $warningCount & improved & resolved & ")" &
         " (cache: " & $cacheHits & " hits, " & $cacheMisses & " misses)")
     except IOError: # axiom:best-effort(logging failure must not block gate result)
       discard
   else:
     try:
-      logger.info "[nimtry] PASSED — no violations. (cache: " & $cacheHits &
+      logger.info "[nimtry] PASSED - no violations. (cache: " & $cacheHits &
           " hits, " & $cacheMisses & " misses)"
     except IOError: # axiom:best-effort(logging failure must not block gate result)
       discard

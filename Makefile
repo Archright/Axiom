@@ -121,6 +121,7 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/test_axiom_impl_void.
                   tests/unit/test_debt_issue_reconciler.nim \
                   tests/unit/test_nimtry_sidecar_consistency.nim \
                   tests/unit/test_nimtry_repo_root.nim \
+                  tests/unit/test_nimtry_identity_ledger.nim \
                   tests/unit/test_trust_surface_divergence.nim \
                   tests/unit/test_theater_allowlist_structure.nim \
                   tests/unit/test_lane_module_resolution.nim \
@@ -279,24 +280,19 @@ check-imports: bin/check_imports_ast ## Import boundary scan (AST-based, parseSt
 
 # Reference data for the nimtry verdict (issue #462).
 #
-# An absent or malformed data/nimtry_baseline.json makes bin/nimtry PASS
-# unconditionally: loadBaseline yields none, so the v1 ratchet fallback sets
-# limit = total and errorLimit = errorCount and every comparison is x > x
-# (src/gate/nimtry/nimtry_cli.nim:513-520). Missing reference data read as a
-# valid set is the DEBT#563 defect class one level up from the sidecar.
+# An absent or malformed data/nimtry_baseline.json makes bin/nimtry fail
+# closed (UNMEASURED), never a clean tree. The v3 Identity Ledger +
+# Measurement Ledger protocol is the only accepted schema; the predicate
+# below mirrors parseNimtryBaselineV3 (version, schema, identity self-hash,
+# anchor sums, severity totals, and the explicit zero state).
 #
-# That reader is FROZEN (config/repository_surface.json: src/gate/**), so the
-# contract cannot be corrected at its source. It is stated here instead: no
-# governed consumer may build, measure with, or gate on bin/nimtry unless the
-# baseline is present AND loadable by the v2 fingerprint protocol that makes
-# the unconditional pass unreachable. The predicate mirrors loadBaselineV2
-# exactly — version >= 2 and a non-empty violations[] with string ids — so a
-# baseline this check accepts is one that protocol actually loads.
+# v2 baselines are rejected because their measurement values are embedded in
+# the fingerprint string; migration to v3 is atomic with the producer change.
 NIMTRY_BASELINE := data/nimtry_baseline.json
 .PHONY: nimtry-baseline-check
-nimtry-baseline-check: ## Fail closed when data/nimtry_baseline.json is absent or not a v2 baseline
+nimtry-baseline-check: ## Fail closed when data/nimtry_baseline.json is absent or not a valid v3 baseline
 	@printf '%s\n' \
-	  'import json, sys' \
+	  'import json, sys, hashlib' \
 	  'p = "$(NIMTRY_BASELINE)"' \
 	  'def die(m):' \
 	  '    print("[nimtry-baseline-check] FAIL: " + m, file=sys.stderr)' \
@@ -304,21 +300,90 @@ nimtry-baseline-check: ## Fail closed when data/nimtry_baseline.json is absent o
 	  'try:' \
 	  '    b = json.load(open(p))' \
 	  'except FileNotFoundError:' \
-	  '    die(p + " is absent — bin/nimtry would report a clean tree without it (issue #462)")' \
+	  '    die(p + " is absent; bin/nimtry must fail closed without it (issue #462)")' \
 	  'except Exception as exc:' \
 	  '    die(p + " is unreadable: " + repr(exc))' \
 	  'if not isinstance(b, dict):' \
 	  '    die(p + " is not a JSON object")' \
 	  'v = b.get("version")' \
-	  'if isinstance(v, bool) or not isinstance(v, int) or v < 2:' \
-	  '    die(p + ": version must be an integer >= 2 (v2 fingerprint protocol), got " + repr(v))' \
+	  'if isinstance(v, bool) or not isinstance(v, int) or v != 3:' \
+	  '    die(p + ": version must be 3 (nimtry.baseline.v3 protocol), got " + repr(v))' \
+	  'if b.get("schema") != "nimtry.baseline.v3":' \
+	  '    die(p + ": schema must be nimtry.baseline.v3")' \
+	  'if b.get("fingerprint_policy") != "nimtry-identity-v1":' \
+	  '    die(p + ": fingerprint_policy must be nimtry-identity-v1")' \
+	  'state = b.get("state")' \
+	  'if state not in ("active", "zero"):' \
+	  '    die(p + ": state must be active or zero")' \
 	  'vs = b.get("violations")' \
-	  'if not isinstance(vs, list) or not vs:' \
-	  '    die(p + ": violations[] is empty — the v2 protocol needs a non-empty fingerprint set")' \
-	  'bad = [i for i, x in enumerate(vs) if not isinstance(x, dict) or not isinstance(x.get("id"), str)]' \
-	  'if bad:' \
-	  '    die(p + ": violations[" + str(bad[0]) + "] carries no string id")' \
-	  'print("[nimtry-baseline-check] OK: " + str(len(vs)) + " fingerprints, version " + str(v))' \
+	  'if not isinstance(vs, list):' \
+	  '    die(p + ": violations must be a list")' \
+	  'total_decl = b.get("total_violations")' \
+	  'uniq_decl = b.get("unique_identities")' \
+	  'if isinstance(total_decl, bool) or not isinstance(total_decl, int) or isinstance(uniq_decl, bool) or not isinstance(uniq_decl, int):' \
+	  '    die(p + ": total_violations and unique_identities must be integers")' \
+	  'def ident(family, rule, file, subject):' \
+	  '    s = "nimtry-identity-v3::" + family + "::" + rule + "::" + file + "::" + subject' \
+	  '    return hashlib.sha256(s.encode("utf-8")).hexdigest()' \
+	  'if state == "active":' \
+	  '    if not vs:' \
+	  '        die(p + ": active state requires a non-empty violations list")' \
+	  '    if uniq_decl != len(vs):' \
+	  '        die(p + ": unique_identities disagrees with violations length")' \
+	  '    seen = set()' \
+	  '    total = 0' \
+	  '    sev = {}' \
+	  '    for i, x in enumerate(vs):' \
+	  '        if not isinstance(x, dict):' \
+	  '            die(p + ": violations[" + str(i) + "] is not an object")' \
+	  '        for k in ("id", "rule", "family", "file", "subject", "severity"):' \
+	  '            if not isinstance(x.get(k), str):' \
+	  '                die(p + ": violations[" + str(i) + "]." + k + " must be a string")' \
+	  '        ac = x.get("anchor_count")' \
+	  '        if isinstance(ac, bool) or not isinstance(ac, int) or ac <= 0:' \
+	  '            die(p + ": violations[" + str(i) + "].anchor_count must be a positive integer")' \
+	  '        if x["id"] != ident(x["family"], x["rule"], x["file"], x["subject"]):' \
+	  '            die(p + ": violations[" + str(i) + "].id does not match its identity fields")' \
+	  '        if x["id"] in seen:' \
+	  '            die(p + ": duplicate identity " + x["id"])' \
+	  '        seen.add(x["id"])' \
+	  '        m = x.get("measurement")' \
+	  '        if not isinstance(m, dict) or not isinstance(m.get("metric"), str) or not isinstance(m.get("direction"), str) or m.get("direction") not in ("higher_is_worse", "lower_is_worse"):' \
+	  '            die(p + ": violations[" + str(i) + "].measurement is malformed")' \
+	  '        for k in ("observed",):' \
+	  '            if isinstance(m.get(k), bool) or not isinstance(m.get(k), (int, float)):' \
+	  '                die(p + ": violations[" + str(i) + "].measurement." + k + " must be numeric")' \
+	  '        thr = m.get("threshold")' \
+	  '        if thr is not None and (isinstance(thr, bool) or not isinstance(thr, (int, float))):' \
+	  '            die(p + ": violations[" + str(i) + "].measurement.threshold must be numeric when present")' \
+	  '        occ = m.get("occurrences")' \
+	  '        if isinstance(occ, bool) or not isinstance(occ, int) or occ <= 0:' \
+	  '            die(p + ": violations[" + str(i) + "].measurement.occurrences must be a positive integer")' \
+	  '        total += ac' \
+	  '        sev[x["severity"]] = sev.get(x["severity"], 0) + ac' \
+	  '    if total != total_decl:' \
+	  '        die(p + ": total_violations disagrees with the sum of anchor_count")' \
+	  '    bs = b.get("by_severity")' \
+	  '    if not isinstance(bs, dict) or bs != sev:' \
+	  '        die(p + ": by_severity disagrees with the identity ledger")' \
+	  '    print("[nimtry-baseline-check] OK: " + str(total) + " violations, " + str(len(vs)) + " identities, version " + str(v))' \
+	  'else:' \
+	  '    if vs:' \
+	  '        die(p + ": zero state must have an empty violations list")' \
+	  '    if total_decl != 0 or uniq_decl != 0:' \
+	  '        die(p + ": zero state must declare total_violations=0 and unique_identities=0")' \
+	  '    zp = b.get("zero_proof")' \
+	  '    if not isinstance(zp, dict):' \
+	  '        die(p + ": zero state requires zero_proof")' \
+	  '    sfc = zp.get("source_file_count")' \
+	  '    if isinstance(sfc, bool) or not isinstance(sfc, int) or sfc <= 0:' \
+	  '        die(p + ": zero state requires zero_proof.source_file_count > 0")' \
+	  '    sha = zp.get("measured_head_sha")' \
+	  '    if not isinstance(sha, str) or len(sha) != 40 or any(ch not in "0123456789abcdef" for ch in sha):' \
+	  '        die(p + ": zero state requires zero_proof.measured_head_sha (40 lowercase hex)")' \
+	  '    if not zp.get("compiler_version") or not zp.get("measured_at"):' \
+	  '        die(p + ": zero state requires zero_proof.compiler_version and measured_at")' \
+	  '    print("[nimtry-baseline-check] OK: zero state proven, version " + str(v))' \
 	  | python3 -
 
 # Measured nimtry count for the debt ratchet (DEBT#563).
@@ -499,7 +564,7 @@ check-layer-negative: bin/layer_enforcement_gate ## DEBT#287 negative fixtures m
 	  echo "[check-layer-negative] FAIL: approved_pair_new_target failed without the exact verdict"; echo "$$out"; exit 1; }; \
 	echo "[check-layer-negative] approved_pair_new_target: deterministic FAIL (rc=$$rc) — a whitelisted file CANNOT add a new forbidden target"
 
-check-arch: bin/nimtry nimtry-baseline-check ## Architecture violation check (nimtry v2 fingerprint gate — exit-code gated)
+check-arch: bin/nimtry nimtry-baseline-check ## Architecture violation check (nimtry v3 identity ledger gate — exit-code gated)
 	@echo "=== [2/4] Architecture Violation Check ==="
 	@if [ -f bin/nimtry ]; then \
 		OUT=$$(bin/nimtry src/ 2>&1); \
