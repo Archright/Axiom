@@ -59,27 +59,27 @@ axiom propext : Prop
 # Test 2: categorizeAxiom — approved axioms
 # ═══════════════════════════════════════════════════════════════════════════════
 
-suite "categorizeAxiom — approved axioms":
+suite "categorizeAxiom - canonical and heuristic categories":
   test "propext → acProp":
     check categorizeAxiom("propext") == acProp
 
   test "Quot.sound → acQuotient":
     check categorizeAxiom("Quot.sound") == acQuotient
 
-  test "Quot.lift → acQuotient":
+  test "Quot.lift -> acQuotient (heuristic only)":
     check categorizeAxiom("Quot.lift") == acQuotient
 
-  test "Eq.rec → acType":
-    check categorizeAxiom("Eq.rec") == acType
+  test "Eq.rec -> acInductive (heuristic category, not approval)":
+    check categorizeAxiom("Eq.rec") == acInductive
 
-  test "HEq → acType":
+  test "HEq -> acType (heuristic only)":
     check categorizeAxiom("HEq") == acType
 
-  test "cast → acType":
+  test "cast -> acType (heuristic only)":
     check categorizeAxiom("cast") == acType
 
-  test "False.elim → acInductive":
-    check categorizeAxiom("False.elim") == acInductive
+  test "False.elim -> acUnapproved (no exact registration)":
+    check categorizeAxiom("False.elim") == acUnapproved
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Test 3: categorizeAxiom — unapproved axioms
@@ -111,31 +111,37 @@ suite "verifyAxiomSet — approved":
     check ok == true
     check unapproved.len == 0
 
-  test "all approved axioms pass":
-    let axioms = @["propext", "Quot.sound", "Quot.lift", "Eq.rec", "HEq", "cast", "False.elim"]
+  test "all canonical primitive axioms pass":
+    let axioms = @["propext", "Classical.choice", "Quot.sound"]
     let (ok, unapproved) = verifyAxiomSet(axioms)
     check ok == true
     check unapproved.len == 0
+
+  test "heuristic categories without registration fail closed":
+    let axioms = @["Quot.lift", "Eq.rec", "HEq", "cast", "False.elim", "Iff.rfl"]
+    let (ok, unapproved) = verifyAxiomSet(axioms)
+    check ok == false
+    check unapproved.len == axioms.len
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Test 5: verifyAxiomSet — unapproved
 # ═══════════════════════════════════════════════════════════════════════════════
 
 suite "verifyAxiomSet — unapproved":
-  test "Classical.choice fails":
-    let axioms = @["propext", "Classical.choice"]
+  test "Classical.em fails":
+    let axioms = @["propext", "Classical.em"]
     let (ok, unapproved) = verifyAxiomSet(axioms)
     check ok == false
     check unapproved.len == 1
-    check "Classical.choice" in unapproved
+    check "Classical.em" in unapproved
 
   test "mixed set with unapproved fails":
-    let axioms = @["propext", "Quot.sound", "Classical.choice", "Classical.em"]
+    let axioms = @["propext", "Quot.sound", "Classical.em", "Quot.lift"]
     let (ok, unapproved) = verifyAxiomSet(axioms)
     check ok == false
     check unapproved.len == 2
-    check "Classical.choice" in unapproved
     check "Classical.em" in unapproved
+    check "Quot.lift" in unapproved
 
   test "completely unknown axiom fails":
     let axioms = @["CompletelyUnknown"]
@@ -153,10 +159,10 @@ suite "LeanAxiomCategory enum coverage":
     check categorizeAxiom("propext") == acProp
 
   test "acType is reachable":
-    check categorizeAxiom("Eq.rec") == acType
+    check categorizeAxiom("HEq") == acType
 
   test "acInductive is reachable":
-    check categorizeAxiom("False.elim") == acInductive
+    check categorizeAxiom("Nat.rec") == acInductive
 
   test "acQuotient is reachable":
     check categorizeAxiom("Quot.sound") == acQuotient
@@ -181,10 +187,10 @@ suite "buildAxiomVerificationResult":
     check result.categories[1] == acQuotient
 
   test "full result for mixed set":
-    let result = buildAxiomVerificationResult(@["propext", "Classical.choice"])
+    let result = buildAxiomVerificationResult(@["propext", "Classical.em"])
     check result.approved == false
     check result.unapprovedAxioms.len == 1
-    check "Classical.choice" in result.unapprovedAxioms
+    check "Classical.em" in result.unapprovedAxioms
     check result.categories.len == 2
     check result.categories[0] == acProp
     check result.categories[1] == acClassical

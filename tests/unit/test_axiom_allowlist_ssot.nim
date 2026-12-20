@@ -16,6 +16,7 @@ import verification/certificate_verifier
 import verification/evidence_bundle/bundle_schema
 import verification/kernel_reexecution
 import verification/lean_lsp_protocol
+import verification/axiom_set_verifier
 
 const
   PrimitiveAxioms = ["propext", "Classical.choice", "Quot.sound"]
@@ -39,6 +40,8 @@ suite "INV-6 axiom allowlist SSOT sync":
     checkMirror("lean_lsp_protocol.LeanAxiomAllowlist", LeanAxiomAllowlist)
     checkMirror("bundle_schema.AxiomAllowlist", AxiomAllowlist)
     checkMirror("kernel_reexecution.axiomAllowlist", axiomAllowlist())
+    checkMirror("axiom_set_verifier.approvedAxioms",
+      approvedAxioms.filterIt(it.approved).mapIt(it.name))
 
   test "ax_vacuity_check.lean inserts only primitive axioms":
     let src = readFile(repoRootConst() / "src" / "verification" /

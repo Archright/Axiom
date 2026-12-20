@@ -119,9 +119,9 @@ match the adopted proposition. Compile-time effects (`run_cmd`, `#eval`) and
 `debug.skipKernelTC` are rejected in capsule flows; `#print axioms` is blind to
 `debug.skipKernelTC`, and `leanchecker` is the step that catches it.
 
-An absent `#print axioms` observation is missing evidence in capsule flows: `proofValidity`
-is `UNKNOWN`/`FAIL`, never `PASS`. This is stricter than the documented legacy fail-open of
-non-capsule replay ([lean_sorry_gate.md](lean_sorry_gate.md) §3.1).
+An absent or malformed `#print axioms` observation is missing evidence in capsule flows:
+`proofValidity` is `UNKNOWN`/`FAIL`, never `PASS`. Non-capsule replay applies the same
+fail-closed rule ([lean_sorry_gate.md](lean_sorry_gate.md) section 3.1).
 
 `proofValidity` does not imply `reproducibility` (a kernel-accepted artifact may fail to
 reproduce) and does not imply `provenanceAuthenticity` (a mathematically valid capsule may be
