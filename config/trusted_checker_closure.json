@@ -1109,7 +1109,7 @@
     "src/core/judge/lean_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4a1a5bd65a71c856f63cc43cc0d08f211d52da46"
+      "sha": "84336aa386a1560f12f561fb3584760297c05bd3"
     },
     "src/core/judge/smart_search.nim": {
       "mode": "100644",
