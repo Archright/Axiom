@@ -5,10 +5,10 @@ import ../../src/core/judge/lean_replay
 ## Fail-closed sorry gate tests for runLeanReplay (docs/spec/lean_sorry_gate.md).
 ##
 ## The replay now parses the collected `#print axioms` section and rejects the
-## verdict (isValid=false) when it lists `sorryAx`/`Lean.sorryAx` or any axiom
-## outside the builtin primitive allowlist
-## {Classical.choice, Quot.sound, propext}. `funext` is a theorem alias
-## (`#print axioms funext` → `[Quot.sound]`), not a primitive axiom.
+## verdict (isValid=false) when the section is absent or malformed, or when it
+## lists `sorryAx`/`Lean.sorryAx` or any axiom outside the builtin primitive
+## allowlist {Classical.choice, Quot.sound, propext}. `funext` is a theorem
+## alias (`#print axioms funext` -> `[Quot.sound]`), not a primitive axiom.
 
 let hasLean = (execCmdEx("which lean 2>/dev/null").exitCode == 0)
 
@@ -37,7 +37,8 @@ suite "Lean replay sorry gate (fail-closed)":
 
   test "unit: sorryGateValid rejects any non-allowlisted axiom":
     ## Pure-function tests do not require Lean at runtime.
-    check sorryGateValid(false, @[]) == true               # section absent -> not enforced
+    check sorryGateValid(false, @[]) == false              # section absent -> fail-closed
+    check sorryGateValid(false, @["propext"]) == false     # absent section never validates
     check sorryGateValid(true, @[]) == true                # present, no axioms -> valid
     check sorryGateValid(true, @["propext", "Quot.sound"]) == true
     check sorryGateValid(true, @["Classical.choice"]) == true
@@ -59,3 +60,12 @@ suite "Lean replay sorry gate (fail-closed)":
     let (absent, empty) = parsePrintedAxioms("just some output\nno axioms section")
     check absent == false
     check empty.len == 0
+    # Malformed dependency lines are treated as absent (never as an empty set).
+    let (openOnly, openAxioms) = parsePrintedAxioms("'x' depends on axioms: [propext, Quot.sound")
+    check openOnly == false
+    check openAxioms.len == 0
+    check sorryGateValid(openOnly, openAxioms) == false
+    let (noBracket, nbAxioms) = parsePrintedAxioms("'x' depends on axioms:")
+    check noBracket == false
+    check nbAxioms.len == 0
+    check sorryGateValid(noBracket, nbAxioms) == false
