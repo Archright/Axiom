@@ -806,3 +806,14 @@ unsupported required-axis floors, unresolved evidence references, mixed
 `modelBindingDigest`, and any `capsuleDigest` recompute mismatch. Signature
 verification (section 5.5) remains separate: a non-null `signature` is refused
 by this structural validator rather than accepted without verification.
+
+
+### 12.1 Capsule directory inventory verification
+
+`capsuleDirectoryProblem(capsuleRoot)` reads `<capsuleRoot>/manifest.json`,
+validates it with `capsuleManifestProblem`, and verifies the on-disk capsule:
+every capsule file except the root `manifest.json` must be an inventory-listed
+regular file (no symlinks or non-regular entries), no listed path may be
+missing, no extra file may exist, and each inventory file's byte size and
+SHA-256 must match its manifest entry. The procedure only reads
+capsule-relative paths and never writes.
