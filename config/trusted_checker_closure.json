@@ -3584,7 +3584,7 @@
     "src/verification/cert_writer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a41b847662758537e12b4dc3c9c20e57a73ba8a4"
+      "sha": "b5796f9bbe3c1cd50514c8f5a68f5588dd6ebe57"
     },
     "src/verification/certificate_eligibility.nim": {
       "mode": "100644",
@@ -3599,7 +3599,7 @@
     "src/verification/certificate_identity.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e761f3f3617352e0bd1badfd042aed6df192bff5"
+      "sha": "43f604e8500e6a7228ff970c14d69134322894d5"
     },
     "src/verification/certificate_manager.nim": {
       "mode": "100644",
@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c6fc4b125b8c1dd19696de02e91a16b03d49a361"
+      "sha": "ee6bb970b3915c3b2feaa63fda02792b7ec56414"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",
