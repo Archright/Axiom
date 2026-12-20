@@ -413,7 +413,7 @@ func subjectObservationProblem(node: JsonNode): string {.raises: [].} =
 
 proc verifyCertificateClosureNode*(
   certNode: JsonNode; certPath: string; projectRoot: string;
-  expectedJournalDigest: string = ""
+  expectedJournalDigest: string = ""; requireJournal: bool = true
 ): CertClosureResult {.raises: [CatchableError], axiomEffect: IOEffect, tags: [IOEffect, RootEffect, AxiomIOEffect].} =
   ## v1 certificate trust closure over an in-memory certificate node — the
   ## single shared implementation behind two thin adapters: the file adapter
@@ -424,6 +424,10 @@ proc verifyCertificateClosureNode*(
   ## adapter, "journal:<commitId>" from the journal adapter); it is forwarded
   ## to isDeepVerified, whose certPath parameter is never read, so both
   ## adapters see identical closure semantics.
+  ## requireJournal = false is the journal-free independent mode: deep
+  ## verification, identityDigest recompute, attestation and observation
+  ## consistency all still run; only the local journal binding/replay stage
+  ## is skipped (provenance authenticity is not established by this mode).
   # Reuse the existing deep-verification predicate (fingerprint / source
   # staleness / kernel-sorry / status whitelist).
   let entry = RuntimeAxiomEntry(
@@ -483,6 +487,10 @@ proc verifyCertificateClosureNode*(
     return CertClosureResult(status: ccsNotDeepVerified,
       detail: "observation gate: " & observationProblem)
 
+  if not requireJournal:
+    return CertClosureResult(status: ccsPass, replayMatched: false,
+      semanticHash: certSemanticProjection(certNode))
+
   # Journal binding: trustCommitId must exist and resolve to a durable commit.
   # The journal is the AXIOM product's own artifact — it must resolve at the
   # SAME root the writer used (`activeJournalRoot`: AXIOM_STATE_DIR when set,
@@ -534,11 +542,13 @@ proc verifyCertificateClosureNode*(
 
 proc verifyCertificateClosure*(
   certPath: string;
-  projectRoot: string = ""
+  projectRoot: string = "";
+  requireJournal: bool = true
 ): CertClosureResult {.raises: [CatchableError], axiomEffect: IOEffect, tags: [IOEffect, RootEffect, AxiomIOEffect].} =
   ## v1 certificate trust closure — the single entry point for `ax cert verify`.
   ## File adapter: reads and parses the certificate, then delegates to
-  ## verifyCertificateClosureNode.
+  ## verifyCertificateClosureNode. requireJournal = false selects the
+  ## journal-free independent structural verification mode.
   if not fileExists(certPath):
     return CertClosureResult(status: ccsMalformed, detail: "certificate file not found")
   var certNode: JsonNode
@@ -548,7 +558,8 @@ proc verifyCertificateClosure*(
     return CertClosureResult(status: ccsMalformed, detail: "malformed certificate JSON: " & e.msg)
   if certNode.isNil or certNode.kind != JObject:
     return CertClosureResult(status: ccsMalformed, detail: "certificate is not a JSON object")
-  verifyCertificateClosureNode(certNode, certPath, projectRoot)
+  verifyCertificateClosureNode(certNode, certPath, projectRoot,
+    requireJournal = requireJournal)
 
 {.pop.}
 {.pop.}

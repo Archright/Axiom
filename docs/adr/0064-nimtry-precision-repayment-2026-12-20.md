@@ -1,4 +1,4 @@
-# ADR-0063: nimtry rule precision fixes and second debt-repayment batch (2026-12-20)
+# ADR-0064: nimtry rule precision fixes and second debt-repayment batch (2026-12-20)
 
 ## Status
 

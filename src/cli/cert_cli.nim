@@ -7,7 +7,7 @@ axiomLayer "presentation"
 ##
 ## Subcommands:
 ##   show              — display recent proof certificates
-##   verify [--kernel] <path>  — verify a certificate file (--kernel: deep-verify via
+##   verify [--kernel] [--independent] <path>  - verify a certificate file (--kernel: deep-verify via
 ##                               kernel re-execution of the embedded leanSource/smtlib2)
 ##   export [--json]   — export certificates
 ##   reissue-reference <path>  — reclassify a REFERENCE certificate under the current bundle (maintenance-only, never auto-calls ax prove)
@@ -162,7 +162,8 @@ proc verifyKernelReexecution(node: JsonNode): int {.
   echo "[cert] Verify: KERNEL_REEXECUTION_FAILED — " & kernelVerdictReason(verdict)
   return 1
 
-proc verifyCert*(path: string; kernelMode: bool = false; projectRoot: string = ""): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc verifyCert*(path: string; kernelMode: bool = false; projectRoot: string = "";
+    independentMode: bool = false): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## v1 certificate verification — delegates to the R4 trust-closure pipeline
   ## (deep verification + identityDigest recompute + journal binding + replay
   ## input consistency + replay equality). Fail-closed: any missing/mismatched
@@ -177,14 +178,22 @@ proc verifyCert*(path: string; kernelMode: bool = false; projectRoot: string = "
   ## the pinned kernels on the embedded inputs (verifyKernelReexecution —
   ## Lean/Z3 + Phase 6 leanchecker deep check). Without --kernel the behavior
   ## is unchanged (backward-compatible).
+  ## --independent skips only the local journal binding/replay stage: deep
+  ## verification, identityDigest recompute, attestation and observation
+  ## consistency still run without vault/journal/cache access. It is a
+  ## structural integrity verdict, not provenance authenticity.
   if not fileExists(path):
     logInfo("cert_cli", "[cert] File not found: " & path)
     return 1
-  let res = verifyCertificateClosure(path, projectRoot)
+  let res = verifyCertificateClosure(path, projectRoot, not independentMode)
   case res.status
   of ccsPass:
     if not kernelMode:
-      echo "[cert] Verify: PASS (replayMatched=true, semanticHash=" & res.semanticHash & ")"
+      if independentMode:
+        echo "[cert] Verify: PASS (independent=true, replayMatched=false, semanticHash=" &
+          res.semanticHash & ")"
+      else:
+        echo "[cert] Verify: PASS (replayMatched=true, semanticHash=" & res.semanticHash & ")"
       return 0
     # ── Kernel re-execution deep verify ─────────────────────────────────
     let certLoad = loadCertJsonForReexecution(path)
@@ -1502,26 +1511,28 @@ proc runAttestationSubCli(cmd: string; args: seq[string]): int {.raises: [Catcha
   else:
     runLedgerListCli(args)
 
-func parseCertVerifyArgs(args: seq[string]): tuple[certPath, projectRoot: string; kernelMode: bool; err: string] =
-  ## `ax cert verify [--kernel] [--project <dir>] <path>` argument parser —
-  ## pure; the caller owns logging and exit codes.
-  const usage = "Usage: ax cert verify [--kernel] [--project <dir>] <path>"
-  result = ("", "", false, "")
+func parseCertVerifyArgs(args: seq[string]): tuple[certPath, projectRoot: string; kernelMode: bool; independentMode: bool; err: string] =
+  ## `ax cert verify [--kernel] [--independent] [--project <dir>] <path>`
+  ## argument parser - pure; the caller owns logging and exit codes.
+  const usage = "Usage: ax cert verify [--kernel] [--independent] [--project <dir>] <path>"
+  result = ("", "", false, false, "")
   var i = 1
   while i < args.len:
     if args[i] == "--kernel":
       result.kernelMode = true
+    elif args[i] == "--independent":
+      result.independentMode = true
     elif args[i] == "--project":
       if i + 1 >= args.len:
-        return ("", "", false, usage)
+        return ("", "", false, false, usage)
       inc i
       result.projectRoot = args[i]
     elif args[i].len > 0 and args[i][0] == '-':
-      return ("", "", false, "Unknown flag: " & args[i])
+      return ("", "", false, false, "Unknown flag: " & args[i])
     elif result.certPath.len == 0:
       result.certPath = args[i]
     else:
-      return ("", "", false, usage)
+      return ("", "", false, false, usage)
     inc i
   if result.certPath.len == 0:
     result.err = usage
@@ -1562,7 +1573,8 @@ proc runCertCli*(args: seq[string]): int =
     if parsed.err.len > 0:
       logInfo("cert_cli", parsed.err)
       return 1
-    return verifyCert(parsed.certPath, parsed.kernelMode, parsed.projectRoot)
+    return verifyCert(parsed.certPath, parsed.kernelMode, parsed.projectRoot,
+      parsed.independentMode)
   of "reissue-reference":
     if args.len < 2:
       logInfo("cert_cli", "Usage: ax cert reissue-reference <path>")

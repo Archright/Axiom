@@ -10,6 +10,7 @@ import ../../src/verification/cert_vault_role
 import ../../src/verification/cert_promotion
 import ../../src/verification/canonical_json
 import ../../src/verification/certificate_identity
+import ../../src/verification/certificate_verifier
 
 suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
 
@@ -289,3 +290,61 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
         ordered["identityDigest"].getStr()
     finally:
       removeDir(baseDir)
+
+
+suite "Journal-free independent verification":
+  test "independent verify passes without journal and journal-bound mode refuses":
+    let rootDir = getTempDir() / "ax_v3_independent_" & $getCurrentProcessId()
+    let certDir = rootDir / "certs"
+    let stateDir = rootDir / "state"
+    let emptyStateDir = rootDir / "state_empty"
+    createDir(certDir)
+    createDir(stateDir)
+    createDir(emptyStateDir)
+    let prevState = getEnv("AXIOM_STATE_DIR", "")
+    let prevCwd = getCurrentDir()
+    try:
+      let modulePath = "module_ind_test.nim"
+      let functionName = "probeInd"
+      let sourceCode = "proc probeInd(x: int): int = x + 1"
+      writeFile(rootDir / modulePath, sourceCode)
+      setCurrentDir(rootDir)
+      putEnv("AXIOM_STATE_DIR", stateDir)
+      let irHash = "ir-hash-ind-test-001"
+      var logLines: seq[string] = @[]
+      setPromotionActive()
+      let ok = writeCertificateFromUapResult(
+        certDir, modulePath, functionName, sourceCode,
+        leanKernelVerified = true,
+        smtlib2 = "(set-logic QF_BV)\n(check-sat)",
+        solverStatus = "unsat",
+        logLines = logLines,
+        vacuityProven = true,
+        irHash = irHash,
+        leanProposition = "(assert true)",
+        semanticProfileId = "test-profile")
+      clearPromotionActive()
+      check ok
+      let certPath = certDir / (irHash & ".json")
+      check fileExists(certPath)
+      # Point the journal root at an empty directory: default verification
+      # must fail closed, while independent verification must still pass.
+      putEnv("AXIOM_STATE_DIR", emptyStateDir)
+      let bound = verifyCertificateClosure(certPath, rootDir, requireJournal = true)
+      check bound.status == ccsJournalRequired
+      let independent = verifyCertificateClosure(certPath, rootDir, requireJournal = false)
+      check independent.status == ccsPass
+      check independent.replayMatched == false
+      check independent.semanticHash.len == 64
+      # Tampering the certificate body still fails the independent mode.
+      let good = parseFile(certPath)
+      var tampered = good
+      tampered["functionName"] = %"tamperedFunction"
+      let tamperedPath = rootDir / "tampered_cert.json"
+      writeFile(tamperedPath, $tampered)
+      let bad = verifyCertificateClosure(tamperedPath, rootDir, requireJournal = false)
+      check bad.status != ccsPass
+    finally:
+      putEnv("AXIOM_STATE_DIR", prevState)
+      setCurrentDir(prevCwd)
+      removeDir(rootDir)
