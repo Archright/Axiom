@@ -1027,7 +1027,16 @@ const
     # no globs (A4 rule). Authority: ADR-0025 Amendment A31.
     "docs/spec/nimtry_identity_ledger.md",
     "docs/spec/nimtry_policy.md",
-    "tests/unit/test_nimtry_identity_ledger.nim"]
+    "tests/unit/test_nimtry_identity_ledger.nim",
+    # Amendment A32 (2026-12-20, claim-form intake specific reason codes): the
+    # rotation subject edits the closure member `src/cli/proposition_intake.nim`
+    # so claim-form propositions emit machine-readable specific unsupported
+    # reason codes instead of the generic UNSUPPORTED_LOGIC seed. The two
+    # companions are the proposition contract document and its native intake
+    # test. Enumeration only -- no globs (A4 rule). Authority: ADR-0025
+    # Amendment A32.
+    "docs/spec/byo_agent_proposition_contract.md",
+    "tests/cli/test_proposition_intake.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
