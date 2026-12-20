@@ -28,7 +28,7 @@ const minLcomFunctions* = 5
   ## LCOM pair ratios are not meaningful below this function count; modules with
   ## fewer than five functions are exempt from the LCOM finding (TCC unchanged).
 
-proc checkCohesionV2Filtered*(
+func checkCohesionV2Filtered*(
   allFacts: seq[ModuleFacts];
   policy: ArchitecturePolicy
 ): seq[ArchitectureViolationArtifact] {.raises: [].} =
