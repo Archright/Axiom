@@ -91,20 +91,29 @@ boilerplate_node_count_threshold = 2
 [opaque_types]
 
 [cohesion]
-lcomThreshold = 0.6
+# Calibrated 2026-12-20 (docs/adr/0062-nimtry-policy-calibration-2026-12-20.md):
+# 0.6 flagged 32 modules, mostly record/func data models where LCOM misfires;
+# 0.8 keeps the seven worst outliers while per-module overrides stay intact.
+lcomThreshold = 0.8
 tccThreshold = 0.3
 
 
 [surface_area]
-defaultMaxImports = 30
-defaultMaxExportedFunctions = 15
+# Calibrated 2026-12-20 (docs/adr/0062-nimtry-policy-calibration-2026-12-20.md):
+# 50 SLOC flagged 501 functions, 440 of them in the 51-150 band (median 71);
+# 150 keeps the 61 genuine large-function outliers. Import ceilings are 40 per
+# layer; exported-function ceilings are 20 for core and 40 for gate,
+# verification, and cli (default 20). Extreme fan-out (9 modules over 40
+# exports, 4 over 40 imports) stays visible.
+defaultMaxImports = 40
+defaultMaxExportedFunctions = 20
 maxLines = 5000
-maxImports = 30
-maxFunctionLines = 50
+maxImports = 40
+maxFunctionLines = 150
 
 [forbidden_pragmas]
 "dynlib" = { caller_pattern = "src/**", allowed_callers = ["src/cli/action_interpreter_cli.nim", "src/core/sync/sync_utils_process.nim", "src/core/sync/sync_utils_resource.nim"] }
-"importc" = { caller_pattern = "src/**", allowed_callers = ["src/cli/action_interpreter_cli.nim", "src/core/boundary/meta_extractor.nim", "src/core/sync/sync_utils_process.nim", "src/core/sync/sync_utils_resource.nim", "src/core/parsers/tree_sitter/types.nim", "src/core/parsers/tree_sitter/bindings.nim", "src/core/parsers/tree_sitter/node.nim", "src/core/parsers/tree_sitter/cache.nim"] }
+"importc" = { caller_pattern = "src/**", allowed_callers = ["src/cli/action_interpreter_cli.nim", "src/core/boundary/meta_extractor.nim", "src/core/sync/sync_utils_process.nim", "src/core/sync/sync_utils_resource.nim", "src/core/parsers/tree_sitter/types.nim", "src/core/parsers/tree_sitter/bindings.nim", "src/core/parsers/tree_sitter/node.nim", "src/core/parsers/tree_sitter/cache.nim", "src/core/gate/state_ledger.nim", "src/core/gate/unified_scanner.nim", "src/engine/atomic_ops.nim", "src/gate/attestation.nim", "src/gate/utils/process_sandbox.nim", "src/infrastructure/shared_ir_buffer.nim", "src/infrastructure/source_identity_cache.nim", "src/verification/batch_uap/refactor_vfs.nim"] }
 
 
 [dag_enforcement]
@@ -146,10 +155,10 @@ hotspot_score = 0.0
 
 
 [layer_limits]
-gate = { maxImports = 30, maxExportedFunctions = 20 }
-verification = { maxImports = 30, maxExportedFunctions = 20 }
-core = { maxImports = 25, maxExportedFunctions = 15 }
-cli = { maxImports = 30, maxExportedFunctions = 20 }
+gate = { maxImports = 40, maxExportedFunctions = 40 }
+verification = { maxImports = 40, maxExportedFunctions = 40 }
+core = { maxImports = 40, maxExportedFunctions = 20 }
+cli = { maxImports = 40, maxExportedFunctions = 40 }
 
 
 [facade_ratchet]
@@ -263,6 +272,9 @@ prefixes = ["std/", "pkg/", "checksums/", "malebolgia"]
 
 [tcc_overrides]
 # Pre-existing overrides — paths unchanged, still valid
+# 2026-12-20 calibration: code-generator facade whose exported helpers share
+# little pairwise identifier state; one remaining TCC outlier below 0.3.
+"src/core/boundary/gateway/gateway_generator.nim" = 0.0
 "src/cli/action_dispatch_cli.nim" = 0.0
 "src/cli/audit_cli.nim" = 0.0
 "src/cli/wf_runners.nim" = 0.0

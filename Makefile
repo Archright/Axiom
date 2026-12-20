@@ -49,6 +49,7 @@ GATES_STATIC  := check-arch check-mcp doc-path-validator check-decision-binding 
                  check-merge-admission-cert-mirror check-func-first \
                  check-func-first-selftest \
                  check-layer-enforcement check-layer-negative check-quality-gate \
+                 sloc-verify \
                  check-bypass-window-records
 GATES_FULL    := check-lean-vacuity check-vacuity-simple
 # ── Pre-push static admissibility subset (선언; 실행 정본은 레시피 마커) ─────
@@ -786,7 +787,7 @@ validate-root-layout: bin/validate_root_manifest build/validate_root_manifest_te
 	@echo "✅ validate-root-layout PASS — filesystem contract honored (validator + tests)"
 
 # Aggregate verify-static parity targets (CI-identical ORDER; purity MUST be last)
-sloc-verify: ## SLOC governance verify (Ratified Manifest ⊆ policy; sibling gate, not called by test/local-verify-static)
+sloc-verify: ## SLOC governance verify (Ratified Manifest ⊆ policy; member of GATES_STATIC; enforcement authority)
 	$(NIM) c --hints:off -o:bin/sloc_verify tools/sloc_verify.nim
 	bin/sloc_verify
 	@echo "✅ sloc-verify PASS — governance contract honored"
