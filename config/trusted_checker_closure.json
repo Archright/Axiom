@@ -2284,7 +2284,7 @@
     "src/core/trusted/specification_artifact.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "65f588d41b9332c402331807d27b456c3cc57715"
+      "sha": "e92efa96b9bc903d9f26e44b3355aa38b077f1df"
     },
     "src/core/trusted/stdlib_shield.nim": {
       "mode": "100644",
