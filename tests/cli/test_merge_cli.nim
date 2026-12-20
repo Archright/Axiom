@@ -4197,3 +4197,71 @@ suite "adjudicateRotation -- Amendment A30 rotation companions (Lean sorry gate)
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+
+suite "adjudicateRotation -- Amendment A31 rotation companions (nimtry v3 ledger)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/gate/nimtry/nimtry_cli.nim",
+    "100644 blob b02\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/gate/nimtry/nimtry_cli.nim",
+    "100644 blob a02\tsrc/cli/merge_cli.nim")
+  let a31Companions = @[
+    "docs/spec/nimtry_identity_ledger.md",
+    "docs/spec/nimtry_policy.md",
+    "tests/unit/test_nimtry_identity_ledger.nim"]
+  let a31Delta = @[
+    "config/trusted_checker_closure.json",
+    "Makefile",
+    "data/nimtry_baseline.json",
+    "src/generated/type_registry_metadata.json",
+    "src/gate/nimtry/nimtry_cli.nim",
+    "src/cli/merge_cli.nim",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "tests/cli/test_merge_cli.nim"] & a31Companions
+
+  test "the A31 nimtry v3 ledger delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a31Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A31 leaves same-directory and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "docs/spec/nimtry_identity_ledger_v2.md",
+      "docs/spec/nimtry_policy_v2.md",
+      "tests/unit/test_nimtry_identity_ledger_extra.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a31Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A31 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a31Companions & @["tests/unit/test_nimtry_identity_ledger_extra.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A31 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a31Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/gate/nimtry/nimtry_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1
