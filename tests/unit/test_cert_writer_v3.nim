@@ -508,3 +508,43 @@ suite "Evidence capsule manifest digest wire":
     for bad in ["", "manifest.json", "/abs/path", "trailing/", "a//b",
                 "./a", "a/../b", "..", "a\\b", "a\x01b", "a/./b"]:
       check capsulePathProblem(bad) != ""
+
+  test "directory verification checks exact inventory, size, and sha256":
+    let root = getTempDir() / "ax_capsule_dir_" & $getCurrentProcessId()
+    removeDir(root)
+    createDir(root / "obs")
+    let content = "0123456789ab"
+    let fileSha = "sha256:" & hash_kernel.sha256Hex(content)
+    var manifest = directProofManifest()
+    manifest["inventory"] = %*[{
+      "path": "obs/axioms.txt",
+      "role": "observation",
+      "size": content.len,
+      "sha256": fileSha
+    }]
+    manifest["capsuleDigest"] = %capsuleDigestOfManifest(manifest)
+    writeFile(root / "obs" / "axioms.txt", content)
+    writeFile(root / "manifest.json", $manifest)
+    try:
+      check capsuleDirectoryProblem(root) == ""
+      writeFile(root / "extra.txt", "extra")
+      check capsuleDirectoryProblem(root).contains("uninventoried")
+      removeFile(root / "extra.txt")
+      writeFile(root / "obs" / "axioms.txt", "0123456789ac")
+      check capsuleDirectoryProblem(root).contains("sha256")
+      writeFile(root / "obs" / "axioms.txt", content)
+      var sized = manifest.copy()
+      sized["inventory"] = %*[{
+        "path": "obs/axioms.txt",
+        "role": "observation",
+        "size": content.len - 1,
+        "sha256": fileSha
+      }]
+      sized["capsuleDigest"] = %capsuleDigestOfManifest(sized)
+      writeFile(root / "manifest.json", $sized)
+      check capsuleDirectoryProblem(root).contains("size")
+      writeFile(root / "manifest.json", $manifest)
+      removeFile(root / "obs" / "axioms.txt")
+      check capsuleDirectoryProblem(root).contains("missing")
+    finally:
+      removeDir(root)

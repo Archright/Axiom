@@ -658,6 +658,73 @@ func capsuleManifestProblem*(manifest: JsonNode): string {.raises: [], axiomDeci
     return "capsuleDigest does not recompute from the manifest body"
   ""
 
+proc capsuleDirectoryProblem*(capsuleRoot: string): string {.
+    raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Verify one on-disk capsule directory against its manifest.json:
+  ## structural manifest validity, exact regular-file inventory match (only
+  ## manifest.json is unlisted), no symlinks or non-regular files, and every
+  ## inventory file's byte size and SHA-256. Returns "" only when all checks
+  ## pass. Reads only capsule-relative paths; never writes.
+  if capsuleRoot.len == 0 or not dirExists(capsuleRoot):
+    return "capsule root does not exist"
+  let manifestPath = capsuleRoot / "manifest.json"
+  if not fileExists(manifestPath) or symlinkExists(manifestPath):
+    return "manifest.json is missing or not a regular file"
+  var manifest: JsonNode
+  try:
+    manifest = parseJson(readFile(manifestPath))
+  except CatchableError as e:
+    return "manifest.json is not valid JSON: " & e.msg
+  let structural = capsuleManifestProblem(manifest)
+  if structural.len > 0:
+    return structural
+  var listed: seq[string] = @[]
+  for entry in manifest.getOrDefault("inventory").items:
+    listed.add(entry.getOrDefault("path").getStr(""))
+  listed.sort()
+  var found: seq[string] = @[]
+  var stack: seq[string] = @["."]
+  while stack.len > 0:
+    let rel = stack[^1]
+    stack.setLen(stack.len - 1)
+    let dirPath = if rel == ".": capsuleRoot else: capsuleRoot / rel
+    for kind, child in walkDir(dirPath, relative = true):
+      let childRel = if rel == ".": child else: rel / child
+      let normalized = childRel.replace('\\', '/')
+      let absChild = dirPath / child
+      if symlinkExists(absChild):
+        return "capsule contains a symlink: " & normalized
+      case kind
+      of pcDir:
+        stack.add(childRel)
+      of pcFile:
+        if normalized != "manifest.json":
+          found.add(normalized)
+      else:
+        return "capsule contains a non-regular file: " & normalized
+  found.sort()
+  for path in listed:
+    if path notin found:
+      return "inventory path missing from capsule: " & path
+  for path in found:
+    if path notin listed:
+      return "capsule contains an uninventoried file: " & path
+  for entry in manifest.getOrDefault("inventory").items:
+    let path = entry.getOrDefault("path").getStr("")
+    let absPath = capsuleRoot / path
+    var content = ""
+    try:
+      content = readFile(absPath)
+    except CatchableError as e:
+      return "cannot read capsule inventory file " & path & ": " & e.msg
+    if int64(content.len) != entry.getOrDefault("size").getBiggestInt():
+      return "inventory size mismatch for " & path
+    let expected = entry.getOrDefault("sha256").getStr("")
+    if not expected.startsWith("sha256:") or sha256Hex(content) != expected[7 .. ^1]:
+      return "inventory sha256 mismatch for " & path
+  ""
+
 
 # ─── identity / projection helpers ──────────────────────────────────────
 
