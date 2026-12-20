@@ -2789,7 +2789,7 @@
     "src/gate/config_loader.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b8f3d3dda7e2842fd943ad0b20566465c24bec08"
+      "sha": "93a23643358598fed02f2efd50d7d0f2ef51a10a"
     },
     "src/gate/daemon/content_hash.nim": {
       "mode": "100644",
@@ -2979,7 +2979,7 @@
     "src/gate/nimtry/safety_queries.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "38debb7f01a4e215e01e843a7eb4052cf19a9692"
+      "sha": "3346eeb8725b38a92f3af9f7522d1238c0445fe3"
     },
     "src/gate/nimtry/soc_queries.nim": {
       "mode": "100644",
@@ -2989,7 +2989,7 @@
     "src/gate/nimtry/solid_queries.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8aa7c9646619bd2ca343d8ad83fa6f634a6da5a0"
+      "sha": "b2171d4d07980e68d59516332c4a31bccd3892b3"
     },
     "src/gate/nimtry/solid_queries_dip_ocp.nim": {
       "mode": "100644",

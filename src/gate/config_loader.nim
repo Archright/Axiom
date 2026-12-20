@@ -165,8 +165,3 @@ proc loadGateRuntimeConfig*(): GateRuntimeCatalog =
   ## Load gate runtime config using auto-detected project root.
   let root = findRepoRoot()
   result = loadGateRuntimeConfigFromRoot(root)
-
-when isMainModule:
-  ## Excluded from aggregated nim check to avoid UnusedImport warnings.
-  let cfg = loadGateRuntimeConfig()
-  logger.info &"[gate-config] catalog has {cfg.data.len} entries"

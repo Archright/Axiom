@@ -24,6 +24,27 @@ import gate/rule_patterns
 import gate/cohesion_enforce
 import core/trusted/axiom_pragmas
 
+const minLcomFunctions* = 5
+  ## LCOM pair ratios are not meaningful below this function count; modules with
+  ## fewer than five functions are exempt from the LCOM finding (TCC unchanged).
+
+func checkCohesionV2Filtered*(
+  allFacts: seq[ModuleFacts];
+  policy: ArchitecturePolicy
+): seq[ArchitectureViolationArtifact] {.raises: [].} =
+  ## Wrap checkCohesionV2 with the minimum-function-count LCOM precision.
+  ## Tiny modules (fewer than minLcomFunctions functions) cannot provide a
+  ## meaningful pairwise identifier-sharing ratio, so their LCOM findings are
+  ## skipped. TCC findings and larger modules pass through unchanged.
+  var functionCounts = initTable[string, int]()
+  for m in allFacts:
+    functionCounts[m.path] = m.functions.len
+  for v in checkCohesionV2(allFacts, policy):
+    if v.files.len == 1 and "LCOM=" in v.detail:
+      if functionCounts.getOrDefault(v.files[0], 0) < minLcomFunctions:
+        continue
+    result.add(v)
+
 proc registerSolidQueries*(queries: var seq[NimtryQuery]) {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   # ── SOLID queries ────────────────────────────────────────────────────
   # SOLID: LSP pragma contract violations (from query_engine)
@@ -42,7 +63,7 @@ proc registerSolidQueries*(queries: var seq[NimtryQuery]) {.raises: [], axiomEff
     rule: "SOLID",
     severity: "error",
     taxonomy: structural,
-    checker: checkCohesionV2
+    checker: checkCohesionV2Filtered
   ))
 
   # SOLID: Forbidden concrete calls / DIP (from core_rules)

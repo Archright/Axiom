@@ -87889,6 +87889,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/gate/nimtry/safety_queries.nim",
+      "name": "blockDispatchesToMain",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "List ArchitectureViolationArtifact",
       "module": "src/gate/nimtry/safety_queries.nim",
       "name": "checkBareExcept",
@@ -88120,6 +88135,32 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/gate/nimtry/safety_queries.nim",
+      "name": "hasNonPlaceholderHomeLiteral",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/gate/nimtry/safety_queries.nim",
+      "name": "leadingSpaces",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/gate/nimtry/safety_queries.nim",
@@ -88323,6 +88364,20 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List ArchitectureViolationArtifact",
+      "module": "src/gate/nimtry/solid_queries.nim",
+      "name": "checkCohesionV2Filtered",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[ArchitectureViolationArtifact]",
+      "smtSort": "(Seq ArchitectureViolationArtifact)",
+      "typeCategory": "seq"
     },
     {
       "hasAxiomHint": false,

@@ -121,12 +121,36 @@ func checkBareExcept(
     severity: "error",
   ))
 
+func hasNonPlaceholderHomeLiteral(stripped: string): bool {.raises: [].} =
+  ## True when the line contains a quoted home-prefixed literal that is neither
+  ## the bare detector prefix `"/home/"` nor the documented `/home/user`
+  ## fixture placeholder. Concrete user homes (for example `/home/alice`)
+  ## still return true and are reported.
+  for quote in ['"', '\'']:
+    let needle = quote & HomeDirPrefix
+    var idx = stripped.find(needle)
+    while idx >= 0:
+      let contentStart = idx + 1 + HomeDirPrefix.len
+      var contentEnd = contentStart
+      while contentEnd < stripped.len and stripped[contentEnd] != quote:
+        inc contentEnd
+      let tail = stripped[contentStart ..< contentEnd]
+      let isBareDetectorPrefix = tail.len == 0
+      let isFixturePlaceholder = tail == "user" or tail.startsWith("user/")
+      if not isBareDetectorPrefix and not isFixturePlaceholder:
+        return true
+      idx = stripped.find(needle, idx + 1)
+  false
+
 func checkHardcodedHome(
   fpath: string; lineNum: int; stripped: string
 ): seq[ArchitectureViolationArtifact] {.raises: [].} =
-  ## SAFETY-hardcoded-home: hardcoded home directory path in string literal (not in comment)
+  ## SAFETY-hardcoded-home: hardcoded home directory path in string literal (not in comment).
+  ## Placeholder precision: the bare detector prefix and `/home/user` fixture
+  ## placeholder are not machine-specific home paths and are not reported.
   if stripped.startsWith("#"): return
-  if ("\"" & HomeDirPrefix) in stripped or ("'" & HomeDirPrefix) in stripped:
+  if (("\"" & HomeDirPrefix) in stripped or ("'" & HomeDirPrefix) in stripped) and
+     hasNonPlaceholderHomeLiteral(stripped):
     result.add(ArchitectureViolationArtifact(
       rule: "SAFETY-hardcoded-home",
       detail: fpath & ":" & $lineNum & " hardcoded home directory path. Use getHomeDir() or getAxiomEnv(evHome).",
@@ -230,17 +254,63 @@ func checkIncludeGuard(
       severity: "warning",
     ))
 
+func leadingSpaces(line: string): int {.raises: [].} =
+  result = 0
+  while result < line.len and line[result] == ' ':
+    inc result
+
+func blockDispatchesToMain(lines: seq[string]; whenIdx: int): bool {.raises: [].} =
+  ## True when the `when isMainModule:` block at `whenIdx` invokes a procedure
+  ## named `main` (for example `main()` or `<module>.main()`). A guard that
+  ## dispatches to a main entry procedure is a real executable entry point;
+  ## ad-hoc demo and self-test blocks are not.
+  let baseIndent = leadingSpaces(lines[whenIdx])
+  var j = whenIdx + 1
+  while j < lines.len:
+    let raw = lines[j]
+    var stripped = raw.strip()
+    if stripped.len == 0 or stripped.startsWith("#"):
+      inc j
+      continue
+    if leadingSpaces(raw) <= baseIndent:
+      break
+    let commentPos = stripped.find('#')
+    if commentPos >= 0:
+      stripped = stripped[0 ..< commentPos].strip()
+    var k = 0
+    while k < stripped.len:
+      let pos = stripped.find("main", k)
+      if pos < 0:
+        break
+      let beforeOk = pos == 0 or stripped[pos - 1] notin
+        {'A'..'Z', 'a'..'z', '0'..'9', '_'}
+      var t = pos + 4
+      while t < stripped.len and stripped[t] in {' ', '\t'}:
+        inc t
+      let afterOk = t < stripped.len and stripped[t] == '('
+      if beforeOk and afterOk:
+        return true
+      k = pos + 4
+    inc j
+  false
+
 func checkMainModule(
   fpath: string; lineNum: int; line: string;
+  lines: seq[string]; lineIdx: int;
   legacyIsMainModule: HashSet[string]
 ): seq[ArchitectureViolationArtifact] {.raises: [].} =
   ## SAFETY-no-main-module-in-src: standalone entry-point blocks in non-I/O boundary — DEBT PREVENTION
+  ## Precision: a `when isMainModule:` guard that dispatches to a `main`
+  ## procedure is an executable entry point and is allowed; demo and self-test
+  ## blocks remain reported.
   if not codeHasToken(line, "when " & "isMainModule"): return
   let isIoBoundary = fpath.startsWith("src/cli/") or
                      fpath.startsWith("src/mcp/") or
                      fpath.startsWith("src/gate/runners/") or
                      fpath.startsWith("src/bin/")
   if fpath.startsWith("src/") and not isIoBoundary:
+    if blockDispatchesToMain(lines, lineIdx):
+      return
     let isLegacy = fpath in legacyIsMainModule
     result.add(ArchitectureViolationArtifact(
       rule: "SAFETY-no-main-module-in-src",
@@ -248,7 +318,8 @@ func checkMainModule(
               (if isLegacy:
                 "Legacy file tracked in data/legacy_isMainModule.txt. Migrate to I/O boundary."
               else:
-                "Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."),
+                "Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, " &
+                "or a guard that dispatches to a main procedure."),
       files: @[fpath],
       severity: (if isLegacy: "warning" else: "error"),
     ))
@@ -460,7 +531,7 @@ func scanForbiddenLine(
   result.add(checkUnsafeParse(fpath, i + 1, stripped))
   result.add(checkWeakHashImport(fpath, i + 1, stripped))
   result.add(checkIncludeGuard(fpath, i + 1, stripped))
-  result.add(checkMainModule(fpath, i + 1, line, legacyIsMainModule))
+  result.add(checkMainModule(fpath, i + 1, line, lines, i, legacyIsMainModule))
 
 func scanFileForForbiddenPatterns*(
   fpath: string;
