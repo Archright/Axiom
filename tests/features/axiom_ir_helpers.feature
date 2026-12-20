@@ -1,4 +1,4 @@
-@legacy
+@executable
 Feature: Axiom Core IR Helper Constructors
   Provides concise constructors and pretty-printers for building Axiom Core
   IR trees. All operations are pure-functional with no side effects.

@@ -1,4 +1,4 @@
-@legacy
+@executable
 Feature: IR → Lean 4 Code Generation
   Converts Axiom Core IR into syntactically valid Lean 4 source code with
   automatic termination handling. Supports structural descent, numeric

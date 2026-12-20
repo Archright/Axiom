@@ -1,7 +1,7 @@
 {.push raises: [CatchableError].}
 
 ## Anti-Theater Gate Feature Test.
-## See tests/features/anti_theater.feature for the specification.
+## See tests/features/anti_theater_gate.feature for the specification.
 ##
 ## Unit-tests the pure detection functions exported by anti_theater_gate.nim.
 ## Tests diff parsing, rule matching, and tag exemption logic.

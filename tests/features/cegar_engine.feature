@@ -1,4 +1,3 @@
-@legacy
 @executable
 Feature: CEGAR Engine — Counter-Example Guided Abstraction Refinement
   As an Axiom verification engineer
