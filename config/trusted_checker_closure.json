@@ -1944,7 +1944,7 @@
     "src/core/trusted/authoritative_hydration.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ca0cfae4b8303c914de1e33ff131e37cd71d17a1"
+      "sha": "9823fce26d0bec6a5851e7da456fe9f07cd9f1fa"
     },
     "src/core/trusted/axiom_ir.nim": {
       "mode": "100644",
