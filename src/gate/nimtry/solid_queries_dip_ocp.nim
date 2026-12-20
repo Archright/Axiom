@@ -261,6 +261,15 @@ proc loadOcpRegistryPolicy*(lockPath: string = architecturePolicyPath): OcpRegis
 # Query: Path-Aware DIP — Forbidden concrete calls
 # ---------------------------------------------------------------------------
 
+func definesFunction(facts: ModuleFacts; name: string): bool {.raises: [].} =
+  ## True when this module itself defines a function with `name`. A module's
+  ## internal overload-to-overload delegation is not a cross-boundary concrete
+  ## dependency on an external backend.
+  for fn in facts.functions:
+    if fn.name == name:
+      return true
+  false
+
 proc checkForbiddenCallsWrapper*(
   allFacts: seq[ModuleFacts];
   policy: ArchitecturePolicy
@@ -275,6 +284,8 @@ proc checkForbiddenCallsWrapper*(
   for facts in allFacts:
     # --- Check: forbidden_calls table (legacy, layer-based) ---
     for call in facts.calls:
+      if definesFunction(facts, call.callee):
+        continue
       let allowedCallers = policy.forbiddenCalls.getOrDefault(call.callee, @[])
       if allowedCallers.len > 0:
         var allowed = false
@@ -298,6 +309,8 @@ proc checkForbiddenCallsWrapper*(
     for pat in patterns:
       for call in facts.calls:
         if pat.callee != call.callee:
+          continue
+        if definesFunction(facts, call.callee):
           continue
         # Check if caller matches the pattern that would trigger this rule
         if not pathMatchesGlob(facts.path, pat.callerPattern):

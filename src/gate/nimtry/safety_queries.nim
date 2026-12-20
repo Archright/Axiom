@@ -231,15 +231,15 @@ func checkIncludeGuard(
     ))
 
 func checkMainModule(
-  fpath: string; lineNum: int; stripped: string;
+  fpath: string; lineNum: int; line: string;
   legacyIsMainModule: HashSet[string]
 ): seq[ArchitectureViolationArtifact] {.raises: [].} =
   ## SAFETY-no-main-module-in-src: standalone entry-point blocks in non-I/O boundary — DEBT PREVENTION
-  if ("when " & "isMainModule") notin stripped: return
-  if stripped.startsWith("#"): return  # comment text referencing the idiom is not an entry point
+  if not codeHasToken(line, "when " & "isMainModule"): return
   let isIoBoundary = fpath.startsWith("src/cli/") or
                      fpath.startsWith("src/mcp/") or
-                     fpath.startsWith("src/gate/runners/")
+                     fpath.startsWith("src/gate/runners/") or
+                     fpath.startsWith("src/bin/")
   if fpath.startsWith("src/") and not isIoBoundary:
     let isLegacy = fpath in legacyIsMainModule
     result.add(ArchitectureViolationArtifact(
@@ -248,7 +248,7 @@ func checkMainModule(
               (if isLegacy:
                 "Legacy file tracked in data/legacy_isMainModule.txt. Migrate to I/O boundary."
               else:
-                "Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."),
+                "Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."),
       files: @[fpath],
       severity: (if isLegacy: "warning" else: "error"),
     ))
@@ -386,21 +386,63 @@ func checkPragmaStackBalance(
 # Main scan function — delegates to extracted rule checkers above.
 # ══════════════════════════════════════════════════════════════════════════════
 
+func declarationRaisesMode(lines: seq[string]; start: int): int {.raises: [].} =
+  ## Inspect a declaration signature starting at `start` (which may span
+  ## multiple lines before the pragma block closes or `=` starts the body).
+  ## Returns 1 for an explicit empty raises list `raises: []`, 2 for an
+  ## explicit non-empty raises list, and 0 when no raises pragma is written.
+  var sig = ""
+  var j = start
+  let last = min(lines.len - 1, start + 16)
+  while j <= last:
+    let part = lines[j].strip()
+    if j > start and part.len == 0:
+      break
+    sig.add(" ")
+    sig.add(part)
+    if '=' in part:
+      break
+    if "{" in sig and "}" in sig:
+      break
+    inc j
+  let ri = sig.find("raises:")
+  if ri < 0:
+    return 0
+  let lb = sig.find('[', ri)
+  let rb = sig.find(']', ri)
+  if lb < 0 or rb < lb:
+    return 0
+  let inside = sig[lb + 1 ..< rb].strip()
+  result = if inside.len == 0: 1 else: 2
+
 func trackNoRaiseContext(
+  lines: seq[string];
+  i: int;
   stripped: string;
   pushRaisesDepth: var int;
   inNoRaiseFunc: var bool
 ) {.raises: [].} =
   ## Track `{.push raises: [].}` / `{.pop.}` nesting depth and whether the
   ## current statement is inside a no-raise context (inline `{.raises: [].}`
-  ## or an open file-scope push block).
+  ## or an open file-scope push block). An explicit declaration-level raises
+  ## list overrides the enclosing push block; templates and macros are expanded
+  ## at their call sites and are not no-raise function bodies.
   if "{.push raises:" in stripped and "[].}" in stripped:
     inc pushRaisesDepth
   elif "{.pop." in stripped or stripped == "{.pop.}":
     if pushRaisesDepth > 0:
       dec pushRaisesDepth
-  if "proc " in stripped or "func " in stripped or "method " in stripped:
-    inNoRaiseFunc = ("{.raises: [].}" in stripped) or pushRaisesDepth > 0
+  if stripped.startsWith("template ") or stripped.startsWith("macro "):
+    inNoRaiseFunc = false
+  elif stripped.startsWith("proc ") or stripped.startsWith("func ") or
+       stripped.startsWith("method "):
+    let mode = declarationRaisesMode(lines, i)
+    if mode == 1:
+      inNoRaiseFunc = true
+    elif mode == 2:
+      inNoRaiseFunc = false
+    else:
+      inNoRaiseFunc = pushRaisesDepth > 0
 
 func scanForbiddenLine(
   fpath: string;
@@ -418,7 +460,7 @@ func scanForbiddenLine(
   result.add(checkUnsafeParse(fpath, i + 1, stripped))
   result.add(checkWeakHashImport(fpath, i + 1, stripped))
   result.add(checkIncludeGuard(fpath, i + 1, stripped))
-  result.add(checkMainModule(fpath, i + 1, stripped, legacyIsMainModule))
+  result.add(checkMainModule(fpath, i + 1, line, legacyIsMainModule))
 
 func scanFileForForbiddenPatterns*(
   fpath: string;
@@ -441,7 +483,7 @@ func scanFileForForbiddenPatterns*(
 
   for i, line in lines:
     let stripped = line.strip()
-    trackNoRaiseContext(stripped, pushRaisesDepth, inNoRaiseFunc)
+    trackNoRaiseContext(lines, i, stripped, pushRaisesDepth, inNoRaiseFunc)
     result.add(scanForbiddenLine(fpath, i, stripped, line, lines, inNoRaiseFunc,
                                  legacyIsMainModule))
     # Pragma stack tracking — comment/string-aware, line-based.
@@ -504,7 +546,11 @@ proc checkLanguageBan*(
   ## AGENTS.md §1.1: Nim only. Exceptions: Lean 4 proofs, Markdown, build configs.
   let allowedExtensions = [".nim", ".lean", ".md", ".toml", ".nims", ".lock", ".feature", ".json", ""].toHashSet()
   let scanPaths = ["src/", "tests/"]
-  let exemptPaths = ["vendor/", "tests/generated_code_dump/"]
+  # Exemptions are data/template inputs, not implementation languages:
+  # - tests/fixtures/: Rust/LLBC probes, expected-output logs, workflow-poison fixtures
+  # - src/generated/build_env.nim.default: template materialized into build_env.nim
+  let exemptPaths = ["vendor/", "tests/generated_code_dump/", "tests/fixtures/",
+                     "src/generated/build_env.nim.default"]
 
   for scanPath in scanPaths:
     if not dirExists(scanPath):
@@ -578,7 +624,8 @@ proc registerSafetyQueries*(queries: var seq[NimtryQuery]) {.raises: [], axiomEf
       for m in allFacts:
         let isIoBoundary = m.path.startsWith("src/cli/") or
                            m.path.startsWith("src/mcp/") or
-                           m.path.startsWith("src/gate/runners/")
+                           m.path.startsWith("src/gate/runners/") or
+                           m.path.startsWith("src/bin/")
         if m.path.startsWith("src/") and not isIoBoundary:
           for wb in m.whenBlocks:
             if wb == "isMainModule":
@@ -590,7 +637,7 @@ proc registerSafetyQueries*(queries: var seq[NimtryQuery]) {.raises: [], axiomEf
                         (if isLegacy:
                           "Legacy file tracked in data/legacy_isMainModule.txt. Migrate to I/O boundary."
                         else:
-                          "Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."),
+                          "Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."),
                 files: @[m.path],
                 severity: (if isLegacy: "warning" else: "error"),
               ))

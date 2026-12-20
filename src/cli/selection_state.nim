@@ -21,6 +21,7 @@ import std/times
 import core/trusted/stdlib_shield  # safeMoveFile: Exception isolation for stdlib moveFile quirk
 import core/axiom_pragmas
 import core/types/asi_types
+export computeRelaxedThreshold
 
 proc stateJoin(parts: varargs[string]): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## AXIOM_STATE_DIR 설정 시 <state>/<parts...>, 미설정 시 기존 CWD 상대 경로 그대로(zero-diff).
@@ -87,20 +88,8 @@ func isStalled*(state: NodeSelectionState; threshold: int = 3): bool =
 
 # ─── Deterministic Threshold Relaxation (Phase 3) ────────────────────────
 
-func computeRelaxedThreshold*(stallCount: int): float =
-  ## Gradual threshold relaxation based on stall duration.
-  ## stallCount=0 → 0.50 (default), increasing toward 1.00.
-  ## This replaces the old all-or-nothing stall bypass budget.
-  const stages = [
-    (count: 0, threshold: 0.50),
-    (count: 1, threshold: 0.65),
-    (count: 2, threshold: 0.80),
-    (count: 3, threshold: 1.00),
-  ]
-  for stage in stages:
-    if stallCount <= stage.count:
-      return stage.threshold
-  stages[^1].threshold
+# computeRelaxedThreshold is defined in core/utils/constants and re-exported
+# above so verification layers can use it without importing presentation.
 
 func emptyState*(): NodeSelectionState =
   ## Create an empty initial state.

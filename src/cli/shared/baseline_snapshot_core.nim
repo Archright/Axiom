@@ -267,9 +267,10 @@ proc snapshotToJson*(snap: BaselineSnapshot): JsonNode =
   result["kernelExemptTotal"] = %snap.kernelExemptTotal  # |E|
   result["vksTotal"] = %snap.vksTotal   # |VKS| = |K∖E|
   result["kernelVerified"] = %snap.verifiedFunctions  # |VKS ∩ verified|
-  let vksRatio = if snap.vksTotal > 0:
-      snap.verifiedFunctions.float / snap.vksTotal.float else: 0.0
-  let rawRatio = if snap.kernelTotal > 0: snap.verifiedFunctions.float / snap.kernelTotal.float else: 0.0
+  let vksRatio = getKernelRatioOr(
+    initKernelRatio(snap.verifiedFunctions, snap.vksTotal), defaultKernelRatio()).toFloat
+  let rawRatio = getKernelRatioOr(
+    initKernelRatio(snap.verifiedFunctions, snap.kernelTotal), defaultKernelRatio()).toFloat
   result["metrics"] = %*{
     # VKD — Verified Kernel Density = |VKS ∩ verified| / |VKS|
     "vkd": {

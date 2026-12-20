@@ -34,6 +34,9 @@ const
   whitelistedDirPrefixes = [
     # "tests/generated/" removed in Phase 0 purge (DEBT_REGISTRY §Purge protocol)
     "tests/generated_code_dump/",
+    # Negative-test fixture trees intentionally contain violating constructs as
+    # scanner inputs; they are not executed as test suites.
+    "tests/negative/",
   ]
 
 proc checkWhenIsMainModuleInTests*(
@@ -78,7 +81,7 @@ proc checkWhenIsMainModuleInTests*(
         let content = try: readFileSafe(path) except CatchableError: continue
         let lines = content.splitLines()
         for i, line in lines:
-          if ("when " & "isMainModule") in line.strip():
+          if codeHasToken(line, "when " & "isMainModule"):
             result.add(ArchitectureViolationArtifact(
               rule: "HYGIENE-when-isMainModule-in-test",
               detail: relPath & ":" & $(i + 1) &

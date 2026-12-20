@@ -361,7 +361,6 @@ proc checkLeanSource*(client: LeanLspClient; uri, source: string; maxWaitCycles:
   ## that it processed our didOpen or generated complete diagnostics. Treating
   ## empty diagnostics from a dead LSP as success is Theater Signature #4
   ## (AGENTS.md §0.9). Fail-closed: exit code ≥ 0 → error.
-  {.push warning[BareExcept]: off.}
   try:
     let procExitCode = peekExitCode(client.p)
     if procExitCode >= 0:
@@ -369,11 +368,9 @@ proc checkLeanSource*(client: LeanLspClient; uri, source: string; maxWaitCycles:
         $procExitCode & " between hover and diagnostics collection")
   except CatchableError as e:
     return err("lsp-liveness-check-failed: " & e.msg)
-  except:
-    let errMsg = getCurrentExceptionMsg()
-    writeLine(stderr, "[lean_lsp] liveness check exception: " & errMsg)
-    return err("lsp-liveness-check-unexpected: " & errMsg)
-  {.pop.}
+  except Defect as e:
+    writeLine(stderr, "[lean_lsp] liveness check exception: " & e.msg)
+    return err("lsp-liveness-check-unexpected: " & e.msg)
 
   # 6. Collect diagnostics
   var diagnostics: seq[JsonNode]

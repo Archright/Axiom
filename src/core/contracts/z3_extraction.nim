@@ -759,7 +759,7 @@ proc extractManualContracts*(modulePaths: seq[string]; strictBlocking: bool = fa
         if strictBlocking:
           try:
             coreLog("[STRICT] Contract violated: B tier failure")
-          except:  # axiom:best-effort(logging failure before quit(1); termination must not be blocked)
+          except CatchableError:  # axiom:best-effort(logging failure before quit(1); termination must not be blocked)
             discard
           quit(1)
         result = rB
@@ -782,7 +782,7 @@ proc extractManualContracts*(modulePaths: seq[string]; strictBlocking: bool = fa
         if strictBlocking:
           try:
             coreLog("[STRICT] Contract violated: C tier failure")
-          except:  # axiom:best-effort(logging failure before quit(1); termination must not be blocked)
+          except CatchableError:  # axiom:best-effort(logging failure before quit(1); termination must not be blocked)
             discard
           quit(1)
         result = rC
@@ -795,7 +795,7 @@ proc extractManualContracts*(modulePaths: seq[string]; strictBlocking: bool = fa
         if r.status == tsFailure and r.ciBlocking:
           try:
             coreLog("[STRICT] Contract violated: " & r.procName & " — " & r.message)
-          except:  # axiom:best-effort(logging failure before quit(1); termination must not be blocked)
+          except CatchableError:  # axiom:best-effort(logging failure before quit(1); termination must not be blocked)
             discard
           quit(1)
     result = resultAxiom
@@ -951,7 +951,7 @@ proc extractAndVerifyContractsWithBlocking*(
       if r.status == tsFailure and r.ciBlocking:
         try:
           coreLog("[STRICT] Contract violated: " & r.procName & " — " & r.message)
-        except:  # axiom:best-effort(logging failure before quit(1); termination must not be blocked)
+        except CatchableError:  # axiom:best-effort(logging failure before quit(1); termination must not be blocked)
           discard
         quit(1)
 

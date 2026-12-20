@@ -3,12 +3,12 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-20T21:59:30+09:00",
-  "total_violations": 634,
-  "unique_identities": 611,
+  "created": "2026-12-20T23:00:28+09:00",
+  "total_violations": 504,
+  "unique_identities": 494,
   "by_severity": {
-    "warning": 513,
-    "error": 121
+    "warning": 432,
+    "error": 72
   },
   "violations": [
     {
@@ -3021,108 +3021,6 @@
       "detail": "[feature-cardinality] tests/gateway/sync_metadata_feature_test.nim has no matching tests/features/sync_metadata.feature. Delete the runner or create the missing .feature."
     },
     {
-      "id": "3c8716caea887de322b9c9aef8931e151598c309fd63af520f9096d3c18a0e43",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/gateway/core_invariant_gate_feature_test.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 3,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 3.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 3
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/core_invariant_gate_feature_test.nim:76 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "39b92c53b3343a74e8d053446f51ba18a0133ed5a76d0f9e07d6565c3f811e4d",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/gateway/nim_check_gate_feature_test.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/nim_check_gate_feature_test.nim:69 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "dd34639551ede6fd8a004296dafff0ba768d564222ed71c0bf6fbfa3db69cba7",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/fault_probe/src/gate/runners/observer_fixture_gate.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/fault_probe/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "9ada7657fd2f211518b3db16941ce8cfdbe3b3ec105fccf2fd0c52facb443cd4",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "3eea3e0520a0132d1bcc4757013642e5ceb57504b5221eb87b6084e8fe049620",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "84b565e90a8fde20c8cbc80a467d904fd48e0dc037fce632a12571e5bfa96ede",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/orphan_probe_gate.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/orphan_probe_gate.nim:2 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
       "id": "2268461940b14174e6db695779dfe8ead5f91d579154baa347087577452b8c60",
       "rule": "HYGIENE-when-isMainModule-in-test",
       "family": "hygiene-when-isMainModule-in-test",
@@ -3138,40 +3036,6 @@
         "occurrences": 1
       },
       "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_d2_persist.nim:190 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "cc4f2a3862a1ad6943f5409e03bb526301fbab65bebe31a73bd4467e9209dd97",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/bin/ax.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/bin/ax.nim:12 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
-    },
-    {
-      "id": "bfc7cf7115b279d7fbcb60e8b1f59d88f29b203c71524bf4f9343e82163c74ed",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/bin/run_gate.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/bin/run_gate.nim:7 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
     },
     {
       "id": "0d747ee2baaea28090ad3aba0e6bfddad58c90197a1f97407309498a76da801d",
@@ -3191,40 +3055,6 @@
       "detail": "[safety-forbidden-patterns] src/core/contracts/spec_runtime.nim:3 Weak hash algorithm import. Use checksums/sha2 instead."
     },
     {
-      "id": "92ba1cf178bb3f6518b1b130679e94dc5ec5b03f85264c58c25a3d3220df6e83",
-      "rule": "SAFETY-bare-except",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/contracts/z3_extraction.nim",
-      "subject": "pattern:SAFETY-bare-except",
-      "severity": "error",
-      "anchor_count": 4,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 4.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 4
-      },
-      "detail": "[safety-forbidden-patterns] src/core/contracts/z3_extraction.nim:762 bare 'except:' without exception type. Use 'except CatchableError: ' or specific type."
-    },
-    {
-      "id": "d8268ca46ea8821c9653baea33dadb6d78851a68cbefda40f80fdfd25ca89288",
-      "rule": "SAFETY-bare-except",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/interfaces/git_ops_hub.nim",
-      "subject": "pattern:SAFETY-bare-except",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/core/interfaces/git_ops_hub.nim:23 bare 'except:' without exception type. Use 'except CatchableError: ' or specific type."
-    },
-    {
       "id": "5c1df3a089c96ee9b6f30a764ebb7f2bb4473b3ecbefecd68cb0bba1ed346e28",
       "rule": "SAFETY-hardcoded-home",
       "family": "safety-forbidden-patterns",
@@ -3240,40 +3070,6 @@
         "occurrences": 3
       },
       "detail": "[safety-forbidden-patterns] src/core/schema/git_schema.nim:510 hardcoded home directory path. Use getHomeDir() or getAxiomEnv(evHome)."
-    },
-    {
-      "id": "2ffb7b3ab1670df5e84258d0d17b92bed590ec8114f92cea678d9d84da709278",
-      "rule": "SAFETY-no-try-in-no-raise",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/testing/pbt_engine.nim",
-      "subject": "pattern:SAFETY-no-try-in-no-raise",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/core/testing/pbt_engine.nim:135 try without except in {.raises: [].} function. Add except handler or use discard/gripOr. See docs/spec/nim_effect_system_quirks.md §6."
-    },
-    {
-      "id": "49128d5c8225dd190f2af50f95beac9e845d3f965da52f199b0b203c73e952ba",
-      "rule": "SAFETY-bare-except",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/trusted/authoritative_hydration.nim",
-      "subject": "pattern:SAFETY-bare-except",
-      "severity": "error",
-      "anchor_count": 3,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 3.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 3
-      },
-      "detail": "[safety-forbidden-patterns] src/core/trusted/authoritative_hydration.nim:43 bare 'except:' without exception type. Use 'except CatchableError: ' or specific type."
     },
     {
       "id": "9b6f3fffbccfffff116cec103221d4b1db970bb30f7e77e67636e68c33920d8e",
@@ -3308,23 +3104,6 @@
         "occurrences": 1
       },
       "detail": "[safety-forbidden-patterns] src/core/trusted/debt_collector.nim:9 hardcoded home directory path. Use getHomeDir() or getAxiomEnv(evHome)."
-    },
-    {
-      "id": "76f5298def47a1f8e12ba5e3a778301748f72649efa45f5aa86e64c5c8f3b9a9",
-      "rule": "SAFETY-no-try-in-no-raise",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/trusted/io_token.nim",
-      "subject": "pattern:SAFETY-no-try-in-no-raise",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/core/trusted/io_token.nim:74 try without except in {.raises: [].} function. Add except handler or use discard/gripOr. See docs/spec/nim_effect_system_quirks.md §6."
     },
     {
       "id": "102a42677c69b6e5894a3db50d7323492649fa0e8a63a109b12e9df4b6c6d89a",
@@ -3375,7 +3154,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/compile_time_checks.nim:361 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/compile_time_checks.nim:361 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "dc3cd80aed2aa65f1e009e0a0d997784902b1f46e088611010fb3ca98eeaac6f",
@@ -3392,7 +3171,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/config_loader.nim:169 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/config_loader.nim:169 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "878e81c2d8c3f03390dd6e7aee3f3d8bc1c40110458848eb94e5cf0b9ba27f15",
@@ -3409,7 +3188,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/debug_mode_state.nim:32 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/debug_mode_state.nim:32 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "d977d663731afb82ea25f1b9002a550cfa093d26b16a80116ae6d66064ecc430",
@@ -3426,7 +3205,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/gate_cache.nim:215 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/gate_cache.nim:215 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "c7446b1a3723617b865757de02dccaa9827674bf46c04413832da356c2b5230a",
@@ -3443,7 +3222,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/gate_loader.nim:258 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/gate_loader.nim:258 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "750063dd1d32cdd9b6354d67276f61fc5aa697dc20a5540c80d889b1666feca8",
@@ -3460,7 +3239,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/gateway.nim:1000 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/gateway.nim:1000 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "23551221eeb483d8060f6c0a3fabdb6a95c96474364484ee177e05bb9bd0f762",
@@ -3477,7 +3256,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/handlers/architecture_handlers.nim:196 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/handlers/architecture_handlers.nim:196 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "956f05736a0a9704dbadb85def1dfeb3d3feef43c16dbb8d84f7326209f0b6ed",
@@ -3494,7 +3273,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/handlers/security_handlers.nim:290 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/handlers/security_handlers.nim:290 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "3449e2671b86dccc388a762687d0df8044825dbc2c22a6552bf33c607d360daa",
@@ -3511,7 +3290,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/nimtry.nim:9 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/nimtry.nim:9 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "9dae1572787093a809f3b0af49df2c7c9e83329bcfb5a4c82b126e198bb72c3f",
@@ -3528,7 +3307,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/policy_loader.nim:123 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/policy_loader.nim:123 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "1e5267ce8b49d42acafcd0eabe481a3e53decc96e6e7a8184b33f8c768183d9a",
@@ -3545,7 +3324,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/self_ref_detect.nim:60 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/self_ref_detect.nim:60 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "6d60bc49f5b73ba02b7313c384616520e386b94a89ae15dd08e276f7e2d24a49",
@@ -3562,24 +3341,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/utils/command_policy_gate.nim:292 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
-    },
-    {
-      "id": "e041b749d2a96293244a4957ef100599dcbad60bc28b6156823b1e22af7592d1",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/gate/utils/gate_safety_macro.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/gate/utils/gate_safety_macro.nim:191 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/utils/command_policy_gate.nim:292 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "cb54a54e33f3c9b30f2bb6d4a118718bad823515899823fdcca515e4ecae77ab",
@@ -3596,7 +3358,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/gate/utils/git_wrapper.nim:243 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/gate/utils/git_wrapper.nim:243 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "920169aad2543d217a200d1f74ff404a1a9e27983f2b09842055b7da66b5f66f",
@@ -3613,24 +3375,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/infrastructure/gate_signing/axiom_prove.nim:325 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
-    },
-    {
-      "id": "8ffef83a264ecdec88939b4338ff1b737f4a55ed5af161dcb25b941fb5e46e15",
-      "rule": "SAFETY-bare-except",
-      "family": "safety-forbidden-patterns",
-      "file": "src/verification/lean_lsp_protocol.nim",
-      "subject": "pattern:SAFETY-bare-except",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/verification/lean_lsp_protocol.nim:372 bare 'except:' without exception type. Use 'except CatchableError: ' or specific type."
+      "detail": "[safety-forbidden-patterns] src/infrastructure/gate_signing/axiom_prove.nim:325 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "af9b67414c11b938aebd3638e6bf9250293729ef96d6c18ccd0cf21fc42fad2f",
@@ -3647,41 +3392,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/verification/leanstral/leanstral_cli.nim:414 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
-    },
-    {
-      "id": "3494fc9082231c72b9c5a2af7a0b25b0c7db267a6f3dcc76ebc3146981a3bc76",
-      "rule": "SAFETY-no-try-in-no-raise",
-      "family": "safety-forbidden-patterns",
-      "file": "src/verification/obligation/lean_evidence.nim",
-      "subject": "pattern:SAFETY-no-try-in-no-raise",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/verification/obligation/lean_evidence.nim:237 try without except in {.raises: [].} function. Add except handler or use discard/gripOr. See docs/spec/nim_effect_system_quirks.md §6."
-    },
-    {
-      "id": "17a97b0c6ec7c78059ef5315de96ca4ca8d4aaf5dae5929fd049c60c80a5ee4b",
-      "rule": "SAFETY-no-try-in-no-raise",
-      "family": "safety-forbidden-patterns",
-      "file": "src/verification/obligation/lean_kernel_boundary.nim",
-      "subject": "pattern:SAFETY-no-try-in-no-raise",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/verification/obligation/lean_kernel_boundary.nim:493 try without except in {.raises: [].} function. Add except handler or use discard/gripOr. See docs/spec/nim_effect_system_quirks.md §6."
+      "detail": "[safety-forbidden-patterns] src/verification/leanstral/leanstral_cli.nim:414 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "bc9437bd417332d9786a7d375099b52dc34c4f9b9f342f85dd6a70a1d45edb8c",
@@ -3698,7 +3409,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/verification/obligation/metrics_materializer.nim:81 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/verification/obligation/metrics_materializer.nim:81 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "5ebe18bfe19867835e203244f9431c434284891513adeed894edc4dd733a9d69",
@@ -3715,7 +3426,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/verification/orchestrator/healing_orchestrator.nim:603 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/verification/orchestrator/healing_orchestrator.nim:603 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "973bcf42ab928f9d5d5f29123915eb830a6f183f05b01b62f0728f16c997d374",
@@ -3732,500 +3443,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/verification/projections/effect_contract_projection.nim:312 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, and src/gate/runners/ may use isMainModule."
-    },
-    {
-      "id": "4f2fd481d05cc290ca0f427e2770e876816bb88ec8d3dbf550b35849d31a79bf",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "src/generated/build_env.nim.default",
-      "subject": "extension:.default",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] src/generated/build_env.nim.default has disallowed extension '.default'. Use Nim (.nim) only."
-    },
-    {
-      "id": "f515ca1a6cd879bee308ce03b9a44e08ff9beea51de06bda7dca3e0ace588f63",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/add_comm_test_log.txt",
-      "subject": "extension:.txt",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/add_comm_test_log.txt has disallowed extension '.txt'. Use Nim (.nim) only."
-    },
-    {
-      "id": "63e17f687deb97ac341b0cee4b4f242c897ddb8184fc16bfbe54e0937507d257",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_drift_probe/src/lib.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_drift_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "757ede173bd781379d1c1f59e0bb941e3877e9e7ecbf948d9081514f2ecd76ed",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_escape_probe/src/lib.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_escape_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "8c7db96c57293711f92acc78f6956d2a2911dd807dd400378356eab2bc4ff2f0",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_guard_probe/axiom_guard_probe.llbc",
-      "subject": "extension:.llbc",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_guard_probe/axiom_guard_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only."
-    },
-    {
-      "id": "5c04b8d987be73d3eb304179b41364cd80efdc90533aba91fc9a038fc86f55c1",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_guard_probe/src/lib.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_guard_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "38de02aedce8ab06e0f2fd67630142ca1818fbdf4fd07e89abc72296ccd16d4d",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_guard_reject_probe/axiom_guard_reject_probe.llbc",
-      "subject": "extension:.llbc",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_guard_reject_probe/axiom_guard_reject_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only."
-    },
-    {
-      "id": "0149f24bf33fb593e810efe23da7f95425a5e95ec5a7506939e5000aa590857b",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_guard_reject_probe/src/lib.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_guard_reject_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "fbc5027a55605c71aec31721d87b354b961e093dd8720cedf90e92cdc11b698f",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc",
-      "subject": "extension:.llbc",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only."
-    },
-    {
-      "id": "76788954be67d6e1d26d5952464fb0c59ab01dabe78e21c4aa395c2054cf8a0f",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/src/lib.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "51913b0c07b1aa8c90397b3343de480eebf3d7b237bc8831697a31098e7cd76c",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/src/m1.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m1.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "5ffb984499cc5a5ea86d04f886254b4d42502628ba89d9433b8693f3f15f1b31",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/src/m2.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m2.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "711a5187fedc3b5447b20561197b2bddb0c0840eb17688d6849c9f8afa7c686a",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc",
-      "subject": "extension:.llbc",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only."
-    },
-    {
-      "id": "2961830617326d651af7e56e7a05ad2fcf73d5459d17d04e777955ed3a9e83f3",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_rust_probe/src/lib.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "0da070a0994980a0d185f5cbd4edc7fd549b7b9f753843d0f3285b6cb068773a",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc",
-      "subject": "extension:.llbc",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only."
-    },
-    {
-      "id": "dae0d678e1f1e22c7798c94241d495c1059607643d04a5337b8edc56634b1881",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/axiom_u64_probe/src/lib.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "327dc0dcba6c53ceb4a45de72e0d99ff79fac383e77d9021ec9c453be13cdcdd",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/kani/serde_json_1375/src/lib.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/kani/serde_json_1375/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "ac6cd4cab9f66da87ef30ba3cae325e86b8fdd538856e24591295cdee6e0e113",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/rust/kani/serde_json_c3/src/lib.rs",
-      "subject": "extension:.rs",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/rust/kani/serde_json_c3/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only."
-    },
-    {
-      "id": "6491157a1a7a2af026010a93e6f8a70aab07eb54f9dcc193d69b306a3b1655db",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl",
-      "subject": "extension:.jsonl",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only."
-    },
-    {
-      "id": "0daf8b3bd724223daf4742c2df5499b2fc37a0ef463394b4c2cad3ab55ab614c",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl",
-      "subject": "extension:.jsonl",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only."
-    },
-    {
-      "id": "6114d6917e514ef6ca9f8af87f4910c72a5aa2d507a59e7f44efd79e3dfc7173",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt",
-      "subject": "extension:.txt",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt has disallowed extension '.txt'. Use Nim (.nim) only."
-    },
-    {
-      "id": "148412ea0fb42969c6caca7f4f5f2c4259b7fe277adee5e6f8bec458e805a9f2",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_lane_guard/lane_with_emission.yml",
-      "subject": "extension:.yml",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_lane_guard/lane_with_emission.yml has disallowed extension '.yml'. Use Nim (.nim) only."
-    },
-    {
-      "id": "d7f6c3a4bce8ed3a5043e84b9242bf4354db7f798f410212736442634ca06a4d",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_lane_guard/lane_without_emission.yml",
-      "subject": "extension:.yml",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_lane_guard/lane_without_emission.yml has disallowed extension '.yml'. Use Nim (.nim) only."
-    },
-    {
-      "id": "a20afc773ddaab36fbe6e59254234bedd0f8d283494304834894704d96f8c1a8",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_poison/boundary_20999_tokenized.yml",
-      "subject": "extension:.yml",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_20999_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only."
-    },
-    {
-      "id": "ac5fda1263733f87fe1830d8b03a2c467cdbe96e0de4b8f20d510eca93043218",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_poison/boundary_21000_tokenized.yml",
-      "subject": "extension:.yml",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_21000_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only."
-    },
-    {
-      "id": "8d0d2caf9c639e3514356602ecfcbcf9a9dd5894c6b8f22857d8d77a7d2a1c97",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_poison/control_30000_token_free.yml",
-      "subject": "extension:.yml",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/control_30000_token_free.yml has disallowed extension '.yml'. Use Nim (.nim) only."
-    },
-    {
-      "id": "644d3c34ecb82a1352e2655849079c4bef957f82dc23ba05245a8f3082344407",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_poison/poison_21001_tokenized.yml",
-      "subject": "extension:.yml",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_21001_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only."
-    },
-    {
-      "id": "859a78e9c653df95a552e27bfbb5d73e09b2f027cbc14c90e398a4749b87a562",
-      "rule": "SAFETY-language-ban",
-      "family": "safety-language-ban",
-      "file": "tests/fixtures/workflow_poison/poison_regression_25954.yml",
-      "subject": "extension:.yml",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_regression_25954.yml has disallowed extension '.yml'. Use Nim (.nim) only."
-    },
-    {
-      "id": "1ced6fc2f6d552b3cc7427109f9df475a27fe03532e64a87d86bb8caf9f19a07",
-      "rule": "SoC",
-      "family": "soc-layer-imports",
-      "file": "src/verification/batch_uap/loop_driver.nim",
-      "subject": "layer-import:cli: cli/selection_state",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[soc-layer-imports] src/verification/batch_uap/loop_driver.nim:3:11 imports from forbidden layer cli: cli/selection_state"
+      "detail": "[safety-forbidden-patterns] src/verification/projections/effect_contract_projection.nim:312 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "69eb8df1fc82901ade1f32c5cd691da31914855254ad560dac5f9b8058d25579",
@@ -4260,23 +3478,6 @@
         "occurrences": 1
       },
       "detail": "[soc-leaf-module-imports] src/core/types/debt_types.nim: leaf type module must not import non-stdlib modules. Found: checksums/sha2"
-    },
-    {
-      "id": "840bf8031eec5fb7d6b55afa08616e47d0468d984e4e8b5b9ecc4746268f5cc9",
-      "rule": "SOC-leaf-module-imports",
-      "family": "soc-leaf-module-imports",
-      "file": "src/core/types/verification_tier.nim",
-      "subject": "leaf-imports",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "imported_non_stdlib_modules",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "imports",
-        "occurrences": 1
-      },
-      "detail": "[soc-leaf-module-imports] src/core/types/verification_tier.nim: leaf type module must not import non-stdlib modules. Found: core/axiom_pragmas"
     },
     {
       "id": "3c3d088b2911eb29bebb0d78d312bab01143d01aca82bd47f92b9ef550306335",
@@ -6067,23 +5268,6 @@
         "occurrences": 2
       },
       "detail": "[solid-forbidden-calls] src/verification/solver/unsat_core_slicer.nim:211:34 calls concrete backend z3ExecPersistent from src/verification/solver/unsat_core_slicer.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "50ea309f541558f036f5880f137cdceb130185d37d8dd3065726a4ea67516293",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/solver/z3_pool.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/verification/solver/z3_pool.nim:267:29 calls concrete backend z3ExecPersistent from src/verification/solver/z3_pool.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
     },
     {
       "id": "5b8dbea3b051bad7a8a8416004eda06e2f8d108368b168ea49621bfc7b365c22",
@@ -9140,275 +8324,6 @@
       "detail": "[solid-srp] src/verification/solver/replay_runner.nim: LCOM=1.0 exceeds threshold 0.8 (low cohesion — SRP violation)"
     },
     {
-      "id": "c27a666597bce64a953b7b87a3708bfcb5195b9fbaf1f0c7f2caa5c6e727aa0e",
-      "rule": "SSOT",
-      "family": "ssot-ratio-owner",
-      "file": "src/cli/shared/baseline_snapshot_core.nim",
-      "subject": "ratio-division",
-      "severity": "error",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[ssot-ratio-owner] src/cli/shared/baseline_snapshot_core.nim:271:36 performs ad-hoc ratio division in CLI layer; route through initKernelRatio/initAsiRatio"
-    },
-    {
-      "id": "49ee58b17e5b9c5ca76ba8dca00b62ea0a601a5f875351048a984af734602627",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/cli/admission_cli.nim",
-      "subject": "type:AppendArgs",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'AppendArgs' defined in 2 files: src/cli/admission_cli.nim, src/cli/evidence_cli.nim"
-    },
-    {
-      "id": "1f3160b036bdf6f429444dbb39b54e507daa5007a1146534d373fb2df84ffbb6",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/cli/cli_types.nim",
-      "subject": "type:CommandContext",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'CommandContext' defined in 2 files: src/cli/cli_types.nim, src/cli/gate_ring_buffer.nim"
-    },
-    {
-      "id": "0a30b58d42533ce5a4c32d5a6aade6e0c1d399e89daa45770b07637ce7671e24",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/cli/external_subject_registry.nim",
-      "subject": "type:RegistryEntry",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'RegistryEntry' defined in 2 files: src/cli/external_subject_registry.nim, src/core/registry_macro.nim"
-    },
-    {
-      "id": "61bf1f1c66195f2f01c5828aab82e52a3d7158a4e1d53c0084213c553c8c0fdd",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/audit/audit_types.nim",
-      "subject": "type:AuditEntry",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'AuditEntry' defined in 2 files: src/core/audit/audit_types.nim, src/gate/utils/gate_macros.nim"
-    },
-    {
-      "id": "82772102ba423912aa9d2a6e05e914a3b7b053a8b7afdea9dfea40b142d9cf1d",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/cache/proof_cache.nim",
-      "subject": "type:ProofCache",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ProofCache' defined in 2 files: src/core/cache/proof_cache.nim, src/verification/solver/proof_cache.nim"
-    },
-    {
-      "id": "d0a6985d199ccb9a2b1ba90813ff68f4303254de5f8a84956ea081b36db64384",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/cache/proof_cache.nim",
-      "subject": "type:ProofCacheEntry",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ProofCacheEntry' defined in 2 files: src/core/cache/proof_cache.nim, src/verification/solver/proof_cache.nim"
-    },
-    {
-      "id": "0c4b924585d27992da21e8865898384f692ad5029cb03b59427435d34ee7cba9",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/cache/ttl_cache.nim",
-      "subject": "type:CacheEntry",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 4.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'CacheEntry' defined in 4 files: src/core/cache/ttl_cache.nim, src/gate/daemon/gate_daemon_types.nim, src/gate/nimtry/nimtry_cache.nim, src/infrastructure/source_identity_cache.nim"
-    },
-    {
-      "id": "ac7a6d5826a280627fb0ede910fa6026a87e45ce4463ba457ae7a5698e1ea8dd",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/context/run_context.nim",
-      "subject": "type:VerificationSubject",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'VerificationSubject' defined in 2 files: src/core/context/run_context.nim, src/verification/verification_subject.nim"
-    },
-    {
-      "id": "7e3b08f24649f941c5808b8cfc028db9633478ccf6e7a97ddac19107ac2c4ad4",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/contracts/z3_extraction.nim",
-      "subject": "type:ProofResult",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ProofResult' defined in 2 files: src/core/contracts/z3_extraction.nim, src/verification/lean_repl_bridge.nim"
-    },
-    {
-      "id": "7e36f5ddd56d3212ed06580b81d8b05cb227cf55470d486865bbaa6c1a76445a",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/contracts/z3_extraction.nim",
-      "subject": "type:ProofStatus",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 3.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ProofStatus' defined in 3 files: src/core/contracts/z3_extraction.nim, src/core/types/proof_status.nim, src/verification/lean_repl_bridge.nim"
-    },
-    {
-      "id": "5ca19e0da30e5ec4d03868e0123aa797e589aabdbae024ddc1866e3a9eadf08a",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/contracts/z3_extraction.nim",
-      "subject": "type:VerificationStatus",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'VerificationStatus' defined in 2 files: src/core/contracts/z3_extraction.nim, src/core/trusted/verification_result_types.nim"
-    },
-    {
-      "id": "599c54ea798ff653a7902e8f53a26e538269fb6ecbb583d8b4f26c1bea9038e3",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/encoding/smt_types.nim",
-      "subject": "type:SExprNode",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SExprNode' defined in 2 files: src/core/encoding/smt_types.nim, src/core/solver/smt2_lexer.nim"
-    },
-    {
-      "id": "f27915d3b4e62c27c1ad561ecc43c8ea73872df25766fa56ea22a78106f96b8a",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/gate/artifact_manifest.nim",
-      "subject": "type:GateResult",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 14.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GateResult' defined in 14 files: src/core/gate/artifact_manifest.nim, src/core/gate/gate_context.nim, src/core/gates/gate_types.nim, src/gate/dag_executor.nim, src/gate/framework/gate_macro.nim, src/gate/framework/hermetic_runner.nim, src/gate/gate_contract.nim, src/gate/lib/runner_common.nim, src/gate/runners/golden_master_gate.nim, src/gate/runners/immunity_gate.nim, src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim, src/verification/orchestrator/healing_orchestrator.nim"
-    },
-    {
-      "id": "3ebbee84db960e751840b1ceb8d61c8ca7b9aedbbdc39bd184af92c67749f790",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/gate/content_store.nim",
-      "subject": "type:ContentCollisionDefect",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 3.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ContentCollisionDefect' defined in 3 files: src/core/gate/content_store.nim, src/core/gate/hermetic_sandbox.nim, src/gate/runners/source_fetcher.nim"
-    },
-    {
       "id": "61e3b0d0670c1bea6bc3598d0802eba2cd6ae03aabbc688f116fe4bcde5a0fe9",
       "rule": "SSOT-type-duplication",
       "family": "ssot-type-duplication",
@@ -9418,67 +8333,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 3.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'VfsHandle' defined in 3 files: src/core/gate/flat_vfs.nim, src/gate/gate_run_context.nim, src/gate/utils/gate_macros.nim"
-    },
-    {
-      "id": "f8c8f51bba4852d193230b0b7cb8ca1850710965124a948b2b669a80f8e13165",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/gate/gate_cas_gc.nim",
-      "subject": "type:CasEntry",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'CasEntry' defined in 2 files: src/core/gate/gate_cas_gc.nim, src/infrastructure/cas_index.nim"
-    },
-    {
-      "id": "fe9cb88a866bfa0aea63e99f492e50355cb7d391f76c5acc14501fa96e5c8b12",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/gate/gate_context.nim",
-      "subject": "type:GateContext",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 3.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GateContext' defined in 3 files: src/core/gate/gate_context.nim, src/core/gate/gate_vfs.nim, src/gate/gate_registry.nim"
-    },
-    {
-      "id": "50028a33fdf47e661b3a991e34d06ee5c881a59986a30028120c24dee953a09f",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/gate/gate_memo.nim",
-      "subject": "type:BuildEnvPart",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'BuildEnvPart' defined in 2 files: src/core/gate/gate_memo.nim, src/core/gate/gate_memo_build_env.nim"
+      "detail": "[ssot-type-duplication] Type 'VfsHandle' defined with identical structure in 3 files: src/core/gate/flat_vfs.nim, src/gate/gate_run_context.nim, src/gate/utils/gate_macros.nim"
     },
     {
       "id": "e1ff418cff549d7a5ca47b17ebe9b362c7efbc80251ca55f5f5d885dce295fd9",
@@ -9490,301 +8351,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 2.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'SubprocessResult' defined in 2 files: src/core/gate/gate_vfs.nim, src/core/gate/hermetic_sandbox.nim"
-    },
-    {
-      "id": "fbf31a281231080e2953c4a1d4f40bd47f9d8ca9b29b0acd4b3c08cc276395a0",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/gate/symbol_hasher.nim",
-      "subject": "type:SymbolKind",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SymbolKind' defined in 2 files: src/core/gate/symbol_hasher.nim, src/core/symbolic/global_symbol_graph_types.nim"
-    },
-    {
-      "id": "43a9f60e396b5375db635df1b5d96db06e647f27b73d922a6ee40ba1051ee035",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/gate/unified_scanner.nim",
-      "subject": "type:DfaState",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'DfaState' defined in 2 files: src/core/gate/unified_scanner.nim, src/infrastructure/gate_signing/smtlib2_parser.nim"
-    },
-    {
-      "id": "dfc18b76ec364abda019caff03131d2bc73fa7a220de9421b2b20603a401683c",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/integrity/integrity_refinement_types.nim",
-      "subject": "type:InvariantStatus",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'InvariantStatus' defined in 2 files: src/core/integrity/integrity_refinement_types.nim, src/core/utils/decision_algebra.nim"
-    },
-    {
-      "id": "7d3f5631e5491db5d05f0579ea74cc86a1a2c72d899e755c38fe5ed9a4fff8f1",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/interfaces/git_operations.nim",
-      "subject": "type:GitError",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GitError' defined in 2 files: src/core/interfaces/git_operations.nim, src/core/schema/git_schema.nim"
-    },
-    {
-      "id": "985318541812cc656de72089e0422837e086b75bf800acf2219143a75daa71c3",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/interfaces/git_operations.nim",
-      "subject": "type:GitOperations",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 3.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GitOperations' defined in 3 files: src/core/interfaces/git_operations.nim, src/core/runtime/runtime_context.nim, src/core/schema/io_schema.nim"
-    },
-    {
-      "id": "3dd98f5257a0962f4ccf73981306730449e8b8d4b4ac7adc4fad43d19029a92d",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/interfaces/git_operations.nim",
-      "subject": "type:MergeResult",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'MergeResult' defined in 2 files: src/core/interfaces/git_operations.nim, src/core/schema/git_schema.nim"
-    },
-    {
-      "id": "c19b6a4bb821e72e2c71689e14a5e69e49c4f7a9faa5135859cf0b4d11201994",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/interfaces/io_executor.nim",
-      "subject": "type:GitCommand",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GitCommand' defined in 2 files: src/core/interfaces/io_executor.nim, src/core/schema/io_schema.nim"
-    },
-    {
-      "id": "d682f32226190a9b6f5dbf45d48fb61922c67980d529ae6ac114061275a612bd",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/interfaces/io_executor.nim",
-      "subject": "type:IoExecutor",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 3.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'IoExecutor' defined in 3 files: src/core/interfaces/io_executor.nim, src/core/runtime/axiom_task.nim, src/core/schema/io_schema.nim"
-    },
-    {
-      "id": "8268cbc48a4df378da15432a955126c2de7b515587b205ac769ac48585fe58f1",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/interfaces/io_executor.nim",
-      "subject": "type:ProcessCommand",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ProcessCommand' defined in 2 files: src/core/interfaces/io_executor.nim, src/core/schema/io_schema.nim"
-    },
-    {
-      "id": "516e3f6be730b6c4dad2cd28c9c9f34fff14484c97fa042191f26e3ff9906722",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/interfaces/io_executor.nim",
-      "subject": "type:ProcessResult",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 4.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ProcessResult' defined in 4 files: src/core/interfaces/io_executor.nim, src/core/schema/io_schema.nim, src/gate/gateway.nim, src/infrastructure/gate_signing/axiom_prove.nim"
-    },
-    {
-      "id": "97661e71adbd1aff1bffee39c568d72d461dcef7ac076378f64c380411f239f1",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/ir/ir_types.nim",
-      "subject": "type:IRExprKind",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'IRExprKind' defined in 2 files: src/core/ir/ir_types.nim, src/core/trusted/axiom_ir.nim"
-    },
-    {
-      "id": "ba07963eb2f89dc2ff7a53789c78215d0a761d71e02a34c42f2b932fc94f82cc",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/manifest_schema.nim",
-      "subject": "type:ModuleEntry",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ModuleEntry' defined in 2 files: src/core/manifest_schema.nim, src/core/topology/lock.nim"
-    },
-    {
-      "id": "7f49f97e9c513b9d2b1e531b85759f62618365e0b8c56cdcd930b16b0720eebc",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/manifest_schema.nim",
-      "subject": "type:PropertyKind",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 3.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'PropertyKind' defined in 3 files: src/core/manifest_schema.nim, src/core/trusted/axiom_pragmas_lite.nim, src/core/trusted/axiom_pragmas_types.nim"
-    },
-    {
-      "id": "1ffaf2bdad1c65dca5e93a58e0799ee94a8f9046196d28d8e239eba859f44767",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/proof/proof_artifact.nim",
-      "subject": "type:ProofArtifact",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ProofArtifact' defined in 2 files: src/core/proof/proof_artifact.nim, src/infrastructure/gate_signing/proof_artifact_types.nim"
-    },
-    {
-      "id": "4cf4facbb77ef73af929705df53bf71d212188709a465274ca09456be961f7f4",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/protocol/axiom_protocol.nim",
-      "subject": "type:GateStatus",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GateStatus' defined in 2 files: src/core/protocol/axiom_protocol.nim, src/gate/framework/gate_macro.nim"
-    },
-    {
-      "id": "8db07216d699f350094a448dfbc87d86a3fbb02bb7cbc62d3ba5c3f5d6ecc5ee",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/runtime/runtime_context.nim",
-      "subject": "type:ShadowEnvironment",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ShadowEnvironment' defined in 2 files: src/core/runtime/runtime_context.nim, src/infrastructure/shadow_environment.nim"
+      "detail": "[ssot-type-duplication] Type 'SubprocessResult' defined with identical structure in 2 files: src/core/gate/gate_vfs.nim, src/core/gate/hermetic_sandbox.nim"
     },
     {
       "id": "1748938f3781b24a9c9c0257286e3e51ad7a4b3c45e5f411f8cd50de6a03f43f",
@@ -9796,157 +8369,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 4.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'FilePath' defined in 4 files: src/core/schema/cst_schema.nim, src/core/schema/io_schema.nim, src/core/types/certificate_types.nim, src/policy/types.nim"
-    },
-    {
-      "id": "fdb004142ee9f2ca32c624f03880c674a5a491e51f503bc1c7b96dc8c4f883bb",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/schema/git_schema.nim",
-      "subject": "type:Verdict",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'Verdict' defined in 2 files: src/core/schema/git_schema.nim, src/core/session/session_parser_validators.nim"
-    },
-    {
-      "id": "ea7043924a9b0b444287f883d9c5b0dd8f9cff9e1aefb839f435f7754bf9068c",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/schema/policy_schema.nim",
-      "subject": "type:PolicyRule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'PolicyRule' defined in 2 files: src/core/schema/policy_schema.nim, src/gate/policy_loader.nim"
-    },
-    {
-      "id": "2af6f72f7f069a1d3b7480c3da6dd617307aa57319854118d2f8049fd81a9ca1",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/session/session_parser_validators.nim",
-      "subject": "type:ArtifactKind",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ArtifactKind' defined in 2 files: src/core/session/session_parser_validators.nim, src/gate/gate_manifest_v2.nim"
-    },
-    {
-      "id": "cb381d6369f5facf6eeaaea24caef9518abc47798034eefa59926fd72b1a02f4",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/solver/smt2_lexer.nim",
-      "subject": "type:Token",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'Token' defined in 2 files: src/core/solver/smt2_lexer.nim, src/infrastructure/gate_signing/smtlib2_parser.nim"
-    },
-    {
-      "id": "d7fda359e541873101539a0c93220341cbd361593032d43b01b57e789a3f5d30",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/solver/smt2_lexer.nim",
-      "subject": "type:TokenKind",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'TokenKind' defined in 2 files: src/core/solver/smt2_lexer.nim, src/infrastructure/gate_signing/smtlib2_parser.nim"
-    },
-    {
-      "id": "33c205b669e05707d90ae66bbd4fbd9c9367ca1c2796d9b8c9bcab7d35519aed",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/solver/solver_bridge.nim",
-      "subject": "type:VerificationResult",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 3.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'VerificationResult' defined in 3 files: src/core/solver/solver_bridge.nim, src/core/trusted/verification_result_types.nim, src/infrastructure/gate_signing/proof_artifact_types.nim"
-    },
-    {
-      "id": "4b8422a64ea488a2f6b8ed06a918373cb4f462bea9a43616eedc8eef667602c6",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/solver/solver_bridge.nim",
-      "subject": "type:VerifierKind",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'VerifierKind' defined in 2 files: src/core/solver/solver_bridge.nim, src/verification/router.nim"
-    },
-    {
-      "id": "9f7e8b184a4d6e9955b3cff7bf27cdc79b92858c89b178a1895597dc5dcdd939",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/topology/suggest.nim",
-      "subject": "type:AuditViolation",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'AuditViolation' defined in 2 files: src/core/topology/suggest.nim, src/gate/runners/discarded_write_audit_gate.nim"
+      "detail": "[ssot-type-duplication] Type 'FilePath' defined with identical structure in 4 files: src/core/schema/cst_schema.nim, src/core/schema/io_schema.nim, src/core/types/certificate_types.nim, src/policy/types.nim"
     },
     {
       "id": "c6ada3085719b7e79c8bdd314221482821ee8fe2d2c321373849d0494de080dc",
@@ -9958,13 +8387,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 3.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'NodeId' defined in 3 files: src/core/topology/symbol_interning.nim, src/core/trusted/verification_model_types.nim, src/verification/analyzer/types.nim"
+      "detail": "[ssot-type-duplication] Type 'NodeId' defined with identical structure in 3 files: src/core/topology/symbol_interning.nim, src/core/trusted/verification_model_types.nim, src/verification/analyzer/types.nim"
     },
     {
       "id": "b3bfce9cbcec8c8470c45bf46c2d1a814c79431f9e407db2b3a86d88fd06a21e",
@@ -9976,355 +8405,31 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 2.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'SymbolId' defined in 2 files: src/core/topology/symbol_interning.nim, src/verification/analyzer/types.nim"
+      "detail": "[ssot-type-duplication] Type 'SymbolId' defined with identical structure in 2 files: src/core/topology/symbol_interning.nim, src/verification/analyzer/types.nim"
     },
     {
-      "id": "2faa3dfa403d50e11f3d0e65de0fa6f807bc6cfb12385a3521c69a039b8fc79c",
+      "id": "c19a03a2e9c512793ba4acc2855fa32de1d951f291f87a5b79a05fb04a18bb04",
       "rule": "SSOT-type-duplication",
       "family": "ssot-type-duplication",
-      "file": "src/core/trusted/ast_to_ir.nim",
-      "subject": "type:BranchKind",
+      "file": "src/core/trusted/axiom_pragmas_lite.nim",
+      "subject": "type:PropertyKind",
       "severity": "warning",
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 2.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'BranchKind' defined in 2 files: src/core/trusted/ast_to_ir.nim, src/verification/symbolic_test_synth.nim"
-    },
-    {
-      "id": "c8c37d72637275c14a02b94872141d65ab47e85617af09083b5aa742c381e7c0",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/trusted/evidence_calculus.nim",
-      "subject": "type:SolverEvidence",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SolverEvidence' defined in 2 files: src/core/trusted/evidence_calculus.nim, src/core/types/solver_types.nim"
-    },
-    {
-      "id": "ef76f8773b57799620e78e7e62de897f8a4bf91d4be1e1212c2845d6f4e15174",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/trusted/proof.nim",
-      "subject": "type:ProofCertificate",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ProofCertificate' defined in 2 files: src/core/trusted/proof.nim, src/engine/proof_certificate.nim"
-    },
-    {
-      "id": "83ea29f0bd442365b873eef53584f9083694963673730ab67fd03e60c9bd7853",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/trusted/symbol_table_types.nim",
-      "subject": "type:SymbolEntry",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SymbolEntry' defined in 2 files: src/core/trusted/symbol_table_types.nim, src/gate/nimtry/nimtry_extract_types.nim"
-    },
-    {
-      "id": "66bd11613870b3e6f318d11e04ae7be4bf05a6fed705b299b76f0ce7e107d376",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/trusted/symbol_table_types.nim",
-      "subject": "type:SymbolOrigin",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SymbolOrigin' defined in 2 files: src/core/trusted/symbol_table_types.nim, src/gate/runners/semantic_boundary_guard.nim"
-    },
-    {
-      "id": "a36f963c2d185af549048a1c72a6a820ab28f7d49330e6e4ec88810b5938b8a7",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/trusted/verification_model_types.nim",
-      "subject": "type:ObligationKind",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ObligationKind' defined in 2 files: src/core/trusted/verification_model_types.nim, src/verification/obligation/obligation_types.nim"
-    },
-    {
-      "id": "5f34f452de4dee958e4282a745b88df97747e399be4e3d467f2d59e1e55d0b19",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/trusted/verification_model_types.nim",
-      "subject": "type:Transition",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'Transition' defined in 2 files: src/core/trusted/verification_model_types.nim, src/verification/pipeline_transition.nim"
-    },
-    {
-      "id": "aed5c7bb9907c01a9222d04afe5126913181c8ce949bf807fa0b2571d48f7ee0",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/trusted/verification_result_types.nim",
-      "subject": "type:SolverMethod",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SolverMethod' defined in 2 files: src/core/trusted/verification_result_types.nim, src/engine/proof_certificate.nim"
-    },
-    {
-      "id": "239ef51d63afd94c54d2e49577cb44cad4baafe38c8df36aedc1a31625002ea2",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/types/certificate_types.nim",
-      "subject": "type:SolverProvenance",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SolverProvenance' defined in 2 files: src/core/types/certificate_types.nim, src/verification/batch_uap/stages.nim"
-    },
-    {
-      "id": "d9fc03165e31a98fbbf4d339ff2bc6ee9e77f627b0b7e016bdd01c9a73297232",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/types/error_types.nim",
-      "subject": "type:AxiomError",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'AxiomError' defined in 2 files: src/core/types/error_types.nim, src/core/utils/axiom_error.nim"
-    },
-    {
-      "id": "c003709b00edfd910b8883c1e8eb8a2cf1a9774319b432060e75e6a8afce305c",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/types/hubs/topology_hub.nim",
-      "subject": "type:Violation",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 8.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'Violation' defined in 8 files: src/core/types/hubs/topology_hub.nim, src/gate/runners/anti_theater_gate.nim, src/gate/runners/core_invariant_gate.nim, src/gate/runners/layer_enforcement_gate.nim, src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim, src/verification/projections/effect_contract_projection.nim"
-    },
-    {
-      "id": "f3734ea8d229c44bbf314ee1bda55dc3ddf7d252df0eff418929ed2d5db32182",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/types/solver_types.nim",
-      "subject": "type:SolverStatus",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SolverStatus' defined in 2 files: src/core/types/solver_types.nim, src/verification/solver_adapter.nim"
-    },
-    {
-      "id": "e92320a06e12690167e3b88e18ca35ecaddcc3b4d17f4eff36592ff4f35b0e48",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/types/verification_plan.nim",
-      "subject": "type:RequirementDecision",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'RequirementDecision' defined in 2 files: src/core/types/verification_plan.nim, src/verification/accounting/run_accounting.nim"
-    },
-    {
-      "id": "f695fdbdb073e26b870c126c56986a2fda008e3ad8fcefc16220961dba098e08",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/types/verification_tier.nim",
-      "subject": "type:VerificationTier",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'VerificationTier' defined in 2 files: src/core/types/verification_tier.nim, src/verification/ax_classify.nim"
-    },
-    {
-      "id": "474dac8aee203065a21f97c567c3c22718f30117ddc179f406d63f3f2c37865f",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/utils/decision_algebra.nim",
-      "subject": "type:ExecutionContract",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ExecutionContract' defined in 2 files: src/core/utils/decision_algebra.nim, src/verification/obligation/identity.nim"
-    },
-    {
-      "id": "0e54c805ae0cf60f1f6f6f386dbb4e1a0a8314907add46bb9d51e9985f805669",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/framework/topology_types.nim",
-      "subject": "type:StageKind",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'StageKind' defined in 2 files: src/gate/framework/topology_types.nim, src/verification/unified_trajectory_types.nim"
-    },
-    {
-      "id": "2d482be326df0b3075d31ac86d8867d5b3dc00f72962e5ddbbb67c89e8727468",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/gate_contract.nim",
-      "subject": "type:GateConfig",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GateConfig' defined in 2 files: src/gate/gate_contract.nim, src/gate/policy_loader.nim"
-    },
-    {
-      "id": "98d8c159d23d67ebddebd48e615c501fae17d7aad5cbd5d54b2b77e3c02b6a8e",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/gate_contract.nim",
-      "subject": "type:GateLayer",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GateLayer' defined in 2 files: src/gate/gate_contract.nim, src/gate/runners/immunity_gate.nim"
-    },
-    {
-      "id": "56e7e5fc379c741ad52afc4c7205ec99846c20a0659e2661c251bcb8dbbcfde0",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/gate_contract.nim",
-      "subject": "type:GateRunner",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GateRunner' defined in 2 files: src/gate/gate_contract.nim, src/gate/gate_registry.nim"
+      "detail": "[ssot-type-duplication] Type 'PropertyKind' defined with identical structure in 2 files: src/core/trusted/axiom_pragmas_lite.nim, src/core/trusted/axiom_pragmas_types.nim"
     },
     {
       "id": "c892e15e02270cec2700256dd6c0a930c4e65b8b5a3c1f62e29c03357e17a026",
@@ -10336,157 +8441,31 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 3.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'PushRef' defined in 3 files: src/gate/gate_contract.nim, src/gate/runners/release_version_gate.nim, src/infrastructure/push_context.nim"
+      "detail": "[ssot-type-duplication] Type 'PushRef' defined with identical structure in 2 files: src/gate/gate_contract.nim, src/infrastructure/push_context.nim"
     },
     {
-      "id": "bd7bb4ce950082d7085be01234d98da2f2ed4748ddda942e49e5df33a49e4760",
+      "id": "be144ee7c16b737121c568927165b6205c200cb50327c23ae171e4f37203c763",
       "rule": "SSOT-type-duplication",
       "family": "ssot-type-duplication",
-      "file": "src/gate/gate_run_context.nim",
-      "subject": "type:GateRunContext",
+      "file": "src/gate/runners/semantic_boundary_guard.nim",
+      "subject": "type:GateResult",
       "severity": "warning",
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 2.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'GateRunContext' defined in 2 files: src/gate/gate_run_context.nim, src/gate/utils/gate_macros.nim"
-    },
-    {
-      "id": "fd3c4f7a82197907642a37bf79c056330413fd0a3708f8ed6f7ed3922b692e3c",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/in_process_gates.nim",
-      "subject": "type:Severity",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 3.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'Severity' defined in 3 files: src/gate/in_process_gates.nim, src/gate/runners/canonical_hub_lint_runner.nim, src/gate/runners/mcp_tool_usage_gate.nim"
-    },
-    {
-      "id": "90997b7fa0754f2ac73a27d73b0be844c72eb67bb06d0bbc7dcd17055bdade3b",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/orchestrator_types.nim",
-      "subject": "type:GateRunRecord",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GateRunRecord' defined in 2 files: src/gate/orchestrator_types.nim, src/gate/utils/gate_run_logger.nim"
-    },
-    {
-      "id": "5b66e1acd9dfa1878a31ddb168ea9d311c7406c2c94dcc5a55eca41fe138f149",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/quality_gate.nim",
-      "subject": "type:ModuleInfo",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ModuleInfo' defined in 2 files: src/gate/quality_gate.nim, src/gate/utils/shell_ast_analyzer.nim"
-    },
-    {
-      "id": "7e11afbd9271a837e93bfd92704b3362e94ba86b3eb1d7cf59619c697534b04c",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/runners/documentation_first_gate.nim",
-      "subject": "type:Issue",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'Issue' defined in 2 files: src/gate/runners/documentation_first_gate.nim, src/gate/runners/documentation_first_gate_types.nim"
-    },
-    {
-      "id": "a26e08b5df5ab622aac9a04028ff852119bce95a629c1368f019651d3bea3b4a",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/runners/documentation_first_gate.nim",
-      "subject": "type:TriggerConfig",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'TriggerConfig' defined in 2 files: src/gate/runners/documentation_first_gate.nim, src/gate/runners/documentation_first_gate_types.nim"
-    },
-    {
-      "id": "79f901b5fa37676094531113ddcf7581a0d04f0936b5445d54d1f6658c87a399",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/runners/policy_validator.nim",
-      "subject": "type:ValidationReport",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'ValidationReport' defined in 2 files: src/gate/runners/policy_validator.nim, src/verification/orchestrator/healing_orchestrator.nim"
-    },
-    {
-      "id": "9b81ae9b9681e624999309bacfd5ba01cb7a7fc0e3a4b7d0c3ab096ba7873a2c",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/runners/proof_universe_lock_gate.nim",
-      "subject": "type:GateVerdict",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 3.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'GateVerdict' defined in 3 files: src/gate/runners/proof_universe_lock_gate.nim, src/verification/accounting/run_accounting.nim, src/verification/orchestrator/healing_orchestrator.nim"
+      "detail": "[ssot-type-duplication] Type 'GateResult' defined with identical structure in 3 files: src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim"
     },
     {
       "id": "7fe1bcea5d754ad0c1bff26917b9801fe67718a4349559a451846714a771fa71",
@@ -10498,13 +8477,31 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 3.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'LayerDag' defined in 3 files: src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim"
+      "detail": "[ssot-type-duplication] Type 'LayerDag' defined with identical structure in 3 files: src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim"
+    },
+    {
+      "id": "cb23aa34ce311dbafee7ca4e6967158934dc58b0e04f242e59554544f8068717",
+      "rule": "SSOT-type-duplication",
+      "family": "ssot-type-duplication",
+      "file": "src/gate/runners/semantic_boundary_guard.nim",
+      "subject": "type:Violation",
+      "severity": "warning",
+      "anchor_count": 1,
+      "measurement": {
+        "metric": "definition_files",
+        "observed": 0.0,
+        "threshold": 1.0,
+        "direction": "higher_is_worse",
+        "unit": "files",
+        "occurrences": 1
+      },
+      "detail": "[ssot-type-duplication] Type 'Violation' defined with identical structure in 3 files: src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim"
     },
     {
       "id": "8c5eadf61273ad5e199b02ed704761c1421e34ce19a0fc9f719c61c405db96bc",
@@ -10516,67 +8513,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 2.0,
+        "observed": 0.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'ForbiddenTokenRule' defined in 2 files: src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim"
-    },
-    {
-      "id": "8ddaa890f5bff110ea0ed1c5ddbfdb26158b558bebaea275ff33895449e7e32f",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/utils/process_sandbox.nim",
-      "subject": "type:SandboxResult",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SandboxResult' defined in 2 files: src/gate/utils/process_sandbox.nim, src/verification/lean_build_sandbox.nim"
-    },
-    {
-      "id": "837bb5534c9fcd7d8786f6864adffd2d44eb79b0595f576a8c0a0ce867e29cbc",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/verification/accounting/run_accounting.nim",
-      "subject": "type:VerificationOutcome",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'VerificationOutcome' defined in 2 files: src/verification/accounting/run_accounting.nim, src/verification/pipeline_state_types.nim"
-    },
-    {
-      "id": "d56cf324fe9b9611cdd06113c890cd431da27eae0d62e8f552b290c9af87e473",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/verification/obligation/no_obligation_provenance.nim",
-      "subject": "type:NoObligationProvenance",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'NoObligationProvenance' defined in 2 files: src/verification/obligation/no_obligation_provenance.nim, src/verification/obligation/verification_decision_authority.nim"
+      "detail": "[ssot-type-duplication] Type 'ForbiddenTokenRule' defined with identical structure in 2 files: src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim"
     }
   ]
 }
