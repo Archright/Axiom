@@ -734,3 +734,28 @@ it does not establish provenance authenticity (the local journal is the replay
 anchor and the existing Ed25519 key is integrity-only). A missing or tampered
 field still fails closed with the existing exit codes (`FAIL`, `NOT CURRENT`,
 or `JOURNAL_REQUIRED` in the default journal-bound mode).
+
+
+## 10. Negative certificate independent verification (`certRed`)
+
+A negative certificate (`status = "certRed"`, produced for a `clDisproved`
+claim) is accepted by `ax cert verify` and by the journal-free
+`ax cert verify --independent` mode only when its evidence is complete and
+schema-valid:
+
+- the raw status string is exactly `certRed` (unknown status strings that
+  parse to the same enum value are rejected);
+- `solverStatus` is `"sat"` (a red claim is a SAT/counterexample claim and
+  never an `unsat` proof claim);
+- `counterExample` is a non-empty array of strings that passes the shared
+  `propositionDisprovedPayloadProblem` validator
+  (`axiom.proposition-disproved.v1`: schema envelope, exact input valuation,
+  `propertyViolated`, `replay.verdict=rvAgree`, subject/worktree/replay
+  binding, and recomputable environment digest);
+- the witness `witness.target=<module>::<symbol>` line equals the
+  certificate's own `modulePath::functionName`.
+
+The check runs inside `isDeepVerified` (via the status/provenance coherence
+gate) before the closure stages, so a `certRed` certificate cannot pass by
+attestation alone. `certRed` remains non-promotion-eligible and never
+contributes to VKD (whose admission also requires dual positive evidence).
