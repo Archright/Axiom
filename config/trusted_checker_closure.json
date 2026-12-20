@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bed8ea7df050e5ffd38c3ce90a3b97e323776dfc"
+      "sha": "c6fc4b125b8c1dd19696de02e91a16b03d49a361"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",
