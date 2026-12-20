@@ -42,7 +42,7 @@ proc parsePushRefs(): seq[PushRef] {.axiomEffect: IOEffect, tags: [AxiomIOEffect
 
 proc readFileSafe(path: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], bestEffort("file read may fail on missing or permission-denied; empty string is treated as no version data").} =
   try: readFile(path)
-  except: ""
+  except CatchableError: ""
 
 proc parseNimbleVersion(repoRoot: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let content = readFileSafe(repoRoot / "axiom.nimble")
@@ -66,7 +66,7 @@ proc runGit(repoRoot, args: string): string {.axiomEffect: IOEffect, tags: [Axio
   try:
     let (outp, code) = execCmdEx("git " & args, workingDir = repoRoot)
     if code == 0: outp.strip() else: ""
-  except: ""
+  except CatchableError: ""
 
 proc checkTag(repoRoot, tagName, refSpec: string): tuple[ok: bool, msg: string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if isLegacyTag(tagName):
