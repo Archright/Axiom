@@ -42,6 +42,20 @@ func `!=`*(a, b: ASIRatio): bool {.inline.} = a.val != b.val
 func `>`*(a, b: ASIRatio): bool {.inline.} = a.val > b.val
 func `>=`*(a, b: ASIRatio): bool {.inline.} = a.val >= b.val
 
+func computeRelaxedThreshold*(stallCount: int): float {.inline.} =
+  ## Deterministic threshold relaxation based on stall duration.
+  ## stallCount=0 -> 0.50 (default), increasing toward 1.00.
+  const stages = [
+    (count: 0, threshold: 0.50),
+    (count: 1, threshold: 0.65),
+    (count: 2, threshold: 0.80),
+    (count: 3, threshold: 1.00),
+  ]
+  for stage in stages:
+    if stallCount <= stage.count:
+      return stage.threshold
+  stages[^1].threshold
+
 # Acceptance probe (DEBT#558): ordinary source value change, closure-only re-anchor.
 
 {.pop.}

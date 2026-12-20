@@ -20,7 +20,7 @@ proc defaultGitHash(): string {.nimcall, gcsafe, raises: [CatchableError].} =
     result = output.strip()
     if result.len == 0:
       raise newException(CatchableError, "git rev-parse returned empty")
-  except:
+  except CatchableError:
     raise newException(CatchableError, "Failed to resolve git commit hash")
 
 var getCommitHash* {.global.}: GitHashProc = defaultGitHash

@@ -11320,17 +11320,6 @@
       "ignorable": false,
       "leanType": "Float",
       "module": "src/cli/selection_state.nim",
-      "name": "computeRelaxedThreshold",
-      "resultConstraintTemplate": "",
-      "returnType": "float",
-      "smtSort": "Real",
-      "typeCategory": "float"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Float",
-      "module": "src/cli/selection_state.nim",
       "name": "computeScore",
       "resultConstraintTemplate": "",
       "returnType": "float",
@@ -72595,6 +72584,17 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Float",
+      "module": "src/core/types/asi_types.nim",
+      "name": "computeRelaxedThreshold",
+      "resultConstraintTemplate": "",
+      "returnType": "float",
+      "smtSort": "Real",
+      "typeCategory": "float"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "ASIRatio",
       "module": "src/core/types/asi_types.nim",
       "name": "defaultAsiRatio",
@@ -88073,6 +88073,17 @@
       "ignorable": false,
       "leanType": "Int",
       "module": "src/gate/nimtry/safety_queries.nim",
+      "name": "declarationRaisesMode",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/gate/nimtry/safety_queries.nim",
       "name": "firstDeclarationLine",
       "resultConstraintTemplate": "(>= result 0)",
       "returnType": "int",
@@ -88342,6 +88353,21 @@
       "returnType": "seq[ArchitectureViolationArtifact]",
       "smtSort": "(Seq ArchitectureViolationArtifact)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/gate/nimtry/solid_queries_dip_ocp.nim",
+      "name": "definesFunction",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -91998,6 +92024,21 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/gate/rule_patterns.nim",
+      "name": "codeHasToken",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,

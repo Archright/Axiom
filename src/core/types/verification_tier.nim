@@ -2,7 +2,7 @@ import core/trusted/layer_declaration
 axiomLayer "domain"
 {.push raises: [].}
 
-import core/axiom_pragmas
+import core/trusted/axiom_pragmas
 
 ## verification_tier.nim — SSOT for 2-Stage Verification Pipeline tier classification.
 ## Phase 4A: Z3 + Lean Role Separation.

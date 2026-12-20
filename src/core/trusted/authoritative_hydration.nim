@@ -40,14 +40,14 @@ proc hydrateVerifiedSetFromClaims*(claimsDir: string): tuple[store: ClaimStore, 
       let content =
         try:
           readFile(fullPath)
-        except:
+        except CatchableError:
           continue
       if content.len == 0:
         continue
       let node =
         try:
           parseJson(content)
-        except:
+        except CatchableError:
           continue
       if node.kind != JObject:
         continue
@@ -57,8 +57,8 @@ proc hydrateVerifiedSetFromClaims*(claimsDir: string): tuple[store: ClaimStore, 
       for subjectId, claim in pairs(parsed.claims):
         result.store.claims[subjectId] = claim
       result.verified = buildVerifiedSetFromClaims(result.store)
-  except:
-    discard
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
 
 func isLegacyFree*(store: ClaimStore): bool {.raises: [].} =
   true

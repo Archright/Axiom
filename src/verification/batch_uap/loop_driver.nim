@@ -1,7 +1,7 @@
 import core/trusted/layer_declaration
 axiomLayer "infrastructure"
-import cli/selection_state
 import core/axiom_pragmas
+from core/types/asi_types import computeRelaxedThreshold
 import core/contracts/universal_pipeline_contract
 import core/function_verification_summary
 import core/orchestration/pipeline_dispatch
