@@ -227,3 +227,31 @@ truth source. The classification order is the table order above. The result is
 an intake capability fact only (`attempted=false`, `verdict=null`); it never
 constitutes subject binding, evidence, adoption, or a proof verdict. Multiple
 or relational targets remain outside this schema-v2 scalar-target lane.
+
+
+### 14.1 Structured claim IR (`axiom-claim-ir-v1`)
+
+A claim-form proposition may declare `logic = "axiom-claim-ir-v1"`. The
+`expression` value is a JSON object string with the closed key set `version`,
+`targets`, `pre`, and `post`:
+
+- `version` must be JSON integer `1`. Any other integer maps to
+  `UNSUPPORTED_CLAIM_VERSION`; a missing or non-integer version maps to
+  `MALFORMED_CLAIM_IR`.
+- `targets` must be a non-empty array of unique non-empty strings. More than
+  one target maps to `UNSUPPORTED_MULTI_TARGET` because relational or
+  multi-target claim lowering is not equipped. A single target that differs
+  from `proposition.target` maps to `UNSUPPORTED_TARGET_MISMATCH`.
+- `pre` and `post` are optional arrays of canonical Bool `IRExpr` strings; at
+  least one clause must be present. Each clause uses the same classification
+  as `axiom-ir-v1`: `UNSUPPORTED_QUANTIFIER`, `UNSUPPORTED_CLAIM_OPERATOR`,
+  `MALFORMED_CLAIM_IR`, `CLAIM_NOT_BOOLEAN`, or `NONCANONICAL_CLAIM_IR`.
+- Unknown JSON keys, non-object or non-string entries, duplicate targets, and
+  a claim with no pre/post clause map to `MALFORMED_CLAIM_IR`.
+- A schema-valid single-target structured claim maps to
+  `CLAIM_LANE_NOT_EQUIPPED`: it is retained as an `INCAPABLE` capability fact
+  only, with `attempted=false`, `verdict=null`, no overlay installed, and no
+  adoption or verification.
+
+Classification is deterministic and happens before any adoption or dispatch
+decision.
