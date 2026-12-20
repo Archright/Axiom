@@ -44,6 +44,7 @@ import std/[json, options, os, strutils]
 import cli/external_subject_registry
 import core/axiom_pragmas
 import core/results
+import core/trusted/axiom_ir
 
 const supportedPropositionsSchemaVersion* = 2
   ## The only propositions schema_version this engine version validates.
@@ -74,7 +75,7 @@ const subjectCommitEnv* = "AXIOM_SUBJECT_COMMIT"
 type
   PropositionForm* = enum
     pfLane      ## lane-form: catalog specId + target (overlay-parameterized)
-    pfClaim     ## claim-form: logic + expression + target (never verified in v1)
+    pfClaim     ## claim-form: logic + expression + target (capability-only)
 
   PropositionCapabilityReason* = enum
     ## The closed per-proposition INCAPABLE reason taxonomy (contract §3).
@@ -83,6 +84,12 @@ type
     pcrUnknownSpec = "UNKNOWN_SPEC"
     pcrLaneNotEquipped = "LANE_NOT_EQUIPPED"
     pcrUnsupportedLogic = "UNSUPPORTED_LOGIC"
+    pcrMalformedClaimIr = "MALFORMED_CLAIM_IR"
+    pcrUnsupportedQuantifier = "UNSUPPORTED_QUANTIFIER"
+    pcrUnsupportedClaimOperator = "UNSUPPORTED_CLAIM_OPERATOR"
+    pcrClaimNotBoolean = "CLAIM_NOT_BOOLEAN"
+    pcrNoncanonicalClaimIr = "NONCANONICAL_CLAIM_IR"
+    pcrClaimLaneNotEquipped = "CLAIM_LANE_NOT_EQUIPPED"
 
   PropositionInput* = object
     id*: string
@@ -111,9 +118,9 @@ type
     overlaySpecRelPaths*: seq[string]     ## installed under $AXIOM_STATE_DIR/specs/
     propositions*: seq[PropositionInput]  ## the retained parsed propositions
     incapableSeeds*: seq[tuple[id: string; reason: PropositionCapabilityReason]]
-      ## Per-proposition capability facts decided at intake (UNKNOWN_SPEC —
-      ## specId unresolvable in the catalog; UNSUPPORTED_LOGIC — claim-form,
-      ## no parser in v1). LANE_NOT_EQUIPPED is decided at display-build time
+      ## Per-proposition capability facts decided at intake (UNKNOWN_SPEC for
+      ## an unresolvable specId; claim-form uses a specific syntax/theory or
+      ## dispatch reason). LANE_NOT_EQUIPPED is decided at display-build time
       ## (dispatch-winner absence) and never appears here.
 
 func isFortyHexClaim(s: string): bool {.raises: [].} =
@@ -312,14 +319,42 @@ proc crossCheckSubjectClaims(doc: PropositionsDocument): Result[string, string] 
       "\" != propositions subject.commit=\"" & doc.subjectCommit & "\"")
   ok(if envRepo.len > 0: envRepo else: doc.subjectRepository)
 
+const typedClaimLogic* = "axiom-ir-v1"
+  ## Claim-form logic name for canonical serialized IRExpr terms. It is
+  ## syntax-checked at intake but has no claim-form verification lane yet.
+
+func claimFormCapabilityReason(p: PropositionInput): PropositionCapabilityReason {.raises: [].} =
+  ## Claim-form intake remains INCAPABLE (never an adopted specification).
+  ## For `axiom-ir-v1`, classify the exact unsupported boundary instead of
+  ## returning the generic UNSUPPORTED_LOGIC. The typed IR parser/serializer
+  ## and type recomputation are the SAME implementation used by typed overlays.
+  if p.logic != typedClaimLogic:
+    return pcrUnsupportedLogic
+  let text = p.expression
+  if "forall" in text or "exists" in text:
+    return pcrUnsupportedQuantifier
+  if "boUnsupported" in text:
+    return pcrUnsupportedClaimOperator
+  var pos = 0
+  let expr = parseIRExpr(text, pos)
+  if expr.isNil or pos != text.len:
+    return pcrMalformedClaimIr
+  recomputeTyp(expr)
+  if expr.typ.isNil or expr.typ.kind != irtBool:
+    return pcrClaimNotBoolean
+  if serializeIRExpr(expr) != text:
+    return pcrNoncanonicalClaimIr
+  pcrClaimLaneNotEquipped
+
 proc resolvePropositionOverlays(doc: PropositionsDocument;
     catalog: ExternalSubjectRegistry; authoritativeSlug: string):
     tuple[overlays: seq[tuple[specRelPath: string, doc: JsonNode]],
           incapableSeeds: seq[tuple[id: string; reason: PropositionCapabilityReason]]] {.
     raises: [].} =
   ## Per-proposition resolution against the committed catalog: claim-form
-  ## seeds UNSUPPORTED_LOGIC (no v1 parser), an unresolvable specId seeds
-  ## UNKNOWN_SPEC (no overlay install), resolvable lane specs install the
+  ## seeds a specific incapable reason (no claim-form verification lane), an
+  ## unresolvable specId seeds UNKNOWN_SPEC (no overlay install), resolvable
+  ## lane specs install the
   ## catalog document as a runtime overlay with subject.repository re-bound
   ## to the authoritative slug (subject.commit / blobSha256 pins copied
   ## byte-identical — the engine's pin verification owns the actual-checkout
@@ -330,9 +365,10 @@ proc resolvePropositionOverlays(doc: PropositionsDocument;
   for p in doc.propositions:
     case p.form
     of pfClaim:
-      # v1 has no parser for any declared logic — the claim-form proposition
-      # is an intake-decided capability fact, never a document rejection.
-      incapableSeeds.add((p.id, pcrUnsupportedLogic))
+      # Claim-form is always an intake-decided INCAPABLE fact, never a
+      # document rejection or an implicit soExplicit adoption. The classifier
+      # distinguishes supported typed syntax from unsupported syntax/theory.
+      incapableSeeds.add((p.id, claimFormCapabilityReason(p)))
     of pfLane:
       var entryOpt = none(RegistryEntry)
       for entry in catalog.entries:
