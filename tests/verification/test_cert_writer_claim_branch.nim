@@ -17,6 +17,7 @@ import core/trusted/trust_commit
 import core/utils/io_utils
 import verification/cert_writer
 import verification/counterexample_replay
+import verification/certificate_identity
 import verification/certificate_verifier
 import infrastructure/certificate_attestation
 import verification/canonical_json
@@ -133,6 +134,13 @@ proc main() =
     doAssert certNode["status"].getStr == "certNoObligation"
     doAssert certNode["claim"]["status"].getStr == certNode["status"].getStr()
     doAssert certNode["verificationTier"].getStr == "z3-verified"
+    doAssert certNode["claimBindingContract"].getStr == "claim-v1"
+    doAssert certNode["claimId"].getStr == claim.claimId
+    doAssert certNode["specificationId"].getStr == claim.specificationId
+    doAssert certNode["policyId"].getStr == claim.policyId
+    doAssert certNode["subjectCommit"].getStr == ""
+    doAssert v3IdentityFromJson(certNode) == certNode["identityDigest"].getStr,
+      "claim-bound identityDigest must recompute through the shared projection"
     doAssert certNode["attestation"]["claimDigest"].getStr ==
       "sha256:" & sha256Hex(canonical_json.canonicalJsonString(certNode["claim"]))
 
@@ -292,6 +300,67 @@ proc main() =
     let wrongTargetVerify = verifyCertificateClosure(wrongTargetPath, negTmp, requireJournal = false)
     doAssert wrongTargetVerify.status == ccsNotDeepVerified,
       "re-signed witness for another target must fail, got " & $wrongTargetVerify.status
+    # Claim-bound identity: certRed binds claim id, spec digest, policy id,
+    # witness subject commit, and the witness payload digest.
+    doAssert negCert["claimBindingContract"].getStr == "claim-v1"
+    doAssert negCert["claimId"].getStr == dclaim.claimId
+    doAssert negCert["specificationId"].getStr == dclaim.specificationId
+    doAssert negCert["policyId"].getStr == dclaim.policyId
+    doAssert negCert["subjectCommit"].getStr.len == 40
+    var witnessCommit = ""
+    for item in negCert["counterExample"].items:
+      let line = item.getStr("")
+      if line.startsWith("replay.subjectGitRef="):
+        witnessCommit = line["replay.subjectGitRef=".len .. ^1]
+    doAssert negCert["subjectCommit"].getStr == witnessCommit
+    doAssert v3IdentityFromJson(negCert) == negCert["identityDigest"].getStr
+    # Re-signed claim-id tamper must break identityDigest recompute specifically.
+    var claimTampered = negCert.copy()
+    claimTampered["claimId"] = %repeat('c', 64)
+    let reSignClaim = signCertificatePayload(claimTampered)
+    doAssert reSignClaim.ok
+    claimTampered["attestation"]["publicKeyId"] = %reSignClaim.value.publicKeyId
+    claimTampered["attestation"]["signature"] = %reSignClaim.value.signature
+    let claimTamperedPath = negTmp / "claimtampered.json"
+    writeFile(claimTamperedPath, $claimTampered)
+    let claimTamperedVerify = verifyCertificateClosure(claimTamperedPath, negTmp, requireJournal = false)
+    doAssert claimTamperedVerify.status == ccsIdentityDigestMismatch,
+      "re-signed claim id tamper must fail identityDigest recompute, got " & $claimTamperedVerify.status
+    # Re-signed witness-text tamper that still passes the witness schema must
+    # break identityDigest recompute via the bound witness digest.
+    var witnessTampered = negCert.copy()
+    var witnessTamperedLines = newJArray()
+    var changedProperty = false
+    for item in witnessTampered["counterExample"].items:
+      let line = item.getStr("")
+      if line.startsWith("propertyViolated="):
+        witnessTamperedLines.add(%"propertyViolated=(>= result 5)")
+        changedProperty = true
+      else:
+        witnessTamperedLines.add(%line)
+    doAssert changedProperty, "fixture witness must contain propertyViolated"
+    witnessTampered["counterExample"] = witnessTamperedLines
+    let reSignWitness = signCertificatePayload(witnessTampered)
+    doAssert reSignWitness.ok
+    witnessTampered["attestation"]["publicKeyId"] = %reSignWitness.value.publicKeyId
+    witnessTampered["attestation"]["signature"] = %reSignWitness.value.signature
+    let witnessTamperedPath = negTmp / "witnesstampered.json"
+    writeFile(witnessTamperedPath, $witnessTampered)
+    let witnessTamperedVerify = verifyCertificateClosure(witnessTamperedPath, negTmp, requireJournal = false)
+    doAssert witnessTamperedVerify.status == ccsIdentityDigestMismatch,
+      "re-signed witness payload tamper must fail identityDigest recompute, got " & $witnessTamperedVerify.status
+    # Re-signed subject-commit tamper must fail the claim binding shape gate.
+    var commitTampered = negCert.copy()
+    commitTampered["subjectCommit"] = %repeat('d', 40)
+    let reSignCommit = signCertificatePayload(commitTampered)
+    doAssert reSignCommit.ok
+    commitTampered["attestation"]["publicKeyId"] = %reSignCommit.value.publicKeyId
+    commitTampered["attestation"]["signature"] = %reSignCommit.value.signature
+    let commitTamperedPath = negTmp / "committampered.json"
+    writeFile(commitTamperedPath, $commitTampered)
+    let commitTamperedVerify = verifyCertificateClosure(commitTamperedPath, negTmp, requireJournal = false)
+    doAssert commitTamperedVerify.status == ccsIdentityDigestMismatch,
+      "re-signed subject commit tamper must fail claim binding gate, got " & $commitTamperedVerify.status
   echo "  OK: negative certificate gate + signed counterExample payload"
   try:
     removeDir(negTmp)
