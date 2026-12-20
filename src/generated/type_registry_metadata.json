@@ -86178,6 +86178,20 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List FeatureUniverseEntry",
+      "module": "src/gate/nimtry/feature_universe.nim",
+      "name": "collectFeatureEntries",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[FeatureUniverseEntry]",
+      "smtSort": "(Seq FeatureUniverseEntry)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/gate/nimtry/feature_universe.nim",
