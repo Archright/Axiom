@@ -1,6 +1,6 @@
 import core/ir/ir_types
 import std/[json, os, httpclient, options, strutils]
-import checksums/sha1
+import checksums/sha2
 import net
 import core/trusted/effect_bridge
 import cas_promote
@@ -39,7 +39,9 @@ func reprAxiomIRNode*(ir: AxiomIRNode): string {.raises: [].} =
     result.add(":post:" & reprIRExpr(ir.postCondition.get()))
 
 func computeIRHash*(ir: AxiomIRNode): string {.raises: [].} =
-  result = $secureHash(reprAxiomIRNode(ir))
+  var hasher = initSha_256()
+  hasher.update(reprAxiomIRNode(ir))
+  result = $hasher.digest()
 
 proc getCachedTactic*(irHash: string, cachePath: string = "data/tactic_cache.json"): Option[string] {.raises: [IOError, OSError, JsonParsingError, ValueError].} =
   if not fileExists(cachePath):

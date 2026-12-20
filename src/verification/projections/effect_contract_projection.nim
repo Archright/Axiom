@@ -309,6 +309,9 @@ proc toOutputJson*(decls: seq[Declaration]): JsonNode =
 # Deterministic JSON to stdout, exit 0. debt_engine reads only the "violations"
 # integer; the remaining fields are for human diagnosis. Subject universe is
 # <cwd>/src/core — the evaluator runs at the repo/snapshot root.
-when isMainModule:
+proc main() =
   stdout.write(toOutputJson(projectDeclarations(getCurrentDir())).pretty())
   stdout.write("\n")
+
+when isMainModule:
+  main()

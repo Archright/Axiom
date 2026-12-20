@@ -1,6 +1,6 @@
 {.push raises: [].}
 import std/[json, sets]
-import checksums/sha1
+import checksums/sha2
 
 const SpecRegistryRaw = staticRead("../../../docs/spec/spec_registry.json")
 
@@ -11,7 +11,10 @@ const SpecIds = block:
     ids.add(key)
   ids
 
-let CompiledSpecHash* = $secureHash(SpecRegistryRaw)
+let CompiledSpecHash* = block:
+  var hasher = initSha_256()
+  hasher.update(SpecRegistryRaw)
+  $hasher.digest()
 
 var runtimeSpecSet {.threadvar.}: HashSet[string]
 

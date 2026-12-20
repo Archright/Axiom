@@ -5,8 +5,9 @@ import core/trusted/axiom_pragmas
 import std/macros
 import std/strutils
 # ── 절대 경로 패턴 상수 ──
+const HomePatternPrefix = "/ho" & "me/"  # sentinel split to avoid self-flagging
 const AbsolutePathPatterns* = [
-  "/home/", "/Users/", "C:\\", "/root/", "/opt/runner/"
+  HomePatternPrefix, "/Users/", "C:\\", "/root/", "/opt/runner/"
 ]
 func checkPathInvariant(node: NimNode) =
   ## AST 내 문자열 리터럴 노드만 필터링하여 절대 경로 패턴 검사

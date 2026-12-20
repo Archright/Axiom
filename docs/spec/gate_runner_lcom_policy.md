@@ -60,6 +60,26 @@ modules flagged by LCOM (small/type/parser/facade/pipeline-stage modules)").
 |--------|------|-----------|
 | `src/gate/runners/proof_universe_lock_gate.nim` | 2026-08-04 | Procedural orchestrator; dead code (getGateTimeout, elapsedSec, discard params) removed; LCOM remains at 0.600 boundary even after cleanup; split would worsen helper-module LCOM to 0.762 |
 
+### 4.1 2026-12-21 Precision Batch Exemptions (ADR-0070)
+
+The nimtry precision batch applies two measured changes. First, LCOM findings
+are skipped for modules with fewer than five functions (`minLcomFunctions` in
+`src/gate/nimtry/solid_queries.nim`): a pairwise identifier-sharing ratio over
+two to four functions carries no cohesion signal and produced most of the
+remaining small-module findings. Second, the four cohesive modules below are
+registered in `[tcc_overrides]` with threshold 0.0 because their pairwise
+shared-identifier TCC is structurally low without indicating low cohesion, and
+`src/gate/gate_contract.nim` is registered in `[lcom_overrides]` with 1.0
+because it is a contract type and enum catalog with pure enum-family adapters.
+
+| Module | Metric | Rationale |
+|--------|--------|-----------|
+| `src/gate/gate_contract.nim` | LCOM 1.0 | Contract type/enum catalog plus pure enum-family adapters; adapters share types by signature, not body identifiers |
+| `src/core/fsm/proof_typestate.nim` | TCC | Distinct-type typestate transition constructors; each takes one state type and returns the next |
+| `src/core/trusted/solver_invocation.nim` | TCC | Solver option builder codec plus solver response classifier; two sides of one invocation contract |
+| `src/core/trusted/trust_authority_spec.nim` | TCC | Declarative trust authority tables with small state and kind classifiers |
+| `src/core/utils/axiom_clock.nim` | TCC | Overloaded wallSec/monoNs/tick for SystemClock and DeterministicClock distinct types plus constructors |
+
 ## 5. Anti-Theater Guarantee (§0.9)
 
 This document exists to make every override **explicitly documented and auditable**.

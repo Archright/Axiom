@@ -3,12 +3,12 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-21T03:19:47+09:00",
-  "total_violations": 355,
-  "unique_identities": 345,
+  "created": "2026-12-21T03:38:29+09:00",
+  "total_violations": 345,
+  "unique_identities": 335,
   "by_severity": {
     "warning": 283,
-    "error": 72
+    "error": 62
   },
   "violations": [
     {
@@ -505,23 +505,6 @@
       "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_d2_persist.nim:190 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
     },
     {
-      "id": "0d747ee2baaea28090ad3aba0e6bfddad58c90197a1f97407309498a76da801d",
-      "rule": "SECURITY-weak-hash",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/contracts/spec_runtime.nim",
-      "subject": "pattern:SECURITY-weak-hash",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/core/contracts/spec_runtime.nim:3 Weak hash algorithm import. Use checksums/sha2 instead."
-    },
-    {
       "id": "5c1df3a089c96ee9b6f30a764ebb7f2bb4473b3ecbefecd68cb0bba1ed346e28",
       "rule": "SAFETY-hardcoded-home",
       "family": "safety-forbidden-patterns",
@@ -556,23 +539,6 @@
       "detail": "[safety-forbidden-patterns] src/core/trusted/axiom_pragmas.nim:23 'include 'core/trusted/axiom_pragmas_types' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
     },
     {
-      "id": "08062089e9f27a50a5ec9d8b8f3ff2e054365c79755a80c0664c5f8f37294a70",
-      "rule": "SAFETY-hardcoded-home",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/trusted/debt_collector.nim",
-      "subject": "pattern:SAFETY-hardcoded-home",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/core/trusted/debt_collector.nim:9 hardcoded home directory path. Use getHomeDir() or getAxiomEnv(evHome)."
-    },
-    {
       "id": "102a42677c69b6e5894a3db50d7323492649fa0e8a63a109b12e9df4b6c6d89a",
       "rule": "SAFETY-include-guard",
       "family": "safety-forbidden-patterns",
@@ -588,23 +554,6 @@
         "occurrences": 3
       },
       "detail": "[safety-forbidden-patterns] src/core/trusted/ir_to_smt.nim:49 'include 'core/trusted/private/ir_to_smt_chunk1' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
-    },
-    {
-      "id": "617ccf3c90c769ab82d5d08187b803c5f656005092f54f36bd5a58558b628a0e",
-      "rule": "SECURITY-weak-hash",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/verifier/legislator.nim",
-      "subject": "pattern:SECURITY-weak-hash",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/core/verifier/legislator.nim:3 Weak hash algorithm import. Use checksums/sha2 instead."
     },
     {
       "id": "a4ddad881e60d231a83d4c8e79e3b153f65f425be7c7fa5f593a2c285a48dfc9",
@@ -707,23 +656,6 @@
         "occurrences": 1
       },
       "detail": "[safety-forbidden-patterns] src/gate/gateway.nim:1000 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
-    },
-    {
-      "id": "23551221eeb483d8060f6c0a3fabdb6a95c96474364484ee177e05bb9bd0f762",
-      "rule": "SAFETY-no-main-module-in-src",
-      "family": "safety-forbidden-patterns",
-      "file": "src/gate/handlers/architecture_handlers.nim",
-      "subject": "pattern:SAFETY-no-main-module-in-src",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[safety-forbidden-patterns] src/gate/handlers/architecture_handlers.nim:196 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "956f05736a0a9704dbadb85def1dfeb3d3feef43c16dbb8d84f7326209f0b6ed",
@@ -876,7 +808,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/verification/obligation/metrics_materializer.nim:81 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/verification/obligation/metrics_materializer.nim:97 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "5ebe18bfe19867835e203244f9431c434284891513adeed894edc4dd733a9d69",
@@ -893,7 +825,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/verification/orchestrator/healing_orchestrator.nim:603 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/verification/orchestrator/healing_orchestrator.nim:623 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "973bcf42ab928f9d5d5f29123915eb830a6f183f05b01b62f0728f16c997d374",
@@ -910,7 +842,7 @@
         "unit": "occurrences",
         "occurrences": 1
       },
-      "detail": "[safety-forbidden-patterns] src/verification/projections/effect_contract_projection.nim:312 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
+      "detail": "[safety-forbidden-patterns] src/verification/projections/effect_contract_projection.nim:316 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule."
     },
     {
       "id": "69eb8df1fc82901ade1f32c5cd691da31914855254ad560dac5f9b8058d25579",
@@ -5593,24 +5525,6 @@
       "detail": "[solid-ocp] src/verification/solver/proof_cache.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "04043eab7e577787bd0a07335879fcda91fe5e7a9c1e235ad37ea7a73e2cb98c",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/core/fsm/proof_typestate.nim",
-      "subject": "metric:tcc",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "tcc",
-        "observed": 0.27721088435374147,
-        "threshold": 0.3,
-        "direction": "lower_is_worse",
-        "unit": "TCC",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/core/fsm/proof_typestate.nim: TCC=0.27721088435374147 below threshold 0.3 (low cohesion — SRP violation)"
-    },
-    {
       "id": "ce4900d120cccf375645d9ca808ef8919cab2b96fbd0407e2d6c01dd1998591e",
       "rule": "SOLID",
       "family": "solid-srp",
@@ -5629,24 +5543,6 @@
       "detail": "[solid-srp] src/core/resilience/leanstral_validator.nim: LCOM=1.0 exceeds threshold 0.8 (low cohesion — SRP violation)"
     },
     {
-      "id": "78ba87b3357266faa665264539b5de9deda4599ba39771fbe8d1ecf17f4d7177",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/core/schema/schema_utils_types.nim",
-      "subject": "metric:lcom",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "lcom",
-        "observed": 0.9,
-        "threshold": 0.8,
-        "direction": "higher_is_worse",
-        "unit": "LCOM",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/core/schema/schema_utils_types.nim: LCOM=0.9 exceeds threshold 0.8 (low cohesion — SRP violation)"
-    },
-    {
       "id": "756b2f5ef7468ce2b4b2c24874fcb44c96eefe898b05cd3e89c41ef386bca4cd",
       "rule": "SOLID",
       "family": "solid-srp",
@@ -5663,78 +5559,6 @@
         "occurrences": 1
       },
       "detail": "[solid-srp] src/core/trusted/project_setup.nim: LCOM=1.0 exceeds threshold 0.8 (low cohesion — SRP violation)"
-    },
-    {
-      "id": "4d5ec1b3921f2105e8f01fd542a15c3d7dd90569ef07ef35171ccf97f3457a07",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/core/trusted/solver_invocation.nim",
-      "subject": "metric:tcc",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "tcc",
-        "observed": 0.2807017543859649,
-        "threshold": 0.3,
-        "direction": "lower_is_worse",
-        "unit": "TCC",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/core/trusted/solver_invocation.nim: TCC=0.2807017543859649 below threshold 0.3 (low cohesion — SRP violation)"
-    },
-    {
-      "id": "16e649fa8884d4be83d4b113700a3d0b0f3bac6e475c398456170ab7904e1eeb",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/core/trusted/trust_authority_spec.nim",
-      "subject": "metric:tcc",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "tcc",
-        "observed": 0.2222222222222222,
-        "threshold": 0.3,
-        "direction": "lower_is_worse",
-        "unit": "TCC",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/core/trusted/trust_authority_spec.nim: TCC=0.2222222222222222 below threshold 0.3 (low cohesion — SRP violation)"
-    },
-    {
-      "id": "3d0244db9c9ba28646dbfe28424f67eecbb63186f42399429424ab0ef4f83010",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/core/utils/axiom_clock.nim",
-      "subject": "metric:tcc",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "tcc",
-        "observed": 0.21428571428571427,
-        "threshold": 0.3,
-        "direction": "lower_is_worse",
-        "unit": "TCC",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/core/utils/axiom_clock.nim: TCC=0.21428571428571427 below threshold 0.3 (low cohesion — SRP violation)"
-    },
-    {
-      "id": "b29ba24e470aa95c80e7cbca213ec4d83726428b71e7d68c32c32d05be31d6f3",
-      "rule": "SOLID",
-      "family": "solid-srp",
-      "file": "src/gate/gate_contract.nim",
-      "subject": "metric:lcom",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "lcom",
-        "observed": 1.0,
-        "threshold": 0.8,
-        "direction": "higher_is_worse",
-        "unit": "LCOM",
-        "occurrences": 1
-      },
-      "detail": "[solid-srp] src/gate/gate_contract.nim: LCOM=1.0 exceeds threshold 0.8 (low cohesion — SRP violation)"
     },
     {
       "id": "4b4df5bd1d3b269d8145f80ebb8479dd4be769a9e57e3468cc26715b01d8c27f",
