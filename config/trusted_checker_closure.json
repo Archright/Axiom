@@ -3774,7 +3774,7 @@
     "src/verification/lean_lsp_compiler.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0fb05452e741d970d3a38ac7c4fff5cb43b30959"
+      "sha": "064eac33bc24b3d1885e7f4b5372349179e947a2"
     },
     "src/verification/lean_lsp_feedback.nim": {
       "mode": "100644",
@@ -3794,7 +3794,7 @@
     "src/verification/lean_lsp_protocol.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4c2da86fe0bc2fdfdc7cd6fd35e4f1828ea66de8"
+      "sha": "b0099c4ea8c45211bd58655991f267d7af7b8b57"
     },
     "src/verification/lean_lsp_tactic.nim": {
       "mode": "100644",
