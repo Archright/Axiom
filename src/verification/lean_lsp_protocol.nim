@@ -479,7 +479,12 @@ proc getAccumulatedAxiomDiagnosticsFor*(client: LeanLspClient; uri: string): seq
       if notif{"params"}{"uri"}.getStr("") == uri:
         for d in notif{"params"}{"diagnostics"}:
           let msg = d{"message"}.getStr("")
-          if "axioms" in msg or "depends on" in msg:
+          let strippedMsg = msg.strip()
+          let openBracket = strippedMsg.find('[')
+          let validReport = "does not depend on any axioms" in strippedMsg or
+            ("depends on axioms:" in strippedMsg and openBracket >= 0 and
+             strippedMsg.rfind(']') > openBracket)
+          if validReport:
             result.add(msg)
       else:
         remaining.add(notif)
