@@ -90,6 +90,9 @@ type
     pcrClaimNotBoolean = "CLAIM_NOT_BOOLEAN"
     pcrNoncanonicalClaimIr = "NONCANONICAL_CLAIM_IR"
     pcrClaimLaneNotEquipped = "CLAIM_LANE_NOT_EQUIPPED"
+    pcrUnsupportedClaimVersion = "UNSUPPORTED_CLAIM_VERSION"
+    pcrUnsupportedMultiTarget = "UNSUPPORTED_MULTI_TARGET"
+    pcrUnsupportedTargetMismatch = "UNSUPPORTED_TARGET_MISMATCH"
 
   PropositionInput* = object
     id*: string
@@ -319,18 +322,16 @@ proc crossCheckSubjectClaims(doc: PropositionsDocument): Result[string, string] 
       "\" != propositions subject.commit=\"" & doc.subjectCommit & "\"")
   ok(if envRepo.len > 0: envRepo else: doc.subjectRepository)
 
-const typedClaimLogic* = "axiom-ir-v1"
-  ## Claim-form logic name for canonical serialized IRExpr terms. It is
-  ## syntax-checked at intake but has no claim-form verification lane yet.
+const
+  typedClaimLogic* = "axiom-ir-v1"
+  structuredClaimLogic* = "axiom-claim-ir-v1"
+  ## Claim-form logic names for canonical serialized IRExpr terms. Both are
+  ## syntax-checked at intake but have no claim-form verification lane yet.
 
-func claimFormCapabilityReason(p: PropositionInput): PropositionCapabilityReason {.raises: [].} =
-  ## Claim-form intake remains INCAPABLE (never an adopted specification).
-  ## For `axiom-ir-v1`, classify the exact unsupported boundary instead of
-  ## returning the generic UNSUPPORTED_LOGIC. The typed IR parser/serializer
-  ## and type recomputation are the SAME implementation used by typed overlays.
-  if p.logic != typedClaimLogic:
-    return pcrUnsupportedLogic
-  let text = p.expression
+func classifyTypedIrExpr(text: string): PropositionCapabilityReason {.raises: [].} =
+  ## Shared exact classifier for canonical Bool IRExpr clauses. Returns
+  ## CLAIM_LANE_NOT_EQUIPPED when the expression is syntactically valid (the
+  ## lane itself is still unequipped), else the specific unsupported reason.
   if "forall" in text or "exists" in text:
     return pcrUnsupportedQuantifier
   if "boUnsupported" in text:
@@ -345,6 +346,67 @@ func claimFormCapabilityReason(p: PropositionInput): PropositionCapabilityReason
   if serializeIRExpr(expr) != text:
     return pcrNoncanonicalClaimIr
   pcrClaimLaneNotEquipped
+
+proc structuredClaimIrReason(p: PropositionInput): PropositionCapabilityReason {.raises: [].} =
+  ## Validates the closed JSON claim-IR schema for axiom-claim-ir-v1. A valid
+  ## claim remains capability-only (no lowering lane); version, target
+  ## cardinality/mismatch, and typed clause failures each get a specific code.
+  var raw: JsonNode
+  try:
+    raw = parseJson(p.expression)
+  except CatchableError:
+    return pcrMalformedClaimIr
+  if raw.isNil or raw.kind != JObject:
+    return pcrMalformedClaimIr
+  for key, _ in raw.pairs:
+    if key notin ["version", "targets", "pre", "post"]:
+      return pcrMalformedClaimIr
+  let version = raw{"version"}
+  if version.isNil or version.kind != JInt:
+    return pcrMalformedClaimIr
+  if version.getInt() != 1:
+    return pcrUnsupportedClaimVersion
+  let targets = raw{"targets"}
+  if targets.isNil or targets.kind != JArray or targets.len == 0:
+    return pcrMalformedClaimIr
+  var targetNames: seq[string] = @[]
+  for t in targets.items:
+    if t.kind != JString or t.getStr("").len == 0:
+      return pcrMalformedClaimIr
+    if t.getStr("") in targetNames:
+      return pcrMalformedClaimIr
+    targetNames.add(t.getStr(""))
+  if targetNames.len > 1:
+    return pcrUnsupportedMultiTarget
+  if targetNames[0] != p.target:
+    return pcrUnsupportedTargetMismatch
+  var clauseCount = 0
+  for field in ["pre", "post"]:
+    if not raw.hasKey(field):
+      continue
+    let clauses = raw.getOrDefault(field)
+    if clauses.isNil or clauses.kind != JArray:
+      return pcrMalformedClaimIr
+    for c in clauses.items:
+      if c.kind != JString or c.getStr("").len == 0:
+        return pcrMalformedClaimIr
+      let reason = classifyTypedIrExpr(c.getStr(""))
+      if reason != pcrClaimLaneNotEquipped:
+        return reason
+      inc clauseCount
+  if clauseCount == 0:
+    return pcrMalformedClaimIr
+  pcrClaimLaneNotEquipped
+
+proc claimFormCapabilityReason(p: PropositionInput): PropositionCapabilityReason {.raises: [].} =
+  ## Claim-form intake remains INCAPABLE (never an adopted specification).
+  ## Recognized logic names classify the exact unsupported boundary instead of
+  ## returning the generic UNSUPPORTED_LOGIC.
+  if p.logic == typedClaimLogic:
+    return classifyTypedIrExpr(p.expression)
+  if p.logic == structuredClaimLogic:
+    return structuredClaimIrReason(p)
+  pcrUnsupportedLogic
 
 proc resolvePropositionOverlays(doc: PropositionsDocument;
     catalog: ExternalSubjectRegistry; authoritativeSlug: string):

@@ -532,3 +532,81 @@ suite "claim-form typed IR capability reasons":
     let intake = intakeClaim("custom-logic", "f(x) == x", "unknown")
     check intake.incapableSeeds == @[("prop-1", pcrUnsupportedLogic)]
     check $intake.incapableSeeds[0].reason == "UNSUPPORTED_LOGIC"
+
+
+suite "structured claim IR (axiom-claim-ir-v1) reason codes":
+  proc intakeExpr(expression, caseName: string): PropositionIntake {.raises: [CatchableError].} =
+    let stateDir = freshStateDir("structured_claim_" & caseName)
+    createDir(stateDir)
+    let propsPath = stateDir / "props.json"
+    var raw = validPropositionsJson(claimForm = true)
+    raw["propositions"][0]["logic"] = %"axiom-claim-ir-v1"
+    raw["propositions"][0]["expression"] = %expression
+    writeFile(propsPath, pretty(raw))
+    let res = ingestPropositionsFile(propsPath, fixtureSpecDir, stateDir)
+    if res.isErr:
+      raise newException(AssertionDefect, "intake unexpectedly rejected: " & res.error)
+    result = res.get
+    removeDir(stateDir)
+
+  proc structuredExpr(claim: JsonNode): string =
+    $claim
+
+  test "schema-valid single-target structured claim is admitted as capability-only":
+    let expr = structuredExpr(%*{
+      "version": 1,
+      "targets": ["fixture_gate_subject::gateAccept"],
+      "pre": ["BIN(boLe,L(0),V(n:BV64))"],
+      "post": ["BIN(boEq,V(n:BV64),L(5))"]})
+    let intake = intakeExpr(expr, "good")
+    check intake.propositions[0].logic == "axiom-claim-ir-v1"
+    check intake.incapableSeeds == @[("prop-1", pcrClaimLaneNotEquipped)]
+    check $intake.incapableSeeds[0].reason == "CLAIM_LANE_NOT_EQUIPPED"
+    check intake.overlaySpecRelPaths.len == 0
+
+  test "multi-target and target-mismatch claims get specific target reasons":
+    let multi = structuredExpr(%*{
+      "version": 1,
+      "targets": ["fixture_gate_subject::gateAccept",
+                  "fixture_gate_subject::other"],
+      "post": ["BIN(boEq,V(n:BV64),L(5))"]})
+    let multiIntake = intakeExpr(multi, "multi")
+    check multiIntake.incapableSeeds == @[("prop-1", pcrUnsupportedMultiTarget)]
+    check $multiIntake.incapableSeeds[0].reason == "UNSUPPORTED_MULTI_TARGET"
+    let wrong = structuredExpr(%*{
+      "version": 1,
+      "targets": ["other::symbol"],
+      "post": ["BIN(boEq,V(n:BV64),L(5))"]})
+    let wrongIntake = intakeExpr(wrong, "wrong_target")
+    check wrongIntake.incapableSeeds == @[("prop-1", pcrUnsupportedTargetMismatch)]
+    check $wrongIntake.incapableSeeds[0].reason == "UNSUPPORTED_TARGET_MISMATCH"
+
+  test "version and malformed schema failures get distinct reasons":
+    let v2 = structuredExpr(%*{
+      "version": 2,
+      "targets": ["fixture_gate_subject::gateAccept"],
+      "post": ["BIN(boEq,V(n:BV64),L(5))"]})
+    check intakeExpr(v2, "v2").incapableSeeds == @[("prop-1", pcrUnsupportedClaimVersion)]
+    for bad in [
+      "{",
+      "[]",
+      structuredExpr(%*{"version": 1, "targets": []}),
+      structuredExpr(%*{"version": 1, "targets": ["fixture_gate_subject::gateAccept"],
+                         "post": ["BIN(boEq,V(n:BV64),L(5))"], "extra": true}),
+      structuredExpr(%*{"version": 1, "targets": ["fixture_gate_subject::gateAccept"]})]:
+      check intakeExpr(bad, "malformed").incapableSeeds ==
+        @[("prop-1", pcrMalformedClaimIr)]
+
+  test "each typed clause failure retains its specific IR reason":
+    for row in [
+      ("(forall ((n BV64)) true)", pcrUnsupportedQuantifier),
+      ("BIN(boUnsupported,L(0),L(1))", pcrUnsupportedClaimOperator),
+      ("BIN(boEq,V(n:BV64),L(5)) trailing", pcrMalformedClaimIr),
+      ("L(5)", pcrClaimNotBoolean),
+      ("BIN(boEq, V(n:BV64), L(5))", pcrNoncanonicalClaimIr)]:
+      let expr = structuredExpr(%*{
+        "version": 1,
+        "targets": ["fixture_gate_subject::gateAccept"],
+        "post": [row[0]]})
+      check intakeExpr(expr, "clause_" & $row[1]).incapableSeeds ==
+        @[("prop-1", row[1])]
