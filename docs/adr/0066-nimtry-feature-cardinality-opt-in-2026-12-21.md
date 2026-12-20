@@ -66,9 +66,9 @@ discovery; it is not a blanket waiver, and no test runner is deleted.
 
 `feature-cardinality` drops from 163 anchored findings to 0. The anchored
 nimtry ledger drops from 504 to 341 anchors (494 to 331 identities; warnings
-432 to 285 and errors 72 to 56). The debt reduction cap is lowered from 504 to
-341. The remaining ledger consists of the structural groups that still require
-explicit approval or real code repayment.
+432 to 269 and errors unchanged at 72). The debt reduction cap is lowered from
+504 to 341. The remaining ledger consists of the structural groups that still
+require explicit approval or real code repayment.
 
 ## Verification
 
