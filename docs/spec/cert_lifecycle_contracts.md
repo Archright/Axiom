@@ -788,3 +788,21 @@ therefore fails closure independently with `ccsIdentityDigestMismatch` (or
 the preceding deep-verification witness gate), even though the Ed25519
 attestation was re-signed. `certRed` remains non-promotion-eligible and
 excluded from VKD.
+
+## 12. Evidence capsule manifest digest wire
+
+`src/verification/cert_export.nim` implements the pure structural encoding and
+digest wire from `docs/spec/evidence_capsule_contract.md` sections 3.2 and 8:
+`capsuleDigest` (tag `capsule`), `certificateSetDigest` (tag
+`certificate-set`), and `modelBindingDigest` (tag `model-binding`) over the
+domain `axiom.evidence-capsule.v1` and the length-framed `enc` encoding, plus
+capsule-relative path normalization and structural manifest validation.
+
+`capsuleManifestProblem` fails closed on an unrecognized schema version,
+unexpected or missing manifest fields, malformed inventory entries or
+unsorted/duplicate paths, invalid certificate-set ordering or digest,
+unsupported required-axis floors, unresolved evidence references, mixed
+`modelBindingDigest` values, malformed toolchain/replay records, invalid
+`modelBindingDigest`, and any `capsuleDigest` recompute mismatch. Signature
+verification (section 5.5) remains separate: a non-null `signature` is refused
+by this structural validator rather than accepted without verification.
