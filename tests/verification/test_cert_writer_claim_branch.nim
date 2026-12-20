@@ -144,6 +144,7 @@ proc main() =
   try:
     removeDir(negTmp)
   except CatchableError:
+    # axiom:best-effort(cleanup of a temp directory from an earlier run; outcome asserted below)
     discard
   discard existsOrCreateDirOpt(negTmp)
   let dclaim = disprovedClaim()
@@ -187,6 +188,7 @@ proc main() =
   try:
     removeDir(negTmp)
   except CatchableError:
+    # axiom:best-effort(temp dir teardown is cleanup; test outcome already asserted above)
     discard
   try:
     removeDir(tmp)
