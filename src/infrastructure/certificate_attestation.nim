@@ -251,6 +251,32 @@ proc signCertificatePayload*(certNode: JsonNode): Result[AttestedSignature, stri
   except CatchableError as e:
     err("attestation: signing failed: " & e.msg)
 
+proc signAttestationMessage*(message: string): Result[AttestedSignature, string] {.raises: [], axiomDecision.} =
+  ## Deterministic Ed25519 signature over an arbitrary domain-separated
+  ## message using the existing pinned Axiom attestation key. Same honesty
+  ## boundary as certificates: integrity-only, not producer authentication.
+  try:
+    let kp = keyPairForAttestation()
+    let sig = sign(message, kp)
+    var sigHex = ""
+    for b in sig:
+      sigHex.add(toHex(byte(b), 2).toLowerAscii())
+    ok(AttestedSignature(publicKeyId: AxiomAttestationPublicKeyId, signature: sigHex))
+  except CatchableError as e:
+    err("attestation: message signing failed: " & e.msg)
+
+func verifyAttestationMessage*(message, publicKeyId, signatureHex: string): bool {.raises: [], axiomDecision.} =
+  ## Verify one domain-separated message signature against the pinned public
+  ## key. Key id must match the content-addressed id and the signature must be
+  ## a 128-char hex Ed25519 signature.
+  if publicKeyId != AxiomAttestationPublicKeyId:
+    return false
+  if signatureHex.len != 128:
+    return false
+  let sig = hexToBytes(signatureHex, 64)
+  let pub = hexToBytes(AxiomAttestationPublicKeyHex, 32)
+  verify(message, sig, pub)
+
 proc verifyCertificateAttestation*(certNode: JsonNode): Result[void, string] {.raises: [], axiomDecision(id = "DECISION-0663", reason = "Fail-closed attestation verification: absent block passes for legacy certs, present-but-invalid fails the trust-closure stage; prevents re-signed payloads and key-roll confusion", adr = "docs/adr/0016-r4-promotion-eligibility.md", introduced = "v33").} =
   ## Verify a certificate's attestation block.
   ##
