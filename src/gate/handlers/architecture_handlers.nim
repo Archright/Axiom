@@ -192,25 +192,3 @@ proc handleRefactoringSafetyGate*(ctx: GateContext): bool {.nimcall, gcsafe, rai
     result = false
 
 #.pop.
-
-when isMainModule:
-  echo "Architecture handlers loaded: 10 handlers registered"
-  let dummyCtx = GateContext(repoRoot: ".", stagedFiles: @[])
-  let handlers = [
-    ("import-encapsulation", handleImportEncapsulationGate),
-    ("dependency-cycle", handleDependencyCycleGate),
-    ("contract-violation", handleContractViolationGate),
-    ("layer-violation", handleLayerViolationGate),
-    ("circular-dependency", handleCircularDependencyGate),
-    ("dead-code", handleDeadCodeGate),
-    ("unused-import", handleUnusedImportGate),
-    ("module-structure", handleModuleStructureGate),
-    ("api-stability", handleApiStabilityGate),
-    ("refactoring-safety", handleRefactoringSafetyGate),
-  ]
-  for i in 0 ..< handlers.len:
-    let name = handlers[i][0]
-    let h = handlers[i][1]
-    let ok = h(dummyCtx)
-    echo &"  {name}: {ok}"
-    echo &"  {name}: {ok}"

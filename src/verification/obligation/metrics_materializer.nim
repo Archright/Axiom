@@ -21,7 +21,7 @@
 ##
 ## This module is internal tooling, not a public product surface.
 
-import std/[json, os]
+import std/[json, os, osproc, strutils]
 import core/trusted/axiom_pragmas
 import core/types/results
 import core/utils/io_utils
@@ -78,14 +78,13 @@ proc materializeObligationMetrics*(): Result[void, string] {.axiomDecision, axio
   ## (`logs/ax_proof_state.json` relative to the working directory).
   return materializeObligationMetricsFromReport(joinPath("logs", "ax_proof_state.json"))
 
-when isMainModule:
+proc main() =
   ## Executable entry point for the terminal measurement projection.
   ##
   ## Used by readiness_start_gate as a subprocess (the gate layer must not
   ## import verification/* directly — it shells out to this I/O-boundary tool).
   ## Exit codes follow MEAS-3b fail-open semantics: any projection failure is a
   ## non-zero exit but NEVER disturbs the caller's product verdict.
-  import std/[osproc, strutils]
   # axiomIoBoundary
   var reportPath = joinPath("logs", "ax_proof_state.json")
   if paramCount() >= 1:
@@ -94,3 +93,6 @@ when isMainModule:
   if r.isErr:
     quit(1)
   quit(0)
+
+when isMainModule:
+  main()

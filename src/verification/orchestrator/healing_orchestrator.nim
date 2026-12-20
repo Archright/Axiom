@@ -600,7 +600,7 @@ proc runHealingPipeline*(repoRoot: string; selfTest: bool = false): int
 
 # ─── CLI Entry Point ────────────────────────────────────────────────────────
 
-when isMainModule:
+proc main() =
   # Debug mode: print diagnostics to stderr but exit 0
   let debugMode = fileExists(findRepoRoot() / ".axiom" / "debug_mode_on")
 
@@ -619,5 +619,8 @@ when isMainModule:
     quit(0)
 
   quit(exitCode)
+
+when isMainModule:
+  main()
 
 {.pop.}
