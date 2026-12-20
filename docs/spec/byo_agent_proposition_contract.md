@@ -202,15 +202,24 @@ The intake retains the input proposition and seeds exactly one `INCAPABLE`
 reason for it. Existing lane-form behavior and unknown-logic
 `UNSUPPORTED_LOGIC` remain unchanged.
 
-| `axiom-ir-v1` expression class | Reason code | Meaning |
-|---|---|---|
-| canonical, complete, Bool-typed `IRExpr` using supported operators | `CLAIM_LANE_NOT_EQUIPPED` | syntax is recognized; no claim-form dispatch/adoption path exists |
-| contains `forall` or `exists` | `UNSUPPORTED_QUANTIFIER` | `axiom_ir` has no quantifier node |
-| contains `boUnsupported` | `UNSUPPORTED_CLAIM_OPERATOR` | explicit unsupported IR operator |
-| not a complete parse (including trailing tokens) | `MALFORMED_CLAIM_IR` | rejected before type/serialization checks |
-| complete expression is not Bool-typed | `CLAIM_NOT_BOOLEAN` | claims must be Boolean |
-| complete Bool expression does not round-trip byte-identically through `serializeIRExpr` | `NONCANONICAL_CLAIM_IR` | canonical IR serialization is required |
-| any other `logic` name | `UNSUPPORTED_LOGIC` | logic is not recognized by this intake version |
+`axiom-ir-v1` expression classes, in classification order:
+
+- A canonical, complete, Bool-typed `IRExpr` using supported operators maps to
+  `CLAIM_LANE_NOT_EQUIPPED`: the syntax is recognized, but no claim-form
+  dispatch or adoption path exists.
+- An expression containing `forall` or `exists` maps to
+  `UNSUPPORTED_QUANTIFIER`: `axiom_ir` has no quantifier node.
+- An expression containing `boUnsupported` maps to
+  `UNSUPPORTED_CLAIM_OPERATOR`: this is an explicit unsupported IR operator.
+- An expression that is not a complete parse (including trailing tokens) maps
+  to `MALFORMED_CLAIM_IR`, before the type and serialization checks.
+- A complete expression that is not Bool-typed maps to `CLAIM_NOT_BOOLEAN`:
+  claims must be Boolean.
+- A complete Bool expression that does not round-trip byte-identically through
+  `serializeIRExpr` maps to `NONCANONICAL_CLAIM_IR`: canonical IR serialization
+  is required.
+- Any other `logic` name maps to `UNSUPPORTED_LOGIC`: the logic is not
+  recognized by this intake version.
 
 The parser, type recomputation, and canonical serializer are the existing
 `axiom_ir` functions used by typed overlay ingestion (ADR-0061), not a new SMT
