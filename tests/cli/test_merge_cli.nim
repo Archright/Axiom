@@ -4133,3 +4133,67 @@ suite "adjudicateRotation -- Amendment A29 rotation companions (debt-resolution 
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+
+suite "adjudicateRotation -- Amendment A30 rotation companions (Lean sorry gate)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/core/judge/lean_replay.nim",
+    "100644 blob b02\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/core/judge/lean_replay.nim",
+    "100644 blob a02\tsrc/cli/merge_cli.nim")
+  let a30Companions = @[
+    "docs/spec/lean_sorry_gate.md",
+    "tests/unit/lean_replay_sorry_gate_test.nim"]
+  let a30Delta = @[
+    "config/trusted_checker_closure.json",
+    "src/core/judge/lean_replay.nim",
+    "src/cli/merge_cli.nim",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "tests/cli/test_merge_cli.nim"] & a30Companions
+
+  test "the A30 Lean sorry-gate delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a30Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A30 leaves same-directory and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "tests/unit/lean_replay_sorry_gate_test_v2.nim",
+      "docs/spec/lean_sorry_gate_v2.md",
+      "tests/unit/lean_replay_extra_test.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a30Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A30 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a30Companions & @["tests/unit/lean_replay_extra_test.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A30 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a30Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1
