@@ -214,5 +214,4 @@ proc main() =
   if failed > 0:
     quit(1)
 
-when isMainModule:
-  main()
+main()

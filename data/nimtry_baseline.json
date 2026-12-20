@@ -3,12 +3,12 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-20T19:30:12+09:00",
-  "total_violations": 665,
-  "unique_identities": 642,
+  "created": "2026-12-20T20:37:47+09:00",
+  "total_violations": 633,
+  "unique_identities": 610,
   "by_severity": {
-    "warning": 531,
-    "error": 134
+    "warning": 512,
+    "error": 121
   },
   "violations": [
     {
@@ -248,210 +248,6 @@
         "occurrences": 1
       },
       "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/counterexample_replay.nim::subjectInputsDigestFrom; src/verification/rust_replay_adapter.nim::subjectInputsDigestFrom"
-    },
-    {
-      "id": "34a8cce02af011c744aad97d1db80016e139b80d10129167d155f216d8509c2f",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::buildHintFromNode; src/verification/orchestrator/private/healing_orchestrator_part1.nim::buildHintFromNode",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::buildHintFromNode; src/verification/orchestrator/private/healing_orchestrator_part1.nim::buildHintFromNode"
-    },
-    {
-      "id": "cb1ef5f45d6ba4c93aff6531f03fa6131536d5051b0ac1a79f46039d72ef875e",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::containsLineNumber; src/verification/orchestrator/private/healing_orchestrator_part1.nim::containsLineNumber",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::containsLineNumber; src/verification/orchestrator/private/healing_orchestrator_part1.nim::containsLineNumber"
-    },
-    {
-      "id": "0306424bd72ae4bbbaf6eabb9abd28377806094974f8f74b8e31d9cccdaca24b",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::containsVariableName; src/verification/orchestrator/private/healing_orchestrator_part1.nim::containsVariableName",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::containsVariableName; src/verification/orchestrator/private/healing_orchestrator_part1.nim::containsVariableName"
-    },
-    {
-      "id": "9128655cd6b9774c004980db3b1e6db34b375f63e87bbaf8fbc61c47f1fc4d41",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::extractFailingNodes; src/verification/orchestrator/private/healing_orchestrator_part1.nim::extractFailingNodes",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::extractFailingNodes; src/verification/orchestrator/private/healing_orchestrator_part1.nim::extractFailingNodes"
-    },
-    {
-      "id": "7af122111edfaabbe50808aab0ed86d904013fc976928efaefe50b319b245cbd",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::extractSymbols; src/verification/orchestrator/private/healing_orchestrator_part1.nim::extractSymbols",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::extractSymbols; src/verification/orchestrator/private/healing_orchestrator_part1.nim::extractSymbols"
-    },
-    {
-      "id": "ed53a62eed42422840698e4770a0438f0e51c5ac823266214ffa34294db9f244",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::isVacuous; src/verification/orchestrator/private/healing_orchestrator_part1.nim::isVacuous",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::isVacuous; src/verification/orchestrator/private/healing_orchestrator_part1.nim::isVacuous"
-    },
-    {
-      "id": "fb3fec26fbea626022453734a666054f3c848a30b9c2f1a7cc41fa719bd15405",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::loadProofState; src/verification/orchestrator/private/healing_orchestrator_part1.nim::loadProofState",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::loadProofState; src/verification/orchestrator/private/healing_orchestrator_part1.nim::loadProofState"
-    },
-    {
-      "id": "793bde2809fde1659e8144ced4403b589fd65fada2722997d859d7e7971e7856",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::loadVaultState; src/verification/orchestrator/private/healing_orchestrator_part1.nim::loadVaultState",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::loadVaultState; src/verification/orchestrator/private/healing_orchestrator_part1.nim::loadVaultState"
-    },
-    {
-      "id": "7eaf1d4a36e6d411b756b31748ef98061958481bfec55206ab3ce0257479d567",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::runHealingPipeline; src/verification/orchestrator/private/healing_orchestrator_part2.nim::runHealingPipeline",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::runHealingPipeline; src/verification/orchestrator/private/healing_orchestrator_part2.nim::runHealingPipeline"
-    },
-    {
-      "id": "1b7e292e748952b28a9b221b6da39bbb0dd6092279ebcc46348945bd268107e9",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::validateBinding; src/verification/orchestrator/private/healing_orchestrator_part1.nim::validateBinding",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::validateBinding; src/verification/orchestrator/private/healing_orchestrator_part1.nim::validateBinding"
-    },
-    {
-      "id": "3b2b1877c7a8ef9c3b32e66aff3e669a3177ad00f0b8c2466286c936fbec513d",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::validateEntropy; src/verification/orchestrator/private/healing_orchestrator_part1.nim::validateEntropy",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::validateEntropy; src/verification/orchestrator/private/healing_orchestrator_part1.nim::validateEntropy"
-    },
-    {
-      "id": "78361d83d0fc79e220b514587264a3934c836692dfd8183c8907cae4a366594d",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "duplicate:src/verification/orchestrator/healing_orchestrator.nim::writeFailure; src/verification/orchestrator/private/healing_orchestrator_part1.nim::writeFailure",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/orchestrator/healing_orchestrator.nim::writeFailure; src/verification/orchestrator/private/healing_orchestrator_part1.nim::writeFailure"
     },
     {
       "id": "71e511f202d3a7bd47b56d3cddc199bdd03857646f1243df23c6332235170eab",
@@ -3242,23 +3038,6 @@
       "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/core_invariant_gate_feature_test.nim:76 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
     },
     {
-      "id": "0f0a1121a0574f3c1fbb2260b0bd8bb771592b596d54efa76f1a6b9e1913262a",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/gateway/healing_orchestrator_test.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/healing_orchestrator_test.nim:147 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
       "id": "39b92c53b3343a74e8d053446f51ba18a0133ed5a76d0f9e07d6565c3f811e4d",
       "rule": "HYGIENE-when-isMainModule-in-test",
       "family": "hygiene-when-isMainModule-in-test",
@@ -3342,278 +3121,6 @@
         "occurrences": 2
       },
       "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/orphan_probe_gate.nim:2 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "c56701d86002fa3e5440349376305a975e259c6d05cc733911bfce4b76e2881a",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/obligation_lowering_smt_let_test.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/obligation_lowering_smt_let_test.nim:295 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "34352bc1e7aa94a926feb9d4f568ae484e64ef1191ec91aad82fce5b76bd2905",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/proof_state_machine_test.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/proof_state_machine_test.nim:372 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "807169e31847cfb9f513d2ee2a81081ee470b388caf2abc5e77818379d57b28c",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_completeness_binding.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_completeness_binding.nim:343 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "2268461940b14174e6db695779dfe8ead5f91d579154baa347087577452b8c60",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_d2_persist.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_d2_persist.nim:190 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "4cf385e0d937592db8ed4f7f706d10f615716eb39cb301317d851fe2caae9e22",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_adapters.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_adapters.nim:195 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "0e77beed513ad84424c62d5a8ceba52c4dcb1df7d411881f1f082a4da8b68b64",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_execution_ledger.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_execution_ledger.nim:217 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "686d1a90db6a7c62feeee82a6c918ece93e604568450fe6b2bd54cdfd9dba420",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_ir.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_ir.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "be6fdb85ac852305fea1645d61fa2e7bb7358a532d8c5ece2f60a64bddc690b6",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_metrics.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_metrics.nim:138 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "0f6ffeacb8f9063f6d77d11cea2ee3c733b884ef1f0eaa1ef6bc19938caf2045",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_proximity_score_canonical_spike.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_proximity_score_canonical_spike.nim:77 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "a81c4bbf7f062a4dff388fcaa667525b69f0026b5b1cd56c8d0b3683d3eb0e05",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_rule_suite_bypass_ledger.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_rule_suite_bypass_ledger.nim:685 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "9ee5bb708ecb61c486df5584818917772c638c07507a47920f2099ede08f1bf4",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_scope_lock_rust.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_rust.nim:417 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "0bb11a22b2e049cfcfad9ecb55319d0323a18088ecda5c8214cdc90f0146ec2f",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_scope_lock_signature_binding.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_signature_binding.nim:422 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "11586fc314946a2d5828426cce15ccecc57b35717fadd48931dd3a8992253caa",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_type_registry_drift.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_type_registry_drift.nim:47 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "8e1b1772d7f8395166fd8985d7580738d22873989ef64e10aa83a70af1c8a4e4",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_wpj2_cde.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_cde.nim:360 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "a5ff501a089028fd8fe012930f30f7dfebbedb81e46343014e119a71db0120df",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_wpj2_phaseb.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_phaseb.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
-    },
-    {
-      "id": "f1b09a6fbf839de8d23f4b30989cf867a06d6f43b62ca0904ad6c68ffa9830a3",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "family": "hygiene-when-isMainModule-in-test",
-      "file": "tests/unit/test_wpj4_ladder.nim",
-      "subject": "when-isMainModule",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj4_ladder.nim:509 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim"
     },
     {
       "id": "cc4f2a3862a1ad6943f5409e03bb526301fbab65bebe31a73bd4467e9209dd97",
@@ -6231,24 +5738,6 @@
       "detail": "[soc-surface-area] src/verification/orchestrator/healing_orchestrator.nim:363 function runSelfTest spans 159 effective SLOC (max 150)"
     },
     {
-      "id": "b5720787557700334510c8a42050ae1e4d5da7b244c10c910d9a138f94733726",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/orchestrator/private/healing_orchestrator_part1.nim",
-      "subject": "function:runSelfTest@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 187.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/orchestrator/private/healing_orchestrator_part1.nim:415 function runSelfTest spans 187 effective SLOC (max 150)"
-    },
-    {
       "id": "46258a56b22a5f673d7425833d1e22ed8c2a60954ec298ea239a0530e79bd055",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -6527,23 +6016,6 @@
         "occurrences": 1
       },
       "detail": "[solid-forbidden-calls] src/verification/orchestrator/healing_orchestrator.nim:214:34 calls concrete backend z3ExecPersistent from src/verification/orchestrator/healing_orchestrator.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "22037b46eb59d5f5d7bf49306838d849b9206bb70c462a1e8e073022ee943871",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/orchestrator/private/healing_orchestrator_part1.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/verification/orchestrator/private/healing_orchestrator_part1.nim:250:34 calls concrete backend z3ExecPersistent from src/verification/orchestrator/private/healing_orchestrator_part1.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
     },
     {
       "id": "66f84b02307a15ecf022ae66c6cd672c8f59bc16d53126847c4c1a26726c9c91",
@@ -9893,13 +9365,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 15.0,
+        "observed": 14.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'GateResult' defined in 15 files: src/core/gate/artifact_manifest.nim, src/core/gate/gate_context.nim, src/core/gates/gate_types.nim, src/gate/dag_executor.nim, src/gate/framework/gate_macro.nim, src/gate/framework/hermetic_runner.nim, src/gate/gate_contract.nim, src/gate/lib/runner_common.nim, src/gate/runners/golden_master_gate.nim, src/gate/runners/immunity_gate.nim, src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim, src/verification/orchestrator/healing_orchestrator.nim, src/verification/orchestrator/private/healing_orchestrator_part1.nim"
+      "detail": "[ssot-type-duplication] Type 'GateResult' defined in 14 files: src/core/gate/artifact_manifest.nim, src/core/gate/gate_context.nim, src/core/gates/gate_types.nim, src/gate/dag_executor.nim, src/gate/framework/gate_macro.nim, src/gate/framework/hermetic_runner.nim, src/gate/gate_contract.nim, src/gate/lib/runner_common.nim, src/gate/runners/golden_master_gate.nim, src/gate/runners/immunity_gate.nim, src/gate/runners/semantic_boundary_guard.nim, src/gate/runners/unified_gate_runner.nim, src/gate/runners/unified_gate_runner_types.nim, src/verification/orchestrator/healing_orchestrator.nim"
     },
     {
       "id": "3ebbee84db960e751840b1ceb8d61c8ca7b9aedbbdc39bd184af92c67749f790",
@@ -10973,13 +10445,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 3.0,
+        "observed": 2.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'ValidationReport' defined in 3 files: src/gate/runners/policy_validator.nim, src/verification/orchestrator/healing_orchestrator.nim, src/verification/orchestrator/private/healing_orchestrator_part1.nim"
+      "detail": "[ssot-type-duplication] Type 'ValidationReport' defined in 2 files: src/gate/runners/policy_validator.nim, src/verification/orchestrator/healing_orchestrator.nim"
     },
     {
       "id": "9b81ae9b9681e624999309bacfd5ba01cb7a7fc0e3a4b7d0c3ab096ba7873a2c",
@@ -10991,13 +10463,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "definition_files",
-        "observed": 4.0,
+        "observed": 3.0,
         "threshold": 1.0,
         "direction": "higher_is_worse",
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'GateVerdict' defined in 4 files: src/gate/runners/proof_universe_lock_gate.nim, src/verification/accounting/run_accounting.nim, src/verification/orchestrator/healing_orchestrator.nim, src/verification/orchestrator/private/healing_orchestrator_part1.nim"
+      "detail": "[ssot-type-duplication] Type 'GateVerdict' defined in 3 files: src/gate/runners/proof_universe_lock_gate.nim, src/verification/accounting/run_accounting.nim, src/verification/orchestrator/healing_orchestrator.nim"
     },
     {
       "id": "7fe1bcea5d754ad0c1bff26917b9801fe67718a4349559a451846714a771fa71",
@@ -11088,24 +10560,6 @@
         "occurrences": 1
       },
       "detail": "[ssot-type-duplication] Type 'NoObligationProvenance' defined in 2 files: src/verification/obligation/no_obligation_provenance.nim, src/verification/obligation/verification_decision_authority.nim"
-    },
-    {
-      "id": "a0e19544602407d23f685a4c53dfef8a435c2ddb4ea633f70737488f20298182",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "type:HintCandidate",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 2.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'HintCandidate' defined in 2 files: src/verification/orchestrator/healing_orchestrator.nim, src/verification/orchestrator/private/healing_orchestrator_part1.nim"
     }
   ]
 }

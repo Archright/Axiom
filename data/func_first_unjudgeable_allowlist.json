@@ -90,18 +90,6 @@
       "file": "src/verification/batch_uap/deterministic_scheduler.nim",
       "detail_key": "module",
       "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
-    },
-    {
-      "fingerprint": "aaab090621b290cbaf5fa63da9d06ec7fda03d07f53cb995758569eeb170751c",
-      "file": "src/verification/orchestrator/private/healing_orchestrator_part1.nim",
-      "detail_key": "module",
-      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
-    },
-    {
-      "fingerprint": "06cfd256f79f56bd04c52f1175d43db01c93be2b14994381cff5432a835b36a6",
-      "file": "src/verification/orchestrator/private/healing_orchestrator_part2.nim",
-      "detail_key": "module",
-      "reason": "pre-existing full-src standalone probe failure discovered when expanding scope from src/core to src; verified R2 debt"
     }
   ]
 }

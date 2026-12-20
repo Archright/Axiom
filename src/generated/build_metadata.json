@@ -1212,8 +1212,6 @@
     "verification/observed_audit_contract.nim",
     "verification/orchestrator.nim",
     "verification/orchestrator/healing_orchestrator.nim",
-    "verification/orchestrator/private/healing_orchestrator_part1.nim",
-    "verification/orchestrator/private/healing_orchestrator_part2.nim",
     "verification/pipeline_core_runner.nim",
     "verification/pipeline_core_runner_part1.nim",
     "verification/pipeline_core_runner_part2.nim",

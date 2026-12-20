@@ -192,5 +192,4 @@ proc main() =
   else:
     echo "  ALL PASSED"
 
-when isMainModule:
-  main()
+main()
