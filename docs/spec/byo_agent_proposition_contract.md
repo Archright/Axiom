@@ -190,3 +190,31 @@ BYO 흐름의 workflow는 두 Job으로 분리되며, 권한은 최소로 쪼개
 - NOT a claim-content verification mechanism — claim-form(`logic`+`expression`)의 **내용은 v1에서 검증되지 않는다**; 수용된 선언은 `INCAPABLE{UNSUPPORTED_LOGIC}`으로 정직 기록될 뿐이며, 어떤 증거·판정을 생산하지 않는다(§3).
 - NOT a statement about the subject - `INCAPABLE` is an intake/dispatch **fact** that a proposition was not verifiable in this engine version, not a verdict on the quality/safety of the subject code; an all-INCAPABLE run's exit 1 (INCONCLUSIVE) also does not mean "the subject is unsafe" (§8).
 - NOT a public open-access commitment — private 동안의 `AXIOM_READ_TOKEN` 요구와 임의 외부 고객 개방은 별도 결정이다(§10).
+
+
+## 14. Claim-form typed IR capability reasons (2026-12-20)
+
+This amendment supersedes the generic-`UNSUPPORTED_LOGIC` wording in sections
+2, 3, 11 and 13 **only for** `logic = "axiom-ir-v1"`. Claim-form remains
+capability-only: it does not install an overlay, does not adopt a proposition,
+does not run a verification lane, and cannot yield `PROVED` or `DISPROVED`.
+The intake retains the input proposition and seeds exactly one `INCAPABLE`
+reason for it. Existing lane-form behavior and unknown-logic
+`UNSUPPORTED_LOGIC` remain unchanged.
+
+| `axiom-ir-v1` expression class | Reason code | Meaning |
+|---|---|---|
+| canonical, complete, Bool-typed `IRExpr` using supported operators | `CLAIM_LANE_NOT_EQUIPPED` | syntax is recognized; no claim-form dispatch/adoption path exists |
+| contains `forall` or `exists` | `UNSUPPORTED_QUANTIFIER` | `axiom_ir` has no quantifier node |
+| contains `boUnsupported` | `UNSUPPORTED_CLAIM_OPERATOR` | explicit unsupported IR operator |
+| not a complete parse (including trailing tokens) | `MALFORMED_CLAIM_IR` | rejected before type/serialization checks |
+| complete expression is not Bool-typed | `CLAIM_NOT_BOOLEAN` | claims must be Boolean |
+| complete Bool expression does not round-trip byte-identically through `serializeIRExpr` | `NONCANONICAL_CLAIM_IR` | canonical IR serialization is required |
+| any other `logic` name | `UNSUPPORTED_LOGIC` | logic is not recognized by this intake version |
+
+The parser, type recomputation, and canonical serializer are the existing
+`axiom_ir` functions used by typed overlay ingestion (ADR-0061), not a new SMT
+truth source. The classification order is the table order above. The result is
+an intake capability fact only (`attempted=false`, `verdict=null`); it never
+constitutes subject binding, evidence, adoption, or a proof verdict. Multiple
+or relational targets remain outside this schema-v2 scalar-target lane.

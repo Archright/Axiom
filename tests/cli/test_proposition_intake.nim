@@ -491,3 +491,44 @@ suite "loadExternalSubjectRegistry overlayDir shadow-merge":
     let res = loadExternalSubjectRegistry(fixtureSpecDir, overlayDir = overlayDir)
     check not res.ok
     check res.error.contains("same-precedence")
+
+
+suite "claim-form typed IR capability reasons":
+  proc intakeClaim(logic, expression, caseName: string): PropositionIntake {.raises: [CatchableError].} =
+    let stateDir = freshStateDir("typed_claim_" & caseName)
+    createDir(stateDir)
+    let propsPath = stateDir / "props.json"
+    var raw = validPropositionsJson(claimForm = true)
+    raw["propositions"][0]["logic"] = %logic
+    raw["propositions"][0]["expression"] = %expression
+    writeFile(propsPath, pretty(raw))
+    let res = ingestPropositionsFile(propsPath, fixtureSpecDir, stateDir)
+    if res.isErr:
+      raise newException(AssertionDefect, "intake unexpectedly rejected: " & res.error)
+    result = res.get
+    removeDir(stateDir)
+
+  test "canonical typed IR is admitted but claim lane is explicitly unequipped":
+    let intake = intakeClaim("axiom-ir-v1", "BIN(boEq,V(n:BV64),L(5))", "good")
+    check intake.propositions.len == 1
+    check intake.propositions[0].id == "prop-1"
+    check intake.propositions[0].form == pfClaim
+    check intake.overlaySpecRelPaths.len == 0
+    check intake.incapableSeeds == @[("prop-1", pcrClaimLaneNotEquipped)]
+    check $intake.incapableSeeds[0].reason == "CLAIM_LANE_NOT_EQUIPPED"
+
+  test "typed IR unsupported and malformed forms receive specific reason codes":
+    for row in [
+      ("(forall ((n BV64)) true)", pcrUnsupportedQuantifier),
+      ("BIN(boUnsupported,L(0),L(1))", pcrUnsupportedClaimOperator),
+      ("BIN(boEq,V(n:BV64),L(5)) trailing", pcrMalformedClaimIr),
+      ("L(5)", pcrClaimNotBoolean),
+      ("BIN(boEq, V(n:BV64), L(5))", pcrNoncanonicalClaimIr)]:
+      let intake = intakeClaim("axiom-ir-v1", row[0], $row[1])
+      check intake.incapableSeeds == @[("prop-1", row[1])]
+      check intake.overlaySpecRelPaths.len == 0
+
+  test "unknown logic keeps generic UNSUPPORTED_LOGIC and lane form is unchanged":
+    let intake = intakeClaim("custom-logic", "f(x) == x", "unknown")
+    check intake.incapableSeeds == @[("prop-1", pcrUnsupportedLogic)]
+    check $intake.incapableSeeds[0].reason == "UNSUPPORTED_LOGIC"
