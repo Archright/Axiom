@@ -264,7 +264,7 @@ proc attachWorkUnitIdentity(
 
 type CertificateWriteObserver* = proc(unitId, commitId, body, journalDigest: string) {.raises: [], gcsafe, tags: [].}
 
-proc validateNegativeWitness(verifiedClaim: Option[VerifiedClaim];
+func validateNegativeWitness(verifiedClaim: Option[VerifiedClaim];
     counterExample: seq[string]) {.raises: [CatchableError].} =
   ## Negative certificate consistency gate: a clDisproved claim must carry the
   ## schema-valid replay-agreed PROPOSITION_DISPROVED witness that justifies
