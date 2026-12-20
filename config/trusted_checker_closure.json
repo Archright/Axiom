@@ -3184,7 +3184,7 @@
     "src/infrastructure/certificate_attestation.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f1ab06933dc4147e9eb440af0cafaabe53371a30"
+      "sha": "4c6a349e2b90f742c3497be95f4e21130f8a46d1"
     },
     "src/infrastructure/evidence_artifact_io.nim": {
       "mode": "100644",
