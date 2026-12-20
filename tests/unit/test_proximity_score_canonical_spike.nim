@@ -74,63 +74,62 @@ proc materializeCompletenessFor(fd: IRFuncDef; sourcePath: string) =
     readFile(sourcePath), contentCarried = false)
   discard saveCompletenessEvidenceDual(key, fd, capture, evidence)
 
-when isMainModule:
-  let fd = proximityFuncDef()
-  let rendered = renderLeanForFuncDef(fd)
-  doAssert rendered.len > 0
-  doAssert "by_cases" in rendered
-  doAssert "Int.ediv_le_self" in rendered
-  let sourcePath = "src/core/topology/topology_dependency.nim"
-  materializeCompletenessFor(fd, sourcePath)
-  let bound = measureParseBoundComponents(readFile(sourcePath), "proximityScore")
-  doAssert bound.eaAgreed, bound.eaDetail
-  let r = executeCanonicalVerification(fd, sourcePath, "proximityScore",
-    parseBound = bound)
-  doAssert r.success
-  doAssert r.verdict == vdVerified
-  doAssert r.evidence == "lean_kernel_accepted"
-  doAssert r.canonicalEvidence.isSome
-  let e = r.canonicalEvidence.get()
-  ## Phase 1A: the sealed evidence carries the authenticated strict binding
-  ## identity (the dual-write above landed a measurable capture).
-  doAssert cleCompletenessEvidenceKey(e).len > 0
-  doAssert cleCompletenessBindingDigest(e).len == 64
-  doAssert cleCompletenessPayloadDigest(e).len == 64
-  ## DEBT#585: the recorded obligation is the theorem conclusion (the
-  ## postcondition), not the division-safety guard that the theorem assumes as
-  ## a hypothesis. The guard stays unresolved — it never inherits this receipt.
-  let ogr = generateCanonicalObligations(fd, defaultScopePolicy())
-  doAssert ogr.kind == ogrGenerated
-  let sel = selectRecordedObligation(fd, ogr.obligations.value)
-  doAssert sel.isOk
-  doAssert sel.get().obligation.kind == okContractPost
-  doAssert sel.get().theoremName == "proximityScore_post"
-  doAssert sel.get().obligation.predicate == canonicalizePredicate(fd.postConditions[0])
-  doAssert sel.get().obligation.assumptions ==
-    canonicalPreconditionAssumptions(fd).sorted.join("|")
-  var guardObl: VerificationObligation
-  var guardFound = false
-  for obl in ogr.obligations.value:
-    if obl.kind == okSafetyDiv:
-      guardObl = obl
-      guardFound = true
-  doAssert guardFound
-  doAssert guardObl.predicate != sel.get().obligation.predicate
-  doAssert r.obligationKind == okContractPost
-  doAssert r.obligationHash == sha256Hex(sel.get().obligation.predicate)
-  doAssert r.obligationHash != sha256Hex(guardObl.predicate)
-  doAssert e.cleProposition == sel.get().obligation.predicate
-  doAssert e.clePropositionHash == r.obligationHash
-  doAssert "theorem proximityScore_post" in rendered
-  ## A funcDef with only a division-safety guard has no rendered theorem
-  ## conclusion: selection fails closed instead of borrowing another receipt.
-  let guardOnly = IRFuncDef(
-    name: "divOnly",
-    params: @[IRFuncParam(name: "n", ty: bv64)],
-    retType: bv64,
-    body: mkArith(boDiv, mkLit(60), mkArith(boAdd, mkVar("n", bv64), mkLit(1))),
-    isRecursive: false)
-  let guardOgr = generateCanonicalObligations(guardOnly, defaultScopePolicy())
-  doAssert guardOgr.kind == ogrGenerated
-  doAssert selectRecordedObligation(guardOnly, guardOgr.obligations.value).isErr
-  echo "proximityScore canonical division proof: PASS"
+let fd = proximityFuncDef()
+let rendered = renderLeanForFuncDef(fd)
+doAssert rendered.len > 0
+doAssert "by_cases" in rendered
+doAssert "Int.ediv_le_self" in rendered
+let sourcePath = "src/core/topology/topology_dependency.nim"
+materializeCompletenessFor(fd, sourcePath)
+let bound = measureParseBoundComponents(readFile(sourcePath), "proximityScore")
+doAssert bound.eaAgreed, bound.eaDetail
+let r = executeCanonicalVerification(fd, sourcePath, "proximityScore",
+  parseBound = bound)
+doAssert r.success
+doAssert r.verdict == vdVerified
+doAssert r.evidence == "lean_kernel_accepted"
+doAssert r.canonicalEvidence.isSome
+let e = r.canonicalEvidence.get()
+## Phase 1A: the sealed evidence carries the authenticated strict binding
+## identity (the dual-write above landed a measurable capture).
+doAssert cleCompletenessEvidenceKey(e).len > 0
+doAssert cleCompletenessBindingDigest(e).len == 64
+doAssert cleCompletenessPayloadDigest(e).len == 64
+## DEBT#585: the recorded obligation is the theorem conclusion (the
+## postcondition), not the division-safety guard that the theorem assumes as
+## a hypothesis. The guard stays unresolved — it never inherits this receipt.
+let ogr = generateCanonicalObligations(fd, defaultScopePolicy())
+doAssert ogr.kind == ogrGenerated
+let sel = selectRecordedObligation(fd, ogr.obligations.value)
+doAssert sel.isOk
+doAssert sel.get().obligation.kind == okContractPost
+doAssert sel.get().theoremName == "proximityScore_post"
+doAssert sel.get().obligation.predicate == canonicalizePredicate(fd.postConditions[0])
+doAssert sel.get().obligation.assumptions ==
+  canonicalPreconditionAssumptions(fd).sorted.join("|")
+var guardObl: VerificationObligation
+var guardFound = false
+for obl in ogr.obligations.value:
+  if obl.kind == okSafetyDiv:
+    guardObl = obl
+    guardFound = true
+doAssert guardFound
+doAssert guardObl.predicate != sel.get().obligation.predicate
+doAssert r.obligationKind == okContractPost
+doAssert r.obligationHash == sha256Hex(sel.get().obligation.predicate)
+doAssert r.obligationHash != sha256Hex(guardObl.predicate)
+doAssert e.cleProposition == sel.get().obligation.predicate
+doAssert e.clePropositionHash == r.obligationHash
+doAssert "theorem proximityScore_post" in rendered
+## A funcDef with only a division-safety guard has no rendered theorem
+## conclusion: selection fails closed instead of borrowing another receipt.
+let guardOnly = IRFuncDef(
+  name: "divOnly",
+  params: @[IRFuncParam(name: "n", ty: bv64)],
+  retType: bv64,
+  body: mkArith(boDiv, mkLit(60), mkArith(boAdd, mkVar("n", bv64), mkLit(1))),
+  isRecursive: false)
+let guardOgr = generateCanonicalObligations(guardOnly, defaultScopePolicy())
+doAssert guardOgr.kind == ogrGenerated
+doAssert selectRecordedObligation(guardOnly, guardOgr.obligations.value).isErr
+echo "proximityScore canonical division proof: PASS"

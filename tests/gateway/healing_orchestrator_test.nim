@@ -144,7 +144,6 @@ proc scenarioFullPipeline() =
 # Main
 # ---------------------------------------------------------------------------
 
-when isMainModule:
-  scenarioSelfTest()
-  scenarioFullPipeline()
-  echo "All healing_orchestrator tests passed."
+scenarioSelfTest()
+scenarioFullPipeline()
+echo "All healing_orchestrator tests passed."
