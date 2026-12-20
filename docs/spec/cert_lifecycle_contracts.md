@@ -717,3 +717,20 @@ Scope limits, stated because they are unchanged by this fix:
 the explicit status `ccsProvenanceUnqualified`; it is never accepted as a current verified-truth binding. `ccsJournalBindingAbsent` and
 `ccsJournalRequired` keep their existing meanings for a missing binding and a missing journal record. `readCommit`/`replayJournal` remain able to read
 historical records structurally for audit and revalidation, while trust consumers skip provenance-unqualified records. See ADR-0017 Addendum (2026-12-19).
+
+
+## 9. Journal-free independent verification (`ax cert verify --independent`)
+
+`ax cert verify --independent` runs the local structural checks without reading
+the TrustCommit journal, vault, or cache: deep verification
+(`isDeepVerified`), `identityDigest` recomputation, Ed25519 attestation
+integrity, status-vs-evidence consistency, and the subject-continuity
+observation/derived-fact consistency gate (`subjectObservationProblem`).
+It skips only the journal binding and journal replay-equality stages.
+
+A passing result prints `independent=true, replayMatched=false` and exits 0.
+It establishes structural integrity and internal observation consistency only;
+it does not establish provenance authenticity (the local journal is the replay
+anchor and the existing Ed25519 key is integrity-only). A missing or tampered
+field still fails closed with the existing exit codes (`FAIL`, `NOT CURRENT`,
+or `JOURNAL_REQUIRED` in the default journal-bound mode).
