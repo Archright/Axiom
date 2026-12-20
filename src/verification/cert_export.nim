@@ -107,6 +107,558 @@ func arrayField(node: JsonNode; key: string): JsonNode {.raises: [].} =
 func stringOrNull(s: string): JsonNode =
   if s.len > 0: %s else: newJNull()
 
+# --- Evidence capsule manifest digest wire (contract sections 3.2 and 8) ---
+# Pure structural encoding and digest computation for the portable evidence
+# capsule manifest. Library code only: no verdict, gate, CLI surface, or
+# authority is added (docs/spec/evidence_capsule_contract.md section 1.2).
+
+const
+  CapsuleSchema* = "axiom.evidence-capsule.v1"
+  CapsuleDigestDomain* = "axiom.evidence-capsule.v1"
+
+type CapsuleEncField = tuple[key: string, val: string]
+
+func capF(key, val: string): CapsuleEncField {.raises: [].} =
+  (key: key, val: val)
+
+func capsuleLe64(n: uint64): string {.raises: [].} =
+  result = newString(8)
+  var v = n
+  for i in 0 ..< 8:
+    result[i] = chr(int(v and 0xff'u64))
+    v = v shr 8
+
+func capsuleEncNull(): string {.raises: [].} =
+  "\x00"
+
+func capsuleEncBool(b: bool): string {.raises: [].} =
+  if b: "\x01\x01" else: "\x01\x00"
+
+func capsuleEncUint(n: uint64): string {.raises: [].} =
+  "\x02" & capsuleLe64(n)
+
+func capsuleEncString(s: string): string {.raises: [].} =
+  "\x03" & capsuleLe64(uint64(s.len)) & s
+
+func capsuleEncArray(items: seq[string]): string {.raises: [].} =
+  for item in items:
+    if item.len == 0: return ""
+  result = "\x05" & capsuleLe64(uint64(items.len))
+  for item in items:
+    result.add(item)
+
+func capsuleEncObject(fields: seq[CapsuleEncField]): string {.raises: [].} =
+  for field in fields:
+    if field.val.len == 0: return ""
+  result = "\x06" & capsuleLe64(uint64(fields.len))
+  for field in fields:
+    result.add(capsuleLe64(uint64(field.key.len)))
+    result.add(field.key)
+    result.add(field.val)
+
+func capsuleEncGeneric(value: JsonNode): string {.raises: [].} =
+  if value.isNil: return capsuleEncNull()
+  case value.kind
+  of JNull: capsuleEncNull()
+  of JBool: capsuleEncBool(value.getBool())
+  of JInt:
+    let n = value.getBiggestInt()
+    if n < 0: return ""
+    capsuleEncUint(uint64(n))
+  of JString: capsuleEncString(value.getStr(""))
+  of JArray:
+    var parts: seq[string] = @[]
+    for item in value.items:
+      let encoded = capsuleEncGeneric(item)
+      if encoded.len == 0: return ""
+      parts.add(encoded)
+    capsuleEncArray(parts)
+  of JObject:
+    var fields: seq[CapsuleEncField] = @[]
+    for key, item in value.pairs:
+      let encoded = capsuleEncGeneric(item)
+      if encoded.len == 0: return ""
+      fields.add(capF(key, encoded))
+    capsuleEncObject(fields)
+  else: ""
+
+func capsuleStrField(node: JsonNode; key: string): string {.raises: [].} =
+  if node.isNil or node.kind != JObject: return ""
+  let value = node.getOrDefault(key)
+  if value.isNil or value.kind != JString: return ""
+  capsuleEncString(value.getStr(""))
+
+func capsuleUintField(node: JsonNode; key: string): string {.raises: [].} =
+  if node.isNil or node.kind != JObject: return ""
+  let value = node.getOrDefault(key)
+  if value.isNil or value.kind != JInt: return ""
+  let n = value.getBiggestInt()
+  if n < 0: return ""
+  capsuleEncUint(uint64(n))
+
+func capsuleStringArray(value: JsonNode): string {.raises: [].} =
+  if value.isNil or value.kind != JArray: return ""
+  var items: seq[string] = @[]
+  for item in value.items:
+    if item.isNil or item.kind != JString: return ""
+    items.add(capsuleEncString(item.getStr("")))
+  capsuleEncArray(items)
+
+func capsuleEncModelBinding(value: JsonNode): string {.raises: [].} =
+  if value.isNil: return ""
+  if value.kind == JNull: return capsuleEncNull()
+  if value.kind != JObject: return ""
+  if value.hasKey("modelBindingDigest") and not value.hasKey("proposalDigest"):
+    return capsuleEncObject(@[
+      capF("modelBindingDigest", capsuleStrField(value, "modelBindingDigest"))])
+  capsuleEncObject(@[
+    capF("proposalDigest", capsuleStrField(value, "proposalDigest")),
+    capF("propositionDigest", capsuleStrField(value, "propositionDigest")),
+    capF("adoptedModelDigest", capsuleStrField(value, "adoptedModelDigest")),
+    capF("specSubsetDigest", capsuleStrField(value, "specSubsetDigest")),
+    capF("adoptionRecordDigest", capsuleStrField(value, "adoptionRecordDigest")),
+    capF("modelBindingDigest", capsuleStrField(value, "modelBindingDigest"))
+  ])
+
+func capsuleEncClaim(claim: JsonNode): string {.raises: [].} =
+  if claim.isNil or claim.kind != JObject: return ""
+  let prop = claim.getOrDefault("proposition")
+  if prop.isNil or prop.kind != JObject: return ""
+  let propEnc = capsuleEncObject(@[capF("digest", capsuleStrField(prop, "digest"))])
+  capsuleEncObject(@[
+    capF("kind", capsuleStrField(claim, "kind")),
+    capF("proposition", propEnc),
+    capF("modelBinding", capsuleEncModelBinding(claim.getOrDefault("modelBinding"))),
+    capF("requiredAxes", capsuleStringArray(claim.getOrDefault("requiredAxes"))),
+    capF("evidenceRefs", capsuleStringArray(claim.getOrDefault("evidenceRefs")))
+  ])
+
+func capsuleEncSubject(subject: JsonNode): string {.raises: [].} =
+  capsuleEncObject(@[
+    capF("repository", capsuleStrField(subject, "repository")),
+    capF("commit", capsuleStrField(subject, "commit")),
+    capF("tree", capsuleStrField(subject, "tree")),
+    capF("sourceSetDigest", capsuleStrField(subject, "sourceSetDigest"))
+  ])
+
+func capsuleEncCertificateEntry(entry: JsonNode): string {.raises: [].} =
+  capsuleEncObject(@[
+    capF("identityDigest", capsuleStrField(entry, "identityDigest")),
+    capF("bodySha256", capsuleStrField(entry, "bodySha256"))
+  ])
+
+func capsuleEncCertificateSet(value: JsonNode): string {.raises: [].} =
+  if value.isNil or value.kind != JArray: return ""
+  var parts: seq[string] = @[]
+  for entry in value.items:
+    let encoded = capsuleEncCertificateEntry(entry)
+    if encoded.len == 0: return ""
+    parts.add(encoded)
+  capsuleEncArray(parts)
+
+func capsuleEncInventoryEntry(entry: JsonNode): string {.raises: [].} =
+  capsuleEncObject(@[
+    capF("path", capsuleStrField(entry, "path")),
+    capF("role", capsuleStrField(entry, "role")),
+    capF("size", capsuleUintField(entry, "size")),
+    capF("sha256", capsuleStrField(entry, "sha256"))
+  ])
+
+func capsuleEncInventory(value: JsonNode): string {.raises: [].} =
+  if value.isNil or value.kind != JArray: return ""
+  var parts: seq[string] = @[]
+  for entry in value.items:
+    let encoded = capsuleEncInventoryEntry(entry)
+    if encoded.len == 0: return ""
+    parts.add(encoded)
+  capsuleEncArray(parts)
+
+func capsuleEncPolicyScope(value: JsonNode): string {.raises: [].} =
+  capsuleEncObject(@[
+    capF("policySha256", capsuleStrField(value, "policySha256")),
+    capF("scopeSha256", capsuleStrField(value, "scopeSha256"))
+  ])
+
+func capsuleEncToolchainEntry(entry: JsonNode): string {.raises: [].} =
+  capsuleEncObject(@[
+    capF("name", capsuleStrField(entry, "name")),
+    capF("version", capsuleStrField(entry, "version")),
+    capF("binarySha256", capsuleStrField(entry, "binarySha256")),
+    capF("publicSource", capsuleStrField(entry, "publicSource"))
+  ])
+
+func capsuleEncToolchain(value: JsonNode): string {.raises: [].} =
+  if value.isNil or value.kind != JArray: return ""
+  var parts: seq[string] = @[]
+  for entry in value.items:
+    let encoded = capsuleEncToolchainEntry(entry)
+    if encoded.len == 0: return ""
+    parts.add(encoded)
+  capsuleEncArray(parts)
+
+func capsuleEncReplayInputs(value: JsonNode): string {.raises: [].} =
+  if value.isNil or value.kind != JObject: return ""
+  let env = value.getOrDefault("environment")
+  if env.isNil or env.kind != JObject: return ""
+  let envEnc = capsuleEncGeneric(env)
+  if envEnc.len == 0: return ""
+  capsuleEncObject(@[
+    capF("commands", capsuleStringArray(value.getOrDefault("commands"))),
+    capF("environment", envEnc),
+    capF("inputCorpusDigest", capsuleStrField(value, "inputCorpusDigest")),
+    capF("expectedOutputDigest", capsuleStrField(value, "expectedOutputDigest"))
+  ])
+
+func capsuleEncClaims(value: JsonNode): string {.raises: [].} =
+  if value.isNil or value.kind != JArray: return ""
+  var parts: seq[string] = @[]
+  for claim in value.items:
+    let encoded = capsuleEncClaim(claim)
+    if encoded.len == 0: return ""
+    parts.add(encoded)
+  capsuleEncArray(parts)
+
+func capsuleManifestBodyEnc(manifest: JsonNode): string {.raises: [].} =
+  if manifest.isNil or manifest.kind != JObject: return ""
+  capsuleEncObject(@[
+    capF("schemaVersion", capsuleStrField(manifest, "schemaVersion")),
+    capF("subject", capsuleEncSubject(manifest.getOrDefault("subject"))),
+    capF("claims", capsuleEncClaims(manifest.getOrDefault("claims"))),
+    capF("certificateSet", capsuleEncCertificateSet(manifest.getOrDefault("certificateSet"))),
+    capF("certificateSetDigest", capsuleStrField(manifest, "certificateSetDigest")),
+    capF("inventory", capsuleEncInventory(manifest.getOrDefault("inventory"))),
+    capF("policyScope", capsuleEncPolicyScope(manifest.getOrDefault("policyScope"))),
+    capF("toolchainIdentity", capsuleEncToolchain(manifest.getOrDefault("toolchainIdentity"))),
+    capF("replayInputs", capsuleEncReplayInputs(manifest.getOrDefault("replayInputs"))),
+    capF("modelBinding", capsuleEncModelBinding(manifest.getOrDefault("modelBinding"))),
+    capF("nonClaims", capsuleStringArray(manifest.getOrDefault("nonClaims")))
+  ])
+
+func capsuleModelBindingBodyEnc(modelBinding: JsonNode): string {.raises: [].} =
+  if modelBinding.isNil or modelBinding.kind != JObject: return ""
+  capsuleEncObject(@[
+    capF("proposalDigest", capsuleStrField(modelBinding, "proposalDigest")),
+    capF("propositionDigest", capsuleStrField(modelBinding, "propositionDigest")),
+    capF("adoptedModelDigest", capsuleStrField(modelBinding, "adoptedModelDigest")),
+    capF("specSubsetDigest", capsuleStrField(modelBinding, "specSubsetDigest")),
+    capF("adoptionRecordDigest", capsuleStrField(modelBinding, "adoptionRecordDigest"))
+  ])
+
+func capsuleDomainDigest*(tag: string; payload: string): string {.raises: [].} =
+  if tag.len == 0 or tag.find('\0') >= 0: return ""
+  "sha256:" & sha256Hex(CapsuleDigestDomain & "\x00" & tag & "\x00" & payload)
+
+func capsuleDigestOfManifest*(manifest: JsonNode): string {.raises: [].} =
+  let payload = capsuleManifestBodyEnc(manifest)
+  if payload.len == 0: return ""
+  capsuleDomainDigest("capsule", payload)
+
+func capsuleCertificateSetDigest*(certificateSet: JsonNode): string {.raises: [].} =
+  if certificateSet.isNil or certificateSet.kind != JArray: return ""
+  let payload = capsuleEncCertificateSet(certificateSet)
+  if payload.len == 0: return ""
+  capsuleDomainDigest("certificate-set", payload)
+
+func capsuleModelBindingDigest*(modelBinding: JsonNode): string {.raises: [].} =
+  let payload = capsuleModelBindingBodyEnc(modelBinding)
+  if payload.len == 0: return ""
+  capsuleDomainDigest("model-binding", payload)
+
+func capsulePathProblem*(path: string): string {.raises: [].} =
+  if path.len == 0: return "path is empty"
+  if path == "manifest.json": return "manifest.json is not an inventory member"
+  if path[0] == '/': return "path must not start with '/'"
+  if path[^1] == '/': return "path must not end with '/'"
+  if path.find('\\') >= 0: return "path must use POSIX separators"
+  for c in path:
+    let o = ord(c)
+    if o < 32 or o == 127:
+      return "path contains a control character"
+  var start = 0
+  while true:
+    let idx = path.find('/', start)
+    let seg = if idx < 0: path[start .. ^1] else: path[start ..< idx]
+    if seg.len == 0 or seg == "." or seg == "..":
+      return "path contains an empty, '.' or '..' segment"
+    if idx < 0: break
+    start = idx + 1
+
+func isCapsuleDigest(s: string): bool {.raises: [].} =
+  if s.len != 71 or not s.startsWith("sha256:"): return false
+  for i in 7 ..< s.len:
+    if s[i] notin {'0'..'9', 'a'..'f'}: return false
+  true
+
+func capsuleExactKeys(node: JsonNode; keys: openArray[string]): bool {.raises: [].} =
+  if node.isNil or node.kind != JObject or node.len != keys.len: return false
+  for key in keys:
+    if not node.hasKey(key): return false
+  true
+
+func capsuleHasStr(node: JsonNode; key: string): bool {.raises: [].} =
+  if node.isNil or node.kind != JObject: return false
+  let value = node.getOrDefault(key)
+  not value.isNil and value.kind == JString and value.getStr("").len > 0
+
+func capsuleHasDigest(node: JsonNode; key: string): bool {.raises: [].} =
+  if node.isNil or node.kind != JObject: return false
+  let value = node.getOrDefault(key)
+  not value.isNil and value.kind == JString and isCapsuleDigest(value.getStr(""))
+
+func capsuleSubjectProblem(subject: JsonNode): string {.raises: [].} =
+  if not capsuleExactKeys(subject, ["repository", "commit", "tree", "sourceSetDigest"]):
+    return "subject must contain exactly repository, commit, tree, sourceSetDigest"
+  for key in ["repository", "commit", "tree"]:
+    if not capsuleHasStr(subject, key):
+      return "subject." & key & " must be a non-empty string"
+  if not capsuleHasDigest(subject, "sourceSetDigest"):
+    return "subject.sourceSetDigest must be a sha256 digest"
+  ""
+
+func capsuleModelBindingShapeProblem(modelBinding: JsonNode): string {.raises: [].} =
+  if modelBinding.isNil: return "modelBinding is missing"
+  if modelBinding.kind == JNull: return ""
+  if modelBinding.kind != JObject: return "modelBinding must be null or an object"
+  if modelBinding.hasKey("proposalDigest"):
+    if not capsuleExactKeys(modelBinding, ["proposalDigest", "propositionDigest",
+        "adoptedModelDigest", "specSubsetDigest", "adoptionRecordDigest",
+        "modelBindingDigest"]):
+      return "modelBinding full object has unexpected fields"
+    for key in ["proposalDigest", "propositionDigest", "adoptedModelDigest",
+        "specSubsetDigest", "adoptionRecordDigest", "modelBindingDigest"]:
+      if not capsuleHasDigest(modelBinding, key):
+        return "modelBinding." & key & " must be a sha256 digest"
+    if capsuleModelBindingDigest(modelBinding) !=
+        modelBinding.getOrDefault("modelBindingDigest").getStr(""):
+      return "modelBindingDigest does not recompute"
+    return ""
+  if capsuleExactKeys(modelBinding, ["modelBindingDigest"]):
+    if not capsuleHasDigest(modelBinding, "modelBindingDigest"):
+      return "modelBinding.modelBindingDigest must be a sha256 digest"
+    return ""
+  "modelBinding must be null, a full binding object, or a modelBindingDigest reference"
+
+func capsuleInventoryProblem(inventory: JsonNode; paths: var seq[string]): string {.raises: [].} =
+  paths = @[]
+  if inventory.isNil or inventory.kind != JArray:
+    return "inventory must be an array"
+  var prev = ""
+  for i in 0 ..< inventory.len:
+    let entry = inventory[i]
+    if not capsuleExactKeys(entry, ["path", "role", "size", "sha256"]):
+      return "inventory[" & $i & "] must contain exactly path, role, size, sha256"
+    if not capsuleHasStr(entry, "path"):
+      return "inventory[" & $i & "].path must be a non-empty string"
+    let path = entry.getOrDefault("path").getStr("")
+    let pathProblem = capsulePathProblem(path)
+    if pathProblem.len > 0:
+      return "inventory[" & $i & "].path invalid: " & pathProblem
+    if i > 0 and path <= prev:
+      return "inventory must be strictly sorted by unique path"
+    prev = path
+    if not capsuleHasStr(entry, "role"):
+      return "inventory[" & $i & "].role must be a non-empty string"
+    let sizeNode = entry.getOrDefault("size")
+    if sizeNode.isNil or sizeNode.kind != JInt or sizeNode.getBiggestInt() < 0:
+      return "inventory[" & $i & "].size must be a non-negative integer"
+    if not capsuleHasDigest(entry, "sha256"):
+      return "inventory[" & $i & "].sha256 must be a sha256 digest"
+    paths.add(path)
+  ""
+
+func capsuleClaimsProblem(claims: JsonNode; inventoryPaths: seq[string]): string {.raises: [].} =
+  if claims.isNil or claims.kind != JArray:
+    return "claims must be an array"
+  if claims.len == 0:
+    return "claims must contain at least one claim declaration"
+  let axisVocabulary = ["proofValidity", "reproducibility", "provenanceAuthenticity"]
+  for i in 0 ..< claims.len:
+    let claim = claims[i]
+    if not capsuleExactKeys(claim, ["kind", "proposition", "modelBinding",
+        "requiredAxes", "evidenceRefs"]):
+      return "claims[" & $i & "] must contain exactly kind, proposition, modelBinding, requiredAxes, evidenceRefs"
+    if not capsuleHasStr(claim, "kind"):
+      return "claims[" & $i & "].kind must be a non-empty string"
+    let kind = claim.getOrDefault("kind").getStr("")
+    let prop = claim.getOrDefault("proposition")
+    if not capsuleExactKeys(prop, ["digest"]) or not capsuleHasDigest(prop, "digest"):
+      return "claims[" & $i & "].proposition must be an object with a sha256 digest"
+    let modelBinding = claim.getOrDefault("modelBinding")
+    let mbProblem = capsuleModelBindingShapeProblem(modelBinding)
+    if mbProblem.len > 0:
+      return "claims[" & $i & "]." & mbProblem
+    if kind == "direct_proof" and not modelBinding.isNil and modelBinding.kind != JNull:
+      return "claims[" & $i & "].modelBinding must be null for direct_proof"
+    let axes = claim.getOrDefault("requiredAxes")
+    if axes.isNil or axes.kind != JArray or axes.len == 0:
+      return "claims[" & $i & "].requiredAxes must be a non-empty array"
+    var seenAxes: seq[string] = @[]
+    for axisNode in axes.items:
+      if axisNode.isNil or axisNode.kind != JString or axisNode.getStr("") notin axisVocabulary:
+        return "claims[" & $i & "].requiredAxes contains an unknown axis"
+      let axisName = axisNode.getStr("")
+      if axisName in seenAxes:
+        return "claims[" & $i & "].requiredAxes contains a duplicate axis"
+      seenAxes.add(axisName)
+    if kind == "direct_proof":
+      for required in axisVocabulary:
+        if required notin seenAxes:
+          return "claims[" & $i & "].requiredAxes omits required axis " & required
+    elif kind in ["adopted_model", "replay_observation"]:
+      for required in ["reproducibility", "provenanceAuthenticity"]:
+        if required notin seenAxes:
+          return "claims[" & $i & "].requiredAxes omits required axis " & required
+    let refs = claim.getOrDefault("evidenceRefs")
+    if refs.isNil or refs.kind != JArray:
+      return "claims[" & $i & "].evidenceRefs must be an array"
+    for refNode in refs.items:
+      if refNode.isNil or refNode.kind != JString:
+        return "claims[" & $i & "].evidenceRefs entries must be strings"
+      let refPath = refNode.getStr("")
+      let pathProblem = capsulePathProblem(refPath)
+      if pathProblem.len > 0:
+        return "claims[" & $i & "].evidenceRefs path invalid: " & pathProblem
+      if refPath notin inventoryPaths:
+        return "claims[" & $i & "].evidenceRefs references an uninventoried path: " & refPath
+  ""
+
+func capsuleCertificateSetProblem(certificateSet, declaredDigest: JsonNode): string {.raises: [].} =
+  if certificateSet.isNil or certificateSet.kind != JArray:
+    return "certificateSet must be an array"
+  var prev = ""
+  for i in 0 ..< certificateSet.len:
+    let entry = certificateSet[i]
+    if not capsuleExactKeys(entry, ["identityDigest", "bodySha256"]):
+      return "certificateSet[" & $i & "] must contain exactly identityDigest, bodySha256"
+    if not capsuleHasDigest(entry, "identityDigest") or not capsuleHasDigest(entry, "bodySha256"):
+      return "certificateSet[" & $i & "] digests must be sha256"
+    let idDigest = entry.getOrDefault("identityDigest").getStr("")
+    if i > 0 and idDigest <= prev:
+      return "certificateSet must be strictly sorted by unique identityDigest"
+    prev = idDigest
+  if declaredDigest.isNil or declaredDigest.kind != JString or
+      not isCapsuleDigest(declaredDigest.getStr("")):
+    return "certificateSetDigest must be a sha256 digest"
+  if capsuleCertificateSetDigest(certificateSet) != declaredDigest.getStr(""):
+    return "certificateSetDigest does not recompute from certificateSet"
+  ""
+
+func capsulePolicyScopeProblem(policyScope: JsonNode): string {.raises: [].} =
+  if not capsuleExactKeys(policyScope, ["policySha256", "scopeSha256"]):
+    return "policyScope must contain exactly policySha256, scopeSha256"
+  if not capsuleHasDigest(policyScope, "policySha256") or
+      not capsuleHasDigest(policyScope, "scopeSha256"):
+    return "policyScope digests must be sha256"
+  ""
+
+func capsuleToolchainProblem(toolchain: JsonNode): string {.raises: [].} =
+  if toolchain.isNil or toolchain.kind != JArray:
+    return "toolchainIdentity must be an array"
+  if toolchain.len == 0:
+    return "toolchainIdentity must not be empty"
+  for i in 0 ..< toolchain.len:
+    let entry = toolchain[i]
+    if not capsuleExactKeys(entry, ["name", "version", "binarySha256", "publicSource"]):
+      return "toolchainIdentity[" & $i & "] must contain exactly name, version, binarySha256, publicSource"
+    for key in ["name", "version", "publicSource"]:
+      if not capsuleHasStr(entry, key):
+        return "toolchainIdentity[" & $i & "]." & key & " must be a non-empty string"
+    if not capsuleHasDigest(entry, "binarySha256"):
+      return "toolchainIdentity[" & $i & "].binarySha256 must be a sha256 digest"
+  ""
+
+func capsuleReplayInputsProblem(replayInputs: JsonNode): string {.raises: [].} =
+  if not capsuleExactKeys(replayInputs, ["commands", "environment",
+      "inputCorpusDigest", "expectedOutputDigest"]):
+    return "replayInputs must contain exactly commands, environment, inputCorpusDigest, expectedOutputDigest"
+  let commands = replayInputs.getOrDefault("commands")
+  if commands.isNil or commands.kind != JArray or commands.len == 0:
+    return "replayInputs.commands must be a non-empty array"
+  for command in commands.items:
+    if command.isNil or command.kind != JString or command.getStr("").len == 0:
+      return "replayInputs.commands entries must be non-empty strings"
+  let env = replayInputs.getOrDefault("environment")
+  if env.isNil or env.kind != JObject:
+    return "replayInputs.environment must be an object"
+  if capsuleEncGeneric(env).len == 0:
+    return "replayInputs.environment contains an unsupported value"
+  if not capsuleHasDigest(replayInputs, "inputCorpusDigest") or
+      not capsuleHasDigest(replayInputs, "expectedOutputDigest"):
+    return "replayInputs digests must be sha256"
+  ""
+
+func capsuleModelBindingMixProblem(manifestMb, claims: JsonNode): string {.raises: [].} =
+  var digests: seq[string] = @[]
+  if not manifestMb.isNil and manifestMb.kind == JObject:
+    let digest = manifestMb.getOrDefault("modelBindingDigest").getStr("")
+    if digest.len > 0: digests.add(digest)
+  if not claims.isNil and claims.kind == JArray:
+    for claim in claims.items:
+      let mb = claim.getOrDefault("modelBinding")
+      if not mb.isNil and mb.kind == JObject:
+        let digest = mb.getOrDefault("modelBindingDigest").getStr("")
+        if digest.len > 0 and digest notin digests:
+          digests.add(digest)
+  if digests.len > 1:
+    return "capsule mixes claims with different modelBindingDigest values"
+  ""
+
+func capsuleManifestProblem*(manifest: JsonNode): string {.raises: [], axiomDecision.} =
+  if manifest.isNil or manifest.kind != JObject:
+    return "manifest is not a JSON object"
+  let allowedKeys = ["schemaVersion", "subject", "claims", "certificateSet",
+    "certificateSetDigest", "inventory", "policyScope", "toolchainIdentity",
+    "replayInputs", "modelBinding", "nonClaims", "capsuleDigest", "signature"]
+  for key, _ in manifest.pairs:
+    if key notin allowedKeys:
+      return "manifest contains unknown field: " & key
+  for key in ["schemaVersion", "subject", "claims", "certificateSet",
+      "certificateSetDigest", "inventory", "policyScope", "toolchainIdentity",
+      "replayInputs", "modelBinding", "nonClaims", "capsuleDigest"]:
+    if not manifest.hasKey(key):
+      return "manifest is missing required field: " & key
+  let signature = manifest.getOrDefault("signature")
+  if not signature.isNil and signature.kind != JNull:
+    return "manifest signature must be null in the structural validator"
+  if not capsuleHasStr(manifest, "schemaVersion") or
+      manifest.getOrDefault("schemaVersion").getStr("") != CapsuleSchema:
+    return "schemaVersion must be " & CapsuleSchema
+  let subjectProblem = capsuleSubjectProblem(manifest.getOrDefault("subject"))
+  if subjectProblem.len > 0: return subjectProblem
+  var inventoryPaths: seq[string] = @[]
+  let inventoryProblem = capsuleInventoryProblem(manifest.getOrDefault("inventory"), inventoryPaths)
+  if inventoryProblem.len > 0: return inventoryProblem
+  let claims = manifest.getOrDefault("claims")
+  let claimsProblem = capsuleClaimsProblem(claims, inventoryPaths)
+  if claimsProblem.len > 0: return claimsProblem
+  let certProblem = capsuleCertificateSetProblem(manifest.getOrDefault("certificateSet"),
+    manifest.getOrDefault("certificateSetDigest"))
+  if certProblem.len > 0: return certProblem
+  let policyProblem = capsulePolicyScopeProblem(manifest.getOrDefault("policyScope"))
+  if policyProblem.len > 0: return policyProblem
+  let toolchainProblem = capsuleToolchainProblem(manifest.getOrDefault("toolchainIdentity"))
+  if toolchainProblem.len > 0: return toolchainProblem
+  let replayProblem = capsuleReplayInputsProblem(manifest.getOrDefault("replayInputs"))
+  if replayProblem.len > 0: return replayProblem
+  let manifestMb = manifest.getOrDefault("modelBinding")
+  let mbProblem = capsuleModelBindingShapeProblem(manifestMb)
+  if mbProblem.len > 0: return mbProblem
+  let mixProblem = capsuleModelBindingMixProblem(manifestMb, claims)
+  if mixProblem.len > 0: return mixProblem
+  let nonClaims = manifest.getOrDefault("nonClaims")
+  if nonClaims.isNil or nonClaims.kind != JArray:
+    return "nonClaims must be an array"
+  for item in nonClaims.items:
+    if item.isNil or item.kind != JString:
+      return "nonClaims entries must be strings"
+  if not capsuleHasDigest(manifest, "capsuleDigest"):
+    return "capsuleDigest must be a sha256 digest"
+  let recomputed = capsuleDigestOfManifest(manifest)
+  if recomputed.len == 0 or recomputed != manifest.getOrDefault("capsuleDigest").getStr(""):
+    return "capsuleDigest does not recompute from the manifest body"
+  ""
+
+
 # ─── identity / projection helpers ──────────────────────────────────────
 
 func isLowerHex64*(s: string): bool {.raises: [].} =
