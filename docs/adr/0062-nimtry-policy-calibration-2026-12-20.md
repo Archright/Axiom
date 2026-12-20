@@ -25,7 +25,8 @@ identities (warning 1051, error 182). The largest groups were:
 - `soc-surface-area`: 575 (effective SLOC over 50: 501; exported functions over
   the layer ceiling: 64; imports over the layer ceiling: 10).
 - `solid-ocp`: 167.
-- `feature-cardinality`: 163 (missing runner 147, zombie runner 16).
+- `feature-cardinality`: 163 findings, of which 147 are missing runner entries
+  and 16 are zombie runner entries in the feature manifest.
 - `ssot-type-duplication`: 80.
 - `soc-domain-placement`: 35.
 - `solid-srp`: 33 (LCOM 32, TCC 1).
@@ -104,7 +105,8 @@ structural groups that require code repayment or further explicit calibration:
 
 - `solid-ocp`: 167
 - `feature-cardinality`: 163
-- `soc-surface-area`: 91 (effective SLOC 61, exports 26, imports 4)
+- `soc-surface-area`: 91 findings, divided into 61 effective SLOC findings,
+  26 exported function findings, and 4 import ceiling findings
 - `ssot-type-duplication`: 80
 - `safety-language-ban`: 28
 - `hygiene-when-isMainModule-in-test`: 30
@@ -116,7 +118,8 @@ structural groups that require code repayment or further explicit calibration:
 - `soc-leaf-module-imports`: 3
 - `ssot-ratio-owner`: 2
 - `soc-layer-imports`: 1
-- `solid-forbidden-pragmas`: 0 after registry calibration
+- `solid-forbidden-pragmas`: no remaining findings after the importc registry
+  calibration in this record
 - `soc-domain-placement`: 0 after root-primitive registration
 - `safety-duplicate-import`: 0 after repayment
 
