@@ -1015,3 +1015,23 @@ its blob identity is still tracked by that lane. No other class, exception,
 rule, selfAmendment path, required check, or merge authority changes. The
 base policy (v120) binds this amendment; the body change lands in a separate
 PR against the merged v121 base.
+
+
+## Appendix - v122 amendment (2026-12-21, nimtry query modules)
+
+The nimtry debt scanner splits its rule queries and fact extraction into
+non-TCB implementation modules that are trusted-checker closure members. The
+v122 amendment registers the 21 remaining source modules under
+`src/gate/nimtry` plus the shared `src/gate/rule_patterns.nim` and
+`src/gate/architecture_ast_facts.nim` helpers as exact CONTROLLED paths under
+the new `nimtry-query-modules` exception group. This registration was
+explicitly approved by the human architect for the full non-TCB nimtry module
+set so closure-pinned scanner precision and debt-repayment batches can be
+edited without fighting the FROZEN `src/gate/**` glob.
+
+The entrypoint runner, the gate TCB paths, the App trust-surface manifest,
+the required checks, and the merge authority are unchanged. Every registered
+path remains a trusted-checker closure member, so edits still require the
+ROTATION closure discipline and a value-only closure reanchor. The base
+policy (v121) binds this amendment; the consuming scanner precision and debt
+repayment PR lands against the merged v122 base.

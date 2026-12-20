@@ -1822,3 +1822,22 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A31 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A30 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-20. Basis: the owner's session-level authorization on 2026-12-20 granting full authority for permission-requiring parts of this task, plus the measured PR #1395 merge_group `ROT_ALLOWLIST` verdict (run `50592852605`, three paths blocked). This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A32 (2026-12-20)
+
+**Scope**: finite amendment of A2 (i) for the claim-form intake specific-reason-code rotation. This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: `src/cli/proposition_intake.nim` is a trusted-closure member. Claim-form propositions currently seed the single generic `INCAPABLE{UNSUPPORTED_LOGIC}` reason. Replacing it with machine-readable specific reason codes requires a ROTATION delta whose non-closure companions are the aligned proposition contract document and its native intake test. The closure member itself, `src/cli/axiom_engine.nim` (already a closure member), `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), `src/generated/type_registry_metadata.json` (A6), and `tests/cli/test_merge_cli.nim` (A2 companion) are already admitted.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following two paths:
+
+   - `docs/spec/byo_agent_proposition_contract.md` (the contract records the closed claim-form reason taxonomy and the supported/unsupported logic classes).
+   - `tests/cli/test_proposition_intake.nim` (the native intake contract asserts the specific reason code for each claim-form class).
+
+2. **Scope bound**: this authorizes two exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A32 suite in `tests/cli/test_merge_cli.nim` exercises the claim-form intake delta and rejects same-directory, exact-prefix, and sibling companions with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A32 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A31 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-20. Basis: the owner's session-level authorization on 2026-12-20 to resolve all remaining open Axiom issues autonomously, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
