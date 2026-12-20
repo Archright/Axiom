@@ -128,6 +128,8 @@ type
     ## S2: canonical evidence — populated only when the canonical Lean
     ## verification path produced a genuine KAA.  None on all other paths.
     evidence*: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence)
+    ## S4-S5 PROPOSITION_DISPROVED payload for a negative certificate.
+    counterExample*: seq[string] = @[]
 
   ProvenOutput* {.requiresInit.} = object
     nodeId*: SorterNodeId
@@ -585,7 +587,8 @@ proc stage2Budget*(
         summary: default(FunctionVerificationSummary), verified: false,
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
-        evidence: none(CanonicalLeanEvidence))
+        evidence: none(CanonicalLeanEvidence),
+        counterExample: irResult.counterExample)
     if irResult.provenance == vpZ3Bmc and not irResult.z3Sat:
       # Z3 returned SAT (counterexample found) — hard failure, do not proceed to legacy UAP
       return BudgetedPayload(
@@ -776,7 +779,7 @@ proc stage3Proof*(
                else:
                  none(ObligationGenerationResultKind)
   let reportResult = buildFinalNodeReport(nodeId, uapReq, uapOutput, ovKind, prev.evidence,
-    inductiveValid = prev.inductiveValid)
+    inductiveValid = prev.inductiveValid, counterExample = prev.counterExample)
   var finalReport = reportResult.report
   finalReport.complexity = prev.complexity
 
@@ -1415,6 +1418,7 @@ proc runBatchUapOrchestration*(
               negativeTestResult = false,
               obligationVerdict = proven.certInput.obligationVerdict,
               evidence = proven.certInput.evidence,
+              counterExample = proven.certInput.counterExample,
               onWritten = onWritten,
               workUnitIdentity = (if workUnitIdentities.hasKey(nodeIdStr): some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity))
             )

@@ -81,6 +81,9 @@ type
     ## S2: canonical evidence — populated only when the canonical Lean
     ## verification path produced a genuine KAA. None on all other paths.
     evidence*: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence)
+    ## S4-S5 PROPOSITION_DISPROVED payload - replay-agreed witness lines for a
+    ## negative certificate. Empty on every non-disproof path.
+    counterExample*: seq[string] = @[]
 
   FinalReportResult* = object
     status*: OrchestrationNodeStatus
@@ -539,7 +542,8 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
     uapOutput: UniversalPipelineResult;
     obligationVerdict: Option[ObligationGenerationResultKind] = none(ObligationGenerationResultKind);
     evidence: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence);
-    inductiveValid: bool = false): FinalReportResult {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+    inductiveValid: bool = false;
+    counterExample: seq[string] = @[]): FinalReportResult {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Determine verification status, build final OrchestrationNodeReport.
   ## Certificate writing is deferred to main thread for single-threaded I/O safety.
   ## P6: `obligationVerdict` carries the actual obligation-generation verdict kind
@@ -598,7 +602,8 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
     irHash: irHash,
     leanProposition: uapOutput.leanTrack.theoremSource,
     obligationVerdict: obligationVerdict,
-    evidence: evidence
+    evidence: evidence,
+    counterExample: counterExample
   )
 
   var ctx = FinalReportResult(status: status, report: report, certInput: certInput)

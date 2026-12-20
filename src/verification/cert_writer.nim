@@ -284,7 +284,8 @@ proc writeCertificateFromUapResult*(
   evidence: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence);
   rustBoundedClaim: Option[RustBoundedClaim] = none(RustBoundedClaim); workUnitIdentity: Option[WorkUnitIdentity] = none(WorkUnitIdentity);
   cargoFeatures: Option[seq[string]] = none(seq[string]);
-  onWritten: CertificateWriteObserver = nil
+  onWritten: CertificateWriteObserver = nil;
+  counterExample: seq[string] = @[]
 ): bool {.axiomDecision(id = "DECISION-0628", reason = "Write guard for canonical path enforced before UAP certificate writing", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v32"), raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect]} =
   doAssert irHash.len > 0, "CAVA Integrity Violation: irHash cannot be empty"
   let canonicalDir = resolveCertificate(cvCanonicalRead)
@@ -344,6 +345,12 @@ proc writeCertificateFromUapResult*(
     # outcome REQUIRES canonical evidence backing this run. Mismatch = reject.
     if verifiedClaim.isSome and verifiedClaim.get().outcome == clProved and ev.isNone:
       raise newException(CatchableError, "S2 consistency gate: clProved claim without CanonicalLeanEvidence")
+    # Negative certificate consistency gate: a clDisproved claim must carry the
+    # replay-agreed PROPOSITION_DISPROVED payload that justifies its certRed
+    # status; accepting the claim without the witness would mint a red
+    # certificate with no bindable counterexample.
+    if verifiedClaim.isSome and verifiedClaim.get().outcome == clDisproved and counterExample.len == 0:
+      raise newException(CatchableError, "negative certificate gate: clDisproved claim without counterExample payload")
     # Effective KAA: explicit param wins; evidence carries the same KAA.
     let kaaEff = if kaa.isSome: kaa elif ev.isSome: some(ev.get().kaa)
                  else: none(KernelAcceptanceAttestation)
@@ -522,6 +529,8 @@ proc writeCertificateFromUapResult*(
       certJson["axiomsUsed"] = axArr
     if smtlib2.len > 0:
       certJson["smtlib2"] = newJString(smtlib2)
+    if counterExample.len > 0:
+      certJson["counterExample"] = %counterExample
     certJson["irHash"] = %irHash; attachWorkUnitIdentity(certJson, workUnitIdentity)
     certJson["translationVersion"] = newJString("axiom-ir-smt-v1")
     # P5 semantic binding: record the exact semantics contract (Nim semantics

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "created": "2026-12-20T00:29:36+09:00",
+  "created": "2026-12-20T12:42:57+09:00",
   "total_violations": 1233,
   "by_severity": {
     "warning": 1051,
@@ -2916,28 +2916,28 @@
       "id": "93a067f87e4319be61616fded82a97b8fa9a127253ecacf3b565556ccfc05b00",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:1868 function prepareIrEntryBindings spans 55 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:1872 function prepareIrEntryBindings spans 55 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "7aa398964007f27b250e952119356920029ae73d495624ef5ee4426e14755dc0",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:1993 function toProofCertificate spans 68 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:1997 function toProofCertificate spans 68 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "3915648917616df2af5ed45872d9ee9c2fb30022625bd3358ceb57d316cad354",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/loop_depth_scheduler.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:234 function processOneNodeParallelBody spans 240 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:235 function processOneNodeParallelBody spans 240 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "37ca1cf18e50ae4015d7cbb388aace9fb7815c7e47135dcdeb58e02b361ea63f",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/loop_depth_scheduler.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:575 function runParallelDepthBatchUap spans 229 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:576 function runParallelDepthBatchUap spans 229 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -2951,21 +2951,21 @@
       "id": "cceb59254e42331c66b34393d833035f50ef71029f853e4e4e6561b26348dc0c",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/loop_driver.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:239 function stage1CacheCheck spans 118 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:241 function stage1CacheCheck spans 118 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "a2f4d25af7e95f85e3c93c867a23335f3aa00e718d6597bce99afaac589749f9",
+      "id": "8b8c4cae2285e68f2bf0900f894da31a53e69847fe94ef7e6e8f92e704020eca",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/loop_driver.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:441 function stage2Budget spans 282 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:443 function stage2Budget spans 283 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
-      "id": "b8af447d779d3f182d4351a777e8689a2240bfec8bc3351ec9cf1349ce6a1e04",
+      "id": "75375ac2768b786e1e85de67d2bb5490f3bb4edb0d7ee5078ebad272ad824275",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/loop_driver.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:870 function runBatchUapOrchestration spans 661 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:873 function runBatchUapOrchestration spans 662 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3007,7 +3007,7 @@
       "id": "0c77b5e150a908b65b64db731a2e41dbe57883000e8d4a3a252da7e312f53788",
       "rule": "SOLID",
       "file": "src/verification/batch_uap/stages.nim",
-      "detail": "[soc-surface-area] src/verification/batch_uap/stages.nim:230 function tryTypeDirectedProof spans 55 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/batch_uap/stages.nim:233 function tryTypeDirectedProof spans 55 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3123,10 +3123,10 @@
       "severity": "warning"
     },
     {
-      "id": "d995e6e2ef2c489b65dcedf89bc2ff305948c6abdee8ed6fbf022802c46c4a4c",
+      "id": "40920814b0ddbc10380657a74459b0adae2ff967cb2b912c4375f10b368bba37",
       "rule": "SOLID",
       "file": "src/verification/cert_writer.nim",
-      "detail": "[soc-surface-area] src/verification/cert_writer.nim:266 function writeCertificateFromUapResult spans 356 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/cert_writer.nim:266 function writeCertificateFromUapResult spans 362 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3175,21 +3175,21 @@
       "id": "33c3bea8c43e73512189e6c2900090ec2e23d07876cc68bd00d51f443f387074",
       "rule": "SOLID",
       "file": "src/verification/counterexample_replay.nim",
-      "detail": "[soc-surface-area] src/verification/counterexample_replay.nim:347 function evalConcreteBinOp spans 66 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/counterexample_replay.nim:350 function evalConcreteBinOp spans 66 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f98ba017ed82d4cdbcceaa41124766992e7c8eb15677e152cd464b9b9dc0cdb5",
       "rule": "SOLID",
       "file": "src/verification/counterexample_replay.nim",
-      "detail": "[soc-surface-area] src/verification/counterexample_replay.nim:426 function evalConcreteIr spans 66 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/counterexample_replay.nim:429 function evalConcreteIr spans 66 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
       "id": "f53f992d0d401b1723b9190cd25e7f458547a476740aa15afbd3358729847364",
       "rule": "SOLID",
       "file": "src/verification/counterexample_replay.nim",
-      "detail": "[soc-surface-area] src/verification/counterexample_replay.nim:1451 function replayConfirmedDisproof spans 87 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/counterexample_replay.nim:1471 function replayConfirmedDisproof spans 87 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3896,7 +3896,7 @@
       "id": "cc6d0571089d1294214c2a9bed51a59a1c83facc69f06a6d97050f6bc0d56aba",
       "rule": "SOLID",
       "file": "src/verification/rust_replay_adapter.nim",
-      "detail": "[soc-surface-area] src/verification/rust_replay_adapter.nim:774 function synthesizeAndRunRustHarness spans 67 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/rust_replay_adapter.nim:795 function synthesizeAndRunRustHarness spans 67 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -3924,7 +3924,7 @@
       "id": "07825d50bb5b16f52cc98bda03c97f7f4d5c59901db5c6970bea6c5e040bd449",
       "rule": "SOLID",
       "file": "src/verification/solver/fixedpoint_engine.nim",
-      "detail": "[soc-surface-area] src/verification/solver/fixedpoint_engine.nim:229 function proveWithFixedpoint spans 56 effective SLOC (max 50)",
+      "detail": "[soc-surface-area] src/verification/solver/fixedpoint_engine.nim:231 function proveWithFixedpoint spans 56 effective SLOC (max 50)",
       "severity": "warning"
     },
     {
@@ -7106,41 +7106,6 @@
       "severity": "error"
     },
     {
-      "id": "675f2f1b6970798a463d74520ea0b57ba80ed3d600e760b3db0f4169d7166bad",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/boundary_20999_tokenized.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_20999_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "97341794584fa26a4535c567a709dea635e3c3156e994c590bd5a87c9858fb39",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/boundary_21000_tokenized.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_21000_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "cf1e2f84bf4f180deca69aa34f18c6d22e4a439585bb6dc33424eef2d2719f0b",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/control_30000_token_free.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/control_30000_token_free.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "343cf9879dd8ce1e9eb6f6025ff7859cdc164215b614c9bb6bf391d4505a62cb",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/poison_21001_tokenized.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_21001_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "3d6f5c503f4fa5df2aea4c043d22381eb546f51ff79f45c5a5acac290143f950",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_poison/poison_regression_25954.yml",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_regression_25954.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
       "id": "5bac6c7d5533fda067755ce22e60be132080f26bc99fd8a5b34eebb741c712db",
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/workflow_lane_guard/lane_without_emission.yml",
@@ -7152,97 +7117,6 @@
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/workflow_lane_guard/lane_with_emission.yml",
       "detail": "[safety-language-ban] tests/fixtures/workflow_lane_guard/lane_with_emission.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "96d22bcccc02d0e5a202030f96177b58c178f778e9e27a250d18ad791d20b787",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "eb901d1f72ed948d337150090cf94fbfd2d079ece9051960122aa533e1adcc31",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "c31746b2c1c9a7cf1154297a31851d166cde3e9d45ed41450f141f7487fffe68",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt",
-      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt has disallowed extension '.txt'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "dcfc71995ebcdbb7114f0e317e6721645d87178e2c6b21fbc9028de3b2c3cc4c",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/kani/serde_json_c3/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/kani/serde_json_c3/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "4c80023ca8b8b60a7ac30146e4a030c4a33a49bbbf7759a1f7426da5e20b6f92",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/kani/serde_json_1375/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/kani/serde_json_1375/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "eea98961ad6c1f08dde641c0b022b927f6503f2215256b11e279ebef5bec30d0",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "4177049b523ab4adace4c2cfcb38a391eb0e4f488bc2c18a0fe9430821d0a7d2",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_u64_probe/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "c98865d0775d0036c5c8b0427a61c5952d810d80cf016b40de779204e19ae250",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "0c79bdc19e2d6519cf13a33026c594cdbfe25402b79629ab2d9b66c7d95c1621",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_rust_probe/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "fd05899726ea7e925f891dd6e8a0402c5dfc280d5b75096049481951ae0c5596",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "e61b2ded693acf528b9bdcbb3c3c00195647004611695f590834ea37b85e13f0",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "fed1dab33d987abb594bf3c20a6a6da02f289fa9228967a25845fff5d3d5d8d8",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/src/m1.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m1.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
-      "severity": "error"
-    },
-    {
-      "id": "58fa93c676e8ca0f927c27bd4a014d221cd1f43bcad6a250c79ceb9c60f531ba",
-      "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_impl_probe/src/m2.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m2.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
       "severity": "error"
     },
     {
@@ -7260,6 +7134,41 @@
       "severity": "error"
     },
     {
+      "id": "fd05899726ea7e925f891dd6e8a0402c5dfc280d5b75096049481951ae0c5596",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/axiom_impl_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "58fa93c676e8ca0f927c27bd4a014d221cd1f43bcad6a250c79ceb9c60f531ba",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_impl_probe/src/m2.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m2.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "e61b2ded693acf528b9bdcbb3c3c00195647004611695f590834ea37b85e13f0",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_impl_probe/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "fed1dab33d987abb594bf3c20a6a6da02f289fa9228967a25845fff5d3d5d8d8",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_impl_probe/src/m1.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_impl_probe/src/m1.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "bfb5d4f1d06c13ce88fe707670a1992178b96ea38ea3b66391537fb74b75ac6b",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_drift_probe/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_drift_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
       "id": "44d2ed6f709bb3146c496385159656eca796b985241dbfaf82f577491888d060",
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/rust/axiom_guard_probe/axiom_guard_probe.llbc",
@@ -7274,6 +7183,34 @@
       "severity": "error"
     },
     {
+      "id": "c98865d0775d0036c5c8b0427a61c5952d810d80cf016b40de779204e19ae250",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/axiom_rust_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "0c79bdc19e2d6519cf13a33026c594cdbfe25402b79629ab2d9b66c7d95c1621",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_rust_probe/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_rust_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "eea98961ad6c1f08dde641c0b022b927f6503f2215256b11e279ebef5bec30d0",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/axiom_u64_probe.llbc has disallowed extension '.llbc'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "4177049b523ab4adace4c2cfcb38a391eb0e4f488bc2c18a0fe9430821d0a7d2",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/axiom_u64_probe/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_u64_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
       "id": "490483b6f7df245d5e36915a9b20a2a73d1c13d9e0997055c041a4b832d3df82",
       "rule": "SAFETY-language-ban",
       "file": "tests/fixtures/rust/axiom_escape_probe/src/lib.rs",
@@ -7281,17 +7218,87 @@
       "severity": "error"
     },
     {
-      "id": "bfb5d4f1d06c13ce88fe707670a1992178b96ea38ea3b66391537fb74b75ac6b",
+      "id": "4c80023ca8b8b60a7ac30146e4a030c4a33a49bbbf7759a1f7426da5e20b6f92",
       "rule": "SAFETY-language-ban",
-      "file": "tests/fixtures/rust/axiom_drift_probe/src/lib.rs",
-      "detail": "[safety-language-ban] tests/fixtures/rust/axiom_drift_probe/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "file": "tests/fixtures/rust/kani/serde_json_1375/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/kani/serde_json_1375/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
       "severity": "error"
     },
     {
-      "id": "52f7b5a2b10046ea3661fc8cb24a8143f11d1a592eb16f0bf8de4defeca737e1",
+      "id": "dcfc71995ebcdbb7114f0e317e6721645d87178e2c6b21fbc9028de3b2c3cc4c",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/rust/kani/serde_json_c3/src/lib.rs",
+      "detail": "[safety-language-ban] tests/fixtures/rust/kani/serde_json_c3/src/lib.rs has disallowed extension '.rs'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "675f2f1b6970798a463d74520ea0b57ba80ed3d600e760b3db0f4169d7166bad",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/boundary_20999_tokenized.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_20999_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "343cf9879dd8ce1e9eb6f6025ff7859cdc164215b614c9bb6bf391d4505a62cb",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/poison_21001_tokenized.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_21001_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "cf1e2f84bf4f180deca69aa34f18c6d22e4a439585bb6dc33424eef2d2719f0b",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/control_30000_token_free.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/control_30000_token_free.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "97341794584fa26a4535c567a709dea635e3c3156e994c590bd5a87c9858fb39",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/boundary_21000_tokenized.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/boundary_21000_tokenized.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "3d6f5c503f4fa5df2aea4c043d22381eb546f51ff79f45c5a5acac290143f950",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_poison/poison_regression_25954.yml",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_poison/poison_regression_25954.yml has disallowed extension '.yml'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "eb901d1f72ed948d337150090cf94fbfd2d079ece9051960122aa533e1adcc31",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41312498699_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "96d22bcccc02d0e5a202030f96177b58c178f778e9e27a250d18ad791d20b787",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/expected_run_41298669695_acceptance_rows.jsonl has disallowed extension '.jsonl'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "c31746b2c1c9a7cf1154297a31851d166cde3e9d45ed41450f141f7487fffe68",
+      "rule": "SAFETY-language-ban",
+      "file": "tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt",
+      "detail": "[safety-language-ban] tests/fixtures/workflow_jq_contracts/release_ship/rel_releases_garbage_stream.txt has disallowed extension '.txt'. Use Nim (.nim) only.",
+      "severity": "error"
+    },
+    {
+      "id": "3b10e16c21822bac09b241700758a7117a9b0e7ad25c028fe3b02d54adbe3ba6",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/obligation_lowering_smt_let_test.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/obligation_lowering_smt_let_test.nim:295 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/unit/test_wpj2_phaseb.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_phaseb.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "ffb04eda5998d0a4774abba1c5ff6f7cdef1c1abe998bcb74a2f3b2097ac2085",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_type_registry_drift.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_type_registry_drift.nim:47 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -7309,6 +7316,48 @@
       "severity": "warning"
     },
     {
+      "id": "1204b97f68a4c3b25c757480ad5f648e8e6359b2ca8bad5580fb8e50efa766cb",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_proximity_score_canonical_spike.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_proximity_score_canonical_spike.nim:77 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "410c791bcc4946a7b98026aee51466bccd11c4f1957c0b3fd58586c3e1635aa5",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_obligation_ir.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_ir.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "acaddfad35d3477f9b819a3e9a60a8260e3c2d680f546d22b7db2cf9c87cb1fa",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_scope_lock_signature_binding.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_signature_binding.nim:422 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "4c6db1e361fa3b2ed27d8861cc9e73e7a740f111dbe30582dc16de59671f7328",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_obligation_execution_ledger.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_execution_ledger.nim:217 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "c89de955c27d906c94cc02a95691604355ad84b20a56ea8e64bedabfc902518a",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_obligation_metrics.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_metrics.nim:138 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
+      "id": "6df985880ff3e69c89bf17f4f8b8bd090d6b9b9e5409fdce68b83b1370e4a567",
+      "rule": "HYGIENE-when-isMainModule-in-test",
+      "file": "tests/unit/test_rule_suite_bypass_ledger.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_rule_suite_bypass_ledger.nim:685 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "severity": "warning"
+    },
+    {
       "id": "4d3072e5ddeb70cbd4c7b555d0e14eb081b5db865a3ff35703e3f7f7e9ff858f",
       "rule": "HYGIENE-when-isMainModule-in-test",
       "file": "tests/unit/test_d2_persist.nim",
@@ -7323,38 +7372,24 @@
       "severity": "warning"
     },
     {
-      "id": "4c6db1e361fa3b2ed27d8861cc9e73e7a740f111dbe30582dc16de59671f7328",
+      "id": "db917b2e8ac15d555217a9086d79cdfa302cbab13651bb278d8165106bf97990",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_execution_ledger.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_execution_ledger.nim:217 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/unit/test_wpj2_cde.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_cde.nim:360 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "410c791bcc4946a7b98026aee51466bccd11c4f1957c0b3fd58586c3e1635aa5",
+      "id": "52f7b5a2b10046ea3661fc8cb24a8143f11d1a592eb16f0bf8de4defeca737e1",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_ir.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_ir.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/unit/obligation_lowering_smt_let_test.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/obligation_lowering_smt_let_test.nim:295 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "c89de955c27d906c94cc02a95691604355ad84b20a56ea8e64bedabfc902518a",
+      "id": "caafc658821d2075678dc30021fbcf92cd61ebf3d4e267e50a927d26d4bd1451",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_obligation_metrics.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_obligation_metrics.nim:138 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "1204b97f68a4c3b25c757480ad5f648e8e6359b2ca8bad5580fb8e50efa766cb",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_proximity_score_canonical_spike.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_proximity_score_canonical_spike.nim:77 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "6df985880ff3e69c89bf17f4f8b8bd090d6b9b9e5409fdce68b83b1370e4a567",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_rule_suite_bypass_ledger.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_rule_suite_bypass_ledger.nim:685 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/unit/test_wpj4_ladder.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj4_ladder.nim:509 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -7365,38 +7400,17 @@
       "severity": "warning"
     },
     {
-      "id": "acaddfad35d3477f9b819a3e9a60a8260e3c2d680f546d22b7db2cf9c87cb1fa",
+      "id": "0c71947b7c78a8c956960277e29439ab4abf266d4cfc8b93828145e6f3908934",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_scope_lock_signature_binding.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_scope_lock_signature_binding.nim:422 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/gateway/nim_check_gate_feature_test.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/nim_check_gate_feature_test.nim:69 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "ffb04eda5998d0a4774abba1c5ff6f7cdef1c1abe998bcb74a2f3b2097ac2085",
+      "id": "0c71947b7c78a8c956960277e29439ab4abf266d4cfc8b93828145e6f3908934",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_type_registry_drift.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_type_registry_drift.nim:47 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "db917b2e8ac15d555217a9086d79cdfa302cbab13651bb278d8165106bf97990",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_wpj2_cde.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_cde.nim:360 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "3b10e16c21822bac09b241700758a7117a9b0e7ad25c028fe3b02d54adbe3ba6",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_wpj2_phaseb.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj2_phaseb.nim:250 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "caafc658821d2075678dc30021fbcf92cd61ebf3d4e267e50a927d26d4bd1451",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/unit/test_wpj4_ladder.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/unit/test_wpj4_ladder.nim:509 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/gateway/nim_check_gate_feature_test.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/nim_check_gate_feature_test.nim:70 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -7428,31 +7442,17 @@
       "severity": "warning"
     },
     {
-      "id": "0c71947b7c78a8c956960277e29439ab4abf266d4cfc8b93828145e6f3908934",
+      "id": "ba21bf14ff3521e16b46fdd559e295a25b2293d936548de77d25da45477b7a97",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/gateway/nim_check_gate_feature_test.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/nim_check_gate_feature_test.nim:69 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "0c71947b7c78a8c956960277e29439ab4abf266d4cfc8b93828145e6f3908934",
+      "id": "ba21bf14ff3521e16b46fdd559e295a25b2293d936548de77d25da45477b7a97",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/gateway/nim_check_gate_feature_test.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/gateway/nim_check_gate_feature_test.nim:70 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "c1b0acbee8678575a5c0486af3fed76e622ae0b525b0254e371aa2c7d0b8ad8c",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
-      "severity": "warning"
-    },
-    {
-      "id": "c1b0acbee8678575a5c0486af3fed76e622ae0b525b0254e371aa2c7d0b8ad8c",
-      "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim:13 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim:13 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
@@ -7470,17 +7470,17 @@
       "severity": "warning"
     },
     {
-      "id": "ba21bf14ff3521e16b46fdd559e295a25b2293d936548de77d25da45477b7a97",
+      "id": "c1b0acbee8678575a5c0486af3fed76e622ae0b525b0254e371aa2c7d0b8ad8c",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim:5 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
-      "id": "ba21bf14ff3521e16b46fdd559e295a25b2293d936548de77d25da45477b7a97",
+      "id": "c1b0acbee8678575a5c0486af3fed76e622ae0b525b0254e371aa2c7d0b8ad8c",
       "rule": "HYGIENE-when-isMainModule-in-test",
-      "file": "tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim",
-      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/pass_control/src/gate/runners/observer_fixture_gate.nim:13 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
+      "file": "tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim",
+      "detail": "[hygiene-when-isMainModule-in-test] tests/negative/observer_manifest_gate/violation_unregistered_runner/src/gate/runners/observer_fixture_gate.nim:13 'when isMainModule' in test file. Use the standard test runner infrastructure instead. Whitelisted runners: all_gateway_runner.nim, unit_test_orchestrator.nim, fuzz_gate.nim, generate_fuzz_input.nim",
       "severity": "warning"
     },
     {
