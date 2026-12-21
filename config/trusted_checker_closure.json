@@ -3499,7 +3499,7 @@
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3672995f9a0eb6879222638191e61de62de0f10a"
+      "sha": "d843ead459c8fd3ea0835e75de5128b8a965e118"
     },
     "src/verification/batch_uap/loop_driver.nim": {
       "mode": "100644",
