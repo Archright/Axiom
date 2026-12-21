@@ -7,7 +7,7 @@ axiomLayer "presentation"
 ## disclosure surface (byo_agent_proposition_contract.md §11). The output is
 ## a runtime PROJECTION of the committed catalog (config/spec — the single
 ## spec-document authority) + the engine's dispatch truth
-## (`laneDispatchEquipped` -- adapter-backed dispatch truth; legacy chain arms are retired);
+## (`laneDispatchEquipped` — flipped adapter path or legacy chain arm path);
 ## this command never decides a capability, it discloses one. It requires no
 ## subject and no AXIOM_STATE_DIR — a pure catalog+engine query.
 ##

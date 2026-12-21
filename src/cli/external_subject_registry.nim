@@ -459,7 +459,7 @@ func isHexDigest(s: string; length: int): bool {.raises: [].} =
   s.len == length and s.allCharsInSet({'0'..'9', 'a'..'f', 'A'..'F'})
 
 func parseCapabilityTag(s: string): Option[ExternalSubjectCapability] {.raises: [].} =
-  ## The closed 6-kind discriminator. Any other value names a claim this
+  ## The closed 5-kind discriminator. Any other value names a claim this
   ## engine version cannot state → explicit UNKNOWN (same posture as
   ## SidecarGrammarV1).
   case s

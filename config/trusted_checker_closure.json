@@ -74,7 +74,7 @@
     "src/cli/capability_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9694d6ea7ed2cae1e87d7dc7788244c920e5eb00"
+      "sha": "8a3d6613d6192fcafb23d963a57b90ee3ba6160a"
     },
     "src/cli/cert_cli.nim": {
       "mode": "100644",
@@ -159,7 +159,7 @@
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6d8e5bdf0a725698767957bee193ad64ca6b733c"
+      "sha": "c86730c5a97dac1098a66d1ce2ece04833d5e908"
     },
     "src/cli/frontier_selection.nim": {
       "mode": "100644",
