@@ -3,7 +3,9 @@ axiomLayer "infrastructure"
 {.push raises: [].}
 import std/[tables, os, osproc, sequtils, strutils, times]
 
+import core/encoding/smt_types
 import core/proof/proof_budget
+import core/trusted/axiom_pragmas
 import core/trusted/candidate_evidence
 import core/trusted/solver_invocation
 import core/types/obligation_evidence
@@ -208,5 +210,214 @@ func parseSatModelBindings*(rawOutput: string): seq[ModelBinding] {.raises: [].}
   ## S4 wrapper — the pipeline consumes model capture through this adapter
   ## boundary (obligation_evidence stays a solver-layer detail here).
   parseModelBindings(rawOutput)
+
+type
+  ChcCertKind* = enum
+    cckAbsent      ## no certificate text followed the `unsat` verdict
+    cckInvariant   ## a single state-relation invariant was normalized
+    cckRejected    ## text followed the verdict but is not a usable invariant
+
+  ChcCertificate* = object
+    kind*: ChcCertKind
+    invariant*: string   ## predicate over the model's state variable names
+    raw*: string         ## the certificate text as printed (diagnostics only)
+    detail*: string      ## rejection reason (diagnostics only)
+
+const chcStateRelation* = "state"
+
+func verdictTail(raw: string): string {.raises: [].} =
+  ## Text after the FIRST exact `unsat` line. The loop encoders append
+  ## `(check-sat)` after `(query error)`, so the stream can be
+  ## `unsat\n<cert>\n<second-verdict>`; only the first verdict is the query
+  ## answer and only the text up to the next verdict token belongs to it.
+  var seen = false
+  var start = -1
+  var i = 0
+  while i < raw.len:
+    var j = i
+    while j < raw.len and raw[j] notin {'\n', '\r'}:
+      inc j
+    let line = raw[i ..< j]
+    if not seen:
+      if line.strip() == "unsat":
+        seen = true
+        start = j
+    else:
+      let t = line.strip()
+      if t in ["sat", "unsat", "unknown"]:
+        return raw[start ..< i]
+    i = j
+    while i < raw.len and raw[i] in {'\n', '\r'}:
+      inc i
+  if seen and start >= 0:
+    return raw[start .. ^1]
+  ""
+
+func isSimpleSymbol(s: string): bool {.raises: [].} =
+  if s.len == 0: return false
+  if s[0] in {'0'..'9'}: return false
+  for c in s:
+    if c notin {'a'..'z', 'A'..'Z', '0'..'9', '_', '.', '!', '-', '+', '*', '/', '=', '<', '>', '&', '|', '^', '%', '~'}:
+      return false
+  true
+
+func atom(n: SExprNode): string {.raises: [].} =
+  if n.isList: "" else: n.atom
+
+func isListWithHead(n: SExprNode; head: string): bool {.raises: [].} =
+  n.isList and n.children.len >= 1 and not n.children[0].isList and
+    n.children[0].atom == head
+
+func substitute(n: SExprNode; mapping: Table[string, string]): SExprNode {.raises: [].} =
+  ## Structural alpha-renaming: replace free atom occurrences of a binder name
+  ## with the model state name. Binding forms are rejected before this runs, so
+  ## there is nothing to capture.
+  if not n.isList:
+    let mapped = mapping.getOrDefault(n.atom, "")
+    if mapped.len > 0:
+      return SExprNode(isList: false, atom: mapped)
+    return n
+  var kids: seq[SExprNode] = @[]
+  for c in n.children:
+    kids.add(substitute(c, mapping))
+  SExprNode(isList: true, children: kids)
+
+func render(n: SExprNode): string {.raises: [].} =
+  if not n.isList:
+    return n.atom
+  var parts: seq[string] = @[]
+  for c in n.children:
+    parts.add(render(c))
+  "(" & parts.join(" ") & ")"
+
+func containsBindingForm(n: SExprNode): bool {.raises: [].} =
+  ## Narrow slice: nested binders/quantifiers are rejected, so positional
+  ## substitution can never capture a variable.
+  if n.isList:
+    if n.children.len > 0 and not n.children[0].isList and
+       n.children[0].atom in ["let", "forall", "exists", "lambda", "!"]:
+      return true
+    for c in n.children:
+      if containsBindingForm(c): return true
+  false
+
+func parseForall(node: SExprNode; raw: string;
+                 stateNames: openArray[string]): ChcCertificate {.raises: [].} =
+  if node.children.len != 3:
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "forall has unexpected arity")
+  let binders = node.children[1]
+  if not binders.isList:
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "forall binder list is not a list")
+  let bodyNode = node.children[2]
+  if not bodyNode.isList or bodyNode.children.len < 2 or
+     not isListWithHead(bodyNode, "!"):
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "certificate body is not an annotated term")
+  # Attributes: only `:weight <numeral>` is accepted.
+  if bodyNode.children.len != 4 or
+     bodyNode.children[2].isList or bodyNode.children[2].atom != ":weight":
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "unsupported certificate annotation (only :weight is accepted)")
+  let core = bodyNode.children[1]
+  if binders.children.len != stateNames.len:
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "forall arity " & $binders.children.len &
+        " != model state arity " & $stateNames.len)
+  var binderNames: seq[string] = @[]
+  for b in binders.children:
+    if not b.isList or b.children.len != 2 or b.children[0].isList:
+      return ChcCertificate(kind: cckRejected, raw: raw,
+        detail: "malformed forall binder")
+    let name = b.children[0].atom
+    if not isSimpleSymbol(name):
+      return ChcCertificate(kind: cckRejected, raw: raw,
+        detail: "unsupported forall binder name")
+    binderNames.add(name)
+  if not core.isList or core.children.len != 3 or
+     (not isListWithHead(core, "=") and not isListWithHead(core, "=>")):
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "certificate core is not (= (state ...) BODY) or (=> (state ...) BODY)")
+  let app = core.children[1]
+  if not app.isList or app.children.len != stateNames.len + 1 or
+     app.children[0].isList or app.children[0].atom != chcStateRelation:
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "certificate does not define the canonical 'state' relation at model arity")
+  for i, arg in app.children[1 .. ^1]:
+    if arg.isList or arg.atom != binderNames[i]:
+      return ChcCertificate(kind: cckRejected, raw: raw,
+        detail: "certificate relation arguments are not the forall binders in order")
+  let invNode = core.children[2]
+  if containsBindingForm(invNode):
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "certificate body contains a binding form (let/forall/exists/lambda)")
+  var mapping = initTable[string, string]()
+  for i, name in binderNames:
+    mapping[name] = stateNames[i]
+  let normalized = render(substitute(invNode, mapping))
+  if normalized.len == 0:
+    return ChcCertificate(kind: cckRejected, raw: raw, detail: "empty invariant body")
+  ChcCertificate(kind: cckInvariant, invariant: normalized, raw: raw,
+    detail: "normalized state-relation invariant")
+
+func isTrailingSolverNoise(tail: string): bool {.raises: [].} =
+  ## Z3 4.13.3 may answer a `(check-sat)` that follows `(query error)` with
+  ## `true` and then `sat` when the fixedpoint options are pinned. Those lines
+  ## are responses to the trailing check-sat, never part of the certificate.
+  ## Only exact verdict tokens and a stray `true` are tolerated; any other
+  ## trailing text rejects the whole stream (fail closed).
+  for line in tail.splitLines():
+    let t = line.strip()
+    if t.len == 0:
+      continue
+    if t notin ["true", "sat", "unsat", "unknown"]:
+      return false
+  true
+
+func parseChcCertificate*(raw: string; stateNames: openArray[string]): ChcCertificate {.axiomDecision(
+  id = "DECISION-0843",
+  reason = "Narrow fail-closed CHC certificate classifier: distinguishes absent from rejected certificate text and normalizes a single state-relation forall onto the lowered model state names before independent 3-PO validation (#985)",
+  adr = "docs/adr/0079-chc-outcome-semantics.md",
+  introduced = "v39"), raises: [].} =
+  ## Classify the certificate emitted after a CHC `unsat` verdict.
+  ##
+  ## `cckAbsent` and `cckRejected` are distinct on purpose: an absent
+  ## certificate means the solver printed nothing to check; a rejected one
+  ## means it printed something this narrow parser does not understand. Both
+  ## must fail closed, but they are different observability facts.
+  if raw.len == 0:
+    return ChcCertificate(kind: cckAbsent, detail: "empty solver stream")
+  if solverStreamHasErrorResponse(raw):
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "solver stream carries an (error ...) response")
+  let tail = verdictTail(raw)
+  if tail.len == 0:
+    return ChcCertificate(kind: cckAbsent, raw: raw,
+      detail: "no certificate text after the unsat verdict")
+  let text = tail.strip()
+  if text.len == 0:
+    return ChcCertificate(kind: cckAbsent, raw: raw,
+      detail: "no certificate text after the unsat verdict")
+  let res = consumeSExpr(text)
+  let node = res.node
+  if not isTrailingSolverNoise(res.remainder):
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "unexpected trailing text after the certificate")
+  if not node.isList:
+    if node.atom == "true":
+      # A bare `true` invariant is legitimate but vacuous. It is still checked
+      # by the obligation validator (PO3 at the exit), never assumed.
+      return ChcCertificate(kind: cckInvariant, invariant: "true", raw: raw,
+        detail: "trivial true certificate")
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "certificate is not an s-expression")
+  if node.children.len == 0:
+    return ChcCertificate(kind: cckRejected, raw: raw,
+      detail: "empty certificate expression")
+  if not node.children[0].isList and node.children[0].atom == "forall":
+    return parseForall(node, raw, stateNames)
+  return ChcCertificate(kind: cckRejected, raw: raw,
+    detail: "multi-relation or proof-term certificate is not supported")
 
 {.pop.}

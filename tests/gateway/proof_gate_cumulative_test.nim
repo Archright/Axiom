@@ -20,11 +20,14 @@ func makeNodeReport(
 
 func makeReport(
   verified, failed: int;
-  totalSourceFunctions: int
+  totalSourceFunctions: int;
+  inductive: int = 0
 ): ValidatedProofReport =
   var nodes: seq[OrchestrationNodeReport] = @[]
   for i in 0 ..< verified:
     nodes.add(makeNodeReport("src/mod.nim::ok" & $i, orchestrationVerified))
+  for i in 0 ..< inductive:
+    nodes.add(makeNodeReport("src/mod.nim::soft" & $i, orchestrationInductiveValid))
   for i in 0 ..< failed:
     nodes.add(makeNodeReport("src/mod.nim::fail" & $i, orchestrationProofFailed))
   let report = OrchestrationReport(
@@ -62,3 +65,24 @@ suite "CumulativeCanonicalASI":
     let state = computeCumulativeCanonicalVkd(report, historicalVerified = 10, kernelScopeVerifiedCount = 1)
     check state.netVerifiedFunctions == 11
     check string(state.vkd) == "0.1100"
+
+  test "soft-only batch counts zero verified (#985)":
+    let report = makeReport(verified = 0, failed = 0, totalSourceFunctions = 100,
+                            inductive = 3)
+    check report.verifiedCount == 0
+    check computeNetVerified(report) == 0
+    check computeCompletionRate(report) == 0.0
+
+  test "mixed batch excludes inductive_valid from verified numerator (#985)":
+    let report = makeReport(verified = 1, failed = 0, totalSourceFunctions = 100,
+                            inductive = 1)
+    check report.verifiedCount == 1
+    check computeNetVerified(report) == 1
+    check computeCompletionRate(report) == 0.01
+
+  test "kernelScopeVerifiedCount excludes soft truth (#985)":
+    let report = makeReport(verified = 0, failed = 0, totalSourceFunctions = 100,
+                            inductive = 2)
+    let hard = kernelScopeVerifiedCount(report.orchestrationReport,
+      @["src/mod.nim::soft0", "src/mod.nim::soft1"])
+    check hard == 0

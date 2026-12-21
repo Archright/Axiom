@@ -8,6 +8,22 @@ import core/trusted/axiom_ir_helpers
 import core/trusted/symbol_table_types
 import core/trusted/verification_model_types
 
+func loopTransitionFaithful*(loopExpr: IRExpr): bool {.raises: [].} =
+  ## Admission predicate for independent certificate validation (#985).
+  ##
+  ## `lowerLoopToTransition` projects ONLY `loopVars[0] := loopStep` and frames
+  ## every other state variable; it never consumes `loopBody`. The lowered
+  ## model is therefore the program's transition system only for a counted
+  ## `for` loop with a SINGLE loop variable (the induction variable) and a
+  ## non-nil step. Any other shape (`lkWhile`, or a `for` loop whose body
+  ## writes an accumulator that `collectLoopVarTargets` put in `loopVars`)
+  ## must NOT be independently "validated" against this model: that would
+  ## validate a system the program does not have.
+  loopExpr != nil and loopExpr.kind == irLoop and
+    loopExpr.loopKind == lkFor and
+    loopExpr.loopVars.len == 1 and
+    loopExpr.loopStep != nil
+
 func lowerLoopToTransition*(loopExpr: IRExpr; symbolTable: SymbolTable;
                             contract: ContractInfo = ContractInfo()): Option[VerificationModel] {.axiomDecision(id = "DECISION-0026", reason = "Loop-to-VerificationModel transition lowering controls the domain model shape for downstream CHC verification", adr = "docs/spec/cfg_contract_specification.md", introduced = "v32"), raises: [].} =
   if loopExpr == nil or loopExpr.kind != irLoop:

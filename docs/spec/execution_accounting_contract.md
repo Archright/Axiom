@@ -138,8 +138,11 @@ deduped so the anomaly set is order-independent too.
    (§9-§16): the wave loop accumulates per-wave reports and dispatched sets; the
    legacy report/state file/TrustCommit are pure projections of
    (CanonicalRunResult, PreRunContext). The defect is closed.
-3. **(c) Legacy mixed aggregate**: legacy `completedCount = Verified + NoObligation +
-   InductiveValid` mixed aggregate (`closure_evaluation.nim:66-68`). Not canonical.
+3. **(c) Legacy aggregate - hard truth only (#985)**: legacy `completedCount =
+   Verified + NoObligation` (`closure_evaluation.nim`). `InductiveValid` was
+   removed from the aggregate because it is soft truth: a CHC/Spacer candidate
+   is never a completed request unless an independent certificate discharge is
+   established. Not canonical.
 
 ## 7. Measurement source (X1)
 

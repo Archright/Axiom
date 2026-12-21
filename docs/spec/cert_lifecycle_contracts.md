@@ -818,8 +818,12 @@ validates it with `capsuleManifestProblem`, and verifies the on-disk capsule:
 every capsule file except the root `manifest.json` must be an inventory-listed
 regular file (no symlinks or non-regular entries), no listed path may be
 missing, no extra file may exist, and each inventory file's byte size and
-SHA-256 must match its manifest entry. The procedure only reads
-capsule-relative paths and never writes.
+SHA-256 must match its manifest entry. It also resolves every `certificateSet`
+entry to an inventoried certificate body: the body bytes must recompute
+`bodySha256`, the parsed certificate's stored `identityDigest` must recompute
+through `v3IdentityFromJson`, and that digest must equal the manifest entry's
+`identityDigest`. The procedure only reads capsule-relative paths and never
+writes.
 
 ### 12.2 Capsule per-claim axis assessment
 
@@ -905,3 +909,40 @@ authority. `capsuleObservedAxesFromLean(observation, leanSource, manifest)`
 returns the `{"proofValidity": ...}` observedAxes subset for
 `capsuleClaimAssessment`; the reproducibility and provenance axes remain
 separate observations from their own producers.
+
+
+### 12.4 Observation envelope canonical digest and validator
+
+`src/verification/cert_export.nim` implements the pure data-model leg of
+`docs/spec/observation_envelope_contract.md` section 3 (`axiom.observation.v1`)
+without changing existing certificate or capsule wires.
+`ObservationEnvelopeSchema` and `ObservationDigestDomain` name the schema and
+digest domain. `observationEnvelopeDigest(envelope)` returns `sha256:` plus the
+SHA-256 of `"axiom.observation.v1\n"` followed by the canonical JSON (existing
+RFC 8785 helper) of the envelope without `observationDigest`; a non-object
+returns the empty string.
+
+`observationEnvelopeProblem(envelope)` validates the closed envelope shape and
+returns the empty string only when valid. It rejects unknown or missing
+top-level fields and any forbidden assessment field (`status`, `verdict`,
+`axes`, `proofValidity`, `reproducibility`, `provenanceAuthenticity`,
+`trusted`, `requiredAxes`); enforces closed tokens for `kind`, `producer.mode`,
+`input.inputKind`, `checker.mode`, `unavailableReason`, `queryForm`,
+`rawSolverAnswer`, `replayResult`, and `unsupportedReason`; requires the
+envelope `kind` and `inputKind` to agree (`lean_kernel`/`lean_source`,
+`solver_query`/`smtlib2_query`, `replay_witness`/`replay_fixture`); requires
+`sha256:` digests on identity-bearing fields; rejects unknown keys inside
+producer, claim, input, toolchain entries, checker, and each kind-specific
+outcome; requires unique toolchain names, a checker name matching exactly one
+toolchain entry, `lean` plus `leanchecker` toolchain entries and a `plain` or
+`fresh` `leanchecker` mode for `lean_kernel`, and `z3` with mode `solver` for
+`solver_query`; validates the closed kind-specific outcome shapes with an
+explicit boolean `checkerReplay` for `lean_kernel` and sorted deduplicated
+`axiomSet`; requires `outcome.observed` to agree with `unavailableReason`, a
+sha256 `outputDigest` when observed, and a closed `unavailableReason` plus
+`unavailable` replay result when unobserved; requires `nonClaims` to be a
+non-empty string array; validates `skippedChecks` namespaces and replay-skip
+token agreement; rejects non-capsule-relative `input.evidenceRef` paths; and
+recomputes `observationDigest` fail-closed. The validator is a pure library
+function: it adds no CLI surface, verdict, gate, or authority and does not
+produce observations or compute assessments.

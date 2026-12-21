@@ -178,14 +178,19 @@ suite "evaluateClosureCompleteness - complete when all covered":
     let result = evaluateClosureCompleteness(required, completed, dispositions, nodeReports)
     check result.complete
 
-  test "orchestrationInductiveValid counts as completed":
+  test "orchestrationInductiveValid does NOT count as completed (#985)":
+    # Soft truth is a solver-side candidate, not a completed request. Even
+    # though the caller-supplied `completed` list names the request, the
+    # function rebuilds completion from nodeReports and must leave it open.
     let required = @[makeRequestId(@["mod_a::fn_x"])]
     let completed = @[makeRequestId(@["mod_a::fn_x"])]
     let dispositions: seq[Disposition] = @[]
     let nodeReports = @[
       OrchestrationNodeReport(nodeId: sorterNodeId("mod_a::fn_x"), status: orchestrationInductiveValid)]
     let result = evaluateClosureCompleteness(required, completed, dispositions, nodeReports)
-    check result.complete
+    check not result.complete
+    check result.uncompleted.len == 1
+    check string(result.uncompleted[0]) == "mod_a::fn_x"
 
   test "orchestrationNoObligation counts as completed":
     let required = @[makeRequestId(@["mod_a::fn_x"])]

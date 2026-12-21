@@ -307,9 +307,17 @@ proc runZ3DecisionScript(smtScript: string; phase: SmtPhase;
     captureSatModel: bool): SolverOutcome {.gcsafe, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if smtScript.len == 0:
     return SolverOutcome(status: sosUnknown)
+  # `(query ...)` scripts are CHC queries. Ask the solver to print the
+  # inductive-invariant certificate so the CHC branch can independently check
+  # it (#985). Without the option the stream carries no invariant to validate,
+  # and a raw `unsat` must never be promoted to a proof on its own.
+  var queryScript = smtScript
+  if queryScript.contains("(query ") and
+     not queryScript.contains(":fp.print_certificate"):
+    queryScript = "(set-option :fp.print_certificate true)\n" & queryScript
   try:
     let budget = getBudgetFor(phase)
-    let res = z3ExecViaPool(smtScript, timeoutMs = budget.timeoutMs,
+    let res = z3ExecViaPool(queryScript, timeoutMs = budget.timeoutMs,
       canonicalEnvelopeDigest = canonicalEnvelopeDigest, transportPayloadDigest = transportPayloadDigest)
     if res.isOk:
       let output = res.get()
@@ -320,9 +328,9 @@ proc runZ3DecisionScript(smtScript: string; phase: SmtPhase;
         if cert.len > 0:
           result.certificate.predicateInvariants[canonicalStateRelationKey] = cert
       var evidenceOutput = output
-      if status == sosSat and captureSatModel and not smtScript.contains("(get-model)"):
+      if status == sosSat and captureSatModel and not queryScript.contains("(get-model)"):
         var modelCanonicalDigest, modelTransportDigest: string
-        let modelRes = z3ExecViaPool(smtScript & '\n' & "(get-model)",
+        let modelRes = z3ExecViaPool(queryScript & '\n' & "(get-model)",
           timeoutMs = budget.timeoutMs,
           canonicalEnvelopeDigest = modelCanonicalDigest,
           transportPayloadDigest = modelTransportDigest)
@@ -352,22 +360,6 @@ proc runZ3CheckViaIR*(smtScript: string, phase: SmtPhase = spBmc;
   runZ3DecisionScript(smtScript, phase, canonicalEnvelopeDigest,
     transportPayloadDigest, captureSatModel)
 
-func chcInductiveProvedVerdict(): VerificationResult {.raises: [].} =
-  ## Soft-truth inductive proof for a CHC/Spacer loop discharge.
-  ##
-  ## The HORN script answers `(query error)` with `unsat`, which means the
-  ## error relation is unreachable: the encoded loop invariant is inductive.
-  ## That solver verdict is the proof obligation's authority on this path. The
-  ## HORN reply carries no state-variable invariant (the pool never requests
-  ## `:fp.print_certificate`), so the EvidenceValidator's state-relation
-  ## certificate gate does not apply; manufacturing one would be fabricated
-  ## evidence. The verdict is deliberately scoped `psUnbounded`: proved at the
-  ## obligation level only. Downstream it is preserved as
-  ## `orchestrationInductiveValid` and its certificate stays `certZ3Candidate`
-  ## (never kernel acceptance, certGreen, or canonical VKD admission).
-  result = vrt.makeProved(vrt.smCHC, vrt.pkSpacer, vrt.psUnbounded)
-  result.solverStatus = coreSolverTypes.solverUnsat
-
 proc evidenceVerdict*(model: VerificationModel; ce: CandidateEvidence; z3Path: string; timeoutMs: int): VerificationResult {.raises: [].} =
   let validator = newEvidenceValidator(z3Path, timeoutMs)
   let validated = validator.validate(model, ce)
@@ -387,6 +379,55 @@ proc evidenceVerdict*(model: VerificationModel; ce: CandidateEvidence; z3Path: s
     promoted.model = ce.model
     return promoted
   overall
+
+proc chcCertificateVerdict(loopModel: VerificationModel; outcome: SolverOutcome;
+    z3Path: string; timeoutMs: int): VerificationResult {.raises: [].} =
+  ## CHC `unsat` is solver-safe only (#985). It becomes an obligation-level
+  ## proof ONLY when the solver printed a state-relation certificate that the
+  ## narrow certificate parser understands AND the three plain-SMT obligations
+  ## (initiation, consecution, safety) are independently discharged over the
+  ## lowered model by EvidenceValidator.
+  ##
+  ## An absent or rejected certificate fails closed to Inconclusive: a raw CHC
+  ## `unsat` is never a proof by itself. The resulting verdict stays soft
+  ## truth (`smCHC`/`pkSpacer`/`psUnbounded`), so it can never reach kernel
+  ## acceptance, certGreen, or the canonical VKD numerator.
+  let stateNames = loopModel.semantic.states.mapIt(it.name)
+  let cert = parseChcCertificate(outcome.certificate.solverMetadata, stateNames)
+  if cert.kind != cckInvariant:
+    return makeInconclusive(rkEvidenceRejected)
+  var ce = CandidateEvidence(source: cesSolver)
+  ce.invariants[canonicalStateRelationKey] = cert.invariant
+  evidenceVerdict(loopModel, ce, z3Path, timeoutMs)
+
+proc chcUnfaithfulSkip(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
+    fnComplexity: float; generatedCount: int): IrPipelineResult {.raises: [].} =
+  ## #985 admission gate: `lowerLoopToTransition` projects ONLY
+  ## `loopVars[0] := loopStep` and never reads `loopBody`. A `while` loop
+  ## (`loopStep == nil`, so every transition is a frame no-op) or a counted
+  ## loop with a body-assigned accumulator would make the three proof
+  ## obligations validate a transition system the program does not have.
+  ## Skip honestly (non-failure): no solver verdict is promoted.
+  logInfo("ir_pipeline_runner",
+    "[loop-chc-vm] " & entry.name &
+    " - CHC/Spacer skip: loop shape not faithfully lowerable (lkFor + single loop var required)")
+  IrPipelineResult(
+    funcName: entry.name,
+    modulePath: entry.sourcePath,
+    irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+    verification: vrt.makeNotEncodable(),
+    provenance: vpBmcSkipped,
+    success: true,
+    skipped: true,
+    crossValidation: CrossValidationResult(consistent: false),
+    complexity: fnComplexity,
+    backend: vbCanonicalChc,
+    actualBackend: vbCanonicalChc,
+    fallbackOccurred: false,
+    fallbackReason: "",
+    requestedBackend: vbCanonicalChc,
+    selectedBackend: vbCanonicalChc,
+    obligationVerdict: generatedObligationVerdict(generatedCount))
 
 func classifySmtLogic*(f: IRFuncDef): SmtLogic {.axiomDecision(
      id = "DECISION-0020",
@@ -839,6 +880,8 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
     if tierInfo.tier == vtStructural and bodyHasLoop(funcDef.body):
       let loopExpr = findLoopExpr(funcDef.body)
       if loopExpr != nil:
+        if not loopTransitionFaithful(loopExpr):
+          return chcUnfaithfulSkip(entry, funcDef, fnComplexity, generatedCount)
         # C13: canonical backend is attempted first. `buildChcFromLoop` returns
         # an explicit classification — a bare nothing must never drop into the
         # legacy encoder silently (that is theater, §0.9).
@@ -853,11 +896,10 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
           let chcResult =
             if loopModel.isNone:
               makeInconclusive(rkEvidenceRejected)
-            elif chcOutcome.status == sosUnsat and chcCe.isEmpty:
-              # CHC/Spacer discharged the HORN query without a state-invariant
-              # certificate: the solver verdict is the soft-truth authority
-              # (see chcInductiveProvedVerdict).
-              chcInductiveProvedVerdict()
+            elif chcOutcome.status == sosUnsat:
+              # CHC `unsat` is solver-safe, not an independent proof (#985).
+              chcCertificateVerdict(loopModel.get, chcOutcome, "z3",
+                getBudgetFor(spBmc).timeoutMs)
             else:
               evidenceVerdict(loopModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
           if vrt.isUnboundedProved(chcResult):
@@ -1032,11 +1074,10 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
             let chcResult =
               if legacyModel.isNone:
                 makeInconclusive(rkEvidenceRejected)
-              elif chcOutcome.status == sosUnsat and chcCe.isEmpty:
-                # CHC/Spacer discharged the HORN query without a state-invariant
-                # certificate: the solver verdict is the soft-truth authority
-                # (see chcInductiveProvedVerdict).
-                chcInductiveProvedVerdict()
+              elif chcOutcome.status == sosUnsat:
+                # Same rule as the canonical branch (#985).
+                chcCertificateVerdict(legacyModel.get, chcOutcome, "z3",
+                  getBudgetFor(spBmc).timeoutMs)
               else:
                 evidenceVerdict(legacyModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
             if vrt.isUnboundedProved(chcResult):
