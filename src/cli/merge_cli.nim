@@ -1036,7 +1036,31 @@ const
     # test. Enumeration only -- no globs (A4 rule). Authority: ADR-0025
     # Amendment A32.
     "docs/spec/byo_agent_proposition_contract.md",
-    "tests/cli/test_proposition_intake.nim"]
+    "tests/cli/test_proposition_intake.nim",
+    # Amendment A33 (2026-12-22, #984 v1.9 IEEE-754 f64 is_finite slice): the
+    # rotation subject edits four trusted-closure members -- the producer
+    # (src/verification/llbc_to_canonical.nim), the canonical domain SSOT
+    # (src/core/trusted/rust_canonical.nim), the wire codec
+    # (src/verification/rust_ast_wire.nim), and the obligation renderer
+    # (src/verification/obligation/canonical_verification.nim) -- plus the
+    # remaining rust-lane members rust_extraction_agreement.nim and
+    # rust_lane_cli.nim. Already allowed: those closure keys, the closure pin
+    # and this closure document, docs/adr/** (RotationAdrGlob), the A6
+    # generated type registry, the rust-certified-subset spec (A5), the Lean
+    # reference extractor (A5-era proofs companion), and
+    # tests/unit/test_llbc_to_canonical.nim (A5). The seven paths below are
+    # the exact remaining companions: the new measured charon 0.1.281 fixture
+    # that drives the capability end to end (six files) and the new native
+    # contract suite for the slice. Enumeration only -- no globs (A4 rule);
+    # non-member production src/ remains outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A33.
+    "tests/fixtures/rust/axiom_f64_probe/Cargo.lock",
+    "tests/fixtures/rust/axiom_f64_probe/Cargo.toml",
+    "tests/fixtures/rust/axiom_f64_probe/README.md",
+    "tests/fixtures/rust/axiom_f64_probe/axiom.specs.json",
+    "tests/fixtures/rust/axiom_f64_probe/axiom_f64_probe.llbc",
+    "tests/fixtures/rust/axiom_f64_probe/src/lib.rs",
+    "tests/unit/test_rust_f64_is_finite.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

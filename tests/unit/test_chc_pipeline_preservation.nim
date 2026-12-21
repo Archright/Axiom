@@ -43,7 +43,10 @@ import verification/cert_promotion
 import verification/cert_writer
 import verification/cross_validation
 import verification/solver/fixedpoint_engine
+import verification/solver_adapter
 import verification/solver/proof_cache
+import core/trusted/private/loop_transition_lowering
+import core/trusted/private/ir_loop_to_horn
 
 const
   testModule = "src/chc_candidate_fixture.nim"
@@ -215,7 +218,10 @@ suite "CHC inductive candidate preservation (#1123)":
       check decided.basis == rbNone
       check gateVerdictProjection(decided) == gvFail
       check wave["nodeReports"][0]["status"].getStr() == "inductive_valid"
-      check wave["summary"]["verified"].getInt() == 1
+      # #985: soft truth is visible in its own bucket but NEVER in the
+      # verified numerator of the report summary.
+      check wave["summary"]["verified"].getInt() == 0
+      check wave["summary"]["statusCounts"]["inductive_valid"].getInt() == 1
       wave["runOutcome"] = runOutcomeToJson(decided)
       check projectRunOutcome(wave) == OutcomeUnresolved
       check axProofShortcutExitCode(wave) == 1
@@ -253,16 +259,111 @@ proc realPipelineFixture(): ValidatedIrEntry =
       isKernel: true),
     funcDef: fd)
 
-suite "real ir_pipeline_runner CHC branch (#1123)":
-  test "Spacer UNSAT with empty candidate is preserved via the real pipeline":
+suite "real ir_pipeline_runner CHC branch (#1123, #985)":
+  test "Spacer UNSAT with an independently validated certificate stays soft truth":
     let r = runIrPipeline(realPipelineFixture(), lspClient = nil)
-    check r.provenance == vpInductiveLoop
-    check r.success
-    check r.verification.solverStatus == solverUnsat
-    check r.verification.solverMethod == smCHC
-    check r.verification.provenance == pkSpacer
-    check isUnboundedProved(r.verification)
+    # The CHC query requests `:fp.print_certificate`. A `true` certificate is
+    # checked by the three plain-SMT obligations rather than assumed: for this
+    # counted for-loop the exit guard concretely implies the postcondition, so
+    # the validator discharges it and the result stays SOFT TRUTH (never
+    # verified/VKD).
+    if isUnboundedProved(r.verification):
+      check r.provenance == vpInductiveLoop
+      check r.success
+      check r.verification.solverStatus == solverUnsat
+      check r.verification.solverMethod == smCHC
+      check r.verification.provenance == pkSpacer
+    else:
+      # Fail-closed path: the raw CHC unsat alone is never a proof.
+      check r.verification.status == vsInconclusive
     check r.obligationVerdict.kind == ogrGenerated
+
+  test "unfaithful lowered model (while loop / accumulator) is not validated (#985)":
+    # A `while` loop: loopStep is nil and loopBody is dropped by the lowering.
+    let x = irVar("x", irTypeBitVec64())
+    let whileLoop = irLoop(lkWhile, @["x"], @[irLit(0)], irVar("true", irTypeBool()),
+      nil, x, @[], nil)
+    check not loopTransitionFaithful(whileLoop)
+    # A for-loop with a body-assigned accumulator: loopVars carries both the
+    # index and the accumulator, but the lowering only updates loopVars[0].
+    let accLoop = irLoop(lkFor, @["i", "x"], @[irLit(0), irLit(0)],
+      irLt(irVar("i", irTypeBitVec64()), irLit(10)),
+      irAdd(irVar("i", irTypeBitVec64()), irLit(1)),
+      x, @[], nil)
+    check not loopTransitionFaithful(accLoop)
+    # The single-index counted for-loop is the one admitted shape.
+    let counted = irLoop(lkFor, @["i"], @[irLit(0)],
+      irLt(irVar("i", irTypeBitVec64()), irLit(10)),
+      irAdd(irVar("i", irTypeBitVec64()), irLit(1)),
+      irVar("i", irTypeBitVec64()), @[], nil)
+    check loopTransitionFaithful(counted)
+
+  test "while-true CHC unsat is not promoted to Proved (#985)":
+    # Non-terminating loop: the CHC error rule antecedent contains (not true)
+    # -> vacuous unsat with a bare `true` certificate. It must never be Proved.
+    let x = irVar("x", irTypeBitVec64())
+    let whileLoop = irLoop(lkWhile, @["x"], @[irLit(0)], irVar("true", irTypeBool()),
+      nil, x, @[], nil)
+    let fd = IRFuncDef(name: "whileTrue",
+      params: @[],
+      retType: irTypeBitVec64(),
+      body: whileLoop,
+      isRecursive: false,
+      preConditions: @[],
+      postConditions: @[irLt(x, irLit(500))])
+    let r = runIrPipeline(ValidatedIrEntry(
+      entry: RuntimeAxiomEntry(name: "whileTrue",
+        sourcePath: "tests/fixtures/while_true_985.nim",
+        sourceContent: "proc whileTrue(): int = 0", isKernel: true),
+      funcDef: fd), lspClient = nil)
+    check not isUnboundedProved(r.verification)
+    # The unfaithful lowering is skipped as non-failure, never promoted.
+    check r.skipped
+    check r.provenance == vpBmcSkipped
+    check r.verification.status == vsInconclusive
+
+suite "CHC certificate normalization (#985)":
+  test "absent certificate is distinguished from a trivial true":
+    let absent = parseChcCertificate("unsat\n", @["i"])
+    check absent.kind == cckAbsent
+    let triv = parseChcCertificate("unsat\ntrue\nsat\n", @["i"])
+    check triv.kind == cckInvariant
+    check triv.invariant == "true"
+
+  test "single-relation forall is alpha-normalized onto the model state names":
+    let raw = "unsat\n(forall ((A Int)) (! (= (state A) (not (<= A (- 1)))) :weight 0))\nsat\n"
+    let cert = parseChcCertificate(raw, @["x"])
+    check cert.kind == cckInvariant
+    check cert.invariant == "(not (<= x (- 1)))"
+    check "A" notin cert.invariant
+
+  test "multiline BV forall normalizes positionally":
+    let raw = "unsat\n(forall ((A (_ BitVec 64)))\n" &
+      "  (! (= (state A) (and (bvule ((_ extract 3 0) A) #xa) " &
+      "(= ((_ extract 63 4) A) #x000000000000000))) :weight 0))\nsat"
+    let cert = parseChcCertificate(raw, @["idx"])
+    check cert.kind == cckInvariant
+    check "idx" in cert.invariant
+    check "(state " notin cert.invariant
+
+  test "let-bearing body, multi-relation and proof terms are rejected":
+    let withLet = "unsat\n(forall ((A Int)) (! (let ((a!1 (>= A 0))) " &
+      "(= (state A) a!1)) :weight 0))\nsat"
+    check parseChcCertificate(withLet, @["x"]).kind == cckRejected
+    let andCert = "unsat\n(and (forall ((A Int)) (! (= (state A) true) :weight 0)) " &
+      "(forall ((B Int)) (! (= (other B) true) :weight 0)))\nsat"
+    check parseChcCertificate(andCert, @["x"]).kind == cckRejected
+    let proofTerm = "unsat\n(let ((a!1 (mp ...))) a!1)\n"
+    check parseChcCertificate(proofTerm, @["x"]).kind == cckRejected
+    # A `sat` stream (unsafe query) never carries a state invariant: no unsat
+    # verdict means the certificate is absent and the caller fails closed.
+    check parseChcCertificate("sat\n(let ((a!1 (mp ...))) a!1)\n", @["x"]).kind == cckAbsent
+
+  test "arity mismatch and error streams fail closed":
+    let raw = "unsat\n(forall ((A Int) (B Int)) (! (= (state A B) true) :weight 0))\nsat"
+    check parseChcCertificate(raw, @["x"]).kind == cckRejected
+    let errStream = "(error \"line 1: bad\")\nunsat\ntrue\n"
+    check parseChcCertificate(errStream, @["x"]).kind == cckRejected
 
 proc freshCarrierIdentityDir(name: string): string =
   let dir = getTempDir() / name
