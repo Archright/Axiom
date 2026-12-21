@@ -45,15 +45,15 @@ type
 func toIneligibilityReason*(tier: VerificationTier; reason: string): IneligibilityReason {.raises: [].} =
   ## Map a static classification to a canonical ineligibility reason.
   ## ADMISSIBLE is never produced here — only reasons for the negative branch.
-  case tier
-  of vtNonDecidable:
-    if reason.contains("string") or reason.contains("float"): ireUnsupportedType
-    else: ireUnsupportedTheory
-  of vtStructural:
-    if reason.contains("recursive"): ireUnsupportedTheory
-    else: ireUnboundedLoop
-  of vtSmtNative:
-    ireNone
+  # case-converted: tier
+  if tier == vtNonDecidable:
+    if reason.contains("string") or reason.contains("float"): result = ireUnsupportedType
+    else: result = ireUnsupportedTheory
+  elif tier == vtStructural:
+    if reason.contains("recursive"): result = ireUnsupportedTheory
+    else: result = ireUnboundedLoop
+  elif tier == vtSmtNative:
+    result = ireNone
 
 func assessAdmissibility*(entry: RuntimeAxiomEntry; funcDef: IRFuncDef): AdmissibilityOutcome {.axiomDecision(
   id = "DECISION-0627",
@@ -82,19 +82,19 @@ func assessAdmissibility*(entry: RuntimeAxiomEntry; funcDef: IRFuncDef): Admissi
     return AdmissibilityOutcome(decision: INELIGIBLE, reason: ireUnsupportedType,
       detail: "compile-time bmcSkippable (string/float not QF_BV-representable)")
   let tierInfo = classifyFunction(funcDef)
-  case tierInfo.tier
-  of vtNonDecidable:
+  # case-converted: tierInfo.tier
+  if tierInfo.tier == vtNonDecidable:
     return AdmissibilityOutcome(decision: INELIGIBLE,
       reason: toIneligibilityReason(tierInfo.tier, tierInfo.reason),
       detail: tierInfo.reason)
-  of vtStructural:
+  elif tierInfo.tier == vtStructural:
     if tierInfo.loopBound.isNone and bodyHasLoop(funcDef.body):
       return AdmissibilityOutcome(decision: INELIGIBLE,
         reason: ireUnboundedLoop,
         detail: "loop bound unresolved/unsound for faithful SMT unroll")
     return AdmissibilityOutcome(decision: DEFER_TO_RUNTIME,
       reason: ireNone, detail: "structural body — runtime admission decides")
-  of vtSmtNative:
+  elif tierInfo.tier == vtSmtNative:
     return AdmissibilityOutcome(decision: ADMISSIBLE,
       reason: ireNone, detail: "simple SMT-native body — statically executable")
 

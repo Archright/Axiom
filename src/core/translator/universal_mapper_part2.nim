@@ -88,8 +88,8 @@ func mapAstJsonToUniversalTranslation*(
       continue
     let kind = jsonString(item, "kind", "").toLowerAscii()
     var entry: AstMapEntry
-    case kind
-    of "assign":
+    # case-converted: kind
+    if kind == "assign":
       entry = mapAssignNode(item, idx, logic)
       let target = sanitizeSymbol(jsonString(item, "target", "x"))
       let left = sanitizeSymbol(jsonString(item, "left", target))
@@ -103,7 +103,7 @@ func mapAstJsonToUniversalTranslation*(
       stateInvariants.addStateInvariantFromRelation(relation)
       transitionInvariants.addTransitionInvariant(relation)
       operationalSemantics.addUniqueLine("internal " & relation)
-    of "if", "branch":
+    elif kind in ["if", "branch"]:
       inc controlFlowCount
       entry = mapIfNode(item, idx, logic)
       let condition = sanitizeSymbol(jsonString(item, "condition", "cond"))
@@ -113,7 +113,7 @@ func mapAstJsonToUniversalTranslation*(
       let guardInvariant = inferGuardStateInvariant(condition)
       if guardInvariant.len > 0:
         stateInvariants.addUniqueLine(guardInvariant)
-    of "loop", "while", "for":
+    elif kind in ["loop", "while", "for"]:
       inc controlFlowCount
       entry = mapLoopNode(item, idx)
       let guard = sanitizeSymbol(jsonString(item, "condition", "loop_guard"))
@@ -127,7 +127,7 @@ func mapAstJsonToUniversalTranslation*(
       if loopControl.len > 0:
         loopControlVariables.addUniqueLine(loopControl)
         rankVariables.addUniqueLine(loopControl)
-    of "memory_read", "load", "read":
+    elif kind in ["memory_read", "load", "read"]:
       inc memoryAccessCount
       entry = mapMemoryNode(item, idx, false, logic)
       let base = sanitizeSymbol(jsonString(item, "base", "mem"))
@@ -141,7 +141,7 @@ func mapAstJsonToUniversalTranslation*(
       stateInvariants.addUniqueLine(memoryInvariant)
       transitionInvariants.addUniqueLine(memoryInvariant)
       operationalSemantics.addUniqueLine("memory load " & base & "[" & index & "]")
-    of "memory_write", "store", "write":
+    elif kind in ["memory_write", "store", "write"]:
       inc memoryAccessCount
       entry = mapMemoryNode(item, idx, true, logic)
       let base = sanitizeSymbol(jsonString(item, "base", "mem"))
@@ -155,7 +155,7 @@ func mapAstJsonToUniversalTranslation*(
       stateInvariants.addUniqueLine(memoryInvariant)
       transitionInvariants.addUniqueLine(memoryInvariant)
       operationalSemantics.addUniqueLine("memory store " & base & "[" & index & "]")
-    of "network_read", "network_write", "io_read", "stdin_read", "external_input", "nondet":
+    elif kind in ["network_read", "network_write", "io_read", "stdin_read", "external_input", "nondet"]:
       entry = mapExternalInputNode(item, idx, kind)
       let target = sanitizeSymbol(jsonString(item, "target", "env_value"))
       let source = envSourceName(item, kind)

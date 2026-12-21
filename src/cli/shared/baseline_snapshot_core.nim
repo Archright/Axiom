@@ -68,20 +68,22 @@ type
     par*: float  ## P6: Proof Attempt Rate (runtime, 0.0 when unavailable)
 
 proc collectTier*(tierStr: string): TierKey =
-  case tierStr.toLowerAscii()
-  of "none": tkNone
-  of "z3-verified", "z3only", "certz3verified": tkZ3Verified
-  of "lean-verified", "leanonyl", "certleanverified": tkLeanVerified
-  of "dual-verified", "dual", "certdualverified": tkDualVerified
-  else: tkUnknown
+  let normalized = tierStr.toLowerAscii()
+  if normalized == "none": result = tkNone
+  elif normalized in ["z3-verified", "z3only", "certz3verified"]: result = tkZ3Verified
+  elif normalized in ["lean-verified", "leanonyl", "certleanverified"]: result = tkLeanVerified
+  elif normalized in ["dual-verified", "dual", "certdualverified"]: result = tkDualVerified
+  else: result = tkUnknown
 
 proc collectSoundness*(status: string): SoundnessKey =
-  case status
-  of "certSafetyVerified", "certZ3Candidate", "certLeanVerified",
+  if status in ["certSafetyVerified", "certZ3Candidate", "certLeanVerified",
      "certDualVerified", "certTypeLevelVerified", "certWellFormed",
-     "certVerifiedAxiom", "certPseudoVerified": skSafe
-  of "certSoundnessDebt": skDebt
-  else: skUnknown
+     "certVerifiedAxiom", "certPseudoVerified"]:
+    result = skSafe
+  elif status == "certSoundnessDebt":
+    result = skDebt
+  else:
+    result = skUnknown
 
 proc collectModuleFrequency*(certs: seq[JsonNode]): seq[tuple[name: string, count: int]] =
   var freq = initCountTable[string]()

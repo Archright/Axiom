@@ -29,11 +29,11 @@ proc mapRuleKind*(ruleSource: SieveSourceKind): SieveRuleKind {.raises: [].} =
   ## Map sieve rule source kind to SieveRuleKind.
   ## Adjusted from string-based to enum-based since RuleResult.source
   ## is SieveSourceKind, not string.
-  case ruleSource
-  of rsTopology: srkTopology
-  of rsAstAnalysis: srkAstAnalysis
-  of rsUnsatCore: srkUnsatCore
-  of rsIOEffect: srkIoBoundary
+  # case-converted: ruleSource
+  if ruleSource == rsTopology: result = srkTopology
+  elif ruleSource == rsAstAnalysis: result = srkAstAnalysis
+  elif ruleSource == rsUnsatCore: result = srkUnsatCore
+  elif ruleSource == rsIOEffect: result = srkIoBoundary
 
 proc templatesForRuleKind*(rule: SieveRuleKind): seq[RefactoringTemplate] {.raises: [].} =
   ## Map SieveRuleKind to candidate refactoring templates.
@@ -44,9 +44,9 @@ proc templatesForRuleKind*(rule: SieveRuleKind): seq[RefactoringTemplate] {.rais
   ##   srkAstAnalysis — structural side effects, nonlinear ops → purity/linearization
   ##   srkUnsatCore   — Z3 mathematical evidence → linearization/extraction
   ##   srkIoBoundary  — filesystem effects → interface isolation, invariants
-  case rule
-  of srkTopology:
-    @[
+  # case-converted: rule
+  if rule == srkTopology:
+    result = @[
       RefactoringTemplate(
         signal: rskDeepDependency,
         pattern: rpkInsertCompositionNode,
@@ -62,8 +62,8 @@ proc templatesForRuleKind*(rule: SieveRuleKind): seq[RefactoringTemplate] {.rais
         priority: 7
       )
     ]
-  of srkAstAnalysis:
-    @[
+  elif rule == srkAstAnalysis:
+    result = @[
       RefactoringTemplate(
         signal: rskQuantifierExcess,
         pattern: rpkExtractPureFunction,
@@ -79,8 +79,8 @@ proc templatesForRuleKind*(rule: SieveRuleKind): seq[RefactoringTemplate] {.rais
         priority: 8
       )
     ]
-  of srkUnsatCore:
-    @[
+  elif rule == srkUnsatCore:
+    result = @[
       RefactoringTemplate(
         signal: rskNonLinearArithmetic,
         pattern: rpkLinearizeVariables,
@@ -96,8 +96,8 @@ proc templatesForRuleKind*(rule: SieveRuleKind): seq[RefactoringTemplate] {.rais
         priority: 7
       )
     ]
-  of srkIoBoundary:
-    @[
+  elif rule == srkIoBoundary:
+    result = @[
       RefactoringTemplate(
         signal: rskHighCoupling,
         pattern: rpkIsolateInterface,

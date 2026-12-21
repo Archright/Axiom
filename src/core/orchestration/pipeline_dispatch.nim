@@ -33,10 +33,10 @@ import infrastructure/bypass_audit
 # IoC Composition Root — inject concrete implementations into abstract hubs
 # Runs once at module load time (before any pipeline execution)
 proc iocLogger(level, msg: string) {.nimcall, gcsafe, raises: [].} =
-  case level
-  of "ERROR": logging_hub.logError(msg)
-  of "WARN": logging_hub.logInfo(msg)
-  of "DEBUG": logging_hub.logInfo(msg)
+  # case-converted: level
+  if level == "ERROR": logging_hub.logError(msg)
+  elif level == "WARN": logging_hub.logInfo(msg)
+  elif level == "DEBUG": logging_hub.logInfo(msg)
   else: logging_hub.logInfo(msg)
 
 proc iocGetCommitHash(): string {.nimcall, gcsafe, raises: [CatchableError].} =

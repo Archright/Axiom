@@ -153,18 +153,17 @@ func extractWriteTarget(line: string; call: string): string {.raises: [].} =
           if c == '"': inStr = false
           result.add(c)
         else:
-          case c
-          of '"':
+          if c == '"':
             inStr = true
             result.add(c)
-          of '(', '[', '{':
+          elif c in {'(', '[', '{'}:
             depth.inc
             result.add(c)
-          of ')', ']', '}':
+          elif c in {')', ']', '}'}:
             depth.dec
             if depth == 0: break
             result.add(c)
-          of ',':
+          elif c == ',':
             if depth == 1: break
             result.add(c)
           else:

@@ -70,11 +70,11 @@ func transition*(
   ## FSM state transition. Returns (Transition, updated accumulators).
   ## Context7-verified: tuple return is move-optimized by ARC/ORC (=sink rewrite).
 
-  case phase.kind
-  of pkInit:
+  # case-converted: phase.kind
+  if phase.kind == pkInit:
     return (suspendTrans(cmdRequireSwat), accum)
 
-  of pkSwatReady:
+  elif phase.kind == pkSwatReady:
     if dispatchRes.isNone:
       return (terminalErrTrans(axiomErrInconsistentState), accum)
     let swatOutcome = dispatchRes.get().swatOutcome
@@ -89,7 +89,7 @@ func transition*(
       nextAccum.kInductionPayload = outcome.kInductionResult
       return (suspendTrans(cmdRequireDetective), nextAccum)
 
-  of pkDetectiveReady:
+  elif phase.kind == pkDetectiveReady:
     if dispatchRes.isNone:
       return (terminalErrTrans(axiomErrInconsistentState), accum)
     let caseArt = dispatchRes.get().caseArt
@@ -115,7 +115,7 @@ func transition*(
     # Normal flow: delegate to Legislator for LLM-based invariant drafting
     return (suspendTrans(cmdRequireLegislator), nextAccum)
 
-  of pkLegislatorReady:
+  elif phase.kind == pkLegislatorReady:
     if dispatchRes.isNone:
       return (terminalErrTrans(axiomErrInconsistentState), accum)
     let draftArt = dispatchRes.get().draftArt
@@ -129,7 +129,7 @@ func transition*(
     nextAccum.legislated = legislated
     return (suspendTrans(cmdRequireScribe), nextAccum)
 
-  of pkScribeReady:
+  elif phase.kind == pkScribeReady:
     if dispatchRes.isNone:
       return (terminalErrTrans(axiomErrInconsistentState), accum)
     let scribeArt = dispatchRes.get().scribeArt
@@ -138,7 +138,7 @@ func transition*(
     nextAccum.scribed = scribed
     return (suspendTrans(cmdRequireJudge), nextAccum)
 
-  of pkJudgeReady:
+  elif phase.kind == pkJudgeReady:
     if dispatchRes.isNone:
       return (terminalErrTrans(axiomErrInconsistentState), accum)
     let judgeArt = dispatchRes.get().judgeArt
@@ -151,7 +151,7 @@ func transition*(
     nextAccum.judged = judged
     return (suspendTrans(cmdRequirePostProcess), nextAccum)
 
-  of pkPostProcessReady:
+  elif phase.kind == pkPostProcessReady:
     if dispatchRes.isNone:
       return (terminalErrTrans(axiomErrInconsistentState), accum)
     let postArt = dispatchRes.get().postArt

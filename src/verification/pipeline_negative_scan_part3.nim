@@ -273,36 +273,36 @@ func remediationSnippet(language: string; hit: VulnerabilityHit; baseIndent: str
   let normalized = language.toLowerAscii()
   let isCStyle = normalized == "c" or normalized == "cpp" or normalized == "c++"
   let childIndent = baseIndent & "  "
-  case hit.kind
-  of vkBufferOverflow:
+  # case-converted: hit.kind
+  if hit.kind == vkBufferOverflow:
     if isCStyle:
-      @[baseIndent & "if (idx < 0 || idx >= length) {", childIndent & "return -1;", baseIndent & "}"]
+      result = @[baseIndent & "if (idx < 0 || idx >= length) {", childIndent & "return -1;", baseIndent & "}"]
     else:
-      @[baseIndent & "if idx < 0 or idx >= length:", childIndent & "return -1"]
-  of vkIntegerOverflowUnderflow:
+      result = @[baseIndent & "if idx < 0 or idx >= length:", childIndent & "return -1"]
+  elif hit.kind == vkIntegerOverflowUnderflow:
     if isCStyle:
-      @[baseIndent & "if (amount < 0 || amount > balance) {", childIndent & "return balance;", baseIndent & "}"]
+      result = @[baseIndent & "if (amount < 0 || amount > balance) {", childIndent & "return balance;", baseIndent & "}"]
     else:
-      @[baseIndent & "if amount >= 0 and amount <= balance:", childIndent & "return balance"]
-  of vkNullPointerDereference:
+      result = @[baseIndent & "if amount >= 0 and amount <= balance:", childIndent & "return balance"]
+  elif hit.kind == vkNullPointerDereference:
     if isCStyle:
-      @[baseIndent & "if (ptr == NULL) {", childIndent & "return -1;", baseIndent & "}"]
+      result = @[baseIndent & "if (ptr == NULL) {", childIndent & "return -1;", baseIndent & "}"]
     else:
-      @[baseIndent & "if ptr == nil:", childIndent & "return -1"]
-  of vkDeadlockRaceCondition:
+      result = @[baseIndent & "if ptr == nil:", childIndent & "return -1"]
+  elif hit.kind == vkDeadlockRaceCondition:
     if isCStyle:
-      @[baseIndent & "if (!lock_held) {", childIndent & "return balance;", baseIndent & "}"]
+      result = @[baseIndent & "if (!lock_held) {", childIndent & "return balance;", baseIndent & "}"]
     else:
-      @[baseIndent & "if not lockHeld:", childIndent & "return balance"]
-  of vkGhostUpdate:
+      result = @[baseIndent & "if not lockHeld:", childIndent & "return balance"]
+  elif hit.kind == vkGhostUpdate:
     let usesResult = sourceContext.contains("result =") or sourceContext.contains("result.")
     if isCStyle:
-      @[baseIndent & "if (next.version < state.version) {", childIndent & "return state;", baseIndent & "}"]
+      result = @[baseIndent & "if (next.version < state.version) {", childIndent & "return state;", baseIndent & "}"]
     else:
       if usesResult:
-        @[baseIndent & "if result.version < state.version:", childIndent & "return state"]
+        result = @[baseIndent & "if result.version < state.version:", childIndent & "return state"]
       else:
-        @[baseIndent & "if next.version < state.version:", childIndent & "return state"]
+        result = @[baseIndent & "if next.version < state.version:", childIndent & "return state"]
 
 ## Apply One Remediation.
 # @axiom-hint: lean="lines.length = 0 ∧ snippet.length = 0 ∧ inserted ∧ inserted = true ∧ (lines ≥ 0) ∧ (snippet ≥ 0) ∧ (inserted ≥ 0)" smt="(assert (and (= (str.len lines) 0) (= (str.len snippet) 0) inserted (= inserted true) (>= lines 0) (>= snippet 0) (>= inserted 0)))"

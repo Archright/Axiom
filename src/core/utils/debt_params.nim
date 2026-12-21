@@ -42,12 +42,12 @@ func stripQuotes(s: string): string {.raises: [].} =
 
 func parseSeverity*(s: string): SeverityLevel {.raises: [].} =
   ## Convert severity string to enum. Unknown values default to sevMedium.
-  case s.toLowerAscii
-  of "low": sevLow
-  of "medium": sevMedium
-  of "high": sevHigh
-  of "critical": sevCritical
-  else: sevMedium  # default fallback for unknown values
+  # case-converted: s.toLowerAscii
+  if s.toLowerAscii == "low": result = sevLow
+  elif s.toLowerAscii == "medium": result = sevMedium
+  elif s.toLowerAscii == "high": result = sevHigh
+  elif s.toLowerAscii == "critical": result = sevCritical
+  else: result = sevMedium  # default fallback for unknown values
 
 func parseMacroArgs(parts: seq[string]): DebtParams {.raises: [].} =
   ## Parse key="value" pairs from macro call arguments.
@@ -61,11 +61,11 @@ func parseMacroArgs(parts: seq[string]): DebtParams {.raises: [].} =
       let eqIdx = p.find('=')
       let key = p[0 ..< eqIdx].strip()
       let val = stripQuotes(p[eqIdx + 1 .. ^1].strip())
-      case key
-      of "ttl": result.ttl = val
-      of "severity": result.severity = parseSeverity(val)
-      of "category": result.category = val
-      of "kind": result.kind = val
+      # case-converted: key
+      if key == "ttl": result.ttl = val
+      elif key == "severity": result.severity = parseSeverity(val)
+      elif key == "category": result.category = val
+      elif key == "kind": result.kind = val
       else: result.extra[key] = val
 
 func parsePragmaArgs(content: string): DebtParams {.raises: [].} =
@@ -106,8 +106,8 @@ func parsePragmaArgs(content: string): DebtParams {.raises: [].} =
       let colonIdx = p.find(':')
       let key = p[0 ..< colonIdx].strip()
       let val = stripQuotes(p[colonIdx + 1 .. ^1].strip())
-      case key
-      of "category": result.category = val
+      # case-converted: key
+      if key == "category": result.category = val
       else: result.extra[key] = val
 
 func parseDebtParams*(text: string): DebtParams {.raises: [].} =

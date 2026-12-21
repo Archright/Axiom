@@ -48,13 +48,13 @@ func classifyAndRoute*(
   ##   topoReducible   → vpChcSpacer (if available) or vpDirectValidity
   ##   topoIrreducible → vpIncrementalK
   let topo = classifyFunction(sourceCode)
-  case topo.kind
-  of topoDag:
+  # case-converted: topo.kind
+  if topo.kind == topoDag:
     return vpDirectValidity
-  of topoReducible:
+  elif topo.kind == topoReducible:
     # CHC/Spacer is the correct path for reducible CFGs with loops
     return vpChcSpacer
-  of topoIrreducible:
+  elif topo.kind == topoIrreducible:
     return vpIncrementalK
 proc runDirectValidityCheck*(
     invariantRule: InvariantRule;
@@ -144,12 +144,12 @@ proc runKInductionStage*(
   let vPath = classifyAndRoute(sourceCode, transitionRule, invariantRule)
 
   try:
-    case vPath
-    of vpDirectValidity:
+    # case-converted: vPath
+    if vPath == vpDirectValidity:
       # DAG path: direct validity check (fastest)
       result = runDirectValidityCheck(activeInvariant, config.guardNodeId)
 
-    of vpChcSpacer:
+    elif vPath == vpChcSpacer:
       # CHC/Spacer path: invariant synthesis with feedback loop
       # sat → counterexample (immediate return)
       # unsat → proved (invariant found)
@@ -180,7 +180,7 @@ proc runKInductionStage*(
           let kPayload = buildKInductionPayload(maxK, 0, activeRule)
           result = runIncrementalKCheck(kPayload, maxK)
 
-    of vpIncrementalK:
+    elif vPath == vpIncrementalK:
       # Incremental k-induction path (for irreducible CFGs)
       let maxK = estimateMaxK(0.5, 2, 0)
       if maxK >= 2:

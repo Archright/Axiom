@@ -363,13 +363,12 @@ proc runLandingCli*(args: seq[string]): int
     dryRun = false
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--cert":
+    if args[i] == "--cert":
       if i + 1 >= args.len:
         logInfo("landing_cli", "usage: ax landing --cert <path> --pr <N> [--main-sha <sha>] [--repo owner/name] [--dry-run]")
         return 1
       certPath = args[i + 1]; inc i; inc i
-    of "--pr":
+    elif args[i] == "--pr":
       if i + 1 >= args.len:
         logInfo("landing_cli", "usage: ax landing --cert <path> --pr <N> [--main-sha <sha>] [--repo owner/name] [--dry-run]")
         return 1
@@ -378,17 +377,17 @@ proc runLandingCli*(args: seq[string]): int
         logInfo("landing_cli", "--pr requires an integer PR number")
         return 1
       prNumber = parsed.get(); inc i; inc i
-    of "--main-sha":
+    elif args[i] == "--main-sha":
       if i + 1 >= args.len:
         logInfo("landing_cli", "--main-sha requires a value")
         return 1
       mainSha = args[i + 1]; inc i; inc i
-    of "--repo":
+    elif args[i] == "--repo":
       if i + 1 >= args.len:
         logInfo("landing_cli", "--repo requires owner/name")
         return 1
       repo = args[i + 1]; inc i; inc i
-    of "--dry-run":
+    elif args[i] == "--dry-run":
       dryRun = true; inc i
     else:
       logInfo("landing_cli", "unknown argument: " & args[i] &

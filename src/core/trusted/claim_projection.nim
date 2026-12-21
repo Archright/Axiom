@@ -9,14 +9,14 @@ import core/trusted/claim_authority
 import core/trusted/cert_v2
 
 func legacyStatus(outcome: VerificationOutcomeRef; kernelChecking: bool): string {.raises: [].} =
-  case outcome
-  of clProved:
-    if kernelChecking: "certGreen"
-    else: "certZ3Verified"
-  of clDisproved: "certRed"
-  of clNoSpecification: "certNoObligation"
-  of clUnsupported, clUnknown, clDependencyBlocked: "certPending"
-  of clInvalidEvidence: "certRed"
+  # case-converted: outcome
+  if outcome == clProved:
+    if kernelChecking: result = "certGreen"
+    else: result = "certZ3Verified"
+  elif outcome == clDisproved: result = "certRed"
+  elif outcome == clNoSpecification: result = "certNoObligation"
+  elif outcome in {clUnsupported, clUnknown, clDependencyBlocked}: result = "certPending"
+  elif outcome == clInvalidEvidence: result = "certRed"
 
 func legacyProjection*(claim: VerifiedClaim): JsonNode {.raises: [].} =
   let parts = claim.subjectId.split("::")

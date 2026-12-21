@@ -243,11 +243,10 @@ type
       failureMessage*: string
 func exitCode*(outcome: VerificationOutcome): int {.raises: [].} =
   ## CLI exit code 매핑
-  case outcome.exitKind
-  of pekSuccess:
-    case outcome.verdict
-    of vvSafe: 0
-    of vvUnknown: 2
-    of vvUnsafe: 3
-  of pekFailure: 1
+  # case-converted: outcome.exitKind
+  if outcome.exitKind == pekSuccess:
+    if outcome.verdict == vvSafe: result = 0
+    elif outcome.verdict == vvUnknown: result = 2
+    elif outcome.verdict == vvUnsafe: result = 3
+  elif outcome.exitKind == pekFailure: result = 1
 

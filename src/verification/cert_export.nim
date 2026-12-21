@@ -803,6 +803,49 @@ func capsuleAxisObservation(observed: JsonNode; axis: string): JsonNode {.raises
     return
   result = %*{"status": status, "evidence": evidence}
 
+func capsuleCertificatePropositionProblem*(claim, cert: JsonNode): string {.raises: [], axiomDecision.} =
+  ## Bind a capsule claim's proposition digest to the certificate proposition
+  ## it is supposed to denote. A digest that matches nothing, or a certificate
+  ## `propositionHash` that does not recompute from its `leanProposition`, is
+  ## rejected fail-closed. The digest is the contract's `sha256:` form over the
+  ## raw `leanProposition` bytes (the same preimage as `propositionHash`).
+  if claim.isNil or claim.kind != JObject:
+    return "claim is not an object"
+  let prop = claim.getOrDefault("proposition")
+  if not capsuleExactKeys(prop, ["digest"]) or not capsuleHasDigest(prop, "digest"):
+    return "claim proposition must be an object with a sha256 digest"
+  if cert.isNil or cert.kind != JObject:
+    return "certificate is not an object"
+  let leanProp = safeStr(cert, "leanProposition")
+  if leanProp.len == 0:
+    return "certificate has no leanProposition to bind the claim digest"
+  let recomputedHex = sha256Hex(leanProp)
+  let declaredHash = safeStr(cert, "propositionHash")
+  if declaredHash.len > 0 and declaredHash != recomputedHex:
+    return "certificate propositionHash does not recompute from leanProposition"
+  let declared = prop.getOrDefault("digest").getStr("")
+  if declared != "sha256:" & recomputedHex:
+    return "claim proposition digest does not match the certificate proposition"
+  ""
+
+func isPassingLeanObservation*(o: LeanObservation; leanSource: string): bool {.raises: [],
+    axiomDecision(id = "DECISION-VS188-09",
+      reason = "A capsule proofValidity observation must be fresh, allowlisted, digest-bound, and plain-leanchecker replayed; absence or skipped checks fail closed",
+      adr = "docs/spec/evidence_capsule_contract.md",
+      introduced = "v34-capsule-evbind").} =
+  ## Lean-only certificate-grade check for capsule `proofValidity`: observed,
+  ## passed, allowlisted axioms, self-consistent digests, and the mandatory
+  ## plain `leanchecker` replay actually ran. Z3 is deliberately not required
+  ## here (a Lean theorem does not need a solver observation). The self-check
+  ## reuses `kernelObservationValidationError` with an absent Z3 observation so
+  ## the two paths cannot drift.
+  let pair = KernelObservation(lean: o, z3: Z3Observation(), verificationMode: "lean-only")
+  if kernelObservationValidationError(pair, leanSource, "").len > 0:
+    return false
+  if leanCheckerUnavailableMarker in o.skippedChecks:
+    return false
+  o.observed and o.verdict == krPassed
+
 func capsuleClaimAssessment*(claim: JsonNode;
                              observedAxes: JsonNode;
                              manifestBinding: JsonNode = nil): JsonNode {.raises: [].} =
@@ -846,19 +889,45 @@ func capsuleClaimAssessment*(claim: JsonNode;
     let st = obs.getOrDefault("status").getStr("")
     if st == "FAIL": anyFail = true
     if st != "PASS": allPass = false
-  result["axes"] = axes
   let mbNode = claim.getOrDefault("modelBinding")
   let mbIsNull = mbNode.isNil or mbNode.kind == JNull
   let kindContradiction = kind == "direct_proof" and not mbIsNull
   var kindIncomplete = false
   var kindMismatch = false
+  var bindingProblem = ""
+  if kindContradiction:
+    bindingProblem = "direct-proof-model-binding"
   if kind in ["adopted_model", "replay_observation"]:
     let resolved = capsuleResolveModelBinding(mbNode, manifestBinding)
     let state = resolved.getOrDefault("state").getStr("")
     if state == "mismatch":
       kindMismatch = true
+      bindingProblem = "model-binding-digest-mismatch"
     elif state != "resolved":
       kindIncomplete = true
+      bindingProblem = "model-binding-unresolved"
+    else:
+      let binding = resolved.getOrDefault("binding")
+      let claimProp = claim.getOrDefault("proposition")
+      let claimDigest =
+        if not claimProp.isNil and claimProp.kind == JObject and
+            capsuleHasDigest(claimProp, "digest"):
+          claimProp.getOrDefault("digest").getStr("")
+        else: ""
+      let bindingDigest = safeStr(binding, "propositionDigest")
+      if claimDigest.len == 0 or bindingDigest.len == 0:
+        kindIncomplete = true
+        bindingProblem = "proposition-binding-missing"
+      elif claimDigest != bindingDigest:
+        kindMismatch = true
+        bindingProblem = "proposition-digest-mismatch"
+  let existingProof = axes.getOrDefault("proofValidity")
+  if bindingProblem.len > 0 and not existingProof.isNil:
+    if kindMismatch or kindContradiction:
+      axes["proofValidity"] = %*{"status": "FAIL", "evidence": [bindingProblem]}
+    elif safeStr(existingProof, "status") != "FAIL":
+      axes["proofValidity"] = %*{"status": "UNKNOWN", "evidence": [bindingProblem]}
+  result["axes"] = axes
   if anyFail or kindContradiction or kindMismatch:
     result["status"] = %"FAIL"
   elif allPass and not kindIncomplete:
@@ -977,8 +1046,13 @@ func axiomObservationNames*(node: JsonNode): seq[string] {.raises: [].} =
 
 func theoremIdentityOf*(node: JsonNode): string {.raises: [].} =
   ## The declaration observed by the kernel re-execution's `#print axioms`.
+  ## Uses the same fail-closed target resolver as fresh kernel execution:
+  ## explicit `#print axioms <name>` or exactly one theorem/lemma; never a
+  ## `def` and never the first of multiple declarations.
   if node.isNil or node.kind != JObject: return ""
-  firstDeclaredName(safeStr(node, "leanSource"))
+  let source = safeStr(node, "leanSource")
+  if source.len == 0: return ""
+  leanObservationTarget(source).target
 
 func recomputedStatusOf*(node: JsonNode): string {.raises: [].} =
   ## The single tier authority: existing engine projection, not a reimplementation.

@@ -142,20 +142,20 @@ type
 func extractDispatchResult*(ctx: PipelineContext; cmd: PipelineCommand): DispatchResult {.raises: [].} =
   ## Extract typed DispatchResult from PipelineContext after a dispatch.
   ## Bridges legacy ctx-based dispatch to the new typed system.
-  case cmd
-  of cmdRequireSwat:
-    DispatchResult(target: dtSwat, swatArt: ctx.swatArt, swatOutcome: ctx.swatOutcome)
-  of cmdRequireDetective:
-    DispatchResult(target: dtDetective, caseArt: ctx.caseArt)
-  of cmdRequireLegislator:
-    DispatchResult(target: dtLegislator, draftArt: ctx.draftArt)
-  of cmdRequireScribe:
-    DispatchResult(target: dtScribe, scribeArt: ctx.scribeArt)
-  of cmdRequireJudge:
-    DispatchResult(target: dtJudge, judgeArt: ctx.judgeArt)
-  of cmdRequirePostProcess:
-    DispatchResult(target: dtPostProcess, postArt: ctx.detArt)
-  of cmdPipelineComplete:
-    DispatchResult(target: dtPostProcess, postArt: ctx.detArt)  ## fallback
+  # case-converted: cmd
+  if cmd == cmdRequireSwat:
+    result = DispatchResult(target: dtSwat, swatArt: ctx.swatArt, swatOutcome: ctx.swatOutcome)
+  elif cmd == cmdRequireDetective:
+    result = DispatchResult(target: dtDetective, caseArt: ctx.caseArt)
+  elif cmd == cmdRequireLegislator:
+    result = DispatchResult(target: dtLegislator, draftArt: ctx.draftArt)
+  elif cmd == cmdRequireScribe:
+    result = DispatchResult(target: dtScribe, scribeArt: ctx.scribeArt)
+  elif cmd == cmdRequireJudge:
+    result = DispatchResult(target: dtJudge, judgeArt: ctx.judgeArt)
+  elif cmd == cmdRequirePostProcess:
+    result = DispatchResult(target: dtPostProcess, postArt: ctx.detArt)
+  elif cmd == cmdPipelineComplete:
+    result = DispatchResult(target: dtPostProcess, postArt: ctx.detArt)  ## fallback
 
 {.pop.}

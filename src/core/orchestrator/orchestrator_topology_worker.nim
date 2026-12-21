@@ -130,8 +130,8 @@ proc applyCegarAbstraction*(
   let hintSmtlib2 =
     if encodeSmtlib2 != nil: encodeSmtlib2(cegarResult.provedInvariants)
     else: ""
-  case cegarResult.verdict
-  of cegarProven:
+  # case-converted: cegarResult.verdict
+  if cegarResult.verdict == cegarProven:
     if hasGoalDischargeEvidence(cegarResult):
       let evidence = "{\"event\":\"CegarProven\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
         "\",\"iterations\":" & $cegarResult.iterations &
@@ -144,21 +144,21 @@ proc applyCegarAbstraction*(
       ",\"candidateCount\":" & $cegarResult.provedInvariants.len &
       ",\"elapsedMs\":" & $cegarResult.elapsedMs & "}"
     return (orchestrationNotVerifiable, hintSmtlib2, evidence, false)
-  of cegarUnresolved:
+  elif cegarResult.verdict == cegarUnresolved:
     let evidence = "{\"event\":\"CegarUnresolved\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
       "\",\"iterations\":" & $cegarResult.iterations &
       ",\"candidateCount\":" & $cegarResult.provedInvariants.len &
       ",\"elapsedMs\":" & $cegarResult.elapsedMs & "}"
     return (orchestrationNotVerifiable, hintSmtlib2, evidence, false)
-  of cegarCounterexample:
+  elif cegarResult.verdict == cegarCounterexample:
     let evidence = "{\"event\":\"CegarCounterexample\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
       "\",\"iterations\":" & $cegarResult.iterations & "}"
     return (orchestrationProofFailed, hintSmtlib2, evidence, false)
-  of cegarMaxIterations:
+  elif cegarResult.verdict == cegarMaxIterations:
     let evidence = "{\"event\":\"CegarMaxIterations\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
       "\",\"iterations\":" & $cegarResult.iterations & "}"
     return (orchestrationTimedOut, hintSmtlib2, evidence, false)
-  of cegarBudgetExceeded:
+  elif cegarResult.verdict == cegarBudgetExceeded:
     let evidence = "{\"event\":\"CegarBudgetExceeded\",\"nodeId\":\"" & sorterNodeIdString(nodeId) &
       "\",\"elapsedMs\":" & $cegarResult.elapsedMs & "}"
     return (orchestrationTimedOut, hintSmtlib2, evidence, false)

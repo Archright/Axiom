@@ -82,16 +82,27 @@ proc runPdrEngine*(
     # Solve via Z3 fixedpoint (Spacer uses PDR internally)
     let fpResult = solveFixedpoint(chcSource, timeoutMs = config.z3TimeoutMs)
 
-    if not fpResult.sat and fpResult.invariant.len > 0:
-      # UNSAT = property holds, invariant found
-      PdrResult(
-        converged: true,
-        inductiveInvariant: @[fpResult.invariant],
-        iterations: 1,
-        elapsedMs: 0,
-        error: ""
-      )
-    elif fpResult.sat:
+    case fpResult.outcome
+    of coSafe:
+      if fpResult.invariant.len > 0:
+        # UNSAT with an invariant = property holds (safety only)
+        PdrResult(
+          converged: true,
+          inductiveInvariant: @[fpResult.invariant],
+          iterations: 1,
+          elapsedMs: 0,
+          error: ""
+        )
+      else:
+        # Safety without an extracted invariant: do not report converged.
+        PdrResult(
+          converged: false,
+          inductiveInvariant: @[],
+          iterations: 0,
+          elapsedMs: 0,
+          error: "PDR solver returned safe without an invariant: " & fpResult.rawOutput
+        )
+    of coUnsafe:
       # SAT = property violated
       PdrResult(
         converged: false,
@@ -100,8 +111,8 @@ proc runPdrEngine*(
         elapsedMs: 0,
         error: "Counterexample found: " & fpResult.counterexample
       )
-    else:
-      # Unknown/timeout
+    of coUnknown, coInvalid:
+      # Unknown/timeout/invalid script — never converged
       PdrResult(
         converged: false,
         inductiveInvariant: @[],

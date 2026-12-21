@@ -42,6 +42,8 @@ import verification/batch_uap/stages
 import verification/cert_promotion
 import verification/cert_writer
 import verification/cross_validation
+import verification/solver/fixedpoint_engine
+import verification/solver/proof_cache
 
 const
   testModule = "src/chc_candidate_fixture.nim"
@@ -346,3 +348,53 @@ suite "bytesview carrier identity (#693)":
     check m.entries.len == 1
     check m.entries[0].functionName == "fn"
     check m.entries[0].carrierName.isNone
+
+suite "CHC outcome semantics (query-error convention)":
+  test "emitHornClauses writes the bare nullary error relation":
+    let chc = emitHornClauses(
+      variables = @["x"],
+      initBody = "(= x 0)",
+      transBody = "(= x! (+ x 1))",
+      propBody = "(< x 0)"
+    )
+    check "(rule (! (=> (and (state x) (< x 0)) error) :named prop_rule))" in chc
+    check ") error)" in chc
+    check "(rule (! (=> (and (state x) (< x 0)) (error))" notin chc
+
+  test "parseFixedpointOutput keeps the four outcomes distinct":
+    let safe = parseFixedpointOutput("unsat")
+    check safe.outcome == coSafe
+    check safe.sat == false
+    let unsafe = parseFixedpointOutput("sat")
+    check unsafe.outcome == coUnsafe
+    check unsafe.sat == true
+    let unknown = parseFixedpointOutput("unknown")
+    check unknown.outcome == coUnknown
+    check unknown.sat == false
+    let rejected = parseFixedpointOutput(
+      "(error \"line 7 column 63: invalid function application\")\nunsat")
+    check rejected.outcome == coInvalid
+    check rejected.sat == false
+    let timedOut = parseFixedpointOutput(
+      "(error \"query failed: canceled\")\nunknown")
+    check timedOut.outcome == coUnknown
+    check timedOut.sat == false
+
+  test "proof cache keeps unknown and safe distinct and fails closed on legacy":
+    let dir = getTempDir() / "ax_proof_cache_outcome_" & $getCurrentProcessId()
+    createDir(dir)
+    try:
+      var cache = initProofCache(dir)
+      cache.store("fp", "h", "", FixedpointResult(outcome: coUnknown, sat: false))
+      let hit = cache.lookup("fp", "h", "")
+      check hit.isSome
+      check hit.get.result.outcome == coUnknown
+      check hit.get.result.sat == false
+      let legacy = dir / computeCacheKey("fp2", "h2", "") & ".json"
+      writeFile(legacy, "{\"sat\":false,\"invariant\":\"\",\"counterexample\":\"\"}")
+      let legacyHit = cache.lookup("fp2", "h2", "")
+      check legacyHit.isSome
+      check legacyHit.get.result.outcome == coUnknown
+      check legacyHit.get.result.sat == false
+    finally:
+      removeDir(dir)

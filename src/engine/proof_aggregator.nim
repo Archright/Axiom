@@ -41,18 +41,18 @@ proc initAggregator*(): ProofAggregator {.raises: [], axiomEffect: IOEffect.} =
 
 func record*(agg: var ProofAggregator, cert: ProofCertificate) =
   agg.batch.certificates.add(cert)
-  case cert.status
-  of psPass:
+  # case-converted: cert.status
+  if cert.status == psPass:
     inc agg.batch.passCount
-  of psFail, psVacuousCounter:
+  elif cert.status in {psFail, psVacuousCounter}:
     inc agg.batch.failCount
-  of psTimeout:
+  elif cert.status == psTimeout:
     inc agg.batch.timeoutCount
-  of psSkip, psNoObligation:
+  elif cert.status in {psSkip, psNoObligation}:
     inc agg.batch.skipCount
-  of psError:
+  elif cert.status == psError:
     inc agg.batch.errorCount
-  of psVacuousTrivial:
+  elif cert.status == psVacuousTrivial:
     inc agg.batch.skipCount
 
 proc finalize*(agg: var ProofAggregator) {.raises: [], axiomEffect: IOEffect.} =

@@ -32,9 +32,9 @@ func parseStringArray*(value: string): tuple[ok: bool; values: seq[string]] {.ra
       else:
         current.add(ch)
     else:
-      case ch
-      of ' ', '\t', ',': discard
-      of '"': inString = true
+      # case-converted: ch
+      if ch in {' ', '\t', ','}: discard
+      elif ch == '"': inString = true
       else: return (false, @[])
     inc i
   if inString:
@@ -100,14 +100,14 @@ func putArray*(
   values: seq[string]
 ) {.raises: [].} =
   let canonicalValues = sortedStrings(values)
-  case section
-  of "layer": result.policy.layers[key] = canonicalValues
-  of "layer_edges": result.policy.layerEdges[key] = canonicalValues
-  of "module_roles": result.policy.moduleRoles[key] = canonicalValues
-  of "forbidden_calls": result.policy.forbiddenCalls[key] = canonicalValues
-  of "forbidden_assignments": result.policy.forbiddenAssignments[key] = canonicalValues
-  of "allowed_assignment_owners": result.policy.allowedAssignmentOwners[key] = canonicalValues
-  of "impure_procedures_whitelist":
+  # case-converted: section
+  if section == "layer": result.policy.layers[key] = canonicalValues
+  elif section == "layer_edges": result.policy.layerEdges[key] = canonicalValues
+  elif section == "module_roles": result.policy.moduleRoles[key] = canonicalValues
+  elif section == "forbidden_calls": result.policy.forbiddenCalls[key] = canonicalValues
+  elif section == "forbidden_assignments": result.policy.forbiddenAssignments[key] = canonicalValues
+  elif section == "allowed_assignment_owners": result.policy.allowedAssignmentOwners[key] = canonicalValues
+  elif section == "impure_procedures_whitelist":
     if key == "whitelist":
       result.policy.impureProceduresWhitelist = canonicalValues
   else: discard

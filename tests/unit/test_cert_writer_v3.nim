@@ -12,6 +12,7 @@ import ../../src/verification/canonical_json
 import ../../src/verification/certificate_identity
 import ../../src/verification/certificate_verifier
 import ../../src/verification/cert_export
+import ../../src/verification/kernel_reexecution
 import ../../src/infrastructure/certificate_attestation
 
 suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
@@ -714,6 +715,75 @@ suite "Evidence capsule manifest digest wire":
     let assessment = capsuleClaimAssessment(claim, observed)
     check assessment["status"].getStr() == "UNKNOWN"
     check assessment["axes"].len == 0
+
+  test "claim proposition digest must match the resolved model binding":
+    let manifest = adoptedModelManifest()
+    var claim = manifest["claims"][0]
+    claim["requiredAxes"] = %*["proofValidity", "reproducibility",
+      "provenanceAuthenticity"]
+    let observed = %*{
+      "proofValidity": {"status": "PASS", "evidence": ["kernel-accept"]},
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
+      "provenanceAuthenticity": {"status": "PASS",
+        "evidence": ["external-anchor-verified"]}
+    }
+    let good = capsuleClaimAssessment(claim, observed, manifest["modelBinding"])
+    check good["status"].getStr() == "PASS"
+    var mismatch = claim
+    mismatch["proposition"] = %*{"digest": capsuleSha('9')}
+    let bad = capsuleClaimAssessment(mismatch, observed, manifest["modelBinding"])
+    check bad["status"].getStr() == "FAIL"
+    check bad["axes"]["proofValidity"]["status"].getStr() == "FAIL"
+    check bad["axes"]["proofValidity"]["evidence"][0].getStr() ==
+      "proposition-digest-mismatch"
+    let missing = capsuleClaimAssessment(claim, observed)
+    check missing["status"].getStr() == "UNKNOWN"
+    check missing["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
+    check missing["axes"]["proofValidity"]["evidence"][0].getStr() ==
+      "model-binding-unresolved"
+
+  test "certificate proposition binding rejects a mismatched preimage":
+    let src = "theorem t : True := trivial"
+    let cert = %*{"leanProposition": src, "propositionHash": sha256Hex(src)}
+    let claim = %*{"proposition": {"digest": "sha256:" & sha256Hex(src)}}
+    check capsuleCertificatePropositionProblem(claim, cert) == ""
+    var badClaim = claim
+    badClaim["proposition"]["digest"] = %("sha256:" & repeat('a', 64))
+    check capsuleCertificatePropositionProblem(badClaim, cert).contains(
+      "does not match")
+    var badCert = cert
+    badCert["propositionHash"] = %repeat('b', 64)
+    check capsuleCertificatePropositionProblem(claim, badCert).contains(
+      "propositionHash")
+    var noProp = cert
+    noProp["leanProposition"] = %""
+    check capsuleCertificatePropositionProblem(claim, noProp).contains(
+      "no leanProposition")
+
+  test "theoremIdentityOf uses explicit or unique theorem target only":
+    check theoremIdentityOf(%*{"leanSource": "def f := 1"}) == ""
+    check theoremIdentityOf(%*{"leanSource":
+      "theorem a : True := trivial"}) == "a"
+    check theoremIdentityOf(%*{"leanSource":
+      "theorem a : True := trivial\ntheorem b : True := trivial"}) == ""
+    check theoremIdentityOf(%*{"leanSource":
+      "theorem a : True := trivial\ntheorem b : True := trivial\n#print axioms b\n"}) == "b"
+
+  test "Lean-only observation requires kernel pass, allowlist, and checker":
+    let src = "theorem t : True := trivial"
+    let good = LeanObservation(observed: true, theoremName: "t", axiomSet: @[],
+      verdict: krPassed, leanSourceDigest: sha256Hex(src),
+      outputDigest: sha256Hex("out"),
+      toolchainIdentity: "lean:Lean 4.33.0;checker:sha256:" & repeat('a', 64),
+      skippedChecks: @[])
+    check isPassingLeanObservation(good, src)
+    var unchecked = good
+    unchecked.skippedChecks = @[leanCheckerUnavailableMarker]
+    check not isPassingLeanObservation(unchecked, src)
+    var sorry = good
+    sorry.axiomSet = @["sorryAx"]
+    sorry.verdict = krSorry
+    check not isPassingLeanObservation(sorry, src)
 
   test "modelBinding reference resolves to the manifest-level binding":
     let manifest = adoptedModelManifest()
