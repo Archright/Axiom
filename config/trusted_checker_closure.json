@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "65af456bbe7caa8e05a56cd6f4e92c7f285a6f10"
+      "sha": "30c8bcd196af75df2c571117edca62a71b8a6280"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2021f13ca3b19beac24d1fba7da1900239d8cdc8"
+      "sha": "7a6727f5d7359d35a8f1b8bb678439563ede3a80"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -2934,7 +2934,7 @@
     "src/gate/nimtry/nimtry_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4577d9dfe8a8906853d615f68e009e88be8d1748"
+      "sha": "9b2f6cdb41d76cf255bc50692598eb1e727b9a8d"
     },
     "src/gate/nimtry/nimtry_extract_part1.nim": {
       "mode": "100644",
@@ -3419,7 +3419,7 @@
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "80ebb39cc7d5fd39af521bd416478509f189b107"
+      "sha": "dcb1749023bfc4d0c835da03b58ed8a0fa314691"
     },
     "src/verification/admissibility.nim": {
       "mode": "100644",
@@ -3564,7 +3564,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "da55450c910f0d2a17da67d4b8f9e680585f3740"
+      "sha": "76a30030116d5930135f042915e16c9b7eb3cf91"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
@@ -4094,7 +4094,7 @@
     "src/verification/proof_state_builder.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6fb41b52f3d05391e08fea9d9d13c1e7202f645e"
+      "sha": "248f789af373c68cc32076b55be2364f8e9e4b85"
     },
     "src/verification/proof_state_convergence.nim": {
       "mode": "100644",
