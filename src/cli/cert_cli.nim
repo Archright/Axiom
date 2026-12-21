@@ -291,6 +291,80 @@ proc reconcileSelected(args: seq[string]): int {.
     echo "MATERIALIZATION_UNDEFINED  ", e.msg
     return 2
 
+proc applyProjectionToVault(proj: ReferenceCertProjection; vaultAbsDir: string): int
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let oldTargetPath = vaultAbsDir / (proj.trackedCertName & ".json")
+  # Derive the NEW irHash from the canonical projected bytes so the
+  # materialized filename matches the new cert content/manifest irHash.
+  var newIrHash = ""
+  try:
+    newIrHash = parseJson(bytesToString(proj.bytes)).getOrDefault("irHash").getStr("")
+  except CatchableError:
+    newIrHash = ""
+  if newIrHash.len == 0:
+    echo "  --apply: REFUSED (projected cert has no irHash): " & oldTargetPath
+    return 2
+  let newTargetPath = vaultAbsDir / (newIrHash & ".json")
+  let needsRename = newIrHash != proj.trackedCertName
+  if needsRename and fileExists(newTargetPath):
+    echo "  --apply: REFUSED (target filename already exists): " & newTargetPath
+    return 2
+  # Re-read the tracked cert file and confirm trackedCertDigest
+  # (on-disk irHash) matches proj.trackedCertId.
+  let onDiskData = try: readFile(oldTargetPath) except CatchableError: ""
+  var onDiskNode = try: parseJson(onDiskData) except CatchableError: nil
+  if onDiskNode != nil and onDiskNode.kind == JObject:
+    let onDiskIrHash = onDiskNode.getOrDefault("irHash").getStr("")
+    if onDiskIrHash != proj.trackedCertId:
+      echo "  --apply: REFUSED (recollection precondition failed): " & oldTargetPath
+      return 2
+  let targetPath = if needsRename: newTargetPath else: oldTargetPath
+  let stagingPath = targetPath & ".new"
+  try:
+    writeFile(stagingPath, bytesToString(proj.bytes))
+  except CatchableError as e:
+    echo "  --apply: REFUSED (cannot write staging file): " & e.msg
+    if fileExists(stagingPath):
+      try: removeFile(stagingPath)
+      except CatchableError: discard  # axiom:best-effort(staging cleanup is best-effort; apply outcome already decided)
+    return 2
+  # Atomic namespace transition.  When the materialized filename is
+  # unchanged (in-place replacement of an existing tracked cert),
+  # swap staging <-> target via renameat2(RENAME_EXCHANGE).  When the
+  # materialized filename is new because the irHash changed, the
+  # target does not exist yet, so RENAME_EXCHANGE is inapplicable;
+  # use moveFile (atomic rename(2)) to land the canonical bytes at the
+  # new name in a single syscall, then drop the stale-name projection.
+  if needsRename:
+    try:
+      moveFile(stagingPath, targetPath)
+    except Exception:
+      if fileExists(stagingPath):
+        try: removeFile(stagingPath)
+        except CatchableError: discard  # axiom:best-effort(staging cleanup is best-effort; apply outcome already decided)
+      echo "  --apply: REFUSED (atomic rename failed): " & targetPath
+      return 2
+  else:
+    let exch = atomicReplaceFile(stagingPath, targetPath)
+    if exch.isErr():
+      echo "  --apply: REFUSED (atomic replace failed): " & exch.error.message
+      if fileExists(stagingPath):
+        try: removeFile(stagingPath)
+        except CatchableError: discard  # axiom:best-effort(staging cleanup is best-effort; apply outcome already decided)
+      return 2
+  if fileExists(stagingPath):
+    try: removeFile(stagingPath)
+    except CatchableError: discard  # axiom:best-effort(staging cleanup is best-effort; apply outcome already decided)
+  # Remove the obsolete stale-name artifact (stale projection) only after
+  # the new canonical file has been atomically written.
+  if needsRename and fileExists(oldTargetPath):
+    try: removeFile(oldTargetPath)
+    except CatchableError:
+      echo "  --apply: REFUSED (cannot remove obsolete stale-name artifact): " & oldTargetPath
+      return 2
+  0
+
+
 proc reconcileCerts*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var checkMode = true
   var staged = false
@@ -450,78 +524,10 @@ proc reconcileCerts*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Axi
   # mutation script: the bytes are the canonical projection computed by
   # projectReferenceCertificate, and only the stale-name artifact is
   # dropped as an obsolete projection.
-  var applied = 0
   for proj in projections:
-    let oldTargetPath = vaultAbsDir / (proj.trackedCertName & ".json")
-    # Derive the NEW irHash from the canonical projected bytes so the
-    # materialized filename matches the new cert content/manifest irHash.
-    var newIrHash = ""
-    try:
-      newIrHash = parseJson(bytesToString(proj.bytes)).getOrDefault("irHash").getStr("")
-    except CatchableError:
-      newIrHash = ""
-    if newIrHash.len == 0:
-      echo "  --apply: REFUSED (projected cert has no irHash): " & oldTargetPath
-      return 2
-    let newTargetPath = vaultAbsDir / (newIrHash & ".json")
-    let needsRename = newIrHash != proj.trackedCertName
-    if needsRename and fileExists(newTargetPath):
-      echo "  --apply: REFUSED (target filename already exists): " & newTargetPath
-      return 2
-    # Re-read the tracked cert file and confirm trackedCertDigest
-    # (on-disk irHash) matches proj.trackedCertId.
-    let onDiskData = try: readFile(oldTargetPath) except CatchableError: ""
-    var onDiskNode = try: parseJson(onDiskData) except CatchableError: nil
-    if onDiskNode != nil and onDiskNode.kind == JObject:
-      let onDiskIrHash = onDiskNode.getOrDefault("irHash").getStr("")
-      if onDiskIrHash != proj.trackedCertId:
-        echo "  --apply: REFUSED (recollection precondition failed): " & oldTargetPath
-        return 2
-    let targetPath = if needsRename: newTargetPath else: oldTargetPath
-    let stagingPath = targetPath & ".new"
-    try:
-      writeFile(stagingPath, bytesToString(proj.bytes))
-    except CatchableError as e:
-      echo "  --apply: REFUSED (cannot write staging file): " & e.msg
-      if fileExists(stagingPath):
-        try: removeFile(stagingPath)
-        except CatchableError: discard  # axiom:best-effort(staging cleanup is best-effort; apply outcome already decided)
-      return 2
-    # Atomic namespace transition.  When the materialized filename is
-    # unchanged (in-place replacement of an existing tracked cert),
-    # swap staging ↔ target via renameat2(RENAME_EXCHANGE).  When the
-    # materialized filename is new because the irHash changed, the
-    # target does not exist yet, so RENAME_EXCHANGE is inapplicable;
-    # use moveFile (atomic rename(2)) to land the canonical bytes at the
-    # new name in a single syscall, then drop the stale-name projection.
-    if needsRename:
-      try:
-        moveFile(stagingPath, targetPath)
-      except Exception:
-        if fileExists(stagingPath):
-          try: removeFile(stagingPath)
-          except CatchableError: discard  # axiom:best-effort(staging cleanup is best-effort; apply outcome already decided)
-        echo "  --apply: REFUSED (atomic rename failed): " & targetPath
-        return 2
-    else:
-      let exch = atomicReplaceFile(stagingPath, targetPath)
-      if exch.isErr():
-        echo "  --apply: REFUSED (atomic replace failed): " & exch.error.message
-        if fileExists(stagingPath):
-          try: removeFile(stagingPath)
-          except CatchableError: discard  # axiom:best-effort(staging cleanup is best-effort; apply outcome already decided)
-        return 2
-    if fileExists(stagingPath):
-      try: removeFile(stagingPath)
-      except CatchableError: discard  # axiom:best-effort(staging cleanup is best-effort; apply outcome already decided)
-    # Remove the obsolete stale-name artifact (stale projection) only after
-    # the new canonical file has been atomically written.
-    if needsRename and fileExists(oldTargetPath):
-      try: removeFile(oldTargetPath)
-      except CatchableError:
-        echo "  --apply: REFUSED (cannot remove obsolete stale-name artifact): " & oldTargetPath
-        return 2
-    inc(applied)
+    let applyRc = applyProjectionToVault(proj, vaultAbsDir)
+    if applyRc != 0:
+      return applyRc
 
   echo "Result: MATERIALIZATION_DEFINED"
   return 0

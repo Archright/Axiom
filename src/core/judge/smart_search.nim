@@ -197,6 +197,58 @@ func bottleneckCausesToString*(causes: seq[BottleneckCause]): string {.noSideEff
     elif cause == bcUnknown: parts.add("unknown")
   parts.join(", ")
 
+proc hintCommentSearch(nodeId, fileContext, docContext: string; retryCount: int): Option[SemanticHint] =
+  for line in fileContext.splitLines():
+    let hint = extractHintFromLine(line)
+    if hint.isSome:
+      var res = hint.get()
+      res.sourceReference = "Source context for " & nodeId & ": " & res.sourceReference
+      res.retryCount = retryCount
+      return some(res)
+  for line in docContext.splitLines():
+    let hint = extractHintFromLine(line)
+    if hint.isSome:
+      var res = hint.get()
+      res.sourceReference = "Doc context for " & nodeId & ": " & res.sourceReference
+      res.retryCount = retryCount
+      return some(res)
+  return none(SemanticHint)
+
+proc intervalAbstractionSearch(nodeId, fileContext: string; retryCount: int): Option[SemanticHint] =
+  try:
+    let ast = parseStringAST(fileContext)
+    let parts = nodeId.split("::")
+    let fnName = if parts.len > 1: parts[1] else: nodeId
+    let fnNodeOpt = findFunctionNode(ast, fnName)
+    if fnNodeOpt.isNone:
+      return none(SemanticHint)
+    let fnNode = fnNodeOpt.get
+    for infix in findNodes(fnNode, "infix_expression"):
+      for op in findNodes(infix, "operator"):
+        let opText = nodeText(op)
+        if opText in ["..", "..<", "..^"]:
+          return some(SemanticHint(
+            leanProposition: "interval_abstraction(" & fnName & ")",
+            smtConstraint: "(forall (x) (and (>= x lower) (<= x upper)))",
+            sourceReference: "Interval abstraction via range operator " & opText & " in " & nodeId,
+            confidence: 0.75,
+            strategy: isIntervalAbstraction,
+            retryCount: retryCount
+          ))
+    if findNodes(fnNode, "set_constructor").len > 0:
+      return some(SemanticHint(
+        leanProposition: "interval_abstraction(" & fnName & ")",
+        smtConstraint: "(forall (x) (=> (in x set) (property x)))",
+        sourceReference: "Interval abstraction via set constructor in " & nodeId,
+        confidence: 0.7,
+        strategy: isIntervalAbstraction,
+        retryCount: retryCount
+      ))
+  except CatchableError as e:
+    logError("smart_search: interval abstraction search failed: " & e.msg)
+  return none(SemanticHint)
+
+
 ## Vacuity ban: self-equality propositions are not valid proof candidates.
 ## Removed emitInductionProposition and emitPatternMatchingProposition.
 ## Any strategy that cannot derive a real variable dependency must return
@@ -211,55 +263,10 @@ proc generateSemanticHintWithStrategy*(
 ): Option[SemanticHint] {.bestEffort("""AST parsing failures in strategy branches return none; safe default on malformed code""").} =
   # case-converted: strategy
   if strategy == isHintComment:
-    for line in fileContext.splitLines():
-      let hint = extractHintFromLine(line)
-      if hint.isSome:
-        var res = hint.get()
-        res.sourceReference = "Source context for " & nodeId & ": " & res.sourceReference
-        res.retryCount = retryCount
-        return some(res)
-    for line in docContext.splitLines():
-      let hint = extractHintFromLine(line)
-      if hint.isSome:
-        var res = hint.get()
-        res.sourceReference = "Doc context for " & nodeId & ": " & res.sourceReference
-        res.retryCount = retryCount
-        return some(res)
-    return none(SemanticHint)
+    return hintCommentSearch(nodeId, fileContext, docContext, retryCount)
 
   elif strategy == isIntervalAbstraction:
-    try:
-      let ast = parseStringAST(fileContext)
-      let parts = nodeId.split("::")
-      let fnName = if parts.len > 1: parts[1] else: nodeId
-      let fnNodeOpt = findFunctionNode(ast, fnName)
-      if fnNodeOpt.isNone:
-        return none(SemanticHint)
-      let fnNode = fnNodeOpt.get
-      for infix in findNodes(fnNode, "infix_expression"):
-        for op in findNodes(infix, "operator"):
-          let opText = nodeText(op)
-          if opText in ["..", "..<", "..^"]:
-            return some(SemanticHint(
-              leanProposition: "interval_abstraction(" & fnName & ")",
-              smtConstraint: "(forall (x) (and (>= x lower) (<= x upper)))",
-              sourceReference: "Interval abstraction via range operator " & opText & " in " & nodeId,
-              confidence: 0.75,
-              strategy: isIntervalAbstraction,
-              retryCount: retryCount
-            ))
-      if findNodes(fnNode, "set_constructor").len > 0:
-        return some(SemanticHint(
-          leanProposition: "interval_abstraction(" & fnName & ")",
-          smtConstraint: "(forall (x) (=> (in x set) (property x)))",
-          sourceReference: "Interval abstraction via set constructor in " & nodeId,
-          confidence: 0.7,
-          strategy: isIntervalAbstraction,
-          retryCount: retryCount
-        ))
-    except CatchableError as e:
-      logError("smart_search: interval abstraction search failed: " & e.msg)
-    return none(SemanticHint)
+    return intervalAbstractionSearch(nodeId, fileContext, retryCount)
 
   elif strategy == isStructuralInduction:
     try:
