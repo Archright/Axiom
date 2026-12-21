@@ -3744,7 +3744,7 @@
     "src/verification/kernel_reexecution.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "097acde7977407cb3b7330be3d4890e71ec6e7e2"
+      "sha": "fee4cc58da0aed519e65d916dbd7e17059a1551f"
     },
     "src/verification/layer1_bmc.nim": {
       "mode": "100644",
