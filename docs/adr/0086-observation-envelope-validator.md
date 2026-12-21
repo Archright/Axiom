@@ -1,4 +1,4 @@
-# ADR-0085: Observation envelope canonical digest and validator
+# ADR-0086: Observation envelope canonical digest and validator
 
 ## Status
 
