@@ -551,17 +551,38 @@ suite "Evidence capsule manifest digest wire":
     let root = getTempDir() / "ax_capsule_dir_" & $getCurrentProcessId()
     removeDir(root)
     createDir(root / "obs")
+    createDir(root / "certs")
     let content = "0123456789ab"
     let fileSha = "sha256:" & hash_kernel.sha256Hex(content)
+    var cert = %*{
+      "schemaVersion": "axiom.certificate.v3",
+      "modulePath": "m", "functionName": "f",
+      "sourceHash": repeat('a', 64), "irHash": "irhash",
+      "leanProposition": "theorem t : True := trivial",
+      "solverStatus": "unsat", "status": "certZ3Candidate",
+      "winningStrategy": "lean", "inputHash": repeat('b', 64),
+      "solverInputDigest": repeat('c', 64),
+      "solverResultDigest": repeat('d', 64), "evidenceId": ""
+    }
+    cert["identityDigest"] = %v3IdentityFromJson(cert)
+    let certText = $cert
+    let certSha = "sha256:" & hash_kernel.sha256Hex(certText)
     var manifest = directProofManifest()
-    manifest["inventory"] = %*[{
-      "path": "obs/axioms.txt",
-      "role": "observation",
-      "size": content.len,
-      "sha256": fileSha
+    manifest["inventory"] = %*[
+      {"path": "certs/cert.json", "role": "certificate",
+       "size": certText.len, "sha256": certSha},
+      {"path": "obs/axioms.txt", "role": "observation",
+       "size": content.len, "sha256": fileSha}
+    ]
+    manifest["certificateSet"] = %*[{
+      "bodySha256": certSha,
+      "identityDigest": "sha256:" & cert["identityDigest"].getStr
     }]
+    manifest["certificateSetDigest"] = %capsuleCertificateSetDigest(
+      manifest["certificateSet"])
     manifest["capsuleDigest"] = %capsuleDigestOfManifest(manifest)
     writeFile(root / "obs" / "axioms.txt", content)
+    writeFile(root / "certs" / "cert.json", certText)
     writeFile(root / "manifest.json", $manifest)
     try:
       check capsuleDirectoryProblem(root) == ""
@@ -572,18 +593,85 @@ suite "Evidence capsule manifest digest wire":
       check capsuleDirectoryProblem(root).contains("sha256")
       writeFile(root / "obs" / "axioms.txt", content)
       var sized = manifest.copy()
-      sized["inventory"] = %*[{
-        "path": "obs/axioms.txt",
-        "role": "observation",
-        "size": content.len - 1,
-        "sha256": fileSha
-      }]
+      sized["inventory"] = %*[
+        {"path": "certs/cert.json", "role": "certificate",
+         "size": certText.len, "sha256": certSha},
+        {"path": "obs/axioms.txt", "role": "observation",
+         "size": content.len - 1, "sha256": fileSha}
+      ]
       sized["capsuleDigest"] = %capsuleDigestOfManifest(sized)
       writeFile(root / "manifest.json", $sized)
       check capsuleDirectoryProblem(root).contains("size")
       writeFile(root / "manifest.json", $manifest)
       removeFile(root / "obs" / "axioms.txt")
       check capsuleDirectoryProblem(root).contains("missing")
+    finally:
+      removeDir(root)
+
+  test "certificateSet entries bind to a recomputing certificate body":
+    let root = getTempDir() / "ax_capsule_certbind_" & $getCurrentProcessId()
+    removeDir(root)
+    createDir(root / "obs")
+    createDir(root / "certs")
+    let content = "0123456789ab"
+    let fileSha = "sha256:" & hash_kernel.sha256Hex(content)
+    var cert = %*{
+      "schemaVersion": "axiom.certificate.v3",
+      "modulePath": "m", "functionName": "f",
+      "sourceHash": repeat('a', 64), "irHash": "irhash",
+      "leanProposition": "theorem t : True := trivial",
+      "solverStatus": "unsat", "status": "certZ3Candidate",
+      "winningStrategy": "lean", "inputHash": repeat('b', 64),
+      "solverInputDigest": repeat('c', 64),
+      "solverResultDigest": repeat('d', 64), "evidenceId": ""
+    }
+    cert["identityDigest"] = %v3IdentityFromJson(cert)
+    let certText = $cert
+    let certSha = "sha256:" & hash_kernel.sha256Hex(certText)
+    var manifest = directProofManifest()
+    manifest["inventory"] = %*[
+      {"path": "certs/cert.json", "role": "certificate",
+       "size": certText.len, "sha256": certSha},
+      {"path": "obs/axioms.txt", "role": "observation",
+       "size": content.len, "sha256": fileSha}
+    ]
+    manifest["certificateSet"] = %*[{
+      "bodySha256": certSha,
+      "identityDigest": "sha256:" & cert["identityDigest"].getStr
+    }]
+    manifest["certificateSetDigest"] = %capsuleCertificateSetDigest(
+      manifest["certificateSet"])
+    manifest["capsuleDigest"] = %capsuleDigestOfManifest(manifest)
+    writeFile(root / "obs" / "axioms.txt", content)
+    writeFile(root / "certs" / "cert.json", certText)
+    writeFile(root / "manifest.json", $manifest)
+    try:
+      check capsuleDirectoryProblem(root) == ""
+      # Mutate a certificate field without updating identityDigest, but update
+      # every content digest so only the identity binding can catch it.
+      cert["functionName"] = %"other"
+      let tampered = $cert
+      let tamperedSha = "sha256:" & hash_kernel.sha256Hex(tampered)
+      manifest["inventory"][0]["size"] = %tampered.len
+      manifest["inventory"][0]["sha256"] = %tamperedSha
+      manifest["certificateSet"][0]["bodySha256"] = %tamperedSha
+      manifest["certificateSetDigest"] = %capsuleCertificateSetDigest(
+        manifest["certificateSet"])
+      manifest["capsuleDigest"] = %capsuleDigestOfManifest(manifest)
+      writeFile(root / "certs" / "cert.json", tampered)
+      writeFile(root / "manifest.json", $manifest)
+      check capsuleDirectoryProblem(root).contains("does not recompute")
+      # Restore the valid body and point bodySha256 at an uninventoried digest.
+      writeFile(root / "certs" / "cert.json", certText)
+      manifest["inventory"][0]["size"] = %certText.len
+      manifest["inventory"][0]["sha256"] = %certSha
+      manifest["certificateSet"][0]["bodySha256"] = %capsuleSha('f')
+      manifest["certificateSetDigest"] = %capsuleCertificateSetDigest(
+        manifest["certificateSet"])
+      manifest["capsuleDigest"] = %capsuleDigestOfManifest(manifest)
+      writeFile(root / "manifest.json", $manifest)
+      check capsuleDirectoryProblem(root).contains(
+        "does not match any inventory file")
     finally:
       removeDir(root)
 

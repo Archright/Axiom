@@ -117669,6 +117669,20 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/verification/cert_export.nim",
+      "name": "capsuleCertificateSetBindingProblem",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/cert_export.nim",
       "name": "capsuleCertificateSetDigest",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"

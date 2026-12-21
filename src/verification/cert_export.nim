@@ -31,6 +31,7 @@ import core/crypto/hash_kernel
 import core/types/certificate_types
 import core/types/verification_tier
 import verification/canonical_json
+import verification/certificate_identity
 import verification/certificate_verifier
 import verification/kernel_reexecution
 from infrastructure/certificate_attestation import AxiomAttestationAlgorithm, verifyAttestationMessage
@@ -935,14 +936,78 @@ func capsuleClaimAssessment*(claim: JsonNode;
   else:
     result["status"] = %"UNKNOWN"
 
+proc capsuleCertificateSetBindingProblem*(capsuleRoot: string; manifest: JsonNode): string {.
+    raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Bind each manifest `certificateSet` entry to an on-disk inventory file.
+  ## `bodySha256` must match at least one readable inventory file whose bytes
+  ## recompute that digest; the parsed certificate's stored `identityDigest`
+  ## must equal `v3IdentityFromJson(cert)`; and that digest must equal the
+  ## manifest entry's `identityDigest`. Fails closed on unmatched, ambiguous
+  ## malformed, or mutated bodies. Reads only capsule-relative paths.
+  if manifest.isNil or manifest.kind != JObject:
+    return "manifest is not an object"
+  let inventory = manifest.getOrDefault("inventory")
+  if inventory.isNil or inventory.kind != JArray:
+    return "manifest inventory is not an array"
+  let certSet = manifest.getOrDefault("certificateSet")
+  if certSet.isNil or certSet.kind != JArray:
+    return "certificateSet is not an array"
+  for i in 0 ..< certSet.len:
+    let entry = certSet[i]
+    if entry.isNil or entry.kind != JObject:
+      return "certificateSet[" & $i & "] is not an object"
+    let bodySha = safeStr(entry, "bodySha256")
+    let expectedId = safeStr(entry, "identityDigest")
+    if not bodySha.startsWith("sha256:") or not expectedId.startsWith("sha256:"):
+      return "certificateSet[" & $i & "] digests must be sha256"
+    var matched = 0
+    for inv in inventory.items:
+      if inv.isNil or inv.kind != JObject:
+        continue
+      if safeStr(inv, "sha256") != bodySha:
+        continue
+      matched.inc
+      let path = safeStr(inv, "path")
+      let pathProblem = capsulePathProblem(path)
+      if pathProblem.len > 0:
+        return "certificateSet[" & $i & "] inventory path invalid: " & pathProblem
+      let absPath = capsuleRoot / path
+      if not fileExists(absPath) or symlinkExists(absPath):
+        return "certificateSet[" & $i & "] bound file is missing or not regular: " & path
+      var content = ""
+      try:
+        content = readFile(absPath)
+      except CatchableError as e:
+        return "certificateSet[" & $i & "] bound file unreadable: " & e.msg
+      if "sha256:" & sha256Hex(content) != bodySha:
+        return "certificateSet[" & $i & "] bodySha256 does not match " & path
+      var cert: JsonNode
+      try:
+        cert = parseJson(content)
+      except CatchableError as e:
+        return "certificateSet[" & $i & "] bound file is not valid JSON: " & e.msg
+      if cert.isNil or cert.kind != JObject:
+        return "certificateSet[" & $i & "] bound file is not a JSON object"
+      let declared = safeStr(cert, "identityDigest")
+      let recomputed = v3IdentityFromJson(cert)
+      if recomputed.len == 0 or declared != recomputed:
+        return "certificateSet[" & $i & "] certificate identityDigest does not recompute"
+      if "sha256:" & recomputed != expectedId:
+        return "certificateSet[" & $i & "] certificate does not match manifest identityDigest"
+    if matched == 0:
+      return "certificateSet[" & $i & "].bodySha256 does not match any inventory file"
+  ""
+
 proc capsuleDirectoryProblem*(capsuleRoot: string): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Verify one on-disk capsule directory against its manifest.json:
   ## structural manifest validity, exact regular-file inventory match (only
-  ## manifest.json is unlisted), no symlinks or non-regular files, and every
-  ## inventory file's byte size and SHA-256. Returns "" only when all checks
-  ## pass. Reads only capsule-relative paths; never writes.
+  ## manifest.json is unlisted), no symlinks or non-regular files, every
+  ## inventory file's byte size and SHA-256, and every certificateSet entry's
+  ## body identity binding. Returns "" only when all checks pass. Reads only
+  ## capsule-relative paths; never writes.
   if capsuleRoot.len == 0 or not dirExists(capsuleRoot):
     return "capsule root does not exist"
   let manifestPath = capsuleRoot / "manifest.json"
@@ -1000,6 +1065,9 @@ proc capsuleDirectoryProblem*(capsuleRoot: string): string {.
     let expected = entry.getOrDefault("sha256").getStr("")
     if not expected.startsWith("sha256:") or sha256Hex(content) != expected[7 .. ^1]:
       return "inventory sha256 mismatch for " & path
+  let certBinding = capsuleCertificateSetBindingProblem(capsuleRoot, manifest)
+  if certBinding.len > 0:
+    return certBinding
   ""
 
 
