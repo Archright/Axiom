@@ -21,6 +21,7 @@ import std/[unittest, strutils, os, json]
 import cli/rust_lane_cli
 import core/trusted/rust_canonical
 import verification/llbc_to_canonical
+import verification/extraction_agreement
 import verification/rust_ast_wire
 import verification/rust_extraction_agreement
 import verification/rust_obligation_render
@@ -40,6 +41,17 @@ let ProbePath* =
     found
 
 let probePresent = ProbePath.len > 0
+
+proc repoRoot(): string =
+  ## tests/unit/<file> -> project root (location-based, so the compiled
+  ## binary resolves the fixture from any CWD).
+  absolutePath("../..", currentSourcePath().parentDir)
+
+let
+  RepoRoot = repoRoot()
+  lakePresent = findExe("lake").len > 0
+  leanProjectBuilt = fileExists(RepoRoot / "proofs" / ".lake" / "build" /
+    "lib" / "lean" / "IR" / "AxiomIRExpr.olean")
 
 if not probePresent:
   echo "SKIP: real probe not found at " & ProbePath &
@@ -1797,6 +1809,14 @@ suite "llbc_to_canonical - trait impl admission (issue #983)":
     check bare.ok
     check bare.canonical.funcName == "tag"
     check bare.canonical.modulePath == "synth"
+    let tagPost = parseClosedSpecPost("result == 7",
+      @[(name: "self", ty: r.canonical.params[0].ty)], r.canonical.retType)
+    check tagPost.ok
+    let tagRender = renderRustObligationLean(r.canonical,
+      "0".repeat(64), tagPost.expr)
+    check tagRender.ok
+    check rustTemplateInFamily(tagRender.leanSource)
+    check tagRender.proposition.contains("tag")
     let alias = resolveInLlbcDocument(prepareLlbcDocument(doc), "synth::<impl>::tag")
     check alias.kind == ldmNotFound
 
@@ -2534,7 +2554,7 @@ suite "issue #984 - f64 bit-pattern token signatures":
     check rustTemplateInFamily(holdRender.leanSource)
     check holdRender.proposition.contains("f64_hold")
 
-  test "f64 spec grammar is bitwise identity only and fail-closed elsewhere":
+  test "f64 spec grammar admits identity equality ==/!= and fails closed elsewhere":
     let f = rustF64Type()
     check parseClosedSpecPost("result == x",
       @[(name: "x", ty: f)], f).ok
@@ -2552,11 +2572,24 @@ suite "issue #984 - f64 bit-pattern token signatures":
       @[(name: "x", ty: rustU64Type())], f).ok
     check not parseClosedSpecPost("result == x",
       @[(name: "x", ty: f)], rustU64Type()).ok
+    check parseClosedSpecPost("result != x",
+      @[(name: "x", ty: f)], f).ok
     check isSupportedRustType(f)
     check not isSupportedRustType(RustType(kind: rtyFloat, widthBits: 32,
       signedness: rsgUnsigned))
     check not isSupportedRustType(RustType(kind: rtyFloat, widthBits: 64,
       signedness: rsgSigned))
+
+  test "f64_id Nim/Lean INV-4 extraction differential agrees":
+    if not (lakePresent and leanProjectBuilt):
+      echo "  [SKIP] f64 INV-4 differential (lake or proofs/.lake unavailable) - environment skip, not a failure"
+    else:
+      let idR = llbcFunctionToCanonical(doc, "synth::f64_id")
+      check idR.ok
+      let verdict = runRustExtractionAgreement(idR.canonical, projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
 
   test "F32 and float constants fail closed with named reasons":
     let idBody = %*[
