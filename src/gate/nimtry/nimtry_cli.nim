@@ -951,6 +951,100 @@ proc parseAddedLineRanges(baseRef: string; filePath: string): seq[tuple[
         ranges.add((newLine, newLine + newCount - 1))
   result = ranges
 
+func parseNimtryArgs(params: seq[string]): tuple[
+    files: seq[string], fullTree, updateLock: bool, baseRef: string,
+    listViolations, strictMode, updateBaseline, diffBaseline: bool] {.raises: [].} =
+  if params.len == 0:
+    result.fullTree = true
+    return
+  var i = 0
+  while i < params.len:
+    let p = params[i]
+    # case-converted: p
+    if p == "--full-tree":
+      result.fullTree = true
+    elif p == "--update-lock":
+      result.updateLock = true
+    elif p == "--strict":
+      result.strictMode = true
+    elif p == "--update-baseline":
+      result.updateBaseline = true
+    elif p == "--diff-baseline":
+      result.diffBaseline = true
+    elif p == "--base-ref":
+      if i + 1 < params.len:
+        inc i
+        result.baseRef = params[i]
+    else:
+      if p == "--list":
+        result.listViolations = true
+      elif not p.startsWith("-"):
+        result.files.add(p)
+    inc i
+
+proc writeLiveCountSidecar(repoRoot: string;
+    violations: seq[ArchitectureViolationArtifact]; moduleCount: int) {.raises: [].} =
+  let livePath = repoRoot / "data/nimtry_live_count.json"
+  try:
+    let liveCount = %*{"total_violations": violations.len,
+                       "error_violations": violations.filterIt(it.severity == "error").len,
+                       "warning_violations": violations.filterIt(it.severity == "warning").len,
+                       "source_file_count": moduleCount,
+                       "measured_head_sha": measuredHeadSha(repoRoot),
+                       "generated_at": now().format("yyyy-MM-dd'T'HH:mm:ss'Z'")}
+    discard writeFileSafe(livePath, liveCount.pretty()) # axiom:best-effort(live-count sidecar - informational, gating uses baseline cap)
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+
+proc logBaselineDiff(verdict: NimtryLedgerVerdict;
+    byId: Table[string, NimtryIdentity]; baselineV3: ViolationBaseline) {.raises: [].} =
+  try:
+    logger.info("=== Baseline Diff ===")
+    logger.info "New: " & $verdict.newIds.len
+    logger.info "Worsened: " & $verdict.worseIds.len
+    logger.info "Improved: " & $verdict.improvedIds.len
+    logger.info "Resolved: " & $verdict.resolvedIds.len
+    logger.info "Stable: " & $verdict.stableCount
+    for id in verdict.newIds:
+      if id in byId:
+        let e = byId.getOrDefault(id)
+        logger.info "  NEW: [" & e.severity & "] " & e.rule & " - " & e.detail
+    for id in verdict.worseIds:
+      if id in byId:
+        let e = byId.getOrDefault(id)
+        logger.info "  WORSE: " & e.family & " " & e.file & " " & e.subject &
+          " observed=" & $e.measurement.observed & " anchored=" &
+          $baselineV3.anchors.getOrDefault(id).measurement.observed
+  except IOError: # axiom:best-effort(logging failure must not block gate result)
+    discard
+
+proc logNewIdentityFailure(verdict: NimtryLedgerVerdict;
+    byId: Table[string, NimtryIdentity]) {.raises: [].} =
+  try:
+    logError("nimtry_cli", "[nimtry] FAIL: " & $verdict.newIds.len &
+      " new identities not in baseline (identity ledger)")
+    for id in verdict.newIds:
+      if id in byId:
+        let e = byId.getOrDefault(id)
+        logError("nimtry_cli", "  [" & e.severity & "] " & e.rule & " - " & e.detail)
+  except IOError: # axiom:best-effort(logging failure must not block gate result)
+    discard
+
+proc logWorseIdentityFailure(verdict: NimtryLedgerVerdict;
+    byId: Table[string, NimtryIdentity]; baselineV3: ViolationBaseline) {.raises: [].} =
+  try:
+    logError("nimtry_cli", "[nimtry] FAIL: " & $verdict.worseIds.len &
+      " identities worsened beyond anchored measurement")
+    for id in verdict.worseIds:
+      if id in byId:
+        let e = byId.getOrDefault(id)
+        let b = baselineV3.anchors.getOrDefault(id)
+        logError("nimtry_cli", "  [worse] " & e.family & " " & e.file &
+          " " & e.subject & " (" & e.measurement.metric & " observed " &
+          $e.measurement.observed & " > anchored " & $b.measurement.observed & ")")
+  except IOError: # axiom:best-effort(logging failure must not block gate result)
+    discard
+
 proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## In-process entry point for nimtry scan.
   ## Takes explicit args instead of reading commandLineParams().
@@ -977,49 +1071,11 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
         discard
       return NimtryResult(status: nsPass, message: "nimtry 1.0.0", exitCode: 0)
 
-  var files: seq[string]
-  var fullTree = false
-  var updateLock = false
-  var baseRef = ""
-  var listViolations = false
-  var strictMode = false
-  var updateBaseline = false
-  var diffBaseline = false
-  let params = args
-  if params.len == 0:
-    fullTree = true
-  else:
-    var i = 0
-    while i < params.len:
-      let p = params[i]
-      # case-converted: p
-      if p == "--full-tree":
-        fullTree = true
-      elif p == "--update-lock":
-        updateLock = true
-      elif p == "--strict":
-        strictMode = true
-      elif p == "--update-baseline":
-        updateBaseline = true
-      elif p == "--diff-baseline":
-        diffBaseline = true
-      elif p == "--base-ref":
-        if i + 1 < params.len:
-          i += 1
-          baseRef = params[i]
-      else:
-        if p == "--list":
-          listViolations = true
-        elif not p.startsWith("-"):
-          files.add(p)
-      i += 1
-
-  # Default to full-tree scan when no files are explicitly specified
-  if not fullTree and files.len == 0:
-    fullTree = true
+  let flags = parseNimtryArgs(args)
+  let fullTree = flags.fullTree or flags.files.len == 0
 
   let repoRoot = resolveRepoRoot(".")
-  let sourceFiles = collectSourceFiles(repoRoot, fullTree, files)
+  let sourceFiles = collectSourceFiles(repoRoot, fullTree, flags.files)
 
   # policyHash: only files that affect nimtry analysis results.
   # architecture_debt.json is SRP-only (config.nims SRP block) — excluded to prevent
@@ -1036,16 +1092,16 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
     let cached = loadCachedFacts(path, policyHash, binaryHash)
     if cached.isSome:
       var facts = cached.get
-      if baseRef.len > 0:
-        facts.addedLineRanges = parseAddedLineRanges(baseRef, path)
+      if flags.baseRef.len > 0:
+        facts.addedLineRanges = parseAddedLineRanges(flags.baseRef, path)
       allModuleFacts.add(facts)
       cacheHits += 1
       continue
 
     let source = try: readFileSafe(path) except CatchableError: continue
     var facts = extractModuleFactsV4(path, source)
-    if baseRef.len > 0:
-      facts.addedLineRanges = parseAddedLineRanges(baseRef, path)
+    if flags.baseRef.len > 0:
+      facts.addedLineRanges = parseAddedLineRanges(flags.baseRef, path)
     allModuleFacts.add(facts)
     saveCachedFacts(path, facts, policyHash, binaryHash)
     cacheMisses += 1
@@ -1063,7 +1119,7 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
       discard
     return NimtryResult(status: nsFail, message: "zero-yield scan", exitCode: 1)
 
-  if updateLock:
+  if flags.updateLock:
     ## Ground Truth mode: skip policy validation, derive directly from codebase
     let lockContent = generatePolicyLock(allModuleFacts, loadArchitecturePolicy(repoRoot / architecturePolicyPath).policy)
     if not writeFileSafe(repoRoot / "src/gate/architecture_policy.lock", lockContent):
@@ -1103,19 +1159,9 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
   # COMMIT, not to a clean working tree. Under CI both sides are the same
   # checkout by construction, so the check is conservatively redundant there; its
   # non-vacuous value is the local stale-sidecar path and the negative tests.
-  let livePath = repoRoot / "data/nimtry_live_count.json"
-  try:
-    let liveCount = %*{"total_violations": violations.len,
-                       "error_violations": violations.filterIt(it.severity == "error").len,
-                       "warning_violations": violations.filterIt(it.severity == "warning").len,
-                       "source_file_count": allModuleFacts.len,
-                       "measured_head_sha": measuredHeadSha(repoRoot),
-                       "generated_at": now().format("yyyy-MM-dd'T'HH:mm:ss'Z'")}
-    discard writeFileSafe(livePath, liveCount.pretty()) # axiom:best-effort(live-count sidecar — informational, gating uses baseline cap)
-  except CatchableError:
-    discard  # axiom:best-effort(ioboundary catch)
+  writeLiveCountSidecar(repoRoot, violations, allModuleFacts.len)
 
-  if listViolations:
+  if flags.listViolations:
     try:
       for v in violations:
         let sev = v.severity.toUpperAscii()
@@ -1127,7 +1173,7 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
   let baselinePath = repoRoot / "data/nimtry_baseline.json"
 
   # Update baseline: freeze current violations as new baseline
-  if updateBaseline:
+  if flags.updateBaseline:
     saveBaselineV3(baselinePath, violations, allModuleFacts.len, measuredHeadSha(repoRoot))
     try:
       logger.info("[nimtry] Baseline v3 updated: " & $violations.len & " violations.")
@@ -1154,53 +1200,16 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
   for e in currentLedger:
     byId[e.id] = e
 
-  if diffBaseline:
-    try:
-      logger.info("=== Baseline Diff ===")
-      logger.info "New: " & $verdict.newIds.len
-      logger.info "Worsened: " & $verdict.worseIds.len
-      logger.info "Improved: " & $verdict.improvedIds.len
-      logger.info "Resolved: " & $verdict.resolvedIds.len
-      logger.info "Stable: " & $verdict.stableCount
-      for id in verdict.newIds:
-        if id in byId:
-          let e = byId.getOrDefault(id)
-          logger.info "  NEW: [" & e.severity & "] " & e.rule & " - " & e.detail
-      for id in verdict.worseIds:
-        if id in byId:
-          let e = byId.getOrDefault(id)
-          logger.info "  WORSE: " & e.family & " " & e.file & " " & e.subject &
-            " observed=" & $e.measurement.observed & " anchored=" &
-            $baselineV3.anchors.getOrDefault(id).measurement.observed
-    except IOError: # axiom:best-effort(logging failure must not block gate result)
-      discard
+  if flags.diffBaseline:
+    logBaselineDiff(verdict, byId, baselineV3)
     return NimtryResult(status: nsPass, message: "diff shown", exitCode: 0)
 
   if verdict.newIds.len > 0:
-    try:
-      logError("nimtry_cli", "[nimtry] FAIL: " & $verdict.newIds.len &
-        " new identities not in baseline (identity ledger)")
-      for id in verdict.newIds:
-        if id in byId:
-          let e = byId.getOrDefault(id)
-          logError("nimtry_cli", "  [" & e.severity & "] " & e.rule & " - " & e.detail)
-    except IOError: # axiom:best-effort(logging failure must not block gate result)
-      discard
+    logNewIdentityFailure(verdict, byId)
     return NimtryResult(status: nsFail, message: "new violations", exitCode: 1)
 
   if verdict.worseIds.len > 0:
-    try:
-      logError("nimtry_cli", "[nimtry] FAIL: " & $verdict.worseIds.len &
-        " identities worsened beyond anchored measurement")
-      for id in verdict.worseIds:
-        if id in byId:
-          let e = byId.getOrDefault(id)
-          let b = baselineV3.anchors.getOrDefault(id)
-          logError("nimtry_cli", "  [worse] " & e.family & " " & e.file &
-            " " & e.subject & " (" & e.measurement.metric & " observed " &
-            $e.measurement.observed & " > anchored " & $b.measurement.observed & ")")
-    except IOError: # axiom:best-effort(logging failure must not block gate result)
-      discard
+    logWorseIdentityFailure(verdict, byId, baselineV3)
     return NimtryResult(status: nsFail, message: "measurement regression", exitCode: 1)
 
   let total = violations.len
@@ -1233,4 +1242,3 @@ proc main*() {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect
   ## Thin wrapper for backward compatibility. Delegates to runNimtry().
   let res = runNimtry()
   quit(res.exitCode)
-

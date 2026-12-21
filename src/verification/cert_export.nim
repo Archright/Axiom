@@ -1663,73 +1663,47 @@ proc readInventory(bundleDir: string; outcome: var VerifyOutcome): seq[string] {
     result.add line
     prev = line
 
-proc verifyBundle*(bundleDir: string; closureMode: bool = false;
-                   projectRoot: string = "";
-                   declaredTargets: seq[string] = @[]): VerifyOutcome {.
-    raises: [CatchableError], axiomEffect: IOEffect.} =
-  ## Contract §3.1 priority order. The first failing pass is the reasonCode;
-  ## later passes are not evaluated (targeted negative controls need a
-  ## deterministic code, not the first incidental digest error).
-  result = VerifyOutcome(ok: false, reasonCode: "", codes: @[], detail: "",
-    digest: "", bodiesPresent: false, entryCount: 0, closure: "not-claimed",
-    environmentError: false)
-
-  var parsed = parseExportManifest(bundleDir, result)
-  if result.reasonCode.len > 0: return
-  result.entryCount = parsed.entries.len
-  result.digest = parsed.digest
-
-  # Pass 1 — inventory exact match (files vs manifest references vs inventory).
-  var files = listBundleFiles(bundleDir, result)
-  if result.reasonCode.len > 0: return
-  var inventory = readInventory(bundleDir, result)
-  if result.reasonCode.len > 0: return
-  var invSet = initHashSet[string]()
-  for line in inventory: invSet.incl line
-  if invSet != files:
-    result.codes.add("CERT_INVENTORY_MISMATCH")
-    result.reasonCode = "CERT_INVENTORY_MISMATCH"
-    result.detail = "inventory does not match export set"
-    return
+func verifyBundleReferences(parsed: ParsedExport; files: HashSet[string]):
+    tuple[ok: bool; code: string; detail: string] {.raises: [CatchableError].} =
+  result.ok = true
   var referenced = initHashSet[string]()
   for e in parsed.entries:
     let f = e.getOrDefault("certificateFile")
     if f.isNil or f.kind == JNull: continue
     if f.kind != JString:
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.reasonCode = "CERT_INVENTORY_MISMATCH"
+      result.ok = false
+      result.code = "CERT_INVENTORY_MISMATCH"
       result.detail = "certificateFile is not a string/null"
       return
     let name = f.getStr("")
     if not files.contains(name):
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.reasonCode = "CERT_INVENTORY_MISMATCH"
+      result.ok = false
+      result.code = "CERT_INVENTORY_MISMATCH"
       result.detail = "manifest references a missing body: " & name
       return
     if referenced.contains(name):
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.reasonCode = "CERT_INVENTORY_MISMATCH"
+      result.ok = false
+      result.code = "CERT_INVENTORY_MISMATCH"
       result.detail = "body referenced by more than one entry: " & name
       return
     referenced.incl name
   for name in files:
     if name == ExportManifestName or name == ExportInventoryName: continue
     if not referenced.contains(name):
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.reasonCode = "CERT_INVENTORY_MISMATCH"
+      result.ok = false
+      result.code = "CERT_INVENTORY_MISMATCH"
       result.detail = "body is not referenced by the manifest: " & name
       return
 
-  # Pass 1a — claim scope (contract §2.2b). When the consumer knows the
-  # declared proposition set, the bundle must claim exactly that set; a
-  # bundle that silently narrows or widens the claim fails closed. Every
-  # declared target must resolve to a body-backed verified entry.
+func verifyBundleScope(parsed: ParsedExport; declaredTargets: seq[string]):
+    tuple[ok: bool; code: string; detail: string] {.raises: [CatchableError].} =
+  result.ok = true
   var effectiveScope: seq[string] = @[]
   if not parsed.scopeNode.isNil:
     for t in arrayField(parsed.scopeNode, "targets"):
       if t.kind != JString or t.getStr("").len == 0:
-        result.codes.add("CERT_INVENTORY_MISMATCH")
-        result.reasonCode = "CERT_INVENTORY_MISMATCH"
+        result.ok = false
+        result.code = "CERT_INVENTORY_MISMATCH"
         result.detail = "scope target is not a non-empty string"
         return
       effectiveScope.add t.getStr("")
@@ -1738,8 +1712,8 @@ proc verifyBundle*(bundleDir: string; closureMode: bool = false;
     for t in declaredTargets:
       let trimmed = t.strip()
       if trimmed.len == 0 or trimmed.find("::") <= 0:
-        result.codes.add("CERT_INVENTORY_MISMATCH")
-        result.reasonCode = "CERT_INVENTORY_MISMATCH"
+        result.ok = false
+        result.code = "CERT_INVENTORY_MISMATCH"
         result.detail = "declared target is not <modulePath>::<functionName>: " & t
         return
       if trimmed notin expected: expected.add trimmed
@@ -1747,8 +1721,8 @@ proc verifyBundle*(bundleDir: string; closureMode: bool = false;
     var actual = effectiveScope
     actual.sort(proc(a, b: string): int = cmp(a, b))
     if actual != expected:
-      result.codes.add("CERT_SCOPE_MISMATCH")
-      result.reasonCode = "CERT_SCOPE_MISMATCH"
+      result.ok = false
+      result.code = "CERT_SCOPE_MISMATCH"
       result.detail = "bundle scope does not equal the declared target set"
       return
     for t in expected:
@@ -1761,19 +1735,177 @@ proc verifyBundle*(bundleDir: string; closureMode: bool = false;
           entry = e
           break
       if entry.isNil:
-        result.codes.add("CERT_SCOPE_MISMATCH")
-        result.reasonCode = "CERT_SCOPE_MISMATCH"
+        result.ok = false
+        result.code = "CERT_SCOPE_MISMATCH"
         result.detail = "declared target is absent from the bundle: " & t
         return
       if not isVerifiedCertificateStatus(safeStr(entry, "status")):
-        result.codes.add("CERT_STATUS_MISMATCH")
-        result.reasonCode = "CERT_STATUS_MISMATCH"
+        result.ok = false
+        result.code = "CERT_STATUS_MISMATCH"
         result.detail = "declared target is not a verified claim: " & t
         return
 
+proc loadBundleBodies(bundleDir: string; parsed: ParsedExport;
+    bodyCache: var Table[string, tuple[raw: string; node: JsonNode]]):
+    tuple[ok: bool; code: string; detail: string] {.raises: [CatchableError], axiomEffect: IOEffect.} =
+  result.ok = true
+  for e in parsed.entries:
+    let f = e.getOrDefault("certificateFile")
+    if f.isNil or f.kind == JNull: continue
+    let name = f.getStr("")
+    if bodyCache.hasKey(name): continue
+    let raw = readFile(bundleDir / name)
+    var node: JsonNode
+    try:
+      node = parseJson(raw)
+    except CatchableError:
+      result.ok = false
+      result.code = "CERT_INVENTORY_MISMATCH"
+      result.detail = "certificate body is not valid JSON: " & name
+      return
+    if node.isNil or node.kind != JObject:
+      result.ok = false
+      result.code = "CERT_INVENTORY_MISMATCH"
+      result.detail = "certificate body is not a JSON object: " & name
+      return
+    bodyCache[name] = (raw: raw, node: node)
+    let recorded = safeStr(e, "certificateSha256")
+    if recorded.len == 0 or recorded != sha256Hex(raw):
+      result.ok = false
+      result.code = "CERT_DIGEST_MISMATCH"
+      result.detail = "certificate body hash mismatch: " & name
+      return
+
+func verifyBundleProjections(parsed: ParsedExport;
+    bodyCache: Table[string, tuple[raw: string; node: JsonNode]]):
+    tuple[ok: bool; code: string; detail: string] {.raises: [CatchableError].} =
+  result.ok = true
+  for e in parsed.entries:
+    let name = safeStr(e, "certificateFile")
+    if name.len == 0:
+      if hasString(e, "recomputedStatus") or hasString(e, "certificateSha256"):
+        result.ok = false
+        result.code = "CERT_PROJECTION_MISMATCH"
+        result.detail = "entry without body carries a body projection"
+        return
+      continue
+    if not bodyCache.hasKey(name): continue
+    let node = bodyCache[name].node
+    let recomputed = recomputedStatusOf(node)
+    let recorded = safeStr(e, "recomputedStatus")
+    if recorded != recomputed:
+      result.ok = false
+      result.code = "CERT_STATUS_MISMATCH"
+      result.detail = "recomputedStatus mismatch for " & name & ": recorded='" &
+        recorded & "' recomputed='" & recomputed & "'"
+      return
+    let status = safeStr(e, "status")
+    if isVerifiedCertificateStatus(status) and status != recomputed:
+      result.ok = false
+      result.code = "CERT_STATUS_MISMATCH"
+      result.detail = "verified status " & status & " != recomputed " & recomputed &
+        " for " & name
+      return
+    let recordedTheorem = e.getOrDefault("theoremIdentity")
+    let theorem = theoremIdentityOf(node)
+    let theoremMatches =
+      if recordedTheorem.isNil or recordedTheorem.kind == JNull:
+        theorem.len == 0
+      else:
+        recordedTheorem.kind == JString and recordedTheorem.getStr("") == theorem
+    if not theoremMatches:
+      result.ok = false
+      result.code = "CERT_PROJECTION_MISMATCH"
+      result.detail = "theoremIdentity projection mismatch for " & name
+      return
+
+func verifyBundleObservations(verifiedEntries: seq[JsonNode];
+    bodyCache: Table[string, tuple[raw: string; node: JsonNode]]):
+    tuple[ok: bool; code: string; detail: string] {.raises: [CatchableError].} =
+  result.ok = true
+  for e in verifiedEntries:
+    let name = safeStr(e, "certificateFile")
+    if not bodyCache.hasKey(name): continue
+    let node = bodyCache[name].node
+    let recorded = objectField(e, "axiomObservation")
+    let recordedStatus = if recorded.isNil: "" else: safeStr(recorded, "status")
+    let recomputed = axiomObservationStatus(node)
+    if recordedStatus != recomputed:
+      result.ok = false
+      result.code = "AXIOM_OBSERVATION_MISSING"
+      result.detail = "axiomObservation projection mismatch for " & name & ": recorded='" &
+        recordedStatus & "' recomputed='" & recomputed & "'"
+      return
+    if leanEvidencePresent(node) and recomputed != "observed":
+      result.ok = false
+      result.code = "AXIOM_OBSERVATION_MISSING"
+      result.detail = "Lean-dependent verified entry has no axiom observation: " & name
+      return
+    if not recorded.isNil and recomputed == "observed":
+      let recNames = recorded.getOrDefault("names")
+      let names = axiomObservationNames(node)
+      var matches = not recNames.isNil and recNames.kind == JArray and
+        recNames.len == names.len
+      if matches:
+        for i in 0 ..< names.len:
+          if recNames[i].kind != JString or recNames[i].getStr("") != names[i]:
+            matches = false
+            break
+      if not matches:
+        result.ok = false
+        result.code = "CERT_PROJECTION_MISMATCH"
+        result.detail = "axiomObservation names projection mismatch for " & name
+        return
+
+proc verifyBundle*(bundleDir: string; closureMode: bool = false;
+                   projectRoot: string = "";
+                   declaredTargets: seq[string] = @[]): VerifyOutcome {.
+    raises: [CatchableError], axiomEffect: IOEffect.} =
+  ## Contract sec 3.1 priority order. The first failing pass is the reasonCode;
+  ## later passes are not evaluated (targeted negative controls need a
+  ## deterministic code, not the first incidental digest error).
+  result = VerifyOutcome(ok: false, reasonCode: "", codes: @[], detail: "",
+    digest: "", bodiesPresent: false, entryCount: 0, closure: "not-claimed",
+    environmentError: false)
+
+  var parsed = parseExportManifest(bundleDir, result)
+  if result.reasonCode.len > 0: return
+  result.entryCount = parsed.entries.len
+  result.digest = parsed.digest
+
+  # Pass 1 - inventory exact match (files vs manifest references vs inventory).
+  var files = listBundleFiles(bundleDir, result)
+  if result.reasonCode.len > 0: return
+  var inventory = readInventory(bundleDir, result)
+  if result.reasonCode.len > 0: return
+  var invSet = initHashSet[string]()
+  for line in inventory: invSet.incl line
+  if invSet != files:
+    result.codes.add("CERT_INVENTORY_MISMATCH")
+    result.reasonCode = "CERT_INVENTORY_MISMATCH"
+    result.detail = "inventory does not match export set"
+    return
+  let refCheck = verifyBundleReferences(parsed, files)
+  if not refCheck.ok:
+    result.codes.add(refCheck.code)
+    result.reasonCode = refCheck.code
+    result.detail = refCheck.detail
+    return
+
+  # Pass 1a - claim scope (contract sec 2.2b). When the consumer knows the
+  # declared proposition set, the bundle must claim exactly that set; a
+  # bundle that silently narrows or widens the claim fails closed. Every
+  # declared target must resolve to a body-backed verified entry.
+  let scopeCheck = verifyBundleScope(parsed, declaredTargets)
+  if not scopeCheck.ok:
+    result.codes.add(scopeCheck.code)
+    result.reasonCode = scopeCheck.code
+    result.detail = scopeCheck.detail
+    return
+
   var verifiedEntries: seq[JsonNode] = @[]
 
-  # Pass 2 — verified entries require a body.
+  # Pass 2 - verified entries require a body.
   for e in parsed.entries:
     let status = safeStr(e, "status")
     if isVerifiedCertificateStatus(status):
@@ -1787,76 +1919,24 @@ proc verifyBundle*(bundleDir: string; closureMode: bool = false;
         return
   result.bodiesPresent = true
 
-  # Pass 3 — raw body bytes hash.
+  # Pass 3 - raw body bytes hash.
   var bodyCache = initTable[string, tuple[raw: string; node: JsonNode]]()
-  for e in parsed.entries:
-    let f = e.getOrDefault("certificateFile")
-    if f.isNil or f.kind == JNull: continue
-    let name = f.getStr("")
-    if bodyCache.hasKey(name): continue
-    let raw = readFile(bundleDir / name)
-    var node: JsonNode
-    try:
-      node = parseJson(raw)
-    except CatchableError:
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.reasonCode = "CERT_INVENTORY_MISMATCH"
-      result.detail = "certificate body is not valid JSON: " & name
-      return
-    if node.isNil or node.kind != JObject:
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.reasonCode = "CERT_INVENTORY_MISMATCH"
-      result.detail = "certificate body is not a JSON object: " & name
-      return
-    bodyCache[name] = (raw: raw, node: node)
-    let recorded = safeStr(e, "certificateSha256")
-    if recorded.len == 0 or recorded != sha256Hex(raw):
-      result.codes.add("CERT_DIGEST_MISMATCH")
-      result.reasonCode = "CERT_DIGEST_MISMATCH"
-      result.detail = "certificate body hash mismatch: " & name
-      return
+  let bodyLoad = loadBundleBodies(bundleDir, parsed, bodyCache)
+  if not bodyLoad.ok:
+    result.codes.add(bodyLoad.code)
+    result.reasonCode = bodyLoad.code
+    result.detail = bodyLoad.detail
+    return
 
-  # Pass 4 — status/tier projection + recorded projection consistency.
-  for e in parsed.entries:
-    let name = safeStr(e, "certificateFile")
-    if name.len == 0:
-      if hasString(e, "recomputedStatus") or hasString(e, "certificateSha256"):
-        result.codes.add("CERT_PROJECTION_MISMATCH")
-        result.reasonCode = "CERT_PROJECTION_MISMATCH"
-        result.detail = "entry without body carries a body projection"
-        return
-      continue
-    if not bodyCache.hasKey(name): continue
-    let node = bodyCache[name].node
-    let recomputed = recomputedStatusOf(node)
-    let recorded = safeStr(e, "recomputedStatus")
-    if recorded != recomputed:
-      result.codes.add("CERT_STATUS_MISMATCH")
-      result.reasonCode = "CERT_STATUS_MISMATCH"
-      result.detail = "recomputedStatus mismatch for " & name & ": recorded='" &
-        recorded & "' recomputed='" & recomputed & "'"
-      return
-    let status = safeStr(e, "status")
-    if isVerifiedCertificateStatus(status) and status != recomputed:
-      result.codes.add("CERT_STATUS_MISMATCH")
-      result.reasonCode = "CERT_STATUS_MISMATCH"
-      result.detail = "verified status " & status & " != recomputed " & recomputed &
-        " for " & name
-      return
-    let recordedTheorem = e.getOrDefault("theoremIdentity")
-    let theorem = theoremIdentityOf(node)
-    let theoremMatches =
-      if recordedTheorem.isNil or recordedTheorem.kind == JNull:
-        theorem.len == 0
-      else:
-        recordedTheorem.kind == JString and recordedTheorem.getStr("") == theorem
-    if not theoremMatches:
-      result.codes.add("CERT_PROJECTION_MISMATCH")
-      result.reasonCode = "CERT_PROJECTION_MISMATCH"
-      result.detail = "theoremIdentity projection mismatch for " & name
-      return
+  # Pass 4 - status/tier projection + recorded projection consistency.
+  let projectionCheck = verifyBundleProjections(parsed, bodyCache)
+  if not projectionCheck.ok:
+    result.codes.add(projectionCheck.code)
+    result.reasonCode = projectionCheck.code
+    result.detail = projectionCheck.detail
+    return
 
-  # Pass 5 — engine closure (producer-only; consumer checks the recorded binding).
+  # Pass 5 - engine closure (producer-only; consumer checks the recorded binding).
   if closureMode:
     result.closure = "executed"
     for e in verifiedEntries:
@@ -1877,40 +1957,13 @@ proc verifyBundle*(bundleDir: string; closureMode: bool = false;
         result.detail = "closure failed for " & name & ": " & res.detail
         return
 
-  # Pass 6 — axiom observation policy.
-  for e in verifiedEntries:
-    let name = safeStr(e, "certificateFile")
-    if not bodyCache.hasKey(name): continue
-    let node = bodyCache[name].node
-    let recorded = objectField(e, "axiomObservation")
-    let recordedStatus = if recorded.isNil: "" else: safeStr(recorded, "status")
-    let recomputed = axiomObservationStatus(node)
-    if recordedStatus != recomputed:
-      result.codes.add("AXIOM_OBSERVATION_MISSING")
-      result.reasonCode = "AXIOM_OBSERVATION_MISSING"
-      result.detail = "axiomObservation projection mismatch for " & name & ": recorded='" &
-        recordedStatus & "' recomputed='" & recomputed & "'"
-      return
-    if leanEvidencePresent(node) and recomputed != "observed":
-      result.codes.add("AXIOM_OBSERVATION_MISSING")
-      result.reasonCode = "AXIOM_OBSERVATION_MISSING"
-      result.detail = "Lean-dependent verified entry has no axiom observation: " & name
-      return
-    if not recorded.isNil and recomputed == "observed":
-      let recNames = recorded.getOrDefault("names")
-      let names = axiomObservationNames(node)
-      var matches = not recNames.isNil and recNames.kind == JArray and
-        recNames.len == names.len
-      if matches:
-        for i in 0 ..< names.len:
-          if recNames[i].kind != JString or recNames[i].getStr("") != names[i]:
-            matches = false
-            break
-      if not matches:
-        result.codes.add("CERT_PROJECTION_MISMATCH")
-        result.reasonCode = "CERT_PROJECTION_MISMATCH"
-        result.detail = "axiomObservation names projection mismatch for " & name
-        return
+  # Pass 6 - axiom observation policy.
+  let observationCheck = verifyBundleObservations(verifiedEntries, bodyCache)
+  if not observationCheck.ok:
+    result.codes.add(observationCheck.code)
+    result.reasonCode = observationCheck.code
+    result.detail = observationCheck.detail
+    return
 
   # Pass 7 — certificate-set digest.
   if result.digest.len == 0:
