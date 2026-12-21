@@ -857,3 +857,28 @@ claim carries a full binding object; the optional `manifestBinding`
 argument has no effect on `direct_proof` claims. The helper is a pure library projection:
 it adds no CLI surface, verdict, gate, or authority, and it does not produce
 the underlying observations or resolve external anchors.
+
+The claim proposition digest is bound to the resolved binding: for
+`adopted_model` and `replay_observation` claims, `claim.proposition.digest`
+must equal the resolved `modelBinding.propositionDigest`. A digest mismatch
+projects `proofValidity = FAIL` (when `proofValidity` is required) and claim
+`status = FAIL`; a missing binding or missing digest projects
+`proofValidity = UNKNOWN` and claim `status = UNKNOWN`. This mirrors contract
+section 6 row 9 rather than folding the failure into `status` alone.
+
+`capsuleCertificatePropositionProblem(claim, cert)` binds the capsule claim
+digest to the certificate proposition it denotes: `cert.leanProposition` must
+be non-empty, a present `cert.propositionHash` must equal `sha256(leanProposition)`,
+and `claim.proposition.digest` must equal `sha256:` plus that same hash. A
+digest that matches nothing is rejected fail-closed.
+
+`theoremIdentityOf` uses the same fail-closed target resolver as fresh kernel
+execution (`leanObservationTarget`): an explicit `#print axioms <name>` wins,
+otherwise exactly one `theorem`/`lemma` declaration is required. A `def` or an
+ambiguous source resolves to no theorem identity.
+
+`isPassingLeanObservation(observation, leanSource)` (in `cert_export.nim`) is
+the Lean-only certificate-grade check used for capsule `proofValidity`: the
+observation must be self-consistent (`kernelObservationValidationError` with an
+absent Z3 observation), the mandatory plain `leanchecker` replay must have run
+(no `leanchecker:unavailable` marker), and `verdict` must be `krPassed`.
