@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T02:08:56+09:00",
-  "total_violations": 110,
-  "unique_identities": 106,
+  "created": "2026-12-22T02:34:51+09:00",
+  "total_violations": 105,
+  "unique_identities": 101,
   "by_severity": {
-    "warning": 95,
+    "warning": 90,
     "error": 15
   },
   "violations": [
@@ -216,24 +216,6 @@
       "detail": "[safety-forbidden-patterns] src/gate/self_ref_detect.nim:60 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, or a guard that dispatches to a main procedure."
     },
     {
-      "id": "3c3d088b2911eb29bebb0d78d312bab01143d01aca82bd47f92b9ef550306335",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/action_plan_cli.nim",
-      "subject": "function:axCommandHelpEntries@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 157.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/action_plan_cli.nim:21 function axCommandHelpEntries spans 157 effective SLOC (max 150)"
-    },
-    {
       "id": "cfa52ac918c105facaa4fa9bdccd950988b9d10e5cf1eec5e4d0bf182828fb2f",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -376,24 +358,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/cli/cert_cli.nim:294 function reconcileCerts spans 197 effective SLOC (max 150)"
-    },
-    {
-      "id": "782b2f61cdf226ccbe8e896eb654e97968624940644036bbc058b284c180c8e8",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/kani_lane_cli.nim",
-      "subject": "function:runKaniLaneCli@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 161.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/kani_lane_cli.nim:894 function runKaniLaneCli spans 161 effective SLOC (max 150)"
     },
     {
       "id": "7cbdcade7d8fb32f07670c5fae112e58cd0548828af193387e01612b6862849f",
@@ -594,24 +558,6 @@
       "detail": "[soc-surface-area] src/core/parsers/pnode_nav.nim has 42 exported functions (layer core max 20)"
     },
     {
-      "id": "75538ed874f71bcf3a6f7563e70e98413ae90af09e2cd45fdb1c831a61899513",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/translator/universal_mapper_part1.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 24.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/translator/universal_mapper_part1.nim has 24 exported functions (layer core max 20)"
-    },
-    {
       "id": "4311942c67a229969b93ca6cd8d96df7a0d21196df3b460d329591345852cf51",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -736,24 +682,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/trusted/trust_commit.nim has 22 exported functions (layer core max 20)"
-    },
-    {
-      "id": "73a29f5e196af000328fd50656510132e3366f903f5b3e1cb1adf1ac12302ded",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/type_system/liquid_inference.nim",
-      "subject": "function:inferLiquidTypeEnvP@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 160.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/type_system/liquid_inference.nim:98 function inferLiquidTypeEnvP spans 160 effective SLOC (max 150)"
     },
     {
       "id": "34a7e5cc021ff749709a65f2f28b5a1ca01be0becdb8e79e7895da737d9204c3",
@@ -1113,7 +1041,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:1125 function exportToDir spans 228 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:1285 function exportToDir spans 228 effective SLOC (max 150)"
     },
     {
       "id": "23257cd04c690067655ddd3076d09fc9765cd5ad80ebf758944cc502752b0ca2",
@@ -1131,7 +1059,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:1475 function verifyBundle spans 265 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:1635 function verifyBundle spans 265 effective SLOC (max 150)"
     },
     {
       "id": "fba78b6df095832b8b75765c02a546efb3f61de58debb4b2b8110b3c0da62e4a",
@@ -1312,24 +1240,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/proof_state_builder.nim:36 function hydrateProofStateFromTrustCommitJournal spans 166 effective SLOC (max 150)"
-    },
-    {
-      "id": "ce29ae8e93b74e05c8e43cd3c76229403664898ccd0142a16402759a35bd49f3",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/proof_synthesis_engine_part2.nim",
-      "subject": "function:runSemanticProofReplay@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 155.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/proof_synthesis_engine_part2.nim:180 function runSemanticProofReplay spans 155 effective SLOC (max 150)"
     },
     {
       "id": "83fd04e942f1a6088150bcf774db30917b78118a4c25462e78001b41c5dc92f5",

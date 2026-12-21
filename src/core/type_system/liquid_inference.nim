@@ -95,6 +95,80 @@ func extractVarNameP(node: PNode): string {.raises: [].} =
         if t.len > 0: return t
   ""
 
+func addLoopBoundsP(node: PNode; state: var InferenceState) {.raises: [], axiom: ["(assert (and (>= (seq.len state_loopVars) 0) (>= (seq.len state_mutatedVars) 0) (>= node 0) (>= upperBound 0)))", "state_loopVars.size \u{2265} 0 \u{2227} state_mutatedVars.size \u{2265} 0 \u{2227} (node \u{2265} 0) \u{2227} (upperBound \u{2265} 0)"].} =
+  if node.isNil: return
+
+  if node.kind in {nkForStmt, nkWhileStmt}:
+    var varName = ""
+    var opText = ""
+    var boundExpr = ""
+
+    case node.kind
+    of nkForStmt:
+      # nkForStmt: [varNames..., expr, body]
+      if node.len > 0 and not node[0].isNil and node[0].kind == nkIdent:
+        varName = node[0].ident.s
+      # Extract range from expr (second-to-last meaningful child before body)
+      if node.len >= 3:
+        for i in countdown(node.len - 2, 1):
+          if not node[i].isNil and node[i].kind != nkStmtList and node[i].kind != nkBlockStmt:
+            let expr = node[i]
+            if expr.kind == nkInfix and expr.len >= 3:
+              opText = pNodeText(expr[1]).strip().toLowerAscii()
+              let right = expr[2]
+              if right.isNil: discard
+              elif right.kind == nkIdent:
+                boundExpr = right.ident.s
+              else:
+                boundExpr = pNodeText(right)
+            break
+
+    of nkWhileStmt:
+      # nkWhileStmt: [condition, body]
+      if node.len > 0 and not node[0].isNil:
+        let cond = node[0]
+        if cond.kind == nkInfix and cond.len >= 3:
+          opText = pNodeText(cond[1]).strip().toLowerAscii()
+          let right = cond[2]
+          if right.isNil: discard
+          elif right.kind == nkIdent:
+            boundExpr = right.ident.s
+          else:
+            boundExpr = pNodeText(right)
+
+    else: discard
+
+    if varName.len > 0 and opText.len > 0:
+      if not state.env.hasKey(varName):
+        state.env[varName] = rtNat()
+      let currentRt = state.env.getOrDefault(varName, rtNat())
+      var upperBound: SymSExpr = nil
+      case opText
+      of "<":
+        if boundExpr.len > 0:
+          upperBound = sLt(sVar("v"), sVar(boundExpr))
+        else:
+          upperBound = sLt(sVar("v"), sConst(1000000))
+      of "<=":
+        if boundExpr.len > 0:
+          upperBound = sLe(sVar("v"), sVar(boundExpr))
+        else:
+          upperBound = sLe(sVar("v"), sConst(1000000))
+      else:
+        discard
+
+      if not upperBound.isNil:
+        if currentRt.predicate.kind == seTrue:
+          state.env[varName] = rtInt(upperBound)
+        elif currentRt.predicate.kind == seGe:
+          state.env[varName] = rtInt(sAnd(currentRt.predicate, upperBound))
+        else:
+          state.env[varName] = rtInt(sAnd(currentRt.predicate, upperBound))
+
+  for child in node:
+    if child.isNil: continue
+    addLoopBoundsP(child, state)
+
 func inferLiquidTypeEnvP*(fnNode: PNode): InferenceState {.raises: [], axiom: ["(assert ast_parse_failed_isolated)", "ast_parse_failed_isolated"].} =
   ## Scans a function AST (PNode) and infers refinement types for all variables.
   ## PNode equivalent of legacy XmlNode-based inferLiquidTypeEnv.
@@ -198,80 +272,6 @@ func inferLiquidTypeEnvP*(fnNode: PNode): InferenceState {.raises: [], axiom: ["
           result.env[v] = rtNat()
 
   # Pass 3: Add upper bounds from loop conditions
-  func addLoopBoundsP(node: PNode; state: var InferenceState) {.raises: [], axiom: ["(assert (and (>= (seq.len state_loopVars) 0) (>= (seq.len state_mutatedVars) 0) (>= node 0) (>= upperBound 0)))", "state_loopVars.size ≥ 0 ∧ state_mutatedVars.size ≥ 0 ∧ (node ≥ 0) ∧ (upperBound ≥ 0)"].} =
-    if node.isNil: return
-
-    if node.kind in {nkForStmt, nkWhileStmt}:
-      var varName = ""
-      var opText = ""
-      var boundExpr = ""
-
-      case node.kind
-      of nkForStmt:
-        # nkForStmt: [varNames..., expr, body]
-        if node.len > 0 and not node[0].isNil and node[0].kind == nkIdent:
-          varName = node[0].ident.s
-        # Extract range from expr (second-to-last meaningful child before body)
-        if node.len >= 3:
-          for i in countdown(node.len - 2, 1):
-            if not node[i].isNil and node[i].kind != nkStmtList and node[i].kind != nkBlockStmt:
-              let expr = node[i]
-              if expr.kind == nkInfix and expr.len >= 3:
-                opText = pNodeText(expr[1]).strip().toLowerAscii()
-                let right = expr[2]
-                if right.isNil: discard
-                elif right.kind == nkIdent:
-                  boundExpr = right.ident.s
-                else:
-                  boundExpr = pNodeText(right)
-              break
-
-      of nkWhileStmt:
-        # nkWhileStmt: [condition, body]
-        if node.len > 0 and not node[0].isNil:
-          let cond = node[0]
-          if cond.kind == nkInfix and cond.len >= 3:
-            opText = pNodeText(cond[1]).strip().toLowerAscii()
-            let right = cond[2]
-            if right.isNil: discard
-            elif right.kind == nkIdent:
-              boundExpr = right.ident.s
-            else:
-              boundExpr = pNodeText(right)
-
-      else: discard
-
-      if varName.len > 0 and opText.len > 0:
-        if not state.env.hasKey(varName):
-          state.env[varName] = rtNat()
-        let currentRt = state.env.getOrDefault(varName, rtNat())
-        var upperBound: SymSExpr = nil
-        case opText
-        of "<":
-          if boundExpr.len > 0:
-            upperBound = sLt(sVar("v"), sVar(boundExpr))
-          else:
-            upperBound = sLt(sVar("v"), sConst(1000000))
-        of "<=":
-          if boundExpr.len > 0:
-            upperBound = sLe(sVar("v"), sVar(boundExpr))
-          else:
-            upperBound = sLe(sVar("v"), sConst(1000000))
-        else:
-          discard
-
-        if not upperBound.isNil:
-          if currentRt.predicate.kind == seTrue:
-            state.env[varName] = rtInt(upperBound)
-          elif currentRt.predicate.kind == seGe:
-            state.env[varName] = rtInt(sAnd(currentRt.predicate, upperBound))
-          else:
-            state.env[varName] = rtInt(sAnd(currentRt.predicate, upperBound))
-
-    for child in node:
-      if child.isNil: continue
-      addLoopBoundsP(child, state)
-
   addLoopBoundsP(bodyNode, result)
 
   # Pass 4: Any mutated variable that isn't a loop var gets non-negative if int

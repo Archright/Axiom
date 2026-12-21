@@ -16,9 +16,7 @@ type
     usage*: string
     description*: string
 
-# @axiom-hint: lean="depth >= 0" smt="(assert (>= depth 0))"
-# @axiom-hint: lean="ast_parse_failed_isolated" smt="(assert ast_parse_failed_isolated)"
-func axCommandHelpEntries*(): seq[CommandHelpEntry] =
+func axCommandHelpEntriesCore(): seq[CommandHelpEntry] =
   @[
     CommandHelpEntry(
       name: "ax prove",
@@ -105,6 +103,10 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
       usage: "",
       description: "Show this help message and exit."
     ),
+  ]
+
+func axCommandHelpEntriesExtended(): seq[CommandHelpEntry] =
+  @[
     CommandHelpEntry(
       name: "ax release",
       usage: "[--dry-run]",
@@ -176,6 +178,11 @@ func axCommandHelpEntries*(): seq[CommandHelpEntry] =
       description: "Machine-readable capability disclosure (JSON) — committed catalog specIds with EQUIPPED/NOT_EQUIPPED status projected from the engine adapter table. Pure catalog+engine query: no subject, no AXIOM_STATE_DIR."
     ),
   ]
+
+# @axiom-hint: lean="depth >= 0" smt="(assert (>= depth 0))"
+# @axiom-hint: lean="ast_parse_failed_isolated" smt="(assert ast_parse_failed_isolated)"
+func axCommandHelpEntries*(): seq[CommandHelpEntry] =
+  axCommandHelpEntriesCore() & axCommandHelpEntriesExtended()
 
 # @axiom-hint: lean="depth >= 0" smt="(assert (>= depth 0))"
 func axUsageMessage(): string =

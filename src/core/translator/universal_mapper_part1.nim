@@ -44,7 +44,7 @@ func jsonString*(node: JsonNode; key: string; defaultValue: string = ""): string
   if target.isNil or target.kind != JString:
     return defaultValue
   target.getStr()
-func jsonInt*(node: JsonNode; key: string; defaultValue: int = 0): int {.raises: [], axiom: ["(assert (and (>= (str.len key) 0) (and (>= defaultValue -9223372036854775808) (<= defaultValue 9223372036854775807)) ast_parse_failed_isolated))", "key.length ≥ 0 ∧ defaultValue ≥ -9223372036854775808 ∧ defaultValue ≤ 9223372036854775807 ∧ ast_parse_failed_isolated"].} =
+func jsonInt(node: JsonNode; key: string; defaultValue: int = 0): int {.raises: [], axiom: ["(assert (and (>= (str.len key) 0) (and (>= defaultValue -9223372036854775808) (<= defaultValue 9223372036854775807)) ast_parse_failed_isolated))", "key.length \u{2265} 0 \u{2227} defaultValue \u{2265} -9223372036854775808 \u{2227} defaultValue \u{2264} 9223372036854775807 \u{2227} ast_parse_failed_isolated"].} =
   if node.kind != JObject:
     return defaultValue
   let target = node{key}
@@ -124,7 +124,7 @@ func buildMemoryStateInvariant*(base: string; index: string; lenSymbol: string):
   "0 <= " & index & " ∧ " & index & " < " & lenSymbol & " ∧ " &
     base & " <= " & base & " + " & index & " ∧ " &
     base & " + " & index & " < " & base & " + " & lenSymbol
-func isNumericLiteral*(raw: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) ast_parse_failed_isolated))", "raw.length ≥ 0 ∧ ast_parse_failed_isolated"].} =
+func isNumericLiteral(raw: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) ast_parse_failed_isolated))", "raw.length \u{2265} 0 \u{2227} ast_parse_failed_isolated"].} =
   if raw.len == 0:
     return false
   for idx, ch in raw:
@@ -133,7 +133,7 @@ func isNumericLiteral*(raw: string): bool {.raises: [], axiom: ["(assert (and (>
     if ch < '0' or ch > '9':
       return false
   true
-func buildLeanStateExpr*(token: string; stateSpace: seq[string]): string {.raises: [], axiom: ["(assert (and (= (str.len symbol) 0) symbol (forall ((stateSpaceIdx Int)) (=> (and (>= stateSpaceIdx 0) (< stateSpaceIdx (seq.len stateSpace))) (>= (str.len (seq.nth stateSpace stateSpaceIdx)) 0)))))", "symbol.length = 0 ∧ symbol ∧ (∀ (stateSpaceIdx : Fin stateSpace.size), (stateSpace.get stateSpaceIdx).length ≥ 0)"].} =
+func buildLeanStateExpr(token: string; stateSpace: seq[string]): string {.raises: [], axiom: ["(assert (and (= (str.len symbol) 0) symbol (forall ((stateSpaceIdx Int)) (=> (and (>= stateSpaceIdx 0) (< stateSpaceIdx (seq.len stateSpace))) (>= (str.len (seq.nth stateSpace stateSpaceIdx)) 0)))))", "symbol.length = 0 \u{2227} symbol \u{2227} (\u{2200} (stateSpaceIdx : Fin stateSpace.size), (stateSpace.get stateSpaceIdx).length \u{2265} 0)"].} =
   let symbol = sanitizeSymbol(token)
   if symbol.len == 0:
     return "0"
@@ -142,7 +142,7 @@ func buildLeanStateExpr*(token: string; stateSpace: seq[string]): string {.raise
   if stateSpace.contains(symbol):
     return "state." & symbol
   symbol
-func buildLeanAssignmentExpr*(relation: string; stateSpace: seq[string]): tuple[target: string, expr: string] {.raises: [], axiom: ["(assert (and (< eqPos 0) (= (str.len target) 0) (= (str.len rhsTokens) 1) (= (str.len rhsTokens) 3) (>= target 0) (forall ((stateSpaceIdx Int)) (=> (and (>= stateSpaceIdx 0) (< stateSpaceIdx (seq.len stateSpace))) (>= (str.len (seq.nth stateSpace stateSpaceIdx)) 0)))))", "eqPos < 0 ∧ target.length = 0 ∧ rhsTokens.length = 1 ∧ rhsTokens.length = 3 ∧ (target ≥ 0) ∧ (∀ (stateSpaceIdx : Fin stateSpace.size), (stateSpace.get stateSpaceIdx).length ≥ 0)"].} =
+func buildLeanAssignmentExpr(relation: string; stateSpace: seq[string]): tuple[target: string, expr: string] {.raises: [], axiom: ["(assert (and (< eqPos 0) (= (str.len target) 0) (= (str.len rhsTokens) 1) (= (str.len rhsTokens) 3) (>= target 0) (forall ((stateSpaceIdx Int)) (=> (and (>= stateSpaceIdx 0) (< stateSpaceIdx (seq.len stateSpace))) (>= (str.len (seq.nth stateSpace stateSpaceIdx)) 0)))))", "eqPos < 0 \u{2227} target.length = 0 \u{2227} rhsTokens.length = 1 \u{2227} rhsTokens.length = 3 \u{2227} (target \u{2265} 0) \u{2227} (\u{2200} (stateSpaceIdx : Fin stateSpace.size), (stateSpace.get stateSpaceIdx).length \u{2265} 0)"].} =
   let normalized = relation.strip()
   let eqPos = normalized.find(" = ")
   if eqPos < 0:
