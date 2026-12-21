@@ -1474,7 +1474,7 @@
     "src/core/proof/proof_vacuity_gate.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c68434635dfbacae5cce308ec0a13f0c5990214b"
+      "sha": "2f59ebb0504496b6349a003a1dc21348671e06e8"
     },
     "src/core/proof/source_fingerprint.nim": {
       "mode": "100644",
@@ -3254,7 +3254,7 @@
     "src/personas/judge.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "09f940bad10cd5185955e3de61b0bb49490a9e1e"
+      "sha": "9310d3282b6a24b97c708163e870b1e417f5bcee"
     },
     "src/personas/judge_automation.nim": {
       "mode": "100644",
@@ -3464,12 +3464,12 @@
     "src/verification/ax_implication.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c5b8ae9ad37018b3b5f366cfdfbfe5fa1b8b777c"
+      "sha": "9e7a594dd292d3a9f0fd36716f58c88d977c4642"
     },
     "src/verification/ax_tautology.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b6c07740b5717b22d87c471bcc0d3a61668a04e4"
+      "sha": "3ab919aa24b763e59a6810d935de1c1f258ae0a5"
     },
     "src/verification/batch_uap/ast_hash.nim": {
       "mode": "100644",
@@ -3494,7 +3494,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6491714c715f8850c07d00e5832b5e92fdc57cf9"
+      "sha": "17f01b5c13c5470addb1b8c9d7751844b58a6b5c"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
@@ -3529,7 +3529,7 @@
     "src/verification/batch_uap/refactor_executor.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bb6212b322d3e0ffe93a58004384412ad5c8d418"
+      "sha": "8b5128fa84dbca94c51d0c8191790663c538326c"
     },
     "src/verification/batch_uap/refactor_vfs.nim": {
       "mode": "100644",
@@ -3559,7 +3559,7 @@
     "src/verification/cegar_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "592a528084a867a0575c1029838de86bfb6a3dd7"
+      "sha": "5d1766869d85b407ed6cc821f0d70de5f59471a9"
     },
     "src/verification/cert_export.nim": {
       "mode": "100644",
@@ -4239,7 +4239,7 @@
     "src/verification/solver/provers.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5cbcfb6471f86da5babccbcbc9b1201df190b30b"
+      "sha": "855118887b8e4327ace4bcce0f919b1913b2d75a"
     },
     "src/verification/solver/triviality_filter.nim": {
       "mode": "100644",
@@ -4249,7 +4249,7 @@
     "src/verification/solver/unsat_core_slicer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3aa185115d6028708768a8e207429b571e0c740f"
+      "sha": "d6cd13efc3b5d5d056fe76258d28676bba6b26aa"
     },
     "src/verification/solver/z3_pool.nim": {
       "mode": "100644",
@@ -4264,7 +4264,7 @@
     "src/verification/spacer_chc_router.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6ca38a73f0241a0672b89c59de6da7bf1bf5b113"
+      "sha": "5a8cb079f47f272b9a2e1968506979b16a7463ca"
     },
     "src/verification/spacer_integration_gate.nim": {
       "mode": "100644",
