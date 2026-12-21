@@ -103,11 +103,14 @@ func emitHornClauses*(
   )))
 
   # Property rule:  state(x) /\ propBody(x) => error
+  # The nullary error relation is written as the bare symbol `error`. Writing
+  # `(error)` is a nullary function application that Z3 rejects, which drops
+  # the property rule and makes `(query error)` return unsat vacuously.
   let propConjunction = "(and " & currentState & " " & propBody & ")"
   lines.add(emitRule(HornClause(
     name: "prop_rule",
     body: propConjunction,
-    head: "(" & errorRelation & ")"
+    head: errorRelation
   )))
 
   # Query: is error reachable?
@@ -120,11 +123,34 @@ func emitHornClauses*(
 # ──────────────────────────────────────────────────────────────────────
 
 ## Parse Z3 fixedpoint output into a structured result.
-func parseFixedpointOutput(raw: string): FixedpointResult {.raises: [].} =
+## Result vocabulary is indexed by the `(query error)` convention: `unsat`
+## means the error relation is unreachable (safety only), `sat` means it is
+## reachable, `unknown` or an `(error ...)` response is never safe.
+func parseFixedpointOutput*(raw: string): FixedpointResult {.raises: [].} =
   result.rawOutput = raw
+  result.outcome = coUnknown
+  result.sat = false
   let stripped = raw.strip()
+  var status = ""
+  for line in stripped.splitLines:
+    let t = line.strip()
+    if t == "sat" or t == "unsat" or t == "unknown":
+      status = t
+      break
 
-  if stripped.startsWith("sat"):
+  let hasSolverError = "(error" in stripped
+  if hasSolverError:
+    # A solver error response invalidates the script (e.g. Z3 emits
+    # `(error ...)` followed by `unsat`). Unknown with an error is inconclusive;
+    # any other error is invalid. Neither may read as safe.
+    result.outcome = if status == "unknown": coUnknown else: coInvalid
+    result.sat = false
+    result.invariant = ""
+    result.counterexample = stripped
+    return
+
+  if status == "sat":
+    result.outcome = coUnsafe
     result.sat = true
     # Extract model / counterexample if present
     let modelStart = stripped.find("(model")
@@ -132,7 +158,8 @@ func parseFixedpointOutput(raw: string): FixedpointResult {.raises: [].} =
       result.counterexample = stripped[modelStart .. ^1]
     else:
       result.counterexample = stripped
-  elif stripped.startsWith("unsat"):
+  elif status == "unsat":
+    result.outcome = coSafe
     result.sat = false
     # Extract invariant from proof output if present
     # Z3 may output invariants as part of the proof or in a separate section
@@ -144,7 +171,8 @@ func parseFixedpointOutput(raw: string): FixedpointResult {.raises: [].} =
     if invStart >= 0:
       result.invariant = stripped[invStart .. ^1]
   else:
-    # Unknown or error — treat as inconclusive
+    # Unknown or unrecognized output — inconclusive, never safe.
+    result.outcome = coUnknown
     result.sat = false
     result.invariant = ""
     result.counterexample = stripped
@@ -156,6 +184,7 @@ proc solveFixedpoint*(chcSource: string; timeoutMs: int = 30000): FixedpointResu
   let rawResult = proveRaw(prover, chcSource, timeoutMs)
   if rawResult.isErr():
     return FixedpointResult(
+      outcome: coInvalid,
       sat: false,
       invariant: "",
       counterexample: "",
@@ -236,6 +265,7 @@ proc proveWithFixedpoint*(
   # Validate headerId using safe lookup
   if not cfg.hasBlock(headerId):
     return FixedpointResult(
+      outcome: coInvalid,
       sat: false,
       rawOutput: "ERROR: block " & $headerId & " not found in CFG"
     )
@@ -243,6 +273,7 @@ proc proveWithFixedpoint*(
   let headerBlock = cfg.lookupBlock(headerId)
   if not headerBlock.loopHeader:
     return FixedpointResult(
+      outcome: coInvalid,
       sat: false,
       rawOutput: "ERROR: block " & $headerId & " is not a loop header"
     )

@@ -14,8 +14,15 @@ type
     body*: string      # SMT-LIB2 boolean expression (premise)
     head*: string      # SMT-LIB2 atom (conclusion)
 
+  ChcOutcome* = enum
+    coUnknown = 0   # unknown/timeout/budget or no decision (fail-closed default)
+    coSafe          # (query error) unsat: safety / partial correctness only
+    coUnsafe        # (query error) sat: error reachable
+    coInvalid       # solver rejected the script / error response
+
   FixedpointResult* = object
-    sat*: bool           # true = property violated (SAT), false = safe (UNSAT)
+    outcome*: ChcOutcome  # explicit four-valued result; default coUnknown
+    sat*: bool           # derived legacy view: true iff outcome == coUnsafe
     invariant*: string   # Generated inductive invariant (when safe)
     counterexample*: string  # Model / counterexample trace (when violated)
     rawOutput*: string
