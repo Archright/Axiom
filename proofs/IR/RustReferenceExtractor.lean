@@ -29,15 +29,18 @@
                 Return (0x14), Panic (0x15)
     rvalues     Use (0x21), BinaryOp (0x22, form 1=Eq, 2=Lt, 3=And, 4=Or),
                 AddChecked (0x23), Expr (0x24 — recursive tree: Operand
-                0x25, BinaryOp 0x26, Ite 0x27)
+                0x25, BinaryOp 0x26, Ite 0x27), IsFinite (0x28 - one operand;
+                the v1.9 f64::is_finite lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
                 type)
     types       0x41 + kind + width + signedness [+ str tag for kind 2/3];
                 the closed set accepts ONLY int/8/unsigned, int/32/unsigned,
-                int/64/unsigned, bool/1/unsigned, and (v1.7, issue #977) the
-                opaque ref/adt handles Ref/Adt 64/unsigned with non-empty tag
+                int/64/unsigned, bool/1/unsigned, (v1.7, issue #977) the
+                opaque ref/adt handles Ref/Adt 64/unsigned with non-empty tag,
+                and (v1.8, issue #984) the f64 bit-pattern token kind 4
+                (64/unsigned, no tag)
     document    magic 0xA1, version 3, modulePath, sourceIdentity, funcName,
                 returnPlace, failureMode (0 = noneObserved, 1 =
                 panicOnOverflowObserved), params, retType, body
@@ -119,6 +122,7 @@ inductive RRvalue where
   | binaryOp (form : RBinOpForm) (lhs : ROperand) (rhs : ROperand)
   | addChecked (lhs : ROperand) (rhs : ROperand)
   | expr (e : RExpr)
+  | isFinite (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -372,6 +376,11 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readRExpr data off0 with
         | some (e, off1) => some (RRvalue.expr e, off1)
         | none => none
+    -- 0x28 IsFinite (v1.9, issue #984): one operand (the f64 place)
+    | 0x28 =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.isFinite op, off1)
+        | none => none
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -571,6 +580,19 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
                         else ee
               some (IRExpr.ifThenElse cond tv ev, tt, false)
 
+/-- IEEE-754 binary64 finiteness (v1.9, issue #984) over the width-64
+    bit-pattern token: true iff exponent bits 52..62 are not all ones. Over
+    the unsigned token domain [0, 2^64-1] the finite patterns are exactly
+    `x < 0x7FF0000000000000` or (`not (x < 0x8000000000000000)` and
+    `x < 0xFFF0000000000000`), using unsigned less-than (BinOp.ltU). Mirrors
+    the Nim leg's rustF64IsFinitePredicate byte-for-byte. -/
+private def f64IsFinitePredicate (x : IRExpr) : IRExpr :=
+  let posFinite := IRExpr.binOp BinOp.ltU x (IRExpr.lit 9218868437227405312)
+  let signClear := IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)
+  let negBelow := IRExpr.binOp BinOp.ltU x (IRExpr.lit 18442240474082181120)
+  let negFinite := IRExpr.binOp BinOp.and_ (IRExpr.unaryOp UnaryOp.not_ signClear) negBelow
+  IRExpr.binOp BinOp.or_ posFinite negFinite
+
 /-- Rvalue → IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).
     BinaryOp(And/Or) → binOp on the Prop forms of both operands, result bool.
@@ -614,6 +636,12 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       match exprToIR env e with
       | none => none
       | some (ie, it, _) => some (ie, it)
+  | .isFinite op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (f64IsFinitePredicate oe, RType.boolT)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/
@@ -744,6 +772,7 @@ private def binOpNum : BinOp → Option UInt64
   | .and_ => some 13
   | .or_ => some 14
   | .eq => some 15
+  | .ltU => some 16
   | _ => none
 
 private partial def encodeIR : IRExpr → Option ByteArray
@@ -782,7 +811,13 @@ private partial def encodeIR : IRExpr → Option ByteArray
           match encodeIR elseE with
           | none => none
           | some eb => some (putTag 0x05 (cb ++ tb ++ eb))
-  -- floatLit, compile-time let, case, call, unaryOp, recCall, loop,
+  -- unaryOp not_ (uoNot ordinal 0) - the v1.9 finiteness predicate's
+  -- `not (x < 2^63)` arm; bvNot/bvNeg are never produced by the subset.
+  | .unaryOp .not_ a =>
+      match encodeIR a with
+      | none => none
+      | some ab => some (putTag 0x09 ((putU64 0 emptyBA) ++ ab))
+  -- floatLit, compile-time let, case, call, other unary ops, recCall, loop,
   -- stringLit, cast: outside the Rust certified subset (fail-closed)
   | _ => none
 
