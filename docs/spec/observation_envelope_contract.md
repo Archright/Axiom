@@ -318,9 +318,10 @@ following bind exactly:
    markers from the fail-closed target resolver, make the observation
    inadmissible; they are never converted to an observed theorem.
 
-Legacy `KernelObservation` mapping (no wire change):
+Existing `KernelObservation` fields map to envelope fields without a wire
+change:
 
-| Legacy certificate field | Envelope field |
+| Existing certificate field | Envelope field |
 |---|---|
 | `lean.leanSourceDigest` | `input.checkerInputDigest` |
 | `lean.theoremName` | `outcome.theoremName` |
