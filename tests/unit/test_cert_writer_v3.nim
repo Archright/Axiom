@@ -585,3 +585,130 @@ suite "Evidence capsule manifest digest wire":
       check capsuleDirectoryProblem(root).contains("missing")
     finally:
       removeDir(root)
+
+  test "per-claim assessment projects PASS only when every required axis passes":
+    let manifest = directProofManifest()
+    let claim = manifest["claims"][0]
+    let observed = %*{
+      "proofValidity": {"status": "PASS",
+        "evidence": ["kernel-accept", "leanchecker-plain", "axioms-observation"]},
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
+      "provenanceAuthenticity": {"status": "PASS",
+        "evidence": ["external-anchor-verified"]}
+    }
+    let assessment = capsuleClaimAssessment(claim, observed)
+    check assessment["kind"].getStr() == "direct_proof"
+    check assessment["proposition"] == claim["proposition"]
+    check assessment["modelBinding"].kind == JNull
+    check assessment["status"].getStr() == "PASS"
+    check assessment["axes"].len == 3
+    for axis in CapsuleRequiredAxisOrder:
+      check assessment["axes"].hasKey(axis)
+      check assessment["axes"][axis]["status"].getStr() == "PASS"
+      check assessment["axes"][axis]["evidence"].len > 0
+
+  test "narrower declared requiredAxes cannot narrow the kind floor":
+    var claim = directProofManifest()["claims"][0]
+    claim["requiredAxes"] = %*["proofValidity"]
+    let onlyProof = %*{
+      "proofValidity": {"status": "PASS", "evidence": ["kernel-accept"]}
+    }
+    let narrowed = capsuleClaimAssessment(claim, onlyProof)
+    check narrowed["status"].getStr() == "UNKNOWN"
+    check narrowed["axes"].len == 3
+    check narrowed["axes"]["proofValidity"]["status"].getStr() == "PASS"
+    check narrowed["axes"]["reproducibility"]["status"].getStr() == "UNKNOWN"
+    check narrowed["axes"]["provenanceAuthenticity"]["status"].getStr() == "UNKNOWN"
+    let full = %*{
+      "proofValidity": {"status": "PASS", "evidence": ["kernel-accept"]},
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
+      "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
+    }
+    check capsuleClaimAssessment(claim, full)["status"].getStr() == "PASS"
+
+  test "missing, malformed, or evidence-free observations fail closed to UNKNOWN":
+    let claim = directProofManifest()["claims"][0]
+    let emptyProof = %*{
+      "proofValidity": {"status": "PASS", "evidence": []},
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
+      "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
+    }
+    let noEvidence = capsuleClaimAssessment(claim, emptyProof)
+    check noEvidence["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
+    check noEvidence["status"].getStr() == "UNKNOWN"
+    let missingAll = capsuleClaimAssessment(claim, %*{})
+    check missingAll["status"].getStr() == "UNKNOWN"
+    check missingAll["axes"].len == 3
+    let badShape = capsuleClaimAssessment(claim, %*{
+      "proofValidity": {"status": "pass", "evidence": ["kernel-accept"]},
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"], "extra": true},
+      "provenanceAuthenticity": {"status": "PASS", "evidence": [""]}
+    })
+    check badShape["status"].getStr() == "UNKNOWN"
+    for axis in CapsuleRequiredAxisOrder:
+      check badShape["axes"][axis]["status"].getStr() == "UNKNOWN"
+    check capsuleClaimAssessment(claim, %*[])["status"].getStr() == "UNKNOWN"
+
+  test "FAIL on any required axis dominates and direct_proof modelBinding is a contradiction":
+    let claim = directProofManifest()["claims"][0]
+    let observed = %*{
+      "proofValidity": {"status": "PASS", "evidence": ["kernel-accept"]},
+      "reproducibility": {"status": "FAIL", "evidence": ["deterministic-divergence"]},
+      "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
+    }
+    let failed = capsuleClaimAssessment(claim, observed)
+    check failed["status"].getStr() == "FAIL"
+    check failed["axes"]["reproducibility"]["status"].getStr() == "FAIL"
+    var badClaim = claim
+    badClaim["modelBinding"] = %*{"modelBindingDigest": capsuleSha('9')}
+    let allPass = %*{
+      "proofValidity": {"status": "PASS", "evidence": ["kernel-accept"]},
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
+      "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
+    }
+    check capsuleClaimAssessment(badClaim, allPass)["status"].getStr() == "FAIL"
+
+  test "adopted_model and replay_observation floors omit proofValidity unless declared":
+    let adopted = adoptedModelManifest()["claims"][0]
+    check capsuleEffectiveRequiredAxes(adopted) == @["reproducibility",
+      "provenanceAuthenticity"]
+    let observed2 = %*{
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
+      "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
+    }
+    let a2 = capsuleClaimAssessment(adopted, observed2)
+    check a2["status"].getStr() == "PASS"
+    check a2["axes"].len == 2
+    check not a2["axes"].hasKey("proofValidity")
+    var kernelBacked = adopted.copy()
+    kernelBacked["requiredAxes"] = %*["proofValidity", "reproducibility",
+      "provenanceAuthenticity"]
+    check capsuleEffectiveRequiredAxes(kernelBacked) == @["proofValidity",
+      "reproducibility", "provenanceAuthenticity"]
+    let observed3 = %*{
+      "proofValidity": {"status": "PASS", "evidence": ["kernel-accept"]},
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
+      "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
+    }
+    let a3 = capsuleClaimAssessment(kernelBacked, observed3)
+    check a3["status"].getStr() == "PASS"
+    check a3["axes"].len == 3
+    var replay = adopted.copy()
+    replay["kind"] = %"replay_observation"
+    check capsuleClaimAssessment(replay, observed2)["status"].getStr() == "PASS"
+    var unbound = adopted.copy()
+    unbound["modelBinding"] = newJNull()
+    check capsuleClaimAssessment(unbound, observed2)["status"].getStr() == "UNKNOWN"
+
+  test "unknown claim kind is UNKNOWN and emits no axes":
+    var claim = directProofManifest()["claims"][0]
+    claim["kind"] = %"unknown_claim_kind"
+    check capsuleEffectiveRequiredAxes(claim).len == 0
+    let observed = %*{
+      "proofValidity": {"status": "PASS", "evidence": ["kernel-accept"]},
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
+      "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
+    }
+    let assessment = capsuleClaimAssessment(claim, observed)
+    check assessment["status"].getStr() == "UNKNOWN"
+    check assessment["axes"].len == 0

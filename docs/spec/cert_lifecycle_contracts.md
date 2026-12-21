@@ -820,3 +820,24 @@ regular file (no symlinks or non-regular entries), no listed path may be
 missing, no extra file may exist, and each inventory file's byte size and
 SHA-256 must match its manifest entry. The procedure only reads
 capsule-relative paths and never writes.
+
+### 12.2 Capsule per-claim axis assessment
+
+`capsuleEffectiveRequiredAxes(claim)` computes the required-axis floor from
+the claim kind (`direct_proof`: `proofValidity`, `reproducibility`,
+`provenanceAuthenticity`; `adopted_model` and `replay_observation`:
+`reproducibility` and `provenanceAuthenticity`), plus `proofValidity` when the
+claim declaration asks for it. A narrower declared `requiredAxes` list never
+narrows this floor.
+
+`capsuleClaimAssessment(claim, observedAxes)` recomputes one claim's
+per-axis assessment from verifier-supplied observations. Each required axis
+observation must be an object with exactly `status` (`PASS`, `FAIL`, or
+`UNKNOWN`) and a non-empty string array `evidence`; malformed, missing, or
+evidence-free entries project to `UNKNOWN`. The projected claim `status` is
+`FAIL` when any required axis is `FAIL` or when a `direct_proof` carries a
+non-null `modelBinding`, `PASS` only when every required axis is `PASS` and the
+kind-specific binding is complete, and `UNKNOWN` otherwise. Unknown claim
+kinds are `UNKNOWN` and emit no axes. The helper is a pure library projection:
+it adds no CLI surface, verdict, gate, or authority, and it does not produce
+the underlying observations or resolve external anchors.
