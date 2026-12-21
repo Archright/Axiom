@@ -29,8 +29,9 @@ and resolves 9 anchors (identities 292 to 283, errors 28 to 22):
      to a new domain module, `src/core/identity/candidate_identity_digest.nim`.
      The leaf type module keeps the type declarations, JSON projections, and
      `materializationMatches`.
-   - `src/core/types/debt_types.nim` drops its `checksums/sha2` import. The
-     digest constructors (`sha256Ref`, `newExecutionId`, `newLineageId`,
+   - The leaf type module `src/core/types/debt_types.nim` no longer imports
+     the `checksums/sha2` package. Its digest constructors
+     (`sha256Ref`, `newExecutionId`, `newLineageId`,
      `newAuditRunId`, `manifestInputId`, `policyArtifactDigest`,
      `policyDecisionDigest`) move unchanged to a new domain module,
      `src/core/debt/debt_identity_digest.nim`. That module hashes through the
