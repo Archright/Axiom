@@ -113,13 +113,13 @@ proc createMissingDirComponent(current, rel: string): string {.
   createDir(current)
   ""
 
-proc acceptExistingDirComponent(current, rel: string): string {.raises: [].} =
+func acceptExistingDirComponent(current, rel: string): string {.raises: [].} =
   ""
 
-proc rejectSymlinkDirComponent(current, rel: string): string {.raises: [].} =
+func rejectSymlinkDirComponent(current, rel: string): string {.raises: [].} =
   "bundle directory is a symlink (refused): " & rel
 
-proc rejectNonDirComponent(current, rel: string): string {.raises: [].} =
+func rejectNonDirComponent(current, rel: string): string {.raises: [].} =
   "bundle path exists and is not a directory: " & rel
 
 const dirComponentHandlers: array[StatKind, DirComponentHandler] = [
@@ -155,14 +155,14 @@ type
   WalkEntryHandler = proc(path: string; files: var seq[string]): string {.
     nimcall, raises: [OSError, ValueError].}
 
-proc collectRegularFileEntry(path: string; files: var seq[string]): string {.raises: [].} =
+func collectRegularFileEntry(path: string; files: var seq[string]): string {.raises: [].} =
   files.add(extractFilename(path))
   ""
 
-proc rejectSymlinkEntry(path: string; files: var seq[string]): string {.raises: [].} =
+func rejectSymlinkEntry(path: string; files: var seq[string]): string {.raises: [].} =
   "bundle directory contains a symlink (refused): " & path
 
-proc skipDirectoryEntry(path: string; files: var seq[string]): string {.raises: [].} =
+func skipDirectoryEntry(path: string; files: var seq[string]): string {.raises: [].} =
   ""
 
 const walkEntryHandlers: array[PathComponent, WalkEntryHandler] = [

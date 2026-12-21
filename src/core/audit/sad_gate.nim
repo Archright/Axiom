@@ -200,10 +200,10 @@ type
   SadAuditReport = tuple[passed: bool, warnings: seq[string], failures: seq[string]]
   SadFindingHandler = proc(report: var SadAuditReport; f: string; mode: AuditMode) {.nimcall, raises: [].}
 
-proc ignoreSadFinding(report: var SadAuditReport; f: string; mode: AuditMode) {.raises: [].} =
+func ignoreSadFinding(report: var SadAuditReport; f: string; mode: AuditMode) {.raises: [].} =
   discard
 
-proc reportSadStub(report: var SadAuditReport; f: string; mode: AuditMode) {.raises: [].} =
+func reportSadStub(report: var SadAuditReport; f: string; mode: AuditMode) {.raises: [].} =
   if mode == amFail:
     report.failures.add("SAD FAIL: " & f & " is a compilation-only stub (SAD=0.0)")
     report.passed = false

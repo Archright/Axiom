@@ -67,13 +67,13 @@ type
     nimcall, raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].}
 
-proc handlePing(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+func handlePing(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let s = db.stats()
   DaemonResponse(ok: true, message: "pong", revision: s.revision)
 
-proc handleCheckCache(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+func handleCheckCache(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if req.identity.len == 0:
@@ -108,7 +108,7 @@ proc handlePersistResult(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
   db.persist(entry)
   DaemonResponse(ok: true, revision: db.revision)
 
-proc handleInvalidate(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+func handleInvalidate(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if req.gateId.len == 0:
@@ -117,7 +117,7 @@ proc handleInvalidate(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
   DaemonResponse(ok: true, message: $removed & " entries removed",
                  revision: db.revision)
 
-proc handleShutdown(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+func handleShutdown(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   DaemonResponse(ok: true, message: "shutting down")

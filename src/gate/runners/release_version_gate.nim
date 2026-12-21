@@ -151,10 +151,10 @@ type GateArgs = object
 type
   GateArgHandler = proc(args: var GateArgs; value: string) {.nimcall, raises: [].}
 
-proc setTagArg(args: var GateArgs; value: string) {.raises: [].} = args.tag = value
-proc setNimbleJsonArg(args: var GateArgs; value: string) {.raises: [].} = args.nimbleJson = value
-proc setBinaryArg(args: var GateArgs; value: string) {.raises: [].} = args.binary = value
-proc setLakefileArg(args: var GateArgs; value: string) {.raises: [].} = args.lakefile = value
+func setTagArg(args: var GateArgs; value: string) {.raises: [].} = args.tag = value
+func setNimbleJsonArg(args: var GateArgs; value: string) {.raises: [].} = args.nimbleJson = value
+func setBinaryArg(args: var GateArgs; value: string) {.raises: [].} = args.binary = value
+func setLakefileArg(args: var GateArgs; value: string) {.raises: [].} = args.lakefile = value
 
 const gateArgRegistry: array[4, tuple[flag: string, missingMsg: string, setter: GateArgHandler]] = [
   ("--tag", "--tag requires a value", setTagArg),

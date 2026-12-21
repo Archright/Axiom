@@ -111,7 +111,7 @@ proc allowDerivation(rb: var RingBuffer; trimmed: string; effect: OpEffect;
   # success=false by default (fail-open: gate_admin only does pre-validation)
   recordAndAllow(rb, trimmed, effect, ctxHash, inputHash, false)
 
-proc blockDerivation(rb: var RingBuffer; trimmed: string; effect: OpEffect;
+func blockDerivation(rb: var RingBuffer; trimmed: string; effect: OpEffect;
     ctxHash, inputHash: string): int {.
     raises: [CatchableError], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =

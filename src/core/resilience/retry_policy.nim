@@ -75,7 +75,7 @@ type
     nimcall, raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].}
 
-proc checkClosedCircuit(breaker: var CircuitBreaker): bool {.
+func checkClosedCircuit(breaker: var CircuitBreaker): bool {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
   true
@@ -91,7 +91,7 @@ proc checkOpenCircuit(breaker: var CircuitBreaker): bool {.
   else:
     false
 
-proc checkHalfOpenCircuit(breaker: var CircuitBreaker): bool {.
+func checkHalfOpenCircuit(breaker: var CircuitBreaker): bool {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
   true  # allow probe request
@@ -131,18 +131,18 @@ func recordSuccess*(breaker: var CircuitBreaker) {.noSideEffect.} =
   recordSuccessHandlers[breaker.state](breaker)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc onFailureHalfOpen(breaker: var CircuitBreaker) {.
+func onFailureHalfOpen(breaker: var CircuitBreaker) {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
   breaker.state = cbsOpen  # probe failed -- back to open
 
-proc onFailureClosed(breaker: var CircuitBreaker) {.
+func onFailureClosed(breaker: var CircuitBreaker) {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
   if breaker.failureCount >= breaker.threshold:
     breaker.state = cbsOpen
 
-proc onFailureOpen(breaker: var CircuitBreaker) {.
+func onFailureOpen(breaker: var CircuitBreaker) {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
   discard  # already open
