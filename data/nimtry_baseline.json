@@ -3,7 +3,7 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T00:27:11+09:00",
+  "created": "2026-12-22T00:53:11+09:00",
   "total_violations": 113,
   "unique_identities": 109,
   "by_severity": {
@@ -128,7 +128,7 @@
         "unit": "occurrences",
         "occurrences": 2
       },
-      "detail": "[safety-forbidden-patterns] src/core/trusted/ir_to_smt.nim:50 'include 'core/trusted/private/ir_to_smt_chunk2' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
+      "detail": "[safety-forbidden-patterns] src/core/trusted/ir_to_smt.nim:51 'include 'core/trusted/private/ir_to_smt_chunk2' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
     },
     {
       "id": "878e81c2d8c3f03390dd6e7aee3f3d8bc1c40110458848eb94e5cf0b9ba27f15",

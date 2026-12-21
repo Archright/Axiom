@@ -19,6 +19,7 @@ axiomLayer "domain"
 
 import core/trusted/axiom_ir_helpers
 import core/trusted/private/ir_to_smt_chunk1
+export ir_to_smt_chunk1
 import std/strutils
 import std/tables
 import core/trusted/axiom_pragmas
