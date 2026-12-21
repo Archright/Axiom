@@ -946,3 +946,42 @@ token agreement; rejects non-capsule-relative `input.evidenceRef` paths; and
 recomputes `observationDigest` fail-closed. The validator is a pure library
 function: it adds no CLI surface, verdict, gate, or authority and does not
 produce observations or compute assessments.
+
+
+### 12.5 Assessment record and supporting observation binding
+
+`src/verification/cert_export.nim` also implements the structural validator
+for the consumer-side `axiom.assessment.v1` record defined by
+`docs/spec/observation_envelope_contract.md` section 5, exporting
+`AssessmentSchema`, `assessmentRecordProblem`, and
+`assessmentObservationBindingsProblem`. Existing certificate and capsule
+wires are unchanged.
+
+`assessmentRecordProblem(assessment)` returns the empty string only when the
+record is structurally valid. It rejects unknown or missing top-level fields;
+requires `schemaVersion` to be `axiom.assessment.v1`; validates the claim
+triple (`specIdentity`, `propositionDigest`, `subjectBindingDigest`) with
+sha256 digests for the latter two; validates `supportingObservations` as an
+object whose keys are closed axis names and whose values are arrays of sha256
+observation digests; validates `axes` as an object keyed by the same closed
+axis names with each value containing exactly `status` (`PASS`, `FAIL`, or
+`UNKNOWN`) and a non-empty-string `evidence` array (PASS and FAIL require at
+least one evidence token); requires every axis present in `axes` to have a
+matching key in `supportingObservations`; and rejects contradictory top-level
+status projections: any axis `FAIL` requires `status` `FAIL`, and `status`
+`PASS` requires at least one axis and every axis to be `PASS`. A `FAIL` or
+`UNKNOWN` top-level status with all axes `PASS` remains structurally valid so
+kind-specific contradictions or incomplete bindings can be represented
+without erasing the axis distinction.
+
+`assessmentObservationBindingsProblem(assessment, observations)` validates
+the assessment record, validates every supplied `axiom.observation.v1`
+envelope with `observationEnvelopeProblem`, indexes envelopes by their
+recomputed `observationDigest`, and requires every digest listed in
+`supportingObservations` to resolve to an envelope whose claim triple equals
+the assessment claim. A missing digest, a non-binding claim, a duplicate
+digest with a conflicting claim, or an invalid envelope returns a non-empty
+reason; consumers fail closed by projecting the affected axis to `UNKNOWN`
+and never use a non-empty result as positive evidence. The functions are pure
+data-model checks: they add no CLI surface, verdict, gate, producer adapter,
+or authority and do not compute axis observations.

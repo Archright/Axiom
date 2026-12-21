@@ -1458,3 +1458,192 @@ suite "Observation envelope canonical digest and validator":
     v = leanEnvelope()
     v["skippedChecks"] = %*["replay:no-adapter"]
     check problemAfterSeal(v).contains("require kind replay_witness")
+
+
+suite "Assessment record validator and supporting observation binding":
+  proc assessSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc makeObservation(tag: string; specIdentity = "claim-law-v1";
+      propDigest = assessSha('1')): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.observation.v1",
+      "observationDigest": "",
+      "kind": "lean_kernel",
+      "producer": {
+        "name": "axiom-kernel-reexecution",
+        "capability": "lean-kernel-replay",
+        "mode": "fresh-process"
+      },
+      "claim": {
+        "specIdentity": specIdentity,
+        "propositionDigest": propDigest,
+        "subjectBindingDigest": assessSha('2')
+      },
+      "input": {
+        "inputKind": "lean_source",
+        "checkerInputDigest": assessSha('3'),
+        "evidenceRef": "lean/Theorem.lean"
+      },
+      "toolchain": [
+        {"name": "lean", "version": "4.33.0", "binarySha256": assessSha('5'),
+         "publicSource": "https://example.invalid/lean"},
+        {"name": "leanchecker", "version": "4.33.0", "binarySha256": assessSha('6'),
+         "publicSource": "https://example.invalid/leanchecker"}
+      ],
+      "checker": {"name": "leanchecker", "mode": "plain"},
+      "outcome": {
+        "observed": true,
+        "kernelAccepted": true,
+        "theoremName": "Theorem.t",
+        "propositionDigest": propDigest,
+        "axiomSet": ["Quot.sound", "propext"],
+        "checkerReplay": true
+      },
+      "outputDigest": assessSha('7'),
+      "skippedChecks": [],
+      "unavailableReason": "",
+      "nonClaims": [tag]
+    }
+    result["observationDigest"] = %observationEnvelopeDigest(result)
+
+  proc assessmentFixture(): JsonNode =
+    let first = makeObservation("run-a")
+    let second = makeObservation("run-b")
+    result = %*{
+      "schemaVersion": "axiom.assessment.v1",
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": assessSha('1'),
+        "subjectBindingDigest": assessSha('2')
+      },
+      "supportingObservations": {
+        "proofValidity": [],
+        "reproducibility": [],
+        "provenanceAuthenticity": []
+      },
+      "axes": {
+        "proofValidity": {
+          "status": "PASS",
+          "evidence": ["kernel-accept", "leanchecker-plain", "axioms-observation"]
+        },
+        "reproducibility": {"status": "UNKNOWN", "evidence": ["fresh-run-missing"]},
+        "provenanceAuthenticity": {"status": "UNKNOWN", "evidence": ["anchor-missing"]}
+      },
+      "status": "UNKNOWN"
+    }
+    result["supportingObservations"]["proofValidity"] =
+      %*[first["observationDigest"].getStr]
+    result["supportingObservations"]["reproducibility"] =
+      %*[first["observationDigest"].getStr, second["observationDigest"].getStr]
+
+  test "assessment record accepts valid shape and rejects malformed fields":
+    let good = assessmentFixture()
+    check assessmentRecordProblem(good) == ""
+    check assessmentRecordProblem(newJNull()).contains("not a JSON object")
+    check assessmentRecordProblem(%*[]) == "assessment is not a JSON object"
+    var e = good.copy()
+    e.delete("status")
+    check assessmentRecordProblem(e).contains("missing required field: status")
+    e = good.copy()
+    e["extra"] = %true
+    check assessmentRecordProblem(e).contains("unknown field: extra")
+    e = good.copy()
+    e["schemaVersion"] = %"axiom.assessment.v2"
+    check assessmentRecordProblem(e).contains("schemaVersion must be axiom.assessment.v1")
+    e = good.copy()
+    e["claim"]["extra"] = %"x"
+    check assessmentRecordProblem(e).contains("claim must contain exactly")
+    e = good.copy()
+    e["claim"]["specIdentity"] = %""
+    check assessmentRecordProblem(e).contains("claim.specIdentity must be a non-empty string")
+    e = good.copy()
+    e["claim"]["propositionDigest"] = %"bad"
+    check assessmentRecordProblem(e).contains("claim.propositionDigest must be a sha256 digest")
+    e = good.copy()
+    e["supportingObservations"]["unknownAxis"] = %*[]
+    check assessmentRecordProblem(e).contains("supportingObservations contains unknown axis: unknownAxis")
+    e = good.copy()
+    e["supportingObservations"]["proofValidity"] = %"not-array"
+    check assessmentRecordProblem(e).contains("supportingObservations.proofValidity must be an array")
+    e = good.copy()
+    e["supportingObservations"]["proofValidity"] = %*["bad"]
+    check assessmentRecordProblem(e).contains("supportingObservations.proofValidity entries must be sha256 digests")
+    e = good.copy()
+    e["axes"]["unknownAxis"] = %*{"status": "UNKNOWN", "evidence": []}
+    check assessmentRecordProblem(e).contains("axes contains unknown axis: unknownAxis")
+    e = good.copy()
+    e["axes"]["proofValidity"]["extra"] = %true
+    check assessmentRecordProblem(e).contains("axes.proofValidity must contain exactly status, evidence")
+    e = good.copy()
+    e["axes"]["proofValidity"]["status"] = %"pass"
+    check assessmentRecordProblem(e).contains("axes.proofValidity.status must be PASS, FAIL, or UNKNOWN")
+    e = good.copy()
+    e["axes"]["proofValidity"]["evidence"] = %*[]
+    check assessmentRecordProblem(e).contains("evidence must not be empty for PASS")
+    e = good.copy()
+    e["axes"]["provenanceAuthenticity"]["evidence"] = %*[]
+    check assessmentRecordProblem(e) == ""
+    e = good.copy()
+    e["supportingObservations"].delete("provenanceAuthenticity")
+    check assessmentRecordProblem(e).contains("supportingObservations is missing axis: provenanceAuthenticity")
+
+  test "assessment status projection rejects contradictory axes":
+    var e = assessmentFixture()
+    e["axes"]["proofValidity"] = %*{"status": "FAIL", "evidence": ["kernel-rejected"]}
+    e["status"] = %"UNKNOWN"
+    check assessmentRecordProblem(e).contains("axes contain FAIL while status is UNKNOWN")
+    e["status"] = %"FAIL"
+    check assessmentRecordProblem(e) == ""
+    e = assessmentFixture()
+    e["axes"]["proofValidity"] = %*{"status": "UNKNOWN", "evidence": ["kernel-unobserved"]}
+    e["axes"]["reproducibility"] = %*{"status": "PASS", "evidence": ["fresh-run-2"]}
+    e["axes"]["provenanceAuthenticity"] = %*{"status": "PASS", "evidence": ["anchor-verified"]}
+    e["status"] = %"PASS"
+    check assessmentRecordProblem(e).contains("status PASS requires every axis to be PASS")
+    e = assessmentFixture()
+    e["axes"] = %*{}
+    e["supportingObservations"] = %*{}
+    e["status"] = %"PASS"
+    check assessmentRecordProblem(e).contains("status PASS requires at least one PASS axis")
+    e = assessmentFixture()
+    e["axes"]["reproducibility"] = %*{"status": "PASS", "evidence": ["fresh-run-2"]}
+    e["axes"]["provenanceAuthenticity"] = %*{"status": "PASS", "evidence": ["anchor-verified"]}
+    e["status"] = %"UNKNOWN"
+    check assessmentRecordProblem(e) == ""
+    e["status"] = %"FAIL"
+    check assessmentRecordProblem(e) == ""
+    e["status"] = %"PASS"
+    check assessmentRecordProblem(e) == ""
+
+  test "supporting observation digests resolve and bind the same claim":
+    let first = makeObservation("run-a")
+    let second = makeObservation("run-b")
+    let good = assessmentFixture()
+    var observations = newJArray()
+    observations.add(first)
+    observations.add(second)
+    check assessmentObservationBindingsProblem(good, observations) == ""
+    var withoutSecond = newJArray()
+    withoutSecond.add(first)
+    check assessmentObservationBindingsProblem(good, withoutSecond).contains(
+      "unresolved observation digest")
+    let other = makeObservation("run-b", propDigest = assessSha('9'))
+    var mismatched = good.copy()
+    mismatched["supportingObservations"]["proofValidity"] =
+      %*[other["observationDigest"].getStr]
+    var withOther = newJArray()
+    withOther.add(other)
+    withOther.add(second)
+    check assessmentObservationBindingsProblem(mismatched, withOther).contains(
+      "observation does not bind the assessment claim")
+    var badEnvelope = first.copy()
+    badEnvelope["producer"]["mode"] = %"stale"
+    var badObservations = newJArray()
+    badObservations.add(badEnvelope)
+    check assessmentObservationBindingsProblem(good, badObservations).contains("observations[0]")
+    check assessmentObservationBindingsProblem(good, %*"not-array").contains(
+      "observations must be an array")
+    var badRecord = good.copy()
+    badRecord.delete("status")
+    check assessmentObservationBindingsProblem(badRecord, observations).contains("missing required field: status")
