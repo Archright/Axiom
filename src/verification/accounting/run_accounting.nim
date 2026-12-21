@@ -1476,7 +1476,7 @@ func summaryProjection(runResult: CanonicalRunResult; preRun: JsonNode): JsonNod
   # stale/reproof counts: per-unit-aggregatable (union across waves).
   result["staleCount"] = %runResult.executionEvidence.staleDependencyNodes.len
   result["reproofCount"] = %runResult.executionEvidence.reproofNodes.len
-  # verificationSuccessRate — from the merged counts. Soft-truth units stay
+  # verificationSuccessRate - from the merged counts. Soft-truth units stay
   # in the denominator so their removal from the numerator cannot inflate it.
   let denom = verifiedCount + inductiveValid + failed + vacuous + timeout + blocked
   result["verificationSuccessRate"] =

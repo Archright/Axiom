@@ -82,7 +82,7 @@
 ##                             -> true (red); cert absent -> null (fail-closed)
 ##     summaryVerifiedIncludesVacuous
 ##                             report summary arithmetic: verified ==
-##                             max(0, statusCounts.verified − vacuousCount)
+##                             max(0, statusCounts.verified - vacuousCount)
 ##                             (computeVerified demotes vacuous and EXCLUDES
 ##                             inductive_valid soft truth; any form that folds
 ##                             soft truth or vacuous into verified is the red
@@ -1073,7 +1073,7 @@ when isMainModule:
           verified == rawVerified + inductive + vacuous
         if hardOnly:
           obs.add(obsBool("summaryVerifiedIncludesVacuous", false, "summary",
-                          "verified == max(0, statusCounts.verified − vacuousCount) = " &
+                          "verified == max(0, statusCounts.verified - vacuousCount) = " &
                           $max0(rawVerified - vacuous) &
                           " (computeVerified demotes vacuous and excludes soft " &
                           "truth; inductive_valid=" & $inductive & " vacuous=" & $vacuous & ")"))
@@ -1082,7 +1082,7 @@ when isMainModule:
                           "verified matches " &
                           $(if foldsSoftTruth: max0(rawVerified + inductive - vacuous)
                             else: rawVerified + inductive + vacuous) &
-                          " — the summary folds inductive_valid soft truth or " &
+                          " - the summary folds inductive_valid soft truth or " &
                           "vacuous into verified (inductive=" & $inductive &
                           " vacuous=" & $vacuous & ")"))
         else:

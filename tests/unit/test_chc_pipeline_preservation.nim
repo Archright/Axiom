@@ -300,7 +300,7 @@ suite "real ir_pipeline_runner CHC branch (#1123, #985)":
 
   test "while-true CHC unsat is not promoted to Proved (#985)":
     # Non-terminating loop: the CHC error rule antecedent contains (not true)
-    # → vacuous unsat with a bare `true` certificate. It must never be Proved.
+    # -> vacuous unsat with a bare `true` certificate. It must never be Proved.
     let x = irVar("x", irTypeBitVec64())
     let whileLoop = irLoop(lkWhile, @["x"], @[irLit(0)], irVar("true", irTypeBool()),
       nil, x, @[], nil)

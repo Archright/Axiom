@@ -140,11 +140,11 @@ func evaluateClosureCompleteness*(
   ##
   ## A required request is considered completed when:
   ## - Its node ended orchestrationVerified (hard truth), or
-  ## - orchestrationNoObligation (terminal — no obligation to verify).
+  ## - orchestrationNoObligation (terminal - no obligation to verify).
   ##
   ## `orchestrationInductiveValid` is soft truth: a solver-side candidate whose
   ## independent certificate discharge is not established. It is NOT completed
-  ## here (#985) — counting it made closureComplete true for unchecked work.
+  ## here (#985) - counting it made closureComplete true for unchecked work.
   ##
   ## A required request is covered by a disposition when validateBasis
   ## returns true for that disposition (evidence-backed, basis-consistent).

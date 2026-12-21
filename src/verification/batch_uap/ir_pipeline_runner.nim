@@ -410,7 +410,7 @@ proc chcUnfaithfulSkip(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
   ## Skip honestly (non-failure): no solver verdict is promoted.
   logInfo("ir_pipeline_runner",
     "[loop-chc-vm] " & entry.name &
-    " — CHC/Spacer skip: loop shape not faithfully lowerable (lkFor + single loop var required)")
+    " - CHC/Spacer skip: loop shape not faithfully lowerable (lkFor + single loop var required)")
   IrPipelineResult(
     funcName: entry.name,
     modulePath: entry.sourcePath,
