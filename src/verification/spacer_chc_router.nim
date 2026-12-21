@@ -457,7 +457,7 @@ when defined(legacySpacer):
 # Large-payload file-based fallback is handled by the pool transparently.
 
 else:
-  import verification/solver/z3_pool
+  import verification/solver/provers
 
   proc trySpacerInvariantSynthesis*(
     transitions: seq[BmcTransition];
@@ -477,7 +477,7 @@ else:
     )
 
     var cd, td: string
-    let queryRes = z3ExecPersistent(
+    let queryRes = z3ExecViaPool(
       script, timeoutMs, desiredWorkers = 1,
       enableProofs = false, queryType = "spacer_chc",
       canonicalEnvelopeDigest = cd, transportPayloadDigest = td
@@ -501,7 +501,7 @@ else:
         transitions, initialState, violationCondition, withGetModel = true
       )
       var modelCd, modelTd: string
-      let modelRes = z3ExecPersistent(
+      let modelRes = z3ExecViaPool(
         modelScript, timeoutMs, desiredWorkers = 1,
         enableProofs = false, queryType = "spacer_chc",
         canonicalEnvelopeDigest = modelCd, transportPayloadDigest = modelTd

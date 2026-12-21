@@ -7,7 +7,7 @@ import core/results
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/ir_to_smt
-import verification/solver/z3_pool
+import verification/solver/provers
 
 type
   TautologyCheckResult* = enum
@@ -30,7 +30,7 @@ proc checkTautology*(condition: IRExpr): TautologyCheckResult =
     return tcUnknown
   try:
     var tautCanonicalDigest, tautTransportDigest: string
-    let res = z3ExecPersistent(smtScript, timeoutMs = 500,
+    let res = z3ExecViaPool(smtScript, timeoutMs = 500,
       canonicalEnvelopeDigest = tautCanonicalDigest, transportPayloadDigest = tautTransportDigest)
     if res.isOk:
       let output = res.get().strip().toLowerAscii()

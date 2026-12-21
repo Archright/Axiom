@@ -6,7 +6,7 @@ import std/strutils
 import std/tables
 import core/trusted/axiom_ir_helpers
 import core/trusted/ir_to_smt
-import verification/solver/z3_pool
+import verification/solver/provers
 import core/results
 
 type
@@ -79,7 +79,7 @@ proc checkImplication*(invariant: IRExpr, postCondition: IRExpr): ImplicationRes
     return irUnknown
   try:
     var implCanonicalDigest, implTransportDigest: string
-    let z3Res = z3ExecPersistent(smtQuery, timeoutMs = 500,
+    let z3Res = z3ExecViaPool(smtQuery, timeoutMs = 500,
       canonicalEnvelopeDigest = implCanonicalDigest, transportPayloadDigest = implTransportDigest)
     if z3Res.isOk:
       let output = z3Res.get().strip().toLowerAscii()

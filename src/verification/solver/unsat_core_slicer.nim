@@ -17,7 +17,7 @@ import std/strutils
 import std/times
 import core/symbolic_types_expr
 import core/results
-import verification/solver/z3_pool
+import verification/solver/provers
 # axiomIoBoundary
 
 # ──────────────────────────────────────────────────────────────────────
@@ -208,7 +208,7 @@ func buildReducedClauses(invariantClauses: seq[string], remaining: seq[int], can
 proc isClauseRedundant(query: string, timeoutMs: int): bool =
   ## Check if removing a clause still results in UNSAT (clause is redundant).
   var cd, td: string
-  let z3Result = z3ExecPersistent(query, timeoutMs, desiredWorkers = 1,
+  let z3Result = z3ExecViaPool(query, timeoutMs, desiredWorkers = 1,
     canonicalEnvelopeDigest = cd, transportPayloadDigest = td)
   if z3Result.isOk:
     let response = z3Result.get().strip().toLowerAscii()
@@ -298,7 +298,7 @@ proc sliceUnsatCore*(
 
   # Execute Z3
   var cd, td: string
-  let z3Result = z3ExecPersistent(query, timeoutMs, desiredWorkers = 1,
+  let z3Result = z3ExecViaPool(query, timeoutMs, desiredWorkers = 1,
     canonicalEnvelopeDigest = cd, transportPayloadDigest = td)
 
   let endMs = int(getTime().toUnixFloat() * 1000)

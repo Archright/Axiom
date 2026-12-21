@@ -5,7 +5,6 @@ import core/judge/smart_search
 import core/results
 import core/utils/ident_utils
 import core/utils/text_utils
-import verification/solver/z3_pool
 import std/strutils
 type
   VacuityGateDecision* = object
@@ -359,6 +358,9 @@ func vacuityEvidenceLine*(decision: VacuityGateDecision): string =
     ", Counter-Ex: " & (if decision.counterExamplePassed: "Found" else: "Missing") & "]"
 # @axiom-hint: lean="depth >= 0" smt="(assert (and (>= depth 0)))"
 
+type
+  VacuityZ3QueryFn* = proc(query: string; timeoutMs: int): Result[string, string] {.closure, gcsafe, raises: [].}
+
 type VacuityProofStatus* = object
   leanReplayPass*: bool
   z3NonTrivialityPass*: bool
@@ -373,12 +375,15 @@ proc verifyNonTrivialityWithFallback*(
   invariantClauses: seq[string];
   stateVars: seq[tuple[name: string, smtType: string]];
   sourceContext: string;
-  timeoutMs: int = 5000
+  timeoutMs: int = 5000;
+  z3Query: VacuityZ3QueryFn = nil
 ): tuple[nonTrivial: bool, fallback: bool, reason: string] =
   if not hasSecurityConstraintsInSource(sourceContext):
     return (false, false, "missing security constraints")
   if invariantClauses.len == 0:
     return (false, false, "missing invariant clauses")
+  if z3Query == nil:
+    return (false, true, "z3 query runner unavailable: RL-14.10 callback not injected")
   var varDecls: seq[string] = @[]
   for v in stateVars:
     varDecls.add("(declare-const " & v.name & " " & v.smtType & ")")
@@ -387,9 +392,7 @@ proc verifyNonTrivialityWithFallback*(
   let smtQuery = varDecls.join("\n") & "\n" &
     "(assert (not " & invBody & "))\n" &
     "(check-sat)"
-  var vacCanonicalDigest, vacTransportDigest: string
-  let z3Result = z3ExecPersistent(smtQuery, timeoutMs,
-    canonicalEnvelopeDigest = vacCanonicalDigest, transportPayloadDigest = vacTransportDigest)
+  let z3Result = z3Query(smtQuery, timeoutMs)
   if not z3Result.isOk:
     let error = z3Result.error().strip().toLowerAscii()
     let reason = if error.len > 0: "z3_error: " & error else: "z3_timeout_or_error"

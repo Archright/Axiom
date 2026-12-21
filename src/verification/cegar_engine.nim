@@ -21,7 +21,7 @@ import verification/abstract_provider
 import verification/loop_invariant_synthesis
 import verification/solver/unsat_core_slicer
 import verification/solver/pdr_engine
-import verification/solver/z3_pool
+import verification/solver/provers
 # axiomIoBoundary
 import core/orchestrator/cegar_types
 export cegar_types
@@ -440,7 +440,7 @@ proc z3CheckViaProcess*(solverCmd: string; solverArgs: seq[string]): CegarZ3Chec
       # [DETERMINISTIC] rlimit injected by z3_pool.buildZ3QueryEnvelope (PRIMARY).
       # timeoutMs = process safety net only — Z3 self-limits via rlimit.
       var cd, td: string
-      let res = z3ExecPersistent(query, timeoutMs = z3SafetyNetMs, desiredWorkers = 1,
+      let res = z3ExecViaPool(query, timeoutMs = z3SafetyNetMs, desiredWorkers = 1,
         canonicalEnvelopeDigest = cd, transportPayloadDigest = td)
       if res.isErr:
         return false
