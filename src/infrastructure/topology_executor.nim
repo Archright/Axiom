@@ -159,20 +159,20 @@ proc executeTopologyPlan*(execPlan: TopologyExecutionPlan;
 
   # Print plan preview.
   for op in execPlan.operations:
-    case op.kind
-    of tokMoveFile:
+    # case-converted: op.kind
+    if op.kind == tokMoveFile:
       logger.info("→ move " & $op.srcPath & " -> " & op.dstPath)
-    of tokWriteFile:
+    elif op.kind == tokWriteFile:
       logger.info("→ rewrite " & $op.writePath)
-    of tokExec:
+    elif op.kind == tokExec:
       logger.info("→ exec " & $op.command.join(" "))
-    of tokCreateDir:
+    elif op.kind == tokCreateDir:
       logger.info("→ mkdir " & $op.dirPath)
-    of tokStageFile:
+    elif op.kind == tokStageFile:
       logger.info("→ stage " & $op.stageSrc)
-    of tokRecordManifest:
+    elif op.kind == tokRecordManifest:
       logger.info("→ record manifest")
-    of tokUpdateLock:
+    elif op.kind == tokUpdateLock:
       logger.info("→ update lock")
 
   if execPlan.operations.len == 0:
@@ -202,14 +202,14 @@ proc executeTopologyPlan*(execPlan: TopologyExecutionPlan;
 
     # First pass: stage files and record manifest.
     for op in execPlan.operations:
-      case op.kind
-      of tokStageFile:
+      # case-converted: op.kind
+      if op.kind == tokStageFile:
         stageFileIO(stagingRoot, op.stageSrc)
         result.executed.add(op)
-      of tokRecordManifest:
+      elif op.kind == tokRecordManifest:
         recordManifestIO(stagingRoot, op.manifestPlan)
         result.executed.add(op)
-      of tokUpdateLock:
+      elif op.kind == tokUpdateLock:
         if lockPath.len > 0:
           stageLockFileIO(stagingRoot, lockPath)
           lockStaged = true
@@ -219,24 +219,24 @@ proc executeTopologyPlan*(execPlan: TopologyExecutionPlan;
 
     # Second pass: execute mutating operations.
     for op in execPlan.operations:
-      case op.kind
-      of tokCreateDir:
+      # case-converted: op.kind
+      if op.kind == tokCreateDir:
         ensureDirExists(op.dirPath)
         result.executed.add(op)
-      of tokMoveFile:
+      elif op.kind == tokMoveFile:
         if not moveFileSafe(op.srcPath, op.dstPath):
           raise newException(CatchableError, "move failed: " & op.srcPath & " -> " & op.dstPath)
         result.executed.add(op)
-      of tokWriteFile:
+      elif op.kind == tokWriteFile:
         writeFileContent(op.writePath, op.content)
         result.executed.add(op)
-      of tokExec:
+      elif op.kind == tokExec:
         let cmd = op.command.join(" ")
         let (output, exitCode) = execCmdEx(cmd)
         if exitCode != 0:
           raise newException(CatchableError, "command failed: " & cmd & "\n" & output)
         result.executed.add(op)
-      of tokUpdateLock:
+      elif op.kind == tokUpdateLock:
         if lockPath.len > 0:
           let lockJson = readFileContent(lockPath)
           let lockRes = parseTopologyLockJson(lockJson)

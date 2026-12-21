@@ -68,31 +68,31 @@ func indentLine(level: int; text: string): string {.raises: [].} =
 # @axiom-hint: lean="inv_predicate.length ≥ 0" smt="(assert (and (>= (str.len inv_predicate) 0)))"
 # @axiom-hint: lean="invPre ∧ invPost ∧ invLoop" smt="(assert (and invPre invPost invLoop))"
 func invariantToString(inv: InvariantCondition): string {.raises: [].} =
-  let scopeLabel = case inv.scope
-    of invPre: "pre"
-    of invPost: "post"
-    of invLoop: "loop"
+  let scopeLabel =
+    if inv.scope == invPre: "pre"
+    elif inv.scope == invPost: "post"
+    else: "loop"
   "(" & scopeLabel & " " & inv.predicate & ")"
 
 # @axiom-hint: lean="mem_region.length ≥ 0" smt="(assert (and (>= (str.len mem_region) 0)))"
 # @axiom-hint: lean="memRead ∧ memWrite ∧ memAllocate" smt="(assert (and memRead memWrite memAllocate))"
 func memoryToString(mem: MemoryBoundary): string {.raises: [].} =
-  let modeLabel = case mem.accessMode
-    of memRead: "read"
-    of memWrite: "write"
-    of memAllocate: "alloc"
+  let modeLabel =
+    if mem.accessMode == memRead: "read"
+    elif mem.accessMode == memWrite: "write"
+    else: "alloc"
   "(" & modeLabel & " " & mem.region & ")"
 
 # @axiom-hint: lean="eff_severity ≥ -9223372036854775808 ∧ eff_severity ≤ 9223372036854775807" smt="(assert (and (and (>= eff_severity -9223372036854775808) (<= eff_severity 9223372036854775807))))"
 # @axiom-hint: lean="effPure ∧ effNoSideEffect ∧ effIO ∧ effNetwork ∧ effFileSystem ∧ effUnknown" smt="(assert (and effPure effNoSideEffect effIO effNetwork effFileSystem effUnknown))"
 func effectToString(eff: EffectConstraint): string {.raises: [].} =
-  let kindLabel = case eff.kind
-    of effPure: "pure"
-    of effNoSideEffect: "noSideEffect"
-    of effIO: "io"
-    of effNetwork: "network"
-    of effFileSystem: "filesystem"
-    of effUnknown: "unknown"
+  let kindLabel =
+    if eff.kind == effPure: "pure"
+    elif eff.kind == effNoSideEffect: "noSideEffect"
+    elif eff.kind == effIO: "io"
+    elif eff.kind == effNetwork: "network"
+    elif eff.kind == effFileSystem: "filesystem"
+    else: "unknown"
   "(" & kindLabel & " " & $eff.severity & ")"
 
 # @axiom-hint: lean="tc_sourceType.length ≥ 0 ∧ tc_targetType.length ≥ 0 ∧ tc_constraints.size ≥ 0" smt="(assert (and (>= (str.len tc_sourceType) 0) (>= (str.len tc_targetType) 0) (>= (seq.len tc_constraints) 0)))"
@@ -107,15 +107,15 @@ func typeContractToString(tc: TypeContract): string {.raises: [].} =
 ## To SExpr.
 func toSExpr*(node: FrontendIrNode; level: int = 0): string {.raises: [].} =
   ## Convert an IR node to a language-neutral S-expression string.
-  let kindLabel = case node.kind
-    of inkModule: "module"
-    of inkFunction: "function"
-    of inkProcedure: "procedure"
-    of inkLoop: "loop"
-    of inkConditional: "conditional"
-    of inkAssignment: "assignment"
-    of inkCall: "call"
-    of inkReturn: "return"
+  let kindLabel =
+    if node.kind == inkModule: "module"
+    elif node.kind == inkFunction: "function"
+    elif node.kind == inkProcedure: "procedure"
+    elif node.kind == inkLoop: "loop"
+    elif node.kind == inkConditional: "conditional"
+    elif node.kind == inkAssignment: "assignment"
+    elif node.kind == inkCall: "call"
+    else: "return"
 
   var header = "(" & kindLabel
   if node.name.len > 0:
@@ -162,12 +162,12 @@ func toLeanContract*(node: FrontendIrNode): string {.raises: [].} =
   var loopInvs: seq[string] = @[]
 
   for inv in node.invariants:
-    case inv.scope
-    of invPre:
+    # case-converted: inv.scope
+    if inv.scope == invPre:
       preConds.add(inv.predicate)
-    of invPost:
+    elif inv.scope == invPost:
       postConds.add(inv.predicate)
-    of invLoop:
+    elif inv.scope == invLoop:
       loopInvs.add(inv.predicate)
 
   if preConds.len > 0:
@@ -180,23 +180,23 @@ func toLeanContract*(node: FrontendIrNode): string {.raises: [].} =
   if node.effectConstraints.len > 0:
     var effs: seq[string] = @[]
     for eff in node.effectConstraints:
-      let label = case eff.kind
-        of effPure: "pure"
-        of effNoSideEffect: "noSideEffect"
-        of effIO: "IO"
-        of effNetwork: "network"
-        of effFileSystem: "filesystem"
-        of effUnknown: "unknown"
+      let label =
+        if eff.kind == effPure: "pure"
+        elif eff.kind == effNoSideEffect: "noSideEffect"
+        elif eff.kind == effIO: "IO"
+        elif eff.kind == effNetwork: "network"
+        elif eff.kind == effFileSystem: "filesystem"
+        else: "unknown"
       effs.add(label)
     result.add("  Effects: " & effs.join(", ") & "\n")
 
   if node.memoryBoundaries.len > 0:
     var mems: seq[string] = @[]
     for mem in node.memoryBoundaries:
-      let label = case mem.accessMode
-        of memRead: "read"
-        of memWrite: "write"
-        of memAllocate: "alloc"
+      let label =
+        if mem.accessMode == memRead: "read"
+        elif mem.accessMode == memWrite: "write"
+        else: "alloc"
       mems.add(label & "(" & mem.region & ")")
     result.add("  Memory: " & mems.join(", ") & "\n")
 

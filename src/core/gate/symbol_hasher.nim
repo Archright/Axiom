@@ -22,18 +22,18 @@ const
   blockKeywords = ["type", "const", "var"]
 func classifyKeyword(kw: string): SymbolKind {.raises: [].} =
   ## Map a keyword string to its SymbolKind.
-  case kw
-  of "proc": return skProc
-  of "func": return skFunc
-  of "method": return skMethod
-  of "iterator": return skIterator
-  of "template": return skTemplate
-  of "macro": return skMacro
-  of "converter": return skConverter
-  of "type": return skType
-  of "const": return skConst
-  of "var": return skVar
-  else: return skProc
+  # case-converted: kw
+  result = if kw == "proc": skProc
+  elif kw == "func": skFunc
+  elif kw == "method": skMethod
+  elif kw == "iterator": skIterator
+  elif kw == "template": skTemplate
+  elif kw == "macro": skMacro
+  elif kw == "converter": skConverter
+  elif kw == "type": skType
+  elif kw == "const": skConst
+  elif kw == "var": skVar
+  else: skProc
 func countLeadingSpaces(line: string): int {.raises: [].} =
   ## Count leading whitespace characters.
   for i, c in line:

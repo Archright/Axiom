@@ -30,24 +30,42 @@ type
 func `==`*(a, b: CertificateStatus): bool =
   cast[CertificateStatusBase](a) == cast[CertificateStatusBase](b)
 func `$`*(a: CertificateStatus): string =
-  case cast[CertificateStatusBase](a)
-  of csbGreen: "certGreen"
-  of csbRed: "certRed"
-  of csbPending: "certPending"
-  of csbYellow: "certYellow"
-  of csbNoObligation: "certNoObligation"
-  of csbStale: "certStale"
-  of csbVerifiedAxiom: "certVerifiedAxiom"
-  of csbPseudoVerified: "certPseudoVerified"
-  of csbZ3Verified: "certZ3Verified"
-  of csbZ3Candidate: "certZ3Candidate"
-  of csbLeanVerified: "certLeanVerified"
-  of csbDualVerified: "certDualVerified"
-  of csbTypeLevelVerified: "certTypeLevelVerified"
-  of csbWellFormed: "certWellFormed"
-  of csbSafetyVerified: "certSafetyVerified"
-  of csbSoundnessDebt: "certSoundnessDebt"
-  of csbNotCurrent: "certNotCurrent"
+  let aBase = cast[CertificateStatusBase](a)
+  # case-converted: aBase
+  if aBase == csbGreen:
+    result = "certGreen"
+  elif aBase == csbRed:
+    result = "certRed"
+  elif aBase == csbPending:
+    result = "certPending"
+  elif aBase == csbYellow:
+    result = "certYellow"
+  elif aBase == csbNoObligation:
+    result = "certNoObligation"
+  elif aBase == csbStale:
+    result = "certStale"
+  elif aBase == csbVerifiedAxiom:
+    result = "certVerifiedAxiom"
+  elif aBase == csbPseudoVerified:
+    result = "certPseudoVerified"
+  elif aBase == csbZ3Verified:
+    result = "certZ3Verified"
+  elif aBase == csbZ3Candidate:
+    result = "certZ3Candidate"
+  elif aBase == csbLeanVerified:
+    result = "certLeanVerified"
+  elif aBase == csbDualVerified:
+    result = "certDualVerified"
+  elif aBase == csbTypeLevelVerified:
+    result = "certTypeLevelVerified"
+  elif aBase == csbWellFormed:
+    result = "certWellFormed"
+  elif aBase == csbSafetyVerified:
+    result = "certSafetyVerified"
+  elif aBase == csbSoundnessDebt:
+    result = "certSoundnessDebt"
+  elif aBase == csbNotCurrent:
+    result = "certNotCurrent"
 const
   certGreen* = CertificateStatus(CertificateStatusBase.csbGreen)
   certRed* = CertificateStatus(CertificateStatusBase.csbRed)
@@ -70,24 +88,24 @@ const
 
 func parseCertificateStatus*(s: string): CertificateStatus =
   ## Convert string to CertificateStatus enum for backward compatibility
-  case s
-  of "certGreen": certGreen
-  of "certRed": certRed
-  of "certZ3Verified": certZ3Verified
-  of "certZ3Candidate": certZ3Candidate
-  of "certLeanVerified": certLeanVerified
-  of "certDualVerified": certDualVerified
-  of "certPending": certPending
-  of "certYellow": certYellow
-  of "certNoObligation": certNoObligation
-  of "certStale": certStale
-  of "certVerifiedAxiom": certVerifiedAxiom
-  of "certPseudoVerified": certPseudoVerified
-  of "certTypeLevelVerified": certTypeLevelVerified
-  of "certWellFormed": certWellFormed
-  of "certSafetyVerified": certSafetyVerified
-  of "certSoundnessDebt": certSoundnessDebt
-  of "certNotCurrent": certNotCurrent
+  # case-converted: s
+  result = if s == "certGreen": certGreen
+  elif s == "certRed": certRed
+  elif s == "certZ3Verified": certZ3Verified
+  elif s == "certZ3Candidate": certZ3Candidate
+  elif s == "certLeanVerified": certLeanVerified
+  elif s == "certDualVerified": certDualVerified
+  elif s == "certPending": certPending
+  elif s == "certYellow": certYellow
+  elif s == "certNoObligation": certNoObligation
+  elif s == "certStale": certStale
+  elif s == "certVerifiedAxiom": certVerifiedAxiom
+  elif s == "certPseudoVerified": certPseudoVerified
+  elif s == "certTypeLevelVerified": certTypeLevelVerified
+  elif s == "certWellFormed": certWellFormed
+  elif s == "certSafetyVerified": certSafetyVerified
+  elif s == "certSoundnessDebt": certSoundnessDebt
+  elif s == "certNotCurrent": certNotCurrent
   else: certRed
 
 # ─── B2: Tier-to-Certificate Status Mapping ────────────────────────────
@@ -95,13 +113,13 @@ func parseCertificateStatus*(s: string): CertificateStatus =
 func tierToCertStatus*(tier: VerificationTier): CertificateStatus =
   ## Map a verification tier to its canonical certificate status.
   ## Z3-only and K-induction are candidate-only, never verified.
-  case tier
-  of vtZ3Only:     certZ3Candidate
-  of vtKInduction: certZ3Candidate
-  of vtDual:       certGreen
-  of vtLeanOnly:   certLeanVerified
-  of vtNone:       certNoObligation
-  of vtUfAbstract: certZ3Candidate
+  # case-converted: tier
+  result = if tier == vtZ3Only:     certZ3Candidate
+  elif tier == vtKInduction: certZ3Candidate
+  elif tier == vtDual:       certGreen
+  elif tier == vtLeanOnly:   certLeanVerified
+  elif tier == vtNone:       certNoObligation
+  else: certZ3Candidate
 
 func tierToStatusString*(tier: VerificationTier): string =
   $tierToCertStatus(tier)
@@ -136,14 +154,14 @@ type
     spSpacerCHC    ## Verified by Spacer CHC (medium confidence)
     spHeuristic    ## Pre-sieved by heuristic (low confidence)
     spUnknown      ## Missing/unrecognized provenance (lowest confidence — never Z3)
-func parseSolverProvenance*(s: string): SolverProvenance =
+func parseSolverProvenance(s: string): SolverProvenance =
   ## Parse solver provenance string from certificate JSON.
   ## Unknown/missing values default to `spUnknown` (explicit low-trust).
   ## NEVER to spZ3SAT — silent trust inflation is a Theater violation (WS-P2-B).
-  case s
-  of "spZ3SAT": spZ3SAT
-  of "spSpacerCHC": spSpacerCHC
-  of "spHeuristic": spHeuristic
+  # case-converted: s
+  result = if s == "spZ3SAT": spZ3SAT
+  elif s == "spSpacerCHC": spSpacerCHC
+  elif s == "spHeuristic": spHeuristic
   else: spUnknown
 
 type
@@ -154,14 +172,14 @@ type
 
 # --- NonNegativeDuration: Safe Factory ---
 
-func initNonNegativeDuration*(raw: float): Option[NonNegativeDuration] =
+func initNonNegativeDuration(raw: float): Option[NonNegativeDuration] =
   ## Safely creates NonNegativeDuration. Returns none if value is negative.
   if raw >= 0.0:
     some(NonNegativeDuration(val: raw))
   else:
     none(NonNegativeDuration)
 
-func defaultDuration*(): NonNegativeDuration =
+func defaultDuration(): NonNegativeDuration =
   ## Module-internal default. Duration of 0.0 for unknown/unset durations.
   NonNegativeDuration(val: 0.0)
 
@@ -245,12 +263,9 @@ type
 
 # ─── Smart Constructor: Certificate Status Validation ──────────────
 
-func isValidCertificateStatus*(s: string): bool =
-  case s
-  of "certGreen", "certRed", "certPending", "certYellow", "certNoObligation", "certStale",
-     "certVerifiedAxiom", "certPseudoVerified", "certZ3Verified",
-     "certLeanVerified", "certDualVerified", "certTypeLevelVerified",
-     "certWellFormed", "certSafetyVerified", "certSoundnessDebt":
+func isValidCertificateStatus(s: string): bool =
+  # case-converted: s
+  result = if s in ["certGreen", "certRed", "certPending", "certYellow", "certNoObligation", "certStale", "certVerifiedAxiom", "certPseudoVerified", "certZ3Verified", "certLeanVerified", "certDualVerified", "certTypeLevelVerified", "certWellFormed", "certSafetyVerified", "certSoundnessDebt"]:
     true
   else:
     false
@@ -258,51 +273,51 @@ func isValidCertificateStatus*(s: string): bool =
 func isValidTransition*(fromSt, toSt: CertificateStatus): bool =
   let fromVal = cast[CertificateStatusBase](fromSt)
   let toVal = cast[CertificateStatusBase](toSt)
-  case fromVal
-  of csbPending:
+  # case-converted: fromVal
+  result = if fromVal == csbPending:
     toVal in {csbWellFormed, csbRed, csbYellow, csbStale}
-  of csbWellFormed:
+  elif fromVal == csbWellFormed:
     toVal in {csbSafetyVerified, csbRed, csbYellow, csbStale}
-  of csbSafetyVerified:
+  elif fromVal == csbSafetyVerified:
     toVal in {csbGreen, csbRed, csbYellow, csbStale}
-  of csbNotCurrent:
+  elif fromVal == csbNotCurrent:
     toVal in {csbStale}   # legacy evidence is terminal; only staled
-  of csbGreen:
+  elif fromVal == csbGreen:
     toVal in {csbStale, csbSoundnessDebt, csbYellow, csbNotCurrent}
-  of csbYellow:
+  elif fromVal == csbYellow:
     toVal in {csbPending, csbStale, csbRed, csbGreen}
-  of csbNoObligation:
+  elif fromVal == csbNoObligation:
     toVal in {csbPending, csbStale, csbRed, csbYellow}
-  of csbStale:
+  elif fromVal == csbStale:
     toVal in {csbPending, csbRed}
-  of csbRed:
+  elif fromVal == csbRed:
     toVal in {csbPending, csbStale}
-  of csbZ3Verified:
+  elif fromVal == csbZ3Verified:
     toVal in {csbLeanVerified, csbDualVerified, csbRed, csbStale}
-  of csbZ3Candidate:
+  elif fromVal == csbZ3Candidate:
     toVal in {csbRed, csbStale}  # terminal candidate — never promotes to verified
-  of csbLeanVerified:
+  elif fromVal == csbLeanVerified:
     toVal in {csbStale, csbSoundnessDebt}
-  of csbDualVerified:
+  elif fromVal == csbDualVerified:
     toVal in {csbStale, csbSoundnessDebt, csbGreen}
-  of csbTypeLevelVerified:
+  elif fromVal == csbTypeLevelVerified:
     toVal in {csbGreen, csbStale}
-  of csbVerifiedAxiom, csbPseudoVerified:
+  elif fromVal in {csbVerifiedAxiom, csbPseudoVerified}:
     toVal in {csbStale}
-  of csbSoundnessDebt:
+  else:
     toVal in {csbPending, csbRed}
 
-func transitionStatus*(cert: var FunctionCertificate; newStatus: CertificateStatus): bool =
+func transitionStatus(cert: var FunctionCertificate; newStatus: CertificateStatus): bool =
   if isValidTransition(cert.status, newStatus):
     cert.status = newStatus
     true
   else:
     false
 
-func isValidCertificate*(cert: FunctionCertificate): bool =
+func isValidCertificate(cert: FunctionCertificate): bool =
   cert.modulePath.string.len > 0 and cert.functionName.len > 0
 
-func newCertificate*(
+func newCertificate(
   status: CertificateStatus;
   modulePath: FilePath;
   functionName: string;

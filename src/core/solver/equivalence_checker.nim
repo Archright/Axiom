@@ -9,26 +9,26 @@ import core/parsers/pnode_nav
 
 func smtOp*(nimOp: string): string {.raises: [].} =
   ## Map Nim operators to SMT-LIB2 function symbols.
-  case nimOp
-  of "+": "+"
-  of "-": "-"
-  of "*": "*"
-  of "/": "div"
-  of "%": "mod"
-  of "==": "="
-  of "!=": "not (= ...)"
-  of ">": ">"
-  of "<": "<"
-  of ">=": ">="
-  of "<=": "<="
+  # case-converted: nimOp
+  result = if nimOp == "+": "+"
+  elif nimOp == "-": "-"
+  elif nimOp == "*": "*"
+  elif nimOp == "/": "div"
+  elif nimOp == "%": "mod"
+  elif nimOp == "==": "="
+  elif nimOp == "!=": "not (= ...)"
+  elif nimOp == ">": ">"
+  elif nimOp == "<": "<"
+  elif nimOp == ">=": ">="
+  elif nimOp == "<=": "<="
   else: nimOp
 func extractAssignments*(node: PNode): seq[tuple[varName, expr: string]] {.raises: [].} =
   ## AST-to-SMT: extract variable assignments as (varName, expression) pairs.
   ## Critical Checkpoint #2: Only extracts valid SMT-encodable assignments.
   ## PNode version using compiler AST node kinds.
   if node.isNil: return
-  case node.kind
-  of nkAsgn:
+  # case-converted: node.kind
+  if node.kind == nkAsgn:
     var lhs = ""
     var rhs = ""
     if node.len > 0 and not node[0].isNil:
@@ -37,7 +37,7 @@ func extractAssignments*(node: PNode): seq[tuple[varName, expr: string]] {.raise
       rhs = pNodeText(node[1])
     if lhs.len > 0 and rhs.len > 0:
       result.add((varName: lhs, expr: rhs))
-  of nkIdentDefs:
+  elif node.kind == nkIdentDefs:
     if node.len > 0 and not node[0].isNil:
       let varName = pNodeText(node[0])
       if varName.len > 0:

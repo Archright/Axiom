@@ -247,11 +247,11 @@ proc replayTemplate*(templateId: string): Result[string, string] {.
     raises: [], axiomDecision.} =
   ## The closed template registry. Unknown id → explicit UNKNOWN error —
   ## never synthesized text.
-  case templateId
-  of "d2-gate-reject-v1": ok(replayTemplateD2GateRejectV1)
-  of "bv-slice-len-v1": ok(replayTemplateBvSliceLenV1)
-  of "single-call-bool-v1": ok(replayTemplateSingleCallBoolV1)
-  of "errors-class-v1": ok(replayTemplateErrorsClassV1)
+  # case-converted: templateId
+  result = if templateId == "d2-gate-reject-v1": ok(replayTemplateD2GateRejectV1)
+  elif templateId == "bv-slice-len-v1": ok(replayTemplateBvSliceLenV1)
+  elif templateId == "single-call-bool-v1": ok(replayTemplateSingleCallBoolV1)
+  elif templateId == "errors-class-v1": ok(replayTemplateErrorsClassV1)
   else:
     err("UNKNOWN replay templateId \"" & templateId &
       "\" — the closed registry has no such template (fail-closed)")
@@ -406,8 +406,8 @@ proc validateCarrierPair*(node: JsonNode; defectCarrierName,
         " needs groundingSymbol and groundingLines")
     if c{"grounding"}.getStr("").len == 0:
       return err("spec overlay: carrier " & name & " needs a grounding note")
-    case kind
-    of "defect":
+    # case-converted: kind
+    if kind == "defect":
       if name != defectCarrierName:
         return err("spec overlay: the defect carrier must be named " &
           defectCarrierName)
@@ -416,7 +416,7 @@ proc validateCarrierPair*(node: JsonNode; defectCarrierName,
       seen[0] = true
       defectSymbol = gs
       defectLines = gl
-    of "control":
+    elif kind == "control":
       if name != controlCarrierName:
         return err("spec overlay: the control carrier must be named " &
           controlCarrierName)
@@ -462,29 +462,29 @@ func parseCapabilityTag(s: string): Option[ExternalSubjectCapability] {.raises: 
   ## The closed 5-kind discriminator. Any other value names a claim this
   ## engine version cannot state → explicit UNKNOWN (same posture as
   ## SidecarGrammarV1).
-  case s
-  of $capConstructedGate: some(capConstructedGate)
-  of $capArithmeticLaw: some(capArithmeticLaw)
-  of $capBodyCarry: some(capBodyCarry)
-  of $capTermSplice: some(capTermSplice)
-  of $capBetaComposition: some(capBetaComposition)
-  of $capJrpcErrclass: some(capJrpcErrclass)
+  # case-converted: s
+  result = if s == $capConstructedGate: some(capConstructedGate)
+  elif s == $capArithmeticLaw: some(capArithmeticLaw)
+  elif s == $capBodyCarry: some(capBodyCarry)
+  elif s == $capTermSplice: some(capTermSplice)
+  elif s == $capBetaComposition: some(capBetaComposition)
+  elif s == $capJrpcErrclass: some(capJrpcErrclass)
   else: none(ExternalSubjectCapability)
 
 func parsePresenceTag(s: string): Option[PresencePolicy] {.raises: [].} =
-  case s
-  of $ppMandatory: some(ppMandatory)
-  of $ppOptional: some(ppOptional)
+  # case-converted: s
+  result = if s == $ppMandatory: some(ppMandatory)
+  elif s == $ppOptional: some(ppOptional)
   else: none(PresencePolicy)
 
 func parseObservationTag(s: string): Option[ReplayObservationKind] {.raises: [].} =
   ## The CLOSED 3-kind grammar (§1.5). `write-read-roundtrip` is the named
   ## FUTURE kind — a v2 document declaring it gets the explicit UNKNOWN
   ## error like any other unknown kind.
-  case s
-  of $obsRaiseBool: some(obsRaiseBool)
-  of $obsSingleCallInt: some(obsSingleCallInt)
-  of $obsSingleCallBool: some(obsSingleCallBool)
+  # case-converted: s
+  result = if s == $obsRaiseBool: some(obsRaiseBool)
+  elif s == $obsSingleCallInt: some(obsSingleCallInt)
+  elif s == $obsSingleCallBool: some(obsSingleCallBool)
   else: none(ReplayObservationKind)
 
 func derivedReplayImportModule(capability: ExternalSubjectCapability;
@@ -493,15 +493,15 @@ func derivedReplayImportModule(capability: ExternalSubjectCapability;
   ## the module's parent directory (toml_serialization/lexer.nim →
   ## toml_serialization); arithmetic-law → the module path without its
   ## extension (libp2p/utils/bytesview.nim → libp2p/utils/bytesview).
-  case capability
-  of capConstructedGate:
+  # case-converted: capability
+  if capability == capConstructedGate:
     let dir = splitFile(modulePath).dir
     if dir.len == 0 or dir == ".":
       err("subject.module must name a module inside a package directory " &
         "(replay import derivation): " & modulePath)
     else:
       ok(dir.lastPathPart())
-  of capArithmeticLaw:
+  elif capability == capArithmeticLaw:
     let parts = splitFile(modulePath)
     if parts.name.len == 0:
       err("subject.module must name a Nim module file (replay import derivation): " &
@@ -510,7 +510,7 @@ func derivedReplayImportModule(capability: ExternalSubjectCapability;
       ok(parts.name)
     else:
       ok(parts.dir / parts.name)
-  of capJrpcErrclass:
+  elif capability == capJrpcErrclass:
     # The errclass subject module IS the public API surface (json_rpc/errors.nim
     # exports `new` directly), so the harness imports the module itself — the
     # path-minus-extension derivation, same shape as arithmetic-law.

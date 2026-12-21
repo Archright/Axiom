@@ -117,13 +117,12 @@ func bugVerdictLine(displayNode: JsonNode): string =
 
 func colorizeStatus(statusValue: string; useColor: bool): string =
   if not useColor: return statusValue
-  result = case statusValue
-  of "verified", "inductive_valid": applyAnsiColor(statusValue, "32", true)
-  of "failed", "vacuous_contradiction", "counter_example": applyAnsiColor(statusValue, "31", true)
-  of "timeout": applyAnsiColor(statusValue, "33", true)
-  of "blocked": applyAnsiColor(statusValue, "33", true)
-  of "pre_sieved", "unverifiable": applyAnsiColor(statusValue, "36", true)
-  else: statusValue
+  result =
+    if statusValue in ["verified", "inductive_valid"]: applyAnsiColor(statusValue, "32", true)
+    elif statusValue in ["failed", "vacuous_contradiction", "counter_example"]: applyAnsiColor(statusValue, "31", true)
+    elif statusValue in ["timeout", "blocked"]: applyAnsiColor(statusValue, "33", true)
+    elif statusValue in ["pre_sieved", "unverifiable"]: applyAnsiColor(statusValue, "36", true)
+    else: statusValue
   ## axiom-smt: (assert (and (or (= includeUnattempted true) (= includeUnattempted false)) (> (str.len stateFilePath) 0) (= (str.len entriesToRender) 0) (> (str.len idValue) 0) result (=> (= (str.len entriesToRender) 0) (= result result)) (>= entriesToRender 0) (>= maxImpactLen 0) (>= maxEngineLen 0) (>= maxDepthLen 0) (>= maxIdLen 0) (>= maxPremiseLen 0) (>= maxReasonLen 0) (>= maxSymbolLen 0) (>= maxStatusLen 0) (>= result 0) (or (= includeUnattempted true) (= includeUnattempted false))))
   ## axiom-lean: includeUnattempted = true ∨ includeUnattempted = false ∧ stateFilePath.length > 0 ∧ entriesToRender.length = 0 ∧ idValue.length > 0 ∧ result ∧ entriesToRender.length = 0 → result = result ∧ (entriesToRender ≥ 0) ∧ (maxImpactLen ≥ 0) ∧ (maxEngineLen ≥ 0) ∧ (maxDepthLen ≥ 0) ∧ (maxIdLen ≥ 0) ∧ (maxPremiseLen ≥ 0) ∧ (maxReasonLen ≥ 0) ∧ (maxSymbolLen ≥ 0) ∧ (maxStatusLen ≥ 0) ∧ (result ≥ 0) ∧ includeUnattempted = true ∨ includeUnattempted = false
 proc renderAxReportLines*(reportNode: JsonNode; includeUnattempted: bool = false; stateFilePath: string = ""; useColor: bool = false): seq[string] {.axiom, axiomImpl.} =
@@ -362,26 +361,26 @@ func renderRecentBatchContext*(reportNode: JsonNode; lastRunTs: string): seq[str
 
 ## Helpers for jsonFromOrchestrationReport (migrated from verify_workflow_cli.nim).
 func verifyWorkflowStatusValue(status: OrchestrationNodeStatus): string {.raises: [].} =
-  case status
-  of orchestrationVerified:
+  # case-converted: status
+  if status == orchestrationVerified:
     result = "verified"
-  of orchestrationInductiveValid:
+  elif status == orchestrationInductiveValid:
     result = "inductive_valid"
-  of orchestrationProofFailed:
+  elif status == orchestrationProofFailed:
     result = "failed"
-  of orchestrationVacuousContradiction:
+  elif status == orchestrationVacuousContradiction:
     result = "vacuous_contradiction"
-  of orchestrationTimedOut:
+  elif status == orchestrationTimedOut:
     result = "timeout"
-  of orchestrationBlocked:
+  elif status == orchestrationBlocked:
     result = "blocked"
-  of orchestrationPreSievedUnverifiable:
+  elif status == orchestrationPreSievedUnverifiable:
     result = "pre_sieved"
-  of orchestrationSkippedByTheory:
+  elif status == orchestrationSkippedByTheory:
     result = "skipped_by_theory"
-  of orchestrationNotVerifiable:
+  elif status == orchestrationNotVerifiable:
     result = "not_verifiable"
-  of orchestrationNoObligation:
+  elif status == orchestrationNoObligation:
     result = "no_obligation"
 func jsonAxiomArray(values: seq[AxiomFormula]): JsonNode {.raises: [].} =
   result = newJArray()
@@ -430,12 +429,12 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
     statusCounts[k] = 0
   let nodeReports = newJArray()
   for nodeReport in report.nodeReports:
-    case nodeReport.status
-    of orchestrationVerified:
+    # case-converted: nodeReport.status
+    if nodeReport.status == orchestrationVerified:
       inc rawVerified
-    of orchestrationInductiveValid:
+    elif nodeReport.status == orchestrationInductiveValid:
       inc inductiveValidCount
-    of orchestrationProofFailed:
+    elif nodeReport.status == orchestrationProofFailed:
       # DEBT#459: a cache-hit row is a REUSED satisfaction (canonical
       # accounting classifies the (status, cacheHit=true) pair as SATISFIED +
       # REUSED + NOT_ATTEMPTED) — it must not inflate failedCount/exit code.
@@ -444,44 +443,44 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
         inc reusedCount
       else:
         inc failedCount
-    of orchestrationVacuousContradiction:
+    elif nodeReport.status == orchestrationVacuousContradiction:
       inc vacuousCount
-    of orchestrationTimedOut:
+    elif nodeReport.status == orchestrationTimedOut:
       inc timeoutCount
-    of orchestrationBlocked:
+    elif nodeReport.status == orchestrationBlocked:
       inc blockedCount
-    of orchestrationPreSievedUnverifiable:
+    elif nodeReport.status == orchestrationPreSievedUnverifiable:
       inc preSievedCount
-    of orchestrationSkippedByTheory:
+    elif nodeReport.status == orchestrationSkippedByTheory:
       inc skippedByTheoryCount
-    of orchestrationNotVerifiable:
+    elif nodeReport.status == orchestrationNotVerifiable:
       inc preSievedCount
-    of orchestrationNoObligation:
+    elif nodeReport.status == orchestrationNoObligation:
       inc preSievedCount
     # statusCounts: failed/skipped/timeout are tracked separately per contract.
-    case nodeReport.status
-    of orchestrationProofFailed:
+    # case-converted: nodeReport.status
+    if nodeReport.status == orchestrationProofFailed:
       if nodeReport.cacheHit:
         inc statusCounts["reused"]
       else:
         inc statusCounts["failed"]
-    of orchestrationSkippedByTheory:
+    elif nodeReport.status == orchestrationSkippedByTheory:
       inc statusCounts["skipped"]
-    of orchestrationTimedOut:
+    elif nodeReport.status == orchestrationTimedOut:
       inc statusCounts["timeout"]
-    of orchestrationBlocked:
+    elif nodeReport.status == orchestrationBlocked:
       inc statusCounts["blocked"]
-    of orchestrationVacuousContradiction:
+    elif nodeReport.status == orchestrationVacuousContradiction:
       inc statusCounts["vacuous"]
-    of orchestrationVerified:
+    elif nodeReport.status == orchestrationVerified:
       inc statusCounts["verified"]
-    of orchestrationInductiveValid:
+    elif nodeReport.status == orchestrationInductiveValid:
       inc statusCounts["inductive_valid"]
-    of orchestrationPreSievedUnverifiable:
+    elif nodeReport.status == orchestrationPreSievedUnverifiable:
       inc statusCounts["pre_sieved"]
-    of orchestrationNotVerifiable:
+    elif nodeReport.status == orchestrationNotVerifiable:
       inc statusCounts["pre_sieved"]
-    of orchestrationNoObligation:
+    elif nodeReport.status == orchestrationNoObligation:
       inc statusCounts["pre_sieved"]
     # Phase 1 Tier semantics: project assuranceTier + tierResolution verbatim.
     if nodeReport.assuranceTier.len > 0:
@@ -613,26 +612,26 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
   ## R7 determinism: attach runtimeMeta (timing) outside canonical payload.
   result["runtimeMeta"] = runtimeMetaJson
 func verifyWorkflowStatusLabel(status: OrchestrationNodeStatus): string {.raises: [].} =
-  case status
-  of orchestrationVerified:
+  # case-converted: status
+  if status == orchestrationVerified:
     result = "VERIFIED"
-  of orchestrationInductiveValid:
+  elif status == orchestrationInductiveValid:
     result = "INDUCTIVE_VALID"
-  of orchestrationProofFailed:
+  elif status == orchestrationProofFailed:
     result = "FAILED"
-  of orchestrationVacuousContradiction:
+  elif status == orchestrationVacuousContradiction:
     result = "VACUOUS_CONTRADICTION"
-  of orchestrationTimedOut:
+  elif status == orchestrationTimedOut:
     result = "TIMEOUT"
-  of orchestrationBlocked:
+  elif status == orchestrationBlocked:
     result = "BLOCKED"
-  of orchestrationPreSievedUnverifiable:
+  elif status == orchestrationPreSievedUnverifiable:
     result = "PRE-SIEVED"
-  of orchestrationSkippedByTheory:
+  elif status == orchestrationSkippedByTheory:
     result = "SKIPPED_BY_THEORY"
-  of orchestrationNotVerifiable:
+  elif status == orchestrationNotVerifiable:
     result = "NOT_VERIFIABLE"
-  of orchestrationNoObligation:
+  elif status == orchestrationNoObligation:
     result = "NO_OBLIGATION"
 func verifyWorkflowResultLabel(status: OrchestrationNodeStatus; cacheHit: bool): string {.raises: [].} =
   if cacheHit and status == orchestrationVerified:
@@ -653,29 +652,29 @@ func renderVerifyWorkflowProgressEventLine*(
   state: SorterState;
   event: OrchestrationProgressEvent
 ): string {.raises: [CatchableError].} =
-  case event.kind
-  of orchestrationDepthStarted:
+  # case-converted: event.kind
+  if event.kind == orchestrationDepthStarted:
     result = fmt"[Depth {event.dependencyDepth + 1}/{event.totalDepths}] Parallel Processing: {event.activeNodeCount} nodes in progress..."
-  of orchestrationNodeStarted:
+  elif event.kind == orchestrationNodeStarted:
     result = fmt"[Depth {event.dependencyDepth + 1}/{event.totalDepths}] Solving: {verifyWorkflowLabelFromNodeId(state, event.nodeId)}..."
-  of orchestrationNodeFinished:
+  elif event.kind == orchestrationNodeFinished:
     result = fmt"[Depth {event.dependencyDepth + 1}/{event.totalDepths}] Checking: {verifyWorkflowLabelFromNodeId(state, event.nodeId)}... [{verifyWorkflowResultLabel(event.status, event.cacheHit)}]"
-  of orchestrationPrimingProgress:
+  elif event.kind == orchestrationPrimingProgress:
     result = fmt"[Priming {event.primedCount}/{event.workerCount}] Loading: {verifyWorkflowLabelFromNodeId(state, event.nodeId)}..."
 
 ## Refactor strategy display name.
 func refactorStrategyName*(s: RefactorStrategy): string {.raises: [].} =
-  case s
-  of stratStructuralAST: "structural_ast"
-  of stratInvariantInference: "invariant_inference"
+  # case-converted: s
+  result = if s == stratStructuralAST: "structural_ast"
+  else: "invariant_inference"
 
 ## Refactor rule display name.
 func refactorRuleName*(r: SieveRuleKind): string {.raises: [].} =
-  case r
-  of srkTopology: "topology"
-  of srkAstAnalysis: "ast_analysis"
-  of srkUnsatCore: "unsat_core"
-  of srkIoBoundary: "io_boundary"
+  # case-converted: r
+  result = if r == srkTopology: "topology"
+  elif r == srkAstAnalysis: "ast_analysis"
+  elif r == srkUnsatCore: "unsat_core"
+  else: "io_boundary"
 
 ## Render per-task refactor info lines.
 ## Shows REFACTOR status for each task with entropy, strategy, rule, templates, and attempt.
@@ -696,28 +695,28 @@ func renderEscalationLine*(taskName: string; reason: string): string {.raises: [
 
 ## Human-readable layer outcome label (unlike the raw enum stringification).
 func layerOutcomeLabel*(o: LayerOutcome): string {.raises: [].} =
-  case o
-  of leSucceeded: "succeeded"
-  of leFailedSat: "rejected (counterexample)"
-  of leFailedRlimit: "failed (resource limit)"
-  of leFailedUnknown: "failed (unknown)"
+  # case-converted: o
+  result = if o == leSucceeded: "succeeded"
+  elif o == leFailedSat: "rejected (counterexample)"
+  elif o == leFailedRlimit: "failed (resource limit)"
+  else: "failed (unknown)"
 
 proc dispatchRefactorReport*(results: openArray[RefactorResult]; taskNames: openArray[string]) {.axiomEffect: IOEffect.} =
   ## template로 제로 카피 보장: =copy 훅 호출 없이 컴파일 타임에 치환
   for i in 0..<results.len:
     template res: untyped = results[i]
-    case res.status
-    of rsVerified:
+    # case-converted: res.status
+    if res.status == rsVerified:
       # Truthful rendering contract: rsVerified on the refactor path is a
       # structural refactor-integrity claim (Z3 equivalence, layer "StructuralAST"),
       # NOT a Lean kernel acceptance. Label it as the verdict class it actually is
       # so it is never conflated with canonical Lean verification ("verified").
       stdout.writeLine("  ✓ " & taskNames[i] & " — structural verification")
-    of rsSkipped:
+    elif res.status == rsSkipped:
       stdout.writeLine("  ⚠ " & taskNames[i] & " — skipped: " & $res.skipReason)
       if res.softMisses.len > 0:
         stdout.writeLine("    Soft misses: " & res.softMisses.join(", "))
-    of rsEscalated:
+    elif res.status == rsEscalated:
       stdout.writeLine("  ✗ " & taskNames[i] & " — escalated: " & $res.escalateReason)
       if res.contextLog.len > 0:
         stdout.writeLine("    Context: " & res.contextLog)
@@ -732,10 +731,10 @@ func jsonRefactorSummary*(tasks: seq[RefactorTask]): JsonNode {.raises: [].} =
   var successCount = 0
   var escalatedCount = 0
   for task in tasks:
-    case task.strategy
-    of stratStructuralAST:
+    # case-converted: task.strategy
+    if task.strategy == stratStructuralAST:
       inc successCount  # structural tasks are deterministic
-    of stratInvariantInference:
+    elif task.strategy == stratInvariantInference:
       inc escalatedCount  # AI tasks are phase 2
   summary["structuralTasks"] = %successCount
   summary["aiInvariantTasks"] = %escalatedCount

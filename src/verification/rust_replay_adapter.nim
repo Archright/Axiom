@@ -491,23 +491,9 @@ func rustReplayRecordPayload*(record: RustReplayRecord): seq[string] {.raises: [
 
 func subjectInputsDigestFrom*(entries: seq[tuple[relPath, fileSha: string]]): string {.
     raises: [].} =
-  ## The (b) subject-inputs digest: "relPath:fileSha256\n" lines sorted by
-  ## relPath and hashed WHOLE. Pure over the already-measured pairs — the
-  ## I/O boundary runs `git ls-files --full-name --cached --others
-  ## --exclude-standard` over the subject project root and hashes each
-  ## file. An added entry, a removed entry, a renamed path (relPath moves)
-  ## and a content-only change (fileSha moves) each move this digest —
-  ## which is how a run-made overwrite of a pre-existing UNTRACKED file is
-  ## detected even though the status line and the tracked diff never move.
-  var ordered = entries
-  ordered.sort(proc (a, b: tuple[relPath, fileSha: string]): int =
-    if a.relPath < b.relPath: -1
-    elif b.relPath < a.relPath: 1
-    else: 0)
-  var acc = ""
-  for e in ordered:
-    acc.add(e.relPath & ":" & e.fileSha & "\n")
-  sha256Hex(acc)
+  ## Delegate to the single subject-inputs digest implementation in
+  ## counterexample_replay (DRY: one canonical sorted-line hash).
+  counterexample_replay.subjectInputsDigestFrom(entries)
 
 func combineFootprintDigest*(statusSha, trackedDiffSha: string): string {.
     raises: [].} =

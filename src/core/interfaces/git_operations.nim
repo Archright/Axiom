@@ -271,11 +271,11 @@ func execGitFiles[E: IoExecutor](g: LiveGitOps[E], args: seq[string],
 func merge*[E: IoExecutor](g: LiveGitOps[E], strategy: MergeStrategy,
                             branch: string): Result[MergeResult, GitError] =
   var args: seq[string]
-  case strategy
-  of msFastForward: args = @["merge", "--ff-only", branch]
-  of msMergeCommit: args = @["merge", "--no-ff", branch]
-  of msRebase: args = @["rebase", branch]
-  of msSquash: args = @["merge", "--squash", branch]
+  # case-converted: strategy
+  if strategy == msFastForward: args = @["merge", "--ff-only", branch]
+  elif strategy == msMergeCommit: args = @["merge", "--no-ff", branch]
+  elif strategy == msRebase: args = @["rebase", branch]
+  elif strategy == msSquash: args = @["merge", "--squash", branch]
   let r = g.execGit(args, "merge")
   if r.isErr:
     return err(r.error)
@@ -339,11 +339,11 @@ func newDryRunGitOps*(workDir: string = ""): DryRunGitOps {.raises: [].} =
 func merge*(g: var DryRunGitOps, strategy: MergeStrategy,
             branch: string): Result[MergeResult, GitError] {.raises: [].} =
   var args: seq[string]
-  case strategy
-  of msFastForward: args = @["merge", "--ff-only", branch]
-  of msMergeCommit: args = @["merge", "--no-ff", branch]
-  of msRebase: args = @["rebase", branch]
-  of msSquash: args = @["merge", "--squash", branch]
+  # case-converted: strategy
+  if strategy == msFastForward: args = @["merge", "--ff-only", branch]
+  elif strategy == msMergeCommit: args = @["merge", "--no-ff", branch]
+  elif strategy == msRebase: args = @["rebase", branch]
+  elif strategy == msSquash: args = @["merge", "--squash", branch]
   g.log.add(gitProcessCmd(args, g.workDir))
   ok(MergeResult(stdout: "", exitCode: 0))
 
@@ -427,11 +427,11 @@ func newMockGitOps*(): MockGitOps {.raises: [].} =
 func merge*(g: var MockGitOps, strategy: MergeStrategy,
             branch: string): Result[MergeResult, GitError] {.raises: [].} =
   var args: seq[string]
-  case strategy
-  of msFastForward: args = @["merge", "--ff-only", branch]
-  of msMergeCommit: args = @["merge", "--no-ff", branch]
-  of msRebase: args = @["rebase", branch]
-  of msSquash: args = @["merge", "--squash", branch]
+  # case-converted: strategy
+  if strategy == msFastForward: args = @["merge", "--ff-only", branch]
+  elif strategy == msMergeCommit: args = @["merge", "--no-ff", branch]
+  elif strategy == msRebase: args = @["rebase", branch]
+  elif strategy == msSquash: args = @["merge", "--squash", branch]
   g.commands.add(gitProcessCmd(args))
   g.mergeResult
 

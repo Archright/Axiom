@@ -158,18 +158,16 @@ proc loadIncrementalGraphCache*(cachePath: string): Table[string, ModuleGraphCon
           if qn.len == 0: continue
           let kindStr = s.getOrDefault("kind").getStr("skProc")
           var kind = skProc
-          case kindStr
-          of "skProc": kind = skProc
-          of "skFunc": kind = skFunc
-          of "skType": kind = skType
-          of "skField": kind = skField
-          of "skVar": kind = skVar
-          of "skLet": kind = skLet
-          of "skConst": kind = skConst
-          of "skGenericParam": kind = skGenericParam
-          of "skLeanTheorem", "skLeanDef", "skLeanMacro", "skLeanAbbrev",
-             "skLeanInductive", "skLeanStructure", "skLeanClass", "skLeanOpaque",
-             "skLeanExample", "skLeanMeta": discard
+          # case-converted: kindStr
+          if kindStr == "skProc": kind = skProc
+          elif kindStr == "skFunc": kind = skFunc
+          elif kindStr == "skType": kind = skType
+          elif kindStr == "skField": kind = skField
+          elif kindStr == "skVar": kind = skVar
+          elif kindStr == "skLet": kind = skLet
+          elif kindStr == "skConst": kind = skConst
+          elif kindStr == "skGenericParam": kind = skGenericParam
+          elif kindStr in ["skLeanTheorem", "skLeanDef", "skLeanMacro", "skLeanAbbrev", "skLeanInductive", "skLeanStructure", "skLeanClass", "skLeanOpaque", "skLeanExample", "skLeanMeta"]: discard
           else: discard
           syms.add(SymbolNode(
             qualifiedName: qn,
@@ -183,12 +181,12 @@ proc loadIncrementalGraphCache*(cachePath: string): Table[string, ModuleGraphCon
         for e in val["edges"]:
           let kindStr = e.getOrDefault("kind").getStr("rkCall")
           var kind = rkCall
-          case kindStr
-          of "rkCall": kind = rkCall
-          of "rkTypeUse": kind = rkTypeUse
-          of "rkFieldAccess": kind = rkFieldAccess
-          of "rkMutates": kind = rkMutates
-          of "rkReads": kind = rkReads
+          # case-converted: kindStr
+          if kindStr == "rkCall": kind = rkCall
+          elif kindStr == "rkTypeUse": kind = rkTypeUse
+          elif kindStr == "rkFieldAccess": kind = rkFieldAccess
+          elif kindStr == "rkMutates": kind = rkMutates
+          elif kindStr == "rkReads": kind = rkReads
           else: discard
           eds.add(ReferenceEdge(
             source: e.getOrDefault("source").getStr(""),

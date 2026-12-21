@@ -882,3 +882,26 @@ the Lean-only certificate-grade check used for capsule `proofValidity`: the
 observation must be self-consistent (`kernelObservationValidationError` with an
 absent Z3 observation), the mandatory plain `leanchecker` replay must have run
 (no `leanchecker:unavailable` marker), and `verdict` must be `krPassed`.
+
+### 12.3 Capsule Lean proof-axis observation projection
+
+`capsuleLeanProofValidityObservation(observation, leanSource, manifest)`
+projects a fresh `LeanObservation` and the manifest toolchain pins into the
+`proofValidity` axis observation shape `{status, evidence}`. It returns `PASS`
+with evidence `kernel-accept`, `leanchecker-plain`, and `axioms-observation`
+only when the observation is self-consistent, observed, `krPassed`, and free
+of the `leanchecker:unavailable` marker; the observed `theoremName` equals the
+`leanObservationTarget` resolver result for `leanSource`; the manifest carries
+exactly one `lean` toolchain entry whose version token matches the
+observation's Lean version line; and exactly one `leanchecker` toolchain entry
+whose `binarySha256` equals the checker SHA-256 recorded in the observation
+`toolchainIdentity`. Axiom violations, `sorry`, kernel rejection, invalid
+observations, theorem-target mismatch, malformed or ambiguous toolchain pins,
+Lean version mismatch, and checker digest mismatch project `FAIL`. Unobserved
+runs, timeout, missing input, internal error, an unavailable checker, a
+missing checker digest, and missing toolchain pins project `UNKNOWN`. The
+helper is a pure library projection and adds no CLI surface, verdict, gate, or
+authority. `capsuleObservedAxesFromLean(observation, leanSource, manifest)`
+returns the `{"proofValidity": ...}` observedAxes subset for
+`capsuleClaimAssessment`; the reproducibility and provenance axes remain
+separate observations from their own producers.

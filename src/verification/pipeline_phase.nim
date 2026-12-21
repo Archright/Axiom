@@ -71,19 +71,19 @@ func fingerprint*(phase: PipelinePhase): string {.raises: [].} =
   ## Deterministic state fingerprint for FSM cycle detection.
   ## Uses SHA-256 for cross-platform determinism.
   var parts: seq[string] = @[$phase.kind]
-  case phase.kind
-  of pkInit: discard
-  of pkSwatReady:
+  # case-converted: phase.kind
+  if phase.kind == pkInit: discard
+  elif phase.kind == pkSwatReady:
     parts.add($phase.swatArt.logLines.len)
-  of pkDetectiveReady:
+  elif phase.kind == pkDetectiveReady:
     parts.add($phase.detCtx.detectiveInput.cegarCounterexample)
-  of pkLegislatorReady:
+  elif phase.kind == pkLegislatorReady:
     parts.add($phase.detected.goalDeltas.len)
-  of pkScribeReady:
+  elif phase.kind == pkScribeReady:
     parts.add($phase.legislated.activeInvariant.len)
-  of pkJudgeReady:
+  elif phase.kind == pkJudgeReady:
     parts.add($phase.scribed.verified)
-  of pkPostProcessReady:
+  elif phase.kind == pkPostProcessReady:
     parts.add($phase.judged.finalInvariant.len)
   sha256Hex(parts.join("|"))
 
@@ -91,12 +91,12 @@ func fingerprint*(phase: PipelinePhase): string {.raises: [].} =
 func defaultPhase*(kind: PipelinePhaseKind): PipelinePhase {.raises: [].} =
   ## Construct a PipelinePhase with zero-initialized field values.
   ## Used by the FSM loop to advance phases after dispatch.
-  case kind
-  of pkInit: PipelinePhase(kind: pkInit)
-  of pkSwatReady: toSwatReadyPhase(default(SwatArtifact))
-  of pkDetectiveReady: toDetectiveReadyPhase(default(DetectiveContext))
-  of pkLegislatorReady: toLegislatorReadyPhase(default(DetectedState))
-  of pkScribeReady: toScribeReadyPhase(default(LegislatedState))
-  of pkJudgeReady: toJudgeReadyPhase(default(ScribedState))
-  of pkPostProcessReady: toPostProcessReadyPhase(default(JudgedState))
+  # case-converted: kind
+  result = if kind == pkInit: PipelinePhase(kind: pkInit)
+  elif kind == pkSwatReady: toSwatReadyPhase(default(SwatArtifact))
+  elif kind == pkDetectiveReady: toDetectiveReadyPhase(default(DetectiveContext))
+  elif kind == pkLegislatorReady: toLegislatorReadyPhase(default(DetectedState))
+  elif kind == pkScribeReady: toScribeReadyPhase(default(LegislatedState))
+  elif kind == pkJudgeReady: toJudgeReadyPhase(default(ScribedState))
+  else: toPostProcessReadyPhase(default(JudgedState))
 {.pop.}

@@ -146,48 +146,48 @@ func sNot*(a: SymSExpr): SymSExpr {.axiomDecision, inline, axiom: ["(assert ast_
   result.lhs = a
 
 ## S None (Option.t.none).
-func sNone*(): SymSExpr {.inline.} =
+func sNone(): SymSExpr {.inline.} =
   new(result)
   result.kind = seNone
 
 ## S Some (Option.t some wrapper).
-func sSome*(a: SymSExpr): SymSExpr {.inline.} =
+func sSome(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seSome
   result.lhs = a
 
 ## S Is Some (Option.t.isSome predicate).
-func sIsSome*(a: SymSExpr): SymSExpr {.inline.} =
+func sIsSome(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seIsSome
   result.lhs = a
 
 ## S Val (Option.t.get! unwrap).
-func sVal*(a: SymSExpr): SymSExpr {.inline.} =
+func sVal(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seVal
   result.lhs = a
 
 ## S Ok (Result.ok wrapper).
-func sOk*(a: SymSExpr): SymSExpr {.inline.} =
+func sOk(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seOk
   result.lhs = a
 
 ## S Err (Result.error wrapper).
-func sErr*(a: SymSExpr): SymSExpr {.inline.} =
+func sErr(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seErr
   result.lhs = a
 
 ## S Is Ok (Result.isOk predicate).
-func sIsOk*(a: SymSExpr): SymSExpr {.inline.} =
+func sIsOk(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seIsOk
   result.lhs = a
 
 ## S Err Msg (Result.errorMsg unwrap).
-func sErrMsg*(a: SymSExpr): SymSExpr {.inline.} =
+func sErrMsg(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seErrMsg
   result.lhs = a
@@ -200,37 +200,37 @@ func sUninterpretedApp*(fn: string; arg: SymSExpr): SymSExpr {.inline.} =
   result.lhs = arg
 
 ## S Axiom Ref (reference to a named axiom).
-func sAxiomRef*(axiomName: string): SymSExpr {.inline.} =
+func sAxiomRef(axiomName: string): SymSExpr {.inline.} =
   new(result)
   result.kind = seAxiomRef
   result.name = axiomName
 
 ## S Nil (empty list).
-func sNil*(): SymSExpr {.inline.} =
+func sNil(): SymSExpr {.inline.} =
   new(result)
   result.kind = seNil
 
 ## S Cons (list cons: head :: tail).
-func sCons*(head, tail: SymSExpr): SymSExpr {.inline.} =
+func sCons(head, tail: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seCons
   result.lhs = head
   result.rhs = tail
 
 ## S Head (list head accessor).
-func sHead*(a: SymSExpr): SymSExpr {.inline.} =
+func sHead(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seHead
   result.lhs = a
 
 ## S Tail (list tail accessor).
-func sTail*(a: SymSExpr): SymSExpr {.inline.} =
+func sTail(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seTail
   result.lhs = a
 
 ## S Length (list length accessor).
-func sLength*(a: SymSExpr): SymSExpr {.inline.} =
+func sLength(a: SymSExpr): SymSExpr {.inline.} =
   new(result)
   result.kind = seLength
   result.lhs = a

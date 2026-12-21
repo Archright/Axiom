@@ -48,29 +48,15 @@ func irTypeToLean*(t: IRType): string {.raises: [], axiomImpl.} =
 # Binary operator mapping: BinOpKind → Lean 4 operator
 # ---------------------------------------------------------------------------
 
+const LeanBinOpTable: array[BinOpKind, string] = [
+  "+", "-", "*", "BitVec.sdiv", "BitVec.srem", "BitVec.umod",
+  "UNSUPPORTED", "UNSUPPORTED", "UNSUPPORTED",
+  "<", "\u{2264}", ">", "\u{2265}", "&&", "||", "==", "BitVec.ult"
+]
+
 func irBinOpToLean*(op: BinOpKind): string {.raises: [], axiomImpl.} =
-  ## Map a binary operator to its Lean 4 symbol.
-  ## div/rem/remU map to BitVec function names (prefix application), not
-  ## operators: Lean core (4.33) has no /ₛ %ₛ %ᵤ notations, and the toolchain
-  ## pin is the only elaboration target.
-  case op
-  of boAdd: "+"
-  of boSub: "-"
-  of boMul: "*"
-  of boDiv: "BitVec.sdiv"
-  of boRem: "BitVec.srem"
-  of boRemU: "BitVec.umod"     ## unsigned remainder (bvurem)
-  of boShl: "UNSUPPORTED"
-  of boShr: "UNSUPPORTED"
-  of boUnsupported: "UNSUPPORTED"
-  of boLt: "<"
-  of boLe: "≤"
-  of boGt: ">"
-  of boGe: "≥"
-  of boAnd: "&&"
-  of boOr: "||"
-  of boEq: "=="
-  of boLtU: "BitVec.ult"
+  ## Map a binary operator to its Lean 4 symbol via a total enum table.
+  LeanBinOpTable[op]
 
 func leanBvSlt(lhs, rhs: string): string {.raises: [].} =
   ## Emit the signed-order BitVec comparison `BitVec.slt` — the ONE emission
@@ -140,7 +126,7 @@ func refinedExprToProp*(e: IRExpr): Result[string, string] {.raises: [].}
 # §A: Leaf / literal handlers (no recursive calls)
 # ---------------------------------------------------------------------------
 
-func irLitToLean*(e: IRExpr): string {.raises: [].} =
+func irLitToLean(e: IRExpr): string {.raises: [].} =
   ## Handle irLit, irFloatLit, irVar, irStringLit — leaf nodes.
   case e.kind
   of irLit:      (if e.litU64 != 0'u64: $e.litU64 else: $e.litVal)
@@ -153,14 +139,14 @@ func irLitToLean*(e: IRExpr): string {.raises: [].} =
 # §B: Structural expression handlers
 # ---------------------------------------------------------------------------
 
-func irLetToLean*(e: IRExpr, indent: int): string {.raises: [].} =
+func irLetToLean(e: IRExpr, indent: int): string {.raises: [].} =
   ## Handle irLet binding.
   let pad1 = "  ".repeat(indent + 1)
   "let " & e.letName & " := " &
     irExprToLean(e.letVal, indent) & "\n" &
     pad1 & irExprToLean(e.letBody, indent)
 
-func irIfToLean*(e: IRExpr, indent: int): string {.raises: [].} =
+func irIfToLean(e: IRExpr, indent: int): string {.raises: [].} =
   ## Handle irIf / then / else.
   let pad = "  ".repeat(indent)
   let pad1 = "  ".repeat(indent + 1)
@@ -169,7 +155,7 @@ func irIfToLean*(e: IRExpr, indent: int): string {.raises: [].} =
     pad & "else\n" &
     pad1 & irExprToLean(e.ifElse, indent + 1)
 
-func irCaseToLean*(e: IRExpr, indent: int): string {.raises: [].} =
+func irCaseToLean(e: IRExpr, indent: int): string {.raises: [].} =
   ## Handle irCase / match expression.
   let pad1 = "  ".repeat(indent + 1)
   var s = "match " & irExprToLean(e.caseScrutinee, indent) & " with\n"
@@ -181,7 +167,7 @@ func irCaseToLean*(e: IRExpr, indent: int): string {.raises: [].} =
           irExprToLean(e.caseDefault, indent + 1) & "\n")
   s
 
-func irCallToLean*(e: IRExpr, indent: int): string {.raises: [].} =
+func irCallToLean(e: IRExpr, indent: int): string {.raises: [].} =
   ## Handle irCall — named function call with string call map.
   if e.callName == "opCastToBool" and e.callArgs.len == 1:
     # BV64→Lean Bool: true iff argument ≠ 0
@@ -235,12 +221,12 @@ func irBinExprToLean*(e: IRExpr, indent: int): string {.raises: [].} =
   of boEq:       "(" & lhs & " == " & rhs & ")"
   of boLtU:      leanBvUlt(lhs, rhs)
 
-func irUnaryExprToLean*(e: IRExpr, indent: int): string {.raises: [].} =
+func irUnaryExprToLean(e: IRExpr, indent: int): string {.raises: [].} =
   ## Handle irUnaryOp — unary operation expression.
   "(" & irUnaryOpToLean(e.unaryOp) & " " &
     irExprToLean(e.unaryArg, indent) & ")"
 
-func irRecCallToLean*(e: IRExpr, indent: int): string {.raises: [].} =
+func irRecCallToLean(e: IRExpr, indent: int): string {.raises: [].} =
   ## Handle irRecCall — self-recursive call placeholder.
   var s = "__self__"
   for a in e.recArgs:
@@ -381,7 +367,7 @@ func buildLoopCallAndDestructure(e: IRExpr, indent: int): string {.raises: [].} 
   for init in e.loopInits:
     result.add(" " & irExprToLean(init, indent))
 
-func irLoopToLean*(e: IRExpr, indent: int): string {.raises: [].} =
+func irLoopToLean(e: IRExpr, indent: int): string {.raises: [].} =
   ## Handle irLoop — compose sub-helpers for parameter list, body, termination.
   let hasVariant = e.loopVariant != nil
   let params    = buildLoopParamList(e)
@@ -431,7 +417,7 @@ func irExprToLean*(e: IRExpr, indent: int = 0): string {.raises: [].} =
 # Helper: extract the name of the variable being pattern-matched on
 # ---------------------------------------------------------------------------
 
-func caseScrutineeName*(e: IRExpr): string {.raises: [].} =
+func caseScrutineeName(e: IRExpr): string {.raises: [].} =
   ## If `e` is irCase, return the variable name of its scrutinee.
   if e.kind == irCase:
     if e.caseScrutinee.kind == irVar:
@@ -639,7 +625,7 @@ func irFuncDefToTheorem*(f: IRFuncDef, enableMathlib: bool = false): string {.ra
     result.add("  unfold " & f.name & "\n")
     result.add("  " & tacticStr & "\n\n")
 
-func collectTheoremImportNames*(f: IRFuncDef, enableMathlib: bool): seq[string] {.raises: [].} =
+func collectTheoremImportNames(f: IRFuncDef, enableMathlib: bool): seq[string] {.raises: [].} =
   ## Import NAMES (no "import " prefix) required by the theorem tactics of
   ## `f`'s postconditions. The module composer routes these into the header
   ## section so the theorem text itself never emits imports.
@@ -781,7 +767,7 @@ func refinedExprToProp*(e: IRExpr): Result[string, string] {.raises: [].} =
   else:
     return err("unrepresentable-ir: " & $e.kind)
 
-func refinedParamToLean*(p: IRFuncParam): Result[string, string] {.raises: [].} =
+func refinedParamToLean(p: IRFuncParam): Result[string, string] {.raises: [].} =
   case p.ty.kind
   of irtString:
     result = ok("(" & p.name & " : {s : String // s.length > 0})")
@@ -796,7 +782,7 @@ func refinedParamToLean*(p: IRFuncParam): Result[string, string] {.raises: [].} 
       if propRes.isErr: return err(propRes.error)
       result = ok(result.get & " (h_" & p.name & " : " & propRes.get & ")")
 
-func refinedPrecondToLean*(pc: IRExpr, idx: int): Result[string, string] {.raises: [].} =
+func refinedPrecondToLean(pc: IRExpr, idx: int): Result[string, string] {.raises: [].} =
   let propRes = refinedExprToProp(pc)
   if propRes.isErr: return err(propRes.error)
   return ok("(h_pre" & $idx & " : " & propRes.get & ")")

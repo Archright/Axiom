@@ -132,14 +132,7 @@ func hasPragmaNamed*(ast: PNode; pragmaName: string): bool =
 
 ## Has Infix Operator (PNode).
 func hasInfixOperator*(ast: PNode; op: string): bool =
-  if ast.isNil: return false
-  let target = op.toLowerAscii()
-  for infixNode in findNodesP(ast, {nkInfix}):
-    if infixNode.len > 1 and not infixNode[1].isNil:
-      let opText = pNodeText(infixNode[1]).toLowerAscii()
-      if opText == target:
-        return true
-  false
+  hasInfixOperatorP(ast, op)
 
 ## Has Raise Or Quit (PNode).
 func hasRaiseOrQuit*(fnNode: PNode): bool =

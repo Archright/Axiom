@@ -177,9 +177,9 @@ func sha256DigestHex(data: openArray[char]): string =
     idx += 8
 
 func hexNibble(c: char): uint32 {.inline.} =
-  case c
-  of '0'..'9': uint32(ord(c) - ord('0'))
-  of 'a'..'f': uint32(ord(c) - ord('a') + 10)
+  # case-converted: c
+  result = if c in {'0'..'9'}: uint32(ord(c) - ord('0'))
+  elif c in {'a'..'f'}: uint32(ord(c) - ord('a') + 10)
   else: 0'u32
 
 func stableHash32*(s: openArray[char]): uint32 {.inline.} =
@@ -206,10 +206,10 @@ axiomHashConsolidation:
 
 func hashValueFromHex*(hex: string): HashValue {.inline, raises: [].} =
   func hexVal(c: char): uint8 {.inline, raises: [].} =
-    case c
-    of '0'..'9': result = uint8(ord(c) - ord('0'))
-    of 'a'..'f': result = uint8(ord(c) - ord('a') + 10)
-    of 'A'..'F': result = uint8(ord(c) - ord('A') + 10)
+    # case-converted: c
+    if c in {'0'..'9'}: result = uint8(ord(c) - ord('0'))
+    elif c in {'a'..'f'}: result = uint8(ord(c) - ord('a') + 10)
+    elif c in {'A'..'F'}: result = uint8(ord(c) - ord('A') + 10)
     else: result = 0
   for i in 0..3:
     var val: uint64 = 0
@@ -232,10 +232,10 @@ func hashValueToHex*(h: HashValue): string {.inline, raises: [].} =
 
 func sha1HexToBytes*(hex: string): array[20, byte] {.inline, raises: [].} =
   func hexVal(c: char): byte {.inline, raises: [].} =
-    case c
-    of '0'..'9': result = byte(ord(c) - ord('0'))
-    of 'a'..'f': result = byte(ord(c) - ord('a') + 10)
-    of 'A'..'F': result = byte(ord(c) - ord('A') + 10)
+    # case-converted: c
+    if c in {'0'..'9'}: result = byte(ord(c) - ord('0'))
+    elif c in {'a'..'f'}: result = byte(ord(c) - ord('a') + 10)
+    elif c in {'A'..'F'}: result = byte(ord(c) - ord('A') + 10)
     else: result = 0.byte
   for i in 0 ..< 20:
     let idx = i * 2

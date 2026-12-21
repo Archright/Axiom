@@ -415,7 +415,13 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
    `Usize` decodes as width-64 unsigned. The canonical type, wire kind codes
    2/3 (additive on wire version 3), Lean reference extractor, IR derivation,
    range preconditions, and closed-template renderer all carry the same tag
-   and fail-closed rules. Body admission is unchanged: `parse_line_col` now
+   and fail-closed rules. The tag BYTES and the tag grammar limits are owned
+   by the domain SSOT (`src/core/trusted/rust_canonical.nim`:
+   `rustNominalPath`, `rustNominalTypeTag`, `rustTupleTypeTag`,
+   `rustRefTypeTag`, `rustTypeTagMaxLen`, `rustTypeTagMaxDepth`); the
+   producer decides only which shapes are admissible and delegates the
+   spelling, so no second grammar can drift from the canonical's. Body
+   admission is unchanged: `parse_line_col` now
    fails at its body `Ref` rvalue (not at the signature), and `Call`/`Loop`/
    String bodies remain #983/#985/#986 work. Fixture tests:
    `tests/unit/test_llbc_to_canonical.nim` (issue #977 opaque suite).
