@@ -24,43 +24,46 @@ The batch starts from the ADR-0087 baseline of 88 anchors / 84 identities
 identities (68 warnings, 15 errors). Five identities are resolved and one
 existing identity is improved but remains anchored:
 
-1. `src/verification/cert_export.nim`: `verifyBundle` delegates bundle
-   reference checking to private pure `verifyBundleReferences`, scope checks
-   to private pure `verifyBundleScope`, body loading to private
-   `loadBundleBodies`, projection checks to private pure
-   `verifyBundleProjections`, and observation checks to private pure
-   `verifyBundleObservations`; pass order, codes, details, and public
+1. In `src/verification/cert_export.nim`, `verifyBundle` now calls the
+   private pure helpers `verifyBundleReferences` for bundle reference
+   checking, `verifyBundleScope` for scope checks, and
+   `verifyBundleProjections` for projection checks. It calls
+   `loadBundleBodies` for body loading and `verifyBundleObservations` for
+   observation checks. The pass order, the codes, the details, and the public
    signatures are unchanged.
-2. `src/gate/nimtry/nimtry_cli.nim`: `runNimtryInProcess` delegates argument
-   parsing to private pure `parseNimtryArgs`, live-count sidecar writing to
-   private `writeLiveCountSidecar`, and baseline diff/new/worse logging to
-   private `logBaselineDiff`, `logNewIdentityFailure`, and
-   `logWorseIdentityFailure`; CLI output, flags, and exit codes are unchanged.
-3. `src/cli/merge_cli.nim`: `MergeAdmissible` delegates layer admissibility,
-   candidate binding, and rotation qualification denials to private pure
-   `layerAdmissibilityOutcome`, `candidateBindingOutcome`, and
-   `rotationQualificationOutcome`; pass order, early returns, reason codes,
-   and reason strings are unchanged.
-4. `src/verification/proof_state_builder.nim`:
-   `hydrateProofStateFromCertificateVault` hoists the private
-   `isDeepVerified`, `calculateGradedScore`, and `isCertifiedExempt` helpers
-   to module-private scope and delegates certificate classification and
-   directory scanning to private `classifyVaultCertificate` and
-   `scanCertificateVaultDir`; hydration entries, certificates, counts, graded
-   score, and logging are unchanged.
-5. `src/verification/accounting/run_accounting.nim`: `reduceRunAccounting`
-   delegates unit-universe collection, row assembly, count accumulation,
-   invariant anomaly checks, and sorted anomaly dedupe to private pure
-   helpers; merge results, anomalies, derivations, and output fields are
-   unchanged. Its finding is improved from 217 to 162 effective SLOC and
-   remains anchored.
-6. `src/cli/axiom_engine.nim`: `synthesizeNimSidecarCandidates` delegates
-   value-parameter resolution and expression retyping to private pure
-   `resolveSidecarValueParam` and `retypeSidecarVar`, and per-proposition
-   carrier synthesis to private `synthesizeSidecarCarrier`; error strings,
-   carrier contents, evidence writes, and census order are unchanged.
-7. `data/nimtry_baseline.json` and `data/debt_reduction_baseline.json` are
-   lowered from 88 to 83.
+2. In `src/gate/nimtry/nimtry_cli.nim`, `runNimtryInProcess` now calls the
+   private pure helper `parseNimtryArgs` for argument parsing and the private
+   helper `writeLiveCountSidecar` for live-count sidecar writing. It calls the
+   private helpers `logBaselineDiff`, `logNewIdentityFailure`, and
+   `logWorseIdentityFailure` for baseline diff, new identity, and worse
+   identity logging. The CLI output, the flags, and the exit codes are
+   unchanged.
+3. In `src/cli/merge_cli.nim`, `MergeAdmissible` now calls the private pure
+   helpers `layerAdmissibilityOutcome`, `candidateBindingOutcome`, and
+   `rotationQualificationOutcome` for layer admissibility, candidate binding,
+   and rotation qualification denials. The pass order, the early returns, the
+   reason codes, and the reason strings are unchanged.
+4. In `src/verification/proof_state_builder.nim`,
+   `hydrateProofStateFromCertificateVault` moves the `isDeepVerified`,
+   `calculateGradedScore`, and `isCertifiedExempt` helpers to module-private
+   scope. It calls the private helpers `classifyVaultCertificate` and
+   `scanCertificateVaultDir` for certificate classification and directory
+   scanning. The hydration entries, the certificates, the counts, the graded
+   score, and the logging are unchanged.
+5. In `src/verification/accounting/run_accounting.nim`,
+   `reduceRunAccounting` now calls private pure helpers for unit-universe
+   collection, row assembly, count accumulation, invariant anomaly checks, and
+   sorted anomaly dedupe. The merge results, the anomalies, the derivations,
+   and the output fields are unchanged. Its finding is improved from 217 to
+   162 effective SLOC and remains anchored.
+6. In `src/cli/axiom_engine.nim`, `synthesizeNimSidecarCandidates` now calls
+   the private pure helpers `resolveSidecarValueParam` and `retypeSidecarVar`
+   for value-parameter resolution and expression retyping. It calls the
+   private helper `synthesizeSidecarCarrier` for per-proposition carrier
+   synthesis. The error strings, the carrier contents, the evidence writes,
+   and the census order are unchanged.
+7. The files `data/nimtry_baseline.json` and `data/debt_reduction_baseline.json`
+   are lowered from 88 to 83.
 
 ## Consequences
 
