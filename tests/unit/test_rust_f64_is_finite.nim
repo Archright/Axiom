@@ -1,0 +1,546 @@
+## Issue #984 - v1.9 f64 `is_finite` capability slice tests.
+##
+## Contract under test (end-to-end, the smallest honest IEEE-754 slice):
+##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite)
+##     -> canonical rrvIsFinite -> rust_ast_wire 0x28
+##     -> INV-4 dual derivation (Nim rustCanonicalToIr + Lean
+##        RustReferenceExtractor) -> identical IR bytes (eaAgree)
+##     -> closed-template Lean obligation renderer + SMT lowering
+##     -> spec grammar `is_finite(<f64 term>)`.
+##
+## IEEE-754 binary64 semantics: a bit pattern is finite iff exponent bits
+## 52..62 are NOT all ones; the sign bit and the fraction are irrelevant.
+## The predicate lowers to unsigned comparisons over the width-64 token
+## domain [0, 2^64-1] (linear integer arithmetic only, so the rendered
+## obligation stays inside the closed omega template family).
+##
+## Runs standalone (not in the gateway feature glob):
+##   nim c -r --hints:off tests/unit/test_rust_f64_is_finite.nim
+
+import std/[json, os, strutils, unittest, sets]
+import std/osproc
+import core/results
+
+import cli/rust_lane_cli
+import core/trusted/axiom_ir
+import core/trusted/axiom_ir_helpers
+import core/trusted/ir_to_smt
+import core/trusted/rust_canonical
+import verification/llbc_to_canonical
+import verification/rust_ast_wire
+import verification/extraction_agreement
+import verification/rust_extraction_agreement
+import verification/rust_obligation_render
+import verification/obligation/obligation_types
+import verification/obligation/canonical_verification
+import verification/obligation/lean_kernel_boundary
+
+## The committed measured extraction (CI-reproducible).
+let FixturePath =
+  currentSourcePath().parentDir().parentDir() / "fixtures" / "rust" /
+    "axiom_f64_probe" / "axiom_f64_probe.llbc"
+let fixturePresent = fileExists(FixturePath)
+
+proc repoRoot(): string =
+  absolutePath("../..", currentSourcePath().parentDir)
+
+let
+  RepoRoot = repoRoot()
+  lakePresent = findExe("lake").len > 0
+  leanProjectBuilt = fileExists(RepoRoot / "proofs" / ".lake" / "build" /
+    "lib" / "lean" / "IR" / "AxiomIRExpr.olean")
+  z3Present = findExe("z3").len > 0 or
+    fileExists(getHomeDir() / ".local" / "bin" / "z3")
+
+if not fixturePresent:
+  echo "SKIP: measured f64 probe fixture not found at " & FixturePath &
+    " - inline canonical-level suites still run (explicit skip, not a failure)"
+if not (lakePresent and leanProjectBuilt):
+  echo "SKIP: lake/proofs/.lake unavailable - INV-4 differential suites skip (environment, not a failure)"
+if not z3Present:
+  echo "SKIP: z3 not found - SMT semantics suites skip (environment, not a failure)"
+
+# ---------------------------------------------------------------------------
+# The exact IEEE-754 binary64 finiteness boundaries (the semantics under test)
+# ---------------------------------------------------------------------------
+
+const
+  BitsPosZero = 0x0000000000000000'u64          # +0.0
+  BitsNegZero = 0x8000000000000000'u64          # -0.0
+  BitsSubnormalMin = 0x0000000000000001'u64     # smallest positive subnormal
+  BitsSubnormalMax = 0x000FFFFFFFFFFFFF'u64     # largest subnormal
+  BitsOne = 0x3FF0000000000000'u64              # 1.0
+  BitsMaxFinite = 0x7FEFFFFFFFFFFFFF'u64        # largest finite (+)
+  BitsMaxFiniteNeg = 0xFFEFFFFFFFFFFFFF'u64     # largest finite magnitude (-)
+  BitsPosInf = 0x7FF0000000000000'u64           # +infinity
+  BitsNegInf = 0xFFF0000000000000'u64           # -infinity
+  BitsQNaN = 0x7FF8000000000000'u64             # quiet NaN
+  BitsSNaN = 0x7FF0000000000001'u64             # signaling NaN
+  BitsNegQNaN = 0xFFF8000000000000'u64          # negative quiet NaN
+  BitsMaxPattern = 0xFFFFFFFFFFFFFFFF'u64       # all ones (NaN)
+
+# (name, bit pattern, expected is_finite)
+const FiniteCases = [
+  ("+0.0", BitsPosZero, true),
+  ("-0.0", BitsNegZero, true),
+  ("smallest subnormal", BitsSubnormalMin, true),
+  ("largest subnormal", BitsSubnormalMax, true),
+  ("1.0", BitsOne, true),
+  ("max finite (+)", BitsMaxFinite, true),
+  ("max finite (-)", BitsMaxFiniteNeg, true),
+  ("smallest negative normal", 0x8010000000000000'u64, true)
+]
+
+const NonFiniteCases = [
+  ("+infinity", BitsPosInf, false),
+  ("-infinity", BitsNegInf, false),
+  ("quiet NaN", BitsQNaN, false),
+  ("signaling NaN", BitsSNaN, false),
+  ("negative quiet NaN", BitsNegQNaN, false),
+  ("all-ones pattern", BitsMaxPattern, false)
+]
+
+# The exact lowering the lane produces (mirrors rustF64IsFinitePredicate).
+func expectedFinitePredicate(x: IRExpr): IRExpr {.raises: [].} =
+  let boolT = irTypeBool()
+  func ltU(a, b: IRExpr): IRExpr {.raises: [].} =
+    IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: a, binRhs: b)
+  let posFinite = ltU(x, irLit(cast[int64](0x7FF0000000000000'u64)))
+  let signClear = ltU(x, irLitU64(0x8000000000000000'u64))
+  let negBelow = ltU(x, irLitU64(0xFFF0000000000000'u64))
+  let negFinite = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+                   unaryArg: signClear),
+    binRhs: negBelow)
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posFinite,
+         binRhs: negFinite)
+
+proc z3Query(patternBits: uint64; expected: bool): string =
+  ## One SMT query: x = <pattern> implies the lowered predicate equals the
+  ## expected boolean. The caller checks that z3 reports `unsat` for the
+  ## NEGATED claim (i.e. the predicate is correct at this pattern).
+  let bv = irTypeBitVec64()
+  let pred = rustF64IsFinitePredicate(irVar("x", bv))
+  let hex = "#x" & toHex(cast[int64](patternBits), 16)
+  let want = if expected: "#x0000000000000001" else: "#x0000000000000000"
+  result = "(set-logic QF_BV)\n"
+  result.add("(declare-fun x () (_ BitVec 64))\n")
+  result.add("(define-fun is_finite_f ((x (_ BitVec 64))) (_ BitVec 64)\n")
+  result.add("  (ite " & irExprToSmt(pred) &
+    " #x0000000000000001 #x0000000000000000))\n")
+  result.add("(assert (= x " & hex & "))\n")
+  # Negated claim: the predicate DISAGREES with the expected value.
+  result.add("(assert (not (= (is_finite_f x) " & want & ")))\n")
+  result.add("(check-sat)\n")
+
+proc runZ3(script: string): string =
+  let z3 = (if findExe("z3").len > 0: findExe("z3")
+            else: getHomeDir() / ".local" / "bin" / "z3")
+  let path = getTempDir() / ("axiom_f64_isfinite_" & $getCurrentProcessId() &
+    ".smt2")
+  writeFile(path, script)
+  try:
+    let (outp, code) = execCmdEx(quoteShell(z3) & " " & quoteShell(path))
+    if code != 0: return "z3-exit-" & $code & ": " & outp
+    outp.strip()
+  finally:
+    try: removeFile(path)
+    except CatchableError: discard
+
+# ---------------------------------------------------------------------------
+# Suite 1: the exact predicate lowering (pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.9 - the IEEE-754 is_finite predicate lowering":
+
+  test "the predicate is the exact exponent-bits test over the token domain":
+    let bv = irTypeBitVec64()
+    let x = irVar("x", bv)
+    let pred = rustF64IsFinitePredicate(x)
+    # Structure: or(x < 0x7FF0..., and(not(x < 2^63), x < 0xFFF0...))
+    check pred.kind == irBinOp
+    check pred.binOp == boOr
+    check pred.typ != nil and pred.typ.kind == irtBool
+    let smt = irExprToSmt(pred)
+    check smt == "(or (bvult x #x7FF0000000000000) (and (not (bvult x " &
+      "#x8000000000000000)) (bvult x #xFFF0000000000000)))"
+    # The lowering must be IDENTICAL to the reference shape used by the
+    # Lean extractor (byte agreement is what INV-4 measures).
+    check canonicalizePredicate(pred) ==
+      canonicalizePredicate(expectedFinitePredicate(x))
+
+  test "SMT semantics: finite values are finite; Inf/NaN are not (real z3)":
+    if not z3Present:
+      skip()
+    for (name, bits, expected) in FiniteCases:
+      let outp = runZ3(z3Query(bits, expected))
+      check outp == "unsat"
+    for (name, bits, expected) in NonFiniteCases:
+      let outp = runZ3(z3Query(bits, expected))
+      check outp == "unsat"
+
+  test "SMT negative control: a WRONG expected value is SAT (not vacuous)":
+    if not z3Present:
+      skip()
+    # +inf is NOT finite: asserting that it IS finite must be SAT.
+    let badFinite = z3Query(BitsPosInf, true)
+    check runZ3(badFinite) == "sat"
+    # 0.0 IS finite: asserting that it is NOT finite must be SAT.
+    let badInf = z3Query(BitsPosZero, false)
+    check runZ3(badInf) == "sat"
+
+# ---------------------------------------------------------------------------
+# Suite 2: spec grammar - `is_finite(...)` admitted only on f64
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.9 - spec grammar is_finite(<f64 term>)":
+
+  let f = rustF64Type()
+  let envF = @[(name: "x", ty: f)]
+
+  test "is_finite(x) parses to the exact predicate on an f64 operand":
+    let r = parseClosedSpecPost("is_finite(x)", envF, rustBoolType())
+    check r.ok
+    check r.isProp
+    check r.sort.kind == rtyBool
+    check canonicalizePredicate(r.expr) ==
+      canonicalizePredicate(rustF64IsFinitePredicate(irVar("x",
+        irTypeBitVec64())))
+
+  test "is_finite composes with ==, !=, !, &&, || and parentheses":
+    check parseClosedSpecPost("result == is_finite(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("result != is_finite(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("!is_finite(x)", envF, rustBoolType()).ok
+    check parseClosedSpecPost("is_finite(x) && result", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_finite(x) || is_finite(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("(is_finite(x))", envF, rustBoolType()).ok
+    check parseClosedSpecPost("is_finite( (x) )", envF,
+      rustBoolType()).ok
+
+  test "is_finite on a non-f64 operand fails closed":
+    let envU64 = @[(name: "x", ty: rustU64Type())]
+    let envBool = @[(name: "x", ty: rustBoolType())]
+    check not parseClosedSpecPost("is_finite(x)", envU64,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_finite(x)", envBool,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_finite(1)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_finite(true)", envF,
+      rustBoolType()).ok
+    # `result` typed f64 IS a valid is_finite operand (the postcondition's
+    # result place carries the subject's f64 return type).
+    check parseClosedSpecPost("is_finite(result)", envF, f).ok
+    # but with a non-f64 result type it fails closed
+    check not parseClosedSpecPost("is_finite(result)", envF,
+      rustBoolType()).ok
+    # unknown identifier / malformed call shapes
+    check not parseClosedSpecPost("is_finite(y)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_finite(x", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_finite()", envF,
+      rustBoolType()).ok
+
+  test "still-unsupported float operations fail closed in specs":
+    check not parseClosedSpecPost("result < x", envF, f).ok
+    check not parseClosedSpecPost("result <= x", envF, f).ok
+    check not parseClosedSpecPost("result + x == x", envF, f).ok
+    check not parseClosedSpecPost("result == 0", envF, f).ok
+    check not parseClosedSpecPost("is_nan(x)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_infinite(x)", envF,
+      rustBoolType()).ok
+    # bitwise identity equality is UNCHANGED by this slice
+    check parseClosedSpecPost("result == x", envF, f).ok
+    check parseClosedSpecPost("result != x", envF, f).ok
+    check not parseClosedSpecPost("result == x", envF,
+      rustU64Type()).ok
+
+# ---------------------------------------------------------------------------
+# Suite 3: canonical-level is_finite rvalue (pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.9 - canonical rrvIsFinite + wire codec":
+
+  proc mkCanonical(rv: RustRvalue): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvIsFinite round-trips through the wire (tag 0x28, additive)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsFinite,
+      finiteOperand: RustOperand(kind: ropCopy, place: "x")))
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    # the new tag is present and every pre-existing tag is unchanged: the
+    # wire is a pure additive extension (version stays 3)
+    check w.bytes.len > 0
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvIsFinite
+    check dec.canonical.body[0].rvalue.finiteOperand.place == "x"
+    # re-encode must be byte-stable
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "an unknown rvalue tag is rejected fail-closed by the decoder":
+    let c = mkCanonical(RustRvalue(kind: rrvIsFinite,
+      finiteOperand: RustOperand(kind: ropCopy, place: "x")))
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    # flip the rvalue tag slot to an unknown tag (0x7F) - find the first
+    # aligned 8-byte slot whose low byte is 0x28
+    var buf = w.bytes
+    var flipped = false
+    for i in 0 ..< buf.len:
+      if buf[i] == 0x28'u8 and (i mod 8) == 0:
+        buf[i] = 0x7F'u8
+        flipped = true
+        break
+    check flipped
+    let dec = deserializeCanonicalWire(buf)
+    check not dec.ok
+    check dec.error == rweUnsupportedKind
+
+  test "rrvIsFinite derivation yields the exact predicate (Nim leg)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsFinite,
+      finiteOperand: RustOperand(kind: ropCopy, place: "x")))
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    # bool return whose body is a Prop -> embedded as ite(prop, 1, 0)
+    check der.body.kind == irIf
+    check canonicalizePredicate(der.body.ifCond) ==
+      canonicalizePredicate(rustF64IsFinitePredicate(irVar("x",
+        irTypeBitVec64())))
+
+  test "is_finite on a non-f64 operand is refused by the derivation":
+    let c = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustU64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvIsFinite,
+            finiteOperand: RustOperand(kind: ropCopy, place: "x"))),
+        RustStmt(kind: rskReturn)
+      ])
+    let der = rustCanonicalToIr(c)
+    check not der.ok
+    check der.error.contains("is_finite on non-f64 operand")
+
+# ---------------------------------------------------------------------------
+# Suite 4: the closed-template renderer for an is_finite subject
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.9 - closed-template Lean obligation rendering":
+
+  let c = RustCanonical(
+    modulePath: "synth",
+    sourceIdentity: "src/lib.rs:1:0-1:1",
+    funcName: "is_finite_f",
+    returnPlace: "_0",
+    failureMode: rfmNoneObserved,
+    params: @[RustParam(name: "x", ty: rustF64Type())],
+    retType: rustBoolType(),
+    body: @[
+      RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvIsFinite,
+          finiteOperand: RustOperand(kind: ropCopy, place: "x"))),
+      RustStmt(kind: rskReturn)
+    ])
+
+  test "renders the closed template family with the exact predicate":
+    let post = parseClosedSpecPost("result == is_finite(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(c, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+    check r.leanSource.contains(
+      "def is_finite_f : Int \u2192 Int :=")
+    check r.leanSource.contains(
+      "(if ((x < 9218868437227405312) \u2228 (\u00AC (x < 9223372036854775808) \u2227 " &
+      "(x < 18442240474082181120))) then 1 else 0)")
+    check r.leanSource.contains(
+      "\u2200 (x : Int), ((0 \u2264 x) \u2227 (x \u2264 18446744073709551615)) \u2192")
+    check r.leanSource.endsWith("  unfold is_finite_f\n  omega\n")
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+
+  test "the is_finite predicate itself is a rendered spec postcondition":
+    let post = parseClosedSpecPost("is_finite(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(c, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+
+# ---------------------------------------------------------------------------
+# Suite 4b: regression - lowerPostconditionToLean renders u64-domain literals
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.9 - regression: spec lowering renders u64-domain literals":
+
+  test "lowerPostconditionToLean renders litU64 as its unsigned decimal value":
+    # The v1.2 two-part literal form: a u64-domain literal carries litVal=0
+    # and litU64=<value>. The spec lowering must render the unsigned value,
+    # never the zeroed signed litVal (that was a silent mis-render).
+    let bv = irTypeBitVec64()
+    let big = irLitU64(0xFFF0000000000000'u64)  # 18442240474082181120
+    let post = irEq(irVar("result", bv),
+      IRExpr(kind: irIf, ifCond: irBinOp(boLtU, irVar("x", bv), big),
+             ifThen: irLit(1), ifElse: irLit(0), typ: bv))
+    let names = toHashSet(["x"])
+    let lowered = lowerPostconditionToLean(post, "f",
+      @[RustParam(name: "x", ty: rustF64Type())], names)
+    check lowered.contains("18442240474082181120")
+    check not lowered.contains("< 0")
+
+  test "lowerPostconditionToLean renders a signed-domain literal unchanged":
+    let bv = irTypeBitVec64()
+    let post = irEq(irVar("result", bv), irLit(42'i64))
+    let lowered = lowerPostconditionToLean(post, "f",
+      @[RustParam(name: "x", ty: rustF64Type())], toHashSet(["x"]))
+    check lowered.contains("42")
+
+# ---------------------------------------------------------------------------
+# Suite 5: the committed measured fixture (producer end-to-end)
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.9 - measured charon 0.1.281 fixture (f64::is_finite)":
+
+    let f = parseLlbcFile(FixturePath)
+    check f.ok
+
+    test "is_finite_f: the intrinsic Call lowers to rrvIsFinite":
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::is_finite_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 1
+        check r.canonical.retType.kind == rtyBool
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawFinite = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvIsFinite:
+            sawFinite = true
+            check s.rvalue.finiteOperand.kind in {ropCopy, ropMove}
+        check sawFinite
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "is_nan_f: the is_nan intrinsic Call still fails closed":
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::is_nan_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("statement kind 'Call'")
+      check r.reason.contains("is_finite")
+
+    test "is_finite_then_id: the admitted Call does not rescue a float-literal Switch":
+      # The measured `if x.is_finite() { x } else { 0.0 }` body: the Call is
+      # admitted, then the Switch collapse rejects the float constant 0.0
+      # (float literals remain outside the closed grammar) - the honest
+      # fail-closed boundary of this slice.
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_finite_then_id")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+
+    test "is_finite_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_finite_f")
+      check r.ok
+      let verdict = runRustExtractionAgreement(r.canonical,
+        projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
+
+    test "is_finite_f obligation renders and the differential agrees":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_finite_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_finite(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check rustTemplateInFamily(rend.leanSource)
+      check rend.leanSource.contains("def is_finite_f : Int \u2192 Int :=")
+
+# ---------------------------------------------------------------------------
+# Suite 6: the produced Lean artifact is kernel-checked (real Lean, gated)
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.9 - real Lean kernel check of the rendered artifact":
+
+    test "the rendered is_finite_f obligation is accepted by the Lean kernel":
+      # The honest spec for `is_finite_f(x)`: result == is_finite(x). The
+      # body lowers to ite(is_finite(x), 1, 0) and the spec's RHS lowers to
+      # the SAME ite, so after `unfold` the goal is reflexivity - omega
+      # closes it. This is the lane-wiring proof, not a semantic claim
+      # about specific bit patterns (those are covered by the SMT suite).
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_finite_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_finite(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: the false spec 'result == true' is NOT proved":
+      # `result == true` is false for +inf/-inf/NaN inputs; the Lean kernel
+      # (omega) must REFUSE it - the lane never vacuously accepts.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_finite_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == true",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk

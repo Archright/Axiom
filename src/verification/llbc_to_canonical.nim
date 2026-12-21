@@ -24,6 +24,12 @@ axiomLayer "infrastructure"
 ##                             bool (1, unsigned) — via LLBC type interning
 ##                             {"Deduplicated": id} / {"Value": [id, ty]}
 ##
+##   ADMITTED (v1.9, issue #984) exactly ONE Call shape: the measured
+##                                `f64::is_finite` intrinsic call (LLBC Call to
+##                                the opaque core::f64::<impl f64>::is_finite,
+##                                one f64 argument, bool destination) - lowered
+##                                to RustRvalueKind.rrvIsFinite; see
+##                                docs/spec/rust_certified_subset.md section 1 v1.9.
 ##   REJECTED (fail-closed)    every other statement kind (SwitchInt, Call,
 ##                             Loop, Drop, Abort, UnwindResume at body level,
 ##                             …), every other rvalue/operand kind, every
@@ -170,6 +176,11 @@ type
       ## translated.trait_impls (trait impl metadata for Impl{Trait: i}
       ## name-path elements, issue #983; the array INDEX is the trait impl
       ## id, cross-checked against the entry's own def_id)
+    funDecls: JsonNode
+      ## translated.fun_decls - callee registry for the v1.9 Call admission
+      ## (issue #984): a `Regular{kind: {Fun: i}}` target resolves through
+      ## this array and is admitted ONLY when fun_decls[i] is the measured
+      ## opaque intrinsic core::f64::<impl f64>::is_finite.
     ownerTypes: Table[int, JsonNode]
       ## (Q11) The impl-OWNER type definitions, collected from
       ## translated.item_names ONLY — the name-path intern list serialized
@@ -252,6 +263,8 @@ type
     ## Walking state for one function body (explicit, no closures over var).
     localNames: Table[int, string]
     interns: LlbcInternTables
+    funDecls: JsonNode
+    typeDecls: JsonNode
     c: RustCanonical
     pending: PendingAdd
     assigned: seq[string]
@@ -1678,6 +1691,157 @@ func decodeAssert(w: var StmtWalker; node: JsonNode): Err =
   w.pending.assertSeen = true
   okErr()
 
+func calleeNameIdent(elem: JsonNode): string =
+  ## The Ident segment string of one name-path element ("" when the element
+  ## is not the measured {Ident: [str, disambiguator]} shape).
+  if elem.isNil or elem.kind != JObject or soleKey(elem) != "Ident":
+    return ""
+  let ident = jField(elem, "Ident")
+  if ident.isNil or ident.kind != JArray or ident.elems.len != 2 or
+      ident.elems[0].isNil or ident.elems[0].kind != JString:
+    return ""
+  ident.elems[0].str
+
+func decodeTypeIsF64(tref: JsonNode; interns: LlbcInternTables;
+                     typeDecls: JsonNode): bool =
+  let (e, ty) = decodeTypeRef(tref, interns, typeDecls)
+  e.err == rceNone and ty.kind == rtyFloat
+
+func isInherentF64ImplElem(elem: JsonNode; interns: LlbcInternTables;
+                           typeDecls: JsonNode): bool =
+  ## The measured inherent-impl name-path element for `impl f64`:
+  ##   {Impl: {Ty: {kind: "InherentImplBlock", skip_binder: <f64 type ref>}}}
+  ## (charon 0.1.281, f64 probe: core::f64::<impl f64>::is_finite).
+  if soleKey(elem) != "Impl": return false
+  let implObj = jField(elem, "Impl")
+  if soleKey(implObj) != "Ty": return false
+  let ty = jField(implObj, "Ty")
+  if ty.isNil or ty.kind != JObject: return false
+  if jStr(jField(ty, "kind"), "") != "InherentImplBlock": return false
+  decodeTypeIsF64(jField(ty, "skip_binder"), interns, typeDecls)
+
+func isCoreF64IsFiniteCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## The ONE opaque std intrinsic the v1.9 Call admission recognizes
+  ## (issue #984): core::f64::<impl f64>::is_finite. Measured charon 0.1.281
+  ## name path: [Ident core, Ident f64, Impl{Ty InherentImplBlock f64},
+  ## Ident is_finite], body "Opaque" (the pinned toolchain's own definition -
+  ## never a user body that we would silently ignore) and the measured
+  ## signature (safe Rust ABI, non-variadic, inputs=[F64], output=Bool).
+  ## Every other callee is rejected fail-closed by the caller.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], w.interns, w.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != "is_finite": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque":
+    return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 1:
+    return false
+  if not decodeTypeIsF64(inputs.elems[0], w.interns, w.typeDecls):
+    return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyBool
+
+func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
+  ## v1.9 (issue #984): the ONLY admitted `Call` statement - the measured
+  ## intrinsic call `x.is_finite()` (charon 0.1.281, f64 probe):
+  ##   Call { call: { func: Regular{kind: Fun <i>, generics: <all empty>},
+  ##                  args: [<one Move/Copy operand of f64 type>],
+  ##                  dest: <bool local place>, safety: Inherit },
+  ##          on_unwind: [UnwindResume] }
+  ## where fun_decls[i] is the opaque core::f64::<impl f64>::is_finite. It
+  ## lowers to rrvIsFinite(operand). EVERY other Call (any other callee,
+  ## arity, generic arguments, safety, unwind shape) stays fail-closed with
+  ## the historical "statement kind 'Call'" reason prefix.
+  if w.pending.active:
+    return malformed("Call between the checked-add tuple assign and its " &
+      "overflow assert/extraction")
+  let notAdmitted = "statement kind 'Call' outside the closed v1 grammar " &
+    "(the only admitted call is the opaque intrinsic " &
+    "core::f64::<impl f64>::is_finite on one f64 operand; never silently " &
+    "dropped): "
+  if node.isNil or node.kind != JObject:
+    return malformed("malformed Call payload")
+  let onUnwind = jField(node, "on_unwind")
+  if not onUnwind.isNil:
+    let unwindSts = jField(onUnwind, "statements")
+    if onUnwind.kind != JObject or unwindSts.isNil or unwindSts.kind != JArray:
+      return malformed("malformed on_unwind block")
+    for i in 0 ..< unwindSts.elems.len:
+      let stKindNode = jField(unwindSts.elems[i], "kind")
+      if stKindNode.isNil or stKindNode.kind != JString or
+          stKindNode.str != "UnwindResume":
+        return unsupported(notAdmitted & "unwind handler statement " &
+          shapeName(stKindNode) & " outside the measured shape")
+  let callPayload = jField(node, "call")
+  if callPayload.isNil or callPayload.kind != JObject:
+    return malformed("Call without call payload")
+  let funcNode = jField(callPayload, "func")
+  let regular = jField(funcNode, "Regular")
+  if funcNode.isNil or funcNode.kind != JObject or regular.isNil or
+      regular.kind != JObject:
+    return unsupported(notAdmitted & "target form " & shapeName(funcNode))
+  let gen = jField(regular, "generics")
+  if gen.isNil or gen.kind != JObject:
+    return malformed("Call target without generics object")
+  for k in ["regions", "types", "const_generics", "trait_refs"]:
+    let arr = jField(gen, k)
+    if arr.isNil or arr.kind != JArray:
+      return malformed("Call target generics '" & k & "' is not an array")
+    if arr.elems.len > 0:
+      return unsupported(notAdmitted & "non-empty generic argument '" & k & "'")
+  let calleeKind = jField(regular, "kind")
+  if soleKey(calleeKind) != "Fun":
+    return unsupported(notAdmitted & "callee " & shapeName(calleeKind))
+  let idx = jIdx(jField(calleeKind, "Fun"))
+  if idx < 0 or w.funDecls.isNil or w.funDecls.kind != JArray or
+      idx >= w.funDecls.elems.len:
+    return malformed("Call callee Fun index " & $idx & " outside fun_decls")
+  if not isCoreF64IsFiniteCallee(w, w.funDecls.elems[idx]):
+    return unsupported(notAdmitted & "target fun_decls[" & $idx &
+      "] is not core::f64::<impl f64>::is_finite")
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    return unsupported(notAdmitted & "safety '" & safety & "'")
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 1:
+    return unsupported(notAdmitted & "argument count outside the measured " &
+      "one-f64-argument shape")
+  let argNode = args.elems[0]
+  let (ae, argOp) = decodeOperand(argNode, w.localNames, w.interns)
+  if ae.err != rceNone: return ae
+  let argPayload = jField(argNode, soleKey(argNode))
+  let argTyRef = jField(argPayload, "ty")
+  if argTyRef.isNil:
+    return malformed("Call argument without a type annotation")
+  if not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
+    return unsupported(notAdmitted & "argument type is not f64")
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, w.localNames)
+  if de.err != rceNone: return de
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    return malformed("Call destination without a type annotation")
+  let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+  if dte.err != rceNone:
+    return malformed("Call destination type: " & dte.reason)
+  if destTy.kind != rtyBool:
+    return unsupported(notAdmitted & "destination type is not bool")
+  emitAssign(w, dest, RustRvalue(kind: rrvIsFinite, finiteOperand: argOp))
+
 func decodeOne(w: var StmtWalker; st: JsonNode): Err =
   let kindNode = jField(st, "kind")
   if kindNode.isNil:
@@ -1725,6 +1889,8 @@ func decodeOne(w: var StmtWalker; st: JsonNode): Err =
       decodeAssign(w, payload.elems[0], payload.elems[1])
     of "Assert":
       decodeAssert(w, jField(kindNode, "Assert"))
+    of "Call":
+      decodeCallStmt(w, jField(kindNode, "Call"))
     else:
       unsupported("statement kind '" & key &
         "' outside the closed v1 grammar (never silently dropped)")
@@ -1732,12 +1898,13 @@ func decodeOne(w: var StmtWalker; st: JsonNode): Err =
     malformed("malformed statement kind " & shapeName(kindNode))
 
 func walkStatements(sts: JsonNode; localNames: Table[int, string];
-                    interns: LlbcInternTables; c: var RustCanonical): Err =
+                    ctx: LlbcDeclCtx; c: var RustCanonical): Err =
   ## Single pass over the body statements; runs the collapse state machine;
   ## rejects every unrecognized kind with a naming reason.
   if sts.isNil or sts.kind != JArray:
     return malformed("body without statements array")
-  var w = StmtWalker(localNames: localNames, interns: interns, c: c,
+  var w = StmtWalker(localNames: localNames, interns: ctx.interns,
+                     funDecls: ctx.funDecls, typeDecls: ctx.typeDecls, c: c,
                      pending: PendingAdd(), assigned: @[])
   for i in 0 ..< sts.elems.len:
     let e = decodeOne(w, sts.elems[i])
@@ -2469,7 +2636,7 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
       result.reason = collapseErr.reason
       return
   else:
-    let walkErr = walkStatements(bodyStmts, localNames, ctx.interns, c)
+    let walkErr = walkStatements(bodyStmts, localNames, ctx, c)
     if walkErr.err != rceNone:
       result.error = walkErr.err
       result.reason = walkErr.reason
@@ -2694,6 +2861,7 @@ func buildDeclCtx(translated: JsonNode;
   ctx.typeDecls = jField(translated, "type_decls")
   ctx.traitDecls = jField(translated, "trait_decls")
   ctx.traitImpls = jField(translated, "trait_impls")
+  ctx.funDecls = jField(translated, "fun_decls")
   ctx
 
 func funDecls(translated: JsonNode): JsonNode =
