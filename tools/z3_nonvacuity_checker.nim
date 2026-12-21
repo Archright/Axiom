@@ -1,5 +1,5 @@
 import std/[os, strutils, sequtils, options]
-import core/gate/gate_to_smt
+import cli/shared/nonvacuity_solver
 import core/ir/ir_types
 
 proc isIdentChar*(ch: char): bool {.raises: [].} =
@@ -286,7 +286,7 @@ proc checkGateNonVacuity*(gateFile: string): bool {.raises: [IOError].} =
     echo "[NON-VACUITY] Gate uses withGate pattern - structurally valid"
 
   let ir = parseGateToIR(content)
-  return verifyNonVacuity(ir)
+  return verifyNonVacuityViaPool(ir)
 
 when isMainModule:
   let gateFile = paramStr(1)

@@ -6,7 +6,7 @@ import core/axiom_pragmas
 import core/trusted/solver_invocation
 import core/trusted/replay_engine
 import core/results
-import verification/solver/z3_pool
+import verification/solver/provers
 
 func parseZ3Outcome(raw: string): string {.raises: [].} =
   ## Replay outcome is the solver's own response and nothing more. A replay
@@ -16,7 +16,7 @@ func parseZ3Outcome(raw: string): string {.raises: [].} =
 
 proc z3InvokeAdapter(smt: string; t: int): Result[string, string] {.raises: [], axiomDecision(id = "DECISION-0661", reason = "Bridge the replay runner to the Z3 CLI subprocess; wraps z3ExecPersistent with outcome parsing", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v33").} =
   var cd, td: string
-  let res = z3ExecPersistent(smt, t,
+  let res = z3ExecViaPool(smt, t,
     canonicalEnvelopeDigest = cd, transportPayloadDigest = td)
   if res.isErr():
     return err(res.error())

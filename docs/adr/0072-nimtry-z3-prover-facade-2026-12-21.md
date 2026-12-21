@@ -62,9 +62,9 @@ merging clearances are the non-closure core and consumer files.
    - `src/core/gate/gate_to_smt.nim` removes its direct `z3ExecPersistent`
      call and its `verification/solver/z3_pool` import; `runZ3WithQuery` and
      `verifyNonVacuity` now require an injected query closure.
-   - A presentation-layer adapter module added by the companion PR binds that
-     core closure contract to the approved prover facade, and
-     `tools/z3_nonvacuity_checker.nim` passes that closure to
+   - `src/cli/shared/nonvacuity_solver.nim` provides the presentation-layer
+     adapter from the core closure contract to the approved `provers`
+     facade, and `tools/z3_nonvacuity_checker.nim` passes that closure to
      `verifyNonVacuityViaPool`.
 
 Because closure members may not import non-closure modules without a human

@@ -19,7 +19,7 @@ import core/axiom_pragmas
 import core/results
 import ../../core/trusted/env_access
 import infrastructure/logging_facade
-import ../solver/z3_pool
+import ../solver/provers
 # axiomIoBoundary
 
 # ─── Constants ──────────────────────────────────────────────────────────────
@@ -211,7 +211,7 @@ proc counterExampleCheck*(proposition: string): GateResult {.axiomEffect: IOEffe
 (check-sat)
 """
   var healCanonicalDigest, healTransportDigest: string
-  let z3Result = z3ExecPersistent(smtQuery, timeoutMs = 5000,
+  let z3Result = z3ExecViaPool(smtQuery, timeoutMs = 5000,
     canonicalEnvelopeDigest = healCanonicalDigest, transportPayloadDigest = healTransportDigest)
   if z3Result.isOk:
     let output = z3Result.get().strip()

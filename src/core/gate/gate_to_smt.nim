@@ -4,9 +4,11 @@ import std/[strutils, sequtils]
 import core/axiom_pragmas
 import core/ir/ir_types
 import core/results
-import verification/solver/z3_pool
 
 const NonVacuityTimeoutMs* = 30_000
+
+type
+  Z3QueryFn* = proc(query: string; timeoutMs: int): Result[string, string] {.closure, gcsafe, raises: [].}
 
 func smtSymbol*(name: string): string {.raises: [].} =
   if name.len == 0:
@@ -110,15 +112,14 @@ func gateToSmtLib2*(ir: AxiomIRNode): string {.raises: [].} =
   result.add("(assert (not (= |result| 0)))\n")
   result.add("(check-sat)\n")
 
-proc runZ3WithQuery*(query: string; timeoutMs: int = NonVacuityTimeoutMs):
+proc runZ3WithQuery*(query: string; timeoutMs: int; z3Query: Z3QueryFn):
     Result[string, string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect], raises: [].} =
-  var gateCanonicalDigest, gateTransportDigest: string
-  z3ExecPersistent(query, timeoutMs,
-    canonicalEnvelopeDigest = gateCanonicalDigest, transportPayloadDigest = gateTransportDigest)
+  ## Run a solver query through the injected RL-14.10 prover closure.
+  z3Query(query, timeoutMs)
 
-proc verifyNonVacuity*(ir: AxiomIRNode): bool {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+proc verifyNonVacuity*(ir: AxiomIRNode; z3Query: Z3QueryFn): bool {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   let smtQuery = gateToSmtLib2(ir)
-  let z3Result = runZ3WithQuery(smtQuery)
+  let z3Result = runZ3WithQuery(smtQuery, NonVacuityTimeoutMs, z3Query)
   if z3Result.isOk:
     let output = z3Result.get().strip().toLowerAscii()
     return output == "sat" or output.startsWith("sat ") or output.startsWith("sat\n")
