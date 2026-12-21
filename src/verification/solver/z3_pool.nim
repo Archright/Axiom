@@ -855,171 +855,117 @@ func telemetryTransportOf(raw: string): string {.raises: [].} =
   ## it is not worth an s-expression parser in the trusted layer).
   result = if solverStreamHasErrorResponse(raw): "error-response" else: ""
 
-proc z3ExecPersistent*(query: string; timeoutMs: int; desiredWorkers: int = 1; enableProofs: bool = false; queryType: string = "unknown"; cegarIters: int = 0;
-    canonicalEnvelopeDigest: var string; transportPayloadDigest: var string): Result[string, string] {.gcsafe, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
-  ## `timeoutMs` is ADVISORY and is never read: neither here (the read deadline
-  ## is the fixed `z3SafetyNetMs` liveness backstop, not the caller's value) nor
-  ## by `buildZ3QueryEnvelope`, which projects every emitted option from the one
-  ## pinned set in `core/trusted/solver_invocation` (`z3DeterministicBudget` for
-  ## `:rlimit`, `z3SafetyNetMs` for `:timeout`). A caller-supplied value
-  ## therefore cannot change the bytes handed to Z3, the recorded
-  ## `solverOptionsDigest`, or the telemetry row. Wiring it in would make the
-  ## answer depend on host speed, which `canonical_projection` forbids. The
-  ## parameter is retained for call-site stability only (issue #347).
-  let startMs = epochMilliseconds()
-  var z3Result: Result[string, string]
+proc z3FinalizeTelemetry(workerIdx: int; startMs: int64;
+    z3Result: Result[string, string]; payload, queryType,
+    canonicalEnvelopeDigest: string; cegarIters: int;
+    transportPayloadDigest: var string) {.gcsafe, raises: [],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  # Per-query exclusive lease release: runs on every exit path - success,
+  # large-payload bypass, parse/pool error, read deadline, restart, and
+  # any exception - so a worker can never stay leased after its query ends.
   var resultStatus = "unknown"
   var transportError = ""
-  var payload: string
-  var workerIdx = -1
-
-  defer:
-    # Per-query exclusive lease release: runs on every exit path — success,
-    # large-payload bypass, parse/pool error, read deadline, restart, and
-    # any exception — so a worker can never stay leased after its query ends.
-    if workerIdx >= 0:
-      releaseZ3WorkerLease(workerIdx)
-    let timeMs = int(epochMilliseconds() - startMs)
-    var memoryMb = 0
-    try:
-      if workerIdx >= 0 and workerIdx < z3Manager().pool.workers.len:
-        memoryMb = getWorkerPeakMemoryMb(z3Manager().pool.workers[workerIdx])
-    except CatchableError:
-      discard  # Safe: cleanup operation, failure acceptable  # axiom:best-effort(ioboundary catch)
-    if z3Result.isOk():
-      let raw = z3Result.get()
-      resultStatus = telemetryResultOf(raw)
-      transportError = telemetryTransportOf(raw)
+  if workerIdx >= 0:
+    releaseZ3WorkerLease(workerIdx)
+  let timeMs = int(epochMilliseconds() - startMs)
+  var memoryMb = 0
+  try:
+    if workerIdx >= 0 and workerIdx < z3Manager().pool.workers.len:
+      memoryMb = getWorkerPeakMemoryMb(z3Manager().pool.workers[workerIdx])
+  except CatchableError:
+    discard  # Safe: cleanup operation, failure acceptable  # axiom:best-effort(ioboundary catch)
+  if z3Result.isOk():
+    let raw = z3Result.get()
+    resultStatus = telemetryResultOf(raw)
+    transportError = telemetryTransportOf(raw)
+  else:
+    let errLower = z3Result.error().toLowerAscii()
+    if errLower.contains("deadline") or errLower.contains("timeout"):
+      resultStatus = "timeout"
     else:
-      let errLower = z3Result.error().toLowerAscii()
-      if errLower.contains("deadline") or errLower.contains("timeout"):
-        resultStatus = "timeout"
-      else:
-        resultStatus = "error"
-    transportPayloadDigest = sha256Hex(payload)
-    let record = Z3TelemetryRecord(
-      ts: now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'"),
-      queryType: queryType,
-      rlimit: z3DeterministicBudget,
-      result: resultStatus,
-      transportError: transportError,
-      timeMs: timeMs,
-      memoryMb: memoryMb,
-      cegarIters: cegarIters,
-      baseCaseResult: "",
-      stepCaseResult: "",
-      canonicalEnvelopeDigest: canonicalEnvelopeDigest,
-      transportPayloadDigest: transportPayloadDigest
-    )
-    try: appendZ3Telemetry(record)
-    except CatchableError: discard  # telemetry is non-critical  # axiom:best-effort(ioboundary catch)
+      resultStatus = "error"
+  transportPayloadDigest = sha256Hex(payload)
+  let record = Z3TelemetryRecord(
+    ts: now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+    queryType: queryType,
+    rlimit: z3DeterministicBudget,
+    result: resultStatus,
+    transportError: transportError,
+    timeMs: timeMs,
+    memoryMb: memoryMb,
+    cegarIters: cegarIters,
+    baseCaseResult: "",
+    stepCaseResult: "",
+    canonicalEnvelopeDigest: canonicalEnvelopeDigest,
+    transportPayloadDigest: transportPayloadDigest
+  )
+  try: appendZ3Telemetry(record)
+  except CatchableError: discard  # telemetry is non-critical  # axiom:best-effort(ioboundary catch)
 
+proc z3LargePayloadFallback(payload, sentinel: string):
+    tuple[handled: bool; ok: bool; value: string; error: string] {.gcsafe,
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  result.handled = false
+  result.ok = false
+  result.value = ""
+  result.error = ""
+  if payload.len <= maxPipePayloadSize:
+    return
+  result.handled = true
+  let tmpFile = genTempPath("axiom_z3_large_", ".smt2")
+  var largePayloadResult = ""
   try:
-    if desiredWorkers > 0:
-      z3EnsurePersistentPool(desiredWorkers)
-  except CatchableError as e:
-    try: logError("z3_pool", "[ERROR] z3_pool: pool ensure failed: " & e.msg)
-    except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-  try:
-    if not z3Manager().poolReady:
-      z3Result = err("z3 persistent pool not available")
-      return z3Result
-  except CatchableError:
-    z3Result = err("z3 persistent pool not available")
-    return z3Result
-  try:
-    workerIdx = acquireZ3WorkerLease()
-    if workerIdx < 0:
-      z3Result = err("z3 persistent pool empty")
-      return z3Result
-    if workerIdx >= z3Manager().pool.workers.len:
-      z3Result = err("z3 persistent pool index out of bounds")
-      return z3Result
-    # Readiness barrier: never assign a query to a worker whose pipe state is
-    # unknown (EOF/deadline/post-clean failure set ready=false). Force a restart
-    # so the query runs against a freshly-synced, Ready worker. We are outside
-    # pool.gate here (selectZ3WorkerIndex released it via defer), so the
-    # restart's own gate acquisition cannot deadlock.
-    if not z3Manager().pool.workers[workerIdx].ready:
-      try: discard restartZ3PoolWorker(z3Manager().pool, workerIdx)
-      except CatchableError:
-        try: logError("z3_pool", "[WARN] z3_pool: readiness restart failed")
-        except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-  except CatchableError:
-    z3Result = err("z3 persistent pool error")
-    return z3Result
-  # Liveness safety net ONLY — the logical solve budget is the rlimit in the SMT script.
-  let livenessDeadlineMs = epochMilliseconds() + int64(z3SafetyNetMs)
-  var readDeadlineMs = livenessDeadlineMs
-  var sentinel: string
-  try:
-    sentinel = nextZ3Sentinel(z3Manager().pool)
-  except CatchableError:
-    z3Result = err("z3 persistent pool error")
-    return z3Result
-  try:
-    let mode = if workerIdx >= 0 and workerIdx < z3Manager().pool.workers.len and
-                  z3Manager().pool.workers[workerIdx].scopeTracker.enabled: zmIncremental
-               else: zmRaw
-    payload = buildZ3QueryEnvelope(query, timeoutMs, sentinel, enableProofs, mode, canonicalEnvelopeDigest)
-  except CatchableError:
-    z3Result = err("z3 persistent pool error")
-    return z3Result
-  # ── Deadlock prevention: large-payload file-based fallback ────────
-  # OS pipe buffer is ~64KB. Blocking write of a larger payload hangs
-  # forever because the timeout check only fires at loop boundaries.
-  # Redirect large queries to a one-shot Z3 process via temp file.
-  if payload.len > maxPipePayloadSize:
-    let tmpFile = genTempPath("axiom_z3_large_", ".smt2")
-    var largePayloadOk = false
-    var largePayloadResult = ""
-    try:
-      writeFile(tmpFile, payload)
-      let z3Bin = z3Manager().pool.command
-      if z3Bin.len == 0:
-        z3Result = err("z3 command not configured")
-        return z3Result
-      let p = startProcess(z3Bin, args = @["-smt2", tmpFile],
-                           options = {poUsePath, poStdErrToStdOut})
-      defer: close(p)
-      let exited = p.waitForExit(z3SafetyNetMs)
-      if exited == -1:
-        try: kill(p)
-        except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-        discard p.waitForExit(2000)
-        z3Result = err("z3 timeout on large query (file-based fallback)")
-        return z3Result
-      let rawOutput = p.outputStream.readAll()
-      var largeOutputLines: seq[string] = @[]
-      for line in rawOutput.splitLines():
-        largeOutputLines.add(line)
-      var sentinelFound = false
-      for i in countdown(largeOutputLines.len - 1, 0):
-        if largeOutputLines[i].strip() == sentinel:
-          largeOutputLines.setLen(i)
-          sentinelFound = true
-          break
-      largePayloadResult = largeOutputLines.join("\n").strip()
-      # The one-shot fallback owns a real exit code (`waitForExit` returns it on
-      # this path), unlike the persistent worker. Reading a verdict from a script
-      # Z3 refused is exactly the failure this detector exists to stop, and this
-      # branch is where a large script would otherwise have scored one.
-      if solverResponse(largePayloadResult, exited) == srNoDecision:
-        z3Result = err("z3 large query: no solver decision (error response or non-zero exit)")
-        return z3Result
-      largePayloadOk = true
-      z3Result = ok(largePayloadResult)
-    except CatchableError as e:
-      z3Result = err("large query fallback failed: " & e.msg)
-    finally:
-      try: removeFile(tmpFile)
+    writeFile(tmpFile, payload)
+    let z3Bin = z3Manager().pool.command
+    if z3Bin.len == 0:
+      result.error = "z3 command not configured"
+      return
+    let p = startProcess(z3Bin, args = @["-smt2", tmpFile],
+                         options = {poUsePath, poStdErrToStdOut})
+    defer: close(p)
+    let exited = p.waitForExit(z3SafetyNetMs)
+    if exited == -1:
+      try: kill(p)
       except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-    if largePayloadOk:
-      return ok(largePayloadResult)
-    return z3Result
-  # ── End large-payload fallback ───────────────────────────────────
+      discard p.waitForExit(2000)
+      result.error = "z3 timeout on large query (file-based fallback)"
+      return
+    let rawOutput = p.outputStream.readAll()
+    var largeOutputLines: seq[string] = @[]
+    for line in rawOutput.splitLines():
+      largeOutputLines.add(line)
+    var sentinelFound = false
+    for i in countdown(largeOutputLines.len - 1, 0):
+      if largeOutputLines[i].strip() == sentinel:
+        largeOutputLines.setLen(i)
+        sentinelFound = true
+        break
+    largePayloadResult = largeOutputLines.join("\n").strip()
+    # The one-shot fallback owns a real exit code (`waitForExit` returns it on
+    # this path), unlike the persistent worker. Reading a verdict from a script
+    # Z3 refused is exactly the failure this detector exists to stop, and this
+    # branch is where a large script would otherwise have scored one.
+    if solverResponse(largePayloadResult, exited) == srNoDecision:
+      result.error = "z3 large query: no solver decision (error response or non-zero exit)"
+      return
+    result.ok = true
+    result.value = largePayloadResult
+  except CatchableError as e:
+    result.ok = false
+    result.value = ""
+    result.error = "large query fallback failed: " & e.msg
+  finally:
+    try: removeFile(tmpFile)
+    except CatchableError: discard  # axiom:best-effort(ioboundary catch)
+
+proc runZ3PersistentExchange(payload, sentinel, query: string; workerIdx: int;
+    initialDeadlineMs: int64; z3Result: var Result[string, string]):
+    tuple[ok: bool; value: string; error: string] {.gcsafe, raises: [],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
   var outputLines: seq[string] = @[]
   var restartAttempted = false
+  var readDeadlineMs = initialDeadlineMs
   while true:
     if epochMilliseconds() >= readDeadlineMs:
       try:
@@ -1027,8 +973,8 @@ proc z3ExecPersistent*(query: string; timeoutMs: int; desiredWorkers: int = 1; e
         if workerIdx >= 0 and workerIdx < mgr.pool.workers.len:
           mgr.pool.workers[workerIdx].ready = false
       except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-      z3Result = err("z3 persistent read deadline exceeded")
-      return z3Result
+      z3Result = Result[string, string](ok: false, err: "z3 persistent read deadline exceeded")
+      return (false, "", "z3 persistent read deadline exceeded")
     var ok = true
     try:
       # W2-C: Acquire gate only for write (short critical section).
@@ -1039,8 +985,10 @@ proc z3ExecPersistent*(query: string; timeoutMs: int; desiredWorkers: int = 1; e
       try:
         z3Manager().pool.workers[workerIdx].input.write(payload)
         z3Manager().pool.workers[workerIdx].input.flush()
-      finally:
+      except CatchableError:
         release(z3Manager().pool.workers[workerIdx].gate)
+        raise
+      release(z3Manager().pool.workers[workerIdx].gate)
       # W2-D: Accumulate raw read chunks as seq[string] instead of per-char
       # string buffer to avoid O(n²) reallocation on large outputs.
       var rawChunks: seq[string] = @[]
@@ -1101,7 +1049,7 @@ proc z3ExecPersistent*(query: string; timeoutMs: int; desiredWorkers: int = 1; e
     except CatchableError:
       ok = false
     if ok:
-      z3Result = ok(outputLines.join("\n").strip())
+      z3Result = Result[string, string](ok: true, value: outputLines.join("\n").strip())
       # W1: Record assertion hash for scope replay on restart
       try:
         let mgr = z3Manager()
@@ -1119,13 +1067,13 @@ proc z3ExecPersistent*(query: string; timeoutMs: int; desiredWorkers: int = 1; e
         if cleanRes.isErr:
           try: z3Manager().pool.workers[workerIdx].ready = false
           except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-          return err("Z3 Post-Query Clean Failed: " & cleanRes.error)
+          return (false, "", "Z3 Post-Query Clean Failed: " & cleanRes.error)
       except CatchableError: discard  # axiom:best-effort(ioboundary catch)
       # NOTE: do NOT use `return z3Result` here — Nim 2.2 ARC/ORC emits
       # wasMoved(z3Result) before the telemetry defer body runs, causing the
       # defer to read a moved-from err("") instead of the actual ok value.
       # Return a literal to preserve z3Result for the defer. See TELEMETRY.md.
-      return ok(outputLines.join("\n").strip())
+      return (true, outputLines.join("\n").strip(), "")
     if epochMilliseconds() >= readDeadlineMs:
       try: z3Manager().pool.workers[workerIdx].ready = false
       except CatchableError: discard  # axiom:best-effort(ioboundary catch)
@@ -1133,8 +1081,8 @@ proc z3ExecPersistent*(query: string; timeoutMs: int; desiredWorkers: int = 1; e
       except CatchableError:
         try: logError("z3_pool", "[WARN] z3_pool: restartWorkers failed")
         except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-      z3Result = err("z3 persistent read deadline exceeded")
-      return z3Result
+      z3Result = Result[string, string](ok: false, err: "z3 persistent read deadline exceeded")
+      return (false, "", "z3 persistent read deadline exceeded")
     if restartAttempted:
       try: z3Manager().pool.workers[workerIdx].ready = false
       except CatchableError: discard  # axiom:best-effort(ioboundary catch)
@@ -1142,8 +1090,8 @@ proc z3ExecPersistent*(query: string; timeoutMs: int; desiredWorkers: int = 1; e
       except CatchableError:
         try: logError("z3_pool", "[WARN] z3_pool: restartWorkers failed")
         except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-      z3Result = err("z3 persistent execution failed after restart")
-      return z3Result
+      z3Result = Result[string, string](ok: false, err: "z3 persistent execution failed after restart")
+      return (false, "", "z3 persistent execution failed after restart")
     restartAttempted = true
     outputLines = @[]
     # Restart consumes part of the original read deadline; grant the retry a
@@ -1153,6 +1101,89 @@ proc z3ExecPersistent*(query: string; timeoutMs: int; desiredWorkers: int = 1; e
     except CatchableError:
       try: logError("z3_pool", "[WARN] z3_pool: restartWorkers failed")
       except CatchableError: discard  # axiom:best-effort(ioboundary catch)
+
+proc z3ExecPersistent*(query: string; timeoutMs: int; desiredWorkers: int = 1; enableProofs: bool = false; queryType: string = "unknown"; cegarIters: int = 0;
+    canonicalEnvelopeDigest: var string; transportPayloadDigest: var string): Result[string, string] {.gcsafe, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  ## `timeoutMs` is ADVISORY and is never read: neither here (the read deadline
+  ## is the fixed `z3SafetyNetMs` liveness backstop, not the caller's value) nor
+  ## by `buildZ3QueryEnvelope`, which projects every emitted option from the one
+  ## pinned set in `core/trusted/solver_invocation` (`z3DeterministicBudget` for
+  ## `:rlimit`, `z3SafetyNetMs` for `:timeout`). A caller-supplied value
+  ## therefore cannot change the bytes handed to Z3, the recorded
+  ## `solverOptionsDigest`, or the telemetry row. Wiring it in would make the
+  ## answer depend on host speed, which `canonical_projection` forbids. The
+  ## parameter is retained for call-site stability only (issue #347).
+  let startMs = epochMilliseconds()
+  var z3Result: Result[string, string]
+  var payload: string
+  var workerIdx = -1
+
+  defer:
+    z3FinalizeTelemetry(workerIdx, startMs, z3Result, payload, queryType,
+      canonicalEnvelopeDigest, cegarIters, transportPayloadDigest)
+
+  try:
+    if desiredWorkers > 0:
+      z3EnsurePersistentPool(desiredWorkers)
+  except CatchableError as e:
+    try: logError("z3_pool", "[ERROR] z3_pool: pool ensure failed: " & e.msg)
+    except CatchableError: discard  # axiom:best-effort(ioboundary catch)
+  try:
+    if not z3Manager().poolReady:
+      z3Result = err("z3 persistent pool not available")
+      return z3Result
+  except CatchableError:
+    z3Result = err("z3 persistent pool not available")
+    return z3Result
+  try:
+    workerIdx = acquireZ3WorkerLease()
+    if workerIdx < 0:
+      z3Result = err("z3 persistent pool empty")
+      return z3Result
+    if workerIdx >= z3Manager().pool.workers.len:
+      z3Result = err("z3 persistent pool index out of bounds")
+      return z3Result
+    # Readiness barrier: never assign a query to a worker whose pipe state is
+    # unknown (EOF/deadline/post-clean failure set ready=false). Force a restart
+    # so the query runs against a freshly-synced, Ready worker. We are outside
+    # pool.gate here (selectZ3WorkerIndex released it via defer), so the
+    # restart's own gate acquisition cannot deadlock.
+    if not z3Manager().pool.workers[workerIdx].ready:
+      try: discard restartZ3PoolWorker(z3Manager().pool, workerIdx)
+      except CatchableError:
+        try: logError("z3_pool", "[WARN] z3_pool: readiness restart failed")
+        except CatchableError: discard  # axiom:best-effort(ioboundary catch)
+  except CatchableError:
+    z3Result = err("z3 persistent pool error")
+    return z3Result
+  # Liveness safety net ONLY - the logical solve budget is the rlimit in the SMT script.
+  let livenessDeadlineMs = epochMilliseconds() + int64(z3SafetyNetMs)
+  var sentinel: string
+  try:
+    sentinel = nextZ3Sentinel(z3Manager().pool)
+  except CatchableError:
+    z3Result = err("z3 persistent pool error")
+    return z3Result
+  try:
+    let mode = if workerIdx >= 0 and workerIdx < z3Manager().pool.workers.len and
+                  z3Manager().pool.workers[workerIdx].scopeTracker.enabled: zmIncremental
+               else: zmRaw
+    payload = buildZ3QueryEnvelope(query, timeoutMs, sentinel, enableProofs, mode, canonicalEnvelopeDigest)
+  except CatchableError:
+    z3Result = err("z3 persistent pool error")
+    return z3Result
+  let largeFallback = z3LargePayloadFallback(payload, sentinel)
+  if largeFallback.handled:
+    if largeFallback.ok:
+      z3Result = ok(largeFallback.value)
+      return ok(largeFallback.value)
+    z3Result = err(largeFallback.error)
+    return z3Result
+  let exchange = runZ3PersistentExchange(payload, sentinel, query, workerIdx,
+    livenessDeadlineMs, z3Result)
+  if exchange.ok:
+    return ok(exchange.value)
+  return err(exchange.error)
 
 collectPtrViolations(currentSourcePath())
 {.pop.}

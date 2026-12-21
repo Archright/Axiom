@@ -440,26 +440,16 @@ proc runLeanVerification(leanSource: string, kernelName: string): bool {.axiomEf
     return false
   result = true
 
-proc stage2Budget*(
-    prev: sink CachedPayload;
-    budget: var ProofBudget;
-    matchingReq: OrchestrationProofRequest;
-    irResultMap: Table[string, IrPipelineResult] = initTable[string, IrPipelineResult]()
-): BudgetedPayload {.raises: [CatchableError], axiomEffect: IOEffect, tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
-  ## Stage 2: Budget and proof — consume gas, attempt spacer CHC bypass,
-  ## run UAP pipeline. Returns BudgetedPayload with verification result
-  ## or timeout flag.
-  let nodeId = prev.nodeId
-  let nodeIdStr = prev.nodeIdStr
-  let uapReq = prev.uapReq
-  let nodeTf = prev.nodeTf
-
-
-  # Check IR pipeline results for short-circuit (claim-scoped — module+name,
-  # never the bare name alone)
-  let bareFuncName = extractBareFuncName(nodeId)
-  let irResult = scopedIrResultForNode(irResultMap, nodeIdStr)
-  let irComplexity = if irResult.funcName.len > 0: irResult.complexity else: 0.0
+proc stage2IrBaseTerminal(
+    irResult: IrPipelineResult;
+    nodeId: SorterNodeId;
+    nodeIdStr: string;
+    uapReq: UniversalPipelineRequest;
+    nodeTf: string;
+    bareFuncName: string;
+    irComplexity: float
+): tuple[handled: bool; payload: BudgetedPayload] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
+  result.handled = false
   if irResult.funcName.len > 0:
     # S2 rev.4: canonical-success terminal branch — FORWARD-ONLY. The typed
     # CanonicalLeanEvidence object is created exactly once inside
@@ -477,7 +467,8 @@ proc stage2Budget*(
         uapOutput.translation.smt2 = irResult.smtScript
         uapOutput.smtTrack.solverStatus = "unsat"
         uapOutput.smtTrack.verified = true
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: uapOutput,
         summary: default(FunctionVerificationSummary), verified: true,
@@ -490,7 +481,8 @@ proc stage2Budget*(
       # vacuous-by-contract skip, not a backend inability. Kept out of the
       # bmc_skipped group so VKD telemetry can distinguish "no property exists"
       # from "property exists but encoding failed".
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
         summary: default(FunctionVerificationSummary), verified: false,
@@ -501,7 +493,8 @@ proc stage2Budget*(
     # ogrNoApplicableObligation maps to the existing no_obligation path
     # (same semantics as rkNoObligation — proven absence of obligations).
     if irResult.obligationVerdict.kind == ogrNoApplicableObligation:
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
         summary: default(FunctionVerificationSummary), verified: false,
@@ -513,7 +506,8 @@ proc stage2Budget*(
     # skipReason so the main loop maps to orchestrationNotVerifiable.
     # The reason detail is carried in skipDetail for downstream logging.
     if irResult.obligationVerdict.kind in {ogrUnsupported, ogrIllFormed}:
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
         summary: default(FunctionVerificationSummary), verified: false,
@@ -522,7 +516,8 @@ proc stage2Budget*(
         evidence: none(CanonicalLeanEvidence))
     if irResult.verification.reason in {rkNotEncodable, rkNoProperty, rkUnsupportedTheory}:
       # BMC-skipped: string/float functions — do NOT fall through to legacy UAP
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
         summary: default(FunctionVerificationSummary), verified: false,
@@ -562,13 +557,26 @@ proc stage2Budget*(
         vacuityProven: false,
         vkdFixed4: ""
       )
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: uapOutput,
         summary: summary, verified: true, inductiveValid: inductiveChc,
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence))
+
+proc stage2IrDisproofTerminal(
+    irResult: IrPipelineResult;
+    nodeId: SorterNodeId;
+    nodeIdStr: string;
+    uapReq: UniversalPipelineRequest;
+    nodeTf: string;
+    bareFuncName: string;
+    irComplexity: float
+): tuple[handled: bool; payload: BudgetedPayload] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
+  result.handled = false
+  if irResult.funcName.len > 0:
     if irResult.verification.status == vsDisproved:
       # P4-promoted disproof (cvConfirmed → vsDisproved, I3 binding) — the
       # claim is REFUTED: the same hard-failure terminal the solver-lane
@@ -581,7 +589,8 @@ proc stage2Budget*(
       # promotion produces vsDisproved (counterexample_validator.nim) — every
       # demotion (cvSpurious/cvUnresolved, incl. replay disagreement) stays
       # vsInconclusive and keeps the legacy fall-through.
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
         summary: default(FunctionVerificationSummary), verified: false,
@@ -591,7 +600,8 @@ proc stage2Budget*(
         counterExample: irResult.counterExample)
     if irResult.provenance == vpZ3Bmc and not irResult.z3Sat:
       # Z3 returned SAT (counterexample found) — hard failure, do not proceed to legacy UAP
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
         summary: default(FunctionVerificationSummary), verified: false,
@@ -606,7 +616,8 @@ proc stage2Budget*(
       # which would reclassify a refuted claim (the same misclassification the
       # vsDisproved and BMC-SAT terminals above exist for). Scoped to
       # obligation-bearing results so solver-layer SAT elsewhere is untouched.
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
         summary: default(FunctionVerificationSummary), verified: false,
@@ -636,13 +647,44 @@ proc stage2Budget*(
         vacuityProven: false,
         vkdFixed4: ""
       )
-      return BudgetedPayload(
+      result.handled = true
+      result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
         uapReq: uapReq, uapOutput: uapOutput,
         summary: summary, verified: true,
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence))
+
+
+proc stage2Budget*(
+    prev: sink CachedPayload;
+    budget: var ProofBudget;
+    matchingReq: OrchestrationProofRequest;
+    irResultMap: Table[string, IrPipelineResult] = initTable[string, IrPipelineResult]()
+): BudgetedPayload {.raises: [CatchableError], axiomEffect: IOEffect, tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
+  ## Stage 2: Budget and proof - consume gas, attempt spacer CHC bypass,
+  ## run UAP pipeline. Returns BudgetedPayload with verification result
+  ## or timeout flag.
+  let nodeId = prev.nodeId
+  let nodeIdStr = prev.nodeIdStr
+  let uapReq = prev.uapReq
+  let nodeTf = prev.nodeTf
+
+
+  # Check IR pipeline results for short-circuit (claim-scoped - module+name,
+  # never the bare name alone)
+  let bareFuncName = extractBareFuncName(nodeId)
+  let irResult = scopedIrResultForNode(irResultMap, nodeIdStr)
+  let irComplexity = if irResult.funcName.len > 0: irResult.complexity else: 0.0
+  let irBase = stage2IrBaseTerminal(
+    irResult, nodeId, nodeIdStr, uapReq, nodeTf, bareFuncName, irComplexity)
+  if irBase.handled:
+    return irBase.payload
+  let irDisproof = stage2IrDisproofTerminal(
+    irResult, nodeId, nodeIdStr, uapReq, nodeTf, bareFuncName, irComplexity)
+  if irDisproof.handled:
+    return irDisproof.payload
 
   # Stage 2a: Gas cost computation and per-unit budget check.
   # Each unit's budget is derived from its own complexity signals

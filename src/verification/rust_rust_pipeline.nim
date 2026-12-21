@@ -801,6 +801,154 @@ proc captureIssuedAxioms(leanSource, theoremName: string): Result[seq[string], s
   let (probeOutput, probeExit) = runLeanProbe(probeSource, "_axioms", 120_000)
   axiomProbeOutcome(probeExit, probeOutput, theoremName)
 
+proc bindRustSubjectProvenance(
+    subjectRoot, llbcPath, modulePath, llbcText: string;
+    extractionLedger: Option[LedgerTransport];
+    extractionLedgerRepo: string;
+    precomputedLlbcRoot: JsonNode):
+    tuple[ok: bool; error: string; armed: bool; llbcDigest: string;
+          fingerprint: RustToolchainFingerprint; jobKey: string] {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  result.ok = false
+  var jobRecord: ExtractionJobRecord
+  if subjectRoot.len > 0:
+    if llbcPath.len == 0:
+      result.error =
+        "extraction provenance armed (subjectRoot bound) but llbcPath is empty — " &
+        "the consumed LLBC bytes cannot be bound (fail-closed)"
+      return
+    if extractionLedger.isNone or extractionLedgerRepo.len == 0:
+      result.error =
+        "extraction provenance armed but the EvidenceCas ledger transport/repo " &
+        "is not provided — the job record cannot land (fail-closed)"
+      return
+    # (1) the consumed LLBC bytes: raw-file digest, and the text this lane
+    # consumed must BE those bytes (otherwise the evidence would bind bytes
+    # the pipeline never saw).
+    let digest = llbcFileDigest(llbcPath)
+    if digest.isErr:
+      result.error = digest.error
+      return
+    let consumedDigest = sha256Hex(llbcText)
+    if consumedDigest != digest.get:
+      result.error =
+        "consumed LLBC text does not match the LLBC file bytes " &
+        "(sha256 mismatch — provenance would bind bytes this lane did " &
+        "not consume) (fail-closed)"
+      return
+    # (2) MEASURED Rust toolchain identity — the adapter's measurement,
+    # never re-implemented. An empty rustcPath IS the not-found diagnostic.
+    let fingerprint = rustToolchainFingerprint("")
+    if fingerprint.rustcPath.len == 0:
+      result.error =
+        "rustc not found — the extraction toolchain fingerprint is " &
+        "unmeasurable, so no valid job record exists (quirk Q1 fail-closed)"
+      return
+    # (3) subject exact-commit identity — the adapter's read-only rev-parse
+    # queries; unavailable identity fails closed (no fabrication, no absent
+    # literal — the bindRustSubjectIntegrity precedent).
+    let git = subjectGitIdentity(subjectRoot)
+    if git.gitRef.len == 0 or git.treeMerkle.len == 0:
+      result.error =
+        "subject git identity unavailable (rev-parse failed) — exact-commit " &
+        "binding required (fail-closed)"
+      return
+    let moduleDigest = fileSha256Hex(modulePath)
+    if moduleDigest.isErr:
+      result.error = "subject module unreadable: " & moduleDigest.error
+      return
+    # (4) the record: pinned Charon pin (consumer-repo SSOT, quirk Q3) +
+    # charon_version RECORDED from the LLBC header + the measured
+    # fingerprint + the recorded contract + subject identity + llbcDigest.
+    var parsedRoot = precomputedLlbcRoot
+    if parsedRoot.isNil:
+      let parsed = parseLlbcText(llbcText)
+      if not parsed.ok:
+        result.error = parsed.reason
+        return
+      parsedRoot = parsed.root
+    var headerVersion = ""
+    let header = parsedRoot{"charon_version"}
+    if not header.isNil and header.kind == JString:
+      headerVersion = header.getStr()
+    jobRecord = ExtractionJobRecord(
+      charonPinCommit: PinnedCharonPinCommit,
+      charonVersion: headerVersion,
+      rustcFingerprint: fingerprint,
+      extractionContract: recordedExtractionContract(parsedRoot),
+      subjectGitRef: git.gitRef,
+      subjectTreeMerkle: git.treeMerkle,
+      moduleSha256: moduleDigest.get,
+      llbcDigest: digest.get)
+    let problem = validateExtractionJobRecord(jobRecord)
+    if problem.len > 0:
+      result.error = problem
+      return
+    let key = extractionJobKey(jobRecord)
+    if key.isErr:
+      result.error = key.error
+      return
+    # (5) durable landing — the existing EvidenceCas side-ref ledger,
+    # exactly-once under the record's content address.
+    let landed = appendExtractionJobRecord(extractionLedger.get,
+                                           extractionLedgerRepo, jobRecord,
+                                           currentUtcTimestamp())
+    if landed.isErr:
+      result.error = landed.error
+      return
+    result.ok = true
+    result.armed = true
+    result.llbcDigest = digest.get
+    result.fingerprint = fingerprint
+    result.jobKey = key.get
+
+proc confirmRustKernelCounterexample(
+    canonical: RustCanonical; specPost: IRExpr;
+    subjectRoot, modulePath: string; kernelError: string; timeoutMs: int):
+    tuple[confirmed: bool; payload: seq[string]; blockReason: string] {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  result.confirmed = false
+  result.payload = @[]
+  if subjectRoot.len > 0:
+    block confirmStep:
+      let body = inlineLets(rustCanonicalToIr(canonical).body)
+      var preExtra: seq[IRExpr] = @[]
+      for pre in buildWidthPreconditions(canonical, body):
+        if pre.origin == aoCallerObligation:
+          preExtra.add(pre.pred)
+      let funcDef = rustCanonicalToIrFuncDef(canonical, specPost, preExtra)
+      if funcDef.name.len == 0:
+        break confirmStep
+      let script = irToSmtScript(funcDef, includeOverflowDefines = false)
+      if script.len == 0:
+        break confirmStep
+      let z3 = newSolverAdapter("z3", timeoutMs).solve(script)
+      if z3.status != sosSat:
+        break confirmStep
+      let replay = replayConfirmedRustDisproof(subjectRoot, modulePath,
+                                               funcDef, z3.diagnostics,
+                                               paramBool = rustParamBoolFlags(canonical))
+      if replay.agreed:
+        result.confirmed = true
+        result.payload = replay.payload
+      else:
+        # Observability ONLY - classification, exit and the state machine
+        # are unchanged (the fail-closed cvUnresolved fold is exactly the
+        # precedent); the replay diagnostics the unconfirmed path used to
+        # discard now ride the reason text, in the Nim lane precedent's
+        # format (ir_pipeline_runner.nim:1624). The diagnostics exist only
+        # here - every earlier `break confirmStep` ran no replay.
+        result.blockReason = kernelError & " — replay " &
+          replay.diagnostics & "; fail-closed cvUnresolved"
+        return
+  if result.confirmed:
+    result.blockReason = "spec declined by kernel; counterexample " &
+      "CONFIRMED: " & result.payload.join(", ")
+  else:
+    result.blockReason = kernelError
+
 proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
                           certDir: string; modulePath: string;
                           sourceCode: string;
@@ -823,7 +971,7 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
   ## contract arms (non-empty `subjectRoot`); arming REQUIRES `llbcPath`
   ## (the consumed LLBC file whose raw bytes are digested), an
   ## `extractionLedger` transport and `extractionLedgerRepo` (the existing
-  ## EvidenceCas side-ref ledger) — a missing arm is fail-closed, never a
+  ## EvidenceCas side-ref ledger) - a missing arm is fail-closed, never a
   ## silent skip.
   template blockHere(stage: string; reason: string) =
     result.blockStage = stage
@@ -845,91 +993,21 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
     blockHere("extraction", outcome.agreement.reason)
   result.attempted = true
 
-  # Stage: extraction provenance (Phase 2-D integration — see the module
+  # Stage: extraction provenance (Phase 2-D integration - see the module
   # docstring). Armed by the same opt-in as the input contract; eaAgree above
   # proves the contract passed, i.e. this lane may consume the LLBC.
   var provenanceArmed = false
-  var jobRecord: ExtractionJobRecord
   var jobLlbcDigest = ""
   var jobFingerprint: RustToolchainFingerprint
   if subjectRoot.len > 0:
-    if llbcPath.len == 0:
-      blockHere("provenance",
-        "extraction provenance armed (subjectRoot bound) but llbcPath is empty — " &
-        "the consumed LLBC bytes cannot be bound (fail-closed)")
-    if extractionLedger.isNone or extractionLedgerRepo.len == 0:
-      blockHere("provenance",
-        "extraction provenance armed but the EvidenceCas ledger transport/repo " &
-        "is not provided — the job record cannot land (fail-closed)")
-    # (1) the consumed LLBC bytes: raw-file digest, and the text this lane
-    # consumed must BE those bytes (otherwise the evidence would bind bytes
-    # the pipeline never saw).
-    let digest = llbcFileDigest(llbcPath)
-    if digest.isErr:
-      blockHere("provenance", digest.error)
-    let consumedDigest = sha256Hex(llbcText)
-    if consumedDigest != digest.get:
-      blockHere("provenance",
-        "consumed LLBC text does not match the LLBC file bytes " &
-        "(sha256 mismatch — provenance would bind bytes this lane did " &
-        "not consume) (fail-closed)")
-    # (2) MEASURED Rust toolchain identity — the adapter's measurement,
-    # never re-implemented. An empty rustcPath IS the not-found diagnostic.
-    let fingerprint = rustToolchainFingerprint("")
-    if fingerprint.rustcPath.len == 0:
-      blockHere("provenance",
-        "rustc not found — the extraction toolchain fingerprint is " &
-        "unmeasurable, so no valid job record exists (quirk Q1 fail-closed)")
-    # (3) subject exact-commit identity — the adapter's read-only rev-parse
-    # queries; unavailable identity fails closed (no fabrication, no absent
-    # literal — the bindRustSubjectIntegrity precedent).
-    let git = subjectGitIdentity(subjectRoot)
-    if git.gitRef.len == 0 or git.treeMerkle.len == 0:
-      blockHere("provenance",
-        "subject git identity unavailable (rev-parse failed) — exact-commit " &
-        "binding required (fail-closed)")
-    let moduleDigest = fileSha256Hex(modulePath)
-    if moduleDigest.isErr:
-      blockHere("provenance", "subject module unreadable: " & moduleDigest.error)
-    # (4) the record: pinned Charon pin (consumer-repo SSOT, quirk Q3) +
-    # charon_version RECORDED from the LLBC header + the measured
-    # fingerprint + the recorded contract + subject identity + llbcDigest.
-    var parsedRoot = precomputedLlbcRoot
-    if parsedRoot.isNil:
-      let parsed = parseLlbcText(llbcText)
-      if not parsed.ok:
-        blockHere("provenance", parsed.reason)
-      parsedRoot = parsed.root
-    var headerVersion = ""
-    let header = parsedRoot{"charon_version"}
-    if not header.isNil and header.kind == JString:
-      headerVersion = header.getStr()
-    jobRecord = ExtractionJobRecord(
-      charonPinCommit: PinnedCharonPinCommit,
-      charonVersion: headerVersion,
-      rustcFingerprint: fingerprint,
-      extractionContract: recordedExtractionContract(parsedRoot),
-      subjectGitRef: git.gitRef,
-      subjectTreeMerkle: git.treeMerkle,
-      moduleSha256: moduleDigest.get,
-      llbcDigest: digest.get)
-    let problem = validateExtractionJobRecord(jobRecord)
-    if problem.len > 0:
-      blockHere("provenance", problem)
-    let key = extractionJobKey(jobRecord)
-    if key.isErr:
-      blockHere("provenance", key.error)
-    # (5) durable landing — the existing EvidenceCas side-ref ledger,
-    # exactly-once under the record's content address.
-    let landed = appendExtractionJobRecord(extractionLedger.get,
-                                           extractionLedgerRepo, jobRecord,
-                                           currentUtcTimestamp())
-    if landed.isErr:
-      blockHere("provenance", landed.error)
-    provenanceArmed = true
-    jobLlbcDigest = digest.get
-    jobFingerprint = fingerprint
-    result.extractionJobKey = key.get
+    let prov = bindRustSubjectProvenance(subjectRoot, llbcPath, modulePath,
+      llbcText, extractionLedger, extractionLedgerRepo, precomputedLlbcRoot)
+    if not prov.ok:
+      blockHere("provenance", prov.error)
+    provenanceArmed = prov.armed
+    jobLlbcDigest = prov.llbcDigest
+    jobFingerprint = prov.fingerprint
+    result.extractionJobKey = prov.jobKey
 
   # Stage: closed-template obligation render (rust_obligation_render).
   let rendered = renderRustObligationLean(outcome.producer.canonical,
@@ -940,64 +1018,15 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
   result.leanSource = rendered.leanSource
   result.obligationId = rendered.obligationId
 
-  # Stage: the single canonical Lean kernel sink.
   let kernelResult = canonicalLeanKernelCheck(rendered.leanSource,
                                               timeoutMs = 120_000)
   if kernelResult.isErr:
-    # Declared-lane counterexample confirmation — BEFORE recording the
-    # block. The kernel decline is not the last word when the subject root
-    # is bound: the SMT query asserts the theorem's hypothesis domain
-    # (type ranges ∪ body-derived caller overflow conditions — exactly the
-    # standard renderer's hypothesis set, buildWidthPreconditions filtered
-    # to aoCallerObligation since rustCanonicalToIrFuncDef adds the ranges)
-    # and negates the spec post, so a SAT model is IN-DOMAIN by
-    # construction (exit-0 observable disagreements, never overflow-class
-    # panic points); replayConfirmedRustDisproof then replays those exact
-    # inputs against the real subject. blockStage stays "kernel" either
-    # way — confirmation refines the reason text, never the honest-failure
-    # protocol. Z3 idiom: SolverAdapter.solve (auto-appends (get-model);
-    # diagnostics = raw combined output). Any step that does not seal keeps
-    # the unconfirmed text verbatim.
-    if subjectRoot.len > 0:
-      var confirmed = false
-      var payload: seq[string] = @[]
-      block confirmStep:
-        let canonical = outcome.producer.canonical
-        let body = inlineLets(rustCanonicalToIr(canonical).body)
-        var preExtra: seq[IRExpr] = @[]
-        for pre in buildWidthPreconditions(canonical, body):
-          if pre.origin == aoCallerObligation:
-            preExtra.add(pre.pred)
-        let funcDef = rustCanonicalToIrFuncDef(canonical, specPost, preExtra)
-        if funcDef.name.len == 0:
-          break confirmStep
-        let script = irToSmtScript(funcDef, includeOverflowDefines = false)
-        if script.len == 0:
-          break confirmStep
-        let z3 = newSolverAdapter("z3", timeoutMs).solve(script)
-        if z3.status != sosSat:
-          break confirmStep
-        let replay = replayConfirmedRustDisproof(subjectRoot, modulePath,
-                                                 funcDef, z3.diagnostics,
-                                                 paramBool = rustParamBoolFlags(canonical))
-        if replay.agreed:
-          confirmed = true
-          payload = replay.payload
-        else:
-          # Observability ONLY — classification, exit and the state machine
-          # are unchanged (the fail-closed cvUnresolved fold is exactly the
-          # precedent); the replay diagnostics the unconfirmed path used to
-          # discard now ride the reason text, in the Nim lane precedent's
-          # format (ir_pipeline_runner.nim:1624). The diagnostics exist only
-          # here — every earlier `break confirmStep` ran no replay.
-          blockHere("kernel", kernelResult.error & " — replay " &
-            replay.diagnostics & "; fail-closed cvUnresolved")
-      if confirmed:
-        result.counterexampleConfirmed = true
-        result.confirmedPayload = payload
-        blockHere("kernel", "spec declined by kernel; counterexample " &
-          "CONFIRMED: " & payload.join(", "))
-    blockHere("kernel", kernelResult.error)
+    let conf = confirmRustKernelCounterexample(outcome.producer.canonical,
+      specPost, subjectRoot, modulePath, kernelResult.error, timeoutMs)
+    if conf.confirmed:
+      result.counterexampleConfirmed = true
+      result.confirmedPayload = conf.payload
+    blockHere("kernel", conf.blockReason)
   let receipt = kernelResult.get()
 
   # Stage: bindReceipt — the ONLY KAA creation path. The axiom profile is the

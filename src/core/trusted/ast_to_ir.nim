@@ -738,6 +738,245 @@ func extractReturnValue(thenBody: NimNode): NimNode =
   else:
     newLit(0)
 
+func convertRangeForStmt(child, stmts: NimNode; i: int;
+    ctx: var IrContext; letBindings: var seq[(string, IRExpr, bool)];
+    rangeOp: string): tuple[early: bool; body: IRExpr] =
+  result.early = false
+  # Range-based loop: for i in 0..<N: body
+  # child[0] = loop variable (nnkIdent)
+  # child[1] = range expression (nnkInfix "..", "..<", or "<..<")
+  # child[2] = body (nnkStmtList)
+  let loopVarName = child[0].strVal
+  # Collect mutable state variables in the loop body
+  var stateVars = collectLoopVarTargets(child[2])
+  # Remove the loop variable itself from state vars (it's handled by loopStep)
+  var filtered: seq[string] = @[]
+  for sv in stateVars:
+    if sv != loopVarName:
+      filtered.add(sv)
+  stateVars = filtered
+  # Detect early return
+  let hasReturn = hasEarlyReturn(child[2])
+  if hasReturn:
+    stateVars.add("hasReturned")
+    stateVars.add("exitValue")
+  # Build loopVars: [loopVarName] + stateVars
+  let allVars = @[loopVarName] & stateVars
+  # Build loopInits from var declarations
+  var inits: seq[IRExpr] = @[]
+  inits.add(convertExpr(child[1][1], ctx))  # start of range
+  # For state vars, find their initial values from the body's var sections
+  for sv in stateVars:
+    if sv == "hasReturned":
+      inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))  # false
+    elif sv == "exitValue":
+      inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))  # default
+    else:
+      # Look for var declaration in body
+      var found = false
+      for bodyChild in child[2]:
+        if bodyChild.kind == nnkVarSection:
+          for identDefs in bodyChild:
+            if identDefs.kind == nnkIdentDefs and identDefs[0].strVal == sv:
+              if identDefs[2].kind != nnkEmpty:
+                inits.add(convertExpr(identDefs[2], ctx))
+                found = true
+              else:
+                inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
+                found = true
+        if found: break
+      if not found:
+        inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
+  # Build loopCond (`..` is inclusive -> boLe; exclusive spellings -> boLt).
+  ctx.openGuard()
+  let endExpr = convertExpr(child[1][2], ctx)  # end of range
+  ctx.closeGuard()
+  let condOp = if rangeOp == "..": boLe else: boLt
+  var cond: IRExpr = IRExpr(typ: irTypeBool(), kind: irBinOp, binOp: condOp,
+    binLhs: IRExpr(typ: irTypeBitVec64(), kind: irVar, varName: loopVarName, varType: irTypeBitVec64()),
+    binRhs: endExpr)
+  if hasReturn:
+    cond = IRExpr(typ: irTypeBool(), kind: irBinOp, binOp: boAnd,
+      binLhs: cond,
+      binRhs: IRExpr(typ: irTypeBool(), kind: irUnaryOp, unaryOp: uoNot,
+        unaryArg: IRExpr(typ: irTypeBool(), kind: irVar, varName: "hasReturned", varType: irTypeBool())))
+  # Build loopStep (increment loop variable)
+  let step = IRExpr(typ: irTypeBitVec64(), kind: irBinOp, binOp: boAdd,
+    binLhs: IRExpr(typ: irTypeBitVec64(), kind: irVar, varName: loopVarName, varType: irTypeBitVec64()),
+    binRhs: IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 1))
+  # Build loopBody - convert the loop body statements
+  let loopBody = convertBody(child[2], ctx)
+  # Create the irLoop expression
+  let loopExpr = IRExpr(typ: irTypeBitVec64(), kind: irLoop,
+    loopKind: lkFor,
+    loopVars: allVars,
+    loopInits: inits,
+    loopCond: cond,
+    loopStep: step,
+    loopBody: loopBody,
+    loopInvariants: @[],
+    loopVariant: nil)
+  letBindings.add(("_loop_result", loopExpr, false))
+
+func convertCollectionForStmt(child: NimNode; ctx: var IrContext):
+    tuple[expr: IRExpr] =
+  # Collection iteration desugaring:
+  #   for item in collection: body(item)
+  #     -> let _col = collection
+  #       for _i in 0..<_col.len:
+  #         let item = _col[_i]
+  #         body(item)
+  #
+  #   for idx, item in collection: body(idx, item)
+  #     -> let _col = collection
+  #       for _i in 0..<_col.len:
+  #         let item = _col[_i]
+  #         let idx = _i
+  #         body(idx, item)
+  let colSym = genSym(nskLet, "col")
+  let idxSym = genSym(nskLet, "i")
+
+  # Build desugared AST as nnkStmtList
+  var newStmts = nnkStmtList.newTree()
+
+  # let colSym = collection
+  newStmts.add(
+    nnkLetSection.newTree(
+      nnkIdentDefs.newTree(
+        colSym,
+        newEmptyNode(),
+        child[1]  # collection expression
+      )
+    )
+  )
+
+  # Build range: 0..<colSym.len
+  let rangeExpr = nnkInfix.newTree(
+    ident("<..<"),
+    newLit(0),
+    nnkCall.newTree(ident("len"), colSym)
+  )
+
+  # Build inner body
+  var innerBody = nnkStmtList.newTree()
+
+  # Add let-binding(s) for the loop variable(s)
+  if child[0].kind == nnkVarTuple:
+    # Tuple unpacking: for idx, item in collection
+    # child[0] children are the variable names (nnkIdent/nnkSym)
+    for i in 0..<child[0].len:
+      let varNode = child[0][i]
+      if varNode.kind in {nnkIdent, nnkSym}:
+        if i == 0:
+          # Index variable: let idx = _i
+          innerBody.add(
+            nnkLetSection.newTree(
+              nnkIdentDefs.newTree(
+                varNode,
+                newEmptyNode(),
+                idxSym
+              )
+            )
+          )
+        elif i == 1:
+          # Element variable: let item = _col[_i]
+          innerBody.add(
+            nnkLetSection.newTree(
+              nnkIdentDefs.newTree(
+                varNode,
+                newEmptyNode(),
+                nnkBracketExpr.newTree(colSym, idxSym)
+              )
+            )
+          )
+  else:
+    # Single variable: let item = _col[_i]
+    innerBody.add(
+      nnkLetSection.newTree(
+        nnkIdentDefs.newTree(
+          child[0],
+          newEmptyNode(),
+          nnkBracketExpr.newTree(colSym, idxSym)
+        )
+      )
+    )
+
+  # Add original body statements
+  for stmt in child[2]:
+    innerBody.add(stmt)
+
+  # Build the for loop: for _i in 0..<_col.len: innerBody
+  newStmts.add(
+    nnkForStmt.newTree(
+      idxSym,
+      rangeExpr,
+      innerBody
+    )
+  )
+
+  # Recursively process the desugared AST
+  let desugaredResult = convertBody(newStmts, ctx)
+  result.expr = desugaredResult
+
+func convertWhileStmt(child: NimNode; ctx: var IrContext):
+    tuple[expr: IRExpr] =
+  # while cond: body
+  # child[0] = condition
+  # child[1] = body (nnkStmtList)
+  var stateVars = collectLoopVarTargets(child[1])
+  let hasReturn = hasEarlyReturn(child[1])
+  if hasReturn:
+    stateVars.add("hasReturned")
+    stateVars.add("exitValue")
+  let allVars = stateVars
+  # Build loopInits
+  var inits: seq[IRExpr] = @[]
+  for sv in stateVars:
+    if sv == "hasReturned":
+      inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
+    elif sv == "exitValue":
+      inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
+    else:
+      var found = false
+      for bodyChild in child[1]:
+        if bodyChild.kind == nnkVarSection:
+          for identDefs in bodyChild:
+            if identDefs.kind == nnkIdentDefs and identDefs[0].strVal == sv:
+              if identDefs[2].kind != nnkEmpty:
+                inits.add(convertExpr(identDefs[2], ctx))
+                found = true
+              else:
+                inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
+                found = true
+        if found: break
+      if not found:
+        inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
+  # Build loopCond
+  ctx.openGuard()
+  var cond = convertExpr(child[0], ctx)
+  ctx.closeGuard()
+  if hasReturn:
+    cond = IRExpr(typ: irTypeBool(), kind: irBinOp, binOp: boAnd,
+      binLhs: cond,
+      binRhs: IRExpr(typ: irTypeBool(), kind: irUnaryOp, unaryOp: uoNot,
+        unaryArg: IRExpr(typ: irTypeBool(), kind: irVar, varName: "hasReturned", varType: irTypeBool())))
+  # Build loopBody
+  let loopBody = convertBody(child[1], ctx)
+  # Extract termination variant for well-founded metric
+  let variantAst = extractWhileVariant(child[0], allVars)
+  let loopVariant = if variantAst != nil: convertExpr(variantAst, ctx) else: nil
+  # Create the irLoop expression
+  let loopExpr = IRExpr(typ: irTypeBitVec64(), kind: irLoop,
+    loopKind: lkWhile,
+    loopVars: allVars,
+    loopInits: inits,
+    loopCond: cond,
+    loopStep: nil,
+    loopBody: loopBody,
+    loopInvariants: @[],
+    loopVariant: loopVariant)
+  result.expr = loopExpr
+
 func convertBodyFrom(stmts: NimNode, idx: int, ctx: var IrContext): IRExpr =
   ## Recursively convert statements starting at index `idx`.
   ## On an early-return `if`, emit `irIf(cond, retVal, rest)` where `rest` is
@@ -808,244 +1047,21 @@ func convertBodyFrom(stmts: NimNode, idx: int, ctx: var IrContext): IRExpr =
       # child[0] = loop variable(s) (nnkIdent or nnkVarTuple for tuple unpacking)
       # child[1] = iterable (range expression or collection)
       # child[2] = body (nnkStmtList)
-
       # Range spellings measured 2026-11-19: "..", "..<", "<..<" (no rewrite).
       let rangeOp = if child[1].kind == nnkInfix and child[1].len >= 3: opStrVal(child[1][0]) else: ""
       let isRange = rangeOp in ["..", "..<", "<..<"]
-
       if isRange:
-        # Range-based loop: for i in 0..<N: body
-        # child[0] = loop variable (nnkIdent)
-        # child[1] = range expression (nnkInfix "..", "..<", or "<..<")
-        # child[2] = body (nnkStmtList)
-        let loopVarName = child[0].strVal
-        # Collect mutable state variables in the loop body
-        var stateVars = collectLoopVarTargets(child[2])
-        # Remove the loop variable itself from state vars (it's handled by loopStep)
-        var filtered: seq[string] = @[]
-        for sv in stateVars:
-          if sv != loopVarName:
-            filtered.add(sv)
-        stateVars = filtered
-        # Detect early return
-        let hasReturn = hasEarlyReturn(child[2])
-        if hasReturn:
-          stateVars.add("hasReturned")
-          stateVars.add("exitValue")
-        # Build loopVars: [loopVarName] + stateVars
-        let allVars = @[loopVarName] & stateVars
-        # Build loopInits from var declarations
-        var inits: seq[IRExpr] = @[]
-        inits.add(convertExpr(child[1][1], ctx))  # start of range
-        # For state vars, find their initial values from the body's var sections
-        for sv in stateVars:
-          if sv == "hasReturned":
-            inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))  # false
-          elif sv == "exitValue":
-            inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))  # default
-          else:
-            # Look for var declaration in body
-            var found = false
-            for bodyChild in child[2]:
-              if bodyChild.kind == nnkVarSection:
-                for identDefs in bodyChild:
-                  if identDefs.kind == nnkIdentDefs and identDefs[0].strVal == sv:
-                    if identDefs[2].kind != nnkEmpty:
-                      inits.add(convertExpr(identDefs[2], ctx))
-                      found = true
-                    else:
-                      inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
-                      found = true
-              if found: break
-            if not found:
-              inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
-        # Build loopCond (`..` is inclusive → boLe; exclusive spellings → boLt).
-        ctx.openGuard()
-        let endExpr = convertExpr(child[1][2], ctx)  # end of range
-        ctx.closeGuard()
-        let condOp = if rangeOp == "..": boLe else: boLt
-        var cond: IRExpr = IRExpr(typ: irTypeBool(), kind: irBinOp, binOp: condOp,
-          binLhs: IRExpr(typ: irTypeBitVec64(), kind: irVar, varName: loopVarName, varType: irTypeBitVec64()),
-          binRhs: endExpr)
-        if hasReturn:
-          cond = IRExpr(typ: irTypeBool(), kind: irBinOp, binOp: boAnd,
-            binLhs: cond,
-            binRhs: IRExpr(typ: irTypeBool(), kind: irUnaryOp, unaryOp: uoNot,
-              unaryArg: IRExpr(typ: irTypeBool(), kind: irVar, varName: "hasReturned", varType: irTypeBool())))
-        # Build loopStep (increment loop variable)
-        let step = IRExpr(typ: irTypeBitVec64(), kind: irBinOp, binOp: boAdd,
-          binLhs: IRExpr(typ: irTypeBitVec64(), kind: irVar, varName: loopVarName, varType: irTypeBitVec64()),
-          binRhs: IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 1))
-        # Build loopBody — convert the loop body statements
-        let loopBody = convertBody(child[2], ctx)
-        # Create the irLoop expression
-        let loopExpr = IRExpr(typ: irTypeBitVec64(), kind: irLoop,
-          loopKind: lkFor,
-          loopVars: allVars,
-          loopInits: inits,
-          loopCond: cond,
-          loopStep: step,
-          loopBody: loopBody,
-          loopInvariants: @[],
-          loopVariant: nil)
-        letBindings.add(("_loop_result", loopExpr, false))
+        let rangeOut = convertRangeForStmt(child, stmts, i, ctx, letBindings, rangeOp)
+        if rangeOut.early:
+          return rangeOut.body
       else:
-        # Collection iteration desugaring:
-        #   for item in collection: body(item)
-        #     → let _col = collection
-        #       for _i in 0..<_col.len:
-        #         let item = _col[_i]
-        #         body(item)
-        #
-        #   for idx, item in collection: body(idx, item)
-        #     → let _col = collection
-        #       for _i in 0..<_col.len:
-        #         let item = _col[_i]
-        #         let idx = _i
-        #         body(idx, item)
-        let colSym = genSym(nskLet, "col")
-        let idxSym = genSym(nskLet, "i")
-
-        # Build desugared AST as nnkStmtList
-        var newStmts = nnkStmtList.newTree()
-
-        # let colSym = collection
-        newStmts.add(
-          nnkLetSection.newTree(
-            nnkIdentDefs.newTree(
-              colSym,
-              newEmptyNode(),
-              child[1]  # collection expression
-            )
-          )
-        )
-
-        # Build range: 0..<colSym.len
-        let rangeExpr = nnkInfix.newTree(
-          ident("<..<"),
-          newLit(0),
-          nnkCall.newTree(ident("len"), colSym)
-        )
-
-        # Build inner body
-        var innerBody = nnkStmtList.newTree()
-
-        # Add let-binding(s) for the loop variable(s)
-        if child[0].kind == nnkVarTuple:
-          # Tuple unpacking: for idx, item in collection
-          # child[0] children are the variable names (nnkIdent/nnkSym)
-          for i in 0..<child[0].len:
-            let varNode = child[0][i]
-            if varNode.kind in {nnkIdent, nnkSym}:
-              if i == 0:
-                # Index variable: let idx = _i
-                innerBody.add(
-                  nnkLetSection.newTree(
-                    nnkIdentDefs.newTree(
-                      varNode,
-                      newEmptyNode(),
-                      idxSym
-                    )
-                  )
-                )
-              elif i == 1:
-                # Element variable: let item = _col[_i]
-                innerBody.add(
-                  nnkLetSection.newTree(
-                    nnkIdentDefs.newTree(
-                      varNode,
-                      newEmptyNode(),
-                      nnkBracketExpr.newTree(colSym, idxSym)
-                    )
-                  )
-                )
-        else:
-          # Single variable: let item = _col[_i]
-          innerBody.add(
-            nnkLetSection.newTree(
-              nnkIdentDefs.newTree(
-                child[0],
-                newEmptyNode(),
-                nnkBracketExpr.newTree(colSym, idxSym)
-              )
-            )
-          )
-
-        # Add original body statements
-        for stmt in child[2]:
-          innerBody.add(stmt)
-
-        # Build the for loop: for _i in 0..<_col.len: innerBody
-        newStmts.add(
-          nnkForStmt.newTree(
-            idxSym,
-            rangeExpr,
-            innerBody
-          )
-        )
-
-        # Recursively process the desugared AST
-        let desugaredResult = convertBody(newStmts, ctx)
-        letBindings.add(("_loop_result", desugaredResult, false))
+        let colExpr = convertCollectionForStmt(child, ctx)
+        letBindings.add(("_loop_result", colExpr.expr, false))
     of nnkWhileStmt:
-      # while cond: body
-      # child[0] = condition
-      # child[1] = body (nnkStmtList)
-      var stateVars = collectLoopVarTargets(child[1])
-      let hasReturn = hasEarlyReturn(child[1])
-      if hasReturn:
-        stateVars.add("hasReturned")
-        stateVars.add("exitValue")
-      let allVars = stateVars
-      # Build loopInits
-      var inits: seq[IRExpr] = @[]
-      for sv in stateVars:
-        if sv == "hasReturned":
-          inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
-        elif sv == "exitValue":
-          inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
-        else:
-          var found = false
-          for bodyChild in child[1]:
-            if bodyChild.kind == nnkVarSection:
-              for identDefs in bodyChild:
-                if identDefs.kind == nnkIdentDefs and identDefs[0].strVal == sv:
-                  if identDefs[2].kind != nnkEmpty:
-                    inits.add(convertExpr(identDefs[2], ctx))
-                    found = true
-                  else:
-                    inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
-                    found = true
-            if found: break
-          if not found:
-            inits.add(IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0))
-      # Build loopCond
-      ctx.openGuard()
-      var cond = convertExpr(child[0], ctx)
-      ctx.closeGuard()
-      if hasReturn:
-        cond = IRExpr(typ: irTypeBool(), kind: irBinOp, binOp: boAnd,
-          binLhs: cond,
-          binRhs: IRExpr(typ: irTypeBool(), kind: irUnaryOp, unaryOp: uoNot,
-            unaryArg: IRExpr(typ: irTypeBool(), kind: irVar, varName: "hasReturned", varType: irTypeBool())))
-      # Build loopBody
-      let loopBody = convertBody(child[1], ctx)
-      # Extract termination variant for well-founded metric
-      let variantAst = extractWhileVariant(child[0], allVars)
-      let loopVariant = if variantAst != nil: convertExpr(variantAst, ctx) else: nil
-      # Create the irLoop expression
-      let loopExpr = IRExpr(typ: irTypeBitVec64(), kind: irLoop,
-        loopKind: lkWhile,
-        loopVars: allVars,
-        loopInits: inits,
-        loopCond: cond,
-        loopStep: nil,
-        loopBody: loopBody,
-        loopInvariants: @[],
-        loopVariant: loopVariant)
-      letBindings.add(("_loop_result", loopExpr, false))
+      let whileExpr = convertWhileStmt(child, ctx)
+      letBindings.add(("_loop_result", whileExpr.expr, false))
     else:
-      # WP4-j.2: unhandled statement kind — record the drop instead of silently
+      # WP4-j.2: unhandled statement kind - record the drop instead of silently
       # discarding the statement. A drop is not an expression-level loss when the
       # statement hides no declaration: converting it as the trailing expression
       # still reaches every sub-expression.
