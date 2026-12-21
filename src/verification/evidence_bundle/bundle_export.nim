@@ -379,7 +379,7 @@ proc loadRunProofState(opts: BundleExportOptions): Result[tuple[
 
   ok((unitEvidence: unitEvidence, unitRows: unitRows))
 
-proc selectRunCertificates(opts: BundleExportOptions; unitEvidence: JsonNode;
+func selectRunCertificates(opts: BundleExportOptions; unitEvidence: JsonNode;
     unitRows: Table[string, JsonNode]; props: Table[string, string];
     blobs: OrderedTable[string, SourceBlob]; vaultCerts: seq[VaultCert]):
     Result[tuple[selected: seq[VaultCert],
