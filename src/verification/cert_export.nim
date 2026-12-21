@@ -696,6 +696,125 @@ func capsuleManifestProblem*(manifest: JsonNode): string {.raises: [], axiomDeci
     return "capsuleDigest does not recompute from the manifest body"
   ""
 
+# --- Evidence capsule per-claim axis assessment (contract sections 4.1-4.3) ---
+# Pure projection only: no verdict, gate, CLI surface, or authority is added.
+# The caller supplies verifier-recomputed per-axis observations; this helper
+# fails closed on malformed or incomplete observations and never promotes
+# absence to PASS.
+
+const CapsuleRequiredAxisOrder*: array[3, string] = [
+  "proofValidity", "reproducibility", "provenanceAuthenticity"]
+
+func capsuleFloorAxes(kind: string): seq[string] {.raises: [].} =
+  if kind == "direct_proof":
+    @["proofValidity", "reproducibility", "provenanceAuthenticity"]
+  elif kind == "adopted_model" or kind == "replay_observation":
+    @["reproducibility", "provenanceAuthenticity"]
+  else:
+    @[]
+
+func capsuleEffectiveRequiredAxes*(claim: JsonNode): seq[string] {.raises: [], axiomDecision.} =
+  ## Floor from the claim kind, plus proofValidity only when the declaration
+  ## already asks for it (a narrower declared list never narrows the floor).
+  if claim.isNil or claim.kind != JObject:
+    return @[]
+  let kindNode = claim.getOrDefault("kind")
+  if kindNode.isNil or kindNode.kind != JString:
+    return @[]
+  result = capsuleFloorAxes(kindNode.getStr(""))
+  if result.len == 0:
+    return @[]
+  let declared = claim.getOrDefault("requiredAxes")
+  if not declared.isNil and declared.kind == JArray:
+    var asksProof = false
+    for axis in declared.items:
+      if not axis.isNil and axis.kind == JString:
+        if axis.getStr("") == "proofValidity":
+          asksProof = true
+    if asksProof and "proofValidity" notin result:
+      result.insert("proofValidity", 0)
+
+func capsuleAxisObservation(observed: JsonNode; axis: string): JsonNode {.raises: [].} =
+  ## Validate one verifier-recomputed axis observation. Malformed shapes are
+  ## reported as UNKNOWN with no evidence; a PASS with empty evidence is not
+  ## positive evidence and is also UNKNOWN.
+  result = %*{"status": "UNKNOWN", "evidence": []}
+  if observed.isNil or observed.kind != JObject:
+    return
+  let entry = observed.getOrDefault(axis)
+  if entry.isNil or entry.kind != JObject:
+    return
+  if not capsuleExactKeys(entry, ["status", "evidence"]):
+    return
+  let statusNode = entry.getOrDefault("status")
+  if statusNode.isNil or statusNode.kind != JString:
+    return
+  let status = statusNode.getStr("")
+  if status notin ["PASS", "FAIL", "UNKNOWN"]:
+    return
+  let evidenceNode = entry.getOrDefault("evidence")
+  if evidenceNode.isNil or evidenceNode.kind != JArray:
+    return
+  var evidence = newJArray()
+  for item in evidenceNode.items:
+    if item.isNil or item.kind != JString or item.getStr("").len == 0:
+      return
+    evidence.add(%item.getStr(""))
+  if status in ["PASS", "FAIL"] and evidence.len == 0:
+    return
+  result = %*{"status": status, "evidence": evidence}
+
+func capsuleClaimAssessment*(claim: JsonNode;
+                             observedAxes: JsonNode): JsonNode {.raises: [].} =
+  ## Recompute one claim's per-axis assessment from verifier observations
+  ## (contract sections 4.1-4.3). Axes not required by the claim kind are not
+  ## emitted. Status is PASS only when every required axis is PASS; FAIL when
+  ## any required axis is FAIL or the claim is structurally unusable; UNKNOWN
+  ## otherwise. The result carries no new verdict or authority.
+  result = %*{"kind": "", "proposition": newJNull(), "modelBinding": newJNull(),
+    "axes": newJObject(), "status": "UNKNOWN"}
+  if claim.isNil or claim.kind != JObject:
+    return
+  let kindNode = claim.getOrDefault("kind")
+  if kindNode.isNil or kindNode.kind != JString:
+    return
+  let kind = kindNode.getStr("")
+  let required = capsuleEffectiveRequiredAxes(claim)
+  result["kind"] = %kind
+  if not claim.hasKey("proposition") or not claim.hasKey("modelBinding"):
+    return
+  result["proposition"] = claim.getOrDefault("proposition")
+  result["modelBinding"] = claim.getOrDefault("modelBinding")
+  if required.len == 0:
+    return
+  let declared = claim.getOrDefault("requiredAxes")
+  if declared.isNil or declared.kind != JArray:
+    return
+  for axis in declared.items:
+    if axis.isNil or axis.kind != JString or
+        axis.getStr("") notin CapsuleRequiredAxisOrder:
+      return
+  var axes = newJObject()
+  var anyFail = false
+  var allPass = true
+  for axis in required:
+    let obs = capsuleAxisObservation(observedAxes, axis)
+    axes[axis] = obs
+    let st = obs.getOrDefault("status").getStr("")
+    if st == "FAIL": anyFail = true
+    if st != "PASS": allPass = false
+  result["axes"] = axes
+  let mbNode = claim.getOrDefault("modelBinding")
+  let mbIsNull = mbNode.isNil or mbNode.kind == JNull
+  let kindContradiction = kind == "direct_proof" and not mbIsNull
+  let kindIncomplete = kind != "direct_proof" and mbIsNull
+  if anyFail or kindContradiction:
+    result["status"] = %"FAIL"
+  elif allPass and not kindIncomplete:
+    result["status"] = %"PASS"
+  else:
+    result["status"] = %"UNKNOWN"
+
 proc capsuleDirectoryProblem*(capsuleRoot: string): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
