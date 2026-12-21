@@ -128,6 +128,54 @@ const stringCallMap = {
   "indexOf":  "str.indexof",
 }.toTable
 
+func irCallToSmt(e: IRExpr; logic: SmtLogic; u64Ctx: bool): string {.raises: [].} =
+  # QF_AUFBV sort-aware sequence/array operations.
+  if logic == slQfAufbv and e.callName == "len" and e.callArgs.len == 1:
+    "(seq_len " & irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx) & ")"
+  elif logic == slQfAufbv and e.callName == "[]" and e.callArgs.len >= 2:
+    "(select " & irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx) & " " &
+      irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx) & ")"
+  # min/max special cases: emit (ite (bvslt ...) a b) / (ite (bvsgt ...) a b)
+  elif e.callName == "min" and e.callArgs.len == 2:
+    let a = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
+    let b = irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx)
+    "(ite (bvslt " & a & " " & b & ") " & a & " " & b & ")"
+  elif e.callName == "max" and e.callArgs.len == 2:
+    let a = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
+    let b = irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx)
+    "(ite (bvsgt " & a & " " & b & ") " & a & " " & b & ")"
+  elif e.callName == "and" and e.callArgs.len == 2:
+    # Sort-aware: Bool -> and, BV64 -> bvand
+    let a0 = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
+    let a1 = irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx)
+    if e.callArgs[0].typ != nil and e.callArgs[0].typ.kind == irtBitVec64:
+      "(bvand " & a0 & " " & a1 & ")"
+    else:
+      "(and " & a0 & " " & a1 & ")"
+  elif e.callName == "or" and e.callArgs.len == 2:
+    # Sort-aware: Bool -> or, BV64 -> bvor
+    let a0 = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
+    let a1 = irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx)
+    if e.callArgs[0].typ != nil and e.callArgs[0].typ.kind == irtBitVec64:
+      "(bvor " & a0 & " " & a1 & ")"
+    else:
+      "(or " & a0 & " " & a1 & ")"
+  elif e.callName == "opCastToBool" and e.callArgs.len == 1:
+    # BV64->Bool: true iff argument != 0
+    let argSmt = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
+    "(not (= " & argSmt & " #x0000000000000000))"
+  elif e.callName == "opCastToBv64" and e.callArgs.len == 1:
+    # Bool->BV64: 1 if true, 0 if false
+    let argSmt = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
+    "(ite " & argSmt & " #x0000000000000001 #x0000000000000000)"
+  else:
+    let mappedName = stringCallMap.getOrDefault(e.callName, e.callName)
+    var s = "(" & mappedName
+    for a in e.callArgs:
+      s.add(" " & irExprToSmt(a, logic = logic, u64Ctx = u64Ctx))
+    s.add(")")
+    s
+
 func irExprToSmt*(e: IRExpr, indent: int = 0, logic: SmtLogic = slQfBv,
                   u64Ctx: bool = false): string {.raises: [].} =
   ## Convert IR expression tree to SMT-LIB2 s-expression string.
@@ -203,52 +251,7 @@ func irExprToSmt*(e: IRExpr, indent: int = 0, logic: SmtLogic = slQfBv,
       smt = "(ite (bvule ((_ extract " & $tagHigh & " " & $tagLow & ") " & scrutSmt & ") (_ bv" & $maxOrd & " " & $tagWidth & ")) " & smt & " #x0000000000000000)"
     smt
   of irCall:
-    # QF_AUFBV sort-aware sequence/array operations.
-    if logic == slQfAufbv and e.callName == "len" and e.callArgs.len == 1:
-      "(seq_len " & irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx) & ")"
-    elif logic == slQfAufbv and e.callName == "[]" and e.callArgs.len >= 2:
-      "(select " & irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx) & " " &
-        irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx) & ")"
-    # min/max special cases: emit (ite (bvslt ...) a b) / (ite (bvsgt ...) a b)
-    elif e.callName == "min" and e.callArgs.len == 2:
-      let a = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
-      let b = irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx)
-      "(ite (bvslt " & a & " " & b & ") " & a & " " & b & ")"
-    elif e.callName == "max" and e.callArgs.len == 2:
-      let a = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
-      let b = irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx)
-      "(ite (bvsgt " & a & " " & b & ") " & a & " " & b & ")"
-    elif e.callName == "and" and e.callArgs.len == 2:
-      # Sort-aware: Bool → and, BV64 → bvand
-      let a0 = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
-      let a1 = irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx)
-      if e.callArgs[0].typ != nil and e.callArgs[0].typ.kind == irtBitVec64:
-        "(bvand " & a0 & " " & a1 & ")"
-      else:
-        "(and " & a0 & " " & a1 & ")"
-    elif e.callName == "or" and e.callArgs.len == 2:
-      # Sort-aware: Bool → or, BV64 → bvor
-      let a0 = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
-      let a1 = irExprToSmt(e.callArgs[1], logic = logic, u64Ctx = u64Ctx)
-      if e.callArgs[0].typ != nil and e.callArgs[0].typ.kind == irtBitVec64:
-        "(bvor " & a0 & " " & a1 & ")"
-      else:
-        "(or " & a0 & " " & a1 & ")"
-    elif e.callName == "opCastToBool" and e.callArgs.len == 1:
-      # BV64→Bool: true iff argument ≠ 0
-      let argSmt = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
-      "(not (= " & argSmt & " #x0000000000000000))"
-    elif e.callName == "opCastToBv64" and e.callArgs.len == 1:
-      # Bool→BV64: 1 if true, 0 if false
-      let argSmt = irExprToSmt(e.callArgs[0], logic = logic, u64Ctx = u64Ctx)
-      "(ite " & argSmt & " #x0000000000000001 #x0000000000000000)"
-    else:
-      let mappedName = stringCallMap.getOrDefault(e.callName, e.callName)
-      var s = "(" & mappedName
-      for a in e.callArgs:
-        s.add(" " & irExprToSmt(a, logic = logic, u64Ctx = u64Ctx))
-      s.add(")")
-      s
+    irCallToSmt(e, logic, u64Ctx)
   of irBinOp:
     # Width-64 context entry: an and/or subtree carrying a u64-domain literal
     # sets the context for its whole subtree (design closure — the `0 ≤ p`

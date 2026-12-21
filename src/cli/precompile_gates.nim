@@ -426,6 +426,51 @@ proc loadGatesFromManifest(repoRoot: string): seq[PrecompileTarget] {.axiomEffec
 
   gates
 
+proc ensureClosureManifests(repoRoot: string; gates: seq[PrecompileTarget])
+    {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  var targetLines: seq[string] = @[]
+  for gate in gates:
+    if gate.entry.len == 0:
+      continue
+    let srcFile = resolveGateSourcePath(gate.entry, repoRoot)
+    if srcFile.len == 0:
+      continue
+    targetLines.add(gate.gateId & "\t" & (repoRoot / srcFile))
+  if targetLines.len == 0:
+    logInfo("precompile_gates", "[precompile] no compilable gate targets - skipping closure manifest generation")
+    return
+  let script = repoRoot / "tools" / "ci" / "generate_gate_closure_manifests.sh"
+  if not fileExists(script):
+    logError("precompile_gates", "[precompile] FATAL: closure manifest generator missing: " & script)
+    quit(1)
+  let flags = closure_manifest.genDependProfile(repoRoot)
+  if flags.len == 0:
+    logError("precompile_gates", "[precompile] FATAL: genDepend profile unavailable (repoRoot not resolvable)")
+    quit(1)
+  let outDir = repoRoot / closure_manifest.ManifestDirRel
+  let targetsFile = getTempDir() / ("axiom_closure_targets_" & $getCurrentProcessId() & ".tsv")
+  try:
+    writeFile(targetsFile, targetLines.join("\n") & "\n")
+  except CatchableError as e:
+    logError("precompile_gates", "[precompile] FATAL: cannot write closure targets file: " & e.msg)
+    quit(1)
+  let genCmd = "bash " & quoteShell(script) & " " & quoteShell(repoRoot) & " " &
+    quoteShell(targetsFile) & " " & quoteShell(outDir) & " " & quoteShell(flags)
+  let genStart = epochTime()
+  let (genOut, genCode) = execCmdEx(genCmd)
+  try:
+    removeFile(targetsFile)
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+  if genOut.strip().len > 0:
+    logInfo("precompile_gates", "[closure-manifest] " & genOut.strip())
+  if genCode != 0:
+    logError("precompile_gates", "[precompile] FATAL: closure manifest generation failed (exit " &
+      $genCode & ") - fail-closed, no gate keys will be computed from stale manifests")
+    quit(1)
+  logInfo("precompile_gates", "[closure-manifest] generation done in " &
+    formatFloat(epochTime() - genStart, ffDecimal, 1) & "s (genDepend)")
+
 proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   # B-layer cache provenance probe contract: strict self-check verdict only —
   # no manifest load, no gate precompilation, no side effects (mismatch
@@ -464,49 +509,7 @@ proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]
   # stamps — VS-T hard constraint). Generation failure = build failure
   # (quit 1): a gate without a valid manifest gets no CAS key and fails
   # closed at read time; it is never silently excluded (§0.9).
-  block closureManifestGeneration:
-    var targetLines: seq[string] = @[]
-    for gate in gates:
-      if gate.entry.len == 0:
-        continue
-      let srcFile = resolveGateSourcePath(gate.entry, repoRoot)
-      if srcFile.len == 0:
-        continue
-      targetLines.add(gate.gateId & "\t" & (repoRoot / srcFile))
-    if targetLines.len == 0:
-      logInfo("precompile_gates", "[precompile] no compilable gate targets — skipping closure manifest generation")
-      break closureManifestGeneration
-    let script = repoRoot / "tools" / "ci" / "generate_gate_closure_manifests.sh"
-    if not fileExists(script):
-      logError("precompile_gates", "[precompile] FATAL: closure manifest generator missing: " & script)
-      quit(1)
-    let flags = closure_manifest.genDependProfile(repoRoot)
-    if flags.len == 0:
-      logError("precompile_gates", "[precompile] FATAL: genDepend profile unavailable (repoRoot not resolvable)")
-      quit(1)
-    let outDir = repoRoot / closure_manifest.ManifestDirRel
-    let targetsFile = getTempDir() / ("axiom_closure_targets_" & $getCurrentProcessId() & ".tsv")
-    try:
-      writeFile(targetsFile, targetLines.join("\n") & "\n")
-    except CatchableError as e:
-      logError("precompile_gates", "[precompile] FATAL: cannot write closure targets file: " & e.msg)
-      quit(1)
-    let genCmd = "bash " & quoteShell(script) & " " & quoteShell(repoRoot) & " " &
-      quoteShell(targetsFile) & " " & quoteShell(outDir) & " " & quoteShell(flags)
-    let genStart = epochTime()
-    let (genOut, genCode) = execCmdEx(genCmd)
-    try:
-      removeFile(targetsFile)
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-    if genOut.strip().len > 0:
-      logInfo("precompile_gates", "[closure-manifest] " & genOut.strip())
-    if genCode != 0:
-      logError("precompile_gates", "[precompile] FATAL: closure manifest generation failed (exit " &
-        $genCode & ") — fail-closed, no gate keys will be computed from stale manifests")
-      quit(1)
-    logInfo("precompile_gates", "[closure-manifest] generation done in " &
-      formatFloat(epochTime() - genStart, ffDecimal, 1) & "s (genDepend)")
+  ensureClosureManifests(repoRoot, gates)
 
   for gate in gates:
     if gate.entry.len == 0:

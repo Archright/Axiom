@@ -209,6 +209,39 @@ proc updateManifestForPromotion*(canonicalDir, candidatePath, irHash: string; ca
   except CatchableError:
     return false
 
+func promotionDeepVerifyCallback(cert: JsonNode; certPath: string): bool {.nimcall, raises: [].} =
+  ## Minimal deep-verify callback for promotion gate.
+  ## Checks fingerprint validity and sourceHash presence.
+  ## Full isDeepVerified is injected at the call site (DIP).
+  let fp = cert.getOrDefault("fingerprint").getStr("")
+  if fp.len == 0:
+    return false
+  if not isHex(fp):
+    return false
+  let sourceHash = cert.getOrDefault("sourceHash").getStr("")
+  if sourceHash.len == 0:
+    return false
+  true
+
+proc promotionAggregateEligibility(node: JsonNode; bundle: EvidenceBundle): CertificateEligibility {.raises: [].} =
+  let promoRequiredVerifiers = case node{"status"}.getStr("")
+    of "certGreen":
+      @["verifySemanticEvidence", "verifyAcceptance", "verifyIdentityBinding", "verifyCertificateCompleteness"]
+    of "certZ3Candidate", "certLeanVerified":
+      # certNoObligation is intentionally absent: it has no obligation and
+      # no semantic evidence; it is handled as orchestrationNoObligation
+      # upstream and is never promoted.
+      @["verifySemanticEvidence", "verifyIdentityBinding", "verifyCertificateCompleteness"]
+    else:
+      @["verifySemanticEvidence", "verifyIdentityBinding", "verifyCertificateCompleteness"]
+  let promoResults = @[
+    verifySemanticEvidence(node),
+    verifyAcceptance(node, bundle, promotionDeepVerifyCallback),
+    verifyIdentityBinding(node),
+    verifyCertificateCompleteness(node)
+  ]
+  result = aggregate(promoRequiredVerifiers, promoResults)
+
 proc promoteToCanonical*(candidatePath: string; allowNegativeFixture: bool = false; candidateRoot: string = resolveCertificate(cvTransientWrite)): PromotionResult {.axiomDecision(id = "DECISION-0633", reason = "Validates candidate via gate, then copies cert into runtime canonical vault (data/trusted/certificates/) under promotion context; reverts on any failure", adr = "docs/spec/hermetic_gate_framework.md", introduced = "v32"), axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let canonicalDir = resolveCertificate(cvRuntimeCanonical)
   let buildDir = candidateRoot
@@ -241,36 +274,7 @@ proc promoteToCanonical*(candidatePath: string; allowNegativeFixture: bool = fal
   ## identity/fingerprint/contentHash checks remain as internal
   ## conjuncts (they are verifiers inside the aggregate).
   let bundle = toEvidenceBundle(certificateEvidenceFromJson(node))
-  proc deepVerifyCallback(cert: JsonNode; certPath: string): bool {.nimcall, raises: [].} =
-    ## Minimal deep-verify callback for promotion gate.
-    ## Checks fingerprint validity and sourceHash presence.
-    ## Full isDeepVerified is injected at the call site (DIP).
-    let fp = cert.getOrDefault("fingerprint").getStr("")
-    if fp.len == 0:
-      return false
-    if not isHex(fp):
-      return false
-    let sourceHash = cert.getOrDefault("sourceHash").getStr("")
-    if sourceHash.len == 0:
-      return false
-    true
-  let promoRequiredVerifiers = case node{"status"}.getStr("")
-    of "certGreen":
-      @["verifySemanticEvidence", "verifyAcceptance", "verifyIdentityBinding", "verifyCertificateCompleteness"]
-    of "certZ3Candidate", "certLeanVerified":
-      # certNoObligation is intentionally absent: it has no obligation and
-      # no semantic evidence; it is handled as orchestrationNoObligation
-      # upstream and is never promoted.
-      @["verifySemanticEvidence", "verifyIdentityBinding", "verifyCertificateCompleteness"]
-    else:
-      @["verifySemanticEvidence", "verifyIdentityBinding", "verifyCertificateCompleteness"]
-  let promoResults = @[
-    verifySemanticEvidence(node),
-    verifyAcceptance(node, bundle, deepVerifyCallback),
-    verifyIdentityBinding(node),
-    verifyCertificateCompleteness(node)
-  ]
-  let promoEligibility = aggregate(promoRequiredVerifiers, promoResults)
+  let promoEligibility = promotionAggregateEligibility(node, bundle)
   if not promoEligibility.eligible:
     return err("promotion aggregate gate rejected: " & promoEligibility.reasons.join("; "))
   # v3 canonical identity is established by the aggregate's verifyIdentityBinding

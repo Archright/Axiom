@@ -5056,6 +5056,64 @@ proc synthesizeBase36RelationalCandidate*(examinedFn, modulePath: string;
     " source=" & modulePath)
   ok(false)
 
+func findRemModTerm(e: IRExpr; param: string; divisor: int64): IRExpr {.raises: [].} =
+  ## First `<target> mod <divisor>` term in a deterministic pre-order walk;
+  ## nil when the body carries none.
+  if e == nil: return nil
+  if e.kind == irBinOp and e.binOp == boRem and
+      e.binLhs != nil and e.binLhs.kind == irVar and
+      e.binLhs.varName == param and
+      e.binRhs != nil and e.binRhs.kind == irLit and
+      e.binRhs.litVal == divisor:
+    return e
+  case e.kind
+  of irLet:
+    result = findRemModTerm(e.letVal, param, divisor)
+    if result == nil: result = findRemModTerm(e.letBody, param, divisor)
+  of irIf:
+    result = findRemModTerm(e.ifCond, param, divisor)
+    if result == nil: result = findRemModTerm(e.ifThen, param, divisor)
+    if result == nil: result = findRemModTerm(e.ifElse, param, divisor)
+  of irCase:
+    result = findRemModTerm(e.caseScrutinee, param, divisor)
+    if result == nil:
+      for br in e.caseBranches:
+        result = findRemModTerm(br.body, param, divisor)
+        if result != nil: break
+    if result == nil: result = findRemModTerm(e.caseDefault, param, divisor)
+  of irCall:
+    result = nil
+    for a in e.callArgs:
+      result = findRemModTerm(a, param, divisor)
+      if result != nil: break
+  of irBinOp:
+    result = findRemModTerm(e.binLhs, param, divisor)
+    if result == nil: result = findRemModTerm(e.binRhs, param, divisor)
+  of irUnaryOp:
+    result = findRemModTerm(e.unaryArg, param, divisor)
+  of irRecCall:
+    result = nil
+    for a in e.recArgs:
+      result = findRemModTerm(a, param, divisor)
+      if result != nil: break
+  of irLoop:
+    result = nil
+    for i in e.loopInits:
+      result = findRemModTerm(i, param, divisor)
+      if result != nil: break
+    if result == nil: result = findRemModTerm(e.loopCond, param, divisor)
+    if result == nil: result = findRemModTerm(e.loopStep, param, divisor)
+    if result == nil: result = findRemModTerm(e.loopBody, param, divisor)
+    if result == nil:
+      for inv in e.loopInvariants:
+        result = findRemModTerm(inv, param, divisor)
+        if result != nil: break
+    if result == nil: result = findRemModTerm(e.loopVariant, param, divisor)
+  of irCast:
+    result = findRemModTerm(e.castExpr, param, divisor)
+  of irLit, irFloatLit, irStringLit, irVar:
+    result = nil
+
 proc synthesizeBase32RemRangeCandidate*(examinedFn, modulePath: string;
     resolver: ModuleContentResolver; domain: Base32RemOverlayDomain;
     census: ExternalCandidateCensus; subjectRepoRoot: string = ""): Result[bool, string] {.
@@ -5109,64 +5167,7 @@ proc synthesizeBase32RemRangeCandidate*(examinedFn, modulePath: string;
   # body (first match, deterministic walk). Let-bindings do NOT disqualify the
   # subject here — unlike the β-splice overlay, no binding is moved or
   # rewritten; the matched term's free-variable set is checked directly.
-  func findRemTerm(e: IRExpr): IRExpr {.raises: [].} =
-    ## First `<target> mod <divisor>` term in a deterministic pre-order walk;
-    ## nil when the body carries none.
-    if e == nil: return nil
-    if e.kind == irBinOp and e.binOp == boRem and
-        e.binLhs != nil and e.binLhs.kind == irVar and
-        e.binLhs.varName == target.get and
-        e.binRhs != nil and e.binRhs.kind == irLit and
-        e.binRhs.litVal == domain.divisor:
-      return e
-    case e.kind
-    of irLet:
-      result = findRemTerm(e.letVal)
-      if result == nil: result = findRemTerm(e.letBody)
-    of irIf:
-      result = findRemTerm(e.ifCond)
-      if result == nil: result = findRemTerm(e.ifThen)
-      if result == nil: result = findRemTerm(e.ifElse)
-    of irCase:
-      result = findRemTerm(e.caseScrutinee)
-      if result == nil:
-        for br in e.caseBranches:
-          result = findRemTerm(br.body)
-          if result != nil: break
-      if result == nil: result = findRemTerm(e.caseDefault)
-    of irCall:
-      result = nil
-      for a in e.callArgs:
-        result = findRemTerm(a)
-        if result != nil: break
-    of irBinOp:
-      result = findRemTerm(e.binLhs)
-      if result == nil: result = findRemTerm(e.binRhs)
-    of irUnaryOp:
-      result = findRemTerm(e.unaryArg)
-    of irRecCall:
-      result = nil
-      for a in e.recArgs:
-        result = findRemTerm(a)
-        if result != nil: break
-    of irLoop:
-      result = nil
-      for i in e.loopInits:
-        result = findRemTerm(i)
-        if result != nil: break
-      if result == nil: result = findRemTerm(e.loopCond)
-      if result == nil: result = findRemTerm(e.loopStep)
-      if result == nil: result = findRemTerm(e.loopBody)
-      if result == nil:
-        for inv in e.loopInvariants:
-          result = findRemTerm(inv)
-          if result != nil: break
-      if result == nil: result = findRemTerm(e.loopVariant)
-    of irCast:
-      result = findRemTerm(e.castExpr)
-    of irLit, irFloatLit, irStringLit, irVar:
-      result = nil
-  let remTerm = findRemTerm(fd.body)
+  let remTerm = findRemModTerm(fd.body, target.get, domain.divisor)
   if remTerm == nil:
     return err("overlay claim binding: the subject body contains no " &
       "<param> mod " & $domain.divisor & " term to bind the range claim onto")
