@@ -1096,6 +1096,392 @@ func capsuleClaimAssessment*(claim: JsonNode;
   else:
     result["status"] = %"UNKNOWN"
 
+# --- Observation envelope validator (observation_envelope_contract.md) ---
+# Pure data-model validation only: no gate, verdict, CLI surface, or authority
+# is added. Producers emit axiom.observation.v1; consumers recompute assessment
+# from raw facts.
+
+const
+  ObservationEnvelopeSchema* = "axiom.observation.v1"
+  ObservationDigestDomain* = "axiom.observation.v1"
+
+func obsExactKeys(node: JsonNode; keys: openArray[string]): bool {.raises: [].} =
+  if node.isNil or node.kind != JObject or node.len != keys.len: return false
+  for key in keys:
+    if not node.hasKey(key): return false
+  true
+
+func obsAllowedKeys(node: JsonNode; allowed: openArray[string]): string {.raises: [].} =
+  if node.isNil or node.kind != JObject:
+    return "must be an object"
+  for key, _ in node.pairs:
+    var known = false
+    for item in allowed:
+      if key == item:
+        known = true
+        break
+    if not known:
+      return "contains unknown field: " & key
+  ""
+
+func obsDigestString(node: JsonNode; key: string): bool {.raises: [].} =
+  node.hasKey(key) and capsuleHasDigest(node, key)
+
+func obsProducerProblem(producer: JsonNode): string {.raises: [].} =
+  let allowed = obsAllowedKeys(producer, ["name", "capability", "mode"])
+  if allowed.len > 0: return "producer " & allowed
+  if not obsExactKeys(producer, ["name", "capability", "mode"]):
+    return "producer must contain exactly name, capability, mode"
+  for key in ["name", "capability"]:
+    if not capsuleHasStr(producer, key):
+      return "producer." & key & " must be a non-empty string"
+  if safeStr(producer, "mode") notin
+      ["fresh-process", "in-process", "constructed"]:
+    return "producer.mode must be fresh-process, in-process, or constructed"
+  ""
+
+func obsClaimProblem(claim: JsonNode): string {.raises: [].} =
+  let allowed = obsAllowedKeys(claim, ["specIdentity", "propositionDigest",
+    "subjectBindingDigest", "claimId", "policyId"])
+  if allowed.len > 0: return "claim " & allowed
+  for key in ["specIdentity", "propositionDigest", "subjectBindingDigest"]:
+    if not claim.hasKey(key):
+      return "claim is missing required field: " & key
+  if not capsuleHasStr(claim, "specIdentity"):
+    return "claim.specIdentity must be a non-empty string"
+  for key in ["propositionDigest", "subjectBindingDigest"]:
+    if not obsDigestString(claim, key):
+      return "claim." & key & " must be a sha256 digest"
+  for key in ["claimId", "policyId"]:
+    if claim.hasKey(key) and not capsuleHasStr(claim, key):
+      return "claim." & key & " must be a non-empty string when present"
+  ""
+
+func obsInputProblem(inp: JsonNode; kind: string): string {.raises: [].} =
+  let allowed = obsAllowedKeys(inp, ["inputKind", "checkerInputDigest",
+    "probeInputDigest", "evidenceRef"])
+  if allowed.len > 0: return "input " & allowed
+  if not inp.hasKey("inputKind") or not inp.hasKey("checkerInputDigest"):
+    return "input must contain inputKind and checkerInputDigest"
+  let inputKind = safeStr(inp, "inputKind")
+  if inputKind notin ["lean_source", "smtlib2_query", "replay_fixture"]:
+    return "input.inputKind must be lean_source, smtlib2_query, or replay_fixture"
+  if kind == "lean_kernel" and inputKind != "lean_source":
+    return "lean_kernel input.inputKind must be lean_source"
+  if kind == "solver_query" and inputKind != "smtlib2_query":
+    return "solver_query input.inputKind must be smtlib2_query"
+  if kind == "replay_witness" and inputKind != "replay_fixture":
+    return "replay_witness input.inputKind must be replay_fixture"
+  if not obsDigestString(inp, "checkerInputDigest"):
+    return "input.checkerInputDigest must be a sha256 digest"
+  if inp.hasKey("probeInputDigest") and not obsDigestString(inp, "probeInputDigest"):
+    return "input.probeInputDigest must be a sha256 digest when present"
+  if inp.hasKey("evidenceRef"):
+    if not capsuleHasStr(inp, "evidenceRef"):
+      return "input.evidenceRef must be a non-empty string when present"
+    let pathProblem = capsulePathProblem(safeStr(inp, "evidenceRef"))
+    if pathProblem.len > 0:
+      return "input.evidenceRef invalid: " & pathProblem
+  ""
+
+func obsToolchainProblem(toolchain: JsonNode): string {.raises: [].} =
+  if toolchain.isNil or toolchain.kind != JArray:
+    return "toolchain must be an array"
+  if toolchain.len == 0:
+    return "toolchain must not be empty"
+  var names: seq[string] = @[]
+  for i in 0 ..< toolchain.len:
+    let entry = toolchain[i]
+    if not obsExactKeys(entry, ["name", "version", "binarySha256", "publicSource"]):
+      return "toolchain[" & $i & "] must contain exactly name, version, binarySha256, publicSource"
+    for key in ["name", "version", "publicSource"]:
+      if not capsuleHasStr(entry, key):
+        return "toolchain[" & $i & "]." & key & " must be a non-empty string"
+    if not obsDigestString(entry, "binarySha256"):
+      return "toolchain[" & $i & "].binarySha256 must be a sha256 digest"
+    let name = safeStr(entry, "name")
+    if name in names:
+      return "toolchain contains duplicate name: " & name
+    names.add(name)
+  ""
+
+func obsCheckerProblem(checker: JsonNode; kind: string;
+    toolchain: JsonNode): string {.raises: [].} =
+  if not obsExactKeys(checker, ["name", "mode"]):
+    return "checker must contain exactly name, mode"
+  if not capsuleHasStr(checker, "name") or not capsuleHasStr(checker, "mode"):
+    return "checker.name and checker.mode must be non-empty strings"
+  let name = safeStr(checker, "name")
+  let mode = safeStr(checker, "mode")
+  if mode notin ["plain", "fresh", "solver"]:
+    return "checker.mode must be plain, fresh, or solver"
+  var matches = 0
+  for entry in toolchain.items:
+    if safeStr(entry, "name") == name:
+      matches.inc
+  if matches == 0:
+    return "checker.name does not match a toolchain entry"
+  if matches > 1:
+    return "checker.name matches more than one toolchain entry"
+  case kind
+  of "lean_kernel":
+    if name != "leanchecker":
+      return "lean_kernel checker.name must be leanchecker"
+    if mode notin ["plain", "fresh"]:
+      return "lean_kernel checker.mode must be plain or fresh"
+    var hasLean = false
+    for entry in toolchain.items:
+      if safeStr(entry, "name") == "lean":
+        hasLean = true
+    if not hasLean:
+      return "lean_kernel toolchain must include the lean compiler entry"
+  of "solver_query":
+    if name != "z3":
+      return "solver_query checker.name must be z3"
+    if mode != "solver":
+      return "solver_query checker.mode must be solver"
+  else:
+    discard
+  ""
+
+func obsAxiomSetProblem(axiomSet: JsonNode): string {.raises: [].} =
+  if axiomSet.isNil or axiomSet.kind != JArray:
+    return "outcome.axiomSet must be an array"
+  var sortedNames: seq[string] = @[]
+  for item in axiomSet.items:
+    if item.isNil or item.kind != JString or item.getStr("").len == 0:
+      return "outcome.axiomSet entries must be non-empty strings"
+    sortedNames.add(item.getStr(""))
+  sortedNames.sort()
+  for i in 0 ..< sortedNames.len:
+    if i > 0 and sortedNames[i] == sortedNames[i - 1]:
+      return "outcome.axiomSet must be sorted and deduplicated"
+    if axiomSet[i].getStr("") != sortedNames[i]:
+      return "outcome.axiomSet must be sorted and deduplicated"
+  ""
+
+func obsLeanOutcomeProblem(outcome: JsonNode; isObserved: bool): string {.raises: [].} =
+  if not obsExactKeys(outcome, ["observed", "kernelAccepted", "theoremName",
+      "propositionDigest", "axiomSet", "checkerReplay"]):
+    return "lean_kernel outcome must contain exactly observed, kernelAccepted, theoremName, propositionDigest, axiomSet, checkerReplay"
+  for key in ["kernelAccepted", "checkerReplay"]:
+    let v = outcome.getOrDefault(key)
+    if v.isNil or v.kind != JBool:
+      return "outcome." & key & " must be a boolean"
+  let theorem = outcome.getOrDefault("theoremName")
+  if theorem.isNil or theorem.kind != JString:
+    return "outcome.theoremName must be a string"
+  let prop = outcome.getOrDefault("propositionDigest")
+  if prop.isNil or prop.kind != JString:
+    return "outcome.propositionDigest must be a string"
+  let propText = prop.getStr("")
+  if propText.len > 0 and not isCapsuleDigest(propText):
+    return "outcome.propositionDigest must be empty or a sha256 digest"
+  let axiomProblem = obsAxiomSetProblem(outcome.getOrDefault("axiomSet"))
+  if axiomProblem.len > 0: return axiomProblem
+  if outcome.getOrDefault("checkerReplay").getBool(false) and not isObserved:
+    return "outcome.checkerReplay cannot be true when outcome.observed is false"
+  ""
+
+func obsSolverOutcomeProblem(outcome: JsonNode; isObserved: bool): string {.raises: [].} =
+  if not obsExactKeys(outcome, ["observed", "queryForm", "rawSolverAnswer",
+      "queryDigest"]):
+    return "solver_query outcome must contain exactly observed, queryForm, rawSolverAnswer, queryDigest"
+  if safeStr(outcome, "queryForm") notin ["query-error", "check-sat"]:
+    return "outcome.queryForm must be query-error or check-sat"
+  if safeStr(outcome, "rawSolverAnswer") notin ["sat", "unsat", "unknown", "error"]:
+    return "outcome.rawSolverAnswer must be sat, unsat, unknown, or error"
+  let qd = outcome.getOrDefault("queryDigest")
+  if qd.isNil or qd.kind != JString:
+    return "outcome.queryDigest must be a string"
+  let qdText = qd.getStr("")
+  if qdText.len == 0:
+    if isObserved:
+      return "observed outcome.queryDigest must be a sha256 digest"
+  elif not isCapsuleDigest(qdText):
+    return "outcome.queryDigest must be a sha256 digest"
+  ""
+
+func obsReplayOutcomeProblem(outcome: JsonNode; isObserved: bool): string {.raises: [].} =
+  if not obsExactKeys(outcome, ["observed", "replayResult", "witnessDigest",
+      "replayEnvDigest", "stubStatus", "assumptionStatus", "unsupportedReason"]):
+    return "replay_witness outcome must contain exactly observed, replayResult, witnessDigest, replayEnvDigest, stubStatus, assumptionStatus, unsupportedReason"
+  let replayResult = safeStr(outcome, "replayResult")
+  if replayResult notin ["agreed", "disagreed", "unavailable"]:
+    return "outcome.replayResult must be agreed, disagreed, or unavailable"
+  for key in ["stubStatus", "assumptionStatus"]:
+    if not capsuleHasStr(outcome, key):
+      return "outcome." & key & " must be a non-empty string"
+  let unsupportedNode = outcome.getOrDefault("unsupportedReason")
+  if unsupportedNode.isNil or unsupportedNode.kind != JString:
+    return "outcome.unsupportedReason must be a string"
+  let unsupported = unsupportedNode.getStr("")
+  if unsupported.len > 0 and unsupported notin
+      ["no-adapter", "unsupported-call-shape", "unsupported-type",
+       "unsupported-toolchain", "fixture-missing", "subject-unavailable",
+       "model-incomplete"]:
+    return "outcome.unsupportedReason is not a closed replay token"
+  for key in ["witnessDigest", "replayEnvDigest"]:
+    let v = outcome.getOrDefault(key)
+    if v.isNil or v.kind != JString:
+      return "outcome." & key & " must be a string"
+    let digest = v.getStr("")
+    if digest.len > 0 and not isCapsuleDigest(digest):
+      return "outcome." & key & " must be empty or a sha256 digest"
+  if isObserved:
+    if replayResult == "unavailable":
+      return "outcome.replayResult cannot be unavailable when outcome.observed is true"
+    if unsupported.len > 0:
+      return "observed replay_witness outcome must have empty unsupportedReason"
+    if not obsDigestString(outcome, "witnessDigest") or
+        not obsDigestString(outcome, "replayEnvDigest"):
+      return "observed replay_witness outcome must bind witnessDigest and replayEnvDigest"
+  else:
+    if replayResult != "unavailable":
+      return "unobserved replay_witness outcome must record replayResult unavailable"
+    if unsupported.len == 0:
+      return "replay_witness unavailable outcome must carry an unsupportedReason"
+  ""
+
+func obsOutcomeProblem(outcome: JsonNode; kind: string): string {.raises: [].} =
+  if outcome.isNil or outcome.kind != JObject:
+    return "outcome must be an object"
+  let observedNode = outcome.getOrDefault("observed")
+  if observedNode.isNil or observedNode.kind != JBool:
+    return "outcome.observed must be a boolean"
+  let isObserved = observedNode.getBool(false)
+  case kind
+  of "lean_kernel": obsLeanOutcomeProblem(outcome, isObserved)
+  of "solver_query": obsSolverOutcomeProblem(outcome, isObserved)
+  of "replay_witness": obsReplayOutcomeProblem(outcome, isObserved)
+  else: ""
+
+func obsSkippedChecksProblem(skipped: JsonNode): string {.raises: [].} =
+  if skipped.isNil or skipped.kind != JArray:
+    return "skippedChecks must be an array"
+  for item in skipped.items:
+    if item.isNil or item.kind != JString or item.getStr("").len == 0:
+      return "skippedChecks entries must be non-empty strings"
+    let s = item.getStr("")
+    if s == "leanchecker:unavailable":
+      continue
+    if s.startsWith("lean-hazard:") and s.len > "lean-hazard:".len:
+      continue
+    if s.startsWith("lean-target:") and s.len > "lean-target:".len:
+      continue
+    if s.startsWith("replay:") and s.len > "replay:".len:
+      continue
+    return "skippedChecks contains unknown namespace: " & s
+  ""
+
+func obsNonClaimsProblem(nonClaims: JsonNode): string {.raises: [].} =
+  if nonClaims.isNil or nonClaims.kind != JArray or nonClaims.len == 0:
+    return "nonClaims must be a non-empty array"
+  for item in nonClaims.items:
+    if item.isNil or item.kind != JString or item.getStr("").len == 0:
+      return "nonClaims entries must be non-empty strings"
+  ""
+
+func obsReplaySkipProblem(skipped: JsonNode; kind: string; outcome: JsonNode): string {.raises: [].} =
+  for item in skipped.items:
+    let s = item.getStr("")
+    if not s.startsWith("replay:"):
+      continue
+    if kind != "replay_witness":
+      return "replay: skippedChecks entries require kind replay_witness"
+    if s["replay:".len .. ^1] != safeStr(outcome, "unsupportedReason"):
+      return "replay skippedChecks entry must match outcome.unsupportedReason"
+  ""
+
+func observationEnvelopeDigest*(envelope: JsonNode): string {.raises: [].} =
+  ## Contract section 3.1 digest: "sha256:" plus SHA-256 of
+  ## "axiom.observation.v1\n" followed by the canonical JSON of the envelope
+  ## without observationDigest. Returns "" for a non-object.
+  if envelope.isNil or envelope.kind != JObject:
+    return ""
+  var body = newJObject()
+  for key, value in envelope.pairs:
+    if key != "observationDigest":
+      body[key] = value
+  "sha256:" & sha256Hex(ObservationDigestDomain & "\n" & canonicalJsonString(body))
+
+func observationEnvelopeProblem*(envelope: JsonNode): string {.raises: [].} =
+  ## Structural validator for axiom.observation.v1 (contract sections 3 and 7).
+  ## Rejects unknown/assessment fields, malformed tokens, forbidden host paths,
+  ## missing pins, inconsistent observation/unavailability state, and digest
+  ## mismatches. Returns "" only when the envelope is structurally valid.
+  if envelope.isNil or envelope.kind != JObject:
+    return "observation envelope is not a JSON object"
+  let allowedKeys = ["schemaVersion", "observationDigest", "kind", "producer",
+    "claim", "input", "toolchain", "checker", "outcome", "outputDigest",
+    "skippedChecks", "unavailableReason", "nonClaims"]
+  let forbiddenKeys = ["status", "verdict", "axes", "proofValidity",
+    "reproducibility", "provenanceAuthenticity", "trusted", "requiredAxes"]
+  for key, _ in envelope.pairs:
+    if key in forbiddenKeys:
+      return "observation envelope contains forbidden assessment field: " & key
+    if key notin allowedKeys:
+      return "observation envelope contains unknown field: " & key
+  for key in allowedKeys:
+    if not envelope.hasKey(key):
+      return "observation envelope is missing required field: " & key
+  if safeStr(envelope, "schemaVersion") != ObservationEnvelopeSchema:
+    return "schemaVersion must be " & ObservationEnvelopeSchema
+  if not obsDigestString(envelope, "observationDigest"):
+    return "observationDigest must be a sha256 digest"
+  let kind = safeStr(envelope, "kind")
+  if kind notin ["lean_kernel", "solver_query", "replay_witness"]:
+    return "kind must be lean_kernel, solver_query, or replay_witness"
+  let producerProblem = obsProducerProblem(envelope.getOrDefault("producer"))
+  if producerProblem.len > 0: return producerProblem
+  let claimProblem = obsClaimProblem(envelope.getOrDefault("claim"))
+  if claimProblem.len > 0: return claimProblem
+  let inputProblem = obsInputProblem(envelope.getOrDefault("input"), kind)
+  if inputProblem.len > 0: return inputProblem
+  let toolchain = envelope.getOrDefault("toolchain")
+  let toolchainProblem = obsToolchainProblem(toolchain)
+  if toolchainProblem.len > 0: return toolchainProblem
+  let checkerProblem = obsCheckerProblem(
+    envelope.getOrDefault("checker"), kind, toolchain)
+  if checkerProblem.len > 0: return checkerProblem
+  let outcome = envelope.getOrDefault("outcome")
+  let outcomeProblem = obsOutcomeProblem(outcome, kind)
+  if outcomeProblem.len > 0: return outcomeProblem
+  let isObserved = outcome.getOrDefault("observed").getBool(false)
+  let outputDigest = envelope.getOrDefault("outputDigest")
+  if outputDigest.isNil or outputDigest.kind != JString:
+    return "outputDigest must be a string"
+  if isObserved:
+    if not obsDigestString(envelope, "outputDigest"):
+      return "observed outputDigest must be a sha256 digest"
+  else:
+    let outText = outputDigest.getStr("")
+    if outText.len > 0 and not isCapsuleDigest(outText):
+      return "unobserved outputDigest must be empty or a sha256 digest"
+  let skipped = envelope.getOrDefault("skippedChecks")
+  let skippedProblem = obsSkippedChecksProblem(skipped)
+  if skippedProblem.len > 0: return skippedProblem
+  let replaySkipProblem = obsReplaySkipProblem(skipped, kind, outcome)
+  if replaySkipProblem.len > 0: return replaySkipProblem
+  let unavailableNode = envelope.getOrDefault("unavailableReason")
+  if unavailableNode.isNil or unavailableNode.kind != JString:
+    return "unavailableReason must be a string"
+  let unavailable = unavailableNode.getStr("")
+  if unavailable.len > 0 and unavailable notin
+      ["checker-unavailable", "toolchain-unavailable", "input-missing",
+       "timeout", "internal-error", "unsupported-kind"]:
+    return "unavailableReason is not a closed token"
+  if isObserved and unavailable.len > 0:
+    return "observed observation must have empty unavailableReason"
+  if (not isObserved) and unavailable.len == 0:
+    return "unobserved observation must carry a closed unavailableReason"
+  let nonClaimsProblem = obsNonClaimsProblem(envelope.getOrDefault("nonClaims"))
+  if nonClaimsProblem.len > 0: return nonClaimsProblem
+  let recomputed = observationEnvelopeDigest(envelope)
+  if recomputed.len == 0 or recomputed != safeStr(envelope, "observationDigest"):
+    return "observationDigest does not recompute"
+  ""
+
 proc capsuleCertificateSetBindingProblem*(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
