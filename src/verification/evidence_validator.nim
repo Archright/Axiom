@@ -80,7 +80,8 @@ func replaceVarToken(s, name, repl: string): string {.raises: [].} =
       result.add(s[i])
       inc i
 
-func postInvariantConjunct(model: VerificationModel; inv: string): string {.axiomDecision(
+func postInvariantConjunct(model: VerificationModel; transitionIndex: int;
+                           inv: string): string {.axiomDecision(
   id = "DECISION-0319",
   reason = "Constructs the post-state invariant conjunct Inv(θ(x)) by substitution over the semantic-kernel successor expressions, forming the genuinely-inductive consecution consequent (P4)",
   adr = "docs/spec/cfg_contract_specification.md",
@@ -89,11 +90,13 @@ func postInvariantConjunct(model: VerificationModel; inv: string): string {.axio
   ## with its semantic-kernel successor expression, so the consecution PO is
   ## the genuinely inductive check `Inv(x) ∧ Guard(x) ⇒ Inv(θ(x))` (P4), never
   ## the vacuous transition-closure `Inv(x) ∧ Guard ⇒ (state θ(x))`.
-  if model.semantic.transitions.len == 0 or inv.len == 0:
+  if model.semantic.transitions.len == 0 or inv.len == 0 or
+     transitionIndex < 0 or transitionIndex >= model.semantic.transitions.len:
     return ""
   var builder = newTransitionFormulaBuilder(model.semantic.states.mapIt(it.name))
   var fresh = 0
-  let formula = buildTransitionFormula(builder, model.semantic.transitions[0], fresh)
+  let formula = buildTransitionFormula(builder,
+    model.semantic.transitions[transitionIndex], fresh)
   if formula.postArgs.len != model.semantic.states.len:
     return ""
   result = inv
@@ -165,7 +168,7 @@ proc validate*(validator: EvidenceValidator; model: VerificationModel; ce: Candi
   # Family 2 — Consecution (PO2): Inv(state) ∧ Trans(state,state') ⇒ Inv(state')
   for conc in obligations.consecutions:
     if inv.len > 0:
-      let consolid = postInvariantConjunct(model, inv)
+      let consolid = postInvariantConjunct(model, conc.transitionIndex, inv)
       let consequent = if consolid.len > 0: consolid else: "(state " & conc.postArgsSmt.join(" ") & ")"
       evidence.consecutions.add(proveImplication(
         validator, "consecution", model,
@@ -201,7 +204,7 @@ proc validate*(validator: EvidenceValidator; model: VerificationModel; ce: Candi
 
   if evidence.initiations.len == 0 and evidence.consecutions.len == 0 and evidence.safety.len == 0:
     evidence.overall = makeInconclusive(rkNotEncodable)
-  elif allPassed and hasEvidence:
+  elif allPassed and hasEvidence and inv.len > 0:
     let aggSolver = aggregateSolverStatus(evidence.initiations & evidence.consecutions & evidence.safety)
     if aggSolver == solverSat:
       evidence.overall = makeCandidateCounterexample("", smCHC, pkSpacer)

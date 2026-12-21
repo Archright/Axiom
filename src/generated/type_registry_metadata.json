@@ -9576,6 +9576,17 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Int",
+      "module": "src/cli/proof_gate.nim",
+      "name": "kernelScopeVerifiedCount",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/cli/proof_gate.nim",
       "name": "shouldIsolateNode",
@@ -14556,6 +14567,17 @@
       "returnType": "seq[string]",
       "smtSort": "(Seq string)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Float",
+      "module": "src/cli/wf_render.nim",
+      "name": "verificationSuccessRate",
+      "resultConstraintTemplate": "",
+      "returnType": "float",
+      "smtSort": "Real",
+      "typeCategory": "float"
     },
     {
       "hasAxiomHint": false,
@@ -67817,6 +67839,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/trusted/private/loop_transition_lowering.nim",
+      "name": "loopTransitionFaithful",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Option VerificationModel",
       "module": "src/core/trusted/private/loop_transition_lowering.nim",
       "name": "lowerLoopToTransition",
@@ -115229,12 +115266,26 @@
       "ignorable": false,
       "leanType": "VerificationResult",
       "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "name": "chcInductiveProvedVerdict",
+      "name": "chcCertificateVerdict",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
       "resultConstraintTemplate": "",
       "returnType": "VerificationResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IrPipelineResult",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "chcUnfaithfulSkip",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IrPipelineResult",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -149608,6 +149659,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "atom",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "SolverStatus",
       "module": "src/verification/solver_adapter.nim",
       "name": "classifyOutput",
@@ -149618,6 +149683,21 @@
       "returnType": "SolverStatus",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "containsBindingForm",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -149650,6 +149730,51 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "isListWithHead",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "isSimpleSymbol",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "isTrailingSolverNoise",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "SolverAdapter",
       "module": "src/verification/solver_adapter.nim",
       "name": "newSolverAdapter",
@@ -149658,6 +149783,34 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "SolverAdapter",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "ChcCertificate",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "parseChcCertificate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ChcCertificate",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "ChcCertificate",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "parseForall",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ChcCertificate",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -149678,6 +149831,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "render",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "SolverOutcome",
       "module": "src/verification/solver_adapter.nim",
       "name": "solve",
@@ -149686,6 +149853,20 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "SolverOutcome",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SExprNode",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "substitute",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SExprNode",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -149702,6 +149883,20 @@
       "returnType": "CandidateEvidence",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/solver_adapter.nim",
+      "name": "verdictTail",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,

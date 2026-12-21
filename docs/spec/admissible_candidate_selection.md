@@ -202,4 +202,7 @@ would be metric gaming (§0.9).
 5. **Negative regression:** `normalizedEntries` is no longer the first *top*
    selectable candidate.
 6. **VKD:** if the single admissible attempt lands in
-   `orchestrationVerified`/`InductiveValid`, the numerator increases by one.
+   `orchestrationVerified`, the numerator increases by one.
+   `orchestrationInductiveValid` is soft truth (a solver-side candidate with no
+   established independent certificate discharge) and never enters the
+   verified numerator (#985).
