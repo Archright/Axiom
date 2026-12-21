@@ -17,8 +17,8 @@ func z3QueryViaPool(query: string; timeoutMs: int): Result[string, string]
     {.noSideEffect, gcsafe, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
   ## Audited effect boundary (docs/spec/nim_effect_system_quirks.md
   ## cast_noSideEffect): the closure contract is pure, the pool call is I/O.
-  ## [SEE: nim_effect_system_quirks.md §cast_noSideEffect]
   var cd, td: string
+  ## [SEE: nim_effect_system_quirks.md §cast_noSideEffect]
   {.cast(noSideEffect).}:
     result = z3ExecViaPool(query, timeoutMs,
       canonicalEnvelopeDigest = cd, transportPayloadDigest = td)
