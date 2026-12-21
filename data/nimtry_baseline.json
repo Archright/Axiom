@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T00:53:11+09:00",
-  "total_violations": 113,
-  "unique_identities": 109,
+  "created": "2026-12-22T02:08:56+09:00",
+  "total_violations": 110,
+  "unique_identities": 106,
   "by_severity": {
-    "warning": 98,
+    "warning": 95,
     "error": 15
   },
   "violations": [
@@ -594,24 +594,6 @@
       "detail": "[soc-surface-area] src/core/parsers/pnode_nav.nim has 42 exported functions (layer core max 20)"
     },
     {
-      "id": "a6d4f6215cdd0dd93032f57cf9201e4e759b7c83efe7e575d5b08650aa942368",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/symbol_graph/global_symbol_graph_builder_part2.nim",
-      "subject": "function:buildGlobalSymbolGraph@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 154.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/symbol_graph/global_symbol_graph_builder_part2.nim:168 function buildGlobalSymbolGraph spans 154 effective SLOC (max 150)"
-    },
-    {
       "id": "75538ed874f71bcf3a6f7563e70e98413ae90af09e2cd45fdb1c831a61899513",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -1170,24 +1152,6 @@
       "detail": "[soc-surface-area] src/verification/cert_promotion.nim:212 function promoteToCanonical spans 171 effective SLOC (max 150)"
     },
     {
-      "id": "6fc22e328622f80885cf8144bfe2d9c01e4bcbd10f6dec99301d480addeee4d8",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/cert_promotion.nim",
-      "subject": "function:reclassifyCertificates@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 151.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/cert_promotion.nim:429 function reclassifyCertificates spans 151 effective SLOC (max 150)"
-    },
-    {
       "id": "7391c80a4efa0e28c3567f4a2a27aa0c2ddbe7c0d0ece5314805ce5b9a7e6281",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -1294,24 +1258,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/ledger_side_ref.nim:986 function localGitLedgerTransport spans 244 effective SLOC (max 150)"
-    },
-    {
-      "id": "46258a56b22a5f673d7425833d1e22ed8c2a60954ec298ea239a0530e79bd055",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/pipeline_core_types.nim",
-      "subject": "function:jsonFromUniversalPipelineResult@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 168.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/pipeline_core_types.nim:195 function jsonFromUniversalPipelineResult spans 168 effective SLOC (max 150)"
     },
     {
       "id": "0e7f4256fefc00ae923bac61cbef8051007f84de37582691ff465ca939e39c1e",

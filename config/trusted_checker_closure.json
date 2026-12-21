@@ -1714,7 +1714,7 @@
     "src/core/symbol_graph/global_symbol_graph_builder_part2.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bc4ab551f9fc8d4d389a70ca3fed11ea9f9a99e3"
+      "sha": "cc4cb482c3c71bc121ed244969983a180bb5374e"
     },
     "src/core/symbol_graph/global_symbol_graph_query.nim": {
       "mode": "100644",
@@ -3569,7 +3569,7 @@
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "30f930abdaf2f434319f32bf19a9a3b11d15563d"
+      "sha": "b7784cccff88b4ebfdbe3d6152c0ac5b463c7cb5"
     },
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
@@ -3979,7 +3979,7 @@
     "src/verification/pipeline_core_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "629c53d9f0b1d5a1704675e45563d62822471ffd"
+      "sha": "9fd1af2a9439203354d9e91dfa9e37af3628dc89"
     },
     "src/verification/pipeline_effect.nim": {
       "mode": "100644",

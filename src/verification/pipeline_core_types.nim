@@ -190,6 +190,11 @@ func jsonFromStructuredRemediationPayload*(payload: StructuredRemediationPayload
     templatesArr.add(tNode)
   result["refactoringTemplates"] = templatesArr
 
+func jsonStringArray(items: openArray[string]): JsonNode {.raises: [].} =
+  result = newJArray()
+  for item in items:
+    result.add(newJString(item))
+
 ## Json From Universal Pipeline Result.
 # @axiom-hint: lean="keyIdx ≥ 0 ∧ colonIdx ≥ 0 ∧ (pathSignature ≥ 0) ∧ (inferredNode ≥ 0) ∧ (result ≥ 0) ∧ pipeline_inferredSpec_refinementProven = true ∨ pipeline_inferredSpec_refinementProven = false ∧ pipeline_smtTrack_verified = true ∨ pipeline_smtTrack_verified = false ∧ pipeline_leanTrack_verified = true ∨ pipeline_leanTrack_verified = false ∧ pipeline_leanTrack_premiseSatisfied = true ∨ pipeline_leanTrack_premiseSatisfied = false ∧ pipeline_initialScan_hasVulnerability = true ∨ pipeline_initialScan_hasVulnerability = false ∧ pipeline_initialScan_logicModelConflicted = true ∨ pipeline_initialScan_logicModelConflicted = false ∧ pipeline_finalScan_hasVulnerability = true ∨ pipeline_finalScan_hasVulnerability = false ∧ pipeline_finalScan_logicModelConflicted = true ∨ pipeline_finalScan_logicModelConflicted = false ∧ pipeline_evolutionHit_sat = true ∨ pipeline_evolutionHit_sat = false" smt="(assert (and (>= keyIdx 0) (>= colonIdx 0) (>= pathSignature 0) (>= inferredNode 0) (>= result 0) (or (= pipeline_inferredSpec_refinementProven true) (= pipeline_inferredSpec_refinementProven false)) (or (= pipeline_smtTrack_verified true) (= pipeline_smtTrack_verified false)) (or (= pipeline_leanTrack_verified true) (= pipeline_leanTrack_verified false)) (or (= pipeline_leanTrack_premiseSatisfied true) (= pipeline_leanTrack_premiseSatisfied false)) (or (= pipeline_initialScan_hasVulnerability true) (= pipeline_initialScan_hasVulnerability false)) (or (= pipeline_initialScan_logicModelConflicted true) (= pipeline_initialScan_logicModelConflicted false)) (or (= pipeline_finalScan_hasVulnerability true) (= pipeline_finalScan_hasVulnerability false)) (or (= pipeline_finalScan_logicModelConflicted true) (= pipeline_finalScan_logicModelConflicted false)) (or (= pipeline_evolutionHit_sat true) (= pipeline_evolutionHit_sat false))))"
 func jsonFromUniversalPipelineResult*(pipeline: UniversalPipelineResult): JsonNode {.raises: [].} =
@@ -199,10 +204,7 @@ func jsonFromUniversalPipelineResult*(pipeline: UniversalPipelineResult): JsonNo
   inferredNode["theoremName"] = newJString(pipeline.inferredSpec.theoremName)
   inferredNode["theoremSource"] = newJString(pipeline.inferredSpec.theoremSource)
   inferredNode["guaranteedRange"] = newJString(pipeline.inferredSpec.guaranteedRange)
-  let assumptionsNode = newJArray()
-  for assumption in pipeline.inferredSpec.assumptions:
-    assumptionsNode.add(newJString(assumption))
-  inferredNode["assumptions"] = assumptionsNode
+  inferredNode["assumptions"] = jsonStringArray(pipeline.inferredSpec.assumptions)
   inferredNode["proofReplay"] = pipeline.inferredSpec.proofReplay.toJson()
   result[inferredSpecKey] = inferredNode
   result["provenance"] = jsonFromProofProvenance(pipeline.provenance)
@@ -227,39 +229,21 @@ func jsonFromUniversalPipelineResult*(pipeline: UniversalPipelineResult): JsonNo
   for t in proofReplay.tactics:
     tacticsArr.add(newJString(t.name))
   prNode["tactics"] = tacticsArr
-  var mpArr = newJArray()
-  for p in proofReplay.minimalProofPath:
-    mpArr.add(newJString(p))
-  prNode["minimalProofPath"] = mpArr
+  prNode["minimalProofPath"] = jsonStringArray(proofReplay.minimalProofPath)
   prNode["kernelTheorem"] = newJString("solver_to_proof_replay")
   result[proofReplayKey] = prNode
   var osNode = newJObject()
   osNode["stateTypeName"] = newJString(pipeline.inferredSpec.stateTypeName)
-  var scArr = newJArray()
-  for s in pipeline.inferredSpec.stepConstructors:
-    scArr.add(newJString(s))
-  osNode["stepConstructors"] = scArr
-  var eiArr = newJArray()
-  for s in pipeline.inferredSpec.environmentInputs:
-    eiArr.add(newJString(s))
-  osNode["environmentInputs"] = eiArr
-  var siArr = newJArray()
-  for s in pipeline.inferredSpec.stateInvariants:
-    siArr.add(newJString(s))
-  osNode["stateInvariants"] = siArr
-  var nscArr = newJArray()
-  for s in pipeline.translation.stepFunctionCases:
-    nscArr.add(newJString(s))
-  osNode["nextStateCases"] = nscArr
+  osNode["stepConstructors"] = jsonStringArray(pipeline.inferredSpec.stepConstructors)
+  osNode["environmentInputs"] = jsonStringArray(pipeline.inferredSpec.environmentInputs)
+  osNode["stateInvariants"] = jsonStringArray(pipeline.inferredSpec.stateInvariants)
+  osNode["nextStateCases"] = jsonStringArray(pipeline.translation.stepFunctionCases)
   result[operationalSemanticsKey] = osNode
   var refNode = newJObject()
   refNode["theorem"] = newJString(pipeline.inferredSpec.refinementTheorem)
   refNode["proven"] = newJBool(pipeline.inferredSpec.refinementProven)
   refNode["counterexampleRequired"] = newJBool(not pipeline.inferredSpec.refinementProven)
-  var sswArr = newJArray()
-  for w in proofReplay.strictSpecWarnings:
-    sswArr.add(newJString(w))
-  refNode["strictSpecWarnings"] = sswArr
+  refNode["strictSpecWarnings"] = jsonStringArray(proofReplay.strictSpecWarnings)
   refNode["soundnessNote"] = newJString(proofReplay.soundnessNote)
   result[refinementKey] = refNode
   var termNode = newJObject()
@@ -269,14 +253,8 @@ func jsonFromUniversalPipelineResult*(pipeline: UniversalPipelineResult): JsonNo
   theoremsArr.add(newJString("termination_argument"))
   theoremsArr.add(newJString("no_deadlock_without_terminal"))
   termNode["theorems"] = theoremsArr
-  var lcvArr = newJArray()
-  for v in pipeline.inferredSpec.loopControlVariables:
-    lcvArr.add(newJString(v))
-  termNode["loopControlVariables"] = lcvArr
-  var rvArr = newJArray()
-  for v in pipeline.inferredSpec.rankVariables:
-    rvArr.add(newJString(v))
-  termNode["rankVariables"] = rvArr
+  termNode["loopControlVariables"] = jsonStringArray(pipeline.inferredSpec.loopControlVariables)
+  termNode["rankVariables"] = jsonStringArray(pipeline.inferredSpec.rankVariables)
   result[terminationKey] = termNode
   var isNode = newJObject()
   isNode["hasVulnerability"] = newJBool(pipeline.initialScan.hasVulnerability)
@@ -297,10 +275,7 @@ func jsonFromUniversalPipelineResult*(pipeline: UniversalPipelineResult): JsonNo
     var rNode = newJObject()
     rNode["round"] = newJInt(item.round)
     rNode["phase"] = newJString(item.phase)
-    var fkArr = newJArray()
-    for k in item.fixedKinds:
-      fkArr.add(newJString(k))
-    rNode["fixedKinds"] = fkArr
+    rNode["fixedKinds"] = jsonStringArray(item.fixedKinds)
     rNode["remainingVulnerabilities"] = newJInt(item.remainingVulnerabilities)
     rNode["feedbackSummary"] = newJString(item.feedbackSummary)
     rNode["suggestedTactic"] = newJString(item.suggestedTactic)
