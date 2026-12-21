@@ -34,12 +34,11 @@ func escapeJsonString*(s: string): string {.raises: [].} =
   ## Escape a string for safe embedding in JSON.
   result = ""
   for c in s:
-    case c
-    of '\\': result.add("\\\\")
-    of '"': result.add("\\\"")
-    of '\n': result.add("\\n")
-    of '\r': result.add("\\r")
-    of '\t': result.add("\\t")
+    if c == '\\': result.add("\\\\")
+    elif c == '"': result.add("\\\"")
+    elif c == '\n': result.add("\\n")
+    elif c == '\r': result.add("\\r")
+    elif c == '\t': result.add("\\t")
     else: result.add(c)
 
 func serializeJsonArray*(items: seq[string]): string {.raises: [].} =
@@ -53,13 +52,13 @@ func serializeJsonArray*(items: seq[string]): string {.raises: [].} =
 func serializeNodeState*(node: TaskNode): string {.raises: [].} =
   ## Serialize a TaskNode's execution state to a JSON line.
   ## Does not serialize the executor closure (not serializable).
-  let statusStr = case node.state
-    of tsPending: "pending"
-    of tsRunning: "running"
-    of tsCompleted: "success"
-    of tsFailed:  "failed"
-    of tsBlocked: "blocked"
-    of tsSkipped: "skipped"
+  let statusStr =
+    if node.state == tsPending: "pending"
+    elif node.state == tsRunning: "running"
+    elif node.state == tsCompleted: "success"
+    elif node.state == tsFailed: "failed"
+    elif node.state == tsBlocked: "blocked"
+    else: "skipped"
 
   "{" &
     "\"id\":\"" & escapeJsonString($node.id) & "\"," &
@@ -306,13 +305,13 @@ proc resume*(dag: var TaskDag): Result[void, string] {.
       let statusStr = state["status"].getStr()
       let duration = state["duration"].getFloat()
 
-      let status = case statusStr
-        of "pending": tsPending
-        of "running": tsRunning  # Treat pending (crash recovery)
-        of "success": tsCompleted
-        of "failed":  tsFailed
-        of "blocked": tsBlocked
-        of "skipped": tsSkipped
+      let status =
+        if statusStr == "pending": tsPending
+        elif statusStr == "running": tsRunning  # Treat pending (crash recovery)
+        elif statusStr == "success": tsCompleted
+        elif statusStr == "failed": tsFailed
+        elif statusStr == "blocked": tsBlocked
+        elif statusStr == "skipped": tsSkipped
         else: tsPending
 
       let idx = dag.findNodeById(nodeId)

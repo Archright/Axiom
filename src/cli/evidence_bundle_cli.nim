@@ -78,24 +78,23 @@ proc runBundleExportCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
   var positional: seq[string] = @[]
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--vault":
+    if args[i] == "--vault":
       opts.vaultDir = requireValue(args, i, "--vault")
-    of "--propositions":
+    elif args[i] == "--propositions":
       opts.propositionsPath = requireValue(args, i, "--propositions")
-    of "--run-id":
+    elif args[i] == "--run-id":
       opts.runId = requireValue(args, i, "--run-id")
-    of "--run-attempt":
+    elif args[i] == "--run-attempt":
       opts.runAttempt = requireValue(args, i, "--run-attempt")
-    of "--workflow-path":
+    elif args[i] == "--workflow-path":
       opts.workflowPath = requireValue(args, i, "--workflow-path")
-    of "--workflow-ref":
+    elif args[i] == "--workflow-ref":
       opts.workflowRef = requireValue(args, i, "--workflow-ref")
-    of "--event":
+    elif args[i] == "--event":
       opts.event = requireValue(args, i, "--event")
-    of "--head-sha":
+    elif args[i] == "--head-sha":
       opts.headSha = requireValue(args, i, "--head-sha")
-    of "--allow-reused":
+    elif args[i] == "--allow-reused":
       opts.allowReused = true
     else:
       if args[i].startsWith("-"):
@@ -138,18 +137,17 @@ proc runBundleVerifyCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
   var positional: seq[string] = @[]
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--expect-commit":
+    if args[i] == "--expect-commit":
       opts.expectCommit = requireValue(args, i, "--expect-commit")
-    of "--attestation":
+    elif args[i] == "--attestation":
       opts.attestationPath = requireValue(args, i, "--attestation")
-    of "--check-runs":
+    elif args[i] == "--check-runs":
       opts.checkRunsPath = requireValue(args, i, "--check-runs")
-    of "--ruleset":
+    elif args[i] == "--ruleset":
       opts.rulesetPath = requireValue(args, i, "--ruleset")
-    of "--kernel":
+    elif args[i] == "--kernel":
       opts.runKernel = true
-    of "--json":
+    elif args[i] == "--json":
       jsonOut = true
     else:
       if args[i].startsWith("-"):
@@ -183,10 +181,9 @@ proc runEvidenceBundleCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags
   if args.len == 0 or args[0] == "--help" or args[0] == "-h":
     echo UsageText
     return 0
-  case args[0]
-  of "export":
+  if args[0] == "export":
     runBundleExportCli(args[1 .. ^1])
-  of "verify":
+  elif args[0] == "verify":
     runBundleVerifyCli(args[1 .. ^1])
   else:
     logError("evidence_bundle_cli", "unknown bundle subcommand: " & args[0])

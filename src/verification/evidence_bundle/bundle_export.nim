@@ -345,14 +345,9 @@ proc validateRunEnvelope(opts: BundleExportOptions): seq[string] {.raises: [].} 
   if opts.proofStatePath.len == 0: result.add("proofStatePath is required")
   if opts.propositionsPath.len == 0: result.add("propositionsPath is required")
 
-proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcome, string] {.
-  raises: [CatchableError], axiomDecision(id = "DECISION-0830",
-    reason = "Bundle export is run-scoped and fail-closed: no vault walk, no missing proposition, no empty bundle",
-    adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "VS-2a").} =
-  let envelopeProblems = validateRunEnvelope(opts)
-  if envelopeProblems.len > 0:
-    return err("export refused: " & envelopeProblems.join("; "))
-
+proc loadRunProofState(opts: BundleExportOptions): Result[tuple[
+    unitEvidence: JsonNode, unitRows: Table[string, JsonNode]], string] {.
+    raises: [CatchableError].} =
   let proofParsed = loadProofState(opts.proofStatePath)
   if proofParsed.isErr: return err("proof state: " & proofParsed.error)
   let proofState = proofParsed.get
@@ -372,7 +367,7 @@ proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcom
     return err("proof state: unitEvidenceRefs is missing or empty (empty bundles are refused)")
   let runAccounting = objOf(proofState, "runAccounting")
   if runAccounting.isNil:
-    return err("proof state: runAccounting is missing — export requires run-scoped accounting")
+    return err("proof state: runAccounting is missing  -  export requires run-scoped accounting")
   let units = arrayOf(runAccounting, "units")
   if units.isNil:
     return err("proof state: runAccounting.units is missing")
@@ -382,19 +377,13 @@ proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcom
     let uid = strOf(row, "unitId")
     if uid.len > 0: unitRows[uid] = row
 
-  let props = loadPropositions(opts.propositionsPath)
-  if props.isErr: return err(props.error)
+  ok((unitEvidence: unitEvidence, unitRows: unitRows))
 
-  let treeEntries = parseTreeEntries(absolutePath(opts.subjectRoot), opts.subjectCommit)
-  if treeEntries.isErr: return err(treeEntries.error)
-  let treeOid = treeEntries.get.treeOid
-  let blobs = treeEntries.get.blobs
-
-  let vaultDir = if opts.vaultDir.len > 0: opts.vaultDir else: resolveCertificate(cvRuntimeCanonical)
-  let vault = loadVaultCerts(vaultDir)
-  if vault.isErr: return err(vault.error)
-  let vaultCerts = vault.get
-
+func selectRunCertificates(opts: BundleExportOptions; unitEvidence: JsonNode;
+    unitRows: Table[string, JsonNode]; props: Table[string, string];
+    blobs: OrderedTable[string, SourceBlob]; vaultCerts: seq[VaultCert]):
+    Result[tuple[selected: seq[VaultCert],
+    selectedProps: Table[string, string]], string] {.raises: [CatchableError].} =
   var keys: seq[string] = @[]
   for k in unitEvidence.keys: keys.add(k)
   keys.sort()
@@ -436,8 +425,8 @@ proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcom
       return err("run unit has no established satisfaction source: " & key)
 
     var canonicalProposition = ""
-    if props.get.hasKey(propositionHash):
-      canonicalProposition = props.get[propositionHash]
+    if props.hasKey(propositionHash):
+      canonicalProposition = props[propositionHash]
     let fromState = strOf(ce, "canonicalProposition")
     if canonicalProposition.len == 0:
       canonicalProposition = fromState
@@ -474,26 +463,18 @@ proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcom
   if selected.len == 0:
     return err("no run-scoped certificates were selected (empty bundles are refused)")
 
-  let toolchain = buildToolchain(resolveRepoRoot())
-  if toolchain.isErr: return err("toolchain: " & toolchain.error)
-  let policy = buildPolicy(resolveRepoRoot())
-  if policy.isErr: return err("policy: " & policy.error)
+  ok((selected: selected, selectedProps: selectedProps))
 
-  var entries = newJArray()
-  var sourceIndex = newJArray()
-  for path, blob in blobs:
-    sourceIndex.add(%*{"path": path, "mode": blob.mode, "sha256": blob.sha256})
-    entries.add(%*{"path": path, "mode": blob.mode})
-  let treeDigest = treeDigestFor(sourceIndex)
-  let subjectId = subjectIdFor(opts.subjectRepo, opts.subjectCommit, treeDigest, opts.baseSha)
-
+func buildManifest(opts: BundleExportOptions; treeDigest, subjectId, vaultDir: string;
+    selected: seq[VaultCert]; selectedProps: Table[string, string];
+    toolchain, policy: JsonNode): JsonNode {.raises: [].} =
   var certEntries = newJArray()
   var kernelSymbols = 0
   for cert in selected:
-    certEntries.add(certEntryFor(cert, subjectId, selectedProps[cert.irHash]))
+    certEntries.add(certEntryFor(cert, subjectId,
+      selectedProps.getOrDefault(cert.irHash, "")))
     if cert.node{"kernel"}.getBool(false):
       inc kernelSymbols
-
   var manifest = newJObject()
   manifest["schema"] = %BundleSchema
   var subject = newJObject()
@@ -511,8 +492,8 @@ proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcom
   run["event"] = %opts.event
   run["headSha"] = %opts.headSha
   manifest["run"] = run
-  manifest["toolchain"] = toolchain.get
-  manifest["policy"] = policy.get
+  manifest["toolchain"] = toolchain
+  manifest["policy"] = policy
   manifest["certs"] = certEntries
   var counts = newJObject()
   counts["certs"] = %selected.len
@@ -522,7 +503,12 @@ proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcom
   manifest["evidenceDigest"] = %evidenceDigestFor(manifest)
   manifest["provenanceDigest"] = %provenanceDigestFor(manifest)
   manifest["bundleDigest"] = %bundleDigestFor(manifest)
+  manifest
 
+proc writeBundleOutputs(opts: BundleExportOptions; selected: seq[VaultCert];
+    blobs: OrderedTable[string, SourceBlob]; sourceIndex: JsonNode;
+    treeOid: string; manifest: JsonNode): Result[void, string] {.
+    raises: [CatchableError].} =
   if dirExists(opts.outDir):
     var existing: seq[string] = @[]
     for kind, path in walkDir(opts.outDir):
@@ -553,6 +539,58 @@ proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcom
   indexDoc["entries"] = sourceIndex
   writeFile(sourceDir.get / SourceIndexName, canonicalJsonString(indexDoc) & "\n")
   writeFile(opts.outDir / "manifest.json", canonicalManifestText(manifest))
+
+  Result[void, string](ok: true)
+
+proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcome, string] {.
+  raises: [CatchableError], axiomDecision(id = "DECISION-0830",
+    reason = "Bundle export is run-scoped and fail-closed: no vault walk, no missing proposition, no empty bundle",
+    adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "VS-2a").} =
+  let envelopeProblems = validateRunEnvelope(opts)
+  if envelopeProblems.len > 0:
+    return err("export refused: " & envelopeProblems.join("; "))
+
+  let runState = loadRunProofState(opts)
+  if runState.isErr: return err(runState.error)
+  let unitEvidence = runState.get.unitEvidence
+  let unitRows = runState.get.unitRows
+
+  let props = loadPropositions(opts.propositionsPath)
+  if props.isErr: return err(props.error)
+
+  let treeEntries = parseTreeEntries(absolutePath(opts.subjectRoot), opts.subjectCommit)
+  if treeEntries.isErr: return err(treeEntries.error)
+  let treeOid = treeEntries.get.treeOid
+  let blobs = treeEntries.get.blobs
+
+  let vaultDir = if opts.vaultDir.len > 0: opts.vaultDir else: resolveCertificate(cvRuntimeCanonical)
+  let vault = loadVaultCerts(vaultDir)
+  if vault.isErr: return err(vault.error)
+  let vaultCerts = vault.get
+
+  let selection = selectRunCertificates(opts, unitEvidence, unitRows, props.get,
+    blobs, vaultCerts)
+  if selection.isErr: return err(selection.error)
+  let selected = selection.get.selected
+  let selectedProps = selection.get.selectedProps
+
+  let toolchain = buildToolchain(resolveRepoRoot())
+  if toolchain.isErr: return err("toolchain: " & toolchain.error)
+  let policy = buildPolicy(resolveRepoRoot())
+  if policy.isErr: return err("policy: " & policy.error)
+
+  var sourceIndex = newJArray()
+  for path, blob in blobs:
+    sourceIndex.add(%*{"path": path, "mode": blob.mode, "sha256": blob.sha256})
+  let treeDigest = treeDigestFor(sourceIndex)
+  let subjectId = subjectIdFor(opts.subjectRepo, opts.subjectCommit, treeDigest, opts.baseSha)
+
+  let manifest = buildManifest(opts, treeDigest, subjectId, vaultDir, selected,
+    selectedProps, toolchain.get, policy.get)
+
+  let written = writeBundleOutputs(opts, selected, blobs, sourceIndex, treeOid,
+    manifest)
+  if written.isErr: return err(written.error)
 
   ok(BundleExportOutcome(
     outDir: opts.outDir,

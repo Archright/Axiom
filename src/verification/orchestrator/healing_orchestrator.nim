@@ -360,14 +360,10 @@ proc writeStatus*(status: string) {.axiomEffect: IOEffect, tags: [AxiomIOEffect,
 
 # ─── Self-Test ──────────────────────────────────────────────────────────────
 
-proc runSelfTest*(): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Validate the pipeline logic with synthetic inputs (no real LLM/SMT).
-  ## Returns 0 on success, 1 on failure.
-  logInfo("healing_orchestrator", "healing-orchestrator --self-test")
-  logInfo("healing_orchestrator", "=".repeat(55))
+proc runSelfTestValidationGates(): tuple[passed, failed: int] {.
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var passed = 0
   var failed = 0
-
   # ── Test 1: Entropy Gate — good hint ─────────────────────────────────────
   logInfo("healing_orchestrator", "  [1] Entropy Gate — sufficient symbols ... ")
   block:
@@ -463,6 +459,20 @@ proc runSelfTest*(): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect
     else:
       logError("healing_orchestrator", "FAIL — should have rejected vacuous truth")
       inc(failed)
+
+  (passed, failed)
+
+proc runSelfTest*(): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Validate the pipeline logic with synthetic inputs (no real LLM/SMT).
+  ## Returns 0 on success, 1 on failure.
+  logInfo("healing_orchestrator", "healing-orchestrator --self-test")
+  logInfo("healing_orchestrator", "=".repeat(55))
+  var passed = 0
+  var failed = 0
+
+  let validationCounts = runSelfTestValidationGates()
+  passed += validationCounts.passed
+  failed += validationCounts.failed
 
   # ── Test 7: Full pipeline — passing hint ────────────────────────────────
   logInfo("healing_orchestrator", "  [7] Full pipeline — valid hint ... ")

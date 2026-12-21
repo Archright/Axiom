@@ -183,20 +183,19 @@ func buildBitcoinScriptTargetProfile*(
     result.pushOpcodeBlock(currentLabel, currentBody, currentStartLine, lines.len)
 
 func scoreOpcodeBlock*(opcodeBlock: OpcodeBlockProfile; violation: IntegrityViolationKind): int {.inline.} =
-  case violation
-  of violationUnderflow:
+  if violation == violationUnderflow:
     result = max(0, 100 - opcodeBlock.minRequiredDepth * 5)
     if opcodeBlock.hasNegativeTop:
       result += 50
-  of violationInvalidPointer:
+  elif violation == violationInvalidPointer:
     result = max(0, 100 - opcodeBlock.stackReads * 3)
     if opcodeBlock.hasBoundGuard:
       result += 30
-  of violationBoundExceeded:
+  elif violation == violationBoundExceeded:
     result = max(0, 100 - abs(opcodeBlock.netStackDelta) * 2)
     if opcodeBlock.stackPushes > 0:
       result += 20
-  of violationNone:
+  else:
     result = 0
 
 method selectRelevantOpcodeBlock*(
