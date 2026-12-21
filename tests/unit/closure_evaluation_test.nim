@@ -2,7 +2,8 @@
 ##
 ## Covers:
 ##   - collectClosureState: universe restricted to kernel scope; completed from
-##     terminal node statuses (verified / no_obligation / inductive_valid).
+##     hard-truth terminal statuses only (verified / no_obligation).
+##     orchestrationInductiveValid is soft truth and NEVER completes (#985).
 ##   - computeRequiredRequestsFull (via closure path): unresolved edges stay
 ##     within kernel scope (no unrelated-symbol inflation).
 ##   - evaluateUniverseFreshness (I-F): drift ⇒ not fresh (fail-closed).
@@ -88,6 +89,19 @@ test "evaluateClosure: frontier empty but required uncompleted ⇒ closureComple
   let uncompleted = fields["uncompletedRequired"].getElems().mapIt(it.getStr())
   check "src/b.nim::g" in uncompleted
   check "src/a.nim::f" notin uncompleted  # completed (terminal) → not uncompleted
+
+test "evaluateClosure: orchestrationInductiveValid soft truth is not completed (#985)":
+  let scope = makeKernelScope(@["src/a.nim::f"])
+  var analysis = TopologyAnalysis()
+  let reports = @[makeNodeReport("src/a.nim::f", orchestrationInductiveValid)]
+  let fields = evaluateClosure(analysis, scope, initVerifiedSet(), reports,
+    frontier = @[], wavesExecuted = 1,
+    universeDigestStart = sha256Hex(scope.kernelSymbols.sorted(cmp).join("|")),
+    internSnapshot = freezeInternPool(initInternPool()))
+  check not fields["closureComplete"].getBool()
+  check fields["completedCount"].getInt() == 0
+  let uncompleted = fields["uncompletedRequired"].getElems().mapIt(it.getStr())
+  check "src/a.nim::f" in uncompleted
 
 test "evaluateClosure: all required completed ⇒ closureComplete=true":
   let scope = makeKernelScope(@["src/a.nim::f", "src/b.nim::g"])
