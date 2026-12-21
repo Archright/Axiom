@@ -36,6 +36,8 @@ Regression assets (verified): `tests/unit/test_toml_d2_agent_binding.nim` (634 L
 
 `config/spec/` contains exactly the six overlays: `base36_sizing_relational_spec.json`, `nim_stew_base32_rem_spec.json`, `nim_stew_base36_cout_spec.json`, `toml_d2_agent_spec.json`, `nim_libp2p_bytesview_slice.json`, `nim_stew_base36_sidecar.json`.
 
+> **Erratum (2026-12-21)**: the committed catalog now has eight documents. In addition to the six overlays above it contains `config/spec/nim_libp2p_varint_roundtrip.json` (adapter-less seam lane; still classified through the compat projection) and `config/spec/json_rpc_errcode_class.json` (the `jrpc-errclass` capability, precedence 70). The six overlays now carry their explicit v2 envelopes; see section 5.2.
+
 ---
 
 ## 1. Schema v2 JSON contract
@@ -68,7 +70,7 @@ One envelope per spec document under `config/spec/*.json`. Design constraint tha
   //   β-composition:    theorem + certificateIdentity (present today, unread by engine — carried verbatim, still unread)
 
   // ── v2 envelope (additive; new keys) ──
-  "capability": "constructed-gate | arithmetic-law | body-carry | term-splice | beta-composition",
+  "capability": "constructed-gate | arithmetic-law | body-carry | term-splice | beta-composition | jrpc-errclass",
   "presencePolicy": "mandatory | optional",
   "precedence": 10,                       // integer; lower = earlier in the dispatch cascade
   "constructedIrTargets": {               // present iff the lane synthesizes constructed-IR carriers addressable by --target
@@ -120,6 +122,7 @@ Integer; the registry dispatches ascending. Assigned to reproduce the current ch
 | rem | 40 | disjoint module; distinct value suffices |
 | d2 | 50 | disjoint module; last-two placement preserved |
 | bv | 60 | disjoint module; last placement preserved |
+| jrpc-errclass | 70 | disjoint module; shipped from birth with explicit v2 envelope keys |
 
 Tie rule: two entries with **equal precedence whose governed (module, symbol) sets intersect** = ambiguous subject matching ⇒ registry load fails (§2.3). Equal precedence with disjoint subjects is permitted (order between them is then immaterial and pinned by path order for determinism). The three `decodedLength` governors have distinct precedences, so today's cascade — including the fall-through-on-`err` behavior (`if synth.isOk(): return synth.value` at 4967-4968 etc.: `ok(false)` returns immediately, `err` falls to the next arm) — is reproduced by iterating ascending precedence and keeping exactly that return protocol.
 
@@ -657,6 +660,19 @@ Observed in worktree `work/third-party-cleanup` (base `c4d1d4c`). Every row was 
 **Final state (observed 2026-11-16, this worktree — post-PR-6 flip)**: `axiom_engine.nim` has exactly one external-subject dispatch site — the `isEligible` closure (`:5484-5525`) is the §2.7 registry loop alone (adapter `declares`/`synthesize`, the ok(true)/ok(false)-returns / err-falls-through protocol preserved) with the `classifyExternalCandidate` fallback (`:5524-5525`); target routing runs the same adapter loop in two passes (canonical `:5549-5569`, bare `:5579-5596`). Per-lane `PreparedRun` fields are gone (`:5093-5151` carries `subjectRegistry`/`registryPayloads` only; `grep 'overlay\*: Option\[\|remOverlay\*'` → 0 hits), and the dual-path parity comparator is deleted. Deviations from §3.8's cumulative deletion list, all under the §2.1 minimal-moves / test-coupling policy (adapter-backed procs keep their names): the six lane loaders, the membership procs, the 2 routing procs and the 3 pin procs remain in `axiom_engine.nim` — `loadBase32RemOverlayDomain`/`loadBase36OverlayDomain` are now called only by their adapters' validate legs (`:4508`, `:4540`), and the 3 lane pin procs (`:2211`, `:2227`, `:2628`) have no remaining engine call sites (the shared `verifySubjectBlobPin` in the registry module is the active pin path). The six `config/spec/*.json` documents carry no v2 envelope keys — the compat projection (PR-0 row above) derives the envelope at load time. The "new lane = one JSON document + one adapter registration" promise is conditional in this code: `capabilityAdapterFor` discriminates the two body-carry members by `specRelPath` (`:4619-4625`), so a new body-carry lane today requires an arm edit; entries of the other capabilities resolve to their existing adapter.
 
 Rollback posture: each PR reverts independently (lane returns to its chain arm; PR-0's envelope keys are inert to pre-registry loaders).
+
+### 5.2 Explicit v2 envelope landing status (observed 2026-12-21)
+
+PR #1422 (`chore(spec): declare explicit v2 envelopes on six adapter-backed lane documents`) added the additive v2 envelope keys to all six adapter-backed `config/spec/*.json` documents (`capability`, `presencePolicy`, `precedence`; plus `constructedIrTargets` and `replay` for d2 and bv). Every legacy field and every SpecID input stays byte-identical; `tests/unit/test_external_subject_registry.nim` Group 1b asserts explicit-triple/compat-projection parity and byte-stable `specIdentity`.
+
+The two non-adapter-backed documents are unchanged by PR #1422:
+
+| document | classification | note |
+|---|---|---|
+| `json_rpc_errcode_class.json` | explicit v2: `jrpc-errclass`, `optional`, precedence 70 | shipped from birth with explicit envelope keys |
+| `nim_libp2p_varint_roundtrip.json` | compat projection: `body-carry`, `optional`, precedence 10 | no installed adapter; remains on `compatLaneEnvelopeProjection` |
+
+The compat projection therefore remains live for the adapter-less varint seam lane; PR #1422 did not retire it.
 
 ---
 

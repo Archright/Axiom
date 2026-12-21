@@ -276,7 +276,8 @@ suite "registry load — generic loader over fixtureDir and config/spec":
 
 # ---------------------------------------------------------------------------
 # Group 1b -- the six adapter-backed production lanes carry their EXPLICIT v2
-# envelope (the compat-mapping retirement). The flip must be IDENTITY-NEUTRAL:
+# envelope (explicit-v2 declaration; the compat projection remains live for
+# the adapter-less varint seam lane). The flip must be IDENTITY-NEUTRAL:
 # the additive keys classify the document through the strict v2 path, while the
 # same document with only those keys removed still projects to the SAME
 # (capability, presencePolicy, precedence) triple through
