@@ -112083,6 +112083,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "List string",
+      "module": "src/verification/accounting/run_accounting.nim",
+      "name": "runAccountingDerivations",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "RunAccounting",
       "module": "src/verification/accounting/run_accounting.nim",
       "name": "runAccountingFromJson",
@@ -116258,6 +116272,53 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "applyParallelPreSieveStage",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "applyParallelSpacerBypass",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "applyParallelUapOutcome",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
@@ -116271,6 +116332,20 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "ParallelNodeContext",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "buildParallelNodeContext",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ParallelNodeContext",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -116315,6 +116390,50 @@
       "returnType": "JsonNode",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List ParallelNodeResult",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "executeParallelDepthNodes",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[ParallelNodeResult]",
+      "smtSort": "(Seq ParallelNodeResult)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List SorterWorkItem",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "filterParallelDepthPendingItems",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[SorterWorkItem]",
+      "smtSort": "(Seq SorterWorkItem)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "mergeParallelDepthResults",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -120758,6 +120877,22 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/cert_writer.nim",
+      "name": "attachUapCanonicalEvidence",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/cert_writer.nim",
       "name": "attachWorkUnitIdentity",
       "negativeConstraints": [
         "result does not exist in this function's scope",
@@ -120768,6 +120903,20 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[certJson: JsonNode, z3Executed: bool,",
+      "module": "src/verification/cert_writer.nim",
+      "name": "buildUapCertificateBase",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[certJson: JsonNode, z3Executed: bool,",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -120874,6 +121023,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/cert_writer.nim",
+      "name": "finalizeUapCertificateV3",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/cert_writer.nim",
       "name": "lookupIsKernel",
@@ -120885,6 +121048,35 @@
       "returnType": "bool",
       "smtSort": "Bool",
       "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/cert_writer.nim",
+      "name": "persistUapCertificate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[ev: Option[CanonicalLeanEvidence],",
+      "module": "src/verification/cert_writer.nim",
+      "name": "prepareUapCertificateWrite",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[ev: Option[CanonicalLeanEvidence],",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -130294,6 +130486,67 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/lean_lsp_proof_search.nim",
+      "name": "completeDynamicSearchAttempt",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/lean_lsp_proof_search.nim",
+      "name": "handleDynamicSearchIoError",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/lean_lsp_proof_search.nim",
+      "name": "logDynamicSearchAttempt",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[goalDelta: GoalDelta, resetTrigger: GlobalResetTrigger]",
+      "module": "src/verification/lean_lsp_proof_search.nim",
+      "name": "recordDynamicSearchAttempt",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[goalDelta: GoalDelta, resetTrigger: GlobalResetTrigger]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Future[LeanSearchResult]",
       "module": "src/verification/lean_lsp_proof_search.nim",
       "name": "runDynamicProofSearch",
@@ -130302,6 +130555,20 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "Future[LeanSearchResult]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[tactic: string, tacticPlan: seq[string], tacticCursor: int]",
+      "module": "src/verification/lean_lsp_proof_search.nim",
+      "name": "selectNextDynamicTactic",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[tactic: string, tacticPlan: seq[string], tacticCursor: int]",
       "smtSort": "Int",
       "typeCategory": "object"
     },

@@ -21,6 +21,147 @@ import core/axiom_pragmas
 import infrastructure/logging_facade
 # axiomIoBoundary
 
+proc recordDynamicSearchAttempt(
+    i: int; tactic: string; previousGoals: var seq[string];
+    feedback: LeanFeedback; maxAttempts: int;
+    snapshots: var seq[TacticSnapshot]; snapshotStore: var SnapshotStore;
+    tacticHistory: var seq[string]
+): tuple[goalDelta: GoalDelta, resetTrigger: GlobalResetTrigger] {.raises: [Exception].} =
+  ## Compute goal delta, store a snapshot, and apply global reset logic.
+  let goalDelta = computeGoalDelta(previousGoals, feedback.goals)
+  let succeeded = not hasErrors(feedback.diagnostics)
+  var hypothesesBefore: seq[string] = @[]
+  for hyp in feedback.goals:
+    if not hyp.startsWith("⊢"):
+      hypothesesBefore.add hyp
+  let snapshot = TacticSnapshot(
+    index: i - 1,
+    goalBefore: previousGoals,
+    hypothesesBefore: hypothesesBefore,
+    tacticApplied: tactic,
+    goalAfter: feedback.goals,
+    diagnostic: if feedback.diagnostics.len > 0: feedback.diagnostics[0]
+                else: LeanDiagnostic(),
+    sourceHash: "",
+    succeeded: succeeded,
+    goalDelta: goalDelta
+  )
+  snapshots.add(snapshot)
+  snapshotStore.store(snapshot)
+  previousGoals = feedback.goals
+  logInfo("lean_lsp_proof_search", fmt"[backtrack][attempt {i}] delta: resolved={goalDelta.resolvedGoals.len} new={goalDelta.newGoals.len} unchanged={goalDelta.unchangedGoals.len}")
+  let (resetTrigger, resetIdx) = shouldReset(snapshots, i, maxAttempts - i, maxAttempts)
+  if resetTrigger != grtNone:
+    logInfo("lean_lsp_proof_search", fmt"[backtrack][RESET] trigger={resetTrigger} jumping to snapshot {resetIdx}")
+    if resetIdx >= 0 and resetIdx < snapshots.len:
+      let resetSnap = snapshots[resetIdx]
+      previousGoals = resetSnap.goalBefore
+      # Clear tactic history from the reset point onward to allow re-exploration.
+      while tacticHistory.len > resetIdx + 1:
+        discard tacticHistory.pop()
+  (goalDelta, resetTrigger)
+
+proc logDynamicSearchAttempt(
+    i: int; theoremName, tactic: string; complexity: LeanSpecComplexity;
+    feedback: LeanFeedback; goalDelta: GoalDelta;
+    resetTrigger: GlobalResetTrigger; hypothesisSuggestions: seq[string]
+) {.raises: [].} =
+  ## Emit attempt diagnostics, goals, and backtracking trace.
+  logInfo("lean_lsp_proof_search", fmt"[lsp][attempt {i}] tactic={tactic}")
+  for event in feedback.events:
+    logInfo("lean_lsp_proof_search", "[lsp] " & event)
+  for goal in feedback.goals:
+    logInfo("lean_lsp_proof_search", "[lsp][goal] " & goal)
+  for suggestion in hypothesisSuggestions:
+    logInfo("lean_lsp_proof_search", "[lsp][suggestion] " & suggestion)
+  logStage(skScribe, theoremName,
+    "attempt=" & $i & " tactic=" & tactic,
+    extra = %*{
+      "attempt": i,
+      "tactic": tactic,
+      "complexityFingerprint": complexity.fingerprint,
+      "diagnostics": feedback.diagnostics.mapIt(%*{
+        "line": it.line,
+        "character": it.character,
+        "severity": it.severity,
+        "message": it.message
+      }),
+      "goals": feedback.goals,
+      "hypothesisSuggestions": hypothesisSuggestions,
+      "goalDelta": {
+        "resolved": goalDelta.resolvedGoals,
+        "newGoals": goalDelta.newGoals,
+        "unchanged": goalDelta.unchangedGoals,
+        "isProgressive": isProgressive(goalDelta),
+        "isDestructive": isDestructive(goalDelta)
+      },
+      "resetTrigger": $resetTrigger
+    })
+
+proc completeDynamicSearchAttempt(
+    searchResult: var LeanSearchResult; theoremName: string;
+    complexity: LeanSpecComplexity; i: int; tactic: string;
+    tacticHistory: seq[string]; feedback: LeanFeedback
+): bool {.raises: [CatchableError].} =
+  ## Persist proof-vault evidence and report success when no errors remain.
+  if hasErrors(feedback.diagnostics):
+    return false
+  searchResult.succeeded = true
+  searchResult.proofVaultArtifact = saveProofVaultArtifact(
+    theoremName = theoremName,
+    complexity = complexity,
+    attempts = i,
+    tactics = tacticHistory,
+    goals = feedback.goals
+  )
+  logStage(skScribe, theoremName, "succeeded on attempt " & $i,
+    status = ssSucceeded,
+    extra = %*{"attempt": i, "tactic": tactic, "proofVaultArtifact": searchResult.proofVaultArtifact})
+  true
+
+func selectNextDynamicTactic(
+    feedback: LeanFeedback; complexity: LeanSpecComplexity;
+    tacticHistory: seq[string]; tacticPlan: seq[string];
+    tacticCursor: int
+): tuple[tactic: string, tacticPlan: seq[string], tacticCursor: int] {.raises: [].} =
+  ## Pick the next tactic, extending the plan with an adaptive suggestion.
+  var plan = tacticPlan
+  let adaptiveTactic = generateContextAwareTactic(
+    feedback.diagnostics,
+    feedback.goals,
+    complexity,
+    tacticHistory
+  )
+  if adaptiveTactic.len > 0 and not plan.contains(adaptiveTactic):
+    plan.add(adaptiveTactic)
+  var cursor = tacticCursor
+  while cursor < plan.len and tacticHistory.contains(plan[cursor]):
+    inc cursor
+  let nextTactic =
+    if cursor < plan.len: plan[cursor]
+    else: adaptiveTactic
+  (nextTactic, plan, cursor)
+
+proc handleDynamicSearchIoError(
+    result: var LeanSearchResult; message: string; theoremName: string;
+    i: int; client: LeanLspClient
+) {.raises: [].} =
+  ## Classify I/O failures and stop timed-out Lean LSP children.
+  logError("lean_lsp_proof_search", "[lsp][error] " & message)
+  let msgTokens = tokenizeLowered(message)
+  result.reason =
+    if "timeout_exceeded" in msgTokens or "lsp_timeout_error" in msgTokens: "timeout_exceeded"
+    else: "io_error"
+  result.diagnostics.add(LeanDiagnostic(line: 0, character: 0, severity: 1, message: message))
+  logStage(skScribe, theoremName, "attempt=" & $i & " " & result.reason & ": " & message,
+    status = if result.reason == "timeout_exceeded": ssTimeout else: ssFailed,
+    extra = %*{"attempt": i, "error": message})
+  if result.reason == "timeout_exceeded":
+    try:
+      killProcessTree(client.p)
+    except CatchableError:
+      discard  # axiom:best-effort(ioboundary catch)
+
 proc runDynamicProofSearch*(
  specPath: string = "";
   workPath: string = "";
@@ -119,113 +260,26 @@ proc runDynamicProofSearch*(
       tacticHistory.add(tactic)
       result.tacticTrace = tacticHistory
       
-      ## Tactic Backtrack: compute Goal Delta and create snapshot
-      let goalDelta = computeGoalDelta(previousGoals, feedback.goals)
-      let succeeded = not hasErrors(feedback.diagnostics)
-      var hypothesesBefore: seq[string] = @[]
-      for hyp in feedback.goals:
-        if not hyp.startsWith("⊢"):
-          hypothesesBefore.add hyp
-      let snapshot = TacticSnapshot(
-        index: i - 1,
-        goalBefore: previousGoals,
-        hypothesesBefore: hypothesesBefore,
-        tacticApplied: tactic,
-        goalAfter: feedback.goals,
-        diagnostic: if feedback.diagnostics.len > 0: feedback.diagnostics[0]
-                    else: LeanDiagnostic(),
-        sourceHash: "",
-        succeeded: succeeded,
-        goalDelta: goalDelta
-      )
-      snapshots.add(snapshot)
-      snapshotStore.store(snapshot)
-      previousGoals = feedback.goals
-      
-      logInfo("lean_lsp_proof_search", fmt"[backtrack][attempt {i}] delta: resolved={goalDelta.resolvedGoals.len} new={goalDelta.newGoals.len} unchanged={goalDelta.unchangedGoals.len}")
-      
-      ## Global Reset check: detect labyrinth and jump back
-      let (resetTrigger, resetIdx) = shouldReset(snapshots, i, maxAttempts - i, maxAttempts)
-      if resetTrigger != grtNone:
-        logInfo("lean_lsp_proof_search", fmt"[backtrack][RESET] trigger={resetTrigger} jumping to snapshot {resetIdx}")
-        if resetIdx >= 0 and resetIdx < snapshots.len:
-          let resetSnap = snapshots[resetIdx]
-          previousGoals = resetSnap.goalBefore
-          # Clear tactic history from the reset point onward to allow re-exploration
-          while tacticHistory.len > resetIdx + 1:
-            discard tacticHistory.pop()
+      let attemptState = recordDynamicSearchAttempt(
+        i, tactic, previousGoals, feedback, maxAttempts,
+        snapshots, snapshotStore, tacticHistory)
+      let goalDelta = attemptState.goalDelta
+      let resetTrigger = attemptState.resetTrigger
       let hypothesisSuggestions = inferMissingHypotheses(feedback.diagnostics, feedback.goals)
       result.hypothesisSuggestions = hypothesisSuggestions
-      logInfo("lean_lsp_proof_search", fmt"[lsp][attempt {i}] tactic={tactic}")
-      for event in feedback.events:
-        logInfo("lean_lsp_proof_search", "[lsp] " & event)
-      for goal in feedback.goals:
-        logInfo("lean_lsp_proof_search", "[lsp][goal] " & goal)
-      for suggestion in hypothesisSuggestions:
-        logInfo("lean_lsp_proof_search", "[lsp][suggestion] " & suggestion)
-      logStage(skScribe, theoremName,
-        "attempt=" & $i & " tactic=" & tactic,
-        extra = %*{
-          "attempt": i,
-          "tactic": tactic,
-          "complexityFingerprint": complexity.fingerprint,
-          "diagnostics": feedback.diagnostics.mapIt(%*{
-            "line": it.line,
-            "character": it.character,
-            "severity": it.severity,
-            "message": it.message
-          }),
-          "goals": feedback.goals,
-          "hypothesisSuggestions": hypothesisSuggestions,
-          "goalDelta": {
-            "resolved": goalDelta.resolvedGoals,
-            "newGoals": goalDelta.newGoals,
-            "unchanged": goalDelta.unchangedGoals,
-            "isProgressive": isProgressive(goalDelta),
-            "isDestructive": isDestructive(goalDelta)
-          },
-          "resetTrigger": $resetTrigger
-        })
-      if not hasErrors(feedback.diagnostics):
-        result.succeeded = true
-        result.proofVaultArtifact = saveProofVaultArtifact(
-          theoremName = theoremName,
-          complexity = complexity,
-          attempts = i,
-          tactics = tacticHistory,
-          goals = feedback.goals
-        )
-        logStage(skScribe, theoremName, "succeeded on attempt " & $i,
-          status = ssSucceeded,
-          extra = %*{"attempt": i, "tactic": tactic, "proofVaultArtifact": result.proofVaultArtifact})
+      logDynamicSearchAttempt(i, theoremName, tactic, complexity, feedback,
+        goalDelta, resetTrigger, hypothesisSuggestions)
+      if completeDynamicSearchAttempt(result, theoremName, complexity, i,
+          tactic, tacticHistory, feedback):
         break
-      let adaptiveTactic = generateContextAwareTactic(
-        feedback.diagnostics,
-        feedback.goals,
-        complexity,
-        tacticHistory
-      )
-      if adaptiveTactic.len > 0 and not tacticPlan.contains(adaptiveTactic):
-        tacticPlan.add(adaptiveTactic)
-      while tacticCursor < tacticPlan.len and tacticHistory.contains(tacticPlan[tacticCursor]):
-        inc tacticCursor
-      if tacticCursor < tacticPlan.len:
-        tactic = tacticPlan[tacticCursor]
-      else:
-        tactic = adaptiveTactic
+      let nextTactic = selectNextDynamicTactic(feedback, complexity,
+        tacticHistory, tacticPlan, tacticCursor)
+      tactic = nextTactic.tactic
+      tacticPlan = nextTactic.tacticPlan
+      tacticCursor = nextTactic.tacticCursor
     except IOError as e:
       # 1. Async session timeout feedback transmission
-      logError("lean_lsp_proof_search", "[lsp][error] " & e.msg)
-      let msgTokens = tokenizeLowered(e.msg)
-      result.reason =
-        if "timeout_exceeded" in msgTokens or "lsp_timeout_error" in msgTokens: "timeout_exceeded"
-        else: "io_error"
-      result.diagnostics.add(LeanDiagnostic(line: 0, character: 0, severity: 1, message: e.msg))
-      logStage(skScribe, theoremName, "attempt=" & $i & " " & result.reason & ": " & e.msg,
-        status = if result.reason == "timeout_exceeded": ssTimeout else: ssFailed,
-        extra = %*{"attempt": i, "error": e.msg})
-      if result.reason == "timeout_exceeded":
-        try: killProcessTree(client.p) except CatchableError: discard  # axiom:best-effort(ioboundary catch)
+      handleDynamicSearchIoError(result, e.msg, theoremName, i, client)
       # On timeout, terminate to request simpler tactic from AI
       break
     except CatchableError as e:
