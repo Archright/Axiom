@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T06:49:15+09:00",
-  "total_violations": 68,
-  "unique_identities": 64,
+  "created": "2026-12-22T08:04:12+09:00",
+  "total_violations": 67,
+  "unique_identities": 63,
   "by_severity": {
-    "warning": 53,
+    "warning": 52,
     "error": 15
   },
   "violations": [
@@ -250,24 +250,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 111 imports (layer cli max 40)"
-    },
-    {
-      "id": "52a4b1908a06ac8ada3d7817672e0ac93af8c47c62b2aabfe78fe70707580b38",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/rust_lane_cli.nim",
-      "subject": "function:runRustLaneCli@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 605.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/rust_lane_cli.nim:1144 function runRustLaneCli spans 605 effective SLOC (max 150)"
     },
     {
       "id": "b776a36b63a0cac859315770fd85b10345082b7be24f72ab9628b396a5e66135",

@@ -1141,225 +1141,150 @@ func laneTargetCandidates*(declNames: seq[LlbcFunDeclNamePath];
         d.lastSegment == target:
       result.add(d.fullName)
 
-proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
-    Result[RustLaneCliReport, CliError] {.
-    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
-    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
-  ## THE lane. See the module docstring for the staged contract.
-  var log: seq[string] = @[]
-  let repoRoot = resolveRepoRoot()
+type RustLaneRunState = object
+  batchMode: bool
+  declaredModules: Table[string, string]
+  log: seq[string]
+  report: JsonNode
+  entries: JsonNode
+  verified: int
+  failed: int
+  errorCount: int
+  unknownCount: int
+  attemptedCount: int
+  batchSidecars: seq[tuple[dir: string, doc: JsonNode]]
+  laneClaim: LaneClaimIdentity
+  vaultManifest: VaultManifest
+  vaultManifestDirty: bool
 
-  # ① Scope lock (state-root discipline) → the declared denominator.
-  let lockRes = loadScopeLock(stateRoot, [repoRoot, projectAbs])
-  if lockRes.isErr:
-    return err(lockRes.error)
-  let lockData = lockRes.get()
-  var declared = initTable[string, JsonNode]()
-  var declaredModules = initTable[string, string]()
-  for entry in lockData{"rust_targets"}.elems:
-    declared[entry{"symbol"}.getStr()] = entry
-    declaredModules[entry{"symbol"}.getStr()] = entry{"module"}.getStr()
+type RustLaneSweepConfig = object
+  projectAbs: string
+  stateRoot: string
+  repoRoot: string
+  vaultDir: string
+  workDir: string
+  features: seq[string]
+  declared: Table[string, JsonNode]
+  declaredModules: Table[string, string]
+  llbcText: string
+  llbcRoot: JsonNode
+  preparedDoc: LlbcDeclDocument
+  precomputedContract: RustInputContractResult
+  depInfoPath: string
+  llbcPath: string
+  extractionLedger: Option[LedgerTransport]
+  ledgerRepo: string
+  manifestPath: string
+  charonVersionLine: string
+func rustLaneEntryFor(name, status, reason: string): JsonNode {.raises: [].} =
+  %*{"name": %name, "status": %status, "reason": %reason}
 
-  # §10.8 §1 — batch mode: WITHOUT `--target` the candidate set is EXACTLY the
-  # lock's `rust_targets` in declaration order (the lock is the target
-  # manifest; no separate manifest file, no new CLI flag). An absent or empty
-  # manifest fails closed BEFORE any side effect — there is nothing to batch.
-  let batchMode = target.len == 0
-  let batchSymbols = declaredSymbolList(lockData)
-  if batchMode and batchSymbols.len == 0:
-    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] rust lane batch mode (no --target) requires a non-empty " &
-      "declared rust_targets manifest (fail-closed): " &
-      stateRoot / "data" / "verification_scope.lock" &
-      " declares no batch targets"))
-
-  # ①b Preflight — the declared lock must resolve in THIS environment before
-  # any vault/extraction side effect (issues #669/#668). Fatal for a declared
-  # module that resolves nowhere and for an AXIOM_RUSTCHECK_CMD that names no
-  # executable; toolchain/olean availability is logged (the lane's own gates
-  # own the exit contract — see rustLanePreflight).
-  let charonExe = getEnv("AXIOM_CHARON_BIN", "charon")
-  let preflight = rustLanePreflight(lockData, projectAbs, repoRoot, charonExe, log)
-  if preflight.isErr:
-    return err(preflight.error)
-
-  # ② The certificate vault (DECISION-0622) — fail closed before any work.
-  var vaultDir = ""
+func rustLaneDeclaredEntryFor(st: RustLaneRunState; name, status,
+                             reason: string): JsonNode {.raises: [].} =
+  result = rustLaneEntryFor(name, status, reason)
+  if st.batchMode:
+    result["module"] = %st.declaredModules.getOrDefault(name, "")
+    result["irHash"] = %""
+proc finishRustLaneRun(st: var RustLaneRunState;
+    projectAbs, stateRoot, repoRoot, workDir: string;
+    run: CharonRunResult): RustLaneCliReport {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # section 6c v3 - the production-time identity sidecar at THE report production
+  # point (the lane is the bundle production authority,
+  # productization_contract.md section 6c v3; all-or-nothing). A measurement gap
+  # writes NOTHING: the payload then carries no identityBundleDigest key
+  # and the section 6c comparison records identity unknown (fail-closed), with
+  # the gap logged verbatim on the existing lane log channel. Local state
+  # only - no GITHUB_TOKEN dependency (the remote ledger stays where it
+  # is: the issuance path). Any unexpected failure is a gap too - the
+  # sidecar is best-effort local state, never a crash channel. section 10.8 batch
+  # mode takes the per-target branch (collected `batchSidecars`, one per
+  # declared target) and adds no root identityBundleDigest.
   try:
-    vaultDir = laneVaultDir()
-  except CatchableError as e:
-    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] rust lane cannot resolve the certificate vault (fail-closed): " & e.msg))
-  let features = validateRustScopeSection(lockData).cargoFeatures
-  let stateNamespace = stateRoot / ".axiom" / "rust-lane"
-  let binding = bindRustFeatureRoots(stateNamespace, vaultDir, features)
-  if binding.isErr:
-    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] Rust feature scope: " & binding.error & RustFeatureScopeRecovery))
+    if st.batchMode:
+      # section 10.8 section 3 - one section 6c sidecar per target under its own state root
+      # (`targets/<sha256Hex(module || 0x00 || symbol)>/`). The aggregate
+      # report's payload digest binds every sidecar to the SAME document.
+      # No root `identityBundleDigest` here: the section 6c v3 self-binding chain
+      # is the single-target shape; the batch identity axis is per-row
+      # (section 10.8 section 2) and no new payload leaf is introduced (R5).
+      let payloadSha = sha256Hex(sortedCanonicalJson(st.report))
+      for item in st.batchSidecars:
+        var doc = item.doc
+        doc["binding"] = %*{"payloadSha256": %payloadSha}
+        createDir(item.dir)
+        writeFile(item.dir / "skreport-identity.json",
+                  sortedCanonicalJson(doc) & "\n")
+    else:
+      let identity = measureSkReportIdentity(projectAbs, stateRoot, repoRoot,
+                                             run.versionLine, st.laneClaim)
+      if identity.gap.len == 0:
+        st.report["identityBundleDigest"] = %identityBindingDigest(identity.doc)
+        let payloadSha = sha256Hex(sortedCanonicalJson(st.report))
+        var doc = identity.doc
+        doc["binding"] = %*{"payloadSha256": %payloadSha}
+        if st.laneClaim.rejection.rule.len > 0:
+          doc{"binding"}["rejection"] = %*{
+            "reasonLeaf": %axiomSkReportRejectionReasonLeaf,
+            "rawPath": %st.laneClaim.rejection.rawPath,
+          }
+        createDir(workDir)
+        writeFile(workDir / "skreport-identity.json",
+                  sortedCanonicalJson(doc) & "\n")
+      else:
+        st.log.add("[AXIOM][rust-lane] §6c identity sidecar skipped: " & identity.gap)
+  except Exception as e:
+    if not st.batchMode and not st.report{"identityBundleDigest"}.isNil:
+      st.report.delete("identityBundleDigest")
+    st.log.add("[AXIOM][rust-lane] §6c identity sidecar failed (gap): " & e.msg)
+  let exitCode = rustLaneExitCode(st.report,
+    requirePerfectAsi = getAxiomEnv(evRequirePerfectAsi) == "1")
+  # The report document's durable observable: the SAME trajectory sink the
+  # engine's report stage writes (logStage(skReport, extra) ->
+  # <state>/logs/ax_prove_trajectory.jsonl, state-root routed). The stdout
+  # channel is the engine's own emitAxShortcutResult discipline (flag-gated
+  # for prove) - the lane changes neither.
+  logStage(skReport, "", "rust subject lane completed", extra = st.report)
+  RustLaneCliReport(outputJson: renderJsonMultiline(st.report),
+                    logLines: st.log, exitCode: exitCode)
 
-  # ③ The pinned extraction — the identity gate dominates; the produced LLBC
-  # is the ONLY document this lane consumes (never a pre-existing file).
-  let workDir = stateNamespace / sha256Hex(projectAbs)[0 ..< 16]
-  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, features)
-  log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
-          "' measured='" & run.versionLine & "' ok=" & $run.ok)
+func emitRustLaneExtractionFailure(st: var RustLaneRunState;
+    lockData: JsonNode; run: CharonRunResult) {.raises: [].} =
+  st.entries = newJArray()
+  var declCount = 0
+  for entry in lockData{"rust_targets"}.elems:
+    st.entries.add(rustLaneDeclaredEntryFor(st, entry{"symbol"}.getStr(), "unknown",
+      "pinned charon extraction unavailable (" & $run.error & "): " & run.reason))
+    inc declCount
+  st.report["targets"] = st.entries
+  st.report["summary"] = %*{
+    "verified": %0, "failedCount": %0, "timeoutCount": %0,
+    "verifiedRatio": %0.0,
+    "statusCounts": %*{"verified": %0, "failed": %0, "unknown": %declCount, "error": %0}
+  }
+  st.log.add("[AXIOM][rust-lane] extraction failed: " & run.reason)
 
-  var report = %*{
-    "schemaVersion": %axiomReportSchemaVersion,
-    "subjectLane": %"rust",
-    "charon": %*{
-      "pinned": %pinnedCharonIdentity(),
-      "measured": %run.versionLine,
-      "ok": %run.ok,
-      "reason": %run.reason
-    }
+func emitRustLaneUnreadableLlbc(st: var RustLaneRunState;
+    lockData: JsonNode; errMsg: string) {.raises: [].} =
+  st.entries = newJArray()
+  var declCount = 0
+  for entry in lockData{"rust_targets"}.elems:
+    st.entries.add(rustLaneDeclaredEntryFor(st, entry{"symbol"}.getStr(), "error",
+      "produced LLBC unreadable after a successful extraction (fail-closed): " & errMsg))
+    inc declCount
+  st.report["targets"] = st.entries
+  st.report["summary"] = %*{
+    "verified": %0, "failedCount": %0, "timeoutCount": %0,
+    "verifiedRatio": %0.0, "blockingFailure": %true,
+    "statusCounts": %*{"verified": %0, "failed": %0, "unknown": %0, "error": %declCount}
   }
 
-  # §6c v3 production-time claim identity — declared before `finish` so the
-  # report-production closure captures it; MEASURED after the candidate
-  # enumeration (below), which is still before any `finish` call.
-  var laneClaim = LaneClaimIdentity(
-    gapReason: "run ended before single-target claim measurement")
-  # §10.8 §3 — per-target §6c identity sidecars collected during the batch
-  # sweep and written at finish() (the binding needs the FINAL aggregate
-  # report, produced after every row is classified).
-  var batchSidecars: seq[tuple[dir: string, doc: JsonNode]] = @[]
-
-  proc finish(report: JsonNode): RustLaneCliReport {.
-      raises: [CatchableError], axiomEffect: IOEffect,
-      tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-    # §6c v3 — the production-time identity sidecar at THE report production
-    # point (the lane is the bundle production authority,
-    # productization_contract.md §6c v3; all-or-nothing). A measurement gap
-    # writes NOTHING: the payload then carries no identityBundleDigest key
-    # and the §6c comparison records identity unknown (fail-closed), with
-    # the gap logged verbatim on the existing lane log channel. Local state
-    # only — no GITHUB_TOKEN dependency (the remote ledger stays where it
-    # is: the issuance path). Any unexpected failure is a gap too — the
-    # sidecar is best-effort local state, never a crash channel. §10.8 batch
-    # mode takes the per-target branch (collected `batchSidecars`, one per
-    # declared target) and adds no root identityBundleDigest.
-    try:
-      if batchMode:
-        # §10.8 §3 — one §6c sidecar per target under its own state root
-        # (`targets/<sha256Hex(module || 0x00 || symbol)>/`). The aggregate
-        # report's payload digest binds every sidecar to the SAME document.
-        # No root `identityBundleDigest` here: the §6c v3 self-binding chain
-        # is the single-target shape; the batch identity axis is per-row
-        # (§10.8 §2) and no new payload leaf is introduced (R5).
-        let payloadSha = sha256Hex(sortedCanonicalJson(report))
-        for item in batchSidecars:
-          var doc = item.doc
-          doc["binding"] = %*{"payloadSha256": %payloadSha}
-          createDir(item.dir)
-          writeFile(item.dir / "skreport-identity.json",
-                    sortedCanonicalJson(doc) & "\n")
-      else:
-        let identity = measureSkReportIdentity(projectAbs, stateRoot, repoRoot,
-                                               run.versionLine, laneClaim)
-        if identity.gap.len == 0:
-          report["identityBundleDigest"] = %identityBindingDigest(identity.doc)
-          let payloadSha = sha256Hex(sortedCanonicalJson(report))
-          var doc = identity.doc
-          doc["binding"] = %*{"payloadSha256": %payloadSha}
-          if laneClaim.rejection.rule.len > 0:
-            doc{"binding"}["rejection"] = %*{
-              "reasonLeaf": %axiomSkReportRejectionReasonLeaf,
-              "rawPath": %laneClaim.rejection.rawPath,
-            }
-          createDir(workDir)
-          writeFile(workDir / "skreport-identity.json",
-                    sortedCanonicalJson(doc) & "\n")
-        else:
-          log.add("[AXIOM][rust-lane] §6c identity sidecar skipped: " & identity.gap)
-    except Exception as e:
-      if not batchMode and not report{"identityBundleDigest"}.isNil:
-        report.delete("identityBundleDigest")
-      log.add("[AXIOM][rust-lane] §6c identity sidecar failed (gap): " & e.msg)
-    let exitCode = rustLaneExitCode(report,
-      requirePerfectAsi = getAxiomEnv(evRequirePerfectAsi) == "1")
-    # The report document's durable observable: the SAME trajectory sink the
-    # engine's report stage writes (logStage(skReport, extra) →
-    # <state>/logs/ax_prove_trajectory.jsonl, state-root routed). The stdout
-    # channel is the engine's own emitAxShortcutResult discipline (flag-gated
-    # for prove) — the lane changes neither.
-    logStage(skReport, "", "rust subject lane completed", extra = report)
-    RustLaneCliReport(outputJson: renderJsonMultiline(report),
-                      logLines: log, exitCode: exitCode)
-
-  func entryFor(name: string; status: string; reason: string): JsonNode {.
-      raises: [].} =
-    %*{"name": %name, "status": %status, "reason": %reason}
-
-  func declaredEntryFor(name: string; status: string; reason: string): JsonNode {.
-      raises: [].} =
-    ## §10.8 §2/§5 — a batch row carries the declared identity tuple
-    ## (module, irHash) next to the legacy row fields; a `--target` row keeps
-    ## the v1 shape unchanged (R5). `irHash` is filled where the extraction
-    ## identity is known, else stays the empty string (never fabricated).
-    result = entryFor(name, status, reason)
-    if batchMode:
-      result["module"] = %declaredModules.getOrDefault(name, "")
-      result["irHash"] = %""
-
-  if not run.ok:
-    # PENDING family — every declared target unverified; NEVER a certificate,
-    # NEVER success-by-default claims: the summary says so honestly.
-    var entries = newJArray()
-    var declCount = 0
-    for entry in lockData{"rust_targets"}.elems:
-      entries.add(declaredEntryFor(entry{"symbol"}.getStr(), "unknown",
-        "pinned charon extraction unavailable (" & $run.error & "): " & run.reason))
-      inc declCount
-    report["targets"] = entries
-    report["summary"] = %*{
-      "verified": %0, "failedCount": %0, "timeoutCount": %0,
-      "verifiedRatio": %0.0,
-      "statusCounts": %*{"verified": %0, "failed": %0, "unknown": %declCount, "error": %0}
-    }
-    log.add("[AXIOM][rust-lane] extraction failed: " & run.reason)
-    return ok(finish(report))
-
-  # ④ Read the produced LLBC and enumerate the extractable declarations.
-  var llbcText = ""
-  var llbcRoot: JsonNode = nil
-  try:
-    llbcText = readFile(run.llbcPath)
-    llbcRoot = parseJson(llbcText)
-  except CatchableError as e:
-    var entries = newJArray()
-    var declCount = 0
-    for entry in lockData{"rust_targets"}.elems:
-      entries.add(declaredEntryFor(entry{"symbol"}.getStr(), "error",
-        "produced LLBC unreadable after a successful extraction (fail-closed): " & e.msg))
-      inc declCount
-    report["targets"] = entries
-    report["summary"] = %*{
-      "verified": %0, "failedCount": %0, "timeoutCount": %0,
-      "verifiedRatio": %0.0, "blockingFailure": %true,
-      "statusCounts": %*{"verified": %0, "failed": %0, "unknown": %0, "error": %declCount}
-    }
-    return ok(finish(report))
-  let declCoverage = llbcFunDeclCoverage(llbcRoot)
-  let declNames = declCoverage.names
-  let rawDeclCount = llbcRawFunDeclCount(llbcRoot)
-  let llbcPath = run.llbcPath
-  # The rustc dep-info is the authoritative input set for the Phase 1-A
-  # contract (the exact-set mode is structurally impossible for real crates:
-  # cfg-excluded files never reach the LLBC). Absent → the contract fails
-  # closed with the dep-info reason, never a widened pass.
-  let crateName = llbcRoot{"translated"}{"crate_name"}.getStr()
-  let depInfoPath = findDepInfo(workDir, crateName)
-  log.add("[AXIOM][rust-lane] dep-info " &
-          (if depInfoPath.len > 0: depInfoPath
-           else: "absent (legacy exact-set contract mode)"))
-
-  # ⑤ The candidate set. `--target` keeps the v1 addressing contract
-  # (NotFound/Ambiguous refuse to run an implicit verification — the
-  # canonicalTargetRefusal discipline). WITHOUT `--target` (§10.8 batch mode)
-  # the set is the declared manifest in declaration order; a declared symbol
-  # the extracted document does not carry stays in the set — its row is a
-  # fail-closed not-found observation, never a silent drop.
+proc resolveRustLaneCandidates(target: string;
+    batchSymbols: seq[string]; declNames: seq[LlbcFunDeclNamePath]; projectAbs: string):
+    tuple[ok: bool, error: CliError, candidates: seq[string]] {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var candidates: seq[string] = @[]
   if target.len > 0:
     candidates = laneTargetCandidates(declNames, target)
@@ -1387,424 +1312,412 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
             "instead of the crate that declares this target. v1 supports " &
             "single-crate subjects only — a workspace root is not a " &
             "supported subject root (issue #1292).")
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: msg))
-    if candidates.len > 1:
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-        "[AXIOM] --target " & target & " resolved to more than one extraction " &
-        "target (Ambiguous): " & candidates.join(", ") &
-        ". The rust lane requires exactly one match."))
+  if candidates.len > 1:
+    return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] --target " & target & " resolved to more than one extraction " &
+      "target (Ambiguous): " & candidates.join(", ") &
+      ". The rust lane requires exactly one match."), @[])
   else:
     candidates = batchSymbols
+  (true, CliError(), candidates)
 
-  # ⑤b §6c v2 — measure the production-time claim identity of the SINGLE
-  # certified-scope target from the objects the run consumes (scope-lock
-  # entry, spec sidecar via the SAME specEntryFor, module via the SAME walk
-  # as the declared issuance path). Runs before classification, so the
-  # d1/d2-shape refusal path carries the claim binding too. All-or-nothing:
-  # any gap keeps laneClaim unmeasured and NO sidecar is produced.
-  block measureClaim:
-    if batchMode or candidates.len != 1:
-      laneClaim.gapReason = "candidate count is " & $candidates.len &
-        " — the §6c single-target claim scope is exactly one target"
-      break measureClaim
-    let name = candidates[0]
-    if not declared.hasKey(name):
-      laneClaim.gapReason = "target '" & name &
-        "' is not declared in vks_rust (no spec identity to bind)"
-      break measureClaim
-    let lockEntry = declared[name]
-    let specRefTxt = lockEntry{"specRef"}.getStr()
-    if specRefTxt.len == 0:
-      laneClaim.gapReason = "scope-lock entry has an empty specRef"
-      break measureClaim
-    let specRes = specEntryFor(specRefTxt, name, projectAbs, repoRoot)
-    if specRes.isErr:
-      laneClaim.gapReason = "spec sidecar unmeasurable: " & specRes.error
-      break measureClaim
-    let postTxt = specRes.get(){"post"}.getStr()
-    if postTxt.len == 0:
-      laneClaim.gapReason = "spec entry has an empty 'post'"
-      break measureClaim
-    let moduleAbs = resolveLaneModule(lockEntry{"module"}.getStr(),
-                                      projectAbs, repoRoot)
-    if moduleAbs.len == 0:
-      laneClaim.gapReason = "subject module not found (fail-closed): declared '" &
-        lockEntry{"module"}.getStr() & "'"
-      break measureClaim
-    laneClaim = LaneClaimIdentity(measured: true, symbol: name,
-      specRef: specRefTxt, postSha256: sha256Hex(postTxt),
-      moduleAbs: moduleAbs, cargoFeatures: features)
+proc measureSingleRustLaneClaim(batchMode: bool; candidates: seq[string];
+    declared: Table[string, JsonNode]; projectAbs, repoRoot: string;
+    features: seq[string]): LaneClaimIdentity {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result = LaneClaimIdentity(
+    gapReason: "run ended before single-target claim measurement")
+  if batchMode or candidates.len != 1:
+    result.gapReason = "candidate count is " & $candidates.len &
+      " — the §6c single-target claim scope is exactly one target"
+    return
+  let name = candidates[0]
+  if not declared.hasKey(name):
+    result.gapReason = "target '" & name &
+      "' is not declared in vks_rust (no spec identity to bind)"
+    return
+  let lockEntry = declared[name]
+  let specRefTxt = lockEntry{"specRef"}.getStr()
+  if specRefTxt.len == 0:
+    result.gapReason = "scope-lock entry has an empty specRef"
+    return
+  let specRes = specEntryFor(specRefTxt, name, projectAbs, repoRoot)
+  if specRes.isErr:
+    result.gapReason = "spec sidecar unmeasurable: " & specRes.error
+    return
+  let postTxt = specRes.get(){"post"}.getStr()
+  if postTxt.len == 0:
+    result.gapReason = "spec entry has an empty 'post'"
+    return
+  let moduleAbs = resolveLaneModule(lockEntry{"module"}.getStr(),
+                                    projectAbs, repoRoot)
+  if moduleAbs.len == 0:
+    result.gapReason = "subject module not found (fail-closed): declared '" &
+      lockEntry{"module"}.getStr() & "'"
+    return
+  result = LaneClaimIdentity(measured: true, symbol: name,
+    specRef: specRefTxt, postSha256: sha256Hex(postTxt),
+    moduleAbs: moduleAbs, cargoFeatures: features)
 
-  # ⑥ Per-target classification + issuance (the EXISTING chain).
-  # The provenance transport is process-local: it arms only when a local
-  # ledger root is configured. Without one, issuance blocks at the provenance
-  # stage, which IS the honest fail-closed path and is surfaced verbatim
-  # (PENDING), never bypassed. The transport is constructed against
-  # EvidenceCasRefName so appends land on the evidence side ref, never the
-  # certificates default.
-  let localLedgerDir = resolveEvidenceCasLocalDir()
-  var extractionLedger = none(LedgerTransport)
-  var ledgerMode = "absent — provenance will fail closed"
-  if localLedgerDir.len > 0:
-    extractionLedger = some(localGitLedgerTransport(localLedgerDir, EvidenceCasRefName))
-    ledgerMode = "armed (local-git '" & localLedgerDir & "')"
-  let ledgerRepo = laneLedgerRepo()
-  log.add("[AXIOM][rust-lane] ledger transport " & ledgerMode &
-          "; repo=" & ledgerRepo)
-
-  var entries = newJArray()
-  var verified = 0
-  var failed = 0
-  var errorCount = 0
-  var unknownCount = 0
-  var attemptedCount = 0
-  # #229: run-scoped input contract computed ONCE instead of O(candidates) times.
-  let precomputedContract = rustSubjectInputContract(llbcRoot, projectAbs, depInfoPath)
-  # #229: the document's declaration form (intern tables + per-decl structured
-  # names) is a per-RUN fact, not a per-target one — prepare it once so the
-  # sweep resolves each candidate by lookup instead of re-walking the document.
-  let preparedDoc = prepareLlbcDocument(llbcRoot)
-  # #247: sync vault manifest when Rust Lane certificates are issued so
-  # `ax cert export --vault <dir>` has a consistent inventory.
-  let manifestPath = vaultDir / "manifest.json"
-  var vaultManifest = loadManifest(manifestPath)
-  var vaultManifestDirty = false
-
-  for idx, name in candidates:
-    # The candidate IS the producer's structured match key (the enumeration
-    # SSOT) — the run binds exactly the SELECTED decl, never its bare last
-    # segment re-derived here (the DEBT#510 first-match re-binding is gone).
-    let outcome = rustSubjectOutcomePrepared(
-      preparedDoc, precomputedContract, name,
-      rcheckExe = "", projectRoot = repoRoot, timeoutMs = 60_000)
-    if not batchMode and candidates.len == 1:
-      laneClaim.embedded = outcome.embeddedFiles
-    # §10.8 §3 — measure THIS target's production-time claim identity with the
-    # SAME primitive the single-target path uses, and collect its sidecar;
-    # finish() binds it to the final aggregate payload. All-or-nothing per
-    # target: a gap writes no sidecar for this target (others are unaffected).
-    var batchIdentity = LaneIdentityMeasurement(
-      gap: "batch target identity not measured")
-    if batchMode:
-      var tclaim = LaneClaimIdentity(
-        gapReason: "batch target claim identity unmeasurable")
-      if declared.hasKey(name):
-        let lockEntry = declared[name]
-        let specRefTxt = lockEntry{"specRef"}.getStr()
-        let modAbs = resolveLaneModule(lockEntry{"module"}.getStr(),
-                                       projectAbs, repoRoot)
-        if specRefTxt.len == 0:
-          tclaim.gapReason = "scope-lock entry has an empty specRef"
-        elif modAbs.len == 0:
-          tclaim.gapReason = "subject module not found (fail-closed): declared '" &
-            lockEntry{"module"}.getStr() & "'"
+proc logRustLaneProgress(st: var RustLaneRunState; idx, candLen: int;
+    name: string) {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  if candLen > 1 and (((idx + 1) mod 25 == 0) or (idx + 1 == candLen)):
+    logStage(skReport, "", "rust subject lane progress", extra = %*{
+      "completed": %(idx + 1), "total": %candLen, "target": %name,
+      "verified": %st.verified, "failed": %st.failed,
+      "unknown": %st.unknownCount, "error": %st.errorCount
+    })
+proc prepareRustLaneCandidateIdentity(cfg: RustLaneSweepConfig;
+    st: var RustLaneRunState; name: string; candLen: int):
+    tuple[outcome: RustSubjectOutcome, batchIdentity: LaneIdentityMeasurement] {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  result.outcome = rustSubjectOutcomePrepared(
+    cfg.preparedDoc, cfg.precomputedContract, name,
+    rcheckExe = "", projectRoot = cfg.repoRoot, timeoutMs = 60_000)
+  if not st.batchMode and candLen == 1:
+    st.laneClaim.embedded = result.outcome.embeddedFiles
+  # section 10.8 section 3 - measure THIS target's production-time claim identity with the
+  # SAME primitive the single-target path uses, and collect its sidecar;
+  # finish() binds it to the final aggregate payload. All-or-nothing per
+  # target: a gap writes no sidecar for this target (others are unaffected).
+  result.batchIdentity = LaneIdentityMeasurement(
+    gap: "batch target identity not measured")
+  if st.batchMode:
+    var tclaim = LaneClaimIdentity(
+      gapReason: "batch target claim identity unmeasurable")
+    if cfg.declared.hasKey(name):
+      let lockEntry = cfg.declared[name]
+      let specRefTxt = lockEntry{"specRef"}.getStr()
+      let modAbs = resolveLaneModule(lockEntry{"module"}.getStr(),
+                                     cfg.projectAbs, cfg.repoRoot)
+      if specRefTxt.len == 0:
+        tclaim.gapReason = "scope-lock entry has an empty specRef"
+      elif modAbs.len == 0:
+        tclaim.gapReason = "subject module not found (fail-closed): declared '" &
+          lockEntry{"module"}.getStr() & "'"
+      else:
+        let specRes = specEntryFor(specRefTxt, name, cfg.projectAbs, cfg.repoRoot)
+        if specRes.isErr:
+          tclaim.gapReason = "spec sidecar unmeasurable: " & specRes.error
         else:
-          let specRes = specEntryFor(specRefTxt, name, projectAbs, repoRoot)
-          if specRes.isErr:
-            tclaim.gapReason = "spec sidecar unmeasurable: " & specRes.error
-          else:
-            tclaim = LaneClaimIdentity(measured: true, symbol: name,
-              specRef: specRefTxt,
-              postSha256: sha256Hex(specRes.get(){"post"}.getStr()),
-              moduleAbs: modAbs,
-              cargoFeatures: features)
-      tclaim.embedded = outcome.embeddedFiles
-      if outcome.rejection.rule.len > 0:
-        # The validator's own structured refusal facts + the EXACT reason the
-        # row will carry (skeleton material only, never a rewrite) — the same
-        # binding the single-target path records.
-        tclaim.rejection = outcome.rejection
-        let stage = if outcome.producer.ok: "extraction" else: "producer"
-        tclaim.leafReason = stage & ": " & outcome.agreement.reason
-      batchIdentity = measureSkReportIdentity(projectAbs, stateRoot, repoRoot,
-                                              run.versionLine, tclaim)
-      if batchIdentity.gap.len == 0:
-        batchSidecars.add((
-          dir: workDir / "targets" / batchTargetDirKey(
-            declaredModules.getOrDefault(name, ""), name),
-          doc: batchIdentity.doc))
-      else:
-        log.add("[AXIOM][rust-lane] " & name &
-                " §6c identity sidecar skipped: " & batchIdentity.gap)
-    if outcomeOutOfScopeUnknown(outcome):
-      entries.add(declaredEntryFor(name, "unknown",
-        "out-of-subset grammar (fail-closed): " & outcome.agreement.reason))
-      inc unknownCount
-      if candidates.len > 1 and (((idx + 1) mod 25 == 0) or (idx + 1 == candidates.len)):
-        logStage(skReport, "", "rust subject lane progress", extra = %*{
-          "completed": %(idx + 1), "total": %candidates.len, "target": %name,
-          "verified": %verified, "failed": %failed,
-          "unknown": %unknownCount, "error": %errorCount
-        })
-      continue
-    if outcome.agreement.verdict != eaAgree:
-      # Fail-closed BEFORE the obligation stage: this is mechanically the
-      # block the issuance chain records (producer/extraction stage + the
-      # agreement's own reason) — surfaced without a duplicated differential.
-      # The §6c v2 rejection binding records the validator's own structured
-      # facts (when this IS the files-table refusal) together with the EXACT
-      # reason string the entry carries — skeleton material for the sidecar,
-      # never a reason rewrite.
-      let stage = if outcome.producer.ok: "extraction" else: "producer"
-      let reasonTxt = stage & ": " & outcome.agreement.reason
-      entries.add(declaredEntryFor(name, "unknown", reasonTxt))
-      if not batchMode and candidates.len == 1:
-        laneClaim.rejection = outcome.rejection
-        laneClaim.leafReason = reasonTxt
-      inc unknownCount
-      if candidates.len > 1 and (((idx + 1) mod 25 == 0) or (idx + 1 == candidates.len)):
-        logStage(skReport, "", "rust subject lane progress", extra = %*{
-          "completed": %(idx + 1), "total": %candidates.len, "target": %name,
-          "verified": %verified, "failed": %failed,
-          "unknown": %unknownCount, "error": %errorCount
-        })
-      continue
-    if not declared.hasKey(name):
-      # Undeclared + extraction-sound: the declaration-free guard attempt.
-      # Still "unknown" — a guard discharge is non-claiming by contract (no
-      # spec, no certificate, no KAA); the reason text is the aggregated
-      # per-goal classification, and the raw Z3 model text stays on the log
-      # lines only. The subject's crate module (src/lib.rs, when present) is
-      # bound so a replayed OVERFLOW panic can CONFIRM a declined+SAT goal —
-      # the confirmation refines the reason text only; the model literals,
-      # panic report and replay toolchain below stay LOG-CHANNEL ONLY.
-      var guardModulePath = ""
-      let guardModuleCandidate = projectAbs / "src" / "lib.rs"
-      if fileExists(guardModuleCandidate):
-        guardModulePath = guardModuleCandidate
-      let rec = rustGuardObligationAttempt(llbcText, name,
-                                           projectRoot = repoRoot,
-                                           timeoutMs = 60_000,
-                                           subjectRoot = projectAbs,
-                                           subjectModulePath = guardModulePath,
-                                           depInfoPath = depInfoPath,
-                                           precomputedOutcome = some(outcome))
-      if rec.attempted:
-        inc attemptedCount
-      entries.add(declaredEntryFor(name, "unknown", rec.reason))
-      inc unknownCount
-      for i, g in rec.goalOutcomes:
-        log.add("[AXIOM][rust-lane] guard " & name & " goal[" & $i & "/" &
-                $rec.goalCount & "] proved=" & $g.proved &
-                " declinedByKernel=" & $g.declinedByKernel &
-                " z3Sat=" & $g.z3Sat & " scriptDigest=" & g.z3ScriptDigest &
-                " modelRaw=<<<" & g.z3ModelRaw & ">>>" &
-                " confirmed=" & $g.confirmed &
-                " replayInputs=<<<" & g.replayInputs & ">>>" &
-                " panicEvidence=<<<" & g.panicEvidence & ">>>" &
-                " admissionNote=<<<" & g.admissionNote & ">>>" &
-                " replayToolchain=" & g.replayToolchain &
-                " extraction=" & pinnedCharonIdentity())
-      if candidates.len > 1 and (((idx + 1) mod 25 == 0) or (idx + 1 == candidates.len)):
-        logStage(skReport, "", "rust subject lane progress", extra = %*{
-          "completed": %(idx + 1), "total": %candidates.len, "target": %name,
-          "verified": %verified, "failed": %failed,
-          "unknown": %unknownCount, "error": %errorCount
-        })
-      continue
-
-    # Declared + extraction agreed: the closed spec parse, then issuance.
-    var specEnv: seq[SpecTypeEnvEntry] = @[]
-    for p in outcome.producer.canonical.params:
-      specEnv.add((name: p.name, ty: p.ty))
-    let specRes = specEntryFor(declared[name]{"specRef"}.getStr(), name,
-                               projectAbs, repoRoot)
-    if specRes.isErr:
-      entries.add(declaredEntryFor(name, "error", specRes.error))
-      inc errorCount
-      continue
-    let postText = specRes.get(){"post"}.getStr()
-    let parsed = parseClosedSpecPost(postText, specEnv,
-                                     outcome.producer.canonical.retType)
-    if not parsed.ok:
-      entries.add(declaredEntryFor(name, "error",
-        "spec 'post' decode failed (fail-closed): " & parsed.reason))
-      inc errorCount
-      continue
-
-    # Module path: the declaration's own scope-lock module entry, resolved
-    # via the same walk the §6c v2 claim measurement reuses; the subject's
-    # src/lib.rs is the fallback (the crate's only module).
-    let lockModule = declared[name]{"module"}.getStr()
-    let modulePath = resolveLaneModule(lockModule, projectAbs, repoRoot)
-    if modulePath.len == 0:
-      entries.add(declaredEntryFor(name, "error",
-        "subject module not found (fail-closed): declared '" & lockModule & "'"))
-      inc errorCount
-      continue
-    var sourceCode = ""
-    try:
-      sourceCode = readFile(modulePath)
-    except CatchableError as e:
-      entries.add(declaredEntryFor(name, "error",
-        "subject module unreadable (fail-closed): " & modulePath & ": " & e.msg))
-      inc errorCount
-      continue
-
-    # §10.8 §4 — batch resume. Reuse the existing certificate ONLY when the
-    # certificate, the vault manifest row AND the previous §6c sidecar agree
-    # with this run's freshly measured identity on (module, symbol, irHash,
-    # propositionHash) and on the toolchain/extraction identity. Any mismatch
-    # re-proves; a malformed existing artifact fails THIS target closed —
-    # never a silent skip, and never a claim the measurement does not support.
-    if batchMode:
-      let targetIrHash = outcome.agreement.nimDigest
-      let targetCertPath = vaultDir / (targetIrHash & ".json")
-      var reuse = false
-      var failClosedReason = ""
-      if fileExists(targetCertPath):
-        try:
-          let cert = parseJson(readFile(targetCertPath))
-          if cert{"schemaVersion"}.getStr() != "axiom.certificate.v3":
-            failClosedReason = "existing certificate has an unrecognized " &
-              "schemaVersion (fail-closed): '" &
-              cert{"schemaVersion"}.getStr() & "'"
-          else:
-            let rendered = renderRustObligationLean(
-              outcome.producer.canonical, targetIrHash, parsed.expr)
-            if not rendered.ok:
-              reuse = false
-            elif cert{"functionName"}.getStr() != name or
-                 cert{"modulePath"}.getStr() != modulePath or
-                 cert{"propositionHash"}.getStr() !=
-                   sha256Hex(rendered.proposition):
-              reuse = false
-            else:
-              var manifestHit = false
-              for e in vaultManifest.entries:
-                if e.irHash == targetIrHash and e.functionName == name and
-                   e.modulePath == modulePath:
-                  manifestHit = true
-                  break
-              if not manifestHit:
-                reuse = false
-              else:
-                let sidecarPath = batchSidecarPath(
-                  workDir, declaredModules.getOrDefault(name, ""), name)
-                if fileExists(sidecarPath):
-                  try:
-                    let prior = parseJson(readFile(sidecarPath))
-                    if prior{"identity"}.isNil or
-                       prior{"identity"}.kind != JObject:
-                      failClosedReason = "existing §6c sidecar has no " &
-                        "identity section (fail-closed)"
-                    elif batchIdentity.gap.len > 0:
-                      reuse = false
-                    elif sortedCanonicalJson(prior{"identity"}) ==
-                        sortedCanonicalJson(batchIdentity.doc{"identity"}):
-                      reuse = true
-                    else:
-                      reuse = false
-                  except CatchableError as e:
-                    failClosedReason = "existing §6c sidecar unreadable " &
-                      "(fail-closed): " & e.msg
-        except CatchableError as e:
-          failClosedReason = "existing certificate unreadable " &
-            "(fail-closed): " & e.msg
-      if failClosedReason.len > 0:
-        entries.add(declaredEntryFor(name, "error", failClosedReason))
-        inc errorCount
-        continue
-      if reuse:
-        var entry = declaredEntryFor(name, "verified", "")
-        entry["certPath"] = %targetCertPath
-        entry["irHash"] = %targetIrHash
-        entry["reused"] = %true
-        entries.add(entry)
-        inc verified
-        log.add("[AXIOM][rust-lane] reused: " & name & " → " & targetCertPath)
-        continue
-
-    let rec = rustSubjectIssuance(
-      llbcText, name, parsed.expr,
-      certDir = vaultDir,
-      modulePath = modulePath,
-      sourceCode = sourceCode,
-      projectRoot = repoRoot,
-      timeoutMs = 60_000,
-      subjectRoot = projectAbs,
-      depInfoPath = depInfoPath,
-      llbcPath = llbcPath,
-      extractionLedger = extractionLedger,
-      extractionLedgerRepo = ledgerRepo,
-      precomputedOutcome = some(outcome),
-      precomputedLlbcRoot = llbcRoot,
-      cargoFeatures = some(features))
-    if rec.issued:
-      # Sync the vault manifest row BEFORE declaring success (#247). Fail-open
-      # removed: a certificate whose inventory row cannot be recorded is exactly
-      # the CERT_INVENTORY_MISMATCH that `ax cert export` rejects downstream, so
-      # it must classify this target as an `error` (run exits non-zero), never as
-      # a clean `verified`. The body already exists on disk, so the honesty
-      # contract is to surface the gap, not to hide it behind a log warning.
-      var manifestSynced = true
-      var manifestFailReason = ""
-      try:
-        let certNode = parseJson(readFile(rec.certPath))
-        vaultManifest.mergeResult(
-          certNode.getOrDefault("functionName").getStr(name),
-          certNode.getOrDefault("modulePath").getStr(modulePath),
-          rec.irHash,
-          certNode.getOrDefault("status").getStr("certLeanVerified"),
-          "smLean")
-        vaultManifestDirty = true
-      except CatchableError as e:
-        manifestSynced = false
-        manifestFailReason = e.msg
-      if manifestSynced:
-        var entry = declaredEntryFor(name, "verified", "")
-        entry["certPath"] = %rec.certPath
-        entry["irHash"] = %rec.irHash
-        entries.add(entry)
-        inc verified
-        log.add("[AXIOM][rust-lane] verified: " & name & " → " & rec.certPath)
-      else:
-        var entry = declaredEntryFor(name, "error",
-          "certificate issued to " & rec.certPath &
-          " but vault manifest row could not be recorded (fail-closed, #247): " &
-          manifestFailReason)
-        if batchMode and rec.irHash.len > 0:
-          entry["irHash"] = %rec.irHash
-        entries.add(entry)
-        inc errorCount
-        log.add("[AXIOM][rust-lane] error: " & name & " → manifest sync failed: " &
-                manifestFailReason)
-      continue
-    let (status, reason) = classifyIssuanceBlock(rec)
-    var entry = declaredEntryFor(name, status, reason)
-    entry["blockStage"] = %rec.blockStage
-    if batchMode and rec.irHash.len > 0:
-      entry["irHash"] = %rec.irHash
-    entries.add(entry)
-    if status == "failed":
-      inc failed
-    elif status == "error":
-      inc errorCount
+          tclaim = LaneClaimIdentity(measured: true, symbol: name,
+            specRef: specRefTxt,
+            postSha256: sha256Hex(specRes.get(){"post"}.getStr()),
+            moduleAbs: modAbs,
+            cargoFeatures: cfg.features)
+    tclaim.embedded = result.outcome.embeddedFiles
+    if result.outcome.rejection.rule.len > 0:
+      # The validator's own structured refusal facts + the EXACT reason the
+      # row will carry (skeleton material only, never a rewrite) - the same
+      # binding the single-target path records.
+      tclaim.rejection = result.outcome.rejection
+      let stage = if result.outcome.producer.ok: "extraction" else: "producer"
+      tclaim.leafReason = stage & ": " & result.outcome.agreement.reason
+    result.batchIdentity = measureSkReportIdentity(cfg.projectAbs, cfg.stateRoot, cfg.repoRoot,
+                                            cfg.charonVersionLine, tclaim)
+    if result.batchIdentity.gap.len == 0:
+      st.batchSidecars.add((
+        dir: cfg.workDir / "targets" / batchTargetDirKey(
+          cfg.declaredModules.getOrDefault(name, ""), name),
+        doc: result.batchIdentity.doc))
     else:
-      inc unknownCount
-    log.add("[AXIOM][rust-lane] " & name & " → " & status &
-            " (stage=" & rec.blockStage & "): " & reason)
+      st.log.add("[AXIOM][rust-lane] " & name &
+              " §6c identity sidecar skipped: " & result.batchIdentity.gap)
+  (result.outcome, result.batchIdentity)
 
-  if vaultManifestDirty:
-    vaultManifest.atomicWriteManifest(manifestPath)
+proc handleUndeclaredRustCandidate(cfg: RustLaneSweepConfig;
+    st: var RustLaneRunState; name: string; outcome: RustSubjectOutcome;
+    idx, candLen: int) {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  var guardModulePath = ""
+  let guardModuleCandidate = cfg.projectAbs / "src" / "lib.rs"
+  if fileExists(guardModuleCandidate):
+    guardModulePath = guardModuleCandidate
+  let rec = rustGuardObligationAttempt(cfg.llbcText, name,
+                                       projectRoot = cfg.repoRoot,
+                                       timeoutMs = 60_000,
+                                       subjectRoot = cfg.projectAbs,
+                                       subjectModulePath = guardModulePath,
+                                       depInfoPath = cfg.depInfoPath,
+                                       precomputedOutcome = some(outcome))
+  if rec.attempted:
+    inc st.attemptedCount
+  st.entries.add(rustLaneDeclaredEntryFor(st, name, "unknown", rec.reason))
+  inc st.unknownCount
+  for i, g in rec.goalOutcomes:
+    st.log.add("[AXIOM][rust-lane] guard " & name & " goal[" & $i & "/" &
+            $rec.goalCount & "] proved=" & $g.proved &
+            " declinedByKernel=" & $g.declinedByKernel &
+            " z3Sat=" & $g.z3Sat & " scriptDigest=" & g.z3ScriptDigest &
+            " modelRaw=<<<" & g.z3ModelRaw & ">>>" &
+            " confirmed=" & $g.confirmed &
+            " replayInputs=<<<" & g.replayInputs & ">>>" &
+            " panicEvidence=<<<" & g.panicEvidence & ">>>" &
+            " admissionNote=<<<" & g.admissionNote & ">>>" &
+            " replayToolchain=" & g.replayToolchain &
+            " extraction=" & pinnedCharonIdentity())
+  logRustLaneProgress(st, idx, candLen, name)
 
+proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
+    st: var RustLaneRunState; name: string; outcome: RustSubjectOutcome):
+    tuple[ok: bool, parsed: SpecParseResult, modulePath, sourceCode: string] {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  var specEnv: seq[SpecTypeEnvEntry] = @[]
+  for p in outcome.producer.canonical.params:
+    specEnv.add((name: p.name, ty: p.ty))
+  let specRes = specEntryFor(cfg.declared[name]{"specRef"}.getStr(), name,
+                             cfg.projectAbs, cfg.repoRoot)
+  if specRes.isErr:
+    st.entries.add(rustLaneDeclaredEntryFor(st, name, "error", specRes.error))
+    inc st.errorCount
+    return (false, SpecParseResult(), "", "")
+  let postText = specRes.get(){"post"}.getStr()
+  let parsed = parseClosedSpecPost(postText, specEnv,
+                                   outcome.producer.canonical.retType)
+  if not parsed.ok:
+    st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
+      "spec 'post' decode failed (fail-closed): " & parsed.reason))
+    inc st.errorCount
+    return (false, SpecParseResult(), "", "")
+  let lockModule = cfg.declared[name]{"module"}.getStr()
+  let modulePath = resolveLaneModule(lockModule, cfg.projectAbs, cfg.repoRoot)
+  if modulePath.len == 0:
+    st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
+      "subject module not found (fail-closed): declared '" & lockModule & "'"))
+    inc st.errorCount
+    return (false, SpecParseResult(), "", "")
+  var sourceCode = ""
+  try:
+    sourceCode = readFile(modulePath)
+  except CatchableError as e:
+    st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
+      "subject module unreadable (fail-closed): " & modulePath & ": " & e.msg))
+    inc st.errorCount
+    return (false, SpecParseResult(), "", "")
+  (true, parsed, modulePath, sourceCode)
+proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
+    st: RustLaneRunState; name, modulePath: string;
+    outcome: RustSubjectOutcome; parsed: SpecParseResult;
+    batchIdentity: LaneIdentityMeasurement; targetIrHash: string):
+    tuple[reuse: bool, failClosedReason: string, targetCertPath: string] {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  result.targetCertPath = cfg.vaultDir / (targetIrHash & ".json")
+  result.reuse = false
+  result.failClosedReason = ""
+  if fileExists(result.targetCertPath):
+    try:
+      let cert = parseJson(readFile(result.targetCertPath))
+      if cert{"schemaVersion"}.getStr() != "axiom.certificate.v3":
+        result.failClosedReason = "existing certificate has an unrecognized " &
+          "schemaVersion (fail-closed): '" &
+          cert{"schemaVersion"}.getStr() & "'"
+      else:
+        let rendered = renderRustObligationLean(
+          outcome.producer.canonical, targetIrHash, parsed.expr)
+        if not rendered.ok:
+          result.reuse = false
+        elif cert{"functionName"}.getStr() != name or
+             cert{"modulePath"}.getStr() != modulePath or
+             cert{"propositionHash"}.getStr() !=
+               sha256Hex(rendered.proposition):
+          result.reuse = false
+        else:
+          var manifestHit = false
+          for e in st.vaultManifest.entries:
+            if e.irHash == targetIrHash and e.functionName == name and
+               e.modulePath == modulePath:
+              manifestHit = true
+              break
+          if not manifestHit:
+            result.reuse = false
+          else:
+            let sidecarPath = batchSidecarPath(
+              cfg.workDir, cfg.declaredModules.getOrDefault(name, ""), name)
+            if fileExists(sidecarPath):
+              try:
+                let prior = parseJson(readFile(sidecarPath))
+                if prior{"identity"}.isNil or
+                   prior{"identity"}.kind != JObject:
+                  result.failClosedReason = "existing §6c sidecar has no " &
+                    "identity section (fail-closed)"
+                elif batchIdentity.gap.len > 0:
+                  result.reuse = false
+                elif sortedCanonicalJson(prior{"identity"}) ==
+                    sortedCanonicalJson(batchIdentity.doc{"identity"}):
+                  result.reuse = true
+                else:
+                  result.reuse = false
+              except CatchableError as e:
+                result.failClosedReason = "existing §6c sidecar unreadable " &
+                  "(fail-closed): " & e.msg
+    except CatchableError as e:
+      result.failClosedReason = "existing certificate unreadable " &
+        "(fail-closed): " & e.msg
+
+proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
+    st: var RustLaneRunState; name, modulePath, sourceCode: string;
+    outcome: RustSubjectOutcome; parsed: SpecParseResult) {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  let rec = rustSubjectIssuance(
+    cfg.llbcText, name, parsed.expr,
+    certDir = cfg.vaultDir,
+    modulePath = modulePath,
+    sourceCode = sourceCode,
+    projectRoot = cfg.repoRoot,
+    timeoutMs = 60_000,
+    subjectRoot = cfg.projectAbs,
+    depInfoPath = cfg.depInfoPath,
+    llbcPath = cfg.llbcPath,
+    extractionLedger = cfg.extractionLedger,
+    extractionLedgerRepo = cfg.ledgerRepo,
+    precomputedOutcome = some(outcome),
+    precomputedLlbcRoot = cfg.llbcRoot,
+    cargoFeatures = some(cfg.features))
+  if rec.issued:
+    # Sync the vault manifest row BEFORE declaring success (#247). Fail-open
+    # removed: a certificate whose inventory row cannot be recorded is exactly
+    # the CERT_INVENTORY_MISMATCH that `ax cert export` rejects downstream, so
+    # it must classify this target as an `error` (run exits non-zero), never as
+    # a clean `verified`. The body already exists on disk, so the honesty
+    # contract is to surface the gap, not to hide it behind a log warning.
+    var manifestSynced = true
+    var manifestFailReason = ""
+    try:
+      let certNode = parseJson(readFile(rec.certPath))
+      st.vaultManifest.mergeResult(
+        certNode.getOrDefault("functionName").getStr(name),
+        certNode.getOrDefault("modulePath").getStr(modulePath),
+        rec.irHash,
+        certNode.getOrDefault("status").getStr("certLeanVerified"),
+        "smLean")
+      st.vaultManifestDirty = true
+    except CatchableError as e:
+      manifestSynced = false
+      manifestFailReason = e.msg
+    if manifestSynced:
+      var entry = rustLaneDeclaredEntryFor(st, name, "verified", "")
+      entry["certPath"] = %rec.certPath
+      entry["irHash"] = %rec.irHash
+      st.entries.add(entry)
+      inc st.verified
+      st.log.add("[AXIOM][rust-lane] verified: " & name & " → " & rec.certPath)
+    else:
+      var entry = rustLaneDeclaredEntryFor(st, name, "error",
+        "certificate issued to " & rec.certPath &
+        " but vault manifest row could not be recorded (fail-closed, #247): " &
+        manifestFailReason)
+      if st.batchMode and rec.irHash.len > 0:
+        entry["irHash"] = %rec.irHash
+      st.entries.add(entry)
+      inc st.errorCount
+      st.log.add("[AXIOM][rust-lane] error: " & name & " → manifest sync failed: " &
+              manifestFailReason)
+    return
+  let (status, reason) = classifyIssuanceBlock(rec)
+  var entry = rustLaneDeclaredEntryFor(st, name, status, reason)
+  entry["blockStage"] = %rec.blockStage
+  if st.batchMode and rec.irHash.len > 0:
+    entry["irHash"] = %rec.irHash
+  st.entries.add(entry)
+  if status == "failed":
+    inc st.failed
+  elif status == "error":
+    inc st.errorCount
+  else:
+    inc st.unknownCount
+  st.log.add("[AXIOM][rust-lane] " & name & " → " & status &
+          " (stage=" & rec.blockStage & "): " & reason)
+
+proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
+    st: var RustLaneRunState; candidates: seq[string]; idx: int; name: string) {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  let candLen = candidates.len
+  let prepared = prepareRustLaneCandidateIdentity(cfg, st, name, candLen)
+  let outcome = prepared.outcome
+  let batchIdentity = prepared.batchIdentity
+  if outcomeOutOfScopeUnknown(outcome):
+    st.entries.add(rustLaneDeclaredEntryFor(st, name, "unknown",
+      "out-of-subset grammar (fail-closed): " & outcome.agreement.reason))
+    inc st.unknownCount
+    logRustLaneProgress(st, idx, candLen, name)
+    return
+  if outcome.agreement.verdict != eaAgree:
+    let stage = if outcome.producer.ok: "extraction" else: "producer"
+    let reasonTxt = stage & ": " & outcome.agreement.reason
+    st.entries.add(rustLaneDeclaredEntryFor(st, name, "unknown", reasonTxt))
+    if not st.batchMode and candLen == 1:
+      st.laneClaim.rejection = outcome.rejection
+      st.laneClaim.leafReason = reasonTxt
+    inc st.unknownCount
+    logRustLaneProgress(st, idx, candLen, name)
+    return
+  if not cfg.declared.hasKey(name):
+    handleUndeclaredRustCandidate(cfg, st, name, outcome, idx, candLen)
+    return
+  let declPrep = prepareDeclaredRustCandidate(cfg, st, name, outcome)
+  if not declPrep.ok:
+    return
+  if st.batchMode:
+    let targetIrHash = outcome.agreement.nimDigest
+    let reuseRes = tryReuseBatchRustCertificate(cfg, st, name,
+      declPrep.modulePath, outcome, declPrep.parsed, batchIdentity, targetIrHash)
+    if reuseRes.failClosedReason.len > 0:
+      st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
+        reuseRes.failClosedReason))
+      inc st.errorCount
+      return
+    if reuseRes.reuse:
+      var entry = rustLaneDeclaredEntryFor(st, name, "verified", "")
+      entry["certPath"] = %reuseRes.targetCertPath
+      entry["irHash"] = %targetIrHash
+      entry["reused"] = %true
+      st.entries.add(entry)
+      inc st.verified
+      st.log.add("[AXIOM][rust-lane] reused: " & name & " → " &
+        reuseRes.targetCertPath)
+      return
+  recordRustLaneIssuance(cfg, st, name, declPrep.modulePath,
+    declPrep.sourceCode, outcome, declPrep.parsed)
+proc runRustLaneSweep(cfg: RustLaneSweepConfig; st: var RustLaneRunState;
+    candidates: seq[string]) {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  st.entries = newJArray()
+  st.vaultManifest = loadManifest(cfg.manifestPath)
+  st.vaultManifestDirty = false
+  for idx, name in candidates:
+    processRustLaneCandidate(cfg, st, candidates, idx, name)
+  if st.vaultManifestDirty:
+    st.vaultManifest.atomicWriteManifest(cfg.manifestPath)
+func applyRustLaneReportSummary(st: var RustLaneRunState;
+    candidatesLen: int; rawDeclCount: Option[int];
+    declCoverage: LlbcFunDeclCoverage) {.raises: [].} =
   # ⑦ The report + the pinned exit projection.
-  let total = candidates.len
-  let ratio = toFloat(getKernelRatioOr(initKernelRatio(verified, total), defaultKernelRatio()))
-  report["targets"] = entries
+  let total = candidatesLen
+  let ratio = toFloat(getKernelRatioOr(initKernelRatio(st.verified, total), defaultKernelRatio()))
+  st.report["targets"] = st.entries
   var summary = %*{
-    "verified": %verified,
-    "failedCount": %failed,
+    "verified": %st.verified,
+    "failedCount": %st.failed,
     "timeoutCount": %0,
     "verifiedRatio": %ratio,
     "statusCounts": %*{
-      "verified": %verified, "failed": %failed,
-      "unknown": %unknownCount, "error": %errorCount
+      "verified": %st.verified, "failed": %st.failed,
+      "unknown": %st.unknownCount, "error": %st.errorCount
     }
   }
-  if errorCount > 0:
+  if st.errorCount > 0:
     summary["blockingFailure"] = %true
-  report["summary"] = summary
+  st.report["summary"] = summary
   # Coverage honesty. Each key names exactly one stage and none is a synonym
   # for another:
   #   `total`          — every fun_decl in the document (measured raw count).
@@ -1827,20 +1740,20 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   var coverage = %*{
     "enumerated": %rawDeclCount.isSome,
     "addressable": %total,
-    "guardAttempted": %attemptedCount,
-    "verified": %verified,
-    "failed": %failed,
-    "unknown": %unknownCount,
-    "error": %errorCount
+    "guardAttempted": %st.attemptedCount,
+    "verified": %st.verified,
+    "failed": %st.failed,
+    "unknown": %st.unknownCount,
+    "error": %st.errorCount
   }
   if rawDeclCount.isSome:
     coverage["total"] = %rawDeclCount.get
-  report["coverage"] = coverage
-  log.add("[AXIOM][rust-lane] coverage: total=" &
+  st.report["coverage"] = coverage
+  st.log.add("[AXIOM][rust-lane] coverage: total=" &
           (if rawDeclCount.isSome: $rawDeclCount.get else: "unmeasurable") &
-          " addressable=" & $total & " guardAttempted=" & $attemptedCount &
-          " verified=" & $verified & " unknown=" & $unknownCount &
-          " error=" & $errorCount)
+          " addressable=" & $total & " guardAttempted=" & $st.attemptedCount &
+          " verified=" & $st.verified & " unknown=" & $st.unknownCount &
+          " error=" & $st.errorCount)
   # (issue #219) The ENUMERATION's own ledger, next to the run-coverage line:
   # of the document's fun_decls, how many carry a resolvable structured name
   # (`named`) and WHICH closed-label filter dropped each of the rest. Emitted
@@ -1850,9 +1763,135 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   # intentional scope (docs/spec/rust_certified_subset.md §1) and no report
   # field is added for it.
   if declCoverage.measured:
-    log.add(rustLaneCoverageLine(declCoverage))
-  log.add("[AXIOM][rust-lane] done: verified=" & $verified & "/" & $total &
-          " failed=" & $failed & " unknown=" & $unknownCount & " error=" & $errorCount)
-  ok(finish(report))
+    st.log.add(rustLaneCoverageLine(declCoverage))
+  st.log.add("[AXIOM][rust-lane] done: verified=" & $st.verified & "/" & $total &
+          " failed=" & $st.failed & " unknown=" & $st.unknownCount & " error=" & $st.errorCount)
+
+proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
+    Result[RustLaneCliReport, CliError] {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## THE lane. See the module docstring for the staged contract.
+  var st: RustLaneRunState
+  let repoRoot = resolveRepoRoot()
+
+  let lockRes = loadScopeLock(stateRoot, [repoRoot, projectAbs])
+  if lockRes.isErr:
+    return err(lockRes.error)
+  let lockData = lockRes.get()
+  var declared = initTable[string, JsonNode]()
+  var declaredModules = initTable[string, string]()
+  for entry in lockData{"rust_targets"}.elems:
+    declared[entry{"symbol"}.getStr()] = entry
+    declaredModules[entry{"symbol"}.getStr()] = entry{"module"}.getStr()
+
+  let batchMode = target.len == 0
+  st.batchMode = batchMode
+  st.declaredModules = declaredModules
+  let batchSymbols = declaredSymbolList(lockData)
+  if batchMode and batchSymbols.len == 0:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] rust lane batch mode (no --target) requires a non-empty " &
+      "declared rust_targets manifest (fail-closed): " &
+      stateRoot / "data" / "verification_scope.lock" &
+      " declares no batch targets"))
+
+  let charonExe = getEnv("AXIOM_CHARON_BIN", "charon")
+  let preflight = rustLanePreflight(lockData, projectAbs, repoRoot, charonExe, st.log)
+  if preflight.isErr:
+    return err(preflight.error)
+
+  var vaultDir = ""
+  try:
+    vaultDir = laneVaultDir()
+  except CatchableError as e:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] rust lane cannot resolve the certificate vault (fail-closed): " & e.msg))
+  let features = validateRustScopeSection(lockData).cargoFeatures
+  let stateNamespace = stateRoot / ".axiom" / "rust-lane"
+  let binding = bindRustFeatureRoots(stateNamespace, vaultDir, features)
+  if binding.isErr:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] Rust feature scope: " & binding.error & RustFeatureScopeRecovery))
+
+  let workDir = stateNamespace / sha256Hex(projectAbs)[0 ..< 16]
+  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, features)
+  st.log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
+          "' measured='" & run.versionLine & "' ok=" & $run.ok)
+
+  st.report = %*{
+    "schemaVersion": %axiomReportSchemaVersion,
+    "subjectLane": %"rust",
+    "charon": %*{
+      "pinned": %pinnedCharonIdentity(),
+      "measured": %run.versionLine,
+      "ok": %run.ok,
+      "reason": %run.reason
+    }
+  }
+  st.laneClaim = LaneClaimIdentity(
+    gapReason: "run ended before single-target claim measurement")
+
+  if not run.ok:
+    emitRustLaneExtractionFailure(st, lockData, run)
+    return ok(finishRustLaneRun(st, projectAbs, stateRoot, repoRoot, workDir, run))
+
+  var llbcText = ""
+  var llbcRoot: JsonNode = nil
+  try:
+    llbcText = readFile(run.llbcPath)
+    llbcRoot = parseJson(llbcText)
+  except CatchableError as e:
+    emitRustLaneUnreadableLlbc(st, lockData, e.msg)
+    return ok(finishRustLaneRun(st, projectAbs, stateRoot, repoRoot, workDir, run))
+  let declCoverage = llbcFunDeclCoverage(llbcRoot)
+  let declNames = declCoverage.names
+  let rawDeclCount = llbcRawFunDeclCount(llbcRoot)
+  let llbcPath = run.llbcPath
+  let crateName = llbcRoot{"translated"}{"crate_name"}.getStr()
+  let depInfoPath = findDepInfo(workDir, crateName)
+  st.log.add("[AXIOM][rust-lane] dep-info " &
+          (if depInfoPath.len > 0: depInfoPath
+           else: "absent (legacy exact-set contract mode)"))
+
+  let candRes = resolveRustLaneCandidates(target, batchSymbols, declNames, projectAbs)
+  if not candRes.ok:
+    return err(candRes.error)
+  let candidates = candRes.candidates
+  st.laneClaim = measureSingleRustLaneClaim(batchMode, candidates, declared,
+    projectAbs, repoRoot, features)
+
+  let localLedgerDir = resolveEvidenceCasLocalDir()
+  var extractionLedger = none(LedgerTransport)
+  var ledgerMode = "absent — provenance will fail closed"
+  if localLedgerDir.len > 0:
+    extractionLedger = some(localGitLedgerTransport(localLedgerDir, EvidenceCasRefName))
+    ledgerMode = "armed (local-git '" & localLedgerDir & "')"
+  let ledgerRepo = laneLedgerRepo()
+  st.log.add("[AXIOM][rust-lane] ledger transport " & ledgerMode &
+          "; repo=" & ledgerRepo)
+
+  var cfg: RustLaneSweepConfig
+  cfg.projectAbs = projectAbs
+  cfg.stateRoot = stateRoot
+  cfg.repoRoot = repoRoot
+  cfg.vaultDir = vaultDir
+  cfg.workDir = workDir
+  cfg.features = features
+  cfg.declared = declared
+  cfg.declaredModules = declaredModules
+  cfg.llbcText = llbcText
+  cfg.llbcRoot = llbcRoot
+  cfg.preparedDoc = prepareLlbcDocument(llbcRoot)
+  cfg.precomputedContract = rustSubjectInputContract(llbcRoot, projectAbs, depInfoPath)
+  cfg.depInfoPath = depInfoPath
+  cfg.llbcPath = llbcPath
+  cfg.extractionLedger = extractionLedger
+  cfg.ledgerRepo = ledgerRepo
+  cfg.manifestPath = vaultDir / "manifest.json"
+  cfg.charonVersionLine = run.versionLine
+  runRustLaneSweep(cfg, st, candidates)
+  applyRustLaneReportSummary(st, candidates.len, rawDeclCount, declCoverage)
+  return ok(finishRustLaneRun(st, projectAbs, stateRoot, repoRoot, workDir, run))
 
 {.pop.}
