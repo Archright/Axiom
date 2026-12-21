@@ -69,7 +69,7 @@
     "src/cli/baseline_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b5f4b28c96be82cd689c3b6b11cc220c13ad3eb5"
+      "sha": "73788fdaad0edef6a63b94157dfd0e45d275e295"
     },
     "src/cli/capability_cli.nim": {
       "mode": "100644",
@@ -104,7 +104,7 @@
     "src/cli/cli_outcome.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3e775b627d250ff2c6c64aabc23b599d37127282"
+      "sha": "b33b4d8b1481a521ec8fa17f69c83a510692245a"
     },
     "src/cli/cli_surface_generated.nim": {
       "mode": "100644",
@@ -154,7 +154,7 @@
     "src/cli/evidence_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "05dd1331b914b614a058d395e538707c3118b608"
+      "sha": "b8dfadfa820d75d3ced4f180d63650b941929133"
     },
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
@@ -194,12 +194,12 @@
     "src/cli/landing_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a20fe6a93c4d6d8e5314d81774c282c7e390e9ad"
+      "sha": "a858ea2ef43a6b0c97557ee254d384bb340f13dd"
     },
     "src/cli/lean_verify_cmd.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ed271b48373bbf76c75cadb13509c17f93eea0a6"
+      "sha": "6c682c032877f23b282eefc73f8fb914d59b25e0"
     },
     "src/cli/lifecycle.nim": {
       "mode": "100644",
@@ -244,12 +244,12 @@
     "src/cli/queue_limit.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4793f431b761f109595547b37519a2eaaacc4db0"
+      "sha": "10cdc6379a370bb49bff9a660df171369f5b98fb"
     },
     "src/cli/release_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9646b87d40e359c4e078e1950715052bbc64c91a"
+      "sha": "efe44f134866321044638cb5da3bfb6c025d90aa"
     },
     "src/cli/report_cli.nim": {
       "mode": "100644",
@@ -279,17 +279,17 @@
     "src/cli/scope_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "38a80c743be80d3ad0a0968e438c742ca9371353"
+      "sha": "5b2154104ec80fc70f80c73d66c37ef8a8dd2424"
     },
     "src/cli/selection_state.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e806c2d7f82bf78aa4b065e54a083a46229db64b"
+      "sha": "b7bb258e8317ff5f170878ab4bf3931908a555b7"
     },
     "src/cli/shadow_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b1c5d2b4e46e72059f31153b30c4c2f00db6deb0"
+      "sha": "15cfb8b566066d21bdc3f0a43af65bd968f547f1"
     },
     "src/cli/shape_cli.nim": {
       "mode": "100644",
@@ -299,7 +299,7 @@
     "src/cli/shared/baseline_snapshot_core.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5ab60be9feb396badd509a6fc4ab751fc13355ff"
+      "sha": "79b8e49045978fcdf47d4db5830857c129e4666c"
     },
     "src/cli/shared/proof_hydration.nim": {
       "mode": "100644",
@@ -404,7 +404,7 @@
     "src/core/api/axiom_api_session_helpers.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "894dd716ed3b0b3122c5565a121f60abf8c033da"
+      "sha": "17943d9d9ce9dec539900791372d3e5059258d64"
     },
     "src/core/api/axiom_api_session_ops.nim": {
       "mode": "100644",
@@ -464,12 +464,12 @@
     "src/core/audit/hotspot_analyzer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b1632776efe0604cab1162395842711c287b6840"
+      "sha": "18ee51819e21d4ba3ba258f912a121b292391ac7"
     },
     "src/core/audit/hotspot_render.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cb3dd54e95b6f070c261d4bc9c9032ecda938ab3"
+      "sha": "5f940a08c392629e8f5b8f0c153dd0ceca8e1906"
     },
     "src/core/axiom_pragmas.nim": {
       "mode": "100644",
@@ -509,7 +509,7 @@
     "src/core/bmc/transition_adapter.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5f8b22a1d2d4e3621dcc076552b12ff844d37f9e"
+      "sha": "846616d0145e2c59abf8f54510202b8b0cb61a4b"
     },
     "src/core/boundary/abstract_spec_lowering.nim": {
       "mode": "100644",
@@ -809,7 +809,7 @@
     "src/core/encoding/smt_to_lean/private/arithmetic_expr.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e101787f9ab25dafab6b04d61d8ebec42d0e3054"
+      "sha": "3e904a3a6c9b914b2876dabe38c49c0889e41ec6"
     },
     "src/core/encoding/smt_to_lean/private/parser.nim": {
       "mode": "100644",
@@ -864,7 +864,7 @@
     "src/core/gate/closure_manifest.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a0bb36ea3e8d5721f76c33b4756acf07d32cd2a1"
+      "sha": "435b7db8f1fdd426358cf40929a5d7dc9955717f"
     },
     "src/core/gate/file_hash_cache.nim": {
       "mode": "100644",
@@ -954,7 +954,7 @@
     "src/core/gate/trust_commit_scope_scan.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "253de0bacb7b3a7bd09d04caff8c966199ce772b"
+      "sha": "68d730e04f0e38df1902d784ed0da1bfe663cf5d"
     },
     "src/core/gate/vfs_hasher.nim": {
       "mode": "100644",
@@ -969,7 +969,7 @@
     "src/core/gateway/gateway.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "385b307252167450ccf71f1f9a0d5ee5c4d7a2d1"
+      "sha": "1dd04e7a656e63d9feff6c816d1145275a74881d"
     },
     "src/core/gateway/gateway_constraint.nim": {
       "mode": "100644",
@@ -989,7 +989,7 @@
     "src/core/gateway/gateway_main.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "64b54c23f1d679a147b8e748d0ecb1214c08a4f0"
+      "sha": "717dff8196cff9061af22165ebd23bb68821b1cc"
     },
     "src/core/gateway/gateway_types.nim": {
       "mode": "100644",
@@ -1094,7 +1094,7 @@
     "src/core/json/json_utils.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "185d907f378d4ce79719de4ce3e23d57e6fb5a17"
+      "sha": "a4341400dea024a85c7edb1ea96cf92294a6bee2"
     },
     "src/core/json/json_utils_scan.nim": {
       "mode": "100644",
@@ -1234,12 +1234,12 @@
     "src/core/orchestration/pipeline_dispatch.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "48a8e09a1d2029a72a3d0668324c3f58bd8c6071"
+      "sha": "6d85c30f788db20c9bb226e3e755b76609a30d16"
     },
     "src/core/orchestration/pipeline_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e8866184da27bea24eaedf662f9b2d4744cc994e"
+      "sha": "6cdd88dd2fdf7691aa2b6a9a6553243615a62ae7"
     },
     "src/core/orchestrator/cegar_bmc_types.nim": {
       "mode": "100644",
@@ -1294,7 +1294,7 @@
     "src/core/orchestrator/orchestrator_topology_worker.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d8d9835386256e81fbe0239553f1b162350767e1"
+      "sha": "66a043add49c79d2add59050c190221319bd2a13"
     },
     "src/core/orchestrator/orchestrator_types.nim": {
       "mode": "100644",
@@ -1364,12 +1364,12 @@
     "src/core/policy/change_graph_facts.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "248f6d37f909d6240d262cf391a69e4c406a9728"
+      "sha": "0e4bccae3098f2eb91c5d3e5c2c3e4b21dfbc31a"
     },
     "src/core/policy/parse_helpers.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "707ecaca69fc9a4d919fddf4e2188a1202fd8dc5"
+      "sha": "f7b4e639f04389cab8189c3a1bf128fa5b8f981a"
     },
     "src/core/policy/parsers/parse_canonical.nim": {
       "mode": "100644",
@@ -1499,7 +1499,7 @@
     "src/core/release/version_derive.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4b70bb0c61e1dcf6f3df72e87804156e36c65ab2"
+      "sha": "8298d7b81299c7355bcf859e38f349b25a2855b8"
     },
     "src/core/remediation_types.nim": {
       "mode": "100644",
@@ -1509,7 +1509,7 @@
     "src/core/resilience/error_classifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5ee281b644c9fbe5baef189620072130523f3143"
+      "sha": "1bbe69bae6bc14c4b306c421cc6c0f3aa29c82a6"
     },
     "src/core/resilience/error_context.nim": {
       "mode": "100644",
@@ -1554,7 +1554,7 @@
     "src/core/session/session_parser_validators.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1556f534e35b21af1d8620590ce51c8bdc08701a"
+      "sha": "380b5d6b0efb255cd984ba41078b1e9b160a1fa7"
     },
     "src/core/sloc_policy.nim": {
       "mode": "100644",
@@ -1589,7 +1589,7 @@
     "src/core/solver/encoding_validity.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "718e8a5bbb58ff775db3325b8e6f4b484225eb15"
+      "sha": "8d88d03fcad225f74252a686e4d824ebe7b2c55c"
     },
     "src/core/solver/equivalence_checker.nim": {
       "mode": "100644",
@@ -1859,7 +1859,7 @@
     "src/core/topology/topology_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "86b457fbdfec2ae5ef636d94ad8514e5c002474c"
+      "sha": "fade9c7431b062e81771374644456695e0dd00fc"
     },
     "src/core/topology/topology_parser.nim": {
       "mode": "100644",
@@ -1914,7 +1914,7 @@
     "src/core/translator/universal_mapper_part2.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e3ba1b915fce744b462a351b8a1082cdf1ecb4ea"
+      "sha": "3b5ef1d1e8b93ba6446cf4303213869406f05156"
     },
     "src/core/trusted/append_store.nim": {
       "mode": "100644",
@@ -1979,7 +1979,7 @@
     "src/core/trusted/axiom_pragmas_procs.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "81b6ba7c3a327836ff4551cbf3a950bd17a6f36b"
+      "sha": "d9a2bb2921ae65003aeb56fbfedaddf711323f2e"
     },
     "src/core/trusted/axiom_pragmas_types.nim": {
       "mode": "100644",
@@ -2034,7 +2034,7 @@
     "src/core/trusted/claim_projection.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2517f929c09cd24dc6837ad415b10bb7e15ffcb1"
+      "sha": "6104006d418c7c8c32755cd69a73ea97b8f52370"
     },
     "src/core/trusted/claim_store.nim": {
       "mode": "100644",
@@ -2044,7 +2044,7 @@
     "src/core/trusted/claim_store_persist.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e85f68553e013c9d974553b032edcb4a125d731a"
+      "sha": "cc193ee20958b89a8b512555afd2d46d4bc5a510"
     },
     "src/core/trusted/completeness_binding.nim": {
       "mode": "100644",
@@ -2159,7 +2159,7 @@
     "src/core/trusted/private/chc_build_result.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b6e4fb7955fb2f290ce7f14d7a18812b0d43328b"
+      "sha": "8f5365b642083bd95325de250418f15889040215"
     },
     "src/core/trusted/private/chc_types.nim": {
       "mode": "100644",
@@ -2304,7 +2304,7 @@
     "src/core/trusted/trust_authority_spec.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1a18817d449ac22b042d4f3c50c403ae9d7c799a"
+      "sha": "a27dcc3eec5563020103dfeaf3573e584a0985ee"
     },
     "src/core/trusted/trust_commit.nim": {
       "mode": "100644",
@@ -2324,7 +2324,7 @@
     "src/core/trusted/verification_result_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2ea302ca7f60727af4fd68905cc8996027ba1aa6"
+      "sha": "28b55821aea29485cd48a26e8c3730dd06cd13c7"
     },
     "src/core/trusted/verifier_build_identity.nim": {
       "mode": "100644",
@@ -2384,7 +2384,7 @@
     "src/core/types/gate_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "014a6c2e41494eabaf9d58a7e23e235dc97edee8"
+      "sha": "c9651b10856834941cdec7dc0af44beae83e0053"
     },
     "src/core/types/global_symbol_graph_types.nim": {
       "mode": "100644",
@@ -2474,7 +2474,7 @@
     "src/core/types/pipeline_core_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0fd327cce8ff5f3f28d7e41ef83183fbeb72f6ff"
+      "sha": "4fbeaffa30d3b32b2c9629477a9630df22d478d0"
     },
     "src/core/types/proof_status.nim": {
       "mode": "100644",
@@ -2634,7 +2634,7 @@
     "src/core/utils/debt_params.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cce5c6fd612b426ae27948a1ea9a72ba2ceb3780"
+      "sha": "0fa0d62a6e85d7bad1488fde83ffd6e043ea3e40"
     },
     "src/core/utils/decision_algebra.nim": {
       "mode": "100644",
@@ -2714,7 +2714,7 @@
     "src/core/verified_axioms/verified_axioms_catalog_part1.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "17fd3fad0af99ea9ebd97107e49c4fe0b33e4c5c"
+      "sha": "9e08df73768e2dad0bd819ea65cb046710d85aaa"
     },
     "src/core/verified_axioms/verified_axioms_core.nim": {
       "mode": "100644",
@@ -2729,7 +2729,7 @@
     "src/engine/proof_aggregator.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8a92b71a48f75151e16cefc99f3eae7c3187b98d"
+      "sha": "3f55a93ab13635996c8415130075b560c16ae2fd"
     },
     "src/engine/proof_certificate.nim": {
       "mode": "100644",
@@ -2934,7 +2934,7 @@
     "src/gate/nimtry/nimtry_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "74ad1215215ef1c49c797d84d6810c56416e990f"
+      "sha": "4577d9dfe8a8906853d615f68e009e88be8d1748"
     },
     "src/gate/nimtry/nimtry_extract_part1.nim": {
       "mode": "100644",
@@ -3144,7 +3144,7 @@
     "src/gate/utils/inprocess_dispatch.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "84543bf613d988b354c7424916d9fc5d9456eb27"
+      "sha": "e030edb0d90e794acdcb2618e19db4de04125eb7"
     },
     "src/gate/utils/macro_dispatcher.nim": {
       "mode": "100644",
@@ -3374,7 +3374,7 @@
     "src/sieve/sieve_refactor_bridge.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2198890245ccb8c0d252c388441d8b8ff0a05a37"
+      "sha": "7d87bfd69dc497fa3e948d0414c1266c3d8ae598"
     },
     "src/sieve/sieve_rules.nim": {
       "mode": "100644",
@@ -3424,7 +3424,7 @@
     "src/verification/admissibility.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "91495a775d83e18f549d7404e7a53c1630b01eb4"
+      "sha": "7ed0b582215cc5dee5c0aa07dddebfba00663cd6"
     },
     "src/verification/admission_artifact.nim": {
       "mode": "100644",
@@ -3499,7 +3499,7 @@
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9936c5bc23e2f742f6a0afa01efd71c2794e90f6"
+      "sha": "64f5b532a60ae0f687026a8abc06596dc203a59e"
     },
     "src/verification/batch_uap/loop_driver.nim": {
       "mode": "100644",
@@ -3529,7 +3529,7 @@
     "src/verification/batch_uap/refactor_executor.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8b5128fa84dbca94c51d0c8191790663c538326c"
+      "sha": "05dbe1238dc4cb79031c13e9c28cf64c0ffffb88"
     },
     "src/verification/batch_uap/refactor_vfs.nim": {
       "mode": "100644",
@@ -3649,7 +3649,7 @@
     "src/verification/continuity_check.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e07a98be9401b3502c06aea96f9fc7ee8ff20c51"
+      "sha": "ce15e639b0249ac2eeb8ec4165986bff3effe8c6"
     },
     "src/verification/contract_source_extractor.nim": {
       "mode": "100644",
@@ -3939,7 +3939,7 @@
     "src/verification/obligation/verification_decision_authority.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3179e3fa2e41c8c9ea05fc4c4cbbedc870d91d4f"
+      "sha": "f2cf6aa2e3fd8cb30dd088aab7d43b10bae268fa"
     },
     "src/verification/obligation/verification_result_interpreter.nim": {
       "mode": "100644",
@@ -4014,7 +4014,7 @@
     "src/verification/pipeline_negative_scan_part1.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7d68fc70f7a3bb567401a6c352735c51f18408c6"
+      "sha": "c0861774b3bc408e95afe403bd51bdb7a3c15241"
     },
     "src/verification/pipeline_negative_scan_part2.nim": {
       "mode": "100644",
@@ -4024,7 +4024,7 @@
     "src/verification/pipeline_negative_scan_part3.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9ea4a51571967955768f363afafe65df8bb1cd9e"
+      "sha": "81ba2f521fa0b3741779c4d55686aca2cf8cdf01"
     },
     "src/verification/pipeline_phase.nim": {
       "mode": "100644",
@@ -4044,7 +4044,7 @@
     "src/verification/pipeline_stage_k_induction.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "14aebb076131617a7a12826886fb6f13600cc48f"
+      "sha": "dabd1e16e52d94ed4e04afec08e7037f6354387b"
     },
     "src/verification/pipeline_stage_legislator.nim": {
       "mode": "100644",
@@ -4069,7 +4069,7 @@
     "src/verification/pipeline_state_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4610884374cbe2475bcec8803afac9c52f0561cf"
+      "sha": "6060561da3dd4c3ae0b71e770fc69657c2497c55"
     },
     "src/verification/pipeline_transition.nim": {
       "mode": "100644",
@@ -4079,7 +4079,7 @@
     "src/verification/pipeline_transition_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1368ea7815fb90065459b64bf6bc24d3e28ad80a"
+      "sha": "76594179f5b35616a4a80c7fda0b942886e0f402"
     },
     "src/verification/proof/arithmetic_type_directed_pipeline.nim": {
       "mode": "100644",
@@ -4169,12 +4169,12 @@
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "40a73ce729a2f6556e886a10f831e686b142d907"
+      "sha": "92d79134e1ab08b7c1e635ea1c8b770ace8eeb32"
     },
     "src/verification/rust_rust_pipeline.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c2a103c386f7141cb6745c772c319c849f318b1c"
+      "sha": "3df96a17954e9f84464758bacd0ab464c0fcad0f"
     },
     "src/verification/rust_symbolic_test_synth.nim": {
       "mode": "100644",
@@ -4224,7 +4224,7 @@
     "src/verification/solver/fixedpoint_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7eeadaa337e96a912b8e45f0a98a41a8dbd49dec"
+      "sha": "ce40721e989eef0b7996b5d896996f5e3a6d22f8"
     },
     "src/verification/solver/fixedpoint_types.nim": {
       "mode": "100644",

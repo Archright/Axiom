@@ -203,8 +203,8 @@ proc detectBackend*(cacheDir: string): SelectionStoreBackend {.axiomEffect: IOEf
 
 proc loadCountsFromStore*(store: SelectionStore): Table[string, int] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Load counts via the abstracted backend.
-  case store.backend
-  of ssbJson:
+  # case-converted: store.backend
+  if store.backend == ssbJson:
     if not fileExists(store.path):
       return initTable[string, int]()
     try:
@@ -214,27 +214,27 @@ proc loadCountsFromStore*(store: SelectionStore): Table[string, int] {.axiomEffe
       return state.counts
     except CatchableError:
       return initTable[string, int]()
-  of ssbBinary:
+  elif store.backend == ssbBinary:
     # Future: binary KV loader
-    initTable[string, int]()
-  of ssbSqlite:
+    result = initTable[string, int]()
+  elif store.backend == ssbSqlite:
     # Future: SQLite loader
-    initTable[string, int]()
+    result = initTable[string, int]()
 
 proc saveCountsToStore*(
   store: SelectionStore; counts: Table[string, int]
 ) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## Save counts via the abstracted backend.
-  case store.backend
-  of ssbJson:
+  # case-converted: store.backend
+  if store.backend == ssbJson:
     var state = emptyState()
     state.counts = counts
     state.lastRunTimestamp = $now().utc
     saveSelectionState(state, parentDir(store.path))
-  of ssbBinary:
+  elif store.backend == ssbBinary:
     # Future: binary KV writer
     discard
-  of ssbSqlite:
+  elif store.backend == ssbSqlite:
     # Future: SQLite writer
     discard
 

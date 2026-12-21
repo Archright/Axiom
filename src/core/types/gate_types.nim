@@ -134,10 +134,10 @@ const FailCacheTtlSec* = 300  ## Cache TTL for transient failures (seconds)
 func cacheTtl*(cat: FailureCategory): int =
   ## Cache TTL by failure category.
   ## Used in gate_contract.nim for failure category caching.
-  case cat
-  of fcPermanent: 0
-  of fcTransient: FailCacheTtlSec
-  of fcValidation: 0
-  of fcUnknown: 0
+  # case-converted: cat
+  if cat == fcPermanent: result = 0
+  elif cat == fcTransient: result = FailCacheTtlSec
+  elif cat == fcValidation: result = 0
+  elif cat == fcUnknown: result = 0
 
 {.pop.}

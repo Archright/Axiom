@@ -178,16 +178,16 @@ func hasBlock(cfg: ControlFlowGraph; id: int): bool {.raises: [].} =
 ## Extract textual representation from a PNode AST node.
 func stmtText(node: PNode): string {.raises: [].} =
   if node.isNil: return ""
-  case node.kind
-  of nkIdent:
+  # case-converted: node.kind
+  if node.kind == nkIdent:
     if node.strVal.len > 0: return node.strVal
-  of nkStrLit:
+  elif node.kind == nkStrLit:
     return node.strVal
-  of nkIntLit:
+  elif node.kind == nkIntLit:
     return $node.intVal
-  of nkFloatLit:
+  elif node.kind == nkFloatLit:
     return $node.floatVal
-  of nkCharLit:
+  elif node.kind == nkCharLit:
     # Char literals store their codepoint in intVal, not strVal (TNode layout).
     return $chr(int(node.intVal))
   else:

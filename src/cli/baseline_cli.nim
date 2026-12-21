@@ -86,18 +86,18 @@ proc cmdBaselineCheck*(): int {.axiomDecision, axiomEffect: IOEffect, tags: [Axi
   try:
     let scope = kernelScopeFromCwd()
     let outcome = baselineCheckOutcome(baselinePath, ProofVaultDir, scope)
-    case outcome.code
-    of ErrEmptyVaultExit:
+    # case-converted: outcome.code
+    if outcome.code == ErrEmptyVaultExit:
       echo "[ERROR] Vault unhydrated (kernel scope empty)"
       result = ErrEmptyVaultExit
-    of ErrBaselineDegradedExit:
+    elif outcome.code == ErrBaselineDegradedExit:
       if outcome.storedVkd.len == 0:
         echo "[WARN] No baseline found at " & baselinePath & ". Run 'ax baseline update' first."
       else:
         echo "[FAIL] VKD degraded: current " & outcome.currentVkd &
           " < baseline " & outcome.storedVkd
       result = ErrBaselineDegradedExit
-    of OkBaselineExit:
+    elif outcome.code == OkBaselineExit:
       echo "[OK] Baseline maintained: " & outcome.currentVkd &
         " >= " & outcome.storedVkd
       result = OkBaselineExit
@@ -110,10 +110,10 @@ proc cmdBaselineCheck*(): int {.axiomDecision, axiomEffect: IOEffect, tags: [Axi
 
 proc runBaselineCli*(args: seq[string]): int {.axiomDecision.} =
   let cmd = if args.len > 0: args[0] else: ""
-  case cmd
-  of "update":
+  # case-converted: cmd
+  if cmd == "update":
     result = cmdBaselineUpdate()
-  of "check":
+  elif cmd == "check":
     result = cmdBaselineCheck()
   else:
     echo "Usage: ax baseline <update|check>"

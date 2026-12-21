@@ -170,13 +170,13 @@ func parseManifest(content: string): ManifestParse {.raises: [].} =
     elif not headerDone and "=" in raw:
       let key = raw[0 ..< raw.find('=')]
       let val = raw[raw.find('=') + 1 ..^ 1]
-      case key
-      of "SCHEMA": result.schema = val
-      of "MAIN": result.main = val
-      of "NIM_SHA256": result.nimSha = val
-      of "NIM_VERSION": result.nimVersion = val
-      of "FLAGS": result.flags = val
-      of "CWD_CONTRACT": result.cwdContract = val
+      # case-converted: key
+      if key == "SCHEMA": result.schema = val
+      elif key == "MAIN": result.main = val
+      elif key == "NIM_SHA256": result.nimSha = val
+      elif key == "NIM_VERSION": result.nimVersion = val
+      elif key == "FLAGS": result.flags = val
+      elif key == "CWD_CONTRACT": result.cwdContract = val
       else:
         # Unknown header — a foreign producer; refuse the manifest.
         result.schema = ""

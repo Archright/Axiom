@@ -656,8 +656,8 @@ proc rustGuardObligationAttempt*(llbcText: string; funcName: string;
     let script = irToSmtScript(funcDef, includeOverflowDefines = false)
     g.z3ScriptDigest = sha256Hex(script)
     let z3 = newSolverAdapter("z3", timeoutMs).solve(script)
-    case z3.status
-    of sosSat:
+    # case-converted: z3.status
+    if z3.status == sosSat:
       g.z3Sat = true
       g.z3ModelRaw = z3.diagnostics  # raw output — LOG LINES ONLY
       # Confirmation attempt: the refuting candidate is replayed against the
@@ -685,7 +685,7 @@ proc rustGuardObligationAttempt*(llbcText: string; funcName: string;
           "(script digest " & g.z3ScriptDigest &
           "); counterexample confirmation unavailable (overflow-discretion " &
           "class, out-of-subset per §3)"
-    of sosUnsat:
+    elif z3.status == sosUnsat:
       g.reason = "guard goal '" & g.goalText &
         "' unproven (kernel declined; Z3 unsat — no refuting candidate); no claim"
     else:

@@ -71,19 +71,19 @@ func buildLogLines*(sandboxResult: SandboxResult): seq[string] {.raises: [].} =
   ## Generate human-readable log lines from a SandboxResult.
   result = @[]
   let outcome = classifyOutcome(sandboxResult)
-  case outcome
-  of leanVerifySuccess:
+  # case-converted: outcome
+  if outcome == leanVerifySuccess:
     result.add("[lean-verify] PASS — proofs/ directory builds cleanly")
     if sandboxResult.axiomsUsed.len > 0:
       result.add("[lean-verify] axioms used: " & $sandboxResult.axiomsUsed.len)
-  of leanVerifySorryFound:
+  elif outcome == leanVerifySorryFound:
     result.add("[lean-verify] FAIL — sorry found in proofs/ directory")
     # Include lines containing sorry for diagnostic output
     for line in sandboxResult.compilerOutput.splitLines():
       let stripped = line.strip()
       if stripped.contains("sorry"):
         result.add("  " & stripped)
-  of leanVerifyBuildFailed:
+  elif outcome == leanVerifyBuildFailed:
     result.add("[lean-verify] FAIL — lake build failed (exit code: " & $sandboxResult.exitCode & ")")
     # Include last 10 lines of compiler output for diagnostics
     let allLines = sandboxResult.compilerOutput.splitLines()
@@ -91,7 +91,7 @@ func buildLogLines*(sandboxResult: SandboxResult): seq[string] {.raises: [].} =
     for i in startIdx ..< allLines.len:
       if allLines[i].len > 0:
         result.add("  " & allLines[i])
-  of leanVerifySandboxFailed:
+  elif outcome == leanVerifySandboxFailed:
     result.add("[lean-verify] FAIL — sandbox creation/execution error")
     if sandboxResult.compilerOutput.len > 0:
       result.add("  " & sandboxResult.compilerOutput)

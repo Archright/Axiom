@@ -188,21 +188,21 @@ func resolveTransitionExprs(
   op: TransitionOperator; delta: int
 ): tuple[operator: string; leanExpr: string] {.raises: [], axiom: ["(assert (and (>= (str.len ruleText) 0) (>= (str.len invariantText) 0) (>= (str.len theoremName) 0)))", "ruleText.length >= 0 ∧ invariantText.length >= 0 ∧ theoremName.length >= 0"].} =
   ## Resolve transition operator and Lean expression from a transition op.
-  case op
-  of transitionSub:
-    ("transitionSub", "def Transition (state : Nat) : Nat := if " & $delta & " <= state then state - " & $delta & " else state")
-  of transitionAdd:
-    ("transitionAdd", "def Transition (state : Nat) : Nat := state + " & $delta)
+  # case-converted: op
+  if op == transitionSub:
+    result = ("transitionSub", "def Transition (state : Nat) : Nat := if " & $delta & " <= state then state - " & $delta & " else state")
+  elif op == transitionAdd:
+    result = ("transitionAdd", "def Transition (state : Nat) : Nat := state + " & $delta)
 
 func resolveInvariantExprs(
   inv: InvariantRule; invariantValue: int
 ): tuple[kind: string; leanExpr: string] {.raises: [].} =
   ## Resolve invariant kind and Lean expression from an invariant spec.
-  case inv.kind
-  of invariantMinValue:
-    ("invariantMinValue", "def Invariant (state : Nat) : Prop := state >= " & $invariantValue)
-  of invariantMaxValue:
-    ("invariantMaxValue", "def Invariant (state : Nat) : Prop := state <= " & $invariantValue)
+  # case-converted: inv.kind
+  if inv.kind == invariantMinValue:
+    result = ("invariantMinValue", "def Invariant (state : Nat) : Prop := state >= " & $invariantValue)
+  elif inv.kind == invariantMaxValue:
+    result = ("invariantMaxValue", "def Invariant (state : Nat) : Prop := state <= " & $invariantValue)
 
 func buildNimLeanBridgeMetadata*(
   ruleText: string;

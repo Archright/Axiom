@@ -130,10 +130,10 @@ func readRequiredJsonInt*(node: JsonNode; fieldName: string): Result[int, string
   if node.kind != JObject or not node.hasKey(fieldName):
     return err("JSON payload requires integer field: " & fieldName)
   let field = node{fieldName}
-  case field.kind
-  of JInt:
+  # case-converted: field.kind
+  if field.kind == JInt:
     ok(field.getInt())
-  of JString:
+  elif field.kind == JString:
     let parsed = safeParseInt(field.getStr())
     if parsed.isOk: ok(parsed.get())
     else: err("JSON payload requires integer field: " & fieldName)
@@ -146,15 +146,15 @@ func readOptionalJsonBool*(node: JsonNode; fieldName: string; defaultValue: bool
   if node.kind != JObject or not node.hasKey(fieldName):
     return ok(defaultValue)
   let field = node{fieldName}
-  case field.kind
-  of JBool:
+  # case-converted: field.kind
+  if field.kind == JBool:
     ok(field.getBool())
-  of JString:
+  elif field.kind == JString:
     let s = field.getStr().toLowerAscii()
     if s == "true" or s == "1": ok(true)
     elif s == "false" or s == "0": ok(false)
     else: err("JSON payload requires boolean field: " & fieldName)
-  of JInt:
+  elif field.kind == JInt:
     if field.getInt() == 1: ok(true)
     elif field.getInt() == 0: ok(false)
     else: err("JSON payload requires boolean field: " & fieldName)
@@ -167,10 +167,10 @@ func readOptionalJsonInt*(node: JsonNode; fieldName: string; defaultValue: int):
   if node.kind != JObject or not node.hasKey(fieldName):
     return ok(defaultValue)
   let field = node{fieldName}
-  case field.kind
-  of JInt:
+  # case-converted: field.kind
+  if field.kind == JInt:
     ok(field.getInt())
-  of JString:
+  elif field.kind == JString:
     let parsed = safeParseInt(field.getStr())
     if parsed.isOk: ok(parsed.get())
     else: err("JSON payload requires integer field: " & fieldName)

@@ -55,12 +55,12 @@ func scopeJsonEscape(s: string): string {.raises: [].} =
   ## compile-time jsonEscape in axiom_pragmas_macros.nim).
   result = "\""
   for c in s:
-    case c
-    of '"': result.add("\\\"")
-    of '\\': result.add("\\\\")
-    of '\n': result.add("\\n")
-    of '\r': result.add("\\r")
-    of '\t': result.add("\\t")
+    # case-converted: c
+    if c == '"': result.add("\\\"")
+    elif c == '\\': result.add("\\\\")
+    elif c == '\n': result.add("\\n")
+    elif c == '\r': result.add("\\r")
+    elif c == '\t': result.add("\\t")
     else: result.add(c)
   result.add("\"")
 
