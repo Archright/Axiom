@@ -3569,7 +3569,7 @@
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0cc018b0454f3e567d926010df3e87e141768164"
+      "sha": "f4a448e847117245a4e1581e6702be99b997f760"
     },
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
@@ -4094,7 +4094,7 @@
     "src/verification/proof_state_builder.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6fb41b52f3d05391e08fea9d9d13c1e7202f645e"
+      "sha": "2e9d8a91f8110954da16fbde737b5fb7ab3243d1"
     },
     "src/verification/proof_state_convergence.nim": {
       "mode": "100644",
