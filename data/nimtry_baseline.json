@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T03:04:25+09:00",
-  "total_violations": 103,
-  "unique_identities": 99,
+  "created": "2026-12-22T03:18:19+09:00",
+  "total_violations": 98,
+  "unique_identities": 94,
   "by_severity": {
-    "warning": 88,
+    "warning": 83,
     "error": 15
   },
   "violations": [
@@ -231,7 +231,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6851 function prepareProofRun spans 263 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6852 function prepareProofRun spans 263 effective SLOC (max 150)"
     },
     {
       "id": "53456ca498ec6f785103d35e1b733ec24138958db979de7a237e259986da4287",
@@ -249,7 +249,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7714 function runAxiomEngineCli spans 228 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7715 function runAxiomEngineCli spans 228 effective SLOC (max 150)"
     },
     {
       "id": "0070bb944a53ebbd19b4b31c26e6c8791b30586d471038c65b0c8909fc0efd5c",
@@ -268,24 +268,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/cli/axiom_engine.nim:598 function runBatchVerification spans 377 effective SLOC (max 150)"
-    },
-    {
-      "id": "8f277062bda01853b0395fc00dd41eda616817f499be0a7457b09cf9723e286c",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/axiom_engine.nim",
-      "subject": "function:synthesizeBase32RemRangeCandidate@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 168.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:5060 function synthesizeBase32RemRangeCandidate spans 168 effective SLOC (max 150)"
     },
     {
       "id": "02c913862fc32e2df6e04c657c9d843a9709899fafab4493d2037f09208a5e6c",
@@ -376,24 +358,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/cli/merge_cli.nim:1911 function MergeAdmissible spans 183 effective SLOC (max 150)"
-    },
-    {
-      "id": "69b27ca6697dbaaf1b1d5caf24d784b7c490100d154f7e8397af0fa948ee1f11",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/precompile_gates.nim",
-      "subject": "function:main@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 167.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/precompile_gates.nim:429 function main spans 167 effective SLOC (max 150)"
     },
     {
       "id": "52a4b1908a06ac8ada3d7817672e0ac93af8c47c62b2aabfe78fe70707580b38",
@@ -610,24 +574,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/trusted/axiom_ir_helpers.nim has 41 exported functions (layer core max 20)"
-    },
-    {
-      "id": "46017d076f594807213d94a40d528a1ef3051b5f932b122f36f343deb356ae95",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/trusted/private/ir_to_smt_chunk2.nim",
-      "subject": "function:irExprToSmt@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 172.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/trusted/private/ir_to_smt_chunk2.nim:131 function irExprToSmt spans 172 effective SLOC (max 150)"
     },
     {
       "id": "8c3d3fd1d67a33c4a3c064f29d8afc3802ac47e931a1ddc3d3b78863f5c04069",
@@ -1062,24 +1008,6 @@
       "detail": "[soc-surface-area] src/verification/cert_export.nim:1635 function verifyBundle spans 265 effective SLOC (max 150)"
     },
     {
-      "id": "fba78b6df095832b8b75765c02a546efb3f61de58debb4b2b8110b3c0da62e4a",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/cert_promotion.nim",
-      "subject": "function:promoteToCanonical@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 171.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/cert_promotion.nim:212 function promoteToCanonical spans 171 effective SLOC (max 150)"
-    },
-    {
       "id": "9d2a355a380621203d6c7c6d8d4e3c2aadfa1ff1255d237af7bcfdb089a9e9eb",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -1185,25 +1113,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/proof_state_builder.nim:220 function hydrateProofStateFromCertificateVault spans 319 effective SLOC (max 150)"
-    },
-    {
-      "id": "8180daf38c8b1f344b65ee31ab9d8665795409bc09ac471f790fb7d8110014e1",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/proof_state_builder.nim",
-      "subject": "function:hydrateProofStateFromTrustCommitJournal@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 166.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/proof_state_builder.nim:36 function hydrateProofStateFromTrustCommitJournal spans 166 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/proof_state_builder.nim:221 function hydrateProofStateFromCertificateVault spans 319 effective SLOC (max 150)"
     },
     {
       "id": "83fd04e942f1a6088150bcf774db30917b78118a4c25462e78001b41c5dc92f5",

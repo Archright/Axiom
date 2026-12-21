@@ -33,6 +33,91 @@ proc isEmpiricalCertificateNode(cert: JsonNode): bool {.raises: [].} =
     cert.getOrDefault("kind").getStr("") == "empirical" and
     not cert.getOrDefault("pbt").isNil and cert.getOrDefault("pbt").kind != JNull
 
+proc statusToProofState(status: string): string {.raises: [].} =
+  let normalized = status.toLowerAscii()
+  case normalized
+  of "certpseudoverified": "pseudo_verified"
+  of "certred", "red", "failed": "counter_example"
+  # DECISION-0630: unsat candidate evidence is its own honest state -
+  # never "counter_example" (SAT-only) and never "unverifiable".
+  of "certz3candidate": "z3_candidate"
+  of "certgreen", "verified", "certleanverified", "certdualverified",
+     "certverifiedaxiom": "verified"
+  of "certyellow", "yellow", "bounded": "partially_verified"
+  of "certnoobligation", "no_obligation": "no_obligation"
+  of "unverifiable": "unverifiable"
+  of "pending": "unattempted"
+  else: "unverifiable"
+
+proc statusToCertStatus(status: string): CertificateStatus {.raises: [].} =
+  let normalized = status.toLowerAscii()
+  case normalized
+  of "certgreen": certGreen
+  of "certleanverified": certLeanVerified
+  of "certdualverified": certDualVerified
+  of "certverifiedaxiom": certVerifiedAxiom
+  # DECISION-0630: certZ3Candidate is a distinct canonical status (unsat
+  # candidate). The previous `else: certRed` fallthrough re-interpreted
+  # unsat candidates as counterexamples - an evidence-contract violation.
+  of "certz3candidate": certZ3Candidate
+  of "certyellow": certYellow
+  of "certnoobligation": certNoObligation
+  of "certpseudoverified": certPseudoVerified
+  of "pending": certPending
+  else: certRed
+
+proc hydrateCertificateClaim(
+  repoRoot: string; commitId: CommitId; evidenceId: string; claimNode: JsonNode
+): tuple[entry: JsonNode; certificate: FunctionCertificate] {.raises: [].} =
+  let modulePath = claimNode.getOrDefault("modulePath").getStr("")
+  let functionName = claimNode.getOrDefault("functionName").getStr("")
+  if modulePath.len == 0 or functionName.len == 0:
+    return (entry: %*{}, certificate: FunctionCertificate())
+
+  let status = claimNode.getOrDefault("status").getStr("certPending")
+  let proofStatus = statusToProofState(status)
+  let certStatus = statusToCertStatus(status)
+  let nodeId = modulePath & "::" & functionName
+  let label = splitFile(modulePath).name & ".nim::" & functionName
+  let certPath = commitPath(repoRoot, commitId)
+  let reason = claimNode.getOrDefault("reason").getStr("")
+  let fingerprint = claimNode.getOrDefault("fingerprint").getStr("")
+  let irHash = claimNode.getOrDefault("irHash").getStr("")
+  let informationGain = initAsiRatio(
+    claimNode.getOrDefault("informationGain").getFloat(0.0)).get(defaultAsiRatio())
+
+  let entry = %*{
+    "nodeId": nodeId,
+    "label": label,
+    "functionName": functionName,
+    "modulePath": modulePath,
+    "nodeType": "func",
+    "status": proofStatus,
+    "attempted": true,
+    "premiseCount": 0,
+    "dependencyCount": 0,
+    "trusted": true,
+    "axiomId": evidenceId,
+    "axiomVersion": "trust-commit-v33",
+    "irHash": irHash
+  }
+  (
+    entry: entry,
+    certificate: FunctionCertificate(
+      certificatePath: FilePath(certPath),
+      functionName: functionName,
+      modulePath: FilePath(modulePath),
+      fingerprint: fingerprint,
+      trusted: true,
+      status: certStatus,
+      reason: reason,
+      informationGain: informationGain,
+      axiomId: evidenceId,
+      axiomVersion: "trust-commit-v33",
+      irHash: irHash
+    )
+  )
+
 proc hydrateProofStateFromTrustCommitJournal*(repoRoot: string): tuple[state: JsonNode; certificates: seq[FunctionCertificate]] {.raises: [CatchableError].} =
   ## Reconstruct certificate state-transition records from the authoritative
   ## TrustCommit journal. Wave 5 writes the certificate JSON directly and admits
@@ -41,90 +126,6 @@ proc hydrateProofStateFromTrustCommitJournal*(repoRoot: string): tuple[state: Js
   type
     CommitHydration = tuple[id: CommitId, commit: TrustCommit]
 
-  proc statusToProofState(status: string): string {.raises: [].} =
-    let normalized = status.toLowerAscii()
-    case normalized
-    of "certpseudoverified": "pseudo_verified"
-    of "certred", "red", "failed": "counter_example"
-    # DECISION-0630: unsat candidate evidence is its own honest state —
-    # never "counter_example" (SAT-only) and never "unverifiable".
-    of "certz3candidate": "z3_candidate"
-    of "certgreen", "verified", "certleanverified", "certdualverified",
-       "certverifiedaxiom": "verified"
-    of "certyellow", "yellow", "bounded": "partially_verified"
-    of "certnoobligation", "no_obligation": "no_obligation"
-    of "unverifiable": "unverifiable"
-    of "pending": "unattempted"
-    else: "unverifiable"
-
-  proc statusToCertStatus(status: string): CertificateStatus {.raises: [].} =
-    let normalized = status.toLowerAscii()
-    case normalized
-    of "certgreen": certGreen
-    of "certleanverified": certLeanVerified
-    of "certdualverified": certDualVerified
-    of "certverifiedaxiom": certVerifiedAxiom
-    # DECISION-0630: certZ3Candidate is a distinct canonical status (unsat
-    # candidate). The previous `else: certRed` fallthrough re-interpreted
-    # unsat candidates as counterexamples — an evidence-contract violation.
-    of "certz3candidate": certZ3Candidate
-    of "certyellow": certYellow
-    of "certnoobligation": certNoObligation
-    of "certpseudoverified": certPseudoVerified
-    of "pending": certPending
-    else: certRed
-
-  proc hydrateCertificateClaim(
-    repoRoot: string; commitId: CommitId; evidenceId: string; claimNode: JsonNode
-  ): tuple[entry: JsonNode; certificate: FunctionCertificate] {.raises: [].} =
-    let modulePath = claimNode.getOrDefault("modulePath").getStr("")
-    let functionName = claimNode.getOrDefault("functionName").getStr("")
-    if modulePath.len == 0 or functionName.len == 0:
-      return (entry: %*{}, certificate: FunctionCertificate())
-
-    let status = claimNode.getOrDefault("status").getStr("certPending")
-    let proofStatus = statusToProofState(status)
-    let certStatus = statusToCertStatus(status)
-    let nodeId = modulePath & "::" & functionName
-    let label = splitFile(modulePath).name & ".nim::" & functionName
-    let certPath = commitPath(repoRoot, commitId)
-    let reason = claimNode.getOrDefault("reason").getStr("")
-    let fingerprint = claimNode.getOrDefault("fingerprint").getStr("")
-    let irHash = claimNode.getOrDefault("irHash").getStr("")
-    let informationGain = initAsiRatio(
-      claimNode.getOrDefault("informationGain").getFloat(0.0)).get(defaultAsiRatio())
-
-    let entry = %*{
-      "nodeId": nodeId,
-      "label": label,
-      "functionName": functionName,
-      "modulePath": modulePath,
-      "nodeType": "func",
-      "status": proofStatus,
-      "attempted": true,
-      "premiseCount": 0,
-      "dependencyCount": 0,
-      "trusted": true,
-      "axiomId": evidenceId,
-      "axiomVersion": "trust-commit-v33",
-      "irHash": irHash
-    }
-    (
-      entry: entry,
-      certificate: FunctionCertificate(
-        certificatePath: FilePath(certPath),
-        functionName: functionName,
-        modulePath: FilePath(modulePath),
-        fingerprint: fingerprint,
-        trusted: true,
-        status: certStatus,
-        reason: reason,
-        informationGain: informationGain,
-        axiomId: evidenceId,
-        axiomVersion: "trust-commit-v33",
-        irHash: irHash
-      )
-    )
 
   proc hydrateFromCommits(commits: seq[CommitHydration]): tuple[state: JsonNode; certificates: seq[FunctionCertificate]] =
     var entries = newJArray()
