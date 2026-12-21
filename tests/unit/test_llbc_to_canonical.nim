@@ -2481,6 +2481,53 @@ suite "issue #977 - typed &mut references and opaque ADT signatures":
     check not isSupportedRustType(rustAdtType(""))
     check not isSupportedRustType(rustRefType(""))
 
+suite "issue #977 - opaque type tag grammar (domain SSOT in rust_canonical)":
+
+  test "nominal path and non-tuple ADT tag spelling":
+    check rustNominalPath(@["core", "option", "Option"]) ==
+      "core::option::Option"
+    check rustNominalTypeTag("synth::Dog", @[]) == "synth::Dog"
+    check rustNominalTypeTag("core::option::Option", @["usize"]) ==
+      "core::option::Option<usize>"
+    check rustNominalTypeTag("synth::Pair", @["u8", "bool"]) ==
+      "synth::Pair<u8, bool>"
+
+  test "tuple tag spelling keeps the one-element trailing comma":
+    check rustTupleTypeTag(@[]) == "()"
+    check rustTupleTypeTag(@["u8"]) == "(u8,)"
+    check rustTupleTypeTag(@["usize", "usize"]) == "(usize, usize)"
+
+  test "reference tag spelling distinguishes shared from mutable":
+    check rustRefTypeTag(true, "alloc::string::String") ==
+      "&mut alloc::string::String"
+    check rustRefTypeTag(false, "alloc::string::String") ==
+      "&alloc::string::String"
+
+  test "tag grammar limits are the single authority":
+    check rustTypeTagMaxLen == 512
+    check rustTypeTagMaxDepth == 6
+    let atCap = "a".repeat(rustTypeTagMaxLen)
+    check atCap.len == rustTypeTagMaxLen
+    check not rustTypeTagExceedsLimit(atCap)
+    check rustTypeTagExceedsLimit(atCap & "a")
+    check isSupportedRustType(rustAdtType(atCap))
+    check not isSupportedRustType(rustAdtType(atCap & "a"))
+    check not rustTypeTagDepthExceeded(rustTypeTagMaxDepth)
+    check rustTypeTagDepthExceeded(rustTypeTagMaxDepth + 1)
+
+  test "producer tags are exactly the domain-spelled strings":
+    let doc = opaqueSignatureDoc()
+    let optR = llbcFunctionToCanonical(doc, "synth::opt_id")
+    check optR.ok
+    ## Option<(usize, usize)> - a nominal path plus one tuple argument.
+    check optR.canonical.params[0].ty.typeTag ==
+      rustNominalTypeTag("core::option::Option",
+        @[rustTupleTypeTag(@["usize", "usize"])])
+    let refR = llbcFunctionToCanonical(doc, "synth::ref_hold")
+    check refR.ok
+    check refR.canonical.params[0].ty.typeTag ==
+      rustRefTypeTag(true, rustNominalPath(@["alloc", "string", "String"]))
+
 # --- issue #984: f64 bit-pattern token signatures ----------------------------
 
 proc f64SignatureDoc(): JsonNode =

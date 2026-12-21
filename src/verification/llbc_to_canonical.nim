@@ -453,7 +453,9 @@ func scalarTypeFromTag(tag: string): RustType =
 func nominalPathFromName(name: JsonNode; what: string):
     tuple[e: Err, path: string] =
   ## Ident-only nominal path for an Adt type tag (same closed rule as
-  ## decodeNominalPath, local to the type-tag decoder).
+  ## decodeNominalPath, local to the type-tag decoder). The path SPELLING is
+  ## rustNominalPath (domain SSOT, rust_canonical.nim); this decoder owns
+  ## only WHICH segments are admissible.
   if name.isNil or name.kind != JArray or name.elems.len == 0:
     return (malformed(what & " name must be a non-empty path"), "")
   var segs: seq[string] = @[]
@@ -469,7 +471,7 @@ func nominalPathFromName(name: JsonNode; what: string):
     segs.add(ident.elems[0].str)
   if segs.len < 2:
     return (malformed(what & " name must be an Ident path of length >= 2"), "")
-  (okErr(), segs.join("::"))
+  (okErr(), rustNominalPath(segs))
 
 func tupleArityOfName(name: JsonNode): int =
   if name.isNil or name.kind != JArray or name.elems.len != 1: return -1
@@ -513,13 +515,16 @@ func adtTypeBase(payload: JsonNode; typeDecls: JsonNode):
     return (oe, "", false, 0)
   (okErr(), path, false, 0)
 
-func refMutabilityPrefix(mutability: JsonNode): tuple[e: Err, prefix: string] =
+func refMutabilityOf(mutability: JsonNode):
+    tuple[e: Err, mutableRef: bool] =
+  ## The Mut/Shared DECISION stays here (it is LLBC JSON vocabulary); the tag
+  ## spelling it selects is the domain SSOT (rustRefTypeTag, rust_canonical).
   if mutability.kind == JString and mutability.str == "Mut":
-    return (okErr(), "&mut ")
+    return (okErr(), true)
   if mutability.kind == JString and mutability.str == "Shared":
-    return (okErr(), "&")
+    return (okErr(), false)
   (unsupported("reference mutability " & shapeName(mutability) &
-    " outside the closed v1 grammar (shared &self or &mut only)"), "")
+    " outside the closed v1 grammar (shared &self or &mut only)"), false)
 
 func resolveTypePayload(tref: JsonNode; interns: LlbcInternTables):
     tuple[e: Err, payload: JsonNode] =
@@ -582,19 +587,20 @@ func adtTypeTag(payload: JsonNode; interns: LlbcInternTables;
     let (ae, tag) = decodeTypeTagRef(tref, interns, typeDecls, depth + 1)
     if ae.err != rceNone: return (ae, "")
     args.add(tag)
+  # Tuple / nominal tag SPELLING and the tag length cap are the domain SSOT
+  # (rustTupleTypeTag / rustNominalTypeTag / rustTypeTagExceedsLimit in
+  # rust_canonical.nim); this decoder owns only which shapes are admissible.
   var tag = ""
   if isTuple:
     if args.len != arity:
       return (malformed("tuple Adt arity " & $arity & " != type args " &
         $args.len), "")
-    if arity == 0: tag = "()"
-    elif arity == 1: tag = "(" & args[0] & ",)"
-    else: tag = "(" & args.join(", ") & ")"
+    tag = rustTupleTypeTag(args)
   else:
-    tag = base
-    if args.len > 0: tag.add("<" & args.join(", ") & ">")
-  if tag.len > 512:
-    return (unsupported("Adt type tag exceeds 512 chars"), "")
+    tag = rustNominalTypeTag(base, args)
+  if rustTypeTagExceedsLimit(tag):
+    return (unsupported("Adt type tag exceeds " & $rustTypeTagMaxLen &
+      " chars"), "")
   (okErr(), tag)
 
 func refTypeTag(refPayload: JsonNode; interns: LlbcInternTables;
@@ -602,20 +608,21 @@ func refTypeTag(refPayload: JsonNode; interns: LlbcInternTables;
     tuple[e: Err, tag: string] =
   if refPayload.kind != JArray or refPayload.elems.len != 3:
     return (malformed("reference type payload " & shapeName(refPayload)), "")
-  let (pe, prefix) = refMutabilityPrefix(refPayload.elems[2])
+  let (pe, mutableRef) = refMutabilityOf(refPayload.elems[2])
   if pe.err != rceNone: return (pe, "")
   let inner = refPayload.elems[1]
   if inner.isNil or inner.kind == JNull:
     return (malformed("reference type without a referent type"), "")
   let (ie, innerTag) = decodeTypeTagRef(inner, interns, typeDecls, depth + 1)
   if ie.err != rceNone: return (ie, "")
-  (okErr(), prefix & innerTag)
+  (okErr(), rustRefTypeTag(mutableRef, innerTag))
 
 func decodeTypeTagPayload(payload: JsonNode; interns: LlbcInternTables;
                           typeDecls: JsonNode; depth: int):
     tuple[e: Err, tag: string] =
-  if depth > 6:
-    return (unsupported("type tag nesting exceeds depth 6"), "")
+  if rustTypeTagDepthExceeded(depth):
+    return (unsupported("type tag nesting exceeds depth " &
+      $rustTypeTagMaxDepth), "")
   if payload.isNil or payload.kind != JObject or payload.fields.len != 1:
     return (malformed("type tag payload " & shapeName(payload)), "")
   let key = soleKey(payload)

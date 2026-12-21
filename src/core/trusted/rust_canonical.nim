@@ -1,3 +1,4 @@
+import std/strutils
 import core/trusted/layer_declaration
 axiomLayer "domain"
 {.push raises: [].}
@@ -88,6 +89,18 @@ axiomLayer "domain"
 ## reachability entirely (§1 width-precondition discipline), so both INV-4
 ## derivation legs are value-path derivations that IGNORE the panic branch
 ## deterministically (documented at the extraction sites).
+##
+## THE OPAQUE TYPE TAG GRAMMAR IS OWNED HERE (issues #977/#984;
+## docs/spec/rust_certified_subset.md section 1 v1.7/v1.8). `typeTag` is the
+## ONLY identity carrier of the opaque handle kinds, so its spelling and its
+## limits are domain facts, not producer details: rustNominalPath /
+## rustNominalTypeTag / rustTupleTypeTag / rustRefTypeTag below are the single
+## place the tag bytes are composed, and rustTypeTagMaxLen /
+## rustTypeTagMaxDepth are the single place the grammar limits live. A
+## producer (the LLBC-to-canonical translator, src/verification/
+## llbc_to_canonical.nim) decides WHICH shapes are admissible and delegates
+## the spelling here — re-spelling "::" , "<" , ", " , "&mut " or a 512/6
+## literal elsewhere would grow a second grammar.
 
 type
   RustSignedness* = enum
@@ -222,6 +235,57 @@ type
     rceMalformed           ## structural violation (empty names, Return not
                            ## last, duplicate param/place names, …)
 
+const
+  rustTypeTagMaxLen* = 512
+    ## Maximum length of an opaque rtyRef/rtyAdt typeTag. A longer tag is
+    ## outside the measured grammar (docs/spec/rust_certified_subset.md
+    ## section 1 v1.7) and fails closed — never truncated, never widened.
+  rustTypeTagMaxDepth* = 6
+    ## Maximum nesting depth of a composite type tag (reference referents
+    ## and ADT type arguments). A deeper shape is rejected by the decoder
+    ## before the tag is built.
+
+func rustNominalPath*(segments: seq[string]): string {.inline.} =
+  ## The nominal-path spelling of an opaque ADT typeTag: the name-path
+  ## segments joined with "::" (`core::option::Option`). The producer owns
+  ## WHICH segments are admissible (Ident-only paths of length >= 2); this
+  ## function owns only the spelling.
+  segments.join("::")
+
+func rustNominalTypeTag*(path: string; args: seq[string]): string =
+  ## ADT (non-tuple) typeTag spelling: the nominal path alone when the ADT
+  ## carries no type arguments, `path<a, b>` otherwise. `args` are the
+  ## already-rendered argument tags — this function owns only the spelling.
+  result = path
+  if args.len > 0:
+    result.add("<" & args.join(", ") & ">")
+
+func rustTupleTypeTag*(args: seq[string]): string =
+  ## Builtin tuple typeTag spelling: `()`, `(T,)` (the trailing comma keeps a
+  ## one-element tuple distinct from a parenthesized type), `(T, U)`.
+  case args.len
+  of 0: "()"
+  of 1: "(" & args[0] & ",)"
+  else: "(" & args.join(", ") & ")"
+
+func rustRefTypeTag*(mutableRef: bool; referent: string): string {.inline.} =
+  ## Reference typeTag spelling: `&mut <referent>` for a mutable reference,
+  ## `&<referent>` for a shared one. The shared form is spelled here for
+  ## grammar completeness even though the v1.5 shared-reference erasure to
+  ## u64 never reaches tag construction.
+  (if mutableRef: "&mut " else: "&") & referent
+
+func rustTypeTagExceedsLimit*(tag: string): bool {.inline.} =
+  ## True when `tag` is longer than the closed grammar's cap — the caller
+  ## reports the shape as unsupported (fail-closed); this function only
+  ## states the limit so no producer re-codes 512.
+  tag.len > rustTypeTagMaxLen
+
+func rustTypeTagDepthExceeded*(depth: int): bool {.inline.} =
+  ## True when a composite type tag nests deeper than the closed grammar's
+  ## depth budget — the caller reports the shape as unsupported (fail-closed).
+  depth > rustTypeTagMaxDepth
+
 func isSupportedRustType*(t: RustType): bool {.inline.} =
   ## v1 closed type set: int{8,unsigned}, int{32,unsigned}, bool{1,unsigned},
   ## plus the v1.2 full-domain row int{64,unsigned} (usize on the pinned x86_64
@@ -242,7 +306,7 @@ func isSupportedRustType*(t: RustType): bool {.inline.} =
     t.typeTag.len == 0 and t.signedness == rsgUnsigned and t.widthBits == 1
   of rtyRef, rtyAdt:
     t.signedness == rsgUnsigned and t.widthBits == 64 and
-      t.typeTag.len > 0 and t.typeTag.len <= 512
+      t.typeTag.len > 0 and not rustTypeTagExceedsLimit(t.typeTag)
   of rtyFloat:
     t.typeTag.len == 0 and t.signedness == rsgUnsigned and t.widthBits == 64
 
