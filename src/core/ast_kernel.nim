@@ -33,15 +33,12 @@ func extractEffectiveSourceSpans*(n: PNode): seq[(int, int)] {.raises: [], axiom
     for i in 0 ..< n.safeLen:
       result.add extractEffectiveSourceSpans(n[i])
     return result
-  case n.kind
-  of nkHiddenKinds:
+  # case-converted: n.kind
+  if n.kind in nkHiddenKinds:
     for i in 0 ..< n.safeLen:
       result.add extractEffectiveSourceSpans(n[i])
     return result
-  of nkStmtList, nkStmtListExpr, nkBlockStmt, nkBlockExpr,
-     nkStmtListType, nkBlockType, nkProcDef, nkFuncDef,
-     nkTemplateDef, nkMacroDef, nkMethodDef, nkConverterDef,
-     nkIteratorDef, nkWhenStmt, nkIfStmt, nkCaseStmt, nkTryStmt:
+  elif n.kind in {nkStmtList, nkStmtListExpr, nkBlockStmt, nkBlockExpr, nkStmtListType, nkBlockType, nkProcDef, nkFuncDef, nkTemplateDef, nkMacroDef, nkMethodDef, nkConverterDef, nkIteratorDef, nkWhenStmt, nkIfStmt, nkCaseStmt, nkTryStmt}:
     for i in 0 ..< n.safeLen:
       result.add extractEffectiveSourceSpans(n[i])
     return result
@@ -88,20 +85,20 @@ proc parseSourceToPNode*(source: string): Result[PNode, string] {.raises: [], ax
   parseNimRes(source)
 
 func canonicalProjectVal*(n: PNode): string {.raises: [].} =
-  case n.kind
-  of nkIdent:
+  # case-converted: n.kind
+  result = if n.kind == nkIdent:
     if n.ident.isNil: "" else: n.ident.s
-  of nkSym:
+  elif n.kind == nkSym:
     if n.sym.isNil or n.sym.name.isNil: "" else: n.sym.name.s
-  of nkIntLit..nkUInt64Lit:
+  elif n.kind in {nkIntLit..nkUInt64Lit}:
     $n.intVal
-  of nkFloatLit..nkFloat128Lit:
+  elif n.kind in {nkFloatLit..nkFloat128Lit}:
     $n.floatVal
-  of nkStrLit..nkTripleStrLit:
+  elif n.kind in {nkStrLit..nkTripleStrLit}:
     n.strVal
-  of nkCharLit:
+  elif n.kind == nkCharLit:
     $n.intVal
-  of nkEmpty, nkNilLit:
+  elif n.kind in {nkEmpty, nkNilLit}:
     ""
   else:
     ""
@@ -111,11 +108,10 @@ func canonicalizePNode*(n: PNode): string {.raises: [].} =
     return ""
   var parts: seq[string]
   parts.add($n.kind)
-  case n.kind
-  of nkIdent, nkSym, nkIntLit..nkUInt64Lit, nkFloatLit..nkFloat128Lit,
-     nkStrLit..nkTripleStrLit, nkCharLit, nkEmpty, nkNilLit:
+  # case-converted: n.kind
+  if n.kind in {nkIdent, nkSym, nkIntLit..nkUInt64Lit, nkFloatLit..nkFloat128Lit, nkStrLit..nkTripleStrLit, nkCharLit, nkEmpty, nkNilLit}:
     parts.add(canonicalProjectVal(n))
-  of nkTableConstr, nkCurly:
+  elif n.kind in {nkTableConstr, nkCurly}:
     var childReprs: seq[string]
     for i in 0 ..< n.safeLen:
       childReprs.add(canonicalizePNode(n[i]))

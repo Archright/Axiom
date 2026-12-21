@@ -833,16 +833,16 @@ func blockedReasonFor*(kind: GhOutcomeKind; output = ""): string {.raises: [].} 
   ## no output) it stays the permission/creation-restriction reason. A 429
   ## is always the rate-limit restriction (§8) — tokens in the output are
   ## not required.
-  case kind
-  of gokOk: ""
-  of gokGhMissing, gokAuth: blockedGhAuth
-  of gokHttp403:
+  # case-converted: kind
+  result = if kind == gokOk: ""
+  elif kind in {gokGhMissing, gokAuth}: blockedGhAuth
+  elif kind == gokHttp403:
     (if ghOutputIndicatesRateLimit(output): blocked403RateLimited else: blocked403)
-  of gokHttp404: blocked404
-  of gokHttp410: blocked410
-  of gokHttp429: blocked429
-  of gokRejected: failedConfirmed
-  of gokTimeout, gokAmbiguous: ""
+  elif kind == gokHttp404: blocked404
+  elif kind == gokHttp410: blocked410
+  elif kind == gokHttp429: blocked429
+  elif kind == gokRejected: failedConfirmed
+  else: ""
 
 func extractIssueUrl*(output: string): tuple[number: int; url: string] {.raises: [].} =
   ## The created-issue URL gh prints to stdout:
@@ -1320,8 +1320,8 @@ func upstreamExitCode*(outcomes: seq[UpstreamUnitOutcome]): int {.raises: [].} =
   ## SUBMITTED, or DUPLICATE-link); BLOCKED / FAILED / RECONCILIATION_REQUIRED
   ## are reported truthfully with exit 1.
   for o in outcomes:
-    case o.status
-    of ursReady, ursSubmitted, ursDuplicate:
+    # case-converted: o.status
+    if o.status in {ursReady, ursSubmitted, ursDuplicate}:
       discard
     else:
       return 1
@@ -2022,8 +2022,8 @@ proc runUpstreamReport*(stateJson: JsonNode; cfg: UpstreamRunConfig; gh: GhAdapt
     var receipt = baseReceipt(unit, facts, identity,
       facts.requestedRepository, resolved, specIrDigest)
     var detail = ""
-    case createKind
-    of gokOk:
+    # case-converted: createKind
+    if createKind == gokOk:
       let found = extractIssueUrl(createRes.output)
       if found.number > 0:
         let viewRes = gh(ghIssueViewCmd(found.number, resolved, false))
@@ -2050,11 +2050,11 @@ proc runUpstreamReport*(stateJson: JsonNode; cfg: UpstreamRunConfig; gh: GhAdapt
         attempt("create-outcome", "exit=0 without an issue URL — ambiguous")
         receipt.status = ursReconciliationRequired
         detail = "creation state unresolved — next run must re-query before re-create"
-    of gokGhMissing, gokAuth:
+    elif createKind in {gokGhMissing, gokAuth}:
       receipt.status = ursBlocked
       receipt.blockedReason = blockedGhAuth
       detail = "blocked: " & blockedGhAuth
-    of gokHttp403:
+    elif createKind == gokHttp403:
       let reason = blockedReasonFor(createKind, createRes.output)
       receipt.status = ursBlocked
       receipt.blockedReason = reason
@@ -2063,26 +2063,26 @@ proc runUpstreamReport*(stateJson: JsonNode; cfg: UpstreamRunConfig; gh: GhAdapt
           blocked403RateLimitedDetail
         else:
           "blocked: " & reason
-    of gokHttp404:
+    elif createKind == gokHttp404:
       receipt.status = ursBlocked
       receipt.blockedReason = blocked404
       detail = "blocked: " & blocked404
-    of gokHttp410:
+    elif createKind == gokHttp410:
       receipt.status = ursBlocked
       receipt.blockedReason = blocked410
       detail = "blocked: " & blocked410
-    of gokHttp429:
+    elif createKind == gokHttp429:
       # §8: rate limited (primary/secondary) — a transient restriction in its
       # own right (the status code is the throttle signal), BLOCKED with the
       # honest rate-limit reason; no auto-retry.
       receipt.status = ursBlocked
       receipt.blockedReason = blocked429
       detail = blocked429Detail
-    of gokRejected:
+    elif createKind == gokRejected:
       receipt.status = ursFailed
       receipt.blockedReason = failedConfirmed
       detail = "failed: " & failedConfirmed
-    of gokTimeout, gokAmbiguous:
+    elif createKind in {gokTimeout, gokAmbiguous}:
       # timeout / ambiguous: the creation state is unknown — the NEXT run
       # must re-query (ledger reconciliation + direct candidate recovery)
       # before any re-create.

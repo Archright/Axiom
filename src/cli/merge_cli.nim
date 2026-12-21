@@ -1603,11 +1603,11 @@ func adjudicateRotation*(derivedH, derivedB, derivedM: HashSet[string];
     return
 
 func qualificationName*(q: RotationQualification): string {.raises: [].} =
-  case q
-  of rqUnspecified: "UNSPECIFIED"
-  of rqNormal: "NORMAL"
-  of rqRotation: "ROTATION"
-  of rqNone: "NONE"
+  # case-converted: q
+  result = if q == rqUnspecified: "UNSPECIFIED"
+  elif q == rqNormal: "NORMAL"
+  elif q == rqRotation: "ROTATION"
+  else: "NONE"
 
 # Judged-source fingerprint — evidence scope is deliberately narrow: it proves
 # (i) the deterministic fingerprint of the SOURCE containing the judgment code
@@ -1660,15 +1660,15 @@ func isCoreSourcePath*(path: string): bool {.raises: [].} =
   path.startsWith("src/core/") and path.endsWith(".nim")
 
 func layerStatusName*(s: LayerAdmissibilityStatus): string {.raises: [].} =
-  case s
-  of lasPass: "PASS"
-  of lasFail: "FAIL"
-  of lasUnknown: "UNKNOWN"
+  # case-converted: s
+  result = if s == lasPass: "PASS"
+  elif s == lasFail: "FAIL"
+  else: "UNKNOWN"
 
 func layerVerdictName*(v: LayerImportVerdict): string {.raises: [].} =
-  case v
-  of livRejected: "REJECTED"
-  of livUnparsed: "UNPARSED"
+  # case-converted: v
+  result = if v == livRejected: "REJECTED"
+  else: "UNPARSED"
 
 func unknownLayerFacts*(note: string; scanned: int): LayerAdmissibilityFacts {.raises: [].} =
   ## The fail-closed collection-failure shape — the predicate maps this to
@@ -2013,8 +2013,8 @@ func MergeAdmissible*(V: VerificationRecord; mainSha: string): MergeAdmissionOut
           reason: "RL-14.4 (M-41) layer admissibility FAIL with no cited violation — inconsistent fact (fail-closed)",
           reasonCode: "LAYER_ADMISSIBILITY_UNKNOWN")
       let cited = firstLayerViolation(L)
-      case cited.verdict
-      of livRejected:
+      # case-converted: cited.verdict
+      if cited.verdict == livRejected:
         return MergeAdmissionOutcome(
           result: mergeAborted,
           reason: "RL-14.4 (M-41) layer violation: " & cited.file & ":" & $cited.line &
@@ -2022,7 +2022,7 @@ func MergeAdmissible*(V: VerificationRecord; mainSha: string): MergeAdmissionOut
             "' — forbidden layer from domain, no approved (source, target) pair covers it" &
             " — merge blocked (" & $L.violations.len & " violation(s); full list in layerAdmissibility.violations)",
           reasonCode: "LAYER_FORBIDDEN_IMPORT")
-      of livUnparsed:
+      elif cited.verdict == livUnparsed:
         return MergeAdmissionOutcome(
           result: mergeAborted,
           reason: "RL-14.4 (M-41) unparseable import: " & cited.file & ":" & $cited.line &
@@ -3947,16 +3947,16 @@ proc mergeCli*(args: seq[string]): int {.raises: [CatchableError, OSError, Excep
   var positional: seq[string] = @[]
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--dry-run":
+    # case-converted: args[i]
+    if args[i] == "--dry-run":
       dryRun = true; inc i
-    of "--apply":
+    elif args[i] == "--apply":
       applyFlag = true; inc i
-    of "--json":
+    elif args[i] == "--json":
       jsonFlag = true; inc i
-    of "--preflight":
+    elif args[i] == "--preflight":
       preflightFlag = true; inc i
-    of "--cert":
+    elif args[i] == "--cert":
       if i + 1 >= args.len:
         logInfo("merge_cli", "--cert requires a value (certificate artifact path)")
         return 1

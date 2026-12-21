@@ -524,16 +524,16 @@ func parseKernelVerdictName*(raw: string): Result[KernelVerdict, string] {.raise
       reason = "Verdict names are decoded by exact match only; any unknown token fails closed instead of degrading to a permissive default",
       adr = "docs/spec/certification_continuity_contract.md",
       introduced = "v34-vs188").} =
-  case raw
-  of "krPassed": ok(krPassed)
-  of "krAxiomViolation": ok(krAxiomViolation)
-  of "krSorry": ok(krSorry)
-  of "krCompileError": ok(krCompileError)
-  of "krTimeout": ok(krTimeout)
-  of "krZ3Mismatch": ok(krZ3Mismatch)
-  of "krZ3Error": ok(krZ3Error)
-  of "krMissingInput": ok(krMissingInput)
-  of "krInternalError": ok(krInternalError)
+  # case-converted: raw
+  result = if raw == "krPassed": ok(krPassed)
+  elif raw == "krAxiomViolation": ok(krAxiomViolation)
+  elif raw == "krSorry": ok(krSorry)
+  elif raw == "krCompileError": ok(krCompileError)
+  elif raw == "krTimeout": ok(krTimeout)
+  elif raw == "krZ3Mismatch": ok(krZ3Mismatch)
+  elif raw == "krZ3Error": ok(krZ3Error)
+  elif raw == "krMissingInput": ok(krMissingInput)
+  elif raw == "krInternalError": ok(krInternalError)
   else: err("kernel observation: unknown verdict '" & raw & "' (fail-closed)")
 
 func leanObservationJson*(o: LeanObservation): JsonNode {.raises: [].} =
@@ -1242,10 +1242,10 @@ type LeanCheckerVerdict* = enum
   lcSkipped  ## checker binary absent (or no artifact) — deep check skipped LOUDLY (additive)
 
 func leanCheckerVerdictReason*(v: LeanCheckerVerdict): string =
-  case v
-  of lcPassed: "leanchecker re-validation passed"
-  of lcMismatch: "leanchecker re-validation MISMATCH — independent kernel-level re-check failed"
-  of lcSkipped: "leanchecker binary not found — independent deep check skipped (additive)"
+  # case-converted: v
+  result = if v == lcPassed: "leanchecker re-validation passed"
+  elif v == lcMismatch: "leanchecker re-validation MISMATCH — independent kernel-level re-check failed"
+  else: "leanchecker binary not found — independent deep check skipped (additive)"
 
 proc resolveLeanChecker(explicit: string): string =
   ## Resolution order: explicit argument > PATH lookup (the `leanchecker`

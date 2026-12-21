@@ -52,13 +52,13 @@ func computeSynergyMetrics*(signals: seq[RefactoringSignalKind]): SynergyMetrics
   var g = 1.0
   var h = 1.0
   for signal in signals:
-    case signal
-    of rskQuantifierExcess: f -= 0.15
-    of rskNonLinearArithmetic: g -= 0.20
-    of rskDeepDependency: h -= 0.15
-    of rskHighCoupling: h -= 0.20
-    of rskMissingLoopInvariant: f -= 0.10
-    of rskMissingDecreaseMeasure: f -= 0.10
+    # case-converted: signal
+    if signal == rskQuantifierExcess: f -= 0.15
+    elif signal == rskNonLinearArithmetic: g -= 0.20
+    elif signal == rskDeepDependency: h -= 0.15
+    elif signal == rskHighCoupling: h -= 0.20
+    elif signal == rskMissingLoopInvariant: f -= 0.10
+    elif signal == rskMissingDecreaseMeasure: f -= 0.10
   result.fFactor = max(0.0, min(1.0, f))
   result.gFactor = max(0.0, min(1.0, g))
   result.hFactor = max(0.0, min(1.0, h))
@@ -187,25 +187,25 @@ proc applyRefactoringTemplate*(
   z3ModelQuery: proc(query: string): string {.closure, gcsafe, raises: [CatchableError].} = nil
 ): RefactorResult {.raises: [CatchableError].} =
   ## Map vulnerability kind to refactoring signal and apply line-level template.
-  let signal = case vulnerabilityKind
-    of "vkBufferOverflow": rskDeepDependency
-    of "vkNullPointerDereference": rskQuantifierExcess
-    of "vkIntegerOverflowUnderflow": rskNonLinearArithmetic
-    of "vkGhostUpdate": rskHighCoupling
-    of "vkDeadlockRaceCondition": rskMissingLoopInvariant
-    else: return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject, contextLog: "unknown vulnerability: " & vulnerabilityKind, evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))
+  var signal: RefactoringSignalKind
+  if vulnerabilityKind == "vkBufferOverflow": signal = rskDeepDependency
+  elif vulnerabilityKind == "vkNullPointerDereference": signal = rskQuantifierExcess
+  elif vulnerabilityKind == "vkIntegerOverflowUnderflow": signal = rskNonLinearArithmetic
+  elif vulnerabilityKind == "vkGhostUpdate": signal = rskHighCoupling
+  elif vulnerabilityKind == "vkDeadlockRaceCondition": signal = rskMissingLoopInvariant
+  else: return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject, contextLog: "unknown vulnerability: " & vulnerabilityKind, evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))
 
   var pattern = signalPatternTable[signal]
 
   ## Layer 1 Guard: AST-level precondition validation before pattern application.
   ## This prevents applying patterns to code that doesn't meet structural prerequisites.
-  let guardPattern = case pattern
-    of rpkExtractPureFunction: pg.pkExtractPureFunction
-    of rpkLinearizeVariables: pg.pkLinearizeVariables
-    of rpkInsertCompositionNode: pg.pkInsertCompositionNode
-    of rpkIsolateInterface: pg.pkIsolateInterface
-    of rpkAddLoopInvariant: pg.pkAddLoopInvariant
-    of rpkAddDecreaseMeasure: pg.pkAddDecreaseMeasure
+  let guardPattern =
+    if pattern == rpkExtractPureFunction: pg.pkExtractPureFunction
+    elif pattern == rpkLinearizeVariables: pg.pkLinearizeVariables
+    elif pattern == rpkInsertCompositionNode: pg.pkInsertCompositionNode
+    elif pattern == rpkIsolateInterface: pg.pkIsolateInterface
+    elif pattern == rpkAddLoopInvariant: pg.pkAddLoopInvariant
+    else: pg.pkAddDecreaseMeasure
   var guardResult = pg.checkApplicability(sourceCode, guardPattern)
   if not guardResult.applicable:
     ## WP4-j: pattern mismatch is a STRATEGY failure, not a candidate failure.
@@ -213,10 +213,10 @@ proc applyRefactoringTemplate*(
     ## stays fail-closed. A `paPreconditionMiss` (structural shape mismatch)
     ## is recoverable: consult the deterministic obligation-driven strategy
     ## plan and retry the next plan step that is applicable to this source.
-    case guardResult.failureKind
-    of paParseFailure, paEmptySource:
+    # case-converted: guardResult.failureKind
+    if guardResult.failureKind in {paParseFailure, paEmptySource}:
       return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject, contextLog: guardResult.reason, evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))
-    of paPreconditionMiss, paNone:
+    elif guardResult.failureKind in {paPreconditionMiss, paNone}:
       # Compute structural facts from the current source to drive the plan.
       # This is a pure function of (structural facts, obligation capability);
       # retry is plan-index advance, never an attempt counter. Parsing happens
@@ -267,8 +267,8 @@ proc applyRefactoringTemplate*(
   var updated = sourceCode
   var changed = false
 
-  case pattern
-  of rpkAddLoopInvariant:
+  # case-converted: pattern
+  if pattern == rpkAddLoopInvariant:
     let lines = sourceCode.splitLines()
     # Idempotency guard: skip if invariant already inserted before loop
     var alreadyApplied = false
@@ -289,7 +289,7 @@ proc applyRefactoringTemplate*(
       if inserted:
         updated = output.join("\n")
         changed = true
-  of rpkExtractPureFunction:
+  elif pattern == rpkExtractPureFunction:
     let lines = sourceCode.splitLines()
     # Idempotency guard: skip if extraction stub already inserted
     var alreadyApplied = false
@@ -311,7 +311,7 @@ proc applyRefactoringTemplate*(
       if inserted:
         updated = output.join("\n")
         changed = true
-  of rpkLinearizeVariables:
+  elif pattern == rpkLinearizeVariables:
     let lines = sourceCode.splitLines()
     var output: seq[string] = @[]
     for line in lines:
@@ -327,7 +327,7 @@ proc applyRefactoringTemplate*(
       output.add(line)
     if changed:
       updated = output.join("\n")
-  of rpkInsertCompositionNode:
+  elif pattern == rpkInsertCompositionNode:
     let lines = sourceCode.splitLines()
     var output: seq[string] = @[]
     var inserted = false
@@ -342,7 +342,7 @@ proc applyRefactoringTemplate*(
     if inserted:
       updated = output.join("\n")
       changed = true
-  of rpkIsolateInterface:
+  elif pattern == rpkIsolateInterface:
     let lines = sourceCode.splitLines()
     var output: seq[string] = @[]
     var inserted = false
@@ -357,7 +357,7 @@ proc applyRefactoringTemplate*(
     if inserted:
       updated = output.join("\n")
       changed = true
-  of rpkAddDecreaseMeasure:
+  elif pattern == rpkAddDecreaseMeasure:
     let lines = sourceCode.splitLines()
     # Idempotency guard: skip if decreasing pragma already inserted
     var alreadyApplied = false

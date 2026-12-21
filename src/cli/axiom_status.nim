@@ -71,17 +71,17 @@ func groupByTimestamp(history: seq[GateRecord]): seq[PipelineRun] =
   if current.records.len > 0:
     result.add(current)
 func severityStr(sev: GateSeverity): string =
-  case sev
-  of gsWarn: "warn"
-  of gsError: "error"
+  # case-converted: sev
+  result = if sev == gsWarn: "warn"
+  else: "error"
 func classStr(cls: GateClass): string =
-  case cls
-  of gcPass: "pass"
-  of gcFail: "fail"
-  of gcWarn: "warn"
-  of gcRunning: "running"
-  of gcSkip: "skip"
-  of gcDeferred: "deferred"
+  # case-converted: cls
+  result = if cls == gcPass: "pass"
+  elif cls == gcFail: "fail"
+  elif cls == gcWarn: "warn"
+  elif cls == gcRunning: "running"
+  elif cls == gcSkip: "skip"
+  else: "deferred"
 func durationNsToDisplay(ns: int64): string =
   let ms = ns div 1_000_000
   if ms < 1000:
@@ -150,12 +150,12 @@ proc loadHistory(): seq[GateRecord] {.axiomEffect: IOEffect, tags: [AxiomIOEffec
   except CatchableError:
     discard  # axiom:best-effort(ioboundary catch)
 func classifyGate(rec: GateRecord; severity: GateSeverity): GateClass =
-  case rec.result
-  of "pass", "cached":
+  # case-converted: rec.result
+  result = if rec.result in ["pass", "cached"]:
     gcPass
-  of "fail":
+  elif rec.result == "fail":
     if severity == gsWarn: gcWarn else: gcFail
-  of "skip":
+  elif rec.result == "skip":
     gcSkip
   else:
     gcPass
@@ -215,25 +215,25 @@ proc renderFormatted(run: PipelineRun; severityMap: Table[string, GateSeverity];
       if isRecentlyModified(logPath, RunningThresholdMinutes):
         cls = gcRunning
 
-    case cls
-    of gcPass: inc passCount
-    of gcWarn:
+    # case-converted: cls
+    if cls == gcPass: inc passCount
+    elif cls == gcWarn:
       inc warnCount
       let snippet = extractLogSnippet(GateOutputDir & rec.gateId & ".log")
       warns.add((rec.gateId, durationNsToDisplay(rec.durationNs),
                  if snippet.len > 0: snippet else: "see log"))
-    of gcFail:
+    elif cls == gcFail:
       inc failCount
       let snippet = extractLogSnippet(GateOutputDir & rec.gateId & ".log")
       fails.add((rec.gateId, durationNsToDisplay(rec.durationNs),
                  if snippet.len > 0: snippet else: "see log"))
-    of gcRunning:
+    elif cls == gcRunning:
       inc runningCount
       let sla = slaMap.getOrDefault(rec.gateId, 120)
       let snippet = extractLogSnippet(GateOutputDir & rec.gateId & ".log")
       runnings.add((rec.gateId, sla,
                     if snippet.len > 0: snippet else: ""))
-    of gcSkip, gcDeferred: inc skipCount
+    elif cls in {gcSkip, gcDeferred}: inc skipCount
 
   # ── Render ────────────────────────────────────────────────────────────────
   let shortCommit = if run.commit.len > 6: run.commit[0 ..< 6] else: run.commit
@@ -348,10 +348,10 @@ proc renderHistory(runs: seq[PipelineRun]) {.axiomEffect: IOEffect, tags: [Axiom
     for rec in run.records:
       let sev = severityMap.getOrDefault(rec.gateId, gsWarn)
       let cls = classifyGate(rec, sev)
-      case cls
-      of gcPass: inc passC
-      of gcWarn: inc warnC
-      of gcFail: inc failC
+      # case-converted: cls
+      if cls == gcPass: inc passC
+      elif cls == gcWarn: inc warnC
+      elif cls == gcFail: inc failC
       else: discard
 
     var totalNs: int64 = 0
@@ -415,13 +415,13 @@ proc renderGateDetail(gateId: string; history: seq[GateRecord];
     let tsTime = parseTimestamp(rec.ts)
     let durStr = durationNsToDisplay(rec.durationNs)
     let cls = classifyGate(rec, sev)
-    let marker = case cls
-      of gcPass: "✅"
-      of gcWarn: "[WARN] "
-      of gcFail: "[FAIL]"
-      of gcSkip: "⏭ "
-      of gcRunning: "⏳"
-      of gcDeferred: ".defer"
+    let marker =
+      if cls == gcPass: "\u{2705}"
+      elif cls == gcWarn: "[WARN] "
+      elif cls == gcFail: "[FAIL]"
+      elif cls == gcSkip: "\u{23ED} "
+      elif cls == gcRunning: "\u{23F3}"
+      else: ".defer"
 
     stdout.write "    " & marker & " " &
       tsTime.format("MM-dd HH:mm") & "  " &
@@ -458,21 +458,21 @@ proc runStatusCli*(args: seq[string]): int {.axiomEffect: IOEffect, raises: [Cat
   # Parse flags
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--json":
+    # case-converted: args[i]
+    if args[i] == "--json":
       jsonMode = true
-    of "--history":
+    elif args[i] == "--history":
       historyMode = true
-    of "--allow-missing":
+    elif args[i] == "--allow-missing":
       allowMissing = true
-    of "--gate":
+    elif args[i] == "--gate":
       if i + 1 < args.len:
         inc i
         gateFilter = args[i]
       else:
         logInfo("axiom_status", "Usage: ax status --gate <gate-id>")
         return 1
-    of "--help", "-h":
+    elif args[i] in ["--help", "-h"]:
       echo "ax status — Product State + gate pipeline observability dashboard"
       echo ""
       echo "Usage:"

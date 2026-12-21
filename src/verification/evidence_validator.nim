@@ -30,14 +30,14 @@ proc newEvidenceValidator*(z3Path: string = "z3"; timeoutMs: int = 5000): Eviden
   EvidenceValidator(discharger: newObligationDischarger(z3Path, timeoutMs))
 
 func parseSolverStatus(s: string): SolverStatus {.raises: [].} =
-  case s
-  of "sosUnsat": solverUnsat
-  of "sosSat": solverSat
-  of "sosUnknown": solverUnknown
-  of "sosTimeout": solverTimeout
-  of "sosResourceLimit": solverTimeout
-  of "sosProcessError": solverUnknown
-  of "sosParseError": solverUnknown
+  # case-converted: s
+  result = if s == "sosUnsat": solverUnsat
+  elif s == "sosSat": solverSat
+  elif s == "sosUnknown": solverUnknown
+  elif s == "sosTimeout": solverTimeout
+  elif s == "sosResourceLimit": solverTimeout
+  elif s == "sosProcessError": solverUnknown
+  elif s == "sosParseError": solverUnknown
   else: solverUnknown
 
 func aggregateSolverStatus(results: seq[ObligationResult]): SolverStatus {.raises: [].} =
@@ -211,14 +211,14 @@ proc validate*(validator: EvidenceValidator; model: VerificationModel; ce: Candi
       evidence.overall.solverStatus = aggSolver
   else:
     let aggSolver = aggregateSolverStatus(evidence.initiations & evidence.consecutions & evidence.safety)
-    case aggSolver
-    of solverSat:
+    # case-converted: aggSolver
+    if aggSolver == solverSat:
       evidence.overall = makeCandidateCounterexample("", smCHC, pkSpacer)
       evidence.overall.solverStatus = solverSat
-    of solverTimeout:
+    elif aggSolver == solverTimeout:
       evidence.overall = makeTimeout()
       evidence.overall.solverStatus = solverTimeout
-    of solverUnknown:
+    elif aggSolver == solverUnknown:
       evidence.overall = makeSolverUnknown()
       evidence.overall.solverStatus = solverUnknown
     else:

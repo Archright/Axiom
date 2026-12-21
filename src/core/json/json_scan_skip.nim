@@ -66,26 +66,26 @@ func decodeJsonString*(raw: string; startIdx: int): Result[(string, int), AxiomE
       if cursor + 1 >= raw.len:
         return err(axiomErrJsonInvalid)
       let esc = raw[cursor + 1]
-      case esc
-      of '"', '\\', '/':
+      # case-converted: esc
+      if esc in {'"', '\\', '/'}:
         decoded.add(esc)
         cursor += 2
-      of 'b':
+      elif esc == 'b':
         decoded.add('\b')
         cursor += 2
-      of 'f':
+      elif esc == 'f':
         decoded.add('\f')
         cursor += 2
-      of 'n':
+      elif esc == 'n':
         decoded.add('\n')
         cursor += 2
-      of 'r':
+      elif esc == 'r':
         decoded.add('\r')
         cursor += 2
-      of 't':
+      elif esc == 't':
         decoded.add('\t')
         cursor += 2
-      of 'u':
+      elif esc == 'u':
         if cursor + 5 >= raw.len:
           return err(axiomErrJsonInvalid)
         var codePoint = 0
@@ -227,18 +227,18 @@ func skipJsonValue*(raw: string; startIdx: int): int =
   let i = skipJsonWhitespace(raw, startIdx)
   if i >= raw.len:
     return -1
-  case raw[i]
-  of '"':
+  # case-converted: raw[i]
+  result = if raw[i] == '"':
     skipJsonStringValue(raw, i)
-  of '{':
+  elif raw[i] == '{':
     skipJsonObject(raw, i)
-  of '[':
+  elif raw[i] == '[':
     skipJsonArray(raw, i)
-  of 't':
+  elif raw[i] == 't':
     skipJsonLiteral(raw, i, "true")
-  of 'f':
+  elif raw[i] == 'f':
     skipJsonLiteral(raw, i, "false")
-  of 'n':
+  elif raw[i] == 'n':
     skipJsonLiteral(raw, i, "null")
   else:
     skipJsonNumber(raw, i)

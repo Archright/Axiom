@@ -186,8 +186,8 @@ proc verifyCert*(path: string; kernelMode: bool = false; projectRoot: string = "
     logInfo("cert_cli", "[cert] File not found: " & path)
     return 1
   let res = verifyCertificateClosure(path, projectRoot, not independentMode)
-  case res.status
-  of ccsPass:
+  # case-converted: res.status
+  if res.status == ccsPass:
     if not kernelMode:
       if independentMode:
         echo "[cert] Verify: PASS (independent=true, replayMatched=false, semanticHash=" &
@@ -201,10 +201,10 @@ proc verifyCert*(path: string; kernelMode: bool = false; projectRoot: string = "
       echo "[cert] Verify: KERNEL_REEXECUTION_FAILED — " & certLoad.error
       return 1
     return verifyKernelReexecution(certLoad.get)
-  of ccsNotCurrent:
+  elif res.status == ccsNotCurrent:
     echo "[cert] NOT CURRENT — " & res.detail
     return 4
-  of ccsJournalBindingAbsent, ccsJournalRequired:
+  elif res.status in {ccsJournalBindingAbsent, ccsJournalRequired}:
     echo "[cert] Verify: JOURNAL_REQUIRED — " & res.detail
     return 2
   else:
@@ -353,13 +353,13 @@ proc reconcileCerts*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Axi
   var selectedScopePath = ""
   if certId.len > 0:
     let scope = resolveCertScope(scopeEntries, certId)
-    case scope.outcome
-    of csrSelected:
+    # case-converted: scope.outcome
+    if scope.outcome == csrSelected:
       selectedScopePath = scope.selectedPath
-    of csrNotFound:
+    elif scope.outcome == csrNotFound:
       echo "CERT_NOT_FOUND  " & certId
       return 2
-    of csrAmbiguous:
+    elif scope.outcome == csrAmbiguous:
       echo "AMBIGUOUS_SCOPE  " & certId & " (matches: " & $scope.matchCount & ")"
       echo "Result: MATERIALIZATION_UNDEFINED"
       if not checkMode:
@@ -384,27 +384,27 @@ proc reconcileCerts*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Axi
     let proj = projRes.value
     projections.add proj
 
-    case proj.outcome
-    of rpoResolved:
+    # case-converted: proj.outcome
+    if proj.outcome == rpoResolved:
       let shortCommit = if proj.journalCommitId.len >= 9: proj.journalCommitId[0..8] else: proj.journalCommitId
       echo "RESOLVED  " & proj.claimIdentity & "  commit: " & shortCommit & "..."
       # Drift check: does the vault file differ from projected canonical bytes?
       let vaultBytes = try: readFile(path) except CatchableError: ""
       if vaultBytes != bytesToString(proj.bytes):
         hasDrift = true
-    of rpoNoCurrentEvidence:
+    elif proj.outcome == rpoNoCurrentEvidence:
       echo "NO_EVIDENCE  " & proj.claimIdentity
       hasUndefined = true
       allResolved = false
-    of rpoAmbiguousEvidence:
+    elif proj.outcome == rpoAmbiguousEvidence:
       echo "AMBIGUOUS  " & proj.claimIdentity & " (variants: " & $proj.variantCount & ")"
       hasUndefined = true
       allResolved = false
-    of rpoBindingMismatch:
+    elif proj.outcome == rpoBindingMismatch:
       echo "BINDING_MISMATCH  " & proj.claimIdentity
       hasDrift = true
       allResolved = false
-    of rpoInvalidCurrentCertificate:
+    elif proj.outcome == rpoInvalidCurrentCertificate:
       echo "INVALID_CERT  " & proj.claimIdentity
       hasUndefined = true
       allResolved = false
@@ -1554,8 +1554,8 @@ proc runCertCli*(args: seq[string]): int =
   # (if/elif) so the case-branch OCP surface stays at its anchored baseline.
   if cmd == "attest" or cmd == "subject-register" or cmd == "ledger-append" or cmd == "ledger-list" or cmd == "ledger-verify" or cmd == "continuity" or cmd == "judgment-subjects":
     return runAttestationSubCli(cmd, args[1 .. ^1])
-  case cmd
-  of "show":
+  # case-converted: cmd
+  if cmd == "show":
     # `show` lists the vault; it has no certificate-id lookup. Reject any
     # extra argument instead of silently listing everything (INVALID_INPUT=3,
     # docs/design/r7_cli_outcome_contract.md §Canonical States).
@@ -1568,14 +1568,14 @@ proc runCertCli*(args: seq[string]): int =
         logInfo("cert_cli", "Usage: ax cert show [--allow-missing]")
         return 3
     return showCerts(allowMissing)
-  of "verify":
+  elif cmd == "verify":
     let parsed = parseCertVerifyArgs(args)
     if parsed.err.len > 0:
       logInfo("cert_cli", parsed.err)
       return 1
     return verifyCert(parsed.certPath, parsed.kernelMode, parsed.projectRoot,
       parsed.independentMode)
-  of "reissue-reference":
+  elif cmd == "reissue-reference":
     if args.len < 2:
       logInfo("cert_cli", "Usage: ax cert reissue-reference <path>")
       return 1
@@ -1584,9 +1584,9 @@ proc runCertCli*(args: seq[string]): int =
     if reissueResult.startsWith("reissue-reference error:"):
       return 1
     return 0
-  of "reconcile-selected":
+  elif cmd == "reconcile-selected":
     return reconcileSelected(args[1 .. ^1])
-  of "reconcile":
+  elif cmd == "reconcile":
     return reconcileCerts(args[1 .. ^1])
   else:
     logInfo("cert_cli", "Unknown cert subcommand: " & cmd)

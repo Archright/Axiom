@@ -358,11 +358,11 @@ type
     jsD2Persist
 
 func subjectName*(s: JudgmentSubject): string {.raises: [].} =
-  case s
-  of jsS1aGolden: "s1a"
-  of jsProofIntegrity: "proof_integrity"
-  of jsD2Golden: "d2_golden"
-  of jsD2Persist: "d2_persist"
+  # case-converted: s
+  result = if s == jsS1aGolden: "s1a"
+  elif s == jsProofIntegrity: "proof_integrity"
+  elif s == jsD2Golden: "d2_golden"
+  else: "d2_persist"
 
 func parseJudgmentSubject*(name: string): Result[JudgmentSubject, string] {.
     raises: [].} =
@@ -386,42 +386,42 @@ func allJudgmentSubjectsJson*: string {.raises: [].} =
   canonicalJsonString(%*{"subjects": names})
 
 func subjectTestSourcePath*(s: JudgmentSubject): string {.raises: [].} =
-  case s
-  of jsS1aGolden: S1aTestSourcePath
-  of jsProofIntegrity: ProofIntegrityTestSourcePath
-  of jsD2Golden: D2GoldenTestSourcePath
-  of jsD2Persist: D2PersistTestSourcePath
+  # case-converted: s
+  result = if s == jsS1aGolden: S1aTestSourcePath
+  elif s == jsProofIntegrity: ProofIntegrityTestSourcePath
+  elif s == jsD2Golden: D2GoldenTestSourcePath
+  else: "d2_persist"
 
 func subjectPayloadSchema*(s: JudgmentSubject): string {.raises: [].} =
-  case s
-  of jsS1aGolden: JudgmentPayloadSchema
-  of jsProofIntegrity: ProofIntegrityPayloadSchema
-  of jsD2Golden: D2GoldenPayloadSchema
-  of jsD2Persist: D2PersistPayloadSchema
+  # case-converted: s
+  result = if s == jsS1aGolden: JudgmentPayloadSchema
+  elif s == jsProofIntegrity: ProofIntegrityPayloadSchema
+  elif s == jsD2Golden: D2GoldenPayloadSchema
+  else: "d2_persist"
 
 func subjectDecisionPathEnv*(s: JudgmentSubject): string {.raises: [].} =
   ## The plan stage's decision-file env — s1a keeps its unsuffixed name (the
   ## landed wire); the extension subjects are suffixed per subject.
-  case s
-  of jsS1aGolden: JudgmentDecisionPathEnv
-  of jsProofIntegrity: "AXIOM_JUDGMENT_CAS_DECISION_PATH_PROOF_INTEGRITY"
-  of jsD2Golden: "AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_GOLDEN"
-  of jsD2Persist: "AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_PERSIST"
+  # case-converted: s
+  result = if s == jsS1aGolden: JudgmentDecisionPathEnv
+  elif s == jsProofIntegrity: "AXIOM_JUDGMENT_CAS_DECISION_PATH_PROOF_INTEGRITY"
+  elif s == jsD2Golden: "AXIOM_JUDGMENT_CAS_DECISION_PATH_D2_GOLDEN"
+  else: "d2_persist"
 
 func subjectRecordPathEnv*(s: JudgmentSubject): string {.raises: [].} =
-  case s
-  of jsS1aGolden: JudgmentRecordPathEnv
-  of jsProofIntegrity: "AXIOM_JUDGMENT_CAS_RECORD_PATH_PROOF_INTEGRITY"
-  of jsD2Golden: "AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_GOLDEN"
-  of jsD2Persist: "AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_PERSIST"
+  # case-converted: s
+  result = if s == jsS1aGolden: JudgmentRecordPathEnv
+  elif s == jsProofIntegrity: "AXIOM_JUDGMENT_CAS_RECORD_PATH_PROOF_INTEGRITY"
+  elif s == jsD2Golden: "AXIOM_JUDGMENT_CAS_RECORD_PATH_D2_GOLDEN"
+  else: "d2_persist"
 
 func subjectEvidencePathEnv*(s: JudgmentSubject): string {.raises: [].} =
   ## The armed flush target env the SUBJECT'S test binary reads.
-  case s
-  of jsS1aGolden: "AXIOM_JUDGMENT_CAS_EVIDENCE_PATH"
-  of jsProofIntegrity: "AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_PROOF_INTEGRITY"
-  of jsD2Golden: "AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_GOLDEN"
-  of jsD2Persist: "AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_PERSIST"
+  # case-converted: s
+  result = if s == jsS1aGolden: "AXIOM_JUDGMENT_CAS_EVIDENCE_PATH"
+  elif s == jsProofIntegrity: "AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_PROOF_INTEGRITY"
+  elif s == jsD2Golden: "AXIOM_JUDGMENT_CAS_EVIDENCE_PATH_D2_GOLDEN"
+  else: "d2_persist"
 
 # ---------------------------------------------------------------------------
 # Judgment closure — the 9 components + the verifier identity (pure)
@@ -652,14 +652,14 @@ proc judgmentRecordingPathsExist*(): bool {.raises: [].} =
 
 proc subjectFixturePaths*(s: JudgmentSubject): seq[string] {.raises: [].} =
   ## The subject's fixture set — closure component ③'s input.
-  case s
-  of jsS1aGolden:
+  # case-converted: s
+  if s == jsS1aGolden:
     for p in GoldenFixturePaths: result.add(p)
-  of jsProofIntegrity:
+  elif s == jsProofIntegrity:
     for p in ProofIntegrityFixturePaths: result.add(p)
-  of jsD2Golden:
+  elif s == jsD2Golden:
     for p in D2GoldenFixturePaths: result.add(p)
-  of jsD2Persist:
+  elif s == jsD2Persist:
     for p in D2PersistFixturePaths: result.add(p)
 
 proc deriveSubjectTreeClosure*(s: JudgmentSubject; treeOid: string): Result[TestedTreeClosure, string] {.
@@ -722,42 +722,39 @@ proc subjectCompletenessKeys*(s: JudgmentSubject): array[4, string] {.
   ## moves the key, so a record of the old era can never re-verify as the
   ## new one. Narrowing-only: they can turn a REUSED into an EXECUTED, and
   ## a stale-era record is never resurrected, never the reverse.
-  case s
-  of jsS1aGolden:
+  # case-converted: s
+  if s == jsS1aGolden:
     goldenCompletenessKeys()
   else:
     var members = ""
-    case s
-    of jsProofIntegrity:
+    if s == jsProofIntegrity:
       for i, name in CanonicalProofIntegrityCheckpoints:
         members.add(name & "=" & CanonicalProofIntegrityVerdicts[i] & ";")
-    of jsD2Golden:
+    elif s == jsD2Golden:
       members = "receipt{executableDigest,inputIdentity,artifactIdentity," &
         "toolchainFingerprint};chain{artifact,execution,kaa,decision,result};"
-    of jsD2Persist:
+    elif s == jsD2Persist:
       for name in CanonicalD2PersistLoopCheckpoints:
         members.add(name & "=true;")
-    of jsS1aGolden:
+    elif s == jsS1aGolden:
       discard
     var fixtures = ""
-    case s
-    of jsProofIntegrity:
+    if s == jsProofIntegrity:
       for p in ProofIntegrityFixturePaths: fixtures.add(p & ";")
-    of jsD2Golden:
+    elif s == jsD2Golden:
       for p in D2GoldenFixturePaths: fixtures.add(p & ";")
-    of jsD2Persist:
+    elif s == jsD2Persist:
       for p in D2PersistFixturePaths: fixtures.add(p & ";")
-    of jsS1aGolden:
+    elif s == jsS1aGolden:
       discard
     let prefix = "axiom.judgment.cas.subject." & subjectName(s)
     [sha256Hex(prefix & "|schema|" & subjectPayloadSchema(s)),
      sha256Hex(prefix & "|members|" & members),
      sha256Hex(prefix & "|verdict|" &
-       (case s
-        of jsProofIntegrity: JudgmentVerdictPredicatePassAll
-        of jsD2Golden: JudgmentVerdictAcceptAll
-        of jsD2Persist: JudgmentVerdictPersistLoopVerified
-        of jsS1aGolden: JudgmentVerdictAcceptAll)),
+        (if s == jsProofIntegrity: JudgmentVerdictPredicatePassAll
+         elif s == jsD2Golden: JudgmentVerdictAcceptAll
+         elif s == jsD2Persist: JudgmentVerdictPersistLoopVerified
+         else: JudgmentVerdictAcceptAll)),
      sha256Hex(prefix & "|fixtures|" & fixtures)]
 
 proc subjectSourceClosure*(s: JudgmentSubject; treeOid: string): Result[string, string] {.
@@ -834,12 +831,12 @@ proc judgmentWitnessPaths*(s: JudgmentSubject): seq[string] {.raises: [].} =
   for p in JudgmentRecipePaths:
     result.add(p)
   result.add(subjectTestSourcePath(s))
-  case s
-  of jsS1aGolden:
+  # case-converted: s
+  if s == jsS1aGolden:
     for p in GoldenFixturePaths: result.add(p)
-  of jsProofIntegrity:
+  elif s == jsProofIntegrity:
     for p in ProofIntegrityFixturePaths: result.add(p)
-  of jsD2Golden, jsD2Persist:
+  elif s in {jsD2Golden, jsD2Persist}:
     discard
   for t in ComputedStaticReadTargets:
     result.add(t)
@@ -1356,30 +1353,29 @@ func validateJudgmentPayloadNode*(node: JsonNode): Result[JudgmentMeasuredEviden
   let sv = node{"schemaVersion"}
   if sv.isNil or sv.kind != JString or sv.getStr().len == 0:
     return err("judgment_cas: payload field 'schemaVersion' missing/empty (fail-closed)")
-  case sv.getStr()
-  of JudgmentPayloadSchema:
-    validateS1aJudgmentPayloadNode(node)
-  of ProofIntegrityPayloadSchema:
+  if sv.getStr() == JudgmentPayloadSchema:
+    result = validateS1aJudgmentPayloadNode(node)
+  elif sv.getStr() == ProofIntegrityPayloadSchema:
     let r = validateProofIntegrityPayloadNode(node)
     if r.isErr: return err(r.error)
     var empty = JudgmentMeasuredEvidence()
     empty.kernelAcceptCount = 0
     empty.probeCount = r.get
-    ok(empty)
-  of D2GoldenPayloadSchema:
+    result = ok(empty)
+  elif sv.getStr() == D2GoldenPayloadSchema:
     let r = validateD2GoldenPayloadNode(node)
     if r.isErr: return err(r.error)
     var empty = JudgmentMeasuredEvidence()
     empty.kernelAcceptCount = r.get
     empty.probeCount = 0
-    ok(empty)
-  of D2PersistPayloadSchema:
+    result = ok(empty)
+  elif sv.getStr() == D2PersistPayloadSchema:
     let r = validateD2PersistPayloadNode(node)
     if r.isErr: return err(r.error)
     var empty = JudgmentMeasuredEvidence()
     empty.kernelAcceptCount = r.get
     empty.probeCount = 0
-    ok(empty)
+    result = ok(empty)
   else:
     return err("judgment_cas: payload schemaVersion '" & sv.getStr() &
       "' is not a known judgment payload schema (fail-closed)")
@@ -1672,12 +1668,12 @@ func planLogLine*(plan: JudgmentPlan): string {.raises: [].} =
   let subjectTag =
     if plan.subject.len == 0 or plan.subject == "s1a": ""
     else: "[" & plan.subject & "] "
-  case plan.mode
-  of jOff: "AXIOM_JUDGMENT_CAS: OFF — unarmed (legacy execution path)"
-  of jReused: "AXIOM_JUDGMENT_CAS" & (if subjectTag.len > 0: " " & subjectTag else: "") &
+  # case-converted: plan.mode
+  result = if plan.mode == jOff: "AXIOM_JUDGMENT_CAS: OFF — unarmed (legacy execution path)"
+  elif plan.mode == jReused: "AXIOM_JUDGMENT_CAS" & (if subjectTag.len > 0: " " & subjectTag else: "") &
       ": REUSED — record " &
       plan.evidenceKey[0 ..< min(plan.evidenceKey.len, 12)] & " re-verified (" & plan.reason & ")"
-  of jExecuted: "AXIOM_JUDGMENT_CAS" & (if subjectTag.len > 0: " " & subjectTag else: "") &
+  else:
       ": EXECUTED — " & plan.reason
 
 proc planJudgmentCasForSubjectWithTransport*(s: JudgmentSubject;
@@ -1933,10 +1929,10 @@ func judgmentDecisionBasis*(mode: JudgmentPlanMode): string {.raises: [].} =
   ## The decision-file basis label of a plan mode — "OFF" is honest: an
   ## unarmed plan writes its decision too (the armed attest will reject any
   ## basis that is not EXECUTED/REUSED, fail-closed).
-  case mode
-  of jOff: "OFF"
-  of jReused: JudgmentWitnessBasisReused
-  of jExecuted: JudgmentWitnessBasisExecuted
+  # case-converted: mode
+  result = if mode == jOff: "OFF"
+  elif mode == jReused: JudgmentWitnessBasisReused
+  else: JudgmentWitnessBasisExecuted
 
 func judgmentRootRecordMarkerShape*(marker: JsonNode): string {.raises: [].} =
   ## The rootRecord provenance marker's wire shape — "" = well-formed
@@ -2378,17 +2374,17 @@ type
     jevUnknown
 
 func executionVerdictName*(v: JudgmentExecutionVerdict): string {.raises: [].} =
-  case v
-  of jevPass: JudgmentExecutionVerdictPass
-  of jevFail: JudgmentExecutionVerdictFail
-  of jevUnknown: JudgmentExecutionVerdictUnknown
+  # case-converted: v
+  result = if v == jevPass: JudgmentExecutionVerdictPass
+  elif v == jevFail: JudgmentExecutionVerdictFail
+  else: JudgmentExecutionVerdictUnknown
 
 func parseExecutionVerdict*(name: string): Result[JudgmentExecutionVerdict, string] {.
     raises: [].} =
-  case name
-  of JudgmentExecutionVerdictPass: ok(jevPass)
-  of JudgmentExecutionVerdictFail: ok(jevFail)
-  of JudgmentExecutionVerdictUnknown: ok(jevUnknown)
+  # case-converted: name
+  result = if name == JudgmentExecutionVerdictPass: ok(jevPass)
+  elif name == JudgmentExecutionVerdictFail: ok(jevFail)
+  elif name == JudgmentExecutionVerdictUnknown: ok(jevUnknown)
   else: err("judgment_cas: unknown execution verdict '" & name & "'")
 
 type
@@ -2503,21 +2499,21 @@ func reusablePassRejection*(r: JudgmentExecutionRecord;
     for member in ["schemaVersion", "executorTreeOid", "candidateTreeOid",
                    "candidateHeadSha", "overlayManifestDigest",
                    "toolchainBundle", "contractVersion"]:
-      let got = case member
-        of "schemaVersion": r.identities.schemaVersion
-        of "executorTreeOid": r.identities.executorTreeOid
-        of "candidateTreeOid": r.identities.candidateTreeOid
-        of "candidateHeadSha": r.identities.candidateHeadSha
-        of "overlayManifestDigest": r.identities.overlayManifestDigest
-        of "toolchainBundle": r.identities.toolchainBundle
+      let got =
+        if member == "schemaVersion": r.identities.schemaVersion
+        elif member == "executorTreeOid": r.identities.executorTreeOid
+        elif member == "candidateTreeOid": r.identities.candidateTreeOid
+        elif member == "candidateHeadSha": r.identities.candidateHeadSha
+        elif member == "overlayManifestDigest": r.identities.overlayManifestDigest
+        elif member == "toolchainBundle": r.identities.toolchainBundle
         else: r.identities.contractVersion
-      let want = case member
-        of "schemaVersion": current.schemaVersion
-        of "executorTreeOid": current.executorTreeOid
-        of "candidateTreeOid": current.candidateTreeOid
-        of "candidateHeadSha": current.candidateHeadSha
-        of "overlayManifestDigest": current.overlayManifestDigest
-        of "toolchainBundle": current.toolchainBundle
+      let want =
+        if member == "schemaVersion": current.schemaVersion
+        elif member == "executorTreeOid": current.executorTreeOid
+        elif member == "candidateTreeOid": current.candidateTreeOid
+        elif member == "candidateHeadSha": current.candidateHeadSha
+        elif member == "overlayManifestDigest": current.overlayManifestDigest
+        elif member == "toolchainBundle": current.toolchainBundle
         else: current.contractVersion
       if got != want:
         return "identity member '" & member & "' mismatch — record carries '" &

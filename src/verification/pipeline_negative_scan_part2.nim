@@ -56,22 +56,22 @@ func coversPromotedInvariant*(kind: VulnerabilityKind; activeInvariant: string):
   let tokens = tokenizeLowered(activeInvariant)
   if tokens.len == 0:
     return false
-  case kind
-  of vkGhostUpdate:
+  # case-converted: kind
+  result = if kind == vkGhostUpdate:
     var hasVersion = false
     var hasPayload = false
     for tok in tokens:
       if tok == "version": hasVersion = true
       if tok == "payload": hasPayload = true
     hasVersion and hasPayload
-  of vkBufferOverflow:
+  elif kind == vkBufferOverflow:
     var hasIdx = false
     var hasLength = false
     for tok in tokens:
       if tok == "idx": hasIdx = true
       if tok == "length": hasLength = true
     hasIdx and hasLength
-  of vkNullPointerDereference:
+  elif kind == vkNullPointerDereference:
     var hasPtr = false
     var hasNotNil = false
     for tok in tokens:
@@ -80,22 +80,20 @@ func coversPromotedInvariant*(kind: VulnerabilityKind; activeInvariant: string):
     if invLower.find("!= nil") >= 0 or invLower.find("!= null") >= 0:
       hasNotNil = true
     hasPtr and hasNotNil
-  of vkIntegerOverflowUnderflow:
+  elif kind == vkIntegerOverflowUnderflow:
     var hasAmount = false
     var hasBalance = false
     var hasLe = false
     var hasGe = false
     var hasZeroLe = false
     for tok in tokens:
-      case tok
-      of "amount": hasAmount = true
-      of "balance": hasBalance = true
-      of "<=": hasLe = true
-      of ">=": hasGe = true
-      of "zero_le": hasZeroLe = true
-      else: discard
+      if tok == "amount": hasAmount = true
+      elif tok == "balance": hasBalance = true
+      elif tok == "<=": hasLe = true
+      elif tok == ">=": hasGe = true
+      elif tok == "zero_le": hasZeroLe = true
     (hasAmount and hasBalance and hasLe) or (hasAmount and hasGe) or hasZeroLe
-  of vkDeadlockRaceCondition:
+  else:
     "lock" in tokens
 
 ## Promotion Snapshot Path.
