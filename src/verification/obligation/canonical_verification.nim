@@ -307,7 +307,10 @@ func lowerPostconditionToLean*[P](
       return ""
     case node.kind
     of irLit:
-      result = $node.litVal
+      # Two-part literal form (v1.2): the u64-domain representation renders
+      # as its unsigned decimal value, exactly like lowerIRExprToLean - a
+      # u64-domain literal must never be read as its zeroed signed `litVal`.
+      result = if node.litU64 != 0'u64: $node.litU64 else: $node.litVal
     of irVar:
       if node.varName == "result" and resultVarIsBound:
         result = resultTerm

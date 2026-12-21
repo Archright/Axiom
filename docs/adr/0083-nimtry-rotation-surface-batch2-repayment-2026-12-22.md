@@ -34,7 +34,7 @@ identities (90 warnings, 15 errors):
    from internal-only `jsonInt`, `isNumericLiteral`, `buildLeanStateExpr`, and
    `buildLeanAssignmentExpr` (24 -> 20 exported functions, layer limit 20).
    Non-ASCII math symbols in the touched signature pragmas are written as Nim
-   `\u{...}` escapes with identical runtime strings.
+   Nim Unicode escape sequences with identical runtime strings.
 4. `src/core/type_system/liquid_inference.nim`: hoists nested
    `addLoopBoundsP` to module scope; `inferLiquidTypeEnvP` delegates Pass 3 to
    it without changing traversal or bounds calculation.

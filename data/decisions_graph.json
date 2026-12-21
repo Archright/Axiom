@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "fingerprint": "528882e6f403e50a83278cdab563086a7faeee17d7cc67bb7ed0cf0d01e807c9",
+  "fingerprint": "c44870de4f1cb554fcf282d5dd6a780bf58474726dd6a1a6f2f54e4deac5cb28",
   "generatedBy": "tools/sync_decisions.nim",
   "nodes": [
     {
@@ -1346,6 +1346,18 @@
       "dependsOn": [],
       "status": "accepted",
       "date": "v121"
+    },
+    {
+      "id": "DECISION-0843",
+      "category": "architecture",
+      "title": "Narrow fail-closed CHC certificate classifier: distinguishes absent from rejected certificate text and normalizes a single state-relation forall onto the lowered model state names before independent 3-PO validation (#985)",
+      "rationale": "Narrow fail-closed CHC certificate classifier: distinguishes absent from rejected certificate text and normalizes a single state-relation forall onto the lowered model state names before independent 3-PO validation (#985)",
+      "files": [
+        "src/verification/solver_adapter.nim"
+      ],
+      "dependsOn": [],
+      "status": "accepted",
+      "date": "v39"
     },
     {
       "id": "DECISION-HELPERS-1",
