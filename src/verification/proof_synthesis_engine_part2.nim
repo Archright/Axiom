@@ -290,12 +290,7 @@ proc runSemanticProofReplay*(
     if compileResult.diagnostics.len > 0:
       let summaryTokens = tokenizeLowered(liveFeedback.summary)
       let msgTokens = tokenizeLowered(compileResult.diagnostics[0].message)
-      var allMsgTokensInSummary = true
-      for tok in msgTokens:
-        if tok.len > 0 and tok notin summaryTokens:
-          allMsgTokensInSummary = false
-          break
-      if not allMsgTokensInSummary:
+      if not msgTokens.allIt(it.len == 0 or it in summaryTokens):
         liveFeedback.summary.add(" Compiler: " & compileResult.diagnostics[0].message)
     finalSummary = liveFeedback.summary
     attemptedTactics.add(activeTactic)

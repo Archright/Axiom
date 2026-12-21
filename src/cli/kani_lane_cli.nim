@@ -891,6 +891,22 @@ proc runKaniProcess(projectAbs, jsonPath, target, bundleBin,
   let code = process.waitForExit()
   result = (output, code, true)
 
+func buildKaniRawEvidence(raw, jsonPath, kaniLogPath, kaniLogSha,
+    target: string; instrument: JsonNode):
+    tuple[rawSha: string, rawEvidence: JsonNode] {.raises: [].} =
+  var rawSha = ""
+  if raw.len > 0:
+    rawSha = sha256Hex(raw)
+  let rawEvidence = %*{
+    "path": jsonPath,
+    "sha256": rawSha,
+    "kaniLogPath": kaniLogPath,
+    "kaniLogSha256": kaniLogSha,
+    "harness": target,
+    "instrument": instrument
+  }
+  (rawSha: rawSha, rawEvidence: rawEvidence)
+
 proc runKaniLaneCli*(projectAbs, stateRoot, target, features: string):
     Result[KaniLaneCliReport, CliError] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
@@ -985,22 +1001,10 @@ proc runKaniLaneCli*(projectAbs, stateRoot, target, features: string):
       failureReason = validateSuccess(parsed, target)
     else:
       failureReason = validateFailureFor(parsed, profile, target)
-  var rawSha = ""
-  if raw.len > 0:
-    rawSha = sha256Hex(raw)
-  let rawEvidence = %*{
-    "path": jsonPath,
-    "sha256": rawSha,
-    "kaniLogPath": kaniLogPath,
-    "kaniLogSha256": kaniLogSha,
-    "harness": target,
-    "instrument": instrument
-  }
-  var reuseContext = defaultReuseVerificationContext()
-  try:
-    reuseContext = captureReuseVerificationContext()
-  except CatchableError: # axiom:best-effort(reuse context capture is optional; canonical state still records defaults)
-    discard
+  let (rawSha, rawEvidence) = buildKaniRawEvidence(raw, jsonPath,
+    kaniLogPath, kaniLogSha, target, instrument)
+  let reuseContext = try: captureReuseVerificationContext()
+                     except CatchableError: defaultReuseVerificationContext()
   if failureReason.len == 0 and not isControl:
     let assertion = exactAssertionMetadataFor(parsed, profile, target)
     if assertion.isNil:
