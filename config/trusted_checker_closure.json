@@ -979,7 +979,7 @@
     "src/core/gateway/gateway_helpers.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3ef80ae9bb53954ebc9b5adbcc324373b6582430"
+      "sha": "368d1c1803419ead352992d71438b21c4c8f2a2c"
     },
     "src/core/gateway/gateway_json.nim": {
       "mode": "100644",
