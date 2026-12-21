@@ -409,6 +409,16 @@ func withNodeReuseIdentity(nodeJson: JsonNode; nodeReport: OrchestrationNodeRepo
   if nodeReport.reuseRecord.hasRecord:
     nodeJson["reuseRecord"] = jsonReuseRecord(nodeReport.reuseRecord)
   nodeJson
+func verificationSuccessRate(verified, inductiveValid, failed, vacuous,
+    timedOut, blocked: int): float {.raises: [].} =
+  ## #985: soft truth (inductiveValid) stays in the DENOMINATOR while the
+  ## verified numerator is hard-only, so demoting a soft-truth candidate can
+  ## never inflate the ratio.
+  let denom = verified + inductiveValid + failed + vacuous + timedOut + blocked
+  if denom <= 0:
+    return 0.0
+  initAsiRatio(verified.float / float(denom)).get(defaultAsiRatio()).toFloat
+
 func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFunctions: int = 0): JsonNode {.raises: [CatchableError].} =
   let finalState = report.finalState
   var rawVerified = 0
@@ -508,7 +518,8 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
       "assuranceTier": nodeReport.assuranceTier,
       "tierResolution": nodeReport.tierResolution
     }, nodeReport))
-  let verifiedCount = int(computeVerified(rawVerified, inductiveValidCount, vacuousCount))
+  # HARD truth only (#985): soft truth never enters the verified numerator.
+  let verifiedCount = int(computeVerified(rawVerified, inductiveValidCount, vacuousCount, includeInductiveValid = false))
   let nodeExecutionStats = newJArray()
   for nodeStat in report.executionStats.nodeStats:
     nodeExecutionStats.add(%*{
@@ -558,7 +569,7 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
       "cacheHitCount": report.executionStats.cacheHitCount,
       "solverInvocationCount": report.executionStats.solverInvocationCount,
       "totalSourceFunctions": totalSourceFunctions,
-      "verificationSuccessRate": if verifiedCount + failedCount + vacuousCount + timeoutCount + blockedCount > 0: initAsiRatio(verifiedCount.float / float(verifiedCount + failedCount + vacuousCount + timeoutCount + blockedCount)).get(defaultAsiRatio()).toFloat else: 0.0,
+      "verificationSuccessRate": verificationSuccessRate(verifiedCount, inductiveValidCount, failedCount, vacuousCount, timeoutCount, blockedCount),
       "preSieved": preSievedCount,
       "classifiedNodes": classifiedNodes,
       "tierCounts": %*{

@@ -235,16 +235,15 @@ proc computeGateAssessment*(
   ## Kernel-scope verified count is derived from the batch report's node reports
   ## limited to `kernelScope.kernelSymbols`, so non-kernel verifications (e.g.
   ## `parseJson`) are excluded from the cumulative VKD numerator.
-  var kernelScopeVerifiedCount = 0
-  for nodeReport in batchReport.orchestrationReport.nodeReports:
-    let nodeIdStr = sorterNodeIdString(nodeReport.nodeId)
-    if nodeIdStr in kernelScope.kernelSymbols:
-      if nodeReport.status in [orchestrationVerified, orchestrationInductiveValid]:
-        inc kernelScopeVerifiedCount
+  # HARD truth only: soft truth (orchestrationInductiveValid) is excluded from
+  # the cumulative VKD numerator so a solver-side candidate never reads as a
+  # verified proof (#985). The helper lives in proof_gate (SSOT).
+  let kernelVerified = kernelScopeVerifiedCount(
+    batchReport.orchestrationReport, kernelScope.kernelSymbols)
   let validatedReport = initValidatedProofReport(batchReport.orchestrationReport, totalSourceFunctions)
     .applyAntiVacuityGate()
     .applyAntiTautologySentinel()
-  let canonicalState = computeCumulativeCanonicalVkd(validatedReport, historicalVerified, kernelScopeVerifiedCount)
+  let canonicalState = computeCumulativeCanonicalVkd(validatedReport, historicalVerified, kernelVerified)
   let netNewVerified = canonicalState.netVerifiedFunctions - historicalVerified
 
   let ledger = LedgerEvent(
