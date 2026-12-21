@@ -419,6 +419,28 @@ type
     skipped*: int
     failed*: int
 
+func upsertReclassificationManifestEntry(
+    entries: JsonNode;
+    node: JsonNode;
+    irHash, newContentHash, derivedStatus: string
+) {.raises: [].} =
+  for i in 0 ..< entries.len:
+    let e = entries[i]
+    if e.kind == JObject and e{"irHash"}.getStr("") == irHash:
+      entries[i]["contentHash"] = newJString(newContentHash)
+      entries[i]["status"] = newJString(derivedStatus)
+      return
+  entries.add %*{
+    "modulePath": node.getOrDefault("modulePath").getStr(""),
+    "functionName": node.getOrDefault("functionName").getStr(""),
+    "irHash": irHash,
+    "fingerprint": node.getOrDefault("fingerprint").getStr(""),
+    "contentHash": newContentHash,
+    "status": derivedStatus,
+    "backend": node.getOrDefault("backend").getStr(""),
+    "lifecycleStage": "canonical"
+  }
+
 ## ─── Reclassify Canonical Certificates (P0.3) ────────
 ## Iterates canonical cert files, derives the correct status from stored
 ## evidence via certificateEvidenceFromJson / tierFromEvidence / tierToStatusString,
@@ -532,29 +554,8 @@ proc reclassifyCertificates*(): ReclassificationResult {.axiomDecision(id = "DEC
       inc result.failed
       continue
     let entries = manifest["entries"]
-    var manifestUpdated = false
-    for i in 0 ..< entries.len:
-      let e = entries[i]
-      if e.kind == JObject and e{"irHash"}.getStr("") == irHash:
-        entries[i]["contentHash"] = newJString(newContentHash)
-        entries[i]["status"] = newJString(derivedStatus)
-        manifestUpdated = true
-        break
-    if not manifestUpdated:
-      let modulePath = node.getOrDefault("modulePath").getStr("")
-      let functionName = node.getOrDefault("functionName").getStr("")
-      let fingerprint = node.getOrDefault("fingerprint").getStr("")
-      let backend = node.getOrDefault("backend").getStr("")
-      entries.add %*{
-        "modulePath": modulePath,
-        "functionName": functionName,
-        "irHash": irHash,
-        "fingerprint": fingerprint,
-        "contentHash": newContentHash,
-        "status": derivedStatus,
-        "backend": backend,
-        "lifecycleStage": "canonical"
-      }
+    upsertReclassificationManifestEntry(
+      entries, node, irHash, newContentHash, derivedStatus)
     let manifestTmpPath = manifestPath & ".tmp"
     ## Derived/cache artifact: manifest.json is a convenience catalog over the
     ## canonical certs. Its authoritative state is the TrustCommit journal

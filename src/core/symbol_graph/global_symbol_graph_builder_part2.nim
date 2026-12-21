@@ -165,6 +165,22 @@ func procNameFromDeclNode*(node0: PNode): string =
   else:
     result = ""
 
+func finalizeGlobalSymbolGraph(
+    symbols: Table[string, SymbolNode];
+    edges: var seq[ReferenceEdge]
+): GlobalSymbolGraph {.raises: [].} =
+  # Build reverse index byTarget
+  edges.sort(referenceEdgeCmp)
+  var byTarget = initTable[string, seq[ReferenceEdge]]()
+  for edge in edges:
+    byTarget.mgetOrPut(edge.target, @[]).add(edge)
+  result = GlobalSymbolGraph(
+    symbols: symbols,
+    edges: edges,
+    byTarget: byTarget
+  )
+  canonicalizeGlobalSymbolGraph(result)
+
 proc buildGlobalSymbolGraph*(repoRoot: string; freezeGraphCache: bool = false): GlobalSymbolGraph =
   ## Walk all .nim files under repoRoot, index declarations, then collect references.
   ## Pillar 4: uses SHA-content-hash incremental cache — only changed files are re-parsed.
@@ -326,18 +342,7 @@ proc buildGlobalSymbolGraph*(repoRoot: string; freezeGraphCache: bool = false): 
         for r in refs:
           entry.edges.add(r)
 
-  # Build reverse index byTarget
-  edges.sort(referenceEdgeCmp)
-  var byTarget = initTable[string, seq[ReferenceEdge]]()
-  for edge in edges:
-    byTarget.mgetOrPut(edge.target, @[]).add(edge)
-
-  result = GlobalSymbolGraph(
-    symbols: table,
-    edges: edges,
-    byTarget: byTarget
-  )
-  canonicalizeGlobalSymbolGraph(result)
+  result = finalizeGlobalSymbolGraph(table, edges)
 
   # Save incremental cache for next run. Freeze mode is read-only because it may
   # intentionally skip changed modules and must not persist a partial graph.
