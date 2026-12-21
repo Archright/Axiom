@@ -3564,7 +3564,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5dbfd7881173e67020bd60c35bda3f9b84305097"
+      "sha": "4af245b89411b6a391b4db9c531c496ace459f48"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
@@ -3744,7 +3744,7 @@
     "src/verification/kernel_reexecution.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fee4cc58da0aed519e65d916dbd7e17059a1551f"
+      "sha": "4a8f9f2db072d6611091c905a3b57e24c00366ad"
     },
     "src/verification/layer1_bmc.nim": {
       "mode": "100644",
