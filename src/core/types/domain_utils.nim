@@ -19,54 +19,54 @@ import core/trusted/axiom_pragmas
 
 ## Axiom Error Message.
 func axiomErrorMessage*(e: AxiomError): string {.raises: [], axiom: ["(assert (and (>= depth 0) axiomErrSchemaVersionUnsupported axiomErrInvalidValue axiomErrNotFound axiomErrUuidInvalid axiomErrTimestampInvalid axiomErrIsoDateInvalid axiomErrEmptyString axiomErrMimeTypeInvalid axiomErrBase64Invalid axiomErrJsonBlobInvalid axiomErrEnumValueUnknown axiomErrJsonInvalid axiomErrJsonMissingField axiomErrJsonWrongType axiomErrExportTargetUnsupported axiomErrFileSystemError axiomErrInconsistentState axiomErrNetworkFailure axiomErrSolverSatCounterExample axiomErrSolverUnknown axiomErrSolverParseFailure axiomErrSolverTimeout axiomErrVacuousContradiction))", "depth >= 0 ∧ axiomErrSchemaVersionUnsupported ∧ axiomErrInvalidValue ∧ axiomErrNotFound ∧ axiomErrUuidInvalid ∧ axiomErrTimestampInvalid ∧ axiomErrIsoDateInvalid ∧ axiomErrEmptyString ∧ axiomErrMimeTypeInvalid ∧ axiomErrBase64Invalid ∧ axiomErrJsonBlobInvalid ∧ axiomErrEnumValueUnknown ∧ axiomErrJsonInvalid ∧ axiomErrJsonMissingField ∧ axiomErrJsonWrongType ∧ axiomErrExportTargetUnsupported ∧ axiomErrFileSystemError ∧ axiomErrInconsistentState ∧ axiomErrNetworkFailure ∧ axiomErrSolverSatCounterExample ∧ axiomErrSolverUnknown ∧ axiomErrSolverParseFailure ∧ axiomErrSolverTimeout ∧ axiomErrVacuousContradiction"].} =
-  case e
-  of axiomErrSchemaVersionUnsupported:
+  # case-converted: e
+  result = if e == axiomErrSchemaVersionUnsupported:
     "schemaVersion not supported"
-  of axiomErrInvalidValue:
+  elif e == axiomErrInvalidValue:
     "invalid value"
-  of axiomErrNotFound:
+  elif e == axiomErrNotFound:
     "requested item not found"
-  of axiomErrUuidInvalid:
+  elif e == axiomErrUuidInvalid:
     "invalid uuid format"
-  of axiomErrTimestampInvalid:
+  elif e == axiomErrTimestampInvalid:
     "invalid timestamp format"
-  of axiomErrIsoDateInvalid:
+  elif e == axiomErrIsoDateInvalid:
     "invalid date format"
-  of axiomErrEmptyString:
+  elif e == axiomErrEmptyString:
     "cannot be empty"
-  of axiomErrMimeTypeInvalid:
+  elif e == axiomErrMimeTypeInvalid:
     "invalid contentType format"
-  of axiomErrBase64Invalid:
+  elif e == axiomErrBase64Invalid:
     "invalid base64 format"
-  of axiomErrJsonBlobInvalid:
+  elif e == axiomErrJsonBlobInvalid:
     "invalid jsonBlob format"
-  of axiomErrEnumValueUnknown:
+  elif e == axiomErrEnumValueUnknown:
     "enum value not supported"
-  of axiomErrJsonInvalid:
+  elif e == axiomErrJsonInvalid:
     "json parsing failed"
-  of axiomErrJsonMissingField:
+  elif e == axiomErrJsonMissingField:
     "required field missing"
-  of axiomErrJsonWrongType:
+  elif e == axiomErrJsonWrongType:
     "field type mismatch"
-  of axiomErrExportTargetUnsupported:
+  elif e == axiomErrExportTargetUnsupported:
     "export target not supported"
-  of axiomErrFileSystemError:
+  elif e == axiomErrFileSystemError:
     "file system error"
-  of axiomErrInconsistentState:
+  elif e == axiomErrInconsistentState:
     "inconsistent state detected"
-  of axiomErrNetworkFailure:
+  elif e == axiomErrNetworkFailure:
     "network error (retry assessment needed)"
-  of axiomErrSolverSatCounterExample:
+  elif e == axiomErrSolverSatCounterExample:
     "solver found counter-example"
-  of axiomErrSolverUnknown:
+  elif e == axiomErrSolverUnknown:
     "solver result is unknown"
-  of axiomErrSolverParseFailure:
+  elif e == axiomErrSolverParseFailure:
     "solver result parsing failed"
-  of axiomErrSolverTimeout:
+  elif e == axiomErrSolverTimeout:
     "solver timeout exceeded"
-  of axiomErrVacuousContradiction:
+  elif e == axiomErrVacuousContradiction:
     "vacuous truth contradiction detected"
-  of axiomErrSynthesisFailed:
+  else:
     "LLM synthesis failed"
 
 # ---------------------------------------------------------------------------
@@ -74,16 +74,16 @@ func axiomErrorMessage*(e: AxiomError): string {.raises: [], axiom: ["(assert (a
 # ---------------------------------------------------------------------------
 
 func parseCertStatus*(statusStr: string): CertificateStatus {.raises: [ValueError].} =
-  case statusStr
-  of "certGreen", "verified", "verifiedKey": certGreen
-  of "certRed", "red", "failed": certRed
-  of "certPending", "pending": certPending
-  of "certYellow", "yellow", "bounded": certYellow
-  of "certNoObligation", "no_obligation": certNoObligation
-  of "certStale": certStale
-  of "certVerifiedAxiom": certVerifiedAxiom
-  of "certPseudoVerified": certPseudoVerified
-  of "certSoundnessDebt": certSoundnessDebt
+  # case-converted: statusStr
+  result = if statusStr in ["certGreen", "verified", "verifiedKey"]: certGreen
+  elif statusStr in ["certRed", "red", "failed"]: certRed
+  elif statusStr in ["certPending", "pending"]: certPending
+  elif statusStr in ["certYellow", "yellow", "bounded"]: certYellow
+  elif statusStr in ["certNoObligation", "no_obligation"]: certNoObligation
+  elif statusStr == "certStale": certStale
+  elif statusStr == "certVerifiedAxiom": certVerifiedAxiom
+  elif statusStr == "certPseudoVerified": certPseudoVerified
+  elif statusStr == "certSoundnessDebt": certSoundnessDebt
   else: raise newException(ValueError, "Unknown cert status: " & statusStr)
 
 func isCertificateVerified*(status: CertificateStatus): bool {.raises: [], axiom: ["(assert (and (>= depth 0)))", "depth >= 0"].} =

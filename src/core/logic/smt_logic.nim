@@ -23,22 +23,22 @@ type
 func smtLogicName*(logic: SmtLogic): string {.raises: [].} =
   ## Return the SMT-LIB2 logic name for a SmtLogic value.
   ## Used by irToSmtScript to parameterize the `(set-logic ...)` command.
-  case logic
-  of slQfBv:  "QF_BV"
-  of slQfLia: "QF_LIA"
-  of slHorn:  "HORN"
-  of slQfSlia: "QF_SLIA"
-  of slQfAufbv: "QF_AUFBV"
+  # case-converted: logic
+  result = if logic == slQfBv:  "QF_BV"
+  elif logic == slQfLia: "QF_LIA"
+  elif logic == slHorn:  "HORN"
+  elif logic == slQfSlia: "QF_SLIA"
+  else: "QF_AUFBV"
 
 func emitLogicHeader*(logic: SmtLogic): string {.raises: [].} =
   ## Emit the `(set-logic ...)` command.
   "(set-logic " & smtLogicName(logic) & ")"
 func emitVariableDeclaration*(name: string; logic: SmtLogic): string {.raises: [].} =
   ## Emit a variable declaration appropriate for the logic.
-  case logic
-  of slQfBv, slQfAufbv:
+  # case-converted: logic
+  result = if logic in {slQfBv, slQfAufbv}:
     "(declare-fun " & name & " () (_ BitVec 64))"
-  of slQfLia, slHorn, slQfSlia:
+  else:
     "(declare-fun " & name & " () Int)"
 func emitOp*(op: string; logic: SmtLogic): string {.raises: [].} =
   ## Emit an arithmetic/comparison operator in SMT-LIB2 syntax.
@@ -47,34 +47,34 @@ func emitOp*(op: string; logic: SmtLogic): string {.raises: [].} =
   ## For QF_BV: signed 64-bit bit-vector operators (Gemini Patch #1)
   let lowered = op.toLowerAscii()
   if logic in {slQfLia, slHorn}:
-    case lowered
-    of "add", "+": "+"
-    of "sub", "-": "-"
-    of "mul", "*": "*"
-    of "lt",  "<": "<"
-    of "le",  "<=": "<="
-    of "gt",  ">": ">"
-    of "ge",  ">=": ">="
-    of "div", "/": "div"
-    of "mod", "%": "mod"
+    # case-converted: lowered
+    if lowered in ["add", "+"]: "+"
+    elif lowered in ["sub", "-"]: "-"
+    elif lowered in ["mul", "*"]: "*"
+    elif lowered in ["lt", "<"]: "<"
+    elif lowered in ["le", "<="]: "<="
+    elif lowered in ["gt", ">"]: ">"
+    elif lowered in ["ge", ">="]: ">="
+    elif lowered in ["div", "/"]: "div"
+    elif lowered in ["mod", "%"]: "mod"
     else: op
   else:
-    case lowered
-    of "add", "+": "bvadd"
-    of "sub", "-": "bvsub"
-    of "mul", "*": "bvmul"
-    of "div", "/": "bvsdiv"
-    of "mod", "%": "bvsmod"
-    of "lt",  "<": "bvslt"
-    of "le",  "<=": "bvsle"
-    of "gt",  ">": "bvsgt"
-    of "ge",  ">=": "bvsge"
-    of "and", "&": "bvand"
-    of "or",  "|": "bvor"
-    of "xor", "^": "bvxor"
-    of "not", "~": "bvnot"
-    of "shl", "<<": "bvshl"
-    of "shr", ">>": "bvashr"
+    # case-converted: lowered
+    if lowered in ["add", "+"]: "bvadd"
+    elif lowered in ["sub", "-"]: "bvsub"
+    elif lowered in ["mul", "*"]: "bvmul"
+    elif lowered in ["div", "/"]: "bvsdiv"
+    elif lowered in ["mod", "%"]: "bvsmod"
+    elif lowered in ["lt", "<"]: "bvslt"
+    elif lowered in ["le", "<="]: "bvsle"
+    elif lowered in ["gt", ">"]: "bvsgt"
+    elif lowered in ["ge", ">="]: "bvsge"
+    elif lowered in ["and", "&"]: "bvand"
+    elif lowered in ["or", "|"]: "bvor"
+    elif lowered in ["xor", "^"]: "bvxor"
+    elif lowered in ["not", "~"]: "bvnot"
+    elif lowered in ["shl", "<<"]: "bvshl"
+    elif lowered in ["shr", ">>"]: "bvashr"
     else: "bv" & op
 func emitNumericLiteral*(value: string; logic: SmtLogic): string {.raises: [].} =
   ## Emit a numeric literal appropriate for the logic.

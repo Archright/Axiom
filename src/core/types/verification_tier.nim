@@ -46,13 +46,19 @@ func isValidTier*(t: VerificationTier): bool =
 func canTransitionTo*(current: VerificationTier; target: VerificationTier): bool =
   ## Defines allowed tier transitions.
   ## E.g., can upgrade vtZ3Only → vtDual, but not downgrade vtDual → vtZ3Only without re-verification.
-  case current
-  of vtNone:     target in {vtZ3Only, vtLeanOnly}
-  of vtZ3Only:   target == vtDual
-  of vtLeanOnly: target == vtDual
-  of vtDual:     target == vtKInduction
-  of vtKInduction: target == vtUfAbstract
-  of vtUfAbstract: false
+  # case-converted: current
+  if current == vtNone:
+    result = target in {vtZ3Only, vtLeanOnly}
+  elif current == vtZ3Only:
+    result = target == vtDual
+  elif current == vtLeanOnly:
+    result = target == vtDual
+  elif current == vtDual:
+    result = target == vtKInduction
+  elif current == vtKInduction:
+    result = target == vtUfAbstract
+  else:
+    result = false
 
 func tierFromRatio*(ratio: VerifiedKernelRatio): VerificationTier =
   ## Maps a verified kernel ratio to a verification tier.
@@ -63,13 +69,19 @@ func tierFromRatio*(ratio: VerifiedKernelRatio): VerificationTier =
 
 func tierLabel*(t: VerificationTier): string =
   ## Human-readable label for each tier.
-  case t
-  of vtNone:        "none"
-  of vtZ3Only:      "z3-verified"
-  of vtLeanOnly:    "lean-verified"
-  of vtDual:        "dual-verified"
-  of vtKInduction:  "k-induction"
-  of vtUfAbstract:  "uf-abstract"
+  # case-converted: t
+  if t == vtNone:
+    result = "none"
+  elif t == vtZ3Only:
+    result = "z3-verified"
+  elif t == vtLeanOnly:
+    result = "lean-verified"
+  elif t == vtDual:
+    result = "dual-verified"
+  elif t == vtKInduction:
+    result = "k-induction"
+  else:
+    result = "uf-abstract"
 
 func `$`*(t: VerificationTier): string =
   ## String conversion delegates to tierLabel for consistency.

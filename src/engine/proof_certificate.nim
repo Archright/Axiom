@@ -91,47 +91,47 @@ func isTrusted*(cert: ProofCertificate): bool =
 # ---------------------------------------------------------------------------
 
 func statusToExitCode*(s: ProofStatus): int {.inline.} =
-  case s
-  of psPass, psNoObligation: 0
-  of psFail:            1
-  of psTimeout:         2
-  of psSkip:            0
-  of psError:           3
-  of psVacuousTrivial:  0
-  of psVacuousCounter:  1
+  # case-converted: s
+  result = if s in {psPass, psNoObligation}: 0
+  elif s == psFail:            1
+  elif s == psTimeout:         2
+  elif s == psSkip:            0
+  elif s == psError:           3
+  elif s == psVacuousTrivial:  0
+  else: 1
 
 func statusToDisplayChar*(s: ProofStatus): string {.inline.} =
-  case s
-  of psPass:            "P"
-  of psFail:            "F"
-  of psTimeout:         "T"
-  of psSkip:            "S"
-  of psError:           "E"
-  of psVacuousTrivial:  "V"
-  of psVacuousCounter:  "X"
-  of psNoObligation:    "N"
+  # case-converted: s
+  result = if s == psPass:            "P"
+  elif s == psFail:            "F"
+  elif s == psTimeout:         "T"
+  elif s == psSkip:            "S"
+  elif s == psError:           "E"
+  elif s == psVacuousTrivial:  "V"
+  elif s == psVacuousCounter:  "X"
+  else: "N"
 
 func methodDisplayName*(m: SolverMethod): string {.inline.} =
   ## Human-readable solver method name.
-  case m
-  of smFFI:         "Z3-FFI"
-  of smCLI:         "Z3-CLI"
-  of smLean:        "Lean"
-  of smTypeLevel:   "TypeLevel"
-  of smSpacer:      "Spacer"
-  of smTrivial:     "Trivial"
-  of smNone:        "None"
+  # case-converted: m
+  result = if m == smFFI:         "Z3-FFI"
+  elif m == smCLI:         "Z3-CLI"
+  elif m == smLean:        "Lean"
+  elif m == smTypeLevel:   "TypeLevel"
+  elif m == smSpacer:      "Spacer"
+  elif m == smTrivial:     "Trivial"
+  else: "None"
 
 func formatCertificate*(cert: ProofCertificate): string =
-  let statusStr = case cert.status
-    of psPass:            "✅ PASS"
-    of psFail:            "[FAIL] FAIL"
-    of psTimeout:         "⏰ TIMEOUT"
-    of psSkip:            "⏭️  SKIP"
-    of psError:           "[WARN]  ERROR"
-    of psVacuousTrivial:  "🔲 VACUOUS"
-    of psVacuousCounter:  "🔲 VACUOUS-C"
-    of psNoObligation:    "🔲 NO-OB"
+  let statusStr =
+    if cert.status == psPass: "\u{2705} PASS"
+    elif cert.status == psFail: "[FAIL] FAIL"
+    elif cert.status == psTimeout: "\u{23F0} TIMEOUT"
+    elif cert.status == psSkip: "\u{23ED}\u{FE0F}  SKIP"
+    elif cert.status == psError: "[WARN]  ERROR"
+    elif cert.status == psVacuousTrivial: "\u{1F532} VACUOUS"
+    elif cert.status == psVacuousCounter: "\u{1F532} VACUOUS-C"
+    else: "\u{1F532} NO-OB"
 
   result = cert.functionName
   result &= " [" & methodDisplayName(cert.solverMethod) & "] "

@@ -202,32 +202,35 @@ func normativeGround*(path: string): string {.raises: [].} =
   ## derivation failure instead of a silent blind spot).
   for p in NormativePrefixes:
     if path.startsWith(p):
-      return case p
-        of "docs/spec/":
+      # case-converted: p
+      let ground =
+        if p == "docs/spec/":
           "normative contract face — proof_unit_consistency_gate scan root " &
           "and computed staticRead target face (spec_binding_macro): " &
           "배제 금지 (contract v1.0.3 §4.1)"
-        of "docs/agents/":
+        elif p == "docs/agents/":
           "normative agent-constitution face — embedded via " &
           "src/policy/embedded_agents_docs.nim and a gate scan root: 배제 금지"
-        of "config/policy/":
+        elif p == "config/policy/":
           "policy threshold/state SSOT face — policy bytes are verifier " &
           "semantics: 배제 금지"
-        of "config/templates/":
+        elif p == "config/templates/":
           "computed staticRead targets (subagent_orchestrator plan " &
           "templates compiled into the binary): 배제 금지"
         else: ""
+      return ground
   for p in NormativeExactPaths:
     if path == p:
-      return case p
-        of "AGENTS.md":
+      # case-converted: p
+      let ground =
+        if p == "AGENTS.md":
           "constitution SSOT — embedded at compile time via " &
           "src/policy/embedded_agents_docs.nim: 배제 금지"
-        of "nimble.lock":
+        elif p == "nimble.lock":
           "judgment recipe member ⑦ — the .lock exclusion class must not " &
           "swallow a known input (W∩N=∅): 배제 금지"
         else: ""
-  ""
+      return ground
 
 func isNormativePath*(path: string): bool {.raises: [].} =
   ## True when the path is a normative face / known-input carve-out — it can
@@ -552,8 +555,8 @@ proc verifyPartition*(elements: seq[TreeElement]): Result[tuple[semantic: seq[Tr
   var semantic: seq[TreeElement] = @[]
   var excluded = 0
   for e in elements:
-    case classifyPath(e.path)
-    of "excluded": inc excluded
+    # case-converted: classifyPath(e.path)
+    if classifyPath(e.path) == "excluded": inc excluded
     else: semantic.add(e)
   if semantic.len + excluded != elements.len:
     return err("semantic_set_derivation: partition does not cover the universe " &

@@ -497,18 +497,16 @@ proc loadGlobalSymbolGraphCache*(cachePath: string): Option[(GlobalSymbolGraph, 
         let visibility = symNode.getOrDefault("visibility").getStr("")
         if qn.len == 0: continue
         var kind = SymbolKind.skProc
-        case kindStr
-        of "skProc": kind = SymbolKind.skProc
-        of "skFunc": kind = SymbolKind.skFunc
-        of "skType": kind = SymbolKind.skType
-        of "skField": kind = SymbolKind.skField
-        of "skVar": kind = SymbolKind.skVar
-        of "skLet": kind = SymbolKind.skLet
-        of "skConst": kind = SymbolKind.skConst
-        of "skGenericParam": kind = SymbolKind.skGenericParam
-        of "skLeanTheorem", "skLeanDef", "skLeanMacro", "skLeanAbbrev",
-           "skLeanInductive", "skLeanStructure", "skLeanClass", "skLeanOpaque",
-           "skLeanExample", "skLeanMeta": discard
+        # case-converted: kindStr
+        if kindStr == "skProc": kind = SymbolKind.skProc
+        elif kindStr == "skFunc": kind = SymbolKind.skFunc
+        elif kindStr == "skType": kind = SymbolKind.skType
+        elif kindStr == "skField": kind = SymbolKind.skField
+        elif kindStr == "skVar": kind = SymbolKind.skVar
+        elif kindStr == "skLet": kind = SymbolKind.skLet
+        elif kindStr == "skConst": kind = SymbolKind.skConst
+        elif kindStr == "skGenericParam": kind = SymbolKind.skGenericParam
+        elif kindStr in ["skLeanTheorem", "skLeanDef", "skLeanMacro", "skLeanAbbrev", "skLeanInductive", "skLeanStructure", "skLeanClass", "skLeanOpaque", "skLeanExample", "skLeanMeta"]: discard
         else: discard
         graph.symbols[qn] = SymbolNode(
           qualifiedName: qn,
@@ -525,12 +523,12 @@ proc loadGlobalSymbolGraphCache*(cachePath: string): Option[(GlobalSymbolGraph, 
         let line = edgeNode.getOrDefault("line").getInt(0)
         let column = edgeNode.getOrDefault("column").getInt(0)
         var kind = rkCall
-        case kindStr
-        of "rkCall": kind = rkCall
-        of "rkTypeUse": kind = rkTypeUse
-        of "rkFieldAccess": kind = rkFieldAccess
-        of "rkMutates": kind = rkMutates
-        of "rkReads": kind = rkReads
+        # case-converted: kindStr
+        if kindStr == "rkCall": kind = rkCall
+        elif kindStr == "rkTypeUse": kind = rkTypeUse
+        elif kindStr == "rkFieldAccess": kind = rkFieldAccess
+        elif kindStr == "rkMutates": kind = rkMutates
+        elif kindStr == "rkReads": kind = rkReads
         else: discard
         let edge = ReferenceEdge(source: source, target: target, kind: kind, line: line, column: column)
         graph.edges.add(edge)

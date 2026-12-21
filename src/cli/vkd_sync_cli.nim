@@ -160,22 +160,19 @@ proc splitSymbol(symbol: string): tuple[modulePath, functionName: string] =
     (symbol[0 ..< idx], symbol[idx + 2 .. ^1])
 
 proc unreachableReason(symbol: string): string =
-  case symbol
-  of "hasVaultEntry", "findTopologyNodeContext", "enqueueParallelWorkItem",
-      "skipJsonValue":
+  # case-converted: symbol
+  result = if symbol in ["hasVaultEntry", "findTopologyNodeContext", "enqueueParallelWorkItem", "skipJsonValue"]:
     "frontier-exclusion: target not in pre-eligibility frontier (vs_vkd1 §2.2-A)"
-  of "axiomSpecToJsonNode", "generateOverflowDefines", "generateOverflowAssertions",
-      "findTopologyMetricIndex", "findTopologySymbolIndex", "normalizedEntries",
-      "clampTimeoutMs", "timeoutDiagnosisForNode":
+  elif symbol in ["axiomSpecToJsonNode", "generateOverflowDefines", "generateOverflowAssertions", "findTopologyMetricIndex", "findTopologySymbolIndex", "normalizedEntries", "clampTimeoutMs", "timeoutDiagnosisForNode"]:
     "elNoObligation: nonTrivialObligationCount=0 (vs_vkd1 §2.2-B)"
-  of "firstIntCore":
+  elif symbol == "firstIntCore":
     "semantic.unresolved-fact: obligations=1 nonTrivial=1 (vs_vkd1 §2.2-C)"
-  of "firstBoolCore", "calcDynamicTimeoutCore":
+  elif symbol in ["firstBoolCore", "calcDynamicTimeoutCore"]:
     if symbol == "calcDynamicTimeoutCore":
       "uap-post-entry-no-promotion: certZ3Candidate (Z3-only, not promotion-eligible); node=orchestrationNotVerifiable (vs_vkd1 §2.2-D)"
     else:
       "uap-post-entry-no-promotion: certNoObligation/EA_UNSUPPORTED ckIfStmt (vs_vkd1 §2.2-D)"
-  of "proximityScore":
+  elif symbol == "proximityScore":
     "out-of-scope: PR-E1 recovery excludes proximityScore (owner decision 2026-12-12)"
   else:
     ""
@@ -373,12 +370,12 @@ proc ledgerJson(entries: seq[RecoveryEntry]): JsonNode =
   var unreachable = 0
   var unresolved = 0
   for entry in sortedEntries:
-    case entry.classification
-    of "ADMITTED": inc admitted
-    of "RECOVERED": inc recovered
-    of "STALE": inc stale
-    of "MISSING": inc missing
-    of "UNREACHABLE": inc unreachable
+    # case-converted: entry.classification
+    if entry.classification == "ADMITTED": inc admitted
+    elif entry.classification == "RECOVERED": inc recovered
+    elif entry.classification == "STALE": inc stale
+    elif entry.classification == "MISSING": inc missing
+    elif entry.classification == "UNREACHABLE": inc unreachable
     else: inc unresolved
     entryNodes.add(%*{
       "symbol": entry.symbol,
@@ -414,14 +411,14 @@ proc parseRecoverArgs(args: seq[string]): RecoverOptions =
   var i = 0
   while i < args.len:
     let arg = args[i]
-    case arg
-    of "--help", "-h":
+    # case-converted: arg
+    if arg in ["--help", "-h"]:
       result.help = true
-    of "--json":
+    elif arg == "--json":
       result.emitJson = true
-    of "--update-baseline":
+    elif arg == "--update-baseline":
       result.updateBaseline = true
-    of "--max-targets":
+    elif arg == "--max-targets":
       if i + 1 >= args.len:
         result.valid = false
         result.error = "--max-targets requires a value"
@@ -437,7 +434,7 @@ proc parseRecoverArgs(args: seq[string]): RecoverOptions =
         result.error = "--max-targets must be between 0 and " & $VkdRecoveryMaxTargetsLimit
         return
       inc i
-    of "--timeout":
+    elif arg == "--timeout":
       if i + 1 >= args.len:
         result.valid = false
         result.error = "--timeout requires a value"
@@ -607,10 +604,10 @@ proc cmdVkdRecover*(args: seq[string]): int {.raises: [CatchableError, IOEffect]
 
 proc runVkdCli*(args: seq[string]): int {.raises: [CatchableError, IOEffect], axiomDecision, axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let cmd = if args.len > 0: args[0] else: ""
-  case cmd
-  of "sync":
+  # case-converted: cmd
+  if cmd == "sync":
     result = cmdVkdSync()
-  of "recover":
+  elif cmd == "recover":
     let rest = if args.len > 1: args[1 .. ^1] else: @[]
     result = cmdVkdRecover(rest)
   else:

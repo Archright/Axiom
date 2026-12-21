@@ -83,37 +83,37 @@ func parseMintArgs(args: seq[string]): Result[MintArgs, string] {.raises: [].} =
   var i = 0
   var sawMergeOid = false
   while i < args.len:
-    case args[i]
-    of "--pr":
+    # case-converted: args[i]
+    if args[i] == "--pr":
       if i + 1 >= args.len: return err("--pr requires a number")
       parsed.prNumber = parseIntSafe(args[i + 1]); inc i
-    of "--head":
+    elif args[i] == "--head":
       if i + 1 >= args.len: return err("--head requires a 40-hex OID")
       parsed.headSha = args[i + 1].toLowerAscii(); inc i
-    of "--main":
+    elif args[i] == "--main":
       if i + 1 >= args.len: return err("--main requires a 40-hex OID")
       parsed.mainSha = args[i + 1].toLowerAscii(); inc i
-    of "--merge-oid":
+    elif args[i] == "--merge-oid":
       if i + 1 >= args.len: return err("--merge-oid requires a 40-hex OID")
       parsed.mergeOid = args[i + 1].toLowerAscii(); sawMergeOid = true; inc i
-    of "--landing-parent1":
+    elif args[i] == "--landing-parent1":
       if i + 1 >= args.len: return err("--landing-parent1 requires a 40-hex OID or empty")
       parsed.landingParent1 = args[i + 1].toLowerAscii(); inc i
-    of "--run-id":
+    elif args[i] == "--run-id":
       if i + 1 >= args.len: return err("--run-id requires a value")
       parsed.runId = args[i + 1]; inc i
-    of "--run-attempt":
+    elif args[i] == "--run-attempt":
       if i + 1 >= args.len: return err("--run-attempt requires a value")
       parsed.runAttempt = args[i + 1]; inc i
-    of "--jwt":
+    elif args[i] == "--jwt":
       if i + 1 >= args.len: return err("--jwt requires the OIDC token")
       parsed.jwt = args[i + 1]; inc i
-    of "--json":
+    elif args[i] == "--json":
       parsed.jsonMode = true
-    of "--verdict":
+    elif args[i] == "--verdict":
       if i + 1 >= args.len: return err("--verdict requires a value")
       parsed.verdict = args[i + 1]; inc i
-    of "--reason-code":
+    elif args[i] == "--reason-code":
       if i + 1 >= args.len: return err("--reason-code requires a value")
       parsed.reasonCode = args[i + 1]; inc i
     else:
@@ -188,8 +188,8 @@ func parseAppendArgs(args: seq[string]): Result[AppendArgs, string] {.raises: []
   var parsed = AppendArgs(artifactPath: "", refName: AdmissionsRefName)
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--ref":
+    # case-converted: args[i]
+    if args[i] == "--ref":
       if i + 1 >= args.len: return err("--ref requires a ref name")
       parsed.refName = args[i + 1]; inc i
     else:
@@ -279,14 +279,14 @@ func parseShowArgs(args: seq[string]): Result[tuple[runId, runAttempt, refName: 
   var refName = AdmissionsRefName
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--run-id":
+    # case-converted: args[i]
+    if args[i] == "--run-id":
       if i + 1 >= args.len: return err("--run-id requires a value")
       runId = args[i + 1]; inc i
-    of "--run-attempt":
+    elif args[i] == "--run-attempt":
       if i + 1 >= args.len: return err("--run-attempt requires a value")
       runAttempt = args[i + 1]; inc i
-    of "--ref":
+    elif args[i] == "--ref":
       if i + 1 >= args.len: return err("--ref requires a ref name")
       refName = args[i + 1]; inc i
     else:
@@ -331,8 +331,8 @@ proc runListCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [AxiomIOE
   var refName = AdmissionsRefName
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--ref":
+    # case-converted: args[i]
+    if args[i] == "--ref":
       if i + 1 >= args.len:
         logInfo("admission_cli", "list: --ref requires a ref name")
         return 1
@@ -368,14 +368,14 @@ proc runAdmissionCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Ax
   if args.len == 0 or args[0] == "--help" or args[0] == "-h":
     echo "Usage: ax admission [mint|append|show|list] [args...]"
     return 0
-  case args[0]
-  of "mint":
+  # case-converted: args[0]
+  if args[0] == "mint":
     runMintCli(args[1 .. ^1])
-  of "append":
+  elif args[0] == "append":
     runAppendCli(args[1 .. ^1])
-  of "show":
+  elif args[0] == "show":
     runShowCli(args[1 .. ^1])
-  of "list":
+  elif args[0] == "list":
     runListCli(args[1 .. ^1])
   else:
     echo "Usage: ax admission [mint|append|show|list] [args...]"
