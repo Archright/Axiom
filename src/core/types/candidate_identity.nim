@@ -2,15 +2,16 @@ import core/trusted/layer_declaration
 axiomLayer "domain"
 {.push raises: [].}
 
-import std/[json, options, sequtils, strutils]
-import core/crypto/hash_kernel
-import core/results
+import std/[json, sequtils]
+import core/types/results
 
 ## Candidate Identity — 3-layer logical identity + materialized candidate (ADR-0020).
 ##
 ## Defines the pure domain types used throughout the speculative candidate
 ## graph. All digests follow the hash-of-parts convention from identity.nim:212-217
 ## (sha256Hex(a & "|" & b & "|" & c)). Epoch and depth are NEVER content identity.
+## Digest constructors live in core/identity/candidate_identity_digest so this
+## leaf type module carries no hash dependency.
 ##
 ## Layers:
 ##   CandidateStateIdentity   — WHAT repository state (treeDigest only)
@@ -29,10 +30,6 @@ type ChangeDescriptor* = object
   prNumber*: int
   headSha*: string
 
-func changeDescriptorHash*(cd: ChangeDescriptor): string {.raises: [].} =
-  ## Deterministic hash of a ChangeDescriptor for ordering/dedup.
-  sha256Hex($cd.prNumber & "|" & cd.headSha)
-
 # ---------------------------------------------------------------------------
 # CandidateStateIdentity — WHAT repository state
 # ---------------------------------------------------------------------------
@@ -41,14 +38,6 @@ type CandidateStateIdentity* = object
   ## The WHAT layer: identifies a specific repository tree state.
   treeDigest*: string
   identityDigest*: string
-
-func candidateStateIdentity*(treeDigest: string): CandidateStateIdentity {.raises: [].} =
-  ## Derive CandidateStateIdentity from a tree digest. identityDigest is
-  ## the sha256 of the treeDigest itself, providing a content-addressed
-  ## identity stable across queue epochs and depth changes.
-  CandidateStateIdentity(
-    treeDigest: treeDigest,
-    identityDigest: sha256Hex(treeDigest))
 
 # ---------------------------------------------------------------------------
 # CandidateProvenance — WHERE FROM
@@ -61,19 +50,6 @@ type CandidateProvenance* = object
   repositoryIdentity*: string
   provenanceDigest*: string
 
-func candidateProvenance*(
-  baseCommit: string; orderedChanges: seq[ChangeDescriptor];
-  repositoryIdentity: string
-): CandidateProvenance {.raises: [].} =
-  ## Derive CandidateProvenance from its components. provenanceDigest is
-  ## sha256 of baseCommit | orderedChanges | repositoryIdentity.
-  let changesStr = orderedChanges.mapIt($it.prNumber & "|" & it.headSha).join("|")
-  CandidateProvenance(
-    baseCommit: baseCommit,
-    orderedChanges: orderedChanges,
-    repositoryIdentity: repositoryIdentity,
-    provenanceDigest: sha256Hex(baseCommit & "|" & changesStr & "|" & repositoryIdentity))
-
 # ---------------------------------------------------------------------------
 # VerificationContextIdentity — UNDER WHAT CONTRACT
 # ---------------------------------------------------------------------------
@@ -85,19 +61,6 @@ type VerificationContextIdentity* = object
   verificationContractDigest*: string
   contextDigest*: string
 
-func verificationContextIdentity*(
-  policyDigest, toolchainDigest, verificationContractDigest: string
-): VerificationContextIdentity {.raises: [].} =
-  ## Derive VerificationContextIdentity from its three digest components.
-  ## contextDigest is sha256 of the three constituent digests joined by "|".
-  let ctx = sha256Hex(
-    policyDigest & "|" & toolchainDigest & "|" & verificationContractDigest)
-  VerificationContextIdentity(
-    policyDigest: policyDigest,
-    toolchainDigest: toolchainDigest,
-    verificationContractDigest: verificationContractDigest,
-    contextDigest: ctx)
-
 # ---------------------------------------------------------------------------
 # CandidateEvidenceDigest — H(state | provenance | context)
 # ---------------------------------------------------------------------------
@@ -108,19 +71,6 @@ type CandidateEvidenceDigest* = object
   provenanceDigest*: string
   contextDigest*: string
   digest*: string
-
-func candidateEvidenceDigest*(
-  stateIdentity, provenanceDigest, contextDigest: string
-): CandidateEvidenceDigest {.raises: [].} =
-  ## Derive CandidateEvidenceDigest from the three layer digests.
-  ## Follows identity.nim:212-217 hash-of-parts convention.
-  let digest = sha256Hex(
-    stateIdentity & "|" & provenanceDigest & "|" & contextDigest)
-  CandidateEvidenceDigest(
-    stateIdentity: stateIdentity,
-    provenanceDigest: provenanceDigest,
-    contextDigest: contextDigest,
-    digest: digest)
 
 # ---------------------------------------------------------------------------
 # MaterializedCandidate — provider's claim (NOT trusted until verified)

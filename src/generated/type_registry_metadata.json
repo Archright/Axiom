@@ -22487,6 +22487,104 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "AuditInputId",
+      "module": "src/core/debt/debt_identity_digest.nim",
+      "name": "manifestInputId",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "AuditInputId",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "AuditRunId",
+      "module": "src/core/debt/debt_identity_digest.nim",
+      "name": "newAuditRunId",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "AuditRunId",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "ExecutionId",
+      "module": "src/core/debt/debt_identity_digest.nim",
+      "name": "newExecutionId",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ExecutionId",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "LineageId",
+      "module": "src/core/debt/debt_identity_digest.nim",
+      "name": "newLineageId",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "LineageId",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "ContentDigest",
+      "module": "src/core/debt/debt_identity_digest.nim",
+      "name": "policyArtifactDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ContentDigest",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "ContentDigest",
+      "module": "src/core/debt/debt_identity_digest.nim",
+      "name": "policyDecisionDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "ContentDigest",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/debt/debt_identity_digest.nim",
+      "name": "sha256Ref",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/core/debt/debt_observation.nim",
       "name": "appendObservation",
@@ -31616,6 +31714,76 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "CandidateEvidenceDigest",
+      "module": "src/core/identity/candidate_identity_digest.nim",
+      "name": "candidateEvidenceDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "CandidateEvidenceDigest",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "CandidateProvenance",
+      "module": "src/core/identity/candidate_identity_digest.nim",
+      "name": "candidateProvenance",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "CandidateProvenance",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "CandidateStateIdentity",
+      "module": "src/core/identity/candidate_identity_digest.nim",
+      "name": "candidateStateIdentity",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "CandidateStateIdentity",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/identity/candidate_identity_digest.nim",
+      "name": "changeDescriptorHash",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "VerificationContextIdentity",
+      "module": "src/core/identity/candidate_identity_digest.nim",
+      "name": "verificationContextIdentity",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "VerificationContextIdentity",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -46271,20 +46439,6 @@
     },
     {
       "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "List SchemaViolation",
-      "module": "src/core/schema/schema_utils.nim",
-      "name": "validateAll",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[SchemaViolation]",
-      "smtSort": "(Seq SchemaViolation)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": true,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/core/schema/schema_utils.nim",
@@ -46394,20 +46548,6 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "List SchemaViolation",
-      "module": "src/core/schema/schema_utils.nim",
-      "name": "validatePolicyConfig",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[SchemaViolation]",
-      "smtSort": "(Seq SchemaViolation)",
-      "typeCategory": "seq"
     },
     {
       "hasAxiomHint": true,
@@ -53249,7 +53389,7 @@
       "typeCategory": "string"
     },
     {
-      "hasAxiomHint": true,
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "String",
       "module": "src/core/text/text_utils.nim",
@@ -53263,7 +53403,7 @@
       "typeCategory": "string"
     },
     {
-      "hasAxiomHint": true,
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "Option int",
       "module": "src/core/text/text_utils.nim",
@@ -53278,7 +53418,7 @@
       "typeCategory": "option"
     },
     {
-      "hasAxiomHint": true,
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "String",
       "module": "src/core/text/text_utils.nim",
@@ -53306,7 +53446,7 @@
       "typeCategory": "string"
     },
     {
-      "hasAxiomHint": true,
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "List string",
       "module": "src/core/text/text_utils.nim",
@@ -72693,20 +72833,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "CandidateEvidenceDigest",
-      "module": "src/core/types/candidate_identity.nim",
-      "name": "candidateEvidenceDigest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "CandidateEvidenceDigest",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Result[CandidateEvidenceDigest, string]",
       "module": "src/core/types/candidate_identity.nim",
       "name": "candidateEvidenceDigestFromJson",
@@ -72722,20 +72848,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "CandidateProvenance",
-      "module": "src/core/types/candidate_identity.nim",
-      "name": "candidateProvenance",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "CandidateProvenance",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Result[CandidateProvenance, string]",
       "module": "src/core/types/candidate_identity.nim",
       "name": "candidateProvenanceFromJson",
@@ -72747,20 +72859,6 @@
       "returnType": "Result[CandidateProvenance, string]",
       "smtSort": "Int",
       "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "CandidateStateIdentity",
-      "module": "src/core/types/candidate_identity.nim",
-      "name": "candidateStateIdentity",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "CandidateStateIdentity",
-      "smtSort": "Int",
-      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -72791,20 +72889,6 @@
       "returnType": "Result[ChangeDescriptor, string]",
       "smtSort": "Int",
       "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/types/candidate_identity.nim",
-      "name": "changeDescriptorHash",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
@@ -72946,20 +73030,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "JsonNode",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "VerificationContextIdentity",
-      "module": "src/core/types/candidate_identity.nim",
-      "name": "verificationContextIdentity",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "VerificationContextIdentity",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -73809,62 +73879,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "AuditInputId",
-      "module": "src/core/types/debt_types.nim",
-      "name": "manifestInputId",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "AuditInputId",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "AuditRunId",
-      "module": "src/core/types/debt_types.nim",
-      "name": "newAuditRunId",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "AuditRunId",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "ExecutionId",
-      "module": "src/core/types/debt_types.nim",
-      "name": "newExecutionId",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "ExecutionId",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "LineageId",
-      "module": "src/core/types/debt_types.nim",
-      "name": "newLineageId",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "LineageId",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/core/types/debt_types.nim",
       "name": "observationIdentity",
@@ -73950,34 +73964,6 @@
       "returnType": "Option[EventId]",
       "smtSort": "(Option EventId)",
       "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "ContentDigest",
-      "module": "src/core/types/debt_types.nim",
-      "name": "policyArtifactDigest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "ContentDigest",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "ContentDigest",
-      "module": "src/core/types/debt_types.nim",
-      "name": "policyDecisionDigest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "ContentDigest",
-      "smtSort": "Int",
-      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -74111,20 +74097,6 @@
       "leanType": "String",
       "module": "src/core/types/debt_types.nim",
       "name": "raw",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/types/debt_types.nim",
-      "name": "sha256Ref",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -112931,64 +112903,6 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/analyzer/types.nim",
-      "name": "`$`",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/analyzer/types.nim",
-      "name": "`$`",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/verification/analyzer/types.nim",
-      "name": "`==`",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/verification/analyzer/types.nim",
-      "name": "`==`",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,

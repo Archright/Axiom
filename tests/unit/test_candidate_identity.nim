@@ -1,6 +1,7 @@
 import std/[unittest, os, tempfiles]
 import core/crypto/hash_kernel
 import core/types/candidate_identity
+import core/identity/candidate_identity_digest
 import core/results
 
 ## Unit tests for candidate_identity.nim (ADR-0020 Phase 1).

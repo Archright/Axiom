@@ -17,12 +17,10 @@ export cst_node
 import core/schema/cst_syntax_stats
 export cst_syntax_stats
 
-# ── Distinct Types (Semantic Safety) ─────────────────────────────────────────
+from core/types/certificate_types import FilePath
+export FilePath
 
-type
-  FilePath* = distinct string
-    ## Semantic wrapper for file system paths.
-    ## Prevents accidental confusion with raw strings.
+# ── Distinct Types (Semantic Safety) ─────────────────────────────────────────
 
 func `$`*(p: FilePath): string {.raises: [].} =
   string(p)

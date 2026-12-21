@@ -3,12 +3,12 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-21T13:23:17+09:00",
-  "total_violations": 297,
-  "unique_identities": 292,
+  "created": "2026-12-21T14:13:21+09:00",
+  "total_violations": 288,
+  "unique_identities": 283,
   "by_severity": {
-    "warning": 269,
-    "error": 28
+    "warning": 266,
+    "error": 22
   },
   "violations": [
     {
@@ -44,74 +44,6 @@
         "occurrences": 1
       },
       "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/parsers/pnode_nav.nim::hasInfixOperatorP; src/core/parsers/pred.nim::hasInfixOperator"
-    },
-    {
-      "id": "05f19b2513b7cc7d8db4d10638313a6105d28220fce9cdb96521f3bd69b66a13",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/core/schema/schema_utils.nim",
-      "subject": "duplicate:src/core/schema/schema_utils.nim::validateAll; src/core/schema/schema_utils_runtime.nim::validateAll",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/schema/schema_utils.nim::validateAll; src/core/schema/schema_utils_runtime.nim::validateAll"
-    },
-    {
-      "id": "3ef8234b3e52553dcc5d35beb415b6e038f97842de4a0f455ee6ef27ec76592a",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/core/schema/schema_utils.nim",
-      "subject": "duplicate:src/core/schema/schema_utils.nim::validatePolicyConfig; src/core/schema/schema_utils_runtime.nim::validatePolicyConfig",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/schema/schema_utils.nim::validatePolicyConfig; src/core/schema/schema_utils_runtime.nim::validatePolicyConfig"
-    },
-    {
-      "id": "a0a9899de76b9eb6785214da47224e43ddd16013bccaea3ffd582deee0413042",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/core/text/text_utils.nim",
-      "subject": "duplicate:src/core/text/text_utils.nim::sanitizeToken; src/core/utils/text_utils.nim::sanitizeToken",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/text/text_utils.nim::sanitizeToken; src/core/utils/text_utils.nim::sanitizeToken"
-    },
-    {
-      "id": "3d6a1cda0b72bd4eb3c4969c9fff5562d11a3056fd0030a72bb7b97ccc81f6ad",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/core/text/text_utils.nim",
-      "subject": "duplicate:src/core/text/text_utils.nim::tokenizeLowered; src/core/utils/text_utils.nim::tokenizeLowered",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/text/text_utils.nim::tokenizeLowered; src/core/utils/text_utils.nim::tokenizeLowered"
     },
     {
       "id": "3bc6d4598bb7a06a3148f18d75fa2943edaba36ba0d62aa83241a4609f9351a0",
@@ -384,40 +316,6 @@
         "occurrences": 1
       },
       "detail": "[safety-forbidden-patterns] src/gate/self_ref_detect.nim:60 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, or a guard that dispatches to a main procedure."
-    },
-    {
-      "id": "69eb8df1fc82901ade1f32c5cd691da31914855254ad560dac5f9b8058d25579",
-      "rule": "SOC-leaf-module-imports",
-      "family": "soc-leaf-module-imports",
-      "file": "src/core/types/candidate_identity.nim",
-      "subject": "leaf-imports",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "imported_non_stdlib_modules",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "imports",
-        "occurrences": 1
-      },
-      "detail": "[soc-leaf-module-imports] src/core/types/candidate_identity.nim: leaf type module must not import non-stdlib modules. Found: core/crypto/hash_kernel, core/results"
-    },
-    {
-      "id": "318c47ef7eb5aa67da4b44c4969c3a11e8b87e55271888dcfd76227e255f9421",
-      "rule": "SOC-leaf-module-imports",
-      "family": "soc-leaf-module-imports",
-      "file": "src/core/types/debt_types.nim",
-      "subject": "leaf-imports",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "imported_non_stdlib_modules",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "imports",
-        "occurrences": 1
-      },
-      "detail": "[soc-leaf-module-imports] src/core/types/debt_types.nim: leaf type module must not import non-stdlib modules. Found: checksums/sha2"
     },
     {
       "id": "3c3d088b2911eb29bebb0d78d312bab01143d01aca82bd47f92b9ef550306335",
@@ -1239,13 +1137,13 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "exported_function_count",
-        "observed": 55.0,
+        "observed": 48.0,
         "threshold": 20.0,
         "direction": "higher_is_worse",
         "unit": "functions",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/core/types/debt_types.nim has 55 exported functions (layer core max 20)"
+      "detail": "[soc-surface-area] src/core/types/debt_types.nim has 48 exported functions (layer core max 20)"
     },
     {
       "id": "c216e13d34d7397f41542fb1db32c578e263c2ac6aa35effa4e881cacb4a1e9c",
@@ -3137,12 +3035,12 @@
       "anchor_count": 1,
       "measurement": {
         "metric": "case_branches_without_registry",
-        "observed": 33.0,
+        "observed": 27.0,
         "direction": "higher_is_worse",
         "unit": "branches",
         "occurrences": 1
       },
-      "detail": "[solid-ocp] src/core/schema/schema_utils.nim has 33 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
+      "detail": "[solid-ocp] src/core/schema/schema_utils.nim has 27 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "6229a55398cd854963c565e56fe0a85a8cf3aaf2b8d667dddb13d72ba4ef8b8c",
@@ -4897,42 +4795,6 @@
       "detail": "[ssot-type-duplication] Type 'VfsHandle' defined with identical structure in 3 files: src/core/gate/flat_vfs.nim, src/gate/gate_run_context.nim, src/gate/utils/gate_macros.nim"
     },
     {
-      "id": "e1ff418cff549d7a5ca47b17ebe9b362c7efbc80251ca55f5f5d885dce295fd9",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/gate/gate_vfs.nim",
-      "subject": "type:SubprocessResult",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 0.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SubprocessResult' defined with identical structure in 2 files: src/core/gate/gate_vfs.nim, src/core/gate/hermetic_sandbox.nim"
-    },
-    {
-      "id": "1748938f3781b24a9c9c0257286e3e51ad7a4b3c45e5f411f8cd50de6a03f43f",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/schema/cst_schema.nim",
-      "subject": "type:FilePath",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 0.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'FilePath' defined with identical structure in 4 files: src/core/schema/cst_schema.nim, src/core/schema/io_schema.nim, src/core/types/certificate_types.nim, src/policy/types.nim"
-    },
-    {
       "id": "c6ada3085719b7e79c8bdd314221482821ee8fe2d2c321373849d0494de080dc",
       "rule": "SSOT-type-duplication",
       "family": "ssot-type-duplication",
@@ -4948,25 +4810,7 @@
         "unit": "files",
         "occurrences": 1
       },
-      "detail": "[ssot-type-duplication] Type 'NodeId' defined with identical structure in 3 files: src/core/topology/symbol_interning.nim, src/core/trusted/verification_model_types.nim, src/verification/analyzer/types.nim"
-    },
-    {
-      "id": "b3bfce9cbcec8c8470c45bf46c2d1a814c79431f9e407db2b3a86d88fd06a21e",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/topology/symbol_interning.nim",
-      "subject": "type:SymbolId",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 0.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'SymbolId' defined with identical structure in 2 files: src/core/topology/symbol_interning.nim, src/verification/analyzer/types.nim"
+      "detail": "[ssot-type-duplication] Type 'NodeId' defined with identical structure in 2 files: src/core/topology/symbol_interning.nim, src/core/trusted/verification_model_types.nim"
     },
     {
       "id": "c19a03a2e9c512793ba4acc2855fa32de1d951f291f87a5b79a05fb04a18bb04",

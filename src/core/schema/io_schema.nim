@@ -6,6 +6,8 @@ import std/json
 import std/tables
 import std/times
 import core/types/results
+from core/types/certificate_types import FilePath
+export FilePath
 type
   ProcessExitCode* = distinct int
     ## Exit code from a subprocess. Distinct from raw int to prevent
@@ -13,9 +15,6 @@ type
 
   DurationMs* = distinct int64
     ## Duration in milliseconds. Prevents mixing with raw int64.
-
-  FilePath* = distinct string
-    ## Filesystem path. Prevents accidental string concatenation.
 
   CommandString* = distinct string
     ## A shell command string. Prevents mixing with file paths or args.

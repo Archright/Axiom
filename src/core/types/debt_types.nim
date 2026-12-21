@@ -4,7 +4,6 @@
 ## category extraction from {.axiomDebt.} pragmas.
 
 import std/[strutils, options, typetraits]
-import checksums/sha2
 
 type
   DebtKind* = enum
@@ -244,9 +243,8 @@ func quirkOwnershipToStr*(q: QuirkOwnership): string {.raises: [].} =
 #   CandidateId   — rule-independent, snapshot-independent fingerprint/lineage
 # ---------------------------------------------------------------------------
 
-func sha256Ref*(prefix, payload: string): string {.raises: [].} =
-  ## ``"sha256:" & hex(secureHash(payload))`` — canonical content digest.
-  "sha256:" & $Sha_256.secureHash(prefix & payload)
+## Digest constructors (sha256Ref and the typed identity factories) live in
+## core/debt/debt_identity_digest; this leaf type module stays hash-free.
 
 func isValidSha256Ref*(s: string): bool {.raises: [].} =
   ## True iff ``s`` is exactly ``sha256:`` followed by 64 lowercase hex chars.
@@ -328,24 +326,6 @@ func parseCandidateId*(s: string): Option[CandidateId] {.raises: [].} =
 
 func parseAuditInputId*(s: string): Option[AuditInputId] {.raises: [].} =
   if isValidSha256Ref(s): some(AuditInputId(s)) else: none(AuditInputId)
-
-func newExecutionId*(parentExecution, toolchain, config, inputArtifacts, params: string): ExecutionId {.raises: [].} =
-  ## Content-addressed execution identity: changing any execution parameter
-  ## (e.g. Z3 timeout 5s vs 30s) yields a different ExecutionId, while the same
-  ## logical verification lineage may still share a LineageId (replayability).
-  ExecutionId(sha256Ref("exec:",
-    parentExecution & "\x1e" & toolchain & "\x1e" & config & "\x1e" &
-      inputArtifacts & "\x1e" & params))
-
-func newLineageId*(logicalSubject: string): LineageId {.raises: [].} =
-  LineageId(sha256Ref("lineage:", logicalSubject))
-
-func newAuditRunId*(inputId: AuditInputId; executionAttemptOrdinal: int; nonce: string): AuditRunId {.raises: [].} =
-  ## AuditRunId identifies the *execution*, not the outcome: it is derived from
-  ## the content-addressed input + a deterministic attempt ordinal + nonce.
-  ## startedAt / wall-clock metadata are excluded so the same input yields an
-  ## auditable, replayable run identity (I10).
-  AuditRunId(sha256Ref("run:", raw(inputId) & "\x1e" & $executionAttemptOrdinal & "\x1e" & nonce))
 
 # ---------------------------------------------------------------------------
 # Phase 2/5 — Integrity policy model. A Pattern is NOT a Debt; it is promoted
@@ -497,9 +477,6 @@ func canonicalizeManifest*(m: AuditInputManifest): string {.raises: [].} =
     raw(m.policyDigest) & "\x1e" &
     m.toolchainContext
 
-func manifestInputId*(m: AuditInputManifest): AuditInputId {.raises: [].} =
-  AuditInputId(sha256Ref("AuditInput:", canonicalizeManifest(m)))
-
 # ---------------------------------------------------------------------------
 # Phase 3 — EvidenceCollector interface. Static, runtime and external evidence
 # all feed through one interface so Layer-3 runtime/proof correlation is a
@@ -567,22 +544,6 @@ func integrityPolicyVerdictToStr*(v: IntegrityPolicyVerdict): string {.raises: [
   of ipvWarning:    "WARN"
   of ipvViolation:  "VIOLATION"
   of ipvUnverified: "UNVERIFIED"
-
-func policyArtifactDigest*(body, classifierVersion, taxonomyVersion, normalizationVersion: string): ContentDigest {.raises: [].} =
-  ## policyDigest = H(canonical(PolicyArtifact)) — body 뿐 아니라 모든
-  ## semantic 메타를 봉합(gam classifierVersion 버전 변경도 digest 변화). (v3#5)
-  ContentDigest(sha256Ref("PolicyArtifact:",
-    body & "\x1e" & classifierVersion & "\x1e" &
-      taxonomyVersion & "\x1e" & normalizationVersion))
-
-func policyDecisionDigest*(candidateId, evidenceRoot, policyDigest: string;
-                           verdict: IntegrityPolicyVerdict; rationale: string): ContentDigest {.raises: [].} =
-  ## decisionId = H(canonical(PolicyDecision-relevant-fields)). execution/runtime
-  ## metadata(decisionId/recordedAt/auditRunId/auditSequence) 제외 → 동일
-  ## evidence+policy 는 재사용 가능한 artifact. (v4-10)
-  ContentDigest(sha256Ref("PolicyDecision:",
-    candidateId & "\x1e" & evidenceRoot & "\x1e" & policyDigest & "\x1e" &
-      integrityPolicyVerdictToStr(verdict) & "\x1e" & rationale))
 
 const
   I12ProjectionDeterminism* =
