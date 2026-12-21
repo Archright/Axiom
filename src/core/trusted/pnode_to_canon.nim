@@ -28,96 +28,96 @@ func toCanonKind(nk: TNodeKind): CanonKind =
   ## PNode (TNodeKind) → CanonKind. Deliberately parallel to
   ## canonical_ast.nim::nimKindToCanon so both frontends converge on the same
   ## discriminators. Unmapped kinds land on ckUnknown, mirroring toCanon.
-  case nk
-  of nkEmpty:            ckEmpty
-  of nkIdent:            ckIdent
-  of nkSym:              ckSym
-  of nkCharLit:          ckCharLit
-  of nkIntLit..nkInt64Lit: CanonKind(ord(ckIntLit) + ord(nk) - ord(nkIntLit))
-  of nkUIntLit..nkUInt64Lit: CanonKind(ord(ckUIntLit) + ord(nk) - ord(nkUIntLit))
-  of nkFloatLit..nkFloat128Lit: CanonKind(ord(ckFloatLit) + ord(nk) - ord(nkFloatLit))
-  of nkStrLit:           ckStrLit
-  of nkRStrLit:          ckRStrLit
-  of nkTripleStrLit:     ckTripleStrLit
-  of nkNilLit:           ckNilLit
-  of nkCommand:          ckCommand
-  of nkCall:             ckCall
-  of nkInfix:            ckInfix
-  of nkPrefix:           ckPrefix
-  of nkPostfix:          ckPostfix
-  of nkExprEqExpr:       ckExprEqExpr
-  of nkExprColonExpr:    ckExprColonExpr
-  of nkIdentDefs:        ckIdentDefs
-  of nkVarTuple:         ckVarTuple
-  of nkPar:              ckPar
-  of nkObjConstr:        ckObjConstr
-  of nkCurly:            ckCurly
-  of nkCurlyExpr:        ckCurlyExpr
-  of nkBracket:          ckBracket
-  of nkBracketExpr:      ckBracketExpr
-  of nkPragmaExpr:       ckPragmaExpr
-  of nkRange:            ckRange
-  of nkDotExpr:          ckDotExpr
-  of nkIfExpr:           ckIfExpr
-  of nkElifBranch:       ckElifBranch
-  of nkElse:             ckElse
-  of nkElifExpr:         ckElifExpr
-  of nkElseExpr:         ckElseExpr
-  of nkLambda:           ckLambda
-  of nkDo:               ckDo
-  of nkClosedSymChoice:  ckClosedSymChoice
-  of nkOpenSymChoice:    ckOpenSymChoice
-  of nkHiddenStdConv:    ckHiddenStdConv
-  of nkHiddenSubConv:    ckHiddenSubConv
-  of nkConv:             ckConv
-  of nkCast:             ckCast
-  of nkStaticStmt:       ckStaticStmt
-  of nkProcDef:          ckProcDef
-  of nkFuncDef:          ckFuncDef
-  of nkMethodDef:        ckMethodDef
-  of nkConverterDef:     ckConverterDef
-  of nkMacroDef:         ckMacroDef
-  of nkTemplateDef:      ckTemplateDef
-  of nkIteratorDef:      ckIteratorDef
-  of nkOfBranch:         ckOfBranch
-  of nkExceptBranch:     ckExceptBranch
-  of nkIfStmt:           ckIfStmt
-  of nkWhenStmt:         ckWhenStmt
-  of nkForStmt:          ckForStmt
-  of nkParForStmt:       ckParForStmt
-  of nkWhileStmt:        ckWhileStmt
-  of nkCaseStmt:         ckCaseStmt
-  of nkVarSection:       ckVarSection
-  of nkLetSection:       ckLetSection
-  of nkConstSection:     ckConstSection
-  of nkConstDef:         ckConstDef
-  of nkTypeDef:          ckTypeDef
-  of nkYieldStmt:        ckYieldStmt
-  of nkDefer:            ckDefer
-  of nkTryStmt:          ckTryStmt
-  of nkFinally:          ckFinally
-  of nkRaiseStmt:        ckRaiseStmt
-  of nkReturnStmt:       ckReturnStmt
-  of nkBreakStmt:        ckBreakStmt
-  of nkContinueStmt:     ckContinueStmt
-  of nkBlockStmt:        ckBlockStmt
-  of nkDiscardStmt:      ckDiscardStmt
-  of nkStmtList:         ckStmtList
-  of nkStmtListExpr:     ckStmtListExpr
-  of nkBlockExpr:        ckBlockExpr
-  of nkObjectTy:         ckObjectTy
-  of nkTupleTy:          ckTupleTy
-  of nkRefTy:            ckRefTy
-  of nkPtrTy:            ckPtrTy
-  of nkVarTy:            ckVarTy
-  of nkEnumTy:           ckEnumTy
-  of nkEnumFieldDef:     ckEnumFieldDef
-  of nkFormalParams:     ckFormalParams
-  of nkGenericParams:    ckGenericParams
-  of nkAsgn:             ckAsgn
-  of nkRecCase:          ckRecCase
-  of nkDistinctTy:       ckDistinctTy
-  of nkCommentStmt:      ckCommentStmt
+  # case-converted: nk
+  result = if nk == nkEmpty:            ckEmpty
+  elif nk == nkIdent:            ckIdent
+  elif nk == nkSym:              ckSym
+  elif nk == nkCharLit:          ckCharLit
+  elif nk in {nkIntLit..nkInt64Lit}: CanonKind(ord(ckIntLit) + ord(nk) - ord(nkIntLit))
+  elif nk in {nkUIntLit..nkUInt64Lit}: CanonKind(ord(ckUIntLit) + ord(nk) - ord(nkUIntLit))
+  elif nk in {nkFloatLit..nkFloat128Lit}: CanonKind(ord(ckFloatLit) + ord(nk) - ord(nkFloatLit))
+  elif nk == nkStrLit:           ckStrLit
+  elif nk == nkRStrLit:          ckRStrLit
+  elif nk == nkTripleStrLit:     ckTripleStrLit
+  elif nk == nkNilLit:           ckNilLit
+  elif nk == nkCommand:          ckCommand
+  elif nk == nkCall:             ckCall
+  elif nk == nkInfix:            ckInfix
+  elif nk == nkPrefix:           ckPrefix
+  elif nk == nkPostfix:          ckPostfix
+  elif nk == nkExprEqExpr:       ckExprEqExpr
+  elif nk == nkExprColonExpr:    ckExprColonExpr
+  elif nk == nkIdentDefs:        ckIdentDefs
+  elif nk == nkVarTuple:         ckVarTuple
+  elif nk == nkPar:              ckPar
+  elif nk == nkObjConstr:        ckObjConstr
+  elif nk == nkCurly:            ckCurly
+  elif nk == nkCurlyExpr:        ckCurlyExpr
+  elif nk == nkBracket:          ckBracket
+  elif nk == nkBracketExpr:      ckBracketExpr
+  elif nk == nkPragmaExpr:       ckPragmaExpr
+  elif nk == nkRange:            ckRange
+  elif nk == nkDotExpr:          ckDotExpr
+  elif nk == nkIfExpr:           ckIfExpr
+  elif nk == nkElifBranch:       ckElifBranch
+  elif nk == nkElse:             ckElse
+  elif nk == nkElifExpr:         ckElifExpr
+  elif nk == nkElseExpr:         ckElseExpr
+  elif nk == nkLambda:           ckLambda
+  elif nk == nkDo:               ckDo
+  elif nk == nkClosedSymChoice:  ckClosedSymChoice
+  elif nk == nkOpenSymChoice:    ckOpenSymChoice
+  elif nk == nkHiddenStdConv:    ckHiddenStdConv
+  elif nk == nkHiddenSubConv:    ckHiddenSubConv
+  elif nk == nkConv:             ckConv
+  elif nk == nkCast:             ckCast
+  elif nk == nkStaticStmt:       ckStaticStmt
+  elif nk == nkProcDef:          ckProcDef
+  elif nk == nkFuncDef:          ckFuncDef
+  elif nk == nkMethodDef:        ckMethodDef
+  elif nk == nkConverterDef:     ckConverterDef
+  elif nk == nkMacroDef:         ckMacroDef
+  elif nk == nkTemplateDef:      ckTemplateDef
+  elif nk == nkIteratorDef:      ckIteratorDef
+  elif nk == nkOfBranch:         ckOfBranch
+  elif nk == nkExceptBranch:     ckExceptBranch
+  elif nk == nkIfStmt:           ckIfStmt
+  elif nk == nkWhenStmt:         ckWhenStmt
+  elif nk == nkForStmt:          ckForStmt
+  elif nk == nkParForStmt:       ckParForStmt
+  elif nk == nkWhileStmt:        ckWhileStmt
+  elif nk == nkCaseStmt:         ckCaseStmt
+  elif nk == nkVarSection:       ckVarSection
+  elif nk == nkLetSection:       ckLetSection
+  elif nk == nkConstSection:     ckConstSection
+  elif nk == nkConstDef:         ckConstDef
+  elif nk == nkTypeDef:          ckTypeDef
+  elif nk == nkYieldStmt:        ckYieldStmt
+  elif nk == nkDefer:            ckDefer
+  elif nk == nkTryStmt:          ckTryStmt
+  elif nk == nkFinally:          ckFinally
+  elif nk == nkRaiseStmt:        ckRaiseStmt
+  elif nk == nkReturnStmt:       ckReturnStmt
+  elif nk == nkBreakStmt:        ckBreakStmt
+  elif nk == nkContinueStmt:     ckContinueStmt
+  elif nk == nkBlockStmt:        ckBlockStmt
+  elif nk == nkDiscardStmt:      ckDiscardStmt
+  elif nk == nkStmtList:         ckStmtList
+  elif nk == nkStmtListExpr:     ckStmtListExpr
+  elif nk == nkBlockExpr:        ckBlockExpr
+  elif nk == nkObjectTy:         ckObjectTy
+  elif nk == nkTupleTy:          ckTupleTy
+  elif nk == nkRefTy:            ckRefTy
+  elif nk == nkPtrTy:            ckPtrTy
+  elif nk == nkVarTy:            ckVarTy
+  elif nk == nkEnumTy:           ckEnumTy
+  elif nk == nkEnumFieldDef:     ckEnumFieldDef
+  elif nk == nkFormalParams:     ckFormalParams
+  elif nk == nkGenericParams:    ckGenericParams
+  elif nk == nkAsgn:             ckAsgn
+  elif nk == nkRecCase:          ckRecCase
+  elif nk == nkDistinctTy:       ckDistinctTy
+  elif nk == nkCommentStmt:      ckCommentStmt
   else:                  ckUnknown
 
 func pnodeToCanon*(n: PNode): CanonNode {.raises: [].} =
@@ -130,20 +130,20 @@ func pnodeToCanon*(n: PNode): CanonNode {.raises: [].} =
   ## sourceSpanRef stays empty on this path; it is provenance-only by contract
   ## (docs/spec/canonical_ast_identity.md) and never part of identity.
   result.kind = toCanonKind(n.kind)
-  case n.kind
-  of nkIdent:
+  # case-converted: n.kind
+  if n.kind == nkIdent:
     result.name = n.ident.s
     result.strVal = n.ident.s
-  of nkSym:
+  elif n.kind == nkSym:
     result.name = n.sym.name.s
     result.strVal = n.sym.name.s
-  of nkStrLit, nkRStrLit, nkTripleStrLit:
+  elif n.kind in {nkStrLit, nkRStrLit, nkTripleStrLit}:
     result.strVal = n.strVal
-  of nkCharLit:
+  elif n.kind == nkCharLit:
     result.intVal = n.intVal
-  of nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit:
+  elif n.kind in {nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit}:
     result.intVal = n.intVal
-  of nkFloatLit..nkFloat128Lit:
+  elif n.kind in {nkFloatLit..nkFloat128Lit}:
     result.floatVal = n.floatVal
   else:
     discard
@@ -178,10 +178,10 @@ func findFuncDefP*(root: PNode; procName, paramTypeHint: string): PNode =
       var nameText = ""
       let head = n[0]
       if not head.isNil:
-        case head.kind
-        of nkIdent: nameText = head.ident.s
-        of nkSym: nameText = head.sym.name.s
-        of nkPostfix:
+        # case-converted: head.kind
+        if head.kind == nkIdent: nameText = head.ident.s
+        elif head.kind == nkSym: nameText = head.sym.name.s
+        elif head.kind == nkPostfix:
           if head.len > 1 and not head[1].isNil and head[1].kind == nkIdent:
             nameText = head[1].ident.s
         else: discard

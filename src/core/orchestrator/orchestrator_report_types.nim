@@ -153,26 +153,26 @@ func hasVerifiedReuseBasis*(row: OrchestrationNodeReport): bool {.raises: [].} =
 
 ## Node Failure Reason.
 func nodeFailureReason*(status: OrchestrationNodeStatus): string {.raises: [], axiom: ["(assert (and orchestrationVerified orchestrationProofFailed orchestrationVacuousContradiction orchestrationTimedOut orchestrationBlocked orchestrationPreSievedUnverifiable orchestrationSkippedByTheory orchestrationNotVerifiable orchestrationNoObligation))", "orchestrationVerified ∧ orchestrationProofFailed ∧ orchestrationVacuousContradiction ∧ orchestrationTimedOut ∧ orchestrationBlocked ∧ orchestrationPreSievedUnverifiable ∧ orchestrationSkippedByTheory ∧ orchestrationNotVerifiable ∧ orchestrationNoObligation"].} =
-  case status
-  of orchestrationVerified:
+  # case-converted: status
+  result = if status == orchestrationVerified:
     ""
-  of orchestrationInductiveValid:
+  elif status == orchestrationInductiveValid:
     "inductive_valid"
-  of orchestrationProofFailed:
+  elif status == orchestrationProofFailed:
     "proof_failed"
-  of orchestrationVacuousContradiction:
+  elif status == orchestrationVacuousContradiction:
     "vacuous_contradiction"
-  of orchestrationTimedOut:
+  elif status == orchestrationTimedOut:
     "timeout"
-  of orchestrationBlocked:
+  elif status == orchestrationBlocked:
     "blocked"
-  of orchestrationPreSievedUnverifiable:
+  elif status == orchestrationPreSievedUnverifiable:
     "pre_sieved_unverifiable"
-  of orchestrationSkippedByTheory:
+  elif status == orchestrationSkippedByTheory:
     "skipped_by_theory"
-  of orchestrationNotVerifiable:
+  elif status == orchestrationNotVerifiable:
     "not_verifiable"
-  of orchestrationNoObligation:
+  else:
     "no_obligation"
 
 {.pop.}

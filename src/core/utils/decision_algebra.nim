@@ -106,11 +106,11 @@ type
 func decideState*(critical: bool, st: InvariantState): StateDecision =
   ## THE single invariant-state mapping. The §3 table quoted above is its
   ## implementation; nothing else in the codebase maps a state to a decision.
-  case st
-  of stPass:
+  # case-converted: st
+  result = if st == stPass:
     StateDecision(verdict: VerdictGo, outcome: OutcomeContinue,
                   failureCategory: CategoryNone)
-  of stFail:
+  elif st == stFail:
     if critical:
       # failureCategory is the invariant's declared failure domain, filled in
       # by the aggregation below — the state alone does not name a domain.
@@ -119,7 +119,7 @@ func decideState*(critical: bool, st: InvariantState): StateDecision =
     else:
       StateDecision(verdict: VerdictConditionalGo, outcome: OutcomeContinue,
                     failureCategory: CategoryNone)
-  of stUnknown, stNotRun:
+  else:
     # A critical invariant that was never established has exactly ONE verdict:
     # NO-GO. §3 states `NO-GO ⟺ ∃ critical ∈ {FAIL, UNKNOWN}` — UNKNOWN is a
     # member of that set, so treating it as anything weaker (CONDITIONAL GO) or
@@ -140,11 +140,11 @@ func decideStateToken*(critical: bool, token: string): StateDecision =
   ## Token adapter for surfaces that carry a state as a string rather than as
   ## InvariantState. An unrecognised token is read as not-established (the
   ## fail-closed reading of §4), never as PASS.
-  case token
-  of "PASS": decideState(critical, stPass)
-  of "FAIL": decideState(critical, stFail)
-  of "UNKNOWN": decideState(critical, stUnknown)
-  of "NOT_RUN": decideState(critical, stNotRun)
+  # case-converted: token
+  result = if token == "PASS": decideState(critical, stPass)
+  elif token == "FAIL": decideState(critical, stFail)
+  elif token == "UNKNOWN": decideState(critical, stUnknown)
+  elif token == "NOT_RUN": decideState(critical, stNotRun)
   else: decideState(critical, stNotRun)
 
 func decideTokens*(statuses: seq[StatusToken]): DecisionAggregate =
@@ -237,8 +237,8 @@ func canonicalJson*(n: JsonNode): string =
   ## Keys sorted, compact, no whitespace. Deterministic.
   if n == nil:
     return "null"
-  case n.kind
-  of JObject:
+  # case-converted: n.kind
+  if n.kind == JObject:
     var keys: seq[string] = @[]
     for k in n.keys:
       keys.add(k)
@@ -260,20 +260,20 @@ func canonicalJson*(n: JsonNode): string =
         discard  # keys originate from n.keys, so this is unreachable in practice
       parts.add(escapeJson(k) & ":" & canonicalJson(child))
     result = "{" & parts.join(",") & "}"
-  of JArray:
+  elif n.kind == JArray:
     var parts: seq[string] = @[]
     for it in n.items:
       parts.add(canonicalJson(it))
     result = "[" & parts.join(",") & "]"
-  of JString:
+  elif n.kind == JString:
     result = escapeJson(n.getStr())
-  of JInt:
+  elif n.kind == JInt:
     result = $n.getInt()
-  of JFloat:
+  elif n.kind == JFloat:
     result = $n.getFloat()
-  of JBool:
+  elif n.kind == JBool:
     result = if n.getBool(): "true" else: "false"
-  of JNull:
+  elif n.kind == JNull:
     result = "null"
 
 func canonicalSha256*(n: JsonNode): string =

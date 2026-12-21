@@ -300,8 +300,8 @@ proc pollL2GatesWithTimeout*(
     let effectiveTimeoutMs = context.loadGateSla(gateId)
     when defined(posix):
       let ws = peekWaitStatus(rg.process)
-      case ws.kind
-      of wskRunning:
+      # case-converted: ws.kind
+      if ws.kind == wskRunning:
         if (getTime() - rg.startTime).inMilliseconds > effectiveTimeoutMs:
           var timeoutOutput = ""
           try:
@@ -325,7 +325,7 @@ proc pollL2GatesWithTimeout*(
           stderr.flushFile()
         else:
           stillRunning.add(rg)
-      of wskExited:
+      elif ws.kind == wskExited:
         var capturedOutput = ""
         try:
           capturedOutput = rg.process.outputStream.readAll()
@@ -362,7 +362,7 @@ proc pollL2GatesWithTimeout*(
               status: grsFailed, elapsedMs: duration.inMilliseconds.int,
               failCategory: failCat, failReason: failReason))
         stderr.flushFile()
-      of wskSignalKilled:
+      elif ws.kind == wskSignalKilled:
         var capturedOutput = ""
         try: capturedOutput = rg.process.outputStream.readAll()
         except CatchableError: discard  # axiom:best-effort(ioboundary catch)
@@ -684,12 +684,11 @@ proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
   # Deterministic change-set: a real commit operates on staged files, while a
   # --dry-run inspects the unstaged working tree (what would be committed next).
   let changedFiles = if forCommit: snap.stagedFiles else: snap.unstagedFiles
-  let stageName = case stage
-    of gsPreCommit: "pre-commit"
-    of gsPrePush: "pre-push"
-    of gsManual: "manual"
-    of gsCI: "ci"
-    of gsAnyCi: "ci"
+  let stageName =
+    if stage == gsPreCommit: "pre-commit"
+    elif stage == gsPrePush: "pre-push"
+    elif stage == gsManual: "manual"
+    else: "ci"
   var telemetry = initTelemetry(initContext(stageName, changedFiles.len, epoch))
   log.log(&"[GATE] HEAD: {snap.headShort()}  staged: {snap.stagedFiles.len}  unstaged: {snap.unstagedFiles.len}")
 
@@ -818,12 +817,11 @@ proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
 
   block createLedgerBlock:
     try:
-      let stageId = case stage
-        of gsPreCommit: 0'u8
-        of gsPrePush: 1'u8
-        of gsManual: 0'u8
-        of gsCI: 3'u8
-        of gsAnyCi: 3'u8
+      let stageId =
+        if stage == gsPreCommit: 0'u8
+        elif stage == gsPrePush: 1'u8
+        elif stage == gsManual: 0'u8
+        else: 3'u8
       let ledgerEntries = buildLedgerEntries(allGatesDefs, epoch, stage)
       createLedger(
         repoRoot,

@@ -37,14 +37,14 @@ func newCounterexampleValidator*(z3Path: string = "z3"; timeoutMs: int = 5000): 
   CounterexampleValidator(discharger: newObligationDischarger(z3Path, timeoutMs))
 
 func parseSolverStatus(s: string): SolverStatus {.raises: [].} =
-  case s
-  of "sosUnsat": solverUnsat
-  of "sosSat": solverSat
-  of "sosUnknown": solverUnknown
-  of "sosTimeout": solverTimeout
-  of "sosResourceLimit": solverTimeout
-  of "sosProcessError": solverUnknown
-  of "sosParseError": solverUnknown
+  # case-converted: s
+  result = if s == "sosUnsat": solverUnsat
+  elif s == "sosSat": solverSat
+  elif s == "sosUnknown": solverUnknown
+  elif s == "sosTimeout": solverTimeout
+  elif s == "sosResourceLimit": solverTimeout
+  elif s == "sosProcessError": solverUnknown
+  elif s == "sosParseError": solverUnknown
   else: solverUnknown
 
 func smtDeclarationsForModel(model: VerificationModel): string {.raises: [].} =
@@ -179,18 +179,15 @@ proc validateCounterexample*(validator: CounterexampleValidator; model: Verifica
     script.add("(assert " & constraint & ")\n")
   script.add("(check-sat)\n")
   let outcome = validator.discharger.discharge(script)
-  if outcome.passed:
+  result = if outcome.passed:
     cvSpurious
   else:
     let status = parseSolverStatus(outcome.solverStatus)
-    case status
-    of solverSat:
+    if status == solverSat:
       cvConfirmed
-    of solverTimeout, solverUnknown:
+    elif status in {solverTimeout, solverUnknown}:
       cvUnresolved
-    of solverUnsat:
-      cvSpurious
-    of solverVacuousContradiction:
+    else:
       cvSpurious
 
 func finalizeVerdict*(candidate: VerificationResult; verdict: CounterexampleVerdict): VerificationResult {.axiomDecision(
@@ -198,12 +195,12 @@ func finalizeVerdict*(candidate: VerificationResult; verdict: CounterexampleVerd
   reason = "P4 finalization: maps CounterexampleVerdict to VerificationResult; cvConfirmed promotes to vsDisproved (I3 invariant: DISPROVED iff solver SAT and validation passed), cvSpurious/cvUnresolved preserves rkCandidateCounterexample",
   adr = "docs/spec/cfg_contract_specification.md",
   introduced = "v32").} =
-  case verdict
-  of cvConfirmed:
+  # case-converted: verdict
+  if verdict == cvConfirmed:
     result = makeDisproved(smBMC, candidate.provenance, psBounded)
     result.model = candidate.model
     result.solverStatus = solverSat
-  of cvSpurious, cvUnresolved:
+  elif verdict in {cvSpurious, cvUnresolved}:
     result = candidate
     # Solver SAT is candidate input, not a verdict. Demotion withdraws the
     # SAT claim so downstream raw-SAT terminals cannot re-promote it.

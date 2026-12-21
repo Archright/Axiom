@@ -46,11 +46,11 @@ func classifyFailure*(exitCode: int, output: string):
   ## for gates that explicitly categorize their failures.
   let failLines = output.splitLines().filterIt("FAIL" in it)
   let reason = failLines.join("; ")
-  case exitCode
-  of 1: (fcValidation, reason)
-  of 2: (fcPermanent, reason)
-  of 128 + 6: (fcPermanent, "SIGABRT: " & reason)
-  of 128 + 11: (fcPermanent, "SIGSEGV: " & reason)
+  # case-converted: exitCode
+  if exitCode == 1: (fcValidation, reason)
+  elif exitCode == 2: (fcPermanent, reason)
+  elif exitCode == 128 + 6: (fcPermanent, "SIGABRT: " & reason)
+  elif exitCode == 128 + 11: (fcPermanent, "SIGSEGV: " & reason)
   else:
     # Check structured output markers for gates that explicitly categorize
     for line in output.splitLines():
@@ -99,9 +99,9 @@ func computeEnvHash*(deps: seq[EnvDependency];
   if deps.len == 0: return ""
   var parts: seq[string] = @[]
   for dep in deps:
-    let prefix = case dep.kind
-      of dkGitConfig: "git:"
-      of dkEnvVar: "env:"
+    let prefix =
+      if dep.kind == dkGitConfig: "git:"
+      else: "env:"
     let val = snapshot.values.getOrDefault(dep.key, "__AXIOM_MISSING__")
     parts.add(prefix & dep.key & "=" & val)
   if parts.len == 0: return ""
@@ -141,12 +141,11 @@ func buildLedgerEntries*(gates: seq[GateConfig]; epoch: int;
   ## Assemble ledger entry sequence for state ledger creation. Zero I/O.
   ## Deterministic: same inputs → same output (no timestamps, no randomness).
   let now = int64(epoch)
-  let stageId = case stage
-    of gsPreCommit: 0'u8   # lsPreCommit
-    of gsPrePush: 1'u8     # lsPrePush
-    of gsManual: 0'u8      # default to pre-commit
-    of gsCI: 3'u8          # lsCi
-    of gsAnyCi: 3'u8       # lsCi (same as gsCI)
+  let stageId =
+    if stage == gsPreCommit: 0'u8   # lsPreCommit
+    elif stage == gsPrePush: 1'u8     # lsPrePush
+    elif stage == gsManual: 0'u8      # default to pre-commit
+    else: 3'u8          # lsCi
   result = @[]
   for g in gates:
     if g.tier == 2:

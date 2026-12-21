@@ -53,8 +53,8 @@ func certificateWriteRejectionReason(node: JsonNode): string {.raises: [].} =
   if node{"status"}.kind != JString:
     return "certificate status field must be a JSON string"
   let status = node{"status"}.getStr()
-  case status
-  of "certGreen":
+  # case-converted: status
+  if status == "certGreen":
     if not node.hasKey("winningStrategy"):
       return "certificate status certGreen requires winningStrategy field"
     if node{"winningStrategy"}.kind != JString:
@@ -64,7 +64,7 @@ func certificateWriteRejectionReason(node: JsonNode): string {.raises: [].} =
     if not statusConsistentWithEvidence(node):
       return "certificate status certGreen requires dual (Z3 AND Lean) evidence"
     return ""
-  of "certVerifiedAxiom":
+  elif status == "certVerifiedAxiom":
     for fieldName in @["axiomId", "axiomVersion", "axiomHash"]:
       if not node.hasKey(fieldName):
         return "certificate status certVerifiedAxiom requires " & fieldName & " field"
@@ -82,7 +82,7 @@ func certificateWriteRejectionReason(node: JsonNode): string {.raises: [].} =
     if not verifyAxiomHash(axiomId, axiomHash):
       return "certificate status certVerifiedAxiom has invalid axiomHash"
     return ""
-  of "certLeanVerified":
+  elif status == "certLeanVerified":
     # Lean-kernel verification (vtLeanOnly / vtUfAbstract tier). Requires the
     # content-addressable identity fields so the certificate is auditable.
     for fieldName in @["modulePath", "functionName", "fingerprint", "sourceHash"]:
@@ -95,7 +95,7 @@ func certificateWriteRejectionReason(node: JsonNode): string {.raises: [].} =
     if node{"sourceHash"}.getStr().len == 0:
       return "certificate status certLeanVerified requires non-empty sourceHash"
     return ""
-  of "certZ3Verified":
+  elif status == "certZ3Verified":
     # Z3-only verification (vtZ3Only tier, two_phase_verification.md:126).
     # P0: a Z3-only certificate is an honest, documentable terminal state —
     # it is never certGreen and never VKD-admissible, but it IS a writable
@@ -111,7 +111,7 @@ func certificateWriteRejectionReason(node: JsonNode): string {.raises: [].} =
     if node{"sourceHash"}.getStr().len == 0:
       return "certificate status certZ3Verified requires non-empty sourceHash"
     return ""
-  of "certNoObligation":
+  elif status == "certNoObligation":
     # No semantic obligation — normal proof-pipeline termination. Not a genuine
     # verification (excluded from VKD admission), but a valid, writable terminal
     # state distinct from certYellow (incomplete/failure).
@@ -126,12 +126,12 @@ func validateCertGreenWritable*(node: JsonNode): bool {.raises: [].} =
 ## Mirrors validateCertGreenWritable for the typed domain model.
 # @axiom-hint: lean="cert.status != certGreen → true" smt="(assert true)"
 func functionCertificateWriteRejectionReason(cert: FunctionCertificate): string {.raises: [].} =
-  case cert.status
-  of certGreen:
+  # case-converted: cert.status
+  if cert.status == certGreen:
     if cert.winningStrategy.len == 0:
       return "certificate status certGreen requires non-empty winningStrategy"
     return ""
-  of certVerifiedAxiom:
+  elif cert.status == certVerifiedAxiom:
     if cert.axiomId.len == 0:
       return "certificate status certVerifiedAxiom requires non-empty axiomId"
     if cert.axiomVersion.len == 0:
@@ -141,13 +141,13 @@ func functionCertificateWriteRejectionReason(cert: FunctionCertificate): string 
     if not verifyAxiomHash(cert.axiomId, cert.axiomHash):
       return "certificate status certVerifiedAxiom has invalid axiomHash"
     return ""
-  of certLeanVerified:
+  elif cert.status == certLeanVerified:
     if cert.fingerprint.len == 0:
       return "certificate status certLeanVerified requires non-empty fingerprint"
     if cert.functionName.len == 0:
       return "certificate status certLeanVerified requires non-empty functionName"
     return ""
-  of certZ3Verified:
+  elif cert.status == certZ3Verified:
     # Z3-only tier — honest, writable, never VKD-admissible (mirror of the
     # JSON hard-gate above).
     if cert.fingerprint.len == 0:
@@ -155,7 +155,7 @@ func functionCertificateWriteRejectionReason(cert: FunctionCertificate): string 
     if cert.functionName.len == 0:
       return "certificate status certZ3Verified requires non-empty functionName"
     return ""
-  of certNoObligation:
+  elif cert.status == certNoObligation:
     return ""
   else:
     return "certificate status must be certGreen or certVerifiedAxiom, got: " & $cert.status

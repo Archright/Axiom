@@ -194,9 +194,9 @@ proc projectDefinition*(
       journalCommitId: v.commitId))
 
   # >1 variants → ambiguous under RejectMultiple policy
-  case policy
-  of spRejectMultiple:
-    ok(CanonicalReferenceProjection(
+  # case-converted: policy
+  if policy == spRejectMultiple:
+    result = ok(CanonicalReferenceProjection(
       outcome: poAmbiguous,
       variantCount: variants.len))
 
@@ -475,15 +475,15 @@ proc materializeReferenceVault*(
       return err(ProjectionError(
         message: "materialize: projection failed for " & fp & ": " & proj.error.message))
 
-    case proj.value.outcome
-    of poNoCurrentEvidence:
+    # case-converted: proj.value.outcome
+    if proj.value.outcome == poNoCurrentEvidence:
       return err(ProjectionError(
         message: "materialize: no current evidence for definition " & fp))
-    of poAmbiguous:
+    elif proj.value.outcome == poAmbiguous:
       return err(ProjectionError(
         message: "materialize: ambiguous definition " & fp &
                  " (" & $proj.value.variantCount & " variants)"))
-    of poResolved:
+    elif proj.value.outcome == poResolved:
       # 4. Verify the canonical bytes via verifyCertificateClosure.
       let tmpPath = getTempDir() / ("axiom_reconcile_verify_" & fp & ".json")
       let canonicalStr = canonicalCertificateString(parseJson(bytesToString(proj.value.bytes)))
@@ -577,8 +577,8 @@ proc listDefinitionOutcomes*(
       return err(ProjectionError(
         message: "diagnostics: projection failed for " & fp & ": " & proj.error.message))
 
-    case proj.value.outcome
-    of poResolved:
+    # case-converted: proj.value.outcome
+    if proj.value.outcome == poResolved:
       let oldCertPath = referenceVaultDir / (proj.value.certificateIdentity & ".json")
       let oldCertId = if fileExists(oldCertPath): proj.value.certificateIdentity else: ""
       outcomes.add DefinitionOutcome(
@@ -587,12 +587,12 @@ proc listDefinitionOutcomes*(
         journalCommitId: proj.value.journalCommitId,
         oldCertId: oldCertId,
         action: "REPLACE")
-    of poAmbiguous:
+    elif proj.value.outcome == poAmbiguous:
       outcomes.add DefinitionOutcome(
         definitionKey: fp,
         outcome: poAmbiguous,
         variantCount: proj.value.variantCount)
-    of poNoCurrentEvidence:
+    elif proj.value.outcome == poNoCurrentEvidence:
       outcomes.add DefinitionOutcome(
         definitionKey: fp,
         outcome: poNoCurrentEvidence)
@@ -1336,15 +1336,15 @@ proc computeJournalVkdAdmission*(
         continue
       if claim.isNil or claim.kind != JObject:
         continue
-      case commit.kind
-      of tcQuarantine:
+      # case-converted: commit.kind
+      if commit.kind == tcQuarantine:
         # Quarantine binding: (modulePath::functionName) → demoted sourceHashes.
         let mp = claim.getOrDefault("modulePath").getStr("")
         let fn = claim.getOrDefault("functionName").getStr("")
         let sh = claim.getOrDefault("sourceHash").getStr("")
         if mp.len > 0 and fn.len > 0 and sh.len > 0:
           quarantineSourceHashes.mgetOrPut(mp & "::" & fn, @[]).add(sh)
-      of tcVerifiedProof:
+      elif commit.kind == tcVerifiedProof:
         if not isProvenanceQualified(commit):
           continue
         if not isFullCertClaim(claim):

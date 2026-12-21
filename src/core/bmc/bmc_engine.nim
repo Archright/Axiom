@@ -7,29 +7,29 @@ import ../utils/axiom_clock
 import core/bmc/bmc_types
 ## Apply Rule.
 func applyRule*(rule: TransitionRule; readVal: int): int {.raises: [].} =
-  case rule.op
-  of transitionSub:
+  # case-converted: rule.op
+  result = if rule.op == transitionSub:
     if readVal >= rule.delta:
       readVal - rule.delta
     else:
       readVal
-  of transitionAdd:
+  else:
     readVal + rule.delta
 
 ## Run Sequential By Rule.
 func runSequentialByRule*(initialX: int; firstThread: StepOwner; rule: TransitionRule): int {.raises: [], axiom: ["(assert (and ownerT1 ownerT2 ownerNone))", "ownerT1 ∧ ownerT2 ∧ ownerNone"].} =
-  case firstThread
-  of ownerT1:
+  # case-converted: firstThread
+  result = if firstThread == ownerT1:
     let r1 = initialX
     let x1 = applyRule(rule, r1)
     let r2 = x1
     applyRule(rule, r2)
-  of ownerT2:
+  elif firstThread == ownerT2:
     let r2 = initialX
     let x2 = applyRule(rule, r2)
     let r1 = x2
     applyRule(rule, r1)
-  of ownerNone:
+  else:
     initialX
 
 ## Run Sequential With Delta.
@@ -66,32 +66,30 @@ func applyTransition(trace: BmcTrace; step: int; owner: StepOwner; rule: Transit
   result.r1[step + 1] = trace.r1[step]
   result.r2[step + 1] = trace.r2[step]
 
-  case owner
-  of ownerT1:
-    case trace.pc1[step]
-    of pcInit:
+  # case-converted: owner
+  if owner == ownerT1:
+    if trace.pc1[step] == pcInit:
       result.pc1[step + 1] = pcRead
-    of pcRead:
+    elif trace.pc1[step] == pcRead:
       result.r1[step + 1] = trace.x[step]
       result.pc1[step + 1] = pcWrite
-    of pcWrite:
+    elif trace.pc1[step] == pcWrite:
       result.x[step + 1] = applyRule(rule, trace.r1[step])
       result.pc1[step + 1] = pcDone
-    of pcDone:
+    else:
       discard
-  of ownerT2:
-    case trace.pc2[step]
-    of pcInit:
+  elif owner == ownerT2:
+    if trace.pc2[step] == pcInit:
       result.pc2[step + 1] = pcRead
-    of pcRead:
+    elif trace.pc2[step] == pcRead:
       result.r2[step + 1] = trace.x[step]
       result.pc2[step + 1] = pcWrite
-    of pcWrite:
+    elif trace.pc2[step] == pcWrite:
       result.x[step + 1] = applyRule(rule, trace.r2[step])
       result.pc2[step + 1] = pcDone
-    of pcDone:
+    else:
       discard
-  of ownerNone:
+  else:
     discard
 
   result.steps = step + 1

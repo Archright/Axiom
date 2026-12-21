@@ -245,26 +245,26 @@ func verifyWorkflowReason*(report: OrchestrationReport; nodeId: SorterNodeId): s
     reasons.add("blocked branch")
   for nodeReport in report.nodeReports:
     if nodeIdEquals(nodeReport.nodeId, nodeId):
-      case nodeReport.status
-      of orchestrationProofFailed:
+      # case-converted: nodeReport.status
+      if nodeReport.status == orchestrationProofFailed:
         reasons.add("proof failed")
-      of orchestrationVacuousContradiction:
+      elif nodeReport.status == orchestrationVacuousContradiction:
         reasons.add("vacuous contradiction")
-      of orchestrationTimedOut:
+      elif nodeReport.status == orchestrationTimedOut:
         reasons.add("timeout")
-      of orchestrationBlocked:
+      elif nodeReport.status == orchestrationBlocked:
         reasons.add("blocked")
-      of orchestrationVerified:
+      elif nodeReport.status == orchestrationVerified:
         discard
-      of orchestrationInductiveValid:
+      elif nodeReport.status == orchestrationInductiveValid:
         discard  # Soft Truth — not a failure reason
-      of orchestrationPreSievedUnverifiable:
+      elif nodeReport.status == orchestrationPreSievedUnverifiable:
         reasons.add("pre-sieved unverifiable")
-      of orchestrationSkippedByTheory:
+      elif nodeReport.status == orchestrationSkippedByTheory:
         reasons.add("skipped by theory")
-      of orchestrationNotVerifiable:
+      elif nodeReport.status == orchestrationNotVerifiable:
         reasons.add("not verifiable")
-      of orchestrationNoObligation:
+      elif nodeReport.status == orchestrationNoObligation:
         discard  # No obligation — not a failure reason
   if reasons.len == 0:
     return "reproof required"

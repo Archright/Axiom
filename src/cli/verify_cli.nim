@@ -19,17 +19,18 @@ func certFromClaimJson(node: JsonNode; subjectId: string): CertificateV2 =
   ## journal path). Mirrors the legacy vault reconstruction defaults so both the
   ## journal-first and legacy-fallback paths yield the same certificate shape.
   let outcomeStr = if node.hasKey("outcome"): node["outcome"].getStr() else: ""
+  let outcomeVal =
+    if outcomeStr == "clProved": clProved
+    elif outcomeStr == "clDisproved": clDisproved
+    elif outcomeStr == "clUnknown": clUnknown
+    elif outcomeStr == "clUnsupported": clUnsupported
+    elif outcomeStr == "clNoSpecification": clNoSpecification
+    elif outcomeStr == "clDependencyBlocked": clDependencyBlocked
+    elif outcomeStr == "clInvalidEvidence": clInvalidEvidence
+    else: clProved
   CertificateV2(
     subjectId: subjectId,
-    outcome: (case outcomeStr
-              of "clProved": clProved
-              of "clDisproved": clDisproved
-              of "clUnknown": clUnknown
-              of "clUnsupported": clUnsupported
-              of "clNoSpecification": clNoSpecification
-              of "clDependencyBlocked": clDependencyBlocked
-              of "clInvalidEvidence": clInvalidEvidence
-              else: clProved),
+    outcome: outcomeVal,
     assurance: AssuranceProfile(),
     specificationId: if node.hasKey("specificationId"): node["specificationId"].getStr() else: "",
     semanticProfileId: if node.hasKey("semanticProfileId"): node["semanticProfileId"].getStr() else: "",
@@ -125,16 +126,16 @@ proc runVerifyCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Axiom
 
   try:
     let res = verifyCertificateClosure(certPath)
-    case res.status
-    of ccsPass:
+    # case-converted: res.status
+    if res.status == ccsPass:
       echo "[verify] VERIFIED — semanticHash=" & res.semanticHash
       return 0
-    of ccsNotCurrent:
+    elif res.status == ccsNotCurrent:
       # Currentness check returned NOT_CURRENT before identity, attestation,
       # journal, and replay checks. Exit 4 is not a validity or integrity verdict.
       echo "[verify] NOT CURRENT — " & res.detail
       return 4
-    of ccsJournalBindingAbsent, ccsJournalRequired:
+    elif res.status in {ccsJournalBindingAbsent, ccsJournalRequired}:
       echo "[verify] FAILED (" & $res.status & "): " & res.detail
       return 1
     else:

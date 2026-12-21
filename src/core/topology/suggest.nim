@@ -45,27 +45,27 @@ type
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func severityFromString*(s: string): SuggestionSeverity =
-  case s.toLowerAscii:
-  of "error": seError
-  of "warning": seWarning
+  # case-converted: s.toLowerAscii
+  result = if s.toLowerAscii == "error": seError
+  elif s.toLowerAscii == "warning": seWarning
   else: seInfo
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func severityToString*(s: SuggestionSeverity): string =
-  case s:
-  of seError: "error"
-  of seWarning: "warning"
-  of seInfo: "info"
+  # case-converted: s
+  result = if s == seError: "error"
+  elif s == seWarning: "warning"
+  else: "info"
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func actionToString*(a: SuggestionAction): string =
-  case a:
-  of saMove: "move"
-  of saShard: "shard"
-  of saMerge: "merge"
-  of saRegister: "register"
-  of saRemove: "remove"
-  of saDefer: "defer"
+  # case-converted: a
+  result = if a == saMove: "move"
+  elif a == saShard: "shard"
+  elif a == saMerge: "merge"
+  elif a == saRegister: "register"
+  elif a == saRemove: "remove"
+  else: "defer"
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func inAllowedPath*(filePath: string; domain, subdomain: string; decl: TopologyDeclaration): bool =
@@ -187,13 +187,13 @@ proc runDeclarationAudit*(decl: TopologyDeclaration; lock: TopologyLock): Topolo
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func suggestFromPolicyViolation*(v: Violation; policy: TopologyPolicy): AuditViolation =
-  let (action, kind, sevStr) = case v.kind:
-    of vkMissing: (saRegister, "lock_missing", "error")
-    of vkOrphan: (saRemove, "lock_orphan", "error")
-    of vkTransitionalExpired: (saMerge, "transitional_expired", "error")
-    of vkOversized: (saShard, "oversized_directory", "warning")
-    of vkSingleton: (saMove, "singleton_uncollapsed", "warning")
-    of vkEmptyDir: (saDefer, "empty_directory", "warning")
+  let (action, kind, sevStr) =
+    if v.kind == vkMissing: (saRegister, "lock_missing", "error")
+    elif v.kind == vkOrphan: (saRemove, "lock_orphan", "error")
+    elif v.kind == vkTransitionalExpired: (saMerge, "transitional_expired", "error")
+    elif v.kind == vkOversized: (saShard, "oversized_directory", "warning")
+    elif v.kind == vkSingleton: (saMove, "singleton_uncollapsed", "warning")
+    elif v.kind == vkEmptyDir: (saDefer, "empty_directory", "warning")
     else: (saDefer, "unknown", "info")
   let sev = severityFromString(sevStr)
   let sug = Suggestion(
@@ -287,10 +287,10 @@ proc runTopologyAuditWithSuggestions*(policy: TopologyPolicy; lock: TopologyLock
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func formatSuggestionHuman*(v: AuditViolation): string =
-  let label = case v.severity:
-    of seError: "[ERROR]"
-    of seWarning: "[WARN]"
-    of seInfo: "[INFO]"
+  let label =
+    if v.severity == seError: "[ERROR]"
+    elif v.severity == seWarning: "[WARN]"
+    else: "[INFO]"
   result = label & " " & v.path & " (" & v.kind & ")\n"
   result.add("        Suggestion: " & actionToString(v.suggestion.action).toUpperAscii & " " & v.suggestion.fromPath)
   if v.suggestion.toPath.len > 0:

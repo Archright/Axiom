@@ -12,18 +12,18 @@ func emitPrimitiveToJson(keyLit: string; fieldAccess: NimNode;
     kind: TypeKind): NimNode =
   ## Generate result["key"] = <serialize>(x.field) for primitive types.
   let kl = newStrLitNode(keyLit)
-  case kind
-  of tkString:
+  # case-converted: kind
+  result = if kind == tkString:
     quote do: result[`kl`] = newJString(`fieldAccess`)
-  of tkInt:
+  elif kind == tkInt:
     quote do: result[`kl`] = newJInt(`fieldAccess`)
-  of tkFloat:
+  elif kind == tkFloat:
     quote do: result[`kl`] = newJFloat(`fieldAccess`)
-  of tkBool:
+  elif kind == tkBool:
     quote do: result[`kl`] = newJBool(`fieldAccess`)
-  of tkEnum:
+  elif kind == tkEnum:
     quote do: result[`kl`] = newJString($`fieldAccess`)
-  of tkJsonNode:
+  elif kind == tkJsonNode:
     quote do: result[`kl`] = `fieldAccess`
   else:
     newEmptyNode()
@@ -33,16 +33,16 @@ func emitDistinctToJson(keyLit: string; fieldAccess: NimNode;
   ## Generate toJson for distinct types by casting to base type.
   let kl = newStrLitNode(keyLit)
   let castExpr = nnkCall.newTree(baseNode, fieldAccess)
-  case baseKind
-  of tkString:
+  # case-converted: baseKind
+  result = if baseKind == tkString:
     quote do: result[`kl`] = newJString(`castExpr`)
-  of tkInt:
+  elif baseKind == tkInt:
     quote do: result[`kl`] = newJInt(`castExpr`)
-  of tkFloat:
+  elif baseKind == tkFloat:
     quote do: result[`kl`] = newJFloat(`castExpr`)
-  of tkBool:
+  elif baseKind == tkBool:
     quote do: result[`kl`] = newJBool(`castExpr`)
-  of tkEnum:
+  elif baseKind == tkEnum:
     quote do: result[`kl`] = newJString($`castExpr`)
   else:
     error("deriveJsonCodec: unsupported distinct base kind for field '" &
@@ -56,17 +56,12 @@ func emitSeqFieldToJson(keyLit: string; fieldAccess: NimNode;
   let elemKind = classifyType(elemTypeNode)
   let arrIdent = genSym(nskVar, "arr")
   let elemIdent = genSym(nskForVar, "elem")
-  let addCall = case elemKind
-  of tkString:
-    nnkCall.newTree(ident("newJString"), elemIdent)
-  of tkInt:
-    nnkCall.newTree(ident("newJInt"), elemIdent)
-  of tkFloat:
-    nnkCall.newTree(ident("newJFloat"), elemIdent)
-  of tkBool:
-    nnkCall.newTree(ident("newJBool"), elemIdent)
-  else:
-    nnkCall.newTree(ident("toJson"), elemIdent)
+  let addCall =
+    if elemKind == tkString: nnkCall.newTree(ident("newJString"), elemIdent)
+    elif elemKind == tkInt: nnkCall.newTree(ident("newJInt"), elemIdent)
+    elif elemKind == tkFloat: nnkCall.newTree(ident("newJFloat"), elemIdent)
+    elif elemKind == tkBool: nnkCall.newTree(ident("newJBool"), elemIdent)
+    else: nnkCall.newTree(ident("toJson"), elemIdent)
   let addStmt = nnkCall.newTree(ident("add"), arrIdent, addCall)
   let forLoop = nnkForStmt.newTree(elemIdent, fieldAccess, addStmt)
   let initCall = nnkCall.newTree(ident("newJArray"))
@@ -84,22 +79,22 @@ func emitFieldToJson(field: FieldInfo; objRef: NimNode): NimNode =
   ## Generate the toJson statement for a single field.
   let fieldAccess = newDotExpr(objRef, field.nameNode)
   let keyLit = field.name
-  case field.typeKind
-  of tkString, tkInt, tkFloat, tkBool, tkEnum, tkJsonNode:
+  # case-converted: field.typeKind
+  if field.typeKind in {tkString, tkInt, tkFloat, tkBool, tkEnum, tkJsonNode}:
     emitPrimitiveToJson(keyLit, fieldAccess, field.typeKind)
-  of tkDistinct:
+  elif field.typeKind == tkDistinct:
     emitDistinctToJson(keyLit, fieldAccess, field.baseTypeKind,
         field.baseTypeNode)
-  of tkSeq:
+  elif field.typeKind == tkSeq:
     emitSeqFieldToJson(keyLit, fieldAccess, field.typeNode)
-  of tkOption:
+  elif field.typeKind == tkOption:
     let kl = newStrLitNode(keyLit)
     quote do:
       if `fieldAccess`.isSome:
         result[`kl`] = toJson(`fieldAccess`.get())
       else:
         result[`kl`] = newJNull()
-  of tkTable:
+  elif field.typeKind == tkTable:
     let kl = newStrLitNode(keyLit)
     quote do:
       block:
@@ -107,7 +102,7 @@ func emitFieldToJson(field: FieldInfo; objRef: NimNode): NimNode =
         for k, v in `fieldAccess`:
           tbl[k] = toJson(v)
         result[`kl`] = tbl
-  of tkObject, tkRefObject:
+  elif field.typeKind in {tkObject, tkRefObject}:
     let kl = newStrLitNode(keyLit)
     quote do: result[`kl`] = toJson(`fieldAccess`)
   else:
@@ -201,21 +196,21 @@ func emitPrimitiveFieldFromJson(fieldName: string; fieldIdent: NimNode;
     typeKind: TypeKind): NimNode =
   ## Generate fromJson for tkString/tkInt/tkFloat/tkBool fields.
   let errMissing = newStrLitNode("Missing required field '" & fieldName & "'")
-  let kindNode = case typeKind
-    of tkString: ident("JString")
-    of tkInt: ident("JInt")
-    of tkFloat: ident("JFloat")
-    of tkBool: ident("JBool")
+  let kindNode =
+    if typeKind == tkString: ident("JString")
+    elif typeKind == tkInt: ident("JInt")
+    elif typeKind == tkFloat: ident("JFloat")
+    elif typeKind == tkBool: ident("JBool")
     else: ident("JString")
   let errType = newStrLitNode("Wrong type for field '" & fieldName & "'")
-  let getter = case typeKind
-    of tkString: nnkCall.newTree(ident("getStr"),
+  let getter =
+    if typeKind == tkString: nnkCall.newTree(ident("getStr"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
-    of tkInt: nnkCall.newTree(ident("getInt"),
+    elif typeKind == tkInt: nnkCall.newTree(ident("getInt"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
-    of tkFloat: nnkCall.newTree(ident("getFloat"),
+    elif typeKind == tkFloat: nnkCall.newTree(ident("getFloat"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
-    of tkBool: nnkCall.newTree(ident("getBool"),
+    elif typeKind == tkBool: nnkCall.newTree(ident("getBool"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
     else: nnkCall.newTree(ident("getStr"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
@@ -252,20 +247,20 @@ func emitDistinctFieldFromJson(fieldTypeNode: NimNode; fieldName: string;
   ## Generate fromJson for tkDistinct fields.
   let errMissing = newStrLitNode("Missing required field '" & fieldName & "'")
   let errType = newStrLitNode("Wrong type for field '" & fieldName & "'")
-  let kindNode = case baseTypeKind
-    of tkString: ident("JString")
-    of tkInt: ident("JInt")
-    of tkFloat: ident("JFloat")
-    of tkBool: ident("JBool")
+  let kindNode =
+    if baseTypeKind == tkString: ident("JString")
+    elif baseTypeKind == tkInt: ident("JInt")
+    elif baseTypeKind == tkFloat: ident("JFloat")
+    elif baseTypeKind == tkBool: ident("JBool")
     else: ident("JString")
-  let getter = case baseTypeKind
-    of tkString: nnkCall.newTree(ident("getStr"),
+  let getter =
+    if baseTypeKind == tkString: nnkCall.newTree(ident("getStr"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
-    of tkInt: nnkCall.newTree(ident("getInt"),
+    elif baseTypeKind == tkInt: nnkCall.newTree(ident("getInt"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
-    of tkFloat: nnkCall.newTree(ident("getFloat"),
+    elif baseTypeKind == tkFloat: nnkCall.newTree(ident("getFloat"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
-    of tkBool: nnkCall.newTree(ident("getBool"),
+    elif baseTypeKind == tkBool: nnkCall.newTree(ident("getBool"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
     else: nnkCall.newTree(ident("getStr"),
         nnkBracketExpr.newTree(nodeRef, keyLit))
@@ -289,23 +284,23 @@ func emitSeqFieldFromJson(fieldTypeNode: NimNode; fieldName: string;
   let arrIdent = genSym(nskVar, "arr")
   let elemIdent = genSym(nskForVar, "elem")
   # Build the loop body based on element type
-  let loopBody = case elemKind
-  of tkString:
-    quote do:
+  var loopBody: NimNode
+  if elemKind == tkString:
+    loopBody = quote do:
       `arrIdent`.add(`elemIdent`.getStr())
-  of tkInt:
-    quote do:
+  elif elemKind == tkInt:
+    loopBody = quote do:
       `arrIdent`.add(`elemIdent`.getInt())
-  of tkFloat:
-    quote do:
+  elif elemKind == tkFloat:
+    loopBody = quote do:
       `arrIdent`.add(`elemIdent`.getFloat())
-  of tkBool:
-    quote do:
+  elif elemKind == tkBool:
+    loopBody = quote do:
       `arrIdent`.add(`elemIdent`.getBool())
   else:
     let convCall = nnkCall.newTree(ident("fromJson"), elemIdent,
       nnkBracketExpr.newTree(ident("typedesc"), elemType))
-    quote do:
+    loopBody = quote do:
       let r = `convCall`
       if not r.ok: return err(r.err)
       `arrIdent`.add(r.value)
@@ -377,26 +372,26 @@ func emitFieldFromJson(field: FieldInfo; resRef: NimNode;
   let fieldIdent = field.nameNode
   let keyLit = newStrLitNode(fieldName)
   let fieldTypeNode = field.typeNode
-  case field.typeKind
-  of tkString, tkInt, tkFloat, tkBool:
+  # case-converted: field.typeKind
+  result = if field.typeKind in {tkString, tkInt, tkFloat, tkBool}:
     emitPrimitiveFieldFromJson(fieldName, fieldIdent, keyLit, resRef,
         nodeRef, field.typeKind)
-  of tkEnum:
+  elif field.typeKind == tkEnum:
     emitEnumFieldFromJson(fieldTypeNode, fieldName, fieldIdent, keyLit,
         resRef, nodeRef)
-  of tkDistinct:
+  elif field.typeKind == tkDistinct:
     emitDistinctFieldFromJson(fieldTypeNode, fieldName, fieldIdent, keyLit,
         resRef, nodeRef, field.baseTypeKind)
-  of tkSeq:
+  elif field.typeKind == tkSeq:
     emitSeqFieldFromJson(fieldTypeNode, fieldName, fieldIdent, keyLit,
         resRef, nodeRef)
-  of tkOption:
+  elif field.typeKind == tkOption:
     emitOptionFieldFromJson(fieldTypeNode, fieldIdent, keyLit, resRef,
         nodeRef)
-  of tkTable:
+  elif field.typeKind == tkTable:
     emitTableFieldFromJson(fieldTypeNode, fieldName, fieldIdent, keyLit,
         resRef, nodeRef)
-  of tkObject, tkRefObject:
+  elif field.typeKind in {tkObject, tkRefObject}:
     emitObjectFieldFromJson(fieldTypeNode, fieldName, fieldIdent, keyLit,
         resRef, nodeRef)
   else:
@@ -418,24 +413,24 @@ func emitFieldToLet(field: FieldInfo; paramNode: NimNode):
   let letVar = genSym(nskLet, field.name & "_val")
   let keyLit = newStrLitNode(field.name)
   result = (newStmtList(), letVar)
-  case field.typeKind
-  of tkString, tkInt, tkFloat, tkBool:
+  # case-converted: field.typeKind
+  if field.typeKind in {tkString, tkInt, tkFloat, tkBool}:
     let errMissing = newStrLitNode("Missing required field '" & field.name & "'")
-    let kindNode = case field.typeKind
-      of tkString: ident("JString")
-      of tkInt: ident("JInt")
-      of tkFloat: ident("JFloat")
-      of tkBool: ident("JBool")
+    let kindNode =
+      if field.typeKind == tkString: ident("JString")
+      elif field.typeKind == tkInt: ident("JInt")
+      elif field.typeKind == tkFloat: ident("JFloat")
+      elif field.typeKind == tkBool: ident("JBool")
       else: ident("JString")
     let errType = newStrLitNode("Wrong type for field '" & field.name & "'")
-    let getter = case field.typeKind
-      of tkString: nnkCall.newTree(ident("getStr"),
+    let getter =
+      if field.typeKind == tkString: nnkCall.newTree(ident("getStr"),
           nnkBracketExpr.newTree(paramNode, keyLit))
-      of tkInt: nnkCall.newTree(ident("getInt"),
+      elif field.typeKind == tkInt: nnkCall.newTree(ident("getInt"),
           nnkBracketExpr.newTree(paramNode, keyLit))
-      of tkFloat: nnkCall.newTree(ident("getFloat"),
+      elif field.typeKind == tkFloat: nnkCall.newTree(ident("getFloat"),
           nnkBracketExpr.newTree(paramNode, keyLit))
-      of tkBool: nnkCall.newTree(ident("getBool"),
+      elif field.typeKind == tkBool: nnkCall.newTree(ident("getBool"),
           nnkBracketExpr.newTree(paramNode, keyLit))
       else: nnkCall.newTree(ident("getStr"),
           nnkBracketExpr.newTree(paramNode, keyLit))
@@ -447,7 +442,7 @@ func emitFieldToLet(field: FieldInfo; paramNode: NimNode):
     )
     result[0].add(nnkLetSection.newTree(
       nnkIdentDefs.newTree(letVar, newEmptyNode(), getter)))
-  of tkEnum:
+  elif field.typeKind == tkEnum:
     let errMissing = newStrLitNode("Missing required field '" & field.name & "'")
     let convCall = nnkCall.newTree(ident("fromJson"),
       nnkBracketExpr.newTree(paramNode, keyLit),
@@ -468,7 +463,7 @@ func emitFieldToLet(field: FieldInfo; paramNode: NimNode):
     result[0].add(nnkLetSection.newTree(
       nnkIdentDefs.newTree(letVar, newEmptyNode(),
         nnkDotExpr.newTree(convResult, ident("value")))))
-  of tkSeq:
+  elif field.typeKind == tkSeq:
     let errMissing = newStrLitNode("Missing required field '" & field.name & "'")
     let convCall = nnkCall.newTree(ident("fromJson"),
       nnkBracketExpr.newTree(paramNode, keyLit),
