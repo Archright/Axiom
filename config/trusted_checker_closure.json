@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a1cf7dd274fb964266090c739ed07c51ab248c5f"
+      "sha": "2021f13ca3b19beac24d1fba7da1900239d8cdc8"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -739,7 +739,7 @@
     "src/core/contracts/z3_extraction.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8adb2205169e3c217982af03dcc69e9b38aeff7f"
+      "sha": "e08c0bd8ca311d55a2b45cd3c689c9be36f31be4"
     },
     "src/core/crypto/hash_consolidation.nim": {
       "mode": "100644",
@@ -874,7 +874,7 @@
     "src/core/gate/gate_cas.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c1aa4c79799891b5a2031549b0f60b41cfc92711"
+      "sha": "0008c88ca4e84eeee57c8ea57fe4a760932966c7"
     },
     "src/core/gate/gate_cas_gc.nim": {
       "mode": "100644",
@@ -979,7 +979,7 @@
     "src/core/gateway/gateway_helpers.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a19e241f70972efd9f2bf1ab5c22b7675ec627e2"
+      "sha": "3ef80ae9bb53954ebc9b5adbcc324373b6582430"
     },
     "src/core/gateway/gateway_json.nim": {
       "mode": "100644",
@@ -1329,7 +1329,7 @@
     "src/core/parsers/pred.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e5ee1df407fbdb8ba6d33261047a50ffc5836681"
+      "sha": "1d5d021e95a39def583d9a32817144f92df68bd2"
     },
     "src/core/parsers/safe_parsers.nim": {
       "mode": "100644",
@@ -1739,7 +1739,7 @@
     "src/core/symbolic/symbolic_types_expr.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6387b0f67d83993de3b72881638bcb61fdc3c77c"
+      "sha": "e5887215ad6da571c38b410a9fac9670b61a5e7c"
     },
     "src/core/symbolic/symbolic_types_parse.nim": {
       "mode": "100644",
@@ -1939,7 +1939,7 @@
     "src/core/trusted/ast_to_ir.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "36414c2d0ed4286af221e465b2061d1d21262825"
+      "sha": "c416070f8240bb814610452277c91899668403ce"
     },
     "src/core/trusted/authoritative_hydration.nim": {
       "mode": "100644",
@@ -1949,7 +1949,7 @@
     "src/core/trusted/axiom_ir.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1edc17b93438359c4981557a98a0a3312440aa1a"
+      "sha": "3c7ebc6ca4db1f2cbd404882923dfd998f09a17f"
     },
     "src/core/trusted/axiom_ir_helpers.nim": {
       "mode": "100644",
@@ -2114,12 +2114,12 @@
     "src/core/trusted/ir_to_lean.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5e2b0937044167fcde347f160ffd039d01299c2e"
+      "sha": "fb32e13a2b24b58ad658da402cbd40d167030df7"
     },
     "src/core/trusted/ir_to_smt.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2671ad42a281ab24e480b91369892d8cfd8d2ea9"
+      "sha": "bda172e8bef6f17513af0bdaa0d5e69f015f0019"
     },
     "src/core/trusted/ir_tree_ops.nim": {
       "mode": "100644",
@@ -2189,7 +2189,7 @@
     "src/core/trusted/private/ir_to_smt_chunk1.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b0bebcfa36538a968edf7a8178fd29da7c0cdf78"
+      "sha": "cc5ee0deb18a47167246ae45b42bbd10ccc4ff64"
     },
     "src/core/trusted/private/ir_to_smt_chunk2.nim": {
       "mode": "100644",
@@ -2349,7 +2349,7 @@
     "src/core/types/certificate_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "21a1a8ec64adbab25fa6a92fcce2848d623cf28b"
+      "sha": "b0a55407ffd00c32054fc4159fef8e00d5670e71"
     },
     "src/core/types/domain_types.nim": {
       "mode": "100644",
@@ -3179,7 +3179,7 @@
     "src/infrastructure/cas_index.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "184e2a52574d69d88791b52268e286d955bdefa0"
+      "sha": "eff53b182f4258bd4e4c7331fb27b9e2af6a99c8"
     },
     "src/infrastructure/certificate_attestation.nim": {
       "mode": "100644",
@@ -4169,7 +4169,7 @@
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "92d79134e1ab08b7c1e635ea1c8b770ace8eeb32"
+      "sha": "aa634777fdf3c9c611d74edf5c7aa685e928cd95"
     },
     "src/verification/rust_rust_pipeline.nim": {
       "mode": "100644",
