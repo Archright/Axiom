@@ -34,8 +34,11 @@ axiomLayer "domain"
 ##                                collapse — it IS the checked-add overflow
 ##                                guard; a standalone Assert is rejected
 ##                                (llbc_quirks Q3)
-##   rejected (fail-closed)       Switch, SwitchInt, Call, Goto, Cast, Len,
+##   rejected (fail-closed)       Switch, SwitchInt, Goto, Cast, Len,
 ##                                Discriminant — and every other LLBC node
+##                                (v1.9 admits exactly ONE Call shape: the
+##                                measured f64::is_finite intrinsic; see
+##                                docs/spec/rust_certified_subset.md)
 ##                                kind (llbc_quirks Q2: `is_zero` lowers to
 ##                                `Switch`, so it is OUT OF SCOPE →
 ##                                rceUnsupportedGrammar → fail-closed
@@ -54,6 +57,9 @@ axiomLayer "domain"
 ##                                                 BinaryOp add, in the
 ##                                                 measured probe)
 ##   AddChecked       RustRvalueKind.rrvAddChecked
+##   Call (v1.9)      RustRvalueKind.rrvIsFinite  (the measured f64::is_finite
+##                                                 intrinsic call; one f64
+##                                                 operand, bool result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -159,6 +165,12 @@ type
                      ## ONLY carrier of nested boolean structure (ite + the
                      ## form-tagged comparisons); a straight-line body never
                      ## needs it
+    rrvIsFinite      ## v1.9 (issue #984) IEEE-754 binary64 finiteness test:
+                     ## the measured `f64::is_finite(x)` intrinsic call (LLBC
+                     ## Call to the opaque core::f64::<impl f64>::is_finite).
+                     ## `finiteOperand` is an rtyFloat place; result bool.
+                     ## Semantics: exponent bits 52..62 are not all ones
+                     ## (rustF64IsFinitePredicate, rust_extraction_agreement)
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -190,6 +202,8 @@ type
       addLhs*, addRhs*: RustOperand
     of rrvExpr:
       expr*: RustExpr
+    of rrvIsFinite:
+      finiteOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -340,7 +354,11 @@ func rustAdtType*(tag: string): RustType {.inline.} =
 func rustF64Type*(): RustType {.inline.} =
   ## v1.8 opaque IEEE-754 binary64 bit-pattern token (issue #984): width-64
   ## token, bitwise identity equality only; no arithmetic, ordering, rounding,
-  ## NaN, or float-literal semantics.
+  ## or float-literal semantics. v1.9 adds the IEEE-754 finiteness predicate
+  ## `is_finite` (exponent bits 52..62 not all ones): admitted in the closed
+  ## spec grammar and as the `rrvIsFinite` rvalue lowered from the measured
+  ## `f64::is_finite` intrinsic call. NaN/Inf predicates other than
+  ## `is_finite` remain fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
 const u64DomainLow*: uint64 = 0x8000000000000000'u64
@@ -400,6 +418,8 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     validateRustOperand(rv.addRhs)
   of rrvExpr:
     validateRustExpr(rv.expr)
+  of rrvIsFinite:
+    validateRustOperand(rv.finiteOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid
