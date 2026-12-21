@@ -667,10 +667,6 @@ certificateSetDigest = digest("certificate-set", enc(sortedEntries))
 - Certificate bodies themselves retain the canonical certificate bytes of
   [provenance_contract_v3.md](provenance_contract_v3.md) §6; the capsule does not re-serialize
   or normalize them.
-- Each `bodySha256` must resolve to an inventory member whose recorded digest and bytes match.
-  The parsed certificate body's stored `identityDigest` must equal its recomputed v3 identity
-  and the entry's `identityDigest`. Unmatched, malformed, or non-recomputing bodies are a
-  structural `FAIL`.
 
 ### 8.4 Path normalization
 
