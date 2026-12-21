@@ -180,90 +180,8 @@ func generateTemplates*(signals: seq[RefactoringSignalKind]): seq[RefactoringTem
   # Sort by priority (descending)
   result.sort(proc (a, b: RefactoringTemplate): int = cmp(b.priority, a.priority), Descending)
 
-proc applyRefactoringTemplate*(
-  sourceCode: string;
-  vulnerabilityKind: string;
-  z3Check: proc(query: string): bool {.closure, gcsafe, raises: [CatchableError].} = nil;
-  z3ModelQuery: proc(query: string): string {.closure, gcsafe, raises: [CatchableError].} = nil
-): RefactorResult {.raises: [CatchableError].} =
-  ## Map vulnerability kind to refactoring signal and apply line-level template.
-  var signal: RefactoringSignalKind
-  if vulnerabilityKind == "vkBufferOverflow": signal = rskDeepDependency
-  elif vulnerabilityKind == "vkNullPointerDereference": signal = rskQuantifierExcess
-  elif vulnerabilityKind == "vkIntegerOverflowUnderflow": signal = rskNonLinearArithmetic
-  elif vulnerabilityKind == "vkGhostUpdate": signal = rskHighCoupling
-  elif vulnerabilityKind == "vkDeadlockRaceCondition": signal = rskMissingLoopInvariant
-  else: return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject, contextLog: "unknown vulnerability: " & vulnerabilityKind, evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))
-
-  var pattern = signalPatternTable[signal]
-
-  ## Layer 1 Guard: AST-level precondition validation before pattern application.
-  ## This prevents applying patterns to code that doesn't meet structural prerequisites.
-  let guardPattern =
-    if pattern == rpkExtractPureFunction: pg.pkExtractPureFunction
-    elif pattern == rpkLinearizeVariables: pg.pkLinearizeVariables
-    elif pattern == rpkInsertCompositionNode: pg.pkInsertCompositionNode
-    elif pattern == rpkIsolateInterface: pg.pkIsolateInterface
-    elif pattern == rpkAddLoopInvariant: pg.pkAddLoopInvariant
-    else: pg.pkAddDecreaseMeasure
-  var guardResult = pg.checkApplicability(sourceCode, guardPattern)
-  if not guardResult.applicable:
-    ## WP4-j: pattern mismatch is a STRATEGY failure, not a candidate failure.
-    ## A hard `paParseFailure` or `paEmptySource` is genuinely terminal and
-    ## stays fail-closed. A `paPreconditionMiss` (structural shape mismatch)
-    ## is recoverable: consult the deterministic obligation-driven strategy
-    ## plan and retry the next plan step that is applicable to this source.
-    # case-converted: guardResult.failureKind
-    if guardResult.failureKind in {paParseFailure, paEmptySource}:
-      return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject, contextLog: guardResult.reason, evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))
-    elif guardResult.failureKind in {paPreconditionMiss, paNone}:
-      # Compute structural facts from the current source to drive the plan.
-      # This is a pure function of (structural facts, obligation capability);
-      # retry is plan-index advance, never an attempt counter. Parsing happens
-      # here at the engine boundary (proc), facts stay pure (func); a parse
-      # failure yields zero signals deterministically (termination preserved).
-      var astFacts = StructuralFactSignals()
-      let pr = parseNimRes(sourceCode)
-      if pr.isOk:
-        astFacts = pg.structuralFacts(pr.get())
-      let plan = computeStrategyPlan(
-        obligationCount = 0,          # refactor guard runs pre-IR; obligations arrive downstream
-        obligationKinds = @[],
-        hasLoop = astFacts.hasLoop,
-        hasRecursion = astFacts.hasRecursion,
-        hasIndex = astFacts.hasIndex,
-        hasDivision = astFacts.hasDivision,
-        hasShift = astFacts.hasShift
-      )
-      # Try the next applicable strategy in canonical order, starting after the
-      # current pattern. Whichever is applicable first becomes the active pattern.
-      var fallback: Option[RefactoringPatternKind] = none(RefactoringPatternKind)
-      for step in plan.steps:
-        let candidatePg = step.pattern
-        if candidatePg == guardPattern:
-          continue  # skip the very pattern that already failed
-        let candidateRpk = pg.pgPatternToRefactoring(candidatePg)
-        if candidateRpk.isNone:
-          continue
-        let candGuard = pg.checkApplicability(sourceCode, candidatePg)
-        if candGuard.applicable:
-          fallback = some(candidateRpk.get())
-          break
-      if fallback.isSome:
-        # The failed guard pattern is replaced by an applicable fallback; keep
-        # the original escalated reason attached for traceability through
-        # `pattern` substitution below.
-        guardResult = pg.checkApplicability(sourceCode, pg.pgPatternFromRefactoring(fallback.get()))
-        pattern = fallback.get()
-      else:
-        # Plan exhausted — explicit accounting terminal (not silent pass).
-        return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject,
-          contextLog: "strategy plan exhausted after pattern mismatch: " & guardResult.reason,
-          evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))
-  # Soft-miss transparent path: applicable=true with softMissing > 0
-  # means hard-only check passed; transformation proceeds transparently.
-  # Soft miss info is captured via RefactorResult if needed downstream.
-
+func applyPatternTransform(sourceCode: string; pattern: RefactoringPatternKind):
+    tuple[updated: string, changed: bool] {.raises: [].} =
   var updated = sourceCode
   var changed = false
 
@@ -378,6 +296,96 @@ proc applyRefactoringTemplate*(
       if inserted:
         updated = output.join("\n")
         changed = true
+  (updated: updated, changed: changed)
+
+
+proc applyRefactoringTemplate*(
+  sourceCode: string;
+  vulnerabilityKind: string;
+  z3Check: proc(query: string): bool {.closure, gcsafe, raises: [CatchableError].} = nil;
+  z3ModelQuery: proc(query: string): string {.closure, gcsafe, raises: [CatchableError].} = nil
+): RefactorResult {.raises: [CatchableError].} =
+  ## Map vulnerability kind to refactoring signal and apply line-level template.
+  var signal: RefactoringSignalKind
+  if vulnerabilityKind == "vkBufferOverflow": signal = rskDeepDependency
+  elif vulnerabilityKind == "vkNullPointerDereference": signal = rskQuantifierExcess
+  elif vulnerabilityKind == "vkIntegerOverflowUnderflow": signal = rskNonLinearArithmetic
+  elif vulnerabilityKind == "vkGhostUpdate": signal = rskHighCoupling
+  elif vulnerabilityKind == "vkDeadlockRaceCondition": signal = rskMissingLoopInvariant
+  else: return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject, contextLog: "unknown vulnerability: " & vulnerabilityKind, evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))
+
+  var pattern = signalPatternTable[signal]
+
+  ## Layer 1 Guard: AST-level precondition validation before pattern application.
+  ## This prevents applying patterns to code that doesn't meet structural prerequisites.
+  let guardPattern =
+    if pattern == rpkExtractPureFunction: pg.pkExtractPureFunction
+    elif pattern == rpkLinearizeVariables: pg.pkLinearizeVariables
+    elif pattern == rpkInsertCompositionNode: pg.pkInsertCompositionNode
+    elif pattern == rpkIsolateInterface: pg.pkIsolateInterface
+    elif pattern == rpkAddLoopInvariant: pg.pkAddLoopInvariant
+    else: pg.pkAddDecreaseMeasure
+  var guardResult = pg.checkApplicability(sourceCode, guardPattern)
+  if not guardResult.applicable:
+    ## WP4-j: pattern mismatch is a STRATEGY failure, not a candidate failure.
+    ## A hard `paParseFailure` or `paEmptySource` is genuinely terminal and
+    ## stays fail-closed. A `paPreconditionMiss` (structural shape mismatch)
+    ## is recoverable: consult the deterministic obligation-driven strategy
+    ## plan and retry the next plan step that is applicable to this source.
+    # case-converted: guardResult.failureKind
+    if guardResult.failureKind in {paParseFailure, paEmptySource}:
+      return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject, contextLog: guardResult.reason, evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))
+    elif guardResult.failureKind in {paPreconditionMiss, paNone}:
+      # Compute structural facts from the current source to drive the plan.
+      # This is a pure function of (structural facts, obligation capability);
+      # retry is plan-index advance, never an attempt counter. Parsing happens
+      # here at the engine boundary (proc), facts stay pure (func); a parse
+      # failure yields zero signals deterministically (termination preserved).
+      var astFacts = StructuralFactSignals()
+      let pr = parseNimRes(sourceCode)
+      if pr.isOk:
+        astFacts = pg.structuralFacts(pr.get())
+      let plan = computeStrategyPlan(
+        obligationCount = 0,          # refactor guard runs pre-IR; obligations arrive downstream
+        obligationKinds = @[],
+        hasLoop = astFacts.hasLoop,
+        hasRecursion = astFacts.hasRecursion,
+        hasIndex = astFacts.hasIndex,
+        hasDivision = astFacts.hasDivision,
+        hasShift = astFacts.hasShift
+      )
+      # Try the next applicable strategy in canonical order, starting after the
+      # current pattern. Whichever is applicable first becomes the active pattern.
+      var fallback: Option[RefactoringPatternKind] = none(RefactoringPatternKind)
+      for step in plan.steps:
+        let candidatePg = step.pattern
+        if candidatePg == guardPattern:
+          continue  # skip the very pattern that already failed
+        let candidateRpk = pg.pgPatternToRefactoring(candidatePg)
+        if candidateRpk.isNone:
+          continue
+        let candGuard = pg.checkApplicability(sourceCode, candidatePg)
+        if candGuard.applicable:
+          fallback = some(candidateRpk.get())
+          break
+      if fallback.isSome:
+        # The failed guard pattern is replaced by an applicable fallback; keep
+        # the original escalated reason attached for traceability through
+        # `pattern` substitution below.
+        guardResult = pg.checkApplicability(sourceCode, pg.pgPatternFromRefactoring(fallback.get()))
+        pattern = fallback.get()
+      else:
+        # Plan exhausted - explicit accounting terminal (not silent pass).
+        return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject,
+          contextLog: "strategy plan exhausted after pattern mismatch: " & guardResult.reason,
+          evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))
+  # Soft-miss transparent path: applicable=true with softMissing > 0
+  # means hard-only check passed; transformation proceeds transparently.
+  # Soft miss info is captured via RefactorResult if needed downstream.
+
+  let transform = applyPatternTransform(sourceCode, pattern)
+  let updated = transform.updated
+  let changed = transform.changed
 
   # Early skip: no pattern transformation matched → avoid wasted Z3 verification.
   if not changed:

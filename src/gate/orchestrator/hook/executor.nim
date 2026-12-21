@@ -278,6 +278,58 @@ proc dispatchGate*(gate: GateConfig; repoRootParam: string;
           durationNs, tier = gate.tier)
   res
 
+proc finalizeExitedL2Gate(
+  rg: RunningGate;
+  gate: GateConfig;
+  gateId: string;
+  exitCode: int;
+  changedFiles: seq[string];
+  repoRoot: string;
+  epoch: int;
+  telemetry: var TelemetryBuffer;
+  vfs: MerkleVfs;
+  journal: SessionJournal
+): bool {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let gateTier = gate.tier
+  result = true
+  var capturedOutput = ""
+  try:
+    capturedOutput = rg.process.outputStream.readAll()
+  except CatchableError: discard  # axiom:best-effort(ioboundary catch)
+  close(rg.process)
+  let duration = getTime() - rg.startTime
+  let durationNs = duration.inNanoseconds
+  let label = &"{gate.name} ({gateId})"
+  let gateSubtreeRoot = if vfs != nil: vfs.computeSubtreeRoot(gate.filesPattern) else: ""
+  if exitCode == 0:
+    memo.persistGateMemo(gate, changedFiles, true, repoRoot, epoch, gateSubtreeRoot)
+    memo.deleteGateOutputFile(gateId)
+    logGate(telemetry, gateId, "pass", durationNs, tier = gateTier)
+    logInfo("", &"  PASS  {label}  ({duration.inMilliseconds}ms)")
+    if journal != nil:
+      context.recordResult(journal, gateId, orchestrator_types.GateRunRecord(
+        status: grsSuccess, elapsedMs: duration.inMilliseconds.int))
+  else:
+    let (failCat, failReason) = classifyFailure(exitCode, capturedOutput)
+    # DEBT#471 value closure: the memo stores finding coordinates mined
+    # from the output - quoted stdout prose is not the reason of record.
+    # The live journal keeps the prose for this session only.
+    memo.persistGateMemo(gate, changedFiles, false, repoRoot, epoch, gateSubtreeRoot,
+                    failCat, "", gateOutput = capturedOutput)
+    if capturedOutput.len > 0:
+      memo.writeGateOutputToFile(gateId, capturedOutput)
+    logGate(telemetry, gateId, "fail", durationNs, tier = gateTier,
+            outputFile = ".axiom/cache/gate_output/" & gateId & ".log",
+            exitCode = exitCode, terminationReason = "error")
+    logError("", &"  FAIL  {label}  ({duration.inMilliseconds}ms) [{failCat}]")
+    result = false
+    if journal != nil:
+      context.recordResult(journal, gateId, orchestrator_types.GateRunRecord(
+        status: grsFailed, elapsedMs: duration.inMilliseconds.int,
+        failCategory: failCat, failReason: failReason))
+  stderr.flushFile()
+
+
 # ---------------------------------------------------------------------------
 # L2 gate polling with timeout
 # ---------------------------------------------------------------------------
@@ -326,42 +378,9 @@ proc pollL2GatesWithTimeout*(
         else:
           stillRunning.add(rg)
       elif ws.kind == wskExited:
-        var capturedOutput = ""
-        try:
-          capturedOutput = rg.process.outputStream.readAll()
-        except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-        close(rg.process)
-        let duration = getTime() - rg.startTime
-        let durationNs = duration.inNanoseconds
-        let label = &"{l2Gates[rg.gateIdx].name} ({gateId})"
-        let gateSubtreeRoot = if vfs != nil: vfs.computeSubtreeRoot(l2Gates[rg.gateIdx].filesPattern) else: ""
-        if ws.code == 0:
-          memo.persistGateMemo(l2Gates[rg.gateIdx], changedFiles, true, repoRoot, epoch, gateSubtreeRoot)
-          memo.deleteGateOutputFile(gateId)
-          logGate(telemetry, gateId, "pass", durationNs, tier = gateTier)
-          logInfo("", &"  PASS  {label}  ({duration.inMilliseconds}ms)")
-          if journal != nil:
-            context.recordResult(journal, gateId, orchestrator_types.GateRunRecord(
-              status: grsSuccess, elapsedMs: duration.inMilliseconds.int))
-        else:
-          let (failCat, failReason) = classifyFailure(ws.code, capturedOutput)
-          # DEBT#471 value closure: the memo stores finding coordinates mined
-          # from the output — quoted stdout prose is not the reason of record.
-          # The live journal keeps the prose for this session only.
-          memo.persistGateMemo(l2Gates[rg.gateIdx], changedFiles, false, repoRoot, epoch, gateSubtreeRoot,
-                          failCat, "", gateOutput = capturedOutput)
-          if capturedOutput.len > 0:
-            memo.writeGateOutputToFile(gateId, capturedOutput)
-          logGate(telemetry, gateId, "fail", durationNs, tier = gateTier,
-                  outputFile = ".axiom/cache/gate_output/" & gateId & ".log",
-                  exitCode = ws.code, terminationReason = "error")
-          logError("", &"  FAIL  {label}  ({duration.inMilliseconds}ms) [{failCat}]")
+        if not finalizeExitedL2Gate(rg, l2Gates[rg.gateIdx], gateId,
+            ws.code, changedFiles, repoRoot, epoch, telemetry, vfs, journal):
           allOk = false
-          if journal != nil:
-            context.recordResult(journal, gateId, orchestrator_types.GateRunRecord(
-              status: grsFailed, elapsedMs: duration.inMilliseconds.int,
-              failCategory: failCat, failReason: failReason))
-        stderr.flushFile()
       elif ws.kind == wskSignalKilled:
         var capturedOutput = ""
         try: capturedOutput = rg.process.outputStream.readAll()
@@ -406,40 +425,9 @@ proc pollL2GatesWithTimeout*(
         else:
           stillRunning.add(rg)
       else:
-        var capturedOutput = ""
-        try: capturedOutput = rg.process.outputStream.readAll()
-        except CatchableError: discard  # axiom:best-effort(ioboundary catch)
-        close(rg.process)
-        let duration = getTime() - rg.startTime
-        let durationNs = duration.inNanoseconds
-        let label = &"{l2Gates[rg.gateIdx].name} ({gateId})"
-        let gateSubtreeRoot = if vfs != nil: vfs.computeSubtreeRoot(l2Gates[rg.gateIdx].filesPattern) else: ""
-        if exitCode == 0:
-          memo.persistGateMemo(l2Gates[rg.gateIdx], changedFiles, true, repoRoot, epoch, gateSubtreeRoot)
-          memo.deleteGateOutputFile(gateId)
-          logGate(telemetry, gateId, "pass", durationNs, tier = gateTier)
-          logInfo("", &"  PASS  {label}  ({duration.inMilliseconds}ms)")
-          if journal != nil:
-            context.recordResult(journal, gateId, orchestrator_types.GateRunRecord(
-              status: grsSuccess, elapsedMs: duration.inMilliseconds.int))
-        else:
-          let (failCat, failReason) = classifyFailure(exitCode, capturedOutput)
-          # DEBT#471 value closure: coordinates into the memo, prose stays
-          # session-local (journal above/below keeps failReason).
-          memo.persistGateMemo(l2Gates[rg.gateIdx], changedFiles, false, repoRoot, epoch, gateSubtreeRoot,
-                          failCat, "", gateOutput = capturedOutput)
-          if capturedOutput.len > 0:
-            memo.writeGateOutputToFile(gateId, capturedOutput)
-          logGate(telemetry, gateId, "fail", durationNs, tier = gateTier,
-                  outputFile = ".axiom/cache/gate_output/" & gateId & ".log",
-                  exitCode = exitCode, terminationReason = "error")
-          logError("", &"  FAIL  {label}  ({duration.inMilliseconds}ms) [{failCat}]")
+        if not finalizeExitedL2Gate(rg, l2Gates[rg.gateIdx], gateId,
+            exitCode, changedFiles, repoRoot, epoch, telemetry, vfs, journal):
           allOk = false
-          if journal != nil:
-            context.recordResult(journal, gateId, orchestrator_types.GateRunRecord(
-              status: grsFailed, elapsedMs: duration.inMilliseconds.int,
-              failCategory: failCat, failReason: failReason))
-        stderr.flushFile()
   result = (stillRunning, allOk)
 
 # ---------------------------------------------------------------------------

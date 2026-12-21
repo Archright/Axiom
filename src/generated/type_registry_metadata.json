@@ -4217,6 +4217,17 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Int",
+      "module": "src/cli/cert_cli.nim",
+      "name": "applyProjectionToVault",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/cert_cli.nim",
       "name": "certGateHistoryPath",
@@ -14351,7 +14362,49 @@
       "ignorable": false,
       "leanType": "JsonNode",
       "module": "src/cli/wf_render.nim",
+      "name": "jsonDepthExecutionStats",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/wf_render.nim",
       "name": "jsonFromOrchestrationReport",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/wf_render.nim",
+      "name": "jsonNodeExecutionStats",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/wf_render.nim",
+      "name": "jsonNodeReport",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -14394,6 +14447,20 @@
       "leanType": "JsonNode",
       "module": "src/cli/wf_render.nim",
       "name": "jsonReuseRecord",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/wf_render.nim",
+      "name": "jsonRuntimeMeta",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -23774,6 +23841,22 @@
       "returnType": "StructuralFactSignals",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/core/diagnostics/refactoring_engine.nim",
+      "name": "applyPatternTransform",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -35375,6 +35458,21 @@
       "typeCategory": "option"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option SemanticHint",
+      "module": "src/core/judge/smart_search.nim",
+      "name": "hintCommentSearch",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[SemanticHint]",
+      "smtSort": "(Option SemanticHint)",
+      "typeCategory": "option"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "String",
@@ -35387,6 +35485,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option SemanticHint",
+      "module": "src/core/judge/smart_search.nim",
+      "name": "intervalAbstractionSearch",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[SemanticHint]",
+      "smtSort": "(Option SemanticHint)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": true,
@@ -88609,6 +88722,21 @@
       "returnType": "tuple[output: string, exitCode: int]",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/gate/orchestrator/hook/executor.nim",
+      "name": "finalizeExitedL2Gate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,

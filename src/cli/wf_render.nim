@@ -409,6 +409,67 @@ func withNodeReuseIdentity(nodeJson: JsonNode; nodeReport: OrchestrationNodeRepo
   if nodeReport.reuseRecord.hasRecord:
     nodeJson["reuseRecord"] = jsonReuseRecord(nodeReport.reuseRecord)
   nodeJson
+func jsonNodeReport(nodeReport: OrchestrationNodeReport; finalState: SorterState): JsonNode {.raises: [CatchableError].} =
+  withNodeReuseIdentity(%*{
+    "nodeId": sorterNodeIdString(nodeReport.nodeId),
+    "label": verifyWorkflowLabelFromNodeId(finalState, nodeReport.nodeId),
+    "dependencyDepth": nodeReport.dependencyDepth,
+    "usesDependencyVault": nodeReport.usesDependencyVault,
+    "readsDependencySource": nodeReport.readsDependencySource,
+    "injectedAxioms": jsonAxiomArray(nodeReport.injectedAxioms),
+    "status": verifyWorkflowStatusValue(nodeReport.status),
+    "vaultPath": nodeReport.vaultPath,
+    "cacheHit": nodeReport.cacheHit,
+    "remediationHint": nodeReport.remediationHint,
+    "mathematicalRationale": nodeReport.mathematicalRationale,
+    "timeoutComplexityWeight": nodeReport.timeoutComplexityWeight,
+    "timeoutHotspots": jsonNodeStringArray(nodeReport.timeoutHotspots),
+    "selfHealingGuidance": jsonNodeStringArray(nodeReport.selfHealingGuidance),
+    "evidenceLogJson": nodeReport.evidenceLogJson,
+    "assuranceTier": nodeReport.assuranceTier,
+    "tierResolution": nodeReport.tierResolution
+  }, nodeReport)
+
+func jsonNodeExecutionStats(report: OrchestrationReport; finalState: SorterState): JsonNode {.raises: [CatchableError].} =
+  result = newJArray()
+  for nodeStat in report.executionStats.nodeStats:
+    result.add(%*{
+      "nodeId": sorterNodeIdString(nodeStat.nodeId),
+      "label": verifyWorkflowLabelFromNodeId(finalState, nodeStat.nodeId),
+      "dependencyDepth": nodeStat.dependencyDepth,
+      "solverElapsedMs": nodeStat.solverElapsedMs,
+      "wallElapsedMs": nodeStat.wallElapsedMs,
+      "cacheHit": nodeStat.cacheHit,
+      "status": verifyWorkflowStatusValue(nodeStat.status),
+      "timeoutMs": nodeStat.timeoutMs,
+      "failureReason": nodeStat.failureReason
+    })
+
+func jsonDepthExecutionStats(report: OrchestrationReport; finalState: SorterState): JsonNode {.raises: [CatchableError].} =
+  result = newJArray()
+  for depthStat in report.executionStats.depthStats:
+    result.add(%*{
+      "dependencyDepth": depthStat.dependencyDepth,
+      "startedAtMs": depthStat.startedAtMs,
+      "endedAtMs": depthStat.endedAtMs,
+      "elapsedMs": depthStat.elapsedMs,
+      "solverElapsedMs": depthStat.solverElapsedMs,
+      "parallelOverheadMs": depthStat.parallelOverheadMs,
+      "activeNodeCount": depthStat.activeNodeCount,
+      "workerCount": depthStat.workerCount,
+      "speedupRatio": depthStat.speedupRatio,
+      "availableMemoryBytes": depthStat.availableMemoryBytes,
+      "cpuLoadRatio": depthStat.cpuLoadRatio,
+      "recommendedWorkerCount": depthStat.recommendedWorkerCount
+    })
+
+func jsonRuntimeMeta(report: OrchestrationReport; finalState: SorterState): JsonNode {.raises: [CatchableError].} =
+  %*{
+    "totalWallTimeMs": report.executionStats.totalWallTimeMs,
+    "hotspotElapsedMs": report.executionStats.hotspotElapsedMs,
+    "hotspotLabel": verifyWorkflowLabelFromNodeId(finalState, report.executionStats.hotspotNodeId)
+  }
+
 func verificationSuccessRate(verified, inductiveValid, failed, vacuous,
     timedOut, blocked: int): float {.raises: [].} =
   ## #985: soft truth (inductiveValid) stays in the DENOMINATOR while the
@@ -499,63 +560,14 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
         inc tierCounts[nodeReport.assuranceTier]
       else:
         tierCounts[nodeReport.assuranceTier] = 1
-    nodeReports.add(withNodeReuseIdentity(%*{
-      "nodeId": sorterNodeIdString(nodeReport.nodeId),
-      "label": verifyWorkflowLabelFromNodeId(finalState, nodeReport.nodeId),
-      "dependencyDepth": nodeReport.dependencyDepth,
-      "usesDependencyVault": nodeReport.usesDependencyVault,
-      "readsDependencySource": nodeReport.readsDependencySource,
-      "injectedAxioms": jsonAxiomArray(nodeReport.injectedAxioms),
-      "status": verifyWorkflowStatusValue(nodeReport.status),
-      "vaultPath": nodeReport.vaultPath,
-      "cacheHit": nodeReport.cacheHit,
-      "remediationHint": nodeReport.remediationHint,
-      "mathematicalRationale": nodeReport.mathematicalRationale,
-      "timeoutComplexityWeight": nodeReport.timeoutComplexityWeight,
-      "timeoutHotspots": jsonNodeStringArray(nodeReport.timeoutHotspots),
-      "selfHealingGuidance": jsonNodeStringArray(nodeReport.selfHealingGuidance),
-      "evidenceLogJson": nodeReport.evidenceLogJson,
-      "assuranceTier": nodeReport.assuranceTier,
-      "tierResolution": nodeReport.tierResolution
-    }, nodeReport))
+    nodeReports.add(jsonNodeReport(nodeReport, finalState))
   # HARD truth only (#985): soft truth never enters the verified numerator.
   let verifiedCount = int(computeVerified(rawVerified, inductiveValidCount, vacuousCount, includeInductiveValid = false))
-  let nodeExecutionStats = newJArray()
-  for nodeStat in report.executionStats.nodeStats:
-    nodeExecutionStats.add(%*{
-      "nodeId": sorterNodeIdString(nodeStat.nodeId),
-      "label": verifyWorkflowLabelFromNodeId(finalState, nodeStat.nodeId),
-      "dependencyDepth": nodeStat.dependencyDepth,
-      "solverElapsedMs": nodeStat.solverElapsedMs,
-      "wallElapsedMs": nodeStat.wallElapsedMs,
-      "cacheHit": nodeStat.cacheHit,
-      "status": verifyWorkflowStatusValue(nodeStat.status),
-      "timeoutMs": nodeStat.timeoutMs,
-      "failureReason": nodeStat.failureReason
-    })
-  let depthExecutionStats = newJArray()
-  for depthStat in report.executionStats.depthStats:
-    depthExecutionStats.add(%*{
-      "dependencyDepth": depthStat.dependencyDepth,
-      "startedAtMs": depthStat.startedAtMs,
-      "endedAtMs": depthStat.endedAtMs,
-      "elapsedMs": depthStat.elapsedMs,
-      "solverElapsedMs": depthStat.solverElapsedMs,
-      "parallelOverheadMs": depthStat.parallelOverheadMs,
-      "activeNodeCount": depthStat.activeNodeCount,
-      "workerCount": depthStat.workerCount,
-      "speedupRatio": depthStat.speedupRatio,
-      "availableMemoryBytes": depthStat.availableMemoryBytes,
-      "cpuLoadRatio": depthStat.cpuLoadRatio,
-      "recommendedWorkerCount": depthStat.recommendedWorkerCount
-    })
+  let nodeExecutionStats = jsonNodeExecutionStats(report, finalState)
+  let depthExecutionStats = jsonDepthExecutionStats(report, finalState)
   ## R7 determinism: wall-clock timing values are separated from
   ## canonical output into runtimeMeta (excluded from byte-comparison).
-  let runtimeMetaJson = %*{
-    "totalWallTimeMs": report.executionStats.totalWallTimeMs,
-    "hotspotElapsedMs": report.executionStats.hotspotElapsedMs,
-    "hotspotLabel": verifyWorkflowLabelFromNodeId(finalState, report.executionStats.hotspotNodeId)
-  }
+  let runtimeMetaJson = jsonRuntimeMeta(report, finalState)
   result = %*{
     "summary": {
       verifiedKey: verifiedCount,

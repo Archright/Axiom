@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T03:18:19+09:00",
-  "total_violations": 98,
-  "unique_identities": 94,
+  "created": "2026-12-22T03:36:26+09:00",
+  "total_violations": 93,
+  "unique_identities": 89,
   "by_severity": {
-    "warning": 83,
+    "warning": 78,
     "error": 15
   },
   "violations": [
@@ -324,24 +324,6 @@
       "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 111 imports (layer cli max 40)"
     },
     {
-      "id": "803f0dc5a17d6cbc08ad57b586e374f4bb570f1ac483b8c5403a995dec2621fc",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/cert_cli.nim",
-      "subject": "function:reconcileCerts@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 197.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/cert_cli.nim:294 function reconcileCerts spans 197 effective SLOC (max 150)"
-    },
-    {
       "id": "7cbdcade7d8fb32f07670c5fae112e58cd0548828af193387e01612b6862849f",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -414,42 +396,6 @@
       "detail": "[soc-surface-area] src/cli/upstream_report_cli.nim has 67 exported functions (layer cli max 40)"
     },
     {
-      "id": "551a25d2e5837554918637c84869a3e6de68a87584c503bcf09d2664f2b49108",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/wf_render.nim",
-      "subject": "function:jsonFromOrchestrationReport@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 199.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/wf_render.nim:412 function jsonFromOrchestrationReport spans 199 effective SLOC (max 150)"
-    },
-    {
-      "id": "513572cf604c1e06a7582af113523c60b4ad290216c20417d3306abf31ccd66e",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/diagnostics/refactoring_engine.nim",
-      "subject": "function:applyRefactoringTemplate@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 218.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/diagnostics/refactoring_engine.nim:183 function applyRefactoringTemplate spans 218 effective SLOC (max 150)"
-    },
-    {
       "id": "d7613af85a7240ebcf0856f18b5e41e766f448bf40a07359fc8ca9f182d38c76",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -484,24 +430,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/interfaces/git_operations.nim has 39 exported functions (layer core max 20)"
-    },
-    {
-      "id": "a1d02ec779acbc24139128bc10d7d5c740281b0931e30376dccec765834edae0",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/judge/smart_search.nim",
-      "subject": "function:generateSemanticHintWithStrategy@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 176.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/judge/smart_search.nim:209 function generateSemanticHintWithStrategy spans 176 effective SLOC (max 150)"
     },
     {
       "id": "5a520c1049310a1d5830e944c6ffd84a9d1aa53d8fab4bb8d470748fa45da5a8",
@@ -666,24 +594,6 @@
       "detail": "[soc-surface-area] src/gate/nimtry/nimtry_cli.nim:954 function runNimtryInProcess spans 227 effective SLOC (max 150)"
     },
     {
-      "id": "151d2d7cefddb54748e36a11124e6cc3c12fa1df4e14fdf6feadf5c1e266d04e",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/gate/orchestrator/hook/executor.nim",
-      "subject": "function:pollL2GatesWithTimeout@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 160.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/gate/orchestrator/hook/executor.nim:284 function pollL2GatesWithTimeout spans 160 effective SLOC (max 150)"
-    },
-    {
       "id": "f51560a0b18f65ce8db379c191b44823b33036bf537aa19e5f7412446f79439a",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -699,7 +609,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/gate/orchestrator/hook/executor.nim:674 function runAllGatesParallel spans 709 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/gate/orchestrator/hook/executor.nim:662 function runAllGatesParallel spans 709 effective SLOC (max 150)"
     },
     {
       "id": "4a855aeb442102269eb05d53a68cef696da8a7822cac566f13f772e2008e6f5d",
