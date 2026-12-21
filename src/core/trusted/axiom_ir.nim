@@ -838,8 +838,8 @@ func parseIRType*(s: string; pos: var int): IRType {.raises: [].} =
 
 # Forward declarations for mutual recursion within parseIRExpr.
 func parseBinOpKind*(s: string; pos: var int): BinOpKind {.raises: [].}
-func parseUnaryOpKind*(s: string; pos: var int): UnaryOpKind {.raises: [].}
-func parseIRExprSeq*(s: string; pos: var int): seq[IRExpr] {.raises: [].}
+func parseUnaryOpKind(s: string; pos: var int): UnaryOpKind {.raises: [].}
+func parseIRExprSeq(s: string; pos: var int): seq[IRExpr] {.raises: [].}
 
 func parseIRExpr*(s: string; pos: var int): IRExpr {.raises: [].} =
   if parseAborted(pos): return nil
@@ -1133,7 +1133,7 @@ func parseBinOpKind*(s: string; pos: var int): BinOpKind {.raises: [].} =
   of "boLtU": boLtU
   else: boUnsupported  # fallback
 
-func parseUnaryOpKind*(s: string; pos: var int): UnaryOpKind {.raises: [].} =
+func parseUnaryOpKind(s: string; pos: var int): UnaryOpKind {.raises: [].} =
   skipWs(s, pos)
   let ident = parseIdent(s, pos)
   case ident
@@ -1142,7 +1142,7 @@ func parseUnaryOpKind*(s: string; pos: var int): UnaryOpKind {.raises: [].} =
   of "uoBvNeg": uoBvNeg
   else: uoNot  # fallback
 
-func parseIRExprSeq*(s: string; pos: var int): seq[IRExpr] {.raises: [].} =
+func parseIRExprSeq(s: string; pos: var int): seq[IRExpr] {.raises: [].} =
   if not expect(s, pos, '['): return @[]
   result = @[]
   while pos < s.len and s[pos] != ']':
@@ -1158,7 +1158,7 @@ func parseIRExprSeq*(s: string; pos: var int): seq[IRExpr] {.raises: [].} =
       break
   discard expect(s, pos, ']')
 
-func parseIRParams*(s: string; pos: var int): seq[IRFuncParam] {.raises: [].} =
+func parseIRParams(s: string; pos: var int): seq[IRFuncParam] {.raises: [].} =
   if not expect(s, pos, '['): return @[]
   result = @[]
   while pos < s.len and s[pos] != ']':

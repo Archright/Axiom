@@ -19,7 +19,7 @@ func isSmtKeywordImpl(token: string): bool {.raises: [].} =
     "declare-datatype", "declare-datatypes", "declare-sort",
     "true", "false"
   ]
-func collectSmtIntSymbolsImpl*(raw: string): seq[string] {.raises: [], axiom: ["(assert (and (< i (str.len raw)) (= i j) (>= result 0) (and (>= i 0) (< i raw))))", "i < raw.length ∧ i = j ∧ (result ≥ 0) ∧ ((i ≥ 0) ∧ (i < raw))"].} =
+func collectSmtIntSymbolsImpl(raw: string): seq[string] {.raises: [], axiom: ["(assert (and (< i (str.len raw)) (= i j) (>= result 0) (and (>= i 0) (< i raw))))", "i < raw.length \u{2227} i = j \u{2227} (result \u{2265} 0) \u{2227} ((i \u{2265} 0) \u{2227} (i < raw))"].} =
   var seen = initHashSet[string]()
   var i = 0
   while i < raw.len:
@@ -36,10 +36,10 @@ func collectSmtIntSymbolsImpl*(raw: string): seq[string] {.raises: [], axiom: ["
     i = j
   result = seen.toSeq()
   result.sort()
-func isSmtDeclOrDefLineImpl*(t: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len t) 0)))", "t.length ≥ 0"].} =
+func isSmtDeclOrDefLineImpl(t: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len t) 0)))", "t.length \u{2265} 0"].} =
   t.startsWith("(declare-") or
     t.startsWith("(define-")
-func scanSmtDeclaredSymbolFromLineImpl*(t: string): string {.raises: [], axiom: ["(assert (and (>= (str.len t) 0) (>= start 0)))", "t.length ≥ 0 ∧ (start ≥ 0)"].} =
+func scanSmtDeclaredSymbolFromLineImpl(t: string): string {.raises: [], axiom: ["(assert (and (>= (str.len t) 0) (>= start 0)))", "t.length \u{2265} 0 \u{2227} (start \u{2265} 0)"].} =
   var start = 0
   if t.startsWith("(declare-const "):
     start = "(declare-const ".len
@@ -60,7 +60,7 @@ func scanSmtDeclaredSymbolFromLineImpl*(t: string): string {.raises: [], axiom: 
   while j < t.len and isIdentPart(t[j]):
     inc j
   t[i ..< j]
-func collectSmtDeclaredSymbolsImpl*(raw: string): HashSet[string] {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) (> (str.len sym) 0) (>= result 0)))", "raw.length ≥ 0 ∧ sym.length > 0 ∧ (result ≥ 0)"].} =
+func collectSmtDeclaredSymbolsImpl(raw: string): HashSet[string] {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) (> (str.len sym) 0) (>= result 0)))", "raw.length \u{2265} 0 \u{2227} sym.length > 0 \u{2227} (result \u{2265} 0)"].} =
   result = initHashSet[string]()
   for line in raw.splitLines():
     let t = line.strip()
@@ -69,7 +69,7 @@ func collectSmtDeclaredSymbolsImpl*(raw: string): HashSet[string] {.raises: [], 
     let sym = scanSmtDeclaredSymbolFromLineImpl(t)
     if sym.len > 0:
       result.incl(sym)
-func stripSmtDeclarationLinesImpl*(raw: string): string {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) (>= result 0)))", "raw.length ≥ 0 ∧ (result ≥ 0)"].} =
+func stripSmtDeclarationLinesImpl(raw: string): string {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) (>= result 0)))", "raw.length \u{2265} 0 \u{2227} (result \u{2265} 0)"].} =
   var kept: seq[string] = @[]
   for line in raw.splitLines():
     let t = line.strip()
@@ -77,7 +77,7 @@ func stripSmtDeclarationLinesImpl*(raw: string): string {.raises: [], axiom: ["(
       continue
     kept.add(line)
   result = kept.join("\n")
-func isSmtControlLineImpl*(t: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0)))", "raw.length ≥ 0"].} =
+func isSmtControlLineImpl(t: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0)))", "raw.length \u{2265} 0"].} =
   t.startsWith("(set-option ") or
     t.startsWith("(set-logic ") or
     t.startsWith("(check-sat") or
@@ -85,7 +85,7 @@ func isSmtControlLineImpl*(t: string): bool {.raises: [], axiom: ["(assert (and 
     t.startsWith("(push") or
     t.startsWith("(pop") or
     t == "(exit)"
-func stripSmtProofControlLinesImpl*(raw: string): string {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0)))", "raw.length ≥ 0"].} =
+func stripSmtProofControlLinesImpl(raw: string): string {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0)))", "raw.length \u{2265} 0"].} =
   var kept: seq[string] = @[]
   for line in raw.splitLines():
     let t = line.strip()
@@ -93,7 +93,7 @@ func stripSmtProofControlLinesImpl*(raw: string): string {.raises: [], axiom: ["
       continue
     kept.add(line)
   kept.join("\n")
-func collectSmtAssertBodiesImpl*(raw: string; skipProofNegations: bool = false): seq[string] {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) (or (= skipProofNegations true) (= skipProofNegations false))))", "raw.length ≥ 0 ∧ skipProofNegations = true ∨ skipProofNegations = false"].} =
+func collectSmtAssertBodiesImpl(raw: string; skipProofNegations: bool = false): seq[string] {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) (or (= skipProofNegations true) (= skipProofNegations false))))", "raw.length \u{2265} 0 \u{2227} skipProofNegations = true \u{2228} skipProofNegations = false"].} =
   for line in raw.splitLines():
     let s = line.strip()
     if s.startsWith("(assert ") and s.endsWith(")"):
@@ -101,7 +101,7 @@ func collectSmtAssertBodiesImpl*(raw: string; skipProofNegations: bool = false):
       if skipProofNegations and body.startsWith("(not "):
         continue
       result.add(body)
-func buildSmtConjunctionImpl*(conditions: seq[string]): string {.raises: [], axiom: ["(assert (and (>= (seq.len conditions) 0) (= (str.len conditions) 0) (= (str.len conditions) 1) (forall ((conditionsIdx Int)) (=> (and (>= conditionsIdx 0) (< conditionsIdx (seq.len conditions))) (>= (str.len (seq.nth conditions conditionsIdx)) 0)))))", "conditions.size ≥ 0 ∧ conditions.length = 0 ∧ conditions.length = 1 ∧ (∀ (conditionsIdx : Fin conditions.size), (conditions.get conditionsIdx).length ≥ 0)"].} =
+func buildSmtConjunctionImpl(conditions: seq[string]): string {.raises: [], axiom: ["(assert (and (>= (seq.len conditions) 0) (= (str.len conditions) 0) (= (str.len conditions) 1) (forall ((conditionsIdx Int)) (=> (and (>= conditionsIdx 0) (< conditionsIdx (seq.len conditions))) (>= (str.len (seq.nth conditions conditionsIdx)) 0)))))", "conditions.size \u{2265} 0 \u{2227} conditions.length = 0 \u{2227} conditions.length = 1 \u{2227} (\u{2200} (conditionsIdx : Fin conditions.size), (conditions.get conditionsIdx).length \u{2265} 0)"].} =
   if conditions.len == 0:
     return ""
   if conditions.len == 1:
@@ -110,20 +110,20 @@ func buildSmtConjunctionImpl*(conditions: seq[string]): string {.raises: [], axi
   for c in conditions:
     coerced.add(coerceToBool(c))
   smtAndRaw(coerced)
-func isSmtSelfEqualityImpl*(body: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len body) 0) false))", "body.length ≥ 0 ∧ false"].} =
+func isSmtSelfEqualityImpl(body: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len body) 0) false))", "body.length \u{2265} 0 \u{2227} false"].} =
   let t = body.strip()
   if not (t.startsWith("(= ") and t.endsWith(")")):
     return false
   let inner = t[3 .. ^2].strip()
   let parts = inner.splitWhitespace()
   parts.len == 2 and parts[0] == parts[1]
-func hasVacuousSmtAssertionImpl*(raw: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) true))", "raw.length ≥ 0 ∧ true"].} =
+func hasVacuousSmtAssertionImpl(raw: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0) true))", "raw.length \u{2265} 0 \u{2227} true"].} =
   for body in collectSmtAssertBodiesImpl(raw):
     let t = body.strip()
     if t == "true" or isSmtSelfEqualityImpl(t):
       return true
   false
-func isIntegerTokenImpl*(raw: string): bool {.raises: [], axiom: ["(assert (and (= (str.len t) 0) false (=> (= (str.len t) 0) (= result false)) (=> (>= startIdx (str.len t)) (= result false))))", "t.length = 0 ∧ false ∧ t.length = 0 → result = false ∧ startIdx ≥ t.length → result = false"].} =
+func isIntegerTokenImpl(raw: string): bool {.raises: [], axiom: ["(assert (and (= (str.len t) 0) false (=> (= (str.len t) 0) (= result false)) (=> (>= startIdx (str.len t)) (= result false))))", "t.length = 0 \u{2227} false \u{2227} t.length = 0 \u{2192} result = false \u{2227} startIdx \u{2265} t.length \u{2192} result = false"].} =
   let t = raw.strip()
   if t.len == 0:
     return false
@@ -134,13 +134,13 @@ func isIntegerTokenImpl*(raw: string): bool {.raises: [], axiom: ["(assert (and 
     if not t[idx].isDigit:
       return false
   true
-func isSmtOperatorTokenImpl*(raw: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0)))", "raw.length ≥ 0"].} =
+func isSmtOperatorTokenImpl(raw: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0)))", "raw.length \u{2265} 0"].} =
   let t = raw.strip().toLowerAscii()
   t in [
     "and", "or", "not", "=>", "=", "<", "<=", ">", ">=", "+", "-", "*",
     "div", "mod", "true", "false", "int", "bool", "str.len", "seq.len"
   ]
-func isMetadataOnlySmtSymbolImpl*(raw: string): bool {.raises: [], axiom: ["(assert (and (= (str.len t) 0) false true (=> (= (str.len t) 0) (= result false))))", "t.length = 0 ∧ false ∧ true ∧ t.length = 0 → result = false"].} =
+func isMetadataOnlySmtSymbolImpl(raw: string): bool {.raises: [], axiom: ["(assert (and (= (str.len t) 0) false true (=> (= (str.len t) 0) (= result false))))", "t.length = 0 \u{2227} false \u{2227} true \u{2227} t.length = 0 \u{2192} result = false"].} =
   let t = raw.strip(chars = {'(', ')', '"', '\''}).toLowerAscii()
   if t.len == 0:
     return false
@@ -189,7 +189,7 @@ func collectSmtIntSymbols*(raw: string): seq[string] {.raises: [], axiom: ["(ass
 func isSmtDeclOrDefLine*(t: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len t) 0)))", "t.length ≥ 0"].} =
   t.startsWith("(declare-") or
     t.startsWith("(define-")
-func scanSmtDeclaredSymbolFromLine*(t: string): string {.raises: [], axiom: ["(assert (and (>= (str.len t) 0) (>= start 0)))", "t.length ≥ 0 ∧ (start ≥ 0)"].} =
+func scanSmtDeclaredSymbolFromLine(t: string): string {.raises: [], axiom: ["(assert (and (>= (str.len t) 0) (>= start 0)))", "t.length \u{2265} 0 \u{2227} (start \u{2265} 0)"].} =
   var start = 0
   if t.startsWith("(declare-const "):
     start = "(declare-const ".len
@@ -227,7 +227,7 @@ func stripSmtDeclarationLines*(raw: string): string {.raises: [], axiom: ["(asse
       continue
     kept.add(line)
   result = kept.join("\n")
-func isSmtControlLine*(t: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0)))", "raw.length ≥ 0"].} =
+func isSmtControlLine(t: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len raw) 0)))", "raw.length \u{2265} 0"].} =
   t.startsWith("(set-option ") or
     t.startsWith("(set-logic ") or
     t.startsWith("(check-sat") or
@@ -260,7 +260,7 @@ func buildSmtConjunction*(conditions: seq[string]): string {.raises: [], axiom: 
   for c in conditions:
     coerced.add(coerceToBool(c))
   smtAndRaw(coerced)
-func isSmtSelfEquality*(body: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len body) 0) false))", "body.length ≥ 0 ∧ false"].} =
+func isSmtSelfEquality(body: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len body) 0) false))", "body.length \u{2265} 0 \u{2227} false"].} =
   let t = body.strip()
   if not (t.startsWith("(= ") and t.endsWith(")")):
     return false

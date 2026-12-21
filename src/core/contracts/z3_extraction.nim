@@ -89,25 +89,25 @@ type
 
 const MAX_SCAN_LINES* = 50
 
-func newZ3Int*(value: BiggestInt): Z3Expr =
+func newZ3Int(value: BiggestInt): Z3Expr =
   result = Z3Expr(
     tag: "Int",
     value: $value
   )
 
-func newZ3Var*(name: string): Z3Expr =
+func newZ3Var(name: string): Z3Expr =
   result = Z3Expr(
     tag: "Var",
     value: name
   )
 
-func newZ3Str*(value: string): Z3Expr =
+func newZ3Str(value: string): Z3Expr =
   result = Z3Expr(
     tag: "Str",
     value: value
   )
 
-func extractZ3Ast*(node: NimNode): Z3Expr =
+func extractZ3Ast(node: NimNode): Z3Expr =
   when false:
     result = case node.kind
     of nkIntLit:
@@ -133,7 +133,7 @@ const distinctTypeMapping*: array[5, tuple[key: string, val: string]] = [
 ]
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func topologicalSortWithSCC*(procs: seq[ContractProcNode]): seq[ContractProcNode] =
+func topologicalSortWithSCC(procs: seq[ContractProcNode]): seq[ContractProcNode] =
   var index = 0
   var stack: seq[ContractProcNode] = @[]
   var onStack = initTable[string, bool]()
@@ -181,7 +181,7 @@ func topologicalSortWithSCC*(procs: seq[ContractProcNode]): seq[ContractProcNode
   flatResult
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func checkAxiomCompleteness*(contract: ContractProcNode): tuple[ok: bool, reason: string] =
+func checkAxiomCompleteness(contract: ContractProcNode): tuple[ok: bool, reason: string] =
   if contract.ensures.len == 0:
     result = (false, "No postconditions defined — axiom would be too weak")
   else:
@@ -198,7 +198,7 @@ func checkAxiomCompleteness*(contract: ContractProcNode): tuple[ok: bool, reason
           break
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func distinctTypeToSort*(typ: string): string =
+func distinctTypeToSort(typ: string): string =
   result = ""
   for (k, v) in distinctTypeMapping:
     if k == typ:
@@ -206,7 +206,7 @@ func distinctTypeToSort*(typ: string): string =
       break
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func nimTypeToSmtSort*(typ: string): string =
+func nimTypeToSmtSort(typ: string): string =
   let mapped = distinctTypeToSort(typ)
   if mapped.len > 0:
     result = mapped
@@ -244,7 +244,7 @@ func extractProcName*(line: string): string =
     result = afterKeyword[0 ..< nameEnd].strip(chars = {'*'})
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func extractArrayName*(line: string): string =
+func extractArrayName(line: string): string =
   let idx = line.find('[')
   if idx < 0:
     result = ""
@@ -255,7 +255,7 @@ func extractArrayName*(line: string): string =
     result = line[start + 1 ..< idx].strip()
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func extractIndexName*(line: string): string =
+func extractIndexName(line: string): string =
   let openB = line.find('[')
   let closeB = line.find(']')
   if openB < 0 or closeB < 0 or closeB <= openB:
@@ -264,7 +264,7 @@ func extractIndexName*(line: string): string =
     result = line[openB + 1 ..< closeB].strip()
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func extractDivisor*(line: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func extractDivisor(line: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let slashPos = line.find('/')
   if slashPos < 0:
     result = ""
@@ -278,7 +278,7 @@ func extractDivisor*(line: string): string {.axiomEffect: IOEffect, tags: [Axiom
     result = line[start ..< endPos]
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func safeExtractIndex*(expr: string; bracketIdx: int): Option[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func safeExtractIndex(expr: string; bracketIdx: int): Option[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if bracketIdx < 0 or bracketIdx >= expr.len:
     result = none(string)
   else:
@@ -288,7 +288,7 @@ func safeExtractIndex*(expr: string; bracketIdx: int): Option[string] {.axiomEff
       result = none(string)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func safeExtractDivisor*(expr: string): Option[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func safeExtractDivisor(expr: string): Option[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let divPos = expr.find('/')
   if divPos < 0:
     result = none(string)
@@ -299,7 +299,7 @@ func safeExtractDivisor*(expr: string): Option[string] {.axiomEffect: IOEffect, 
       result = none(string)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func parsePragmaArg*(line: string; pragmaName: string): seq[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func parsePragmaArg(line: string; pragmaName: string): seq[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   result = @[]
   let idx = line.find("{" & "." & pragmaName & ":")
   if idx >= 0:
@@ -341,7 +341,7 @@ func parsePragmaArg*(line: string; pragmaName: string): seq[string] {.axiomEffec
           result.add(trimmed[1 .. ^2])
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc extractContractProcs*(modulePath: string): seq[ContractProc] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc extractContractProcs(modulePath: string): seq[ContractProc] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   result = @[]
   if not fileExists(modulePath):
     discard
@@ -411,7 +411,7 @@ proc extractContractProcs*(modulePath: string): seq[ContractProc] {.axiomEffect:
       discard
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func generateImplicitInvariants*(lines: seq[string]; startIdx: int): seq[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func generateImplicitInvariants(lines: seq[string]; startIdx: int): seq[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var invariants: seq[string] = @[]
   var depth = 0
   var inProc = false
@@ -443,7 +443,7 @@ func generateImplicitInvariants*(lines: seq[string]; startIdx: int): seq[string]
   invariants
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc scanPureFunctions*(modulePath: string): seq[ContractProcNode] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc scanPureFunctions(modulePath: string): seq[ContractProcNode] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var procs: seq[ContractProcNode] = @[]
   let content =
     try: readFile(modulePath)
@@ -471,7 +471,7 @@ proc scanPureFunctions*(modulePath: string): seq[ContractProcNode] {.axiomEffect
   procs
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func handleVerificationFailure*(node: ContractProcNode; reason: string): TierReport =
+func handleVerificationFailure(node: ContractProcNode; reason: string): TierReport =
   TierReport(
     procName: node.name,
     tier: node.tier,
@@ -482,7 +482,7 @@ func handleVerificationFailure*(node: ContractProcNode; reason: string): TierRep
   )
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func generateSmtlib2*(contracts: seq[ContractProc]): string =
+func generateSmtlib2(contracts: seq[ContractProc]): string =
   var parts: seq[string] = @[]
   parts.add("(set-option :produce-models true)")
   parts.add("(set-logic QF_LIA)")
@@ -499,7 +499,7 @@ func generateSmtlib2*(contracts: seq[ContractProc]): string =
   parts.join("\n")
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func proofStatusToVerificationStatus*(ps: ProofStatus): VerificationStatus =
+func proofStatusToVerificationStatus(ps: ProofStatus): VerificationStatus =
   case ps
   of psProven: vsInconclusive
   of psViolated: vsViolated
@@ -668,11 +668,11 @@ proc runZ3ProofSafe*(smtLib2Code: string): ProofResult =
         result.procsInconclusive = 1
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-macro requiresPrecondition*(body: untyped): untyped =
+macro requiresPrecondition(body: untyped): untyped =
   result = body
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc extractManualContracts*(modulePaths: seq[string]; strictBlocking: bool = false): ProofResult =
+proc extractManualContracts(modulePaths: seq[string]; strictBlocking: bool = false): ProofResult =
   var allContracts: seq[ContractProc] = @[]
   for path in modulePaths:
     let contracts = extractContractProcs(path)
@@ -940,7 +940,7 @@ proc extractAndVerifyContracts*(modulePaths: seq[string]; scanMode: ScanMode = s
     result = resultAxiom
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc extractAndVerifyContractsWithBlocking*(
+proc extractAndVerifyContractsWithBlocking(
   modulePaths: seq[string];
   scanMode: ScanMode = smManual;
   strictBlocking: bool = false

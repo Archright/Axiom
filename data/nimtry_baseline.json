@@ -3,99 +3,14 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-21T23:21:15+09:00",
-  "total_violations": 130,
-  "unique_identities": 125,
+  "created": "2026-12-22T00:53:11+09:00",
+  "total_violations": 113,
+  "unique_identities": 109,
   "by_severity": {
-    "warning": 108,
-    "error": 22
+    "warning": 98,
+    "error": 15
   },
   "violations": [
-    {
-      "id": "06b0276089e5db6b61ca7223766b9197abe91edb575b5ca20e9f99fa4f756e69",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/core/gate/gate_cas.nim",
-      "subject": "duplicate:src/core/gate/gate_cas.nim::reduceClosureHashes; src/core/gate/transitive_hash.nim::reduceHashes",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/gate/gate_cas.nim::reduceClosureHashes; src/core/gate/transitive_hash.nim::reduceHashes"
-    },
-    {
-      "id": "29afcdc493a56cbf0262a94e0290dfeb4e70f919bb8ad64ccec2b186a0b5675a",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/core/parsers/pnode_nav.nim",
-      "subject": "duplicate:src/core/parsers/pnode_nav.nim::hasInfixOperatorP; src/core/parsers/pred.nim::hasInfixOperator",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/parsers/pnode_nav.nim::hasInfixOperatorP; src/core/parsers/pred.nim::hasInfixOperator"
-    },
-    {
-      "id": "3bc6d4598bb7a06a3148f18d75fa2943edaba36ba0d62aa83241a4609f9351a0",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/core/trusted/axiom_ir_helpers.nim",
-      "subject": "duplicate:src/core/trusted/axiom_ir_helpers.nim::binOpSymbol; src/core/trusted/ir_to_lean.nim::irBinOpToLean",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/trusted/axiom_ir_helpers.nim::binOpSymbol; src/core/trusted/ir_to_lean.nim::irBinOpToLean"
-    },
-    {
-      "id": "99b4997ddf972bddc7834fe82130dc42cd1ac0c73d295f36b7d1d05609e58d9e",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/core/trusted/ir_tree_ops.nim",
-      "subject": "duplicate:src/core/trusted/ir_tree_ops.nim::resolveRecCalls; src/core/trusted/private/ir_to_smt_chunk1.nim::resolveRecCalls",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/trusted/ir_tree_ops.nim::resolveRecCalls; src/core/trusted/private/ir_to_smt_chunk1.nim::resolveRecCalls"
-    },
-    {
-      "id": "0b80623ce3a63533d486f2ae5a63d4a071814f09af69906634f5719ee9031548",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/core/trusted/ir_tree_ops.nim",
-      "subject": "duplicate:src/core/trusted/ir_tree_ops.nim::substVarsInExpr; src/core/trusted/private/ir_to_smt_chunk1.nim::substVarsInExpr",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/core/trusted/ir_tree_ops.nim::substVarsInExpr; src/core/trusted/private/ir_to_smt_chunk1.nim::substVarsInExpr"
-    },
     {
       "id": "aacdbc13fa0aae74e0920e78920576d9a7d12fb820a830821b3b5999dabe42b2",
       "rule": "DRY",
@@ -165,23 +80,6 @@
       "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/gate/runners/semantic_boundary_guard.nim::layerForPath; src/gate/runners/unified_gate_runner.nim::layerForPath"
     },
     {
-      "id": "38a7c32d14bcf107f2e511ecf671479773e80282ce074a1ebff458b1eca98da4",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/verification/counterexample_replay.nim",
-      "subject": "duplicate:src/verification/counterexample_replay.nim::subjectInputsDigestFrom; src/verification/rust_replay_adapter.nim::subjectInputsDigestFrom",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/verification/counterexample_replay.nim::subjectInputsDigestFrom; src/verification/rust_replay_adapter.nim::subjectInputsDigestFrom"
-    },
-    {
       "id": "2268461940b14174e6db695779dfe8ead5f91d579154baa347087577452b8c60",
       "rule": "HYGIENE-when-isMainModule-in-test",
       "family": "hygiene-when-isMainModule-in-test",
@@ -222,15 +120,15 @@
       "file": "src/core/trusted/ir_to_smt.nim",
       "subject": "pattern:SAFETY-include-guard",
       "severity": "error",
-      "anchor_count": 3,
+      "anchor_count": 2,
       "measurement": {
         "metric": "occurrences",
-        "observed": 3.0,
+        "observed": 2.0,
         "direction": "higher_is_worse",
         "unit": "occurrences",
-        "occurrences": 3
+        "occurrences": 2
       },
-      "detail": "[safety-forbidden-patterns] src/core/trusted/ir_to_smt.nim:49 'include 'core/trusted/private/ir_to_smt_chunk1' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
+      "detail": "[safety-forbidden-patterns] src/core/trusted/ir_to_smt.nim:51 'include 'core/trusted/private/ir_to_smt_chunk2' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
     },
     {
       "id": "878e81c2d8c3f03390dd6e7aee3f3d8bc1c40110458848eb94e5cf0b9ba27f15",
@@ -516,24 +414,6 @@
       "detail": "[soc-surface-area] src/cli/merge_cli.nim:1911 function MergeAdmissible spans 183 effective SLOC (max 150)"
     },
     {
-      "id": "222c7e25fbfd1a007fa36f5886150c3ade611a37b84c59a290a791fdf04f09d5",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/merge_cli.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 56.0,
-        "threshold": 40.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/merge_cli.nim has 56 exported functions (layer cli max 40)"
-    },
-    {
       "id": "69b27ca6697dbaaf1b1d5caf24d784b7c490100d154f7e8397af0fa948ee1f11",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -624,24 +504,6 @@
       "detail": "[soc-surface-area] src/cli/wf_render.nim:412 function jsonFromOrchestrationReport spans 199 effective SLOC (max 150)"
     },
     {
-      "id": "6db254e4a7f62b3a50cdb2b8bac9bfcd9f23a7ca481ddd93575c2a4c689f0054",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/contracts/z3_extraction.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 29.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/contracts/z3_extraction.nim has 29 exported functions (layer core max 20)"
-    },
-    {
       "id": "513572cf604c1e06a7582af113523c60b4ad290216c20417d3306abf31ccd66e",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -660,24 +522,6 @@
       "detail": "[soc-surface-area] src/core/diagnostics/refactoring_engine.nim:183 function applyRefactoringTemplate spans 218 effective SLOC (max 150)"
     },
     {
-      "id": "ed24ac77049f3b63128e11408283d3a35f976e442993022b6c4e65173ce816b4",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/gate/gate_cas.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 22.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/gate/gate_cas.nim has 22 exported functions (layer core max 20)"
-    },
-    {
       "id": "d7613af85a7240ebcf0856f18b5e41e766f448bf40a07359fc8ca9f182d38c76",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -694,24 +538,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/gate/gate_memo.nim has 37 exported functions (layer core max 20)"
-    },
-    {
-      "id": "ed00361aa003d61511b2bb2d113f0c96de65087c79b65827e5661b7b1f3fe393",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/gateway/gateway_helpers.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 29.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/gateway/gateway_helpers.nim has 29 exported functions (layer core max 20)"
     },
     {
       "id": "c745099daaac3a7aa89838c00fb6db9a1ae0afdb953f5f90af2c34932b37724e",
@@ -786,24 +612,6 @@
       "detail": "[soc-surface-area] src/core/symbol_graph/global_symbol_graph_builder_part2.nim:168 function buildGlobalSymbolGraph spans 154 effective SLOC (max 150)"
     },
     {
-      "id": "6b20899447c4a4f71acc435118ce51fb49e8edb8fddea0757750c22e777f9cc3",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/symbolic/symbolic_types_expr.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 30.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/symbolic/symbolic_types_expr.nim has 30 exported functions (layer core max 20)"
-    },
-    {
       "id": "75538ed874f71bcf3a6f7563e70e98413ae90af09e2cd45fdb1c831a61899513",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -840,24 +648,6 @@
       "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:741 function convertBodyFrom spans 316 effective SLOC (max 150)"
     },
     {
-      "id": "0c7a8458989dcc5967a93965711d151ac46cfdb3f50f99bf11bba5352ced9d5a",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/trusted/ast_to_ir.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 24.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim has 24 exported functions (layer core max 20)"
-    },
-    {
       "id": "ec7312a9a015c011884d471afd71a2ba96c08e5675d648e589cd52af251e3784",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -876,24 +666,6 @@
       "detail": "[soc-surface-area] src/core/trusted/axiom_ir.nim:844 function parseIRExpr spans 233 effective SLOC (max 150)"
     },
     {
-      "id": "c0978add8e7fe6fa07376c265414839cad496829ec5c33d16a25b55a91087cd5",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/trusted/axiom_ir.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 21.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/trusted/axiom_ir.nim has 21 exported functions (layer core max 20)"
-    },
-    {
       "id": "19de3bb6cf981ac72cc26756bbbe71f1493d7824d6156db26daafbd0b78df599",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -910,24 +682,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/trusted/axiom_ir_helpers.nim has 41 exported functions (layer core max 20)"
-    },
-    {
-      "id": "5a3f9c73820fdd5018d9cbf8bf455002aefaa13bf59488dca798df5a763b4230",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/trusted/ir_to_lean.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 29.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/trusted/ir_to_lean.nim has 29 exported functions (layer core max 20)"
     },
     {
       "id": "46017d076f594807213d94a40d528a1ef3051b5f932b122f36f343deb356ae95",
@@ -1018,24 +772,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/type_system/liquid_inference.nim:98 function inferLiquidTypeEnvP spans 160 effective SLOC (max 150)"
-    },
-    {
-      "id": "e568566598308c0cfc1f7af2582e7e3665b0187fc5646982388a2a8050f32336",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/types/certificate_types.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 22.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/types/certificate_types.nim has 22 exported functions (layer core max 20)"
     },
     {
       "id": "34a7e5cc021ff749709a65f2f28b5a1ca01be0becdb8e79e7895da737d9204c3",
@@ -1236,24 +972,6 @@
       "detail": "[soc-surface-area] src/gate/runners/unified_gate_runner.nim:349 function scanForbiddenTokens spans 198 effective SLOC (max 150)"
     },
     {
-      "id": "a1bf7b10eda0a536f873981b9cd1e7cf49ca7f16bb7a234d90a8696871e0a623",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/infrastructure/cas_index.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 32.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/infrastructure/cas_index.nim has 32 exported functions (layer  max 20)"
-    },
-    {
       "id": "68e8fb8dc37ad380bb63c6053f269f36cafb941e8f753fa54282d7c2d168067c",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -1413,7 +1131,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:1051 function exportToDir spans 228 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:1125 function exportToDir spans 228 effective SLOC (max 150)"
     },
     {
       "id": "23257cd04c690067655ddd3076d09fc9765cd5ad80ebf758944cc502752b0ca2",
@@ -1431,7 +1149,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:1401 function verifyBundle spans 265 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:1475 function verifyBundle spans 265 effective SLOC (max 150)"
     },
     {
       "id": "fba78b6df095832b8b75765c02a546efb3f61de58debb4b2b8110b3c0da62e4a",

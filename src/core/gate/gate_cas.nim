@@ -30,12 +30,12 @@ proc computeSourceHash*(sourcePath: string): string {.raises: [], axiomEffect: I
   except CatchableError:
     ""
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func closurePairwiseHash*(a, b: string): string {.raises: [], noSideEffect.} =
+func closurePairwiseHash(a, b: string): string {.raises: [], noSideEffect.} =
   ## Hash two sibling nodes in the closure Merkle tree ("\x02" domain
   ## separator — schema preserved from the retired transitive_hash basis).
   hash_kernel.sha256Hex("\x02" & a & b)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func reduceClosureHashes*(hashes: seq[string]): string {.raises: [], noSideEffect.} =
+func reduceClosureHashes(hashes: seq[string]): string {.raises: [], noSideEffect.} =
   ## Reduce a list of per-file hashes to a single Merkle root via pairwise
   ## hashing (odd node carries to the next layer). Deterministic for a
   ## sorted input file set.
@@ -46,13 +46,11 @@ func reduceClosureHashes*(hashes: seq[string]): string {.raises: [], noSideEffec
   var layer = hashes
   while layer.len > 1:
     var next: seq[string] = @[]
-    var i = 0
-    while i < layer.len:
+    for i in countup(0, layer.len - 1, 2):
       if i + 1 < layer.len:
         next.add(closurePairwiseHash(layer[i], layer[i + 1]))
       else:
         next.add(layer[i])
-      i += 2
     layer = next
   layer[0]
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
@@ -127,7 +125,7 @@ proc computeCasKey*(gateId, sourceHash: string; repoRoot: string;
   else:
     gateId & "-" & srcShort & "-" & cfgShort
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc computeCompositeCasKey*(gateId, sourceHash, subtreeRoot: string;
+proc computeCompositeCasKey(gateId, sourceHash, subtreeRoot: string;
                              repoRoot: string;
  transitiveHash: string = ""): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Extended CAS key: base CAS key + subtree root.
@@ -459,7 +457,7 @@ proc compileGateToCasWithHash*(gateId, entry, sourcePath, sourceHash, nimcacheDi
 # CAS content operations (Phase 2: Merkle Integration — Wave 5B-2)
 # ---------------------------------------------------------------------------
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc resolveBinaryPath*(gateId, entry, repoRoot: string;
+proc resolveBinaryPath(gateId, entry, repoRoot: string;
  transitiveHash: string = ""): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Convenience: computeSourceHash → resolveCasPath in one call.
   ## Returns CAS binary path if it exists, empty string otherwise.
@@ -521,7 +519,7 @@ proc storeContentToCas*(content, repoRoot: string): string {.raises: [], axiomEf
       except CatchableError: discard  # axiom:best-effort(ioboundary catch)
     ""
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc casReadByHash*(casKey, hash, repoRoot: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc casReadByHash(casKey, hash, repoRoot: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Read content from a specific CAS key directory by hash.
   ## Returns "" if not found or hash mismatch.
   # axiomIoBoundary
@@ -542,7 +540,7 @@ proc casReadByHash*(casKey, hash, repoRoot: string): string {.raises: [], axiomE
     discard  # axiom:best-effort(ioboundary catch)
   ""
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc verifyCasIntegrity*(repoRoot: string): bool {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc verifyCasIntegrity(repoRoot: string): bool {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Verify CAS integrity. Checks for stale temp files and manifest corruption.
   ## If a .recover flag exists, performs Double Fault recovery:
   ##   1. Delete manifest and tmp dir (clean slate)
@@ -589,7 +587,7 @@ proc verifyCasIntegrity*(repoRoot: string): bool {.raises: [], axiomEffect: IOEf
 
   true
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc storeContentToCasChecked*(content, repoRoot: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc storeContentToCasChecked(content, repoRoot: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Store content in CAS with immutability assertion.
   ## If the hash already exists, verify content matches.
   ## If content doesn't match (hash collision), raise AssertionDefect.

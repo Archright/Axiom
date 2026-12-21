@@ -73,7 +73,7 @@ func computeSha256*(data: string): string {.raises: [], noSideEffect.} =
   ## Compute SHA-256 hex digest of data. Pure function.
   $secureHash(Sha_256, data)
 
-func computeSha256OfFile*(content: string): string {.raises: [], noSideEffect.} =
+func computeSha256OfFile(content: string): string {.raises: [], noSideEffect.} =
   ## Compute SHA-256 hex digest of file content string. Pure function.
   $secureHash(Sha_256, content)
 
@@ -123,7 +123,7 @@ func deserializeEntry*(node: JsonNode): CasEntry {.raises: [].} =
     buildEnvHash: node{"buildEnvHash"}.getStr("")
   )
 
-func serializeIndex*(index: CasIndex): JsonNode {.raises: [].} =
+func serializeIndex(index: CasIndex): JsonNode {.raises: [].} =
   ## Serialize full CAS index to JSON.
   var entriesArr = newJArray()
   for entry in index.entries:
@@ -134,7 +134,7 @@ func serializeIndex*(index: CasIndex): JsonNode {.raises: [].} =
     "entries": entriesArr
   }
 
-func deserializeIndex*(root: JsonNode): CasIndex {.raises: [].} =
+func deserializeIndex(root: JsonNode): CasIndex {.raises: [].} =
   ## Deserialize JSON to CasIndex.
   var entries: seq[CasEntry]
   let entriesNode = root{"entries"}
@@ -150,7 +150,7 @@ func deserializeIndex*(root: JsonNode): CasIndex {.raises: [].} =
 func isHexChar(c: char): bool {.inline, raises: [], noSideEffect.} =
   c in {'0'..'9', 'a'..'f', 'A'..'F'}
 
-func sortBlobHashes*(hashes: var seq[string]) {.raises: [], noSideEffect.} =
+func sortBlobHashes(hashes: var seq[string]) {.raises: [], noSideEffect.} =
   ## Sort blob hashes in-place for deterministic ordering.
   hashes.sort(system.cmp)
 
@@ -158,7 +158,7 @@ func sortBlobHashes*(hashes: var seq[string]) {.raises: [], noSideEffect.} =
 # I/O boundary — git operations
 # ---------------------------------------------------------------------------
 
-proc gitRevParseHead*(repoRoot: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+proc gitRevParseHead(repoRoot: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Get commit hash of HEAD. Returns "" on error.
   let cmd = "git -C " & quoteShell(repoRoot) & " rev-parse HEAD"
   try:
@@ -172,7 +172,7 @@ proc gitRevParseHead*(repoRoot: string): string {.axiomEffect: IOEffect, tags: [
     discard  # axiom:best-effort(ioboundary catch)
   return ""
 
-proc gitLsTreeBlobHashes*(repoRoot: string): seq[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+proc gitLsTreeBlobHashes(repoRoot: string): seq[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Get sorted SHA-1 blob hashes of all tracked files via `git ls-tree -r HEAD`.
   ## Returns empty seq on error.
   result = @[]
@@ -198,7 +198,7 @@ proc gitLsTreeBlobHashes*(repoRoot: string): seq[string] {.axiomEffect: IOEffect
 # I/O boundary — index file operations
 # ---------------------------------------------------------------------------
 
-proc readIndexFile*(indexPath: string): CasIndex {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+proc readIndexFile(indexPath: string): CasIndex {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Read CAS index from disk. Returns empty index if file missing or malformed.
   result = CasIndex(version: CasIndexVersion, entries: @[])
   if not fileExists(indexPath):
@@ -210,7 +210,7 @@ proc readIndexFile*(indexPath: string): CasIndex {.axiomEffect: IOEffect, tags: 
   except CatchableError:
     discard  # axiom:best-effort(ioboundary catch)
 
-proc writeIndexFile*(indexPath: string, index: CasIndex) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc writeIndexFile(indexPath: string, index: CasIndex) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Atomically write CAS index to disk (temp + rename).
   let dir = indexPath.parentDir()
   if dir.len > 0 and not dirExists(dir):
@@ -232,7 +232,7 @@ proc writeIndexFile*(indexPath: string, index: CasIndex) {.axiomEffect: IOEffect
       except CatchableError:
         discard  # axiom:best-effort(ioboundary catch)
 
-proc fileContentHash*(filePath: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc fileContentHash(filePath: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## SHA-256 of a file's content. Returns "" on error.
   try:
     if fileExists(filePath):
@@ -241,13 +241,13 @@ proc fileContentHash*(filePath: string): string {.axiomEffect: IOEffect, tags: [
     discard  # axiom:best-effort(ioboundary catch)
   return ""
 
-proc gatesMetaSidecarPath*(repoRoot: string): string {.raises: [], noSideEffect.} =
+proc gatesMetaSidecarPath(repoRoot: string): string {.raises: [], noSideEffect.} =
   repoRoot / ".axiom" / "cache" / GatesMetaFileName
 
-proc normalizePathForDigest*(path: string): string {.raises: [], noSideEffect.} =
+proc normalizePathForDigest(path: string): string {.raises: [], noSideEffect.} =
   path.replace('\\', '/')
 
-proc collectGateEntries*(gateDir: string): seq[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc collectGateEntries(gateDir: string): seq[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   result = @[]
   if not dirExists(gateDir):
     return
@@ -263,7 +263,7 @@ proc computeGateRunnerHash*(gateDir: string): string {.axiomEffect: IOEffect, ta
   for p in collectGateEntries(gateDir):
     result &= fileContentHash(p)
 
-proc computeGateMetadataDigest*(gateDir: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc computeGateMetadataDigest(gateDir: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var metadata = ""
   for p in collectGateEntries(gateDir):
     let normalized = normalizePathForDigest(p)
@@ -281,7 +281,7 @@ proc computeGateMetadataDigest*(gateDir: string): string {.axiomEffect: IOEffect
     metadata.add('\n')
   result = computeSha256(metadata)
 
-proc readGatesMetaSidecar*(sidecarPath: string): GatesMetaSidecar {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc readGatesMetaSidecar(sidecarPath: string): GatesMetaSidecar {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   result = GatesMetaSidecar(version: "", gateDirPath: "", fileCount: 0,
                             metadataDigest: "", runnerHash: "")
   if not fileExists(sidecarPath):
@@ -296,7 +296,7 @@ proc readGatesMetaSidecar*(sidecarPath: string): GatesMetaSidecar {.axiomEffect:
   except CatchableError:
     discard  # axiom:best-effort(ioboundary catch)
 
-proc writeGatesMetaSidecar*(sidecarPath: string; meta: GatesMetaSidecar) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc writeGatesMetaSidecar(sidecarPath: string; meta: GatesMetaSidecar) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let dir = sidecarPath.parentDir()
   if dir.len > 0 and not dirExists(dir):
     try:
@@ -322,7 +322,7 @@ proc writeGatesMetaSidecar*(sidecarPath: string; meta: GatesMetaSidecar) {.axiom
       except CatchableError:
         discard  # axiom:best-effort(ioboundary catch)
 
-proc computeGatesMetaSidecar*(gateDir: string): GatesMetaSidecar {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc computeGatesMetaSidecar(gateDir: string): GatesMetaSidecar {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   result.version = GatesMetaVersion
   result.gateDirPath = gateDir
   result.fileCount = collectGateEntries(gateDir).len
@@ -450,7 +450,7 @@ proc computeSoundCasHash*(repoRoot: string): string {.axiomEffect: IOEffect, tag
 # Core API — CAS lookup
 # ---------------------------------------------------------------------------
 
-proc lookupCas*(hash: string, indexPath: string = CasIndexFileName): Option[CasEntry] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+proc lookupCas(hash: string, indexPath: string = CasIndexFileName): Option[CasEntry] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Look up a CAS entry by its transitive hash.
   ## Returns none if not found.
   let index = readIndexFile(indexPath)
@@ -459,7 +459,7 @@ proc lookupCas*(hash: string, indexPath: string = CasIndexFileName): Option[CasE
       return some(entry)
   return none(CasEntry)
 
-proc lookupCasByHash*(hash: string): Option[CasEntry] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+proc lookupCasByHash(hash: string): Option[CasEntry] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Convenience: look up in default index location.
   lookupCas(hash, CasIndexFileName)
 
@@ -487,7 +487,7 @@ proc persistCas*(entry: CasEntry, indexPath: string = CasIndexFileName) {.axiomE
   index.version = CasIndexVersion
   writeIndexFile(indexPath, index)
 
-proc persistCasEntry*(entry: CasEntry) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+proc persistCasEntry(entry: CasEntry) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Convenience: persist to default index location.
   persistCas(entry, CasIndexFileName)
 
@@ -495,7 +495,7 @@ proc persistCasEntry*(entry: CasEntry) {.axiomEffect: IOEffect, tags: [AxiomIOEf
 # Core API — cache hit check
 # ---------------------------------------------------------------------------
 
-proc isCacheHit*(repoRoot: string): bool {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+proc isCacheHit(repoRoot: string): bool {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Check if the current repo state has a CAS cache hit.
   ## Computes the transitive hash and looks it up in the index.
   let hash = computeTransitiveHash(repoRoot)
@@ -515,12 +515,12 @@ proc isCacheHitForHash*(hash: string): bool {.axiomEffect: IOEffect, tags: [Axio
 # Core API — index management
 # ---------------------------------------------------------------------------
 
-proc indexSize*(indexPath: string = CasIndexFileName): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+proc indexSize(indexPath: string = CasIndexFileName): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Return the number of entries in the CAS index.
   let index = readIndexFile(indexPath)
   result = index.entries.len
 
-proc evictStale*(maxAge: float = 604800.0, ## default: 7 days in seconds
+proc evictStale(maxAge: float = 604800.0, ## default: 7 days in seconds
                  indexPath: string = CasIndexFileName): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect, TimeEffect].} =
   ## Remove entries older than maxAge seconds. Returns count of evicted entries.
   var index = readIndexFile(indexPath)
@@ -538,7 +538,7 @@ proc evictStale*(maxAge: float = 604800.0, ## default: 7 days in seconds
 
   result = evictedCount
 
-proc clearIndex*(indexPath: string = CasIndexFileName) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+proc clearIndex(indexPath: string = CasIndexFileName) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Clear the entire CAS index (write empty index).
   let empty = CasIndex(version: CasIndexVersion, entries: @[])
   writeIndexFile(indexPath, empty)

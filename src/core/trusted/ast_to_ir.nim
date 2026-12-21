@@ -63,7 +63,7 @@ func nimTypeNodeIsUnsigned*(typeNode: NimNode): bool {.raises: [].} =
   else:
     false
 
-func canonTypeNodeIsUnsigned*(typeNode: CanonNode): bool {.raises: [].} =
+func canonTypeNodeIsUnsigned(typeNode: CanonNode): bool {.raises: [].} =
   ## Canon mirror of nimTypeNodeIsUnsigned (ckIdent name match).
   typeNode.kind == ckIdent and typeNode.name in nimUintTypeNames
 
@@ -396,10 +396,10 @@ func isLayoutIntrinsic(name: string): bool {.inline.} =
 # Forward declarations (mutual recursion: convertExpr ↔ helpers)
 # ---------------------------------------------------------------------------
 func convertExpr*(n: NimNode, ctx: var IrContext): IRExpr
-func convertIfExpr*(n: NimNode, ctx: var IrContext): IRExpr
-func convertIfStmt*(n: NimNode, ctx: var IrContext): IRExpr
-func convertCaseStmt*(n: NimNode, ctx: var IrContext): IRExpr
-func convertBody*(stmts: NimNode, ctx: var IrContext): IRExpr
+func convertIfExpr(n: NimNode, ctx: var IrContext): IRExpr
+func convertIfStmt(n: NimNode, ctx: var IrContext): IRExpr
+func convertCaseStmt(n: NimNode, ctx: var IrContext): IRExpr
+func convertBody(stmts: NimNode, ctx: var IrContext): IRExpr
 func convertBodyFrom(stmts: NimNode, idx: int, ctx: var IrContext): IRExpr
 
 # Forward declarations for convertBody loop desugaring.
@@ -416,7 +416,7 @@ func extractWhileVariant(cond: NimNode, loopVars: seq[string]): NimNode
 
 func convertExprCanon*(n: CanonNode, ctx: var IrContext): IRExpr
 func convertIfExprCanon*(n: CanonNode, ctx: var IrContext): IRExpr
-func convertCaseStmtCanon*(n: CanonNode, ctx: var IrContext): IRExpr
+func convertCaseStmtCanon(n: CanonNode, ctx: var IrContext): IRExpr
 func convertBodyCanon*(stmts: CanonNode, ctx: var IrContext): IRExpr
 func convertBodyFromCanon(stmts: CanonNode, idx: int, ctx: var IrContext): IRExpr
 
@@ -579,7 +579,7 @@ func convertExpr*(n: NimNode, ctx: var IrContext): IRExpr =
 # If expression helpers
 # ---------------------------------------------------------------------------
 
-func convertIfExpr*(n: NimNode, ctx: var IrContext): IRExpr =
+func convertIfExpr(n: NimNode, ctx: var IrContext): IRExpr =
   ## Convert nnkIfExpr/nnkIfStmt to irIf.
   ## Handles both expression-form (nnkElifExpr/nnkElseExpr) and
   ## statement-form (nnkElifBranch/nnkElse) children.
@@ -617,7 +617,7 @@ func convertIfExpr*(n: NimNode, ctx: var IrContext): IRExpr =
                  elseCh)
   acc
 
-func convertIfStmt*(n: NimNode, ctx: var IrContext): IRExpr =
+func convertIfStmt(n: NimNode, ctx: var IrContext): IRExpr =
   ## Alias: convertIfExpr handles both forms.
   convertIfExpr(n, ctx)
 
@@ -625,7 +625,7 @@ func convertIfStmt*(n: NimNode, ctx: var IrContext): IRExpr =
 # Case statement conversion
 # ---------------------------------------------------------------------------
 
-func convertCaseStmt*(n: NimNode, ctx: var IrContext): IRExpr =
+func convertCaseStmt(n: NimNode, ctx: var IrContext): IRExpr =
   ## Convert nnkCaseStmt to irCase.
   ## Structure: nnkCaseStmt(scrutinee, ofBranches..., else?)
   let scrutinee = convertExpr(n[0], ctx)
@@ -1059,7 +1059,7 @@ func convertBodyFrom(stmts: NimNode, idx: int, ctx: var IrContext): IRExpr =
     body = irLet(letBindings[i][0], letBindings[i][1], body, letBindings[i][2])
   body
 
-func convertBody*(stmts: NimNode, ctx: var IrContext): IRExpr =
+func convertBody(stmts: NimNode, ctx: var IrContext): IRExpr =
   ## Convert a nnkStmtList body to IR.
   ## Let bindings → nested irLet; final expression → body.
   ## Early-return `if` statements are converted into an irIf chain whose else
@@ -1227,7 +1227,7 @@ func convertIfExprCanon*(n: CanonNode, ctx: var IrContext): IRExpr =
                  elseCh)
   acc
 
-func convertCaseStmtCanon*(n: CanonNode, ctx: var IrContext): IRExpr =
+func convertCaseStmtCanon(n: CanonNode, ctx: var IrContext): IRExpr =
   ## CanonNode read-only version of convertCaseStmt.
   let scrutinee = convertExprCanon(n.children[0], ctx)
   var branches: seq[CaseBranch]
@@ -1502,7 +1502,7 @@ func inferArgType(a: IRExpr): IRType {.inline.} =
   if a != nil and a.typ != nil: a.typ
   else: irTypeBitVec64()
 
-func collectExternalCalls*(body: IRExpr): seq[IRFuncDecl] =
+func collectExternalCalls(body: IRExpr): seq[IRFuncDecl] =
   ## irExpr에서 외부 함수 호출(irCall)을 수집하여 IRFuncDecl 시퀀스로 반환
   ## 중복 제거 포함
   var seen: seq[string]
