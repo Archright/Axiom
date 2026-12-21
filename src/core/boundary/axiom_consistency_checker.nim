@@ -180,6 +180,7 @@ func runConsistencyBenchmark*(registry: AxiomRegistry;
     unknown: 0,
     reports: @[]
   )
+  var verdictCounts: array[AxiomConsistencyResult, int]
   for entry in registry.entries:
     if entry.tier != atTier2:
       continue
@@ -192,10 +193,7 @@ func runConsistencyBenchmark*(registry: AxiomRegistry;
           entry, resp.mainResponse, resp.coreResponse, registry
         )
         benchmark.reports.add(report)
-        case report.verdict
-        of acrConsistent: inc benchmark.consistent
-        of acrInconsistent: inc benchmark.inconsistent
-        of acrUnknown: inc benchmark.unknown
+        inc verdictCounts[report.verdict]
         found = true
         break
     if not found:
@@ -205,18 +203,24 @@ func runConsistencyBenchmark*(registry: AxiomRegistry;
         verdict: acrUnknown,
         diagnostics: "No Z3 response provided for consistency check"
       ))
-      inc benchmark.unknown
+      inc verdictCounts[acrUnknown]
+  benchmark.consistent = verdictCounts[acrConsistent]
+  benchmark.inconsistent = verdictCounts[acrInconsistent]
+  benchmark.unknown = verdictCounts[acrUnknown]
   benchmark
 
 # ── Report Formatting ──
 
+const verdictLabels: array[AxiomConsistencyResult, string] = [
+  acrConsistent: "CONSISTENT",
+  acrInconsistent: "INCONSISTENT",
+  acrUnknown: "UNKNOWN",
+]
+
 func formatReport*(report: ConsistencyReport): string {.raises: [].} =
   ## Format a consistency report for human-readable output.
   var lines: seq[string] = @[]
-  let verdictStr = case report.verdict
-    of acrConsistent: "CONSISTENT"
-    of acrInconsistent: "INCONSISTENT"
-    of acrUnknown: "UNKNOWN"
+  let verdictStr = verdictLabels[report.verdict]
   lines.add("Type: " & report.typeName & " [" & verdictStr & "]")
   if report.unsatCoreNames.len > 0:
     lines.add("  Unsat core: " & report.unsatCoreNames.join(", "))

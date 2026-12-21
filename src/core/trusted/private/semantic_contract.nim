@@ -222,33 +222,55 @@ func conformsToBranchLaw*(f: TransitionFormula; stateNames: openArray[string]): 
       introduced = "v32"), raises: [].} =
   f.postArgs.len == stateNames.len and f.postArgs.len > 0
 
+type
+  TransitionLawPredicate = proc(f: TransitionFormula; stateNames: seq[string]): bool {.
+    nimcall, noSideEffect, raises: [].}
+
+func assignmentLawPredicate(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  conformsToAssignmentLaw(f, stateNames)
+func parallelAssignLawPredicate(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  conformsToParallelAssignmentLaw(f, stateNames)
+func swapLawPredicate(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  conformsToSwapLaw(f, stateNames)
+func alwaysConformsLaw(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  true
+func havocLawPredicate(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  conformsToHavocLaw(f, stateNames)
+func frameLawPredicate(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  conformsToFrameLaw(f, stateNames)
+func guardLawPredicate(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  conformsToGuardLaw(f)
+func emptyNoopLawPredicate(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  conformsToEmptyNoopLaw(f, stateNames)
+func composedLawPredicate(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  conformsToComposedLaw(f, stateNames)
+func branchLawPredicate(f: TransitionFormula; stateNames: seq[string]): bool {.raises: [].} =
+  conformsToBranchLaw(f, stateNames)
+
+const transitionLawPredicates: array[TransitionLaw, TransitionLawPredicate] = [
+  tlAssignment: assignmentLawPredicate,
+  tlParallelAssign: parallelAssignLawPredicate,
+  tlSwapAssign: swapLawPredicate,
+  tlRhsPreState: alwaysConformsLaw,
+  tlLhsSimultaneous: alwaysConformsLaw,
+  tlHavoc: havocLawPredicate,
+  tlFrame: frameLawPredicate,
+  tlGuard: guardLawPredicate,
+  tlEmptyNoop: emptyNoopLawPredicate,
+  tlComposed: composedLawPredicate,
+  tlBranch: branchLawPredicate,
+]
+  ## Dispatch registry: one conformance predicate per transition law. The
+  ## sub-law markers (RHS pre-state, simultaneous LHS) always conform here.
+
 func contractSatisfiesAllLaws*(contract: SemanticContract; f: TransitionFormula; stateNames: openArray[string]): bool {.axiomDecision(
       id = "DECISION-0053",
       reason = "Aggregate predicate: runs each of the 9 conformance predicates and requires all applicable laws to pass; genuinely evaluates each predicate and returns false if any fails",
       adr = "docs/spec/cfg_contract_specification.md",
       introduced = "v32"), raises: [].} =
+  let names = @stateNames
   for law in contract.laws:
-    case law.law
-    of tlAssignment:
-      if not conformsToAssignmentLaw(f, stateNames): return false
-    of tlParallelAssign:
-      if not conformsToParallelAssignmentLaw(f, stateNames): return false
-    of tlSwapAssign:
-      if not conformsToSwapLaw(f, stateNames): return false
-    of tlRhsPreState, tlLhsSimultaneous:
-      discard
-    of tlHavoc:
-      if not conformsToHavocLaw(f, stateNames): return false
-    of tlFrame:
-      if not conformsToFrameLaw(f, stateNames): return false
-    of tlGuard:
-      if not conformsToGuardLaw(f): return false
-    of tlEmptyNoop:
-      if not conformsToEmptyNoopLaw(f, stateNames): return false
-    of tlComposed:
-      if not conformsToComposedLaw(f, stateNames): return false
-    of tlBranch:
-      if not conformsToBranchLaw(f, stateNames): return false
+    if not transitionLawPredicates[law.law](f, names): return false
   true
 
 {.pop.}

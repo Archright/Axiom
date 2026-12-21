@@ -53,13 +53,17 @@ type
     path: string
     reason: BlockReason
 
+const blockReasonLabels: array[BlockReason, string] = [
+  reasonZeroByte: "zero-byte file",
+  reasonElf: "ELF binary",
+  reasonPe: "PE/COFF binary",
+  reasonMacho: "Mach-O binary",
+  reasonLfsViolation: "LFS pointer violation",
+]
+  ## Data-driven label registry: one message per block reason.
+
 func reasonLabel(r: BlockReason): string =
-  case r
-  of reasonZeroByte:   "zero-byte file"
-  of reasonElf:        "ELF binary"
-  of reasonPe:         "PE/COFF binary"
-  of reasonMacho:      "Mach-O binary"
-  of reasonLfsViolation: "LFS pointer violation"
+  blockReasonLabels[r]
 
 proc getStagedFiles(): seq[string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
   ## Get list of staged file names from `git diff --cached --name-only`.

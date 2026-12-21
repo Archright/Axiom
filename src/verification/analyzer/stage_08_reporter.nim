@@ -57,50 +57,48 @@ proc buildVerificationTimeline(logPath: string; days: int  = 7): seq[
 
 # @axiom-hint: lean="certificates.size ≥ 0" smt="(assert (and (>= (seq.len certificates) 0)))"
 # @axiom-hint: lean="(certificates ≥ 0)" smt="(assert (and (>= certificates 0)))"
+type
+  ReportStatusBucket = enum
+    rsbFormalProof, rsbVerified, rsbPending, rsbRed, rsbStale,
+    rsbVerifiedAxiom, rsbPseudoVerified, rsbYellow, rsbZ3Candidate
+
+const certStatusBuckets: array[CertificateStatusBase, set[ReportStatusBucket]] = [
+  csbGreen: {rsbFormalProof, rsbVerified},
+  csbRed: {rsbRed},
+  csbPending: {rsbPending},
+  csbYellow: {rsbYellow},
+  csbNoObligation: {},
+  csbStale: {rsbStale},
+  csbVerifiedAxiom: {rsbVerifiedAxiom, rsbVerified},
+  csbPseudoVerified: {rsbPseudoVerified},
+  csbZ3Verified: {rsbZ3Candidate},
+  csbZ3Candidate: {rsbZ3Candidate},
+  csbLeanVerified: {rsbFormalProof, rsbVerified},
+  csbDualVerified: {rsbFormalProof, rsbVerified},
+  csbTypeLevelVerified: {rsbFormalProof, rsbVerified},
+  csbWellFormed: {rsbPending},
+  csbSafetyVerified: {rsbFormalProof, rsbVerified},
+  csbSoundnessDebt: {rsbPending},
+  csbNotCurrent: {rsbPending},
+]
+  ## Status-to-report-bucket registry. Z3-only statuses map to the separated
+  ## z3-candidate bucket: candidate evidence is never counted as verified or
+  ## formal proof without Lean kernel acceptance. NoObligation maps to no bucket.
+
 func finalizeStatusCounts(summary: var VerificationReportSummary) =
+  var buckets: array[ReportStatusBucket, int]
   for cert in summary.certificates:
-    case cert.status
-    of certGreen:
-      inc summary.formalProofFunctions
-      inc summary.verifiedFunctions
-    of certPending:
-      inc summary.pendingFunctions
-    of certRed:
-      inc summary.redFunctions
-    of certStale:
-      inc summary.staleFunctions
-    of certVerifiedAxiom:
-      inc summary.verifiedAxiomFunctions
-      inc summary.verifiedFunctions
-    of certPseudoVerified:
-      inc summary.pseudoVerifiedFunctions
-    of certYellow:
-      inc summary.yellowFunctions
-    of certNoObligation:
-      discard  # normal termination, no substantive obligation — neither verified nor incomplete
-    of certZ3Verified, certZ3Candidate:
-      # P3b: Z3-only = candidate evidence, NOT product VERIFIED. It must not be
-      # counted as verified/formal-proof (no Lean kernel acceptance). It is
-      # reported as an explicitly separated z3-candidate bucket.
-      inc summary.z3CandidateFunctions
-    of certLeanVerified:
-      inc summary.formalProofFunctions
-      inc summary.verifiedFunctions
-    of certDualVerified:
-      inc summary.formalProofFunctions
-      inc summary.verifiedFunctions
-    of certTypeLevelVerified:
-      inc summary.formalProofFunctions
-      inc summary.verifiedFunctions
-    of certWellFormed:
-      inc summary.pendingFunctions
-    of certSafetyVerified:
-      inc summary.formalProofFunctions
-      inc summary.verifiedFunctions
-    of certSoundnessDebt:
-      inc summary.pendingFunctions
-    of certNotCurrent:
-      inc summary.pendingFunctions
+    for bucket in certStatusBuckets[CertificateStatusBase(cert.status)]:
+      inc buckets[bucket]
+  summary.formalProofFunctions += buckets[rsbFormalProof]
+  summary.verifiedFunctions += buckets[rsbVerified]
+  summary.pendingFunctions += buckets[rsbPending]
+  summary.redFunctions += buckets[rsbRed]
+  summary.staleFunctions += buckets[rsbStale]
+  summary.verifiedAxiomFunctions += buckets[rsbVerifiedAxiom]
+  summary.pseudoVerifiedFunctions += buckets[rsbPseudoVerified]
+  summary.yellowFunctions += buckets[rsbYellow]
+  summary.z3CandidateFunctions += buckets[rsbZ3Candidate]
   summary.cumulativeDefectsHealed = computeCumulativeDefectsHealed(
       summary.certificates)
   summary.averageRetryCount = computeAverageRetryCount(summary.certificates)

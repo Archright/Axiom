@@ -59,12 +59,75 @@ func genTopologyLock*(): Gen[TopologyLock] {.raises: [].} =
       shards: shards(bs),
       transitional_modules: transMods(bs)
     )
+type
+  GateConfigMutation = proc(bs: var BitStream; result: var JsonNode) {.
+    nimcall, noSideEffect, raises: [].}
+
+func removeRandomEntry(bs: var BitStream; result: var JsonNode) {.raises: [].} =
+  try:
+    var idx = bs.randInt(0, result.len - 1)
+    var targetKey = ""
+    for key, _ in result:
+      if idx == 0:
+        targetKey = key
+        break
+      dec idx
+    if targetKey.len > 0:
+      result.delete(targetKey)
+  except KeyError, CatchableError:
+    discard  # Mutation failed; return unmodified base
+
+func corruptDateField(bs: var BitStream; result: var JsonNode) {.raises: [].} =
+  try:
+    for key, val in result:
+      if val.kind == JString and val.getStr.len == 10:
+        result[key] = newJString("invalid-date")
+        break
+  except KeyError, CatchableError:
+    discard  # Mutation failed; return unmodified base
+
+func renameGateEntry(bs: var BitStream; result: var JsonNode) {.raises: [].} =
+  try:
+    var idx = bs.randInt(0, result.len - 1)
+    var targetKey = ""
+    for key, _ in result:
+      if idx == 0:
+        targetKey = key
+        break
+      dec idx
+    if targetKey.len > 0:
+      let oldVal = result[targetKey]
+      result.delete(targetKey)
+      result["INVALID_GATE_" & bs.randAlphanumeric(4)] = oldVal
+  except KeyError, CatchableError:
+    discard  # Mutation failed; return unmodified base
+
+func addDuplicateEntry(bs: var BitStream; result: var JsonNode) {.raises: [].} =
+  try:
+    var idx = bs.randInt(0, result.len - 1)
+    var targetKey = ""
+    for key, _ in result:
+      if idx == 0:
+        targetKey = key
+        break
+      dec idx
+    if targetKey.len > 0:
+      result[targetKey & "_dup"] = pureParseJson($result[targetKey])
+  except KeyError, CatchableError:
+    discard  # Mutation failed; return unmodified base
+
+const gateConfigMutations: array[0..3, GateConfigMutation] = [
+  GateConfigMutation(removeRandomEntry),
+  GateConfigMutation(corruptDateField),
+  GateConfigMutation(renameGateEntry),
+  GateConfigMutation(addDuplicateEntry),
+]
+  ## Guided mutation registry: remove an entry, corrupt a date field, rename a
+  ## gate to an invalid value, or add a duplicate entry.
+
 func genGateConfigMutation*(baseJson: string): Gen[JsonNode] {.raises: [].} =
-  ## Takes a valid gate_exceptions.json string and applies guided mutations:
-  ## - Remove an exception entry
-  ## - Corrupt a date field
-  ## - Change gate name to invalid value
-  ## - Add duplicate entry
+  ## Takes a valid gate_exceptions.json string and applies guided mutations
+  ## through the gateConfigMutations registry.
   ## Captures string (value type) to avoid deepcopy issues under ARC/ORC.
   return proc(bs: var BitStream): JsonNode {.raises: [].} =
     try:
@@ -72,46 +135,7 @@ func genGateConfigMutation*(baseJson: string): Gen[JsonNode] {.raises: [].} =
       if result.kind != JObject or result.len == 0:
         return
       let mutationType = bs.randInt(0, 3)
-      case mutationType
-      of 0: # Remove a random entry
-        var idx = bs.randInt(0, result.len - 1)
-        var targetKey = ""
-        for key, _ in result:
-          if idx == 0:
-            targetKey = key
-            break
-          dec idx
-        if targetKey.len > 0:
-          result.delete(targetKey)
-      of 1: # Corrupt a date field
-        for key, val in result:
-          if val.kind == JString and val.getStr.len == 10:
-            result[key] = newJString("invalid-date")
-            break
-      of 2: # Change gate name
-        var idx = bs.randInt(0, result.len - 1)
-        var targetKey = ""
-        for key, _ in result:
-          if idx == 0:
-            targetKey = key
-            break
-          dec idx
-        if targetKey.len > 0:
-          let oldVal = result[targetKey]
-          result.delete(targetKey)
-          result["INVALID_GATE_" & bs.randAlphanumeric(4)] = oldVal
-      of 3: # Add duplicate entry
-        var idx = bs.randInt(0, result.len - 1)
-        var targetKey = ""
-        for key, _ in result:
-          if idx == 0:
-            targetKey = key
-            break
-          dec idx
-        if targetKey.len > 0:
-          result[targetKey & "_dup"] = pureParseJson($result[targetKey])
-      else:
-        discard
+      gateConfigMutations[mutationType](bs, result)
     except KeyError, CatchableError:
       discard  # Mutation failed; return unmodified base
 

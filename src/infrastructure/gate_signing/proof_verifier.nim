@@ -59,23 +59,28 @@ func isValidProofFormat*(proof: ProofArtifact): bool {.raises: [].} =
   ## Use this for fast rejection before expensive parsing.
   isValidProofArtifact(proof)
 
+const verificationMessageDash = "\xE2\x80\x94"
+
+const verificationDetails: array[VerificationResult, string] = [
+  vrValid: "Proof verification passed all checks",
+  vrInvalidLeanKernel: "Lean kernel rejected proof " & verificationMessageDash &
+    " rule application has incorrect arity or invalid premises",
+  vrInvalidZ3Proof: "Z3 proof object is structurally invalid " &
+    verificationMessageDash &
+    " bad DAG, out-of-bounds references, or parse failure",
+  vrInvalidMerkle: "Merkle tree SHA mismatch or proof hash does not match recomputed value",
+  vrInvalidToolchain: "Toolchain hash does not match local build environment " &
+    verificationMessageDash & " binary tampering suspected",
+  vrInputTooLarge: "Z3 proof exceeds maximum allowed size (" &
+    $MaxZ3ProofSize & " bytes)",
+  vrMalformedInput: "Z3 proof is not valid SMT-LIB2 format " &
+    verificationMessageDash & " DFA parser rejected input",
+]
+  ## Data-driven detail registry: one human-readable message per verdict.
+
 func getVerificationDetail*(verdict: VerificationResult): string {.raises: [].} =
   ## Human-readable description of a verification result.
-  case verdict
-  of vrValid:
-    "Proof verification passed all checks"
-  of vrInputTooLarge:
-    "Z3 proof exceeds maximum allowed size (" & $MaxZ3ProofSize & " bytes)"
-  of vrMalformedInput:
-    "Z3 proof is not valid SMT-LIB2 format — DFA parser rejected input"
-  of vrInvalidToolchain:
-    "Toolchain hash does not match local build environment — binary tampering suspected"
-  of vrInvalidZ3Proof:
-    "Z3 proof object is structurally invalid — bad DAG, out-of-bounds references, or parse failure"
-  of vrInvalidLeanKernel:
-    "Lean kernel rejected proof — rule application has incorrect arity or invalid premises"
-  of vrInvalidMerkle:
-    "Merkle tree SHA mismatch or proof hash does not match recomputed value"
+  verificationDetails[verdict]
 
 # ---------------------------------------------------------------------------
 # Lean kernel soundness — the core security boundary
@@ -93,18 +98,31 @@ func checkPremisesValid(steps: seq[Z3ProofStep]; idx: int): bool {.raises: [].} 
       return false
   true
 
+const z3RulePremiseBounds: array[Z3ProofRuleKind, tuple[minCount, maxCount: int]] = [
+  prkAssertRef: (minCount: 0, maxCount: 0),
+  prkModusPonens: (minCount: 2, maxCount: 2),
+  prkResolution: (minCount: 2, maxCount: 2),
+  prkAndIntro: (minCount: 1, maxCount: high(int)),
+  prkAndElim: (minCount: 1, maxCount: 1),
+  prkOrIntro: (minCount: 1, maxCount: 1),
+  prkOrElim: (minCount: 1, maxCount: high(int)),
+  prkImpliesIntro: (minCount: 1, maxCount: high(int)),
+  prkImpliesElim: (minCount: 2, maxCount: 2),
+  prkNotElim: (minCount: 1, maxCount: 1),
+  prkContra: (minCount: 1, maxCount: high(int)),
+  prkTrueIntro: (minCount: 0, maxCount: 0),
+  prkFalseElim: (minCount: 1, maxCount: 1),
+  prkReflexivity: (minCount: 0, maxCount: 0),
+  prkSymmetry: (minCount: 1, maxCount: 1),
+  prkTransitivity: (minCount: 2, maxCount: 2),
+  prkCongruence: (minCount: 1, maxCount: 1),
+]
+  ## Premise-count bounds per proof rule (Lean kernel soundness contract).
+
 func checkRuleArity(step: Z3ProofStep): bool {.raises: [].} =
   ## Verify that a proof step's rule application has the correct number of premises.
-  case step.rule
-  of prkAssertRef, prkTrueIntro, prkReflexivity:
-    step.premises.len == 0
-  of prkModusPonens, prkImpliesElim, prkResolution, prkTransitivity:
-    step.premises.len == 2
-  of prkAndElim, prkOrIntro, prkNotElim, prkFalseElim,
-     prkSymmetry, prkCongruence:
-    step.premises.len == 1
-  of prkAndIntro, prkImpliesIntro, prkContra, prkOrElim:
-    step.premises.len >= 1
+  let bounds = z3RulePremiseBounds[step.rule]
+  step.premises.len >= bounds.minCount and step.premises.len <= bounds.maxCount
 
 func verifyLeanKernel(proof: Z3ProofObject): bool {.raises: [].} =
   ## Verify proof soundness — internal Lean kernel check.

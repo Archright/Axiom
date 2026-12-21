@@ -21,14 +21,13 @@ func parseDebtKind*(s: string): Option[DebtKind] {.raises: [].} =
   ##   parseDebtKind("quirk")       → some(dkQuirk)
   ##   parseDebtKind("architecture") → some(dkArchitecture)
   ##   parseDebtKind("invalid")      → none(DebtKind)
+  ## Data-driven lookup over the enum's own string-valued members, so a new
+  ## DebtKind member is parseable without editing this function.
   let normalized = s.strip().toLowerAscii()
-  case normalized
-  of "architecture": some(dkArchitecture)
-  of "safety":       some(dkSafety)
-  of "performance":  some(dkPerformance)
-  of "quirk":        some(dkQuirk)
-  of "legacy":       some(dkLegacy)
-  else:              none(DebtKind)
+  for kind in DebtKind:
+    if $kind == normalized:
+      return some(kind)
+  none(DebtKind)
 
 func debtKindToStr*(kind: DebtKind): string {.raises: [].} =
   ## Convert DebtKind to its string representation.
@@ -43,14 +42,17 @@ type
     dcResolved     ## Entry is closed with a resolution
     dcQuirk        ## Category contains "quirk"
 
+const debtClassLabels: array[DebtClass, string] = [
+  dcOpenDebt: "OPEN_DEBT",
+  dcUnverified: "UNVERIFIED",
+  dcStale: "STALE",
+  dcResolved: "RESOLVED",
+  dcQuirk: "QUIRK",
+]
+
 func debtClassToStr*(dc: DebtClass): string {.raises: [].} =
   ## Convert DebtClass to its canonical string label.
-  case dc
-  of dcOpenDebt:   "OPEN_DEBT"
-  of dcUnverified: "UNVERIFIED"
-  of dcStale:      "STALE"
-  of dcResolved:   "RESOLVED"
-  of dcQuirk:      "QUIRK"
+  debtClassLabels[dc]
 
 # ---------------------------------------------------------------------------
 # Evidence-First 재아키텍처 — 공용 타입 계약 (Phase 0/0b/3/6 기반)
@@ -221,11 +223,14 @@ func observationIdentity*(subject: string; semanticIdentity: string): string
   ## (Hashing itself is provided by sha2 in the identity module.)
   subject & "\x1e" & semanticIdentity
 
+const quirkOwnershipLabels: array[QuirkOwnership, string] = [
+  qoUpstreamConfirmed: "UPSTREAM_CONFIRMED",
+  qoProjectLocal: "PROJECT_LOCAL",
+  qoUnverifiedHistorical: "UNVERIFIED_HISTORICAL",
+]
+
 func quirkOwnershipToStr*(q: QuirkOwnership): string {.raises: [].} =
-  case q
-  of qoUpstreamConfirmed:   "UPSTREAM_CONFIRMED"
-  of qoProjectLocal:        "PROJECT_LOCAL"
-  of qoUnverifiedHistorical: "UNVERIFIED_HISTORICAL"
+  quirkOwnershipLabels[q]
 
 # ---------------------------------------------------------------------------
 # Phase 0 — Typed Identity Namespace (I11: raw string → typed identity only
@@ -538,12 +543,15 @@ type
 # v4 — digest helpers & invariant contracts.
 # ---------------------------------------------------------------------------
 
+const integrityPolicyVerdictLabels: array[IntegrityPolicyVerdict, string] = [
+  ipvAcceptable: "ACCEPT",
+  ipvWarning: "WARN",
+  ipvViolation: "VIOLATION",
+  ipvUnverified: "UNVERIFIED",
+]
+
 func integrityPolicyVerdictToStr*(v: IntegrityPolicyVerdict): string {.raises: [].} =
-  case v
-  of ipvAcceptable: "ACCEPT"
-  of ipvWarning:    "WARN"
-  of ipvViolation:  "VIOLATION"
-  of ipvUnverified: "UNVERIFIED"
+  integrityPolicyVerdictLabels[v]
 
 const
   I12ProjectionDeterminism* =

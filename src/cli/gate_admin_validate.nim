@@ -90,6 +90,88 @@ proc recordAndAllow(rb: var RingBuffer, cmd: string, effect: OpEffect,
   ))
   rb.saveToDisk(ringPath)
   return 0
+type
+  ValidationCtx = object
+    rb: RingBuffer
+    trimmed: string
+    effect: OpEffect
+    ctxHash: string
+  EffectHandler = proc(ctx: var ValidationCtx): int {.
+    nimcall, raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].}
+  DerivationDecisionHandler = proc(rb: var RingBuffer; trimmed: string;
+    effect: OpEffect; ctxHash, inputHash: string): int {.
+    nimcall, raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].}
+
+proc allowDerivation(rb: var RingBuffer; trimmed: string; effect: OpEffect;
+    ctxHash, inputHash: string): int {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # success=false by default (fail-open: gate_admin only does pre-validation)
+  recordAndAllow(rb, trimmed, effect, ctxHash, inputHash, false)
+
+proc blockDerivation(rb: var RingBuffer; trimmed: string; effect: OpEffect;
+    ctxHash, inputHash: string): int {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  2
+
+const derivationDecisionHandlers: array[DerivationDecision, DerivationDecisionHandler] = [
+  ddAllow: allowDerivation,
+  ddBlock: blockDerivation,
+  ddAllowNetwork: allowDerivation,
+]
+  ## Dispatch registry: one action per derivation decision. ddAllow and
+  ## ddAllowNetwork both record the allow; ddBlock refuses with exit 2.
+
+proc handleDerivationEffect(ctx: var ValidationCtx): int {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # Rule 3: build commands -- input boundary hash + 4-cell matrix
+  let inputHash = getInputBoundaryHash(ctx.trimmed, projectRoot)
+  let decision = decideDerivation(inputHash, ctx.rb, ctx.trimmed)
+  derivationDecisionHandlers[decision](ctx.rb, ctx.trimmed, ctx.effect,
+    ctx.ctxHash, inputHash)
+
+proc handleMutationEffect(ctx: var ValidationCtx): int {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # Rule 4: mutation commands -- epoch verification
+  let recent = ctx.rb.recentEntries(WINDOW_SIZE)
+  for entry in recent:
+    if entry.cmdString == ctx.trimmed and entry.contextHash == ctx.ctxHash:
+      return 2  # same epoch + same mutation = block
+  recordAndAllow(ctx.rb, ctx.trimmed, ctx.effect, ctx.ctxHash, "", true)
+
+proc handleIdempotentEffect(ctx: var ValidationCtx): int {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # Rule 5: idempotent commands -- same epoch repeat = loop
+  let recent = ctx.rb.recentEntries(WINDOW_SIZE)
+  for entry in recent:
+    if entry.cmdString == ctx.trimmed and entry.contextHash == ctx.ctxHash:
+      return 2
+  recordAndAllow(ctx.rb, ctx.trimmed, ctx.effect, ctx.ctxHash, "", true)
+
+proc handleTransientEffect(ctx: var ValidationCtx): int {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # Rule 6: transient commands -- basic window check
+  let recent = ctx.rb.recentEntries(WINDOW_SIZE)
+  for entry in recent:
+    if entry.cmdString == ctx.trimmed:
+      return 2
+  recordAndAllow(ctx.rb, ctx.trimmed, ctx.effect, ctx.ctxHash, "", true)
+
+const effectHandlers: array[OpEffect, EffectHandler] = [
+  oeIdempotent: handleIdempotentEffect,
+  oeMutation: handleMutationEffect,
+  oeTransient: handleTransientEffect,
+  oeDerivation: handleDerivationEffect,
+]
+  ## Dispatch registry: one validation rule handler per classified effect.
+
 proc validateCommand*(cmd: string): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Validate a Bash command. Returns 0 (allow) or 2 (block).
   let trimmed = cmd.strip()
@@ -98,46 +180,12 @@ proc validateCommand*(cmd: string): int {.axiomEffect: IOEffect, tags: [AxiomIOE
   if isNoopCommand(trimmed):
     return 2
 
-  # Rule 2: semantic effect classification
+  # Rule 2: semantic effect classification then registry dispatch.
   let effect = classifyCommand(trimmed)
   let ctxHash = generateContextHash(projectRoot)
-  var rb = loadFromDisk(ringPath)
-
-  case effect
-  of oeDerivation:
-    # Rule 3: build commands → input boundary hash + 4-cell matrix
-    let inputHash = getInputBoundaryHash(trimmed, projectRoot)
-    let decision = decideDerivation(inputHash, rb, trimmed)
-    case decision
-    of ddAllow, ddAllowNetwork:
-      # success=false by default (fail-open: gate_admin only does pre-validation)
-      return recordAndAllow(rb, trimmed, effect, ctxHash, inputHash, false)
-    of ddBlock:
-      return 2
-
-  of oeMutation:
-    # Rule 4: mutation commands → epoch verification
-    let recent = rb.recentEntries(WINDOW_SIZE)
-    for entry in recent:
-      if entry.cmdString == trimmed and entry.contextHash == ctxHash:
-        return 2  # same epoch + same mutation = block
-    return recordAndAllow(rb, trimmed, effect, ctxHash, "", true)
-
-  of oeIdempotent:
-    # Rule 5: idempotent commands → same epoch repeat = loop
-    let recent = rb.recentEntries(WINDOW_SIZE)
-    for entry in recent:
-      if entry.cmdString == trimmed and entry.contextHash == ctxHash:
-        return 2
-    return recordAndAllow(rb, trimmed, effect, ctxHash, "", true)
-
-  of oeTransient:
-    # Rule 6: transient commands → basic window check
-    let recent = rb.recentEntries(WINDOW_SIZE)
-    for entry in recent:
-      if entry.cmdString == trimmed:
-        return 2
-    return recordAndAllow(rb, trimmed, effect, ctxHash, "", true)
+  var ctx = ValidationCtx(rb: loadFromDisk(ringPath), trimmed: trimmed,
+                          effect: effect, ctxHash: ctxHash)
+  effectHandlers[effect](ctx)
 proc validateStdin*(): int {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Read JSON from stdin, extract ``tool_input.command``, validate.
   ## Returns 0 (allow) or 2 (block).

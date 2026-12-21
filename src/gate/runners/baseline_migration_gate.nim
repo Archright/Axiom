@@ -8,6 +8,22 @@ import core/axiom_pragmas
 ## `ax baseline check` (VKD checker). Only the local Makefile:300 ci-bootstrap runs
 ## it — proof-bearing regressions can lower VKD without CI failing closed.
 
+const
+  baselineMessageDash = " \xE2\x80\x94 "
+  baselineMigrationOutcomes: array[TransitionChangeKind, tuple[pass: bool, message: string]] = [
+    tkImprovement: (pass: true,
+      message: "BASELINE MIGRATION GATE: PASS" & baselineMessageDash & "improvement detected"),
+    tkRegression: (pass: false,
+      message: "BASELINE MIGRATION GATE: FAIL" & baselineMessageDash & "tkRegression"),
+    tkReclassification: (pass: true,
+      message: "BASELINE MIGRATION GATE: PASS" & baselineMessageDash & "reclassification detected"),
+    tkMigration: (pass: true,
+      message: "BASELINE MIGRATION GATE: PASS" & baselineMessageDash & "migration detected"),
+    tkInvalidState: (pass: false,
+      message: "BASELINE MIGRATION GATE: FAIL" & baselineMessageDash & "tkInvalidState"),
+  ]
+    ## Dispatch registry: verdict message and exit status per transition kind.
+
 proc runBaselineMigrationGate*(old: BaselineTransitionInput, new: BaselineTransitionInput): int =
   let transition = BaselineTransitionInput(
     oldClaimPolicyVersion: old.newClaimPolicyVersion,
@@ -19,19 +35,9 @@ proc runBaselineMigrationGate*(old: BaselineTransitionInput, new: BaselineTransi
     policyDrift: new.policyDrift
   )
   let kind = classifyChange(transition)
-  case kind
-  of tkRegression, tkInvalidState:
-    echo "BASELINE MIGRATION GATE: FAIL — " & $kind
-    return 1
-  of tkImprovement:
-    echo "BASELINE MIGRATION GATE: PASS — improvement detected"
-    return 0
-  of tkReclassification:
-    echo "BASELINE MIGRATION GATE: PASS — reclassification detected"
-    return 0
-  of tkMigration:
-    echo "BASELINE MIGRATION GATE: PASS — migration detected"
-    return 0
+  let outcome = baselineMigrationOutcomes[kind]
+  echo outcome.message
+  if outcome.pass: 0 else: 1
 
 when isMainModule:
   if paramCount() < 2:

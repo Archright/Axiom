@@ -109,19 +109,28 @@ proc fail(msg: string) {.raises: [].} =
 proc warn(msg: string) {.raises: [].} =
   warnings.add(GateTag & " WARN — " & msg)
 
+const jsonEscapePairs = [
+  ('"', "\\\""),
+  ('\\', "\\\\"),
+  ('\n', "\\n"),
+  ('\r', "\\r"),
+  ('\t', "\\t"),
+]
+  ## Data-driven escape registry for the deterministic JSON renderer.
+
 func jsonEscape(s: string): string {.raises: [].} =
-  ## JSON string escaping — deliberate local copy of layer_enforcement_gate's
-  ## jsonEscape (the fixed-key deterministic-bytes rendering pattern is ported
-  ## per the observer-verdict slice contract; not a shared module).
+  ## JSON string escaping for the fixed-key deterministic-bytes renderer.
   result = "\""
   for c in s:
-    case c
-    of '"': result.add("\\\"")
-    of '\\': result.add("\\\\")
-    of '\n': result.add("\\n")
-    of '\r': result.add("\\r")
-    of '\t': result.add("\\t")
-    else: result.add(c)
+    var escaped = ""
+    for row in jsonEscapePairs:
+      if row[0] == c:
+        escaped = row[1]
+        break
+    if escaped.len > 0:
+      result.add(escaped)
+    else:
+      result.add(c)
   result.add("\"")
 
 proc renderVerdictJson(verdict, faultCause: string): string =
@@ -397,6 +406,45 @@ proc manualRunContractHolds(entry: string): bool =
         return true
   return false
 
+type
+  StageConsistencyCheck = proc(g: GateRef; pcCalls, ppCalls: int;
+    hookLaneLive: bool) {.nimcall, raises: [CatchableError].}
+
+const stageMessageDash = "\xE2\x80\x94"
+
+proc checkPreCommitStage(g: GateRef; pcCalls, ppCalls: int;
+    hookLaneLive: bool) {.raises: [CatchableError].} =
+  if pcCalls == 0:
+    fail("gate " & g.id & " declares stage 'pre-commit' but no invocation exists in " &
+         HookPreCommitPath & " (declaration without call-site = false protection claim)")
+
+proc checkPrePushStage(g: GateRef; pcCalls, ppCalls: int;
+    hookLaneLive: bool) {.raises: [CatchableError].} =
+  if ppCalls == 0:
+    fail("gate " & g.id & " declares stage 'pre-push' but no invocation exists in " &
+         HookPrePushPath & " (declaration without call-site = false protection claim)")
+
+proc checkCiStage(g: GateRef; pcCalls, ppCalls: int;
+    hookLaneLive: bool) {.raises: [CatchableError].} =
+  if not hookLaneLive:
+    fail("gate " & g.id & " declares stage 'ci' but no production `bin/gate_hook <stage>` " &
+         "invocation lane exists (retired fa069d610) " & stageMessageDash &
+         " re-declare manual or restore the lane first")
+
+proc checkManualStage(g: GateRef; pcCalls, ppCalls: int;
+    hookLaneLive: bool) {.raises: [CatchableError].} =
+  if not manualRunContractHolds(g.entry):
+    fail("gate " & g.id & " declares stage 'manual' but its runner has no documented " &
+         "direct-run contract (standalone main / legacy run proc / in-process case)")
+
+const stageConsistencyChecks: array[4, tuple[stage: string, check: StageConsistencyCheck]] = [
+  ("pre-commit", checkPreCommitStage),
+  ("pre-push", checkPrePushStage),
+  ("ci", checkCiStage),
+  ("manual", checkManualStage),
+]
+  ## Dispatch registry: one call-site consistency check per declared stage.
+
 proc checkStageConsistency(allGates: seq[GateRef]) =
   ## Fail on any stage claim without call-site evidence and on any hook
   ## call-site that no manifest entry declares (recurrence guard for the
@@ -406,23 +454,10 @@ proc checkStageConsistency(allGates: seq[GateRef]) =
     let pcCalls = scanInvocationLines(HookPreCommitPath, g.entry)
     let ppCalls = scanInvocationLines(HookPrePushPath, g.entry)
     for stage in g.stages:
-      case stage
-      of "pre-commit":
-        if pcCalls == 0:
-          fail("gate " & g.id & " declares stage 'pre-commit' but no invocation exists in " &
-               HookPreCommitPath & " (declaration without call-site = false protection claim)")
-      of "pre-push":
-        if ppCalls == 0:
-          fail("gate " & g.id & " declares stage 'pre-push' but no invocation exists in " &
-               HookPrePushPath & " (declaration without call-site = false protection claim)")
-      of "ci":
-        if not hookLaneLive:
-          fail("gate " & g.id & " declares stage 'ci' but no production `bin/gate_hook <stage>` " &
-               "invocation lane exists (retired fa069d610) — re-declare manual or restore the lane first")
-      of "manual":
-        if not manualRunContractHolds(g.entry):
-          fail("gate " & g.id & " declares stage 'manual' but its runner has no documented " &
-               "direct-run contract (standalone main / legacy run proc / in-process case)")
+      for row in stageConsistencyChecks:
+        if row.stage == stage:
+          row.check(g, pcCalls, ppCalls, hookLaneLive)
+          break
     # Reverse direction: live hook authority must be declared.
     if pcCalls > 0 and "pre-commit" notin g.stages:
       fail("gate " & g.id & " is invoked by " & HookPreCommitPath &
@@ -430,7 +465,6 @@ proc checkStageConsistency(allGates: seq[GateRef]) =
     if ppCalls > 0 and "pre-push" notin g.stages:
       fail("gate " & g.id & " is invoked by " & HookPrePushPath &
            " but does not declare stage 'pre-push' (undeclared authority)")
-
 
 proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   # The only argv read in this gate: the --json structured-verdict flag.

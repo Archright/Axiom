@@ -23,26 +23,41 @@ const observationsJournalPath* = "data/debt/observations.journal"
 # Identity canonicalization (excludes snapshotId, observedAt)
 # ---------------------------------------------------------------------------
 
+type
+  ObservationCanonicalizer = proc(obs: DebtObservation): string {.nimcall, noSideEffect, raises: [].}
+  ObservationJsonEnricher = proc(base: JsonNode; obs: DebtObservation) {.nimcall, noSideEffect, raises: [].}
+
+func canonicalMetricEvaluation(obs: DebtObservation): string {.raises: [].} =
+  ## Identity for okMetricEvaluation: subject + observedValue + direction
+  ## (ESKey-based dedup).
+  obs.subject & "\n" & $obs.observedValue & "\n" & obs.direction
+
+func canonicalDefaultObservation(obs: DebtObservation): string {.raises: [].} =
+  ## Original 6-field identity preserved for backward-compatible digests.
+  $obs.kind.int & "\n" & obs.subject & "\n" & obs.semanticIdentity & "\n" &
+    obs.source & "\n" & obs.payload & "\n" & obs.toolchainContext
+
+const observationCanonicalizers: array[ObservationKind, ObservationCanonicalizer] = [
+  okSourceMarker: canonicalDefaultObservation,
+  okAstPattern: canonicalDefaultObservation,
+  okCfgPattern: canonicalDefaultObservation,
+  okGateDeclaration: canonicalDefaultObservation,
+  okGateExecution: canonicalDefaultObservation,
+  okCertificate: canonicalDefaultObservation,
+  okProofArtifact: canonicalDefaultObservation,
+  okPromotion: canonicalDefaultObservation,
+  okMetric: canonicalDefaultObservation,
+  okMetricEvaluation: canonicalMetricEvaluation,
+  okDocumentClaim: canonicalDefaultObservation,
+  okExternalClaim: canonicalDefaultObservation,
+]
+  ## Dispatch registry: one identity canonicalizer per observation kind.
+
 func canonicalizeObservation*(obs: DebtObservation): string {.raises: [].} =
   ## Deterministic serialization for content-addressing.
   ## Fixed field order, newline-separated. Excludes snapshotId and observedAt
   ## from identity (they are stored in the record but not in the identity).
-  ##
-  ## For okMetricEvaluation kind, identity includes subject + observedValue +
-  ## direction (ESKey-based dedup). All other kinds retain the original 6-field
-  ## identity to preserve backward-compatible journal digests.
-  case obs.kind
-  of okMetricEvaluation:
-    result = obs.subject & "\n" &
-             $obs.observedValue & "\n" &
-             obs.direction
-  else:
-    result = $obs.kind.int & "\n" &
-             obs.subject & "\n" &
-             obs.semanticIdentity & "\n" &
-             obs.source & "\n" &
-             obs.payload & "\n" &
-             obs.toolchainContext
+  observationCanonicalizers[obs.kind](obs)
 
 # ---------------------------------------------------------------------------
 # Journal record canonicalization (includes observedAt, snapshotId)
@@ -81,6 +96,31 @@ func observationDigest*(obs: DebtObservation): string {.raises: [].} =
 # observation journal (735 lines committed before the framing fix).
 # ---------------------------------------------------------------------------
 
+func enrichDefaultObservation(base: JsonNode; obs: DebtObservation) {.noSideEffect, raises: [].} =
+  discard
+
+func enrichMetricEvaluation(base: JsonNode; obs: DebtObservation) {.noSideEffect, raises: [].} =
+  ## Phase 1 okMetricEvaluation fields (present only for that kind).
+  base["observedValue"] = %obs.observedValue
+  base["direction"] = %obs.direction
+  base["status"] = %obs.status
+
+const observationJsonEnrichers: array[ObservationKind, ObservationJsonEnricher] = [
+  okSourceMarker: enrichDefaultObservation,
+  okAstPattern: enrichDefaultObservation,
+  okCfgPattern: enrichDefaultObservation,
+  okGateDeclaration: enrichDefaultObservation,
+  okGateExecution: enrichDefaultObservation,
+  okCertificate: enrichDefaultObservation,
+  okProofArtifact: enrichDefaultObservation,
+  okPromotion: enrichDefaultObservation,
+  okMetric: enrichDefaultObservation,
+  okMetricEvaluation: enrichMetricEvaluation,
+  okDocumentClaim: enrichDefaultObservation,
+  okExternalClaim: enrichDefaultObservation,
+]
+  ## Dispatch registry: per-kind JSON field enrichers.
+
 func observationToJson*(obs: DebtObservation): JsonNode {.raises: [].} =
   var base = %*{
     "kind": $obs.kind,
@@ -92,14 +132,30 @@ func observationToJson*(obs: DebtObservation): JsonNode {.raises: [].} =
     "observedAt": obs.observedAt,
     "toolchainContext": obs.toolchainContext
   }
-  case obs.kind
-  of okMetricEvaluation:
-    base["observedValue"] = %obs.observedValue
-    base["direction"] = %obs.direction
-    base["status"] = %obs.status
-  else:
-    discard
+  observationJsonEnrichers[obs.kind](base, obs)
   result = base
+
+const observationKindRegistry = [
+  ("okSourceMarker", okSourceMarker),
+  ("okAstPattern", okAstPattern),
+  ("okCfgPattern", okCfgPattern),
+  ("okGateDeclaration", okGateDeclaration),
+  ("okGateExecution", okGateExecution),
+  ("okCertificate", okCertificate),
+  ("okProofArtifact", okProofArtifact),
+  ("okPromotion", okPromotion),
+  ("okMetric", okMetric),
+  ("okMetricEvaluation", okMetricEvaluation),
+  ("okDocumentClaim", okDocumentClaim),
+  ("okExternalClaim", okExternalClaim),
+]
+  ## Canonical kind-name registry; unknown names fall back to okSourceMarker.
+
+func parseObservationKind(kindStr: string): ObservationKind {.raises: [].} =
+  for row in observationKindRegistry:
+    if row[0] == kindStr:
+      return row[1]
+  okSourceMarker
 
 func observationFromJson*(node: JsonNode): Option[DebtObservation] {.raises: [CatchableError], axiomDecision(
   id = "DECISION-0655",
@@ -119,21 +175,7 @@ func observationFromJson*(node: JsonNode): Option[DebtObservation] {.raises: [Ca
   let kindStr = node["kind"].getStr()
   # Canonical `$DebtObservation.kind` names. Avoids parseEnum's first-char
   # capitalization and its default-arg overload ambiguities.
-  let kind: ObservationKind =
-    case kindStr
-    of "okSourceMarker": okSourceMarker
-    of "okAstPattern": okAstPattern
-    of "okCfgPattern": okCfgPattern
-    of "okGateDeclaration": okGateDeclaration
-    of "okGateExecution": okGateExecution
-    of "okCertificate": okCertificate
-    of "okProofArtifact": okProofArtifact
-    of "okPromotion": okPromotion
-    of "okMetric": okMetric
-    of "okMetricEvaluation": okMetricEvaluation
-    of "okDocumentClaim": okDocumentClaim
-    of "okExternalClaim": okExternalClaim
-    else: okSourceMarker
+  let kind = parseObservationKind(kindStr)
   # Phase 1 okMetricEvaluation fields (optional, present only for that kind)
   let observedValue = if node.hasKey("observedValue"): node["observedValue"].getInt(0) else: 0'i64
   let direction = if node.hasKey("direction"): node["direction"].getStr("") else: ""

@@ -51,15 +51,23 @@ func Reduce*(unitVerdicts: seq[RequestVerdict]): RequestVerdict {.raises: [].} =
 # toRequestVerdict — canonical ProofStatus → verdict projection
 # ---------------------------------------------------------------------------
 
+const proofStatusVerdicts: array[ProofStatus, RequestVerdict] = [
+  psPass: rvPass,
+  psFail: rvFail,
+  psTimeout: rvTimeout,
+  psSkip: rvPass,
+  psError: rvError,
+  psVacuousTrivial: rvPass,
+  psVacuousCounter: rvFail,
+  psNoObligation: rvPass,
+]
+  ## Data-driven ProofStatus to RequestVerdict projection table. Consistent
+  ## with CertificateBatch counting (ir_pipeline_runner toCertificateBatch):
+  ## verdict-level pass-equivalence for skip/vacuous-trivial/no-obligation,
+  ## fail for vacuous-counter.
+
 func toRequestVerdict*(status: ProofStatus): RequestVerdict {.raises: [].} =
-  ## Consistent with CertificateBatch counting (ir_pipeline_runner
-  ## toCertificateBatch): verdict-level pass-equivalence for
-  ## skip/vacuous-trivial/no-obligation, fail for vacuous-counter.
-  case status
-  of psPass, psVacuousTrivial, psSkip, psNoObligation: rvPass
-  of psFail, psVacuousCounter: rvFail
-  of psTimeout: rvTimeout
-  of psError: rvError
+  proofStatusVerdicts[status]
 
 # ---------------------------------------------------------------------------
 # RequestResult — per-request verification result
@@ -85,13 +93,12 @@ func aggregateRequestResult*(
   ## (via Reduce), counts = pure tally of the input sequence.
   ## Order-independent: ⊔ is commutative/associative/idempotent and a tally is
   ## permutation-invariant, so UnitResult input order never changes the result.
-  result = RequestResult(requestId: requestId, verdict: Reduce(unitVerdicts), cacheHit: cacheHit)
+  var tally: array[RequestVerdict, int]
   for v in unitVerdicts:
-    case v
-    of rvPass: inc result.counts.passCount
-    of rvFail: inc result.counts.failCount
-    of rvTimeout: inc result.counts.timeoutCount
-    of rvError: inc result.counts.errorCount
+    inc tally[v]
+  result = RequestResult(requestId: requestId, verdict: Reduce(unitVerdicts), cacheHit: cacheHit)
+  result.counts = (passCount: tally[rvPass], failCount: tally[rvFail],
+                   timeoutCount: tally[rvTimeout], errorCount: tally[rvError])
 
 func aggregateFromProofStatuses*(
   requestId: RequestId
