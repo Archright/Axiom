@@ -22,6 +22,8 @@ import std/[os, osproc, strutils, tables, strtabs, streams, times]
 import ../trusted/env_access
 import core/trusted/axiom_pragmas
 import ../crypto/hash_kernel
+from core/gate/gate_vfs import SubprocessResult
+export SubprocessResult
 
 type
   HermeticConfig* = object
@@ -44,10 +46,6 @@ type
     hashA*: string
     hashB*: string
     suggestedEdge*: string  ## DAG edge to add in gate_manifest.json
-
-  SubprocessResult* = object
-    exitCode*: int
-    output*: string
 
   OrchestratorTokenObj = object
     ## Internal backing type for OrchestratorToken.

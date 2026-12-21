@@ -435,49 +435,8 @@ func validateObjectField*(json: JsonNode; field: PolicyFieldSpec;
       severity: vsError, schemaName: schemaName,
       fieldPath: fpath,
       message: "expected object, got " & $val.kind))
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func validatePolicyConfig*(config: JsonNode;
-    schema: PolicySchema): seq[SchemaViolation] =
-  ## Validate a JsonNode policy config against a PolicySchema at runtime.
-  ##
-  ## Returns all violations found. An empty seq means the config is valid.
-  ## Each violation includes the schema name, field path, message, and
-  ## severity (error or warning).
-  result = @[]
-
-  for field in schema.fields:
-    case field.kind
-    of pfkString:
-      validateStringField(config, field, schema.name, "", result)
-    of pfkInt:
-      validateIntField(config, field, schema.name, "", result)
-    of pfkFloat:
-      validateFloatField(config, field, schema.name, "", result)
-    of pfkBool:
-      validateBoolField(config, field, schema.name, "", result)
-    of pfkArray:
-      validateArrayField(config, field, schema.name, "", result)
-    of pfkObject:
-      validateObjectField(config, field, schema.name, "", result)
-
-# ---------------------------------------------------------------------------
-# Runtime Validation: validateAll
-# ---------------------------------------------------------------------------
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func validateAll*(validators: openArray[SchemaValidator]): seq[SchemaViolation] =
-  ## Run all schema validators and collect all violations.
-  ##
-  ## This is the primary runtime entry point for multi-schema validation.
-  ## It aggregates violations from all validators into a single sequence.
-  result = @[]
-
-  for v in validators:
-    let violations = validatePolicyConfig(v.config, v.schema)
-    for violation in violations:
-      var sv = violation
-      if v.label.len > 0 and sv.schemaName.len == 0:
-        sv.schemaName = v.label
-      result.add(sv)
+# Runtime validation entry points (validatePolicyConfig, validateAll) are
+# re-exported from schema_utils_runtime; no local duplicates here.
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func mkField*(name: string; kind: PolicyFieldKind; required = true;
     minLength = 0; maxLength = 0;

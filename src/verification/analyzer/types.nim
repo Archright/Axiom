@@ -9,11 +9,10 @@ axiomLayer "infrastructure"
 import core/hubs/sorter_node_id
 # axiomIoBoundary
 export sorter_node_id
+from core/topology/symbol_interning import NodeId, SymbolId
+export NodeId, SymbolId
 
 type
-  NodeId* = distinct uint32
-  SymbolId* = distinct uint32
-
   AnalyzerTokenKind* = enum
     atkVariable, atkInvariant, atkConstraint, atkPredicate
 
@@ -21,10 +20,5 @@ type
     kind*: AnalyzerTokenKind
     nodeId*: NodeId
     symId*: SymbolId
-
-proc `==`*(a, b: NodeId): bool {.inline.} = a.uint32 == b.uint32
-proc `==`*(a, b: SymbolId): bool {.inline.} = a.uint32 == b.uint32
-proc `$`*(id: NodeId): string {.inline.} = $id.uint32
-proc `$`*(id: SymbolId): string {.inline.} = $id.uint32
 
 {.pop.}

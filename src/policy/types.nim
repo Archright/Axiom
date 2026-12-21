@@ -7,9 +7,10 @@ axiomLayer "gate"
 {.push raises: [].}
 
 import std/times
+from core/types/certificate_types import FilePath
+export FilePath
 
 type
-  FilePath* = distinct string
   IssueId* = distinct string
   ExpiryDate* = distinct string
   ApprovedBy* = distinct string
