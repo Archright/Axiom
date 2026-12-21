@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8a908d59854ece5945d58e0cd2e5af2889d8e8a4"
+      "sha": "65af456bbe7caa8e05a56cd6f4e92c7f285a6f10"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -229,7 +229,7 @@
     "src/cli/precompile_gates.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5e9825910a505303908e28611410f5c1d23523e4"
+      "sha": "8aae312892ba481e48bafa9683fc050188231757"
     },
     "src/cli/proof_gate.nim": {
       "mode": "100644",
@@ -2194,7 +2194,7 @@
     "src/core/trusted/private/ir_to_smt_chunk2.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f34c1a5fc7699950c4f4917a33871abca7c5a967"
+      "sha": "605bed7f0622295399695a5216565a9a83be5f5f"
     },
     "src/core/trusted/private/ir_to_smt_chunk3.nim": {
       "mode": "100644",
@@ -3569,7 +3569,7 @@
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b7784cccff88b4ebfdbe3d6152c0ac5b463c7cb5"
+      "sha": "0cc018b0454f3e567d926010df3e87e141768164"
     },
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
@@ -4094,7 +4094,7 @@
     "src/verification/proof_state_builder.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e21f5c51ce73198e90542bc65f5321a498d15765"
+      "sha": "6fb41b52f3d05391e08fea9d9d13c1e7202f645e"
     },
     "src/verification/proof_state_convergence.nim": {
       "mode": "100644",
