@@ -419,7 +419,10 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
   of rrvExpr:
     validateRustExpr(rv.expr)
   of rrvIsFinite:
-    validateRustOperand(rv.finiteOperand)
+    ## v1.9: the operand is an f64 place only; constants are rejected here
+    ## (the kind of the place is enforced by both IR derivations).
+    if rv.finiteOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.finiteOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

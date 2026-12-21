@@ -145,7 +145,7 @@ proc runZ3(script: string): string =
     outp.strip()
   finally:
     try: removeFile(path)
-    except CatchableError: discard
+    except CatchableError: discard  # axiom:best-effort(test temp cleanup - does not affect verdict)
 
 # ---------------------------------------------------------------------------
 # Suite 1: the exact predicate lowering (pure, always runs)
@@ -346,6 +346,24 @@ suite "issue #984 v1.9 - canonical rrvIsFinite + wire codec":
     let der = rustCanonicalToIr(c)
     check not der.ok
     check der.error.contains("is_finite on non-f64 operand")
+    # A constant operand is not an f64 place: fail closed at canonical
+    # validation before either IR leg.
+    let cConst = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvIsFinite,
+            finiteOperand: RustOperand(kind: ropConstant,
+              value: 0, ty: rustU64Type()))),
+        RustStmt(kind: rskReturn)
+      ])
+    check validateRustCanonical(cConst) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
 # Suite 4: the closed-template renderer for an is_finite subject
@@ -458,8 +476,9 @@ if fixturePresent:
       let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::is_nan_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("statement kind 'Call'")
-      check r.reason.contains("is_finite")
+      check r.reason ==
+        "statement kind 'Call' outside the closed v1 grammar " &
+        "(never silently dropped)"
 
     test "is_finite_then_id: the admitted Call does not rescue a float-literal Switch":
       # The measured `if x.is_finite() { x } else { 0.0 }` body: the Call is

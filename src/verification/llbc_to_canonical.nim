@@ -1811,8 +1811,10 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
       idx >= w.funDecls.elems.len:
     return malformed("Call callee Fun index " & $idx & " outside fun_decls")
   if not isCoreF64IsFiniteCallee(w, w.funDecls.elems[idx]):
-    return unsupported(notAdmitted & "target fun_decls[" & $idx &
-      "] is not core::f64::<impl f64>::is_finite")
+    # Exact historical reason text (frozen oracle): a non-admitted callee
+    # returns the pre-v1.9 sentence byte-for-byte.
+    return unsupported("statement kind 'Call' outside the closed v1 grammar " &
+      "(never silently dropped)")
   let safety = jStr(jField(callPayload, "safety"), "")
   if safety != "Inherit":
     return unsupported(notAdmitted & "safety '" & safety & "'")

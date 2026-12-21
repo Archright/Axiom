@@ -196,12 +196,13 @@ is_finite]`, body `"Opaque"`, signature safe/Rust/non-variadic with
 `inputs=[F64]` and `output=Bool`), one f64-typed argument, a bool-typed
 destination, `safety: Inherit`, and an `on_unwind` of `UnwindResume`-only
 statements. It lowers to the new canonical rvalue `rrvIsFinite(operand)`
-(validation: the operand must be an f64 place; float constants remain
-rejected). Every other `Call` - any other callee, arity, generic arguments,
+(the operand must be an f64 place; a constant operand is rejected at
+canonical validation and a non-f64 place fails closed in both IR derivations;
+float constants remain rejected). Every other `Call` - any other callee, arity, generic arguments,
 safety, unwind shape - fails closed with the historical
-`statement kind 'Call' outside the closed v1 grammar` reason prefix; the
-`is_nan` intrinsic is NOT admitted (measured: `is_nan_f` in the fixture below
-fails closed). The wire
+`statement kind 'Call' outside the closed v1 grammar (never silently dropped)`
+reason text; the `is_nan` intrinsic is NOT admitted (measured: `is_nan_f` in
+the fixture below fails closed). The wire
 codec adds additive rvalue tag `0x28` (one operand; version 3 and every
 existing tag encoding byte-identical; older readers reject the unknown tag
 with `rweUnsupportedKind`). Both INV-4 legs lower `rrvIsFinite` to the SAME
@@ -220,7 +221,8 @@ range-restricted domain). The closed spec grammar gains the single predicate
 call `is_finite(<f64 term>)` (operand sort must be `rtyFloat`; `is_finite` on
 an integer/bool/constant operand fails closed), composing with `==`, `!=`,
 `!`, `&&`, `||` and parentheses. Honest limits: the predicate is admitted in
-a straight-line body; a `Switch` whose collapsed arms carry a FLOAT LITERAL is
+a straight-line body; the call's result cannot be consumed by any admitted
+control-flow form, and a `Switch` whose collapsed arms carry a FLOAT LITERAL is
 still rejected by the v1.8 float-constant rule even when its scrutinee is the
 admitted call (measured: `is_finite_then_id`, `if x.is_finite() { x } else
 { 0.0 }`, fails closed on `0.0`). `is_nan`/`is_infinite` and every other float
