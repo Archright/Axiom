@@ -1020,3 +1020,441 @@ suite "Evidence capsule manifest digest wire":
     var fullClaim = adopted.copy()
     fullClaim["modelBinding"] = full
     check capsuleClaimAssessment(fullClaim, observed)["status"].getStr() == "PASS"
+
+
+suite "Observation envelope canonical digest and validator":
+  proc obsSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc leanEnvelope(): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.observation.v1",
+      "observationDigest": "",
+      "kind": "lean_kernel",
+      "producer": {
+        "name": "axiom-kernel-reexecution",
+        "capability": "lean-kernel-replay",
+        "mode": "fresh-process"
+      },
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": obsSha('1'),
+        "subjectBindingDigest": obsSha('2')
+      },
+      "input": {
+        "inputKind": "lean_source",
+        "checkerInputDigest": obsSha('3'),
+        "probeInputDigest": obsSha('4'),
+        "evidenceRef": "lean/Theorem.lean"
+      },
+      "toolchain": [
+        {"name": "lean", "version": "4.33.0", "binarySha256": obsSha('5'),
+         "publicSource": "https://example.invalid/lean"},
+        {"name": "leanchecker", "version": "4.33.0", "binarySha256": obsSha('6'),
+         "publicSource": "https://example.invalid/leanchecker"}
+      ],
+      "checker": {"name": "leanchecker", "mode": "plain"},
+      "outcome": {
+        "observed": true,
+        "kernelAccepted": true,
+        "theoremName": "Theorem.t",
+        "propositionDigest": obsSha('1'),
+        "axiomSet": ["Quot.sound", "propext"],
+        "checkerReplay": true
+      },
+      "outputDigest": obsSha('7'),
+      "skippedChecks": [],
+      "unavailableReason": "",
+      "nonClaims": ["observation-is-not-assessment"]
+    }
+
+  proc solverEnvelope(): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.observation.v1",
+      "observationDigest": "",
+      "kind": "solver_query",
+      "producer": {
+        "name": "axiom-solver-query",
+        "capability": "solver-query",
+        "mode": "fresh-process"
+      },
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": obsSha('1'),
+        "subjectBindingDigest": obsSha('2')
+      },
+      "input": {
+        "inputKind": "smtlib2_query",
+        "checkerInputDigest": obsSha('3')
+      },
+      "toolchain": [
+        {"name": "z3", "version": "4.13.3", "binarySha256": obsSha('6'),
+         "publicSource": "https://example.invalid/z3"}
+      ],
+      "checker": {"name": "z3", "mode": "solver"},
+      "outcome": {
+        "observed": true,
+        "queryForm": "query-error",
+        "rawSolverAnswer": "unsat",
+        "queryDigest": obsSha('3')
+      },
+      "outputDigest": obsSha('8'),
+      "skippedChecks": [],
+      "unavailableReason": "",
+      "nonClaims": ["observation-is-not-assessment"]
+    }
+
+  proc replayEnvelope(): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.observation.v1",
+      "observationDigest": "",
+      "kind": "replay_witness",
+      "producer": {
+        "name": "axiom-replay-adapter",
+        "capability": "replay-witness",
+        "mode": "fresh-process"
+      },
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": obsSha('1'),
+        "subjectBindingDigest": obsSha('2')
+      },
+      "input": {
+        "inputKind": "replay_fixture",
+        "checkerInputDigest": obsSha('3')
+      },
+      "toolchain": [
+        {"name": "nim-replay", "version": "nim-replay-v1", "binarySha256": obsSha('9'),
+         "publicSource": "https://example.invalid/replay"}
+      ],
+      "checker": {"name": "nim-replay", "mode": "fresh"},
+      "outcome": {
+        "observed": true,
+        "replayResult": "agreed",
+        "witnessDigest": obsSha('a'),
+        "replayEnvDigest": obsSha('b'),
+        "stubStatus": "none",
+        "assumptionStatus": "none",
+        "unsupportedReason": ""
+      },
+      "outputDigest": obsSha('c'),
+      "skippedChecks": [],
+      "unavailableReason": "",
+      "nonClaims": ["observation-is-not-assessment"]
+    }
+
+  proc sealObservation(envelope: JsonNode): JsonNode =
+    envelope["observationDigest"] = %observationEnvelopeDigest(envelope)
+    envelope
+
+  proc problemAfterSeal(envelope: JsonNode): string =
+    discard sealObservation(envelope)
+    observationEnvelopeProblem(envelope)
+
+  test "canonical digest matches independent references for all three kinds":
+    let lean = leanEnvelope()
+    check observationEnvelopeDigest(lean) ==
+      "sha256:47063ac94a86145912eb053d458f8e4ab6786127b600d73d2e9dbf05f51b3c16"
+    let sealedLean = sealObservation(lean.copy())
+    check observationEnvelopeProblem(sealedLean) == ""
+    check sealedLean["observationDigest"].getStr() ==
+      "sha256:47063ac94a86145912eb053d458f8e4ab6786127b600d73d2e9dbf05f51b3c16"
+    var reordered = newJObject()
+    for key in ["nonClaims", "unavailableReason", "skippedChecks",
+        "outputDigest", "outcome", "checker", "toolchain", "input", "claim",
+        "producer", "kind", "schemaVersion"]:
+      reordered[key] = sealedLean[key]
+    reordered["observationDigest"] = %("sha256:" & repeat('0', 64))
+    check observationEnvelopeDigest(reordered) ==
+      "sha256:47063ac94a86145912eb053d458f8e4ab6786127b600d73d2e9dbf05f51b3c16"
+    let solver = sealObservation(solverEnvelope())
+    check observationEnvelopeDigest(solver) ==
+      "sha256:ad3a538b1f79d71f63973283466abb433fe9f84b2e98d2445b1b627fd2d2aedd"
+    check observationEnvelopeProblem(solver) == ""
+    let replay = sealObservation(replayEnvelope())
+    check observationEnvelopeDigest(replay) ==
+      "sha256:480d69bfcf222c9b7ed161df584828de154130d7019771526fe667691b6bbf83"
+    check observationEnvelopeProblem(replay) == ""
+
+  test "top-level shape rejects unknown, missing, forbidden, and digest mismatches":
+    check observationEnvelopeProblem(newJNull()).contains("not a JSON object")
+    check observationEnvelopeProblem(%*[]) == "observation envelope is not a JSON object"
+    check observationEnvelopeDigest(%*[]) == ""
+    var missing = leanEnvelope()
+    missing.delete("nonClaims")
+    check observationEnvelopeProblem(missing).contains(
+      "missing required field: nonClaims")
+    var unknown = leanEnvelope()
+    unknown["extra"] = %true
+    check observationEnvelopeProblem(unknown).contains("unknown field: extra")
+    var forbidden = leanEnvelope()
+    forbidden["status"] = %"PASS"
+    check observationEnvelopeProblem(forbidden).contains(
+      "forbidden assessment field: status")
+    var nestedForbidden = sealObservation(leanEnvelope())
+    nestedForbidden["producer"]["axes"] = %*[]
+    check observationEnvelopeProblem(nestedForbidden).contains(
+      "unknown field: axes")
+    var badSchema = sealObservation(leanEnvelope())
+    badSchema["schemaVersion"] = %"axiom.observation.v2"
+    badSchema["observationDigest"] = %observationEnvelopeDigest(badSchema)
+    check observationEnvelopeProblem(badSchema).contains(
+      "schemaVersion must be axiom.observation.v1")
+    var badDigest = sealObservation(leanEnvelope())
+    badDigest["observationDigest"] = %"sha256:xyz"
+    check observationEnvelopeProblem(badDigest).contains(
+      "observationDigest must be a sha256 digest")
+    var tampered = sealObservation(leanEnvelope())
+    tampered["producer"]["mode"] = %"constructed"
+    check observationEnvelopeProblem(tampered).contains(
+      "observationDigest does not recompute")
+
+  test "producer, claim, input, toolchain, and checker rules fail closed":
+    var e = leanEnvelope()
+    e["producer"]["mode"] = %"stale"
+    check problemAfterSeal(e).contains("producer.mode must be")
+    e = leanEnvelope()
+    e["producer"]["capability"] = %""
+    check problemAfterSeal(e).contains("producer.capability must be a non-empty string")
+    e = leanEnvelope()
+    e["producer"].delete("name")
+    check problemAfterSeal(e).contains("producer must contain exactly name, capability, mode")
+    e = leanEnvelope()
+    e["claim"]["extra"] = %"x"
+    check problemAfterSeal(e).contains("claim contains unknown field: extra")
+    e = leanEnvelope()
+    e["claim"].delete("subjectBindingDigest")
+    check problemAfterSeal(e).contains("claim is missing required field: subjectBindingDigest")
+    e = leanEnvelope()
+    e["claim"]["propositionDigest"] = %"not-a-digest"
+    check problemAfterSeal(e).contains("claim.propositionDigest must be a sha256 digest")
+    e = leanEnvelope()
+    e["claim"]["claimId"] = %""
+    check problemAfterSeal(e).contains("claim.claimId must be a non-empty string when present")
+    e = leanEnvelope()
+    e["claim"]["claimId"] = %"claim-1"
+    e["claim"]["policyId"] = %"policy-1"
+    check problemAfterSeal(e) == ""
+    e = leanEnvelope()
+    e["input"]["inputKind"] = %"smtlib2_query"
+    check problemAfterSeal(e).contains("lean_kernel input.inputKind must be lean_source")
+    e = leanEnvelope()
+    e["input"]["extra"] = %true
+    check problemAfterSeal(e).contains("input contains unknown field: extra")
+    e = leanEnvelope()
+    e["input"]["checkerInputDigest"] = %"bad"
+    check problemAfterSeal(e).contains("input.checkerInputDigest must be a sha256 digest")
+    e = leanEnvelope()
+    e["input"].delete("probeInputDigest")
+    check problemAfterSeal(e) == ""
+    e = leanEnvelope()
+    e["input"]["probeInputDigest"] = %"bad"
+    check problemAfterSeal(e).contains("input.probeInputDigest must be a sha256 digest when present")
+    e = leanEnvelope()
+    e["input"]["evidenceRef"] = %"../escape.lean"
+    check problemAfterSeal(e).contains("input.evidenceRef invalid")
+    e = leanEnvelope()
+    e["input"]["evidenceRef"] = %"/tmp/host.lean"
+    check problemAfterSeal(e).contains("input.evidenceRef invalid")
+    e = leanEnvelope()
+    e["input"]["evidenceRef"] = %"manifest.json"
+    check problemAfterSeal(e).contains("input.evidenceRef invalid")
+    e = leanEnvelope()
+    e["toolchain"] = %*[]
+    check problemAfterSeal(e).contains("toolchain must not be empty")
+    e = leanEnvelope()
+    e["toolchain"].add(e["toolchain"][0])
+    check problemAfterSeal(e).contains("toolchain contains duplicate name: lean")
+    e = leanEnvelope()
+    e["toolchain"][0]["extra"] = %true
+    check problemAfterSeal(e).contains("toolchain[0] must contain exactly")
+    e = leanEnvelope()
+    e["checker"]["name"] = %"lean"
+    check problemAfterSeal(e).contains("lean_kernel checker.name must be leanchecker")
+    e = leanEnvelope()
+    e["checker"]["mode"] = %"solver"
+    check problemAfterSeal(e).contains("lean_kernel checker.mode must be plain or fresh")
+    e = leanEnvelope()
+    e["checker"].delete("mode")
+    check problemAfterSeal(e).contains("checker must contain exactly name, mode")
+    e = leanEnvelope()
+    e["checker"]["name"] = %"not-in-toolchain"
+    check problemAfterSeal(e).contains("checker.name does not match a toolchain entry")
+    e = leanEnvelope()
+    e["toolchain"] = %*[e["toolchain"][1]]
+    check problemAfterSeal(e).contains(
+      "lean_kernel toolchain must include the lean compiler entry")
+
+  test "lean_kernel outcome and unavailable state validate fail closed":
+    var e = leanEnvelope()
+    e["outcome"]["extra"] = %true
+    check problemAfterSeal(e).contains("lean_kernel outcome must contain exactly")
+    e = leanEnvelope()
+    e["outcome"]["kernelAccepted"] = %"yes"
+    check problemAfterSeal(e).contains("outcome.kernelAccepted must be a boolean")
+    e = leanEnvelope()
+    e["outcome"]["checkerReplay"] = %1
+    check problemAfterSeal(e).contains("outcome.checkerReplay must be a boolean")
+    e = leanEnvelope()
+    e["outcome"]["axiomSet"] = %*["propext", "Quot.sound"]
+    check problemAfterSeal(e).contains("outcome.axiomSet must be sorted and deduplicated")
+    e = leanEnvelope()
+    e["outcome"]["axiomSet"] = %*["propext", "propext"]
+    check problemAfterSeal(e).contains("outcome.axiomSet must be sorted and deduplicated")
+    e = leanEnvelope()
+    e["outcome"]["axiomSet"] = %*[""]
+    check problemAfterSeal(e).contains("outcome.axiomSet entries must be non-empty strings")
+    e = leanEnvelope()
+    e["outcome"]["propositionDigest"] = %"bad"
+    check problemAfterSeal(e).contains("outcome.propositionDigest must be empty or a sha256 digest")
+    e = leanEnvelope()
+    e["outcome"]["propositionDigest"] = %""
+    check problemAfterSeal(e) == ""
+    e = leanEnvelope()
+    e["outcome"]["observed"] = %false
+    e["unavailableReason"] = %"checker-unavailable"
+    e["outputDigest"] = %""
+    check problemAfterSeal(e).contains("checkerReplay cannot be true")
+    e = leanEnvelope()
+    e["outcome"]["observed"] = %false
+    e["outcome"]["checkerReplay"] = %false
+    e["unavailableReason"] = %"checker-unavailable"
+    e["outputDigest"] = %""
+    e["skippedChecks"] = %*["leanchecker:unavailable"]
+    check problemAfterSeal(e) == ""
+    e = leanEnvelope()
+    e["outcome"]["observed"] = %false
+    e["outcome"]["checkerReplay"] = %false
+    e["outputDigest"] = %""
+    check problemAfterSeal(e).contains("must carry a closed unavailableReason")
+    e = leanEnvelope()
+    e["unavailableReason"] = %"timeout"
+    check problemAfterSeal(e).contains("observed observation must have empty unavailableReason")
+    e = leanEnvelope()
+    e["outcome"]["observed"] = %false
+    e["outcome"]["checkerReplay"] = %false
+    e["outputDigest"] = %""
+    e["unavailableReason"] = %"bogus"
+    check problemAfterSeal(e).contains("unavailableReason is not a closed token")
+    e = leanEnvelope()
+    e["skippedChecks"] = %*["lean-hazard:run_cmd", "lean-target:ambiguous"]
+    check problemAfterSeal(e) == ""
+    e = leanEnvelope()
+    e["skippedChecks"] = %*["unknown:thing"]
+    check problemAfterSeal(e).contains("unknown namespace")
+    e = leanEnvelope()
+    e["skippedChecks"] = %*["lean-hazard:"]
+    check problemAfterSeal(e).contains("unknown namespace")
+    e = leanEnvelope()
+    e["outputDigest"] = %""
+    check problemAfterSeal(e).contains("observed outputDigest must be a sha256 digest")
+    e = leanEnvelope()
+    e["outputDigest"] = %"sha256:abc"
+    check problemAfterSeal(e).contains("observed outputDigest must be a sha256 digest")
+    e = leanEnvelope()
+    e["nonClaims"] = %*[]
+    check problemAfterSeal(e).contains("nonClaims must be a non-empty array")
+    e = leanEnvelope()
+    e["nonClaims"] = %*[""]
+    check problemAfterSeal(e).contains("nonClaims entries must be non-empty strings")
+
+  test "solver_query outcome validates query form, answer, digest, and checker":
+    let good = sealObservation(solverEnvelope())
+    check observationEnvelopeDigest(good) ==
+      "sha256:ad3a538b1f79d71f63973283466abb433fe9f84b2e98d2445b1b627fd2d2aedd"
+    check observationEnvelopeProblem(good) == ""
+    var v = solverEnvelope()
+    v["outcome"]["queryForm"] = %"check"
+    check problemAfterSeal(v).contains("outcome.queryForm must be query-error or check-sat")
+    v = solverEnvelope()
+    v["outcome"]["rawSolverAnswer"] = %"timeout"
+    check problemAfterSeal(v).contains(
+      "outcome.rawSolverAnswer must be sat, unsat, unknown, or error")
+    v = solverEnvelope()
+    v["outcome"]["queryDigest"] = %""
+    check problemAfterSeal(v).contains(
+      "observed outcome.queryDigest must be a sha256 digest")
+    v = solverEnvelope()
+    v["checker"]["mode"] = %"plain"
+    check problemAfterSeal(v).contains("solver_query checker.mode must be solver")
+    v = solverEnvelope()
+    v["checker"]["name"] = %"leanchecker"
+    check problemAfterSeal(v).contains("checker.name does not match a toolchain entry")
+    v = solverEnvelope()
+    v["input"]["inputKind"] = %"lean_source"
+    check problemAfterSeal(v).contains("solver_query input.inputKind must be smtlib2_query")
+    v = solverEnvelope()
+    v["outcome"]["observed"] = %false
+    v["outcome"]["rawSolverAnswer"] = %"unknown"
+    v["outcome"]["queryDigest"] = %""
+    v["unavailableReason"] = %"timeout"
+    v["outputDigest"] = %""
+    check problemAfterSeal(v) == ""
+
+  test "replay_witness outcome validates replay result, unsupported taxonomy, and skips":
+    let good = sealObservation(replayEnvelope())
+    check observationEnvelopeDigest(good) ==
+      "sha256:480d69bfcf222c9b7ed161df584828de154130d7019771526fe667691b6bbf83"
+    check observationEnvelopeProblem(good) == ""
+    var v = replayEnvelope()
+    v["outcome"]["unsupportedReason"] = %"no-adapter"
+    check problemAfterSeal(v).contains(
+      "observed replay_witness outcome must have empty unsupportedReason")
+    v = replayEnvelope()
+    v["outcome"]["replayResult"] = %"maybe"
+    check problemAfterSeal(v).contains(
+      "outcome.replayResult must be agreed, disagreed, or unavailable")
+    v = replayEnvelope()
+    v["outcome"]["witnessDigest"] = %""
+    check problemAfterSeal(v).contains(
+      "observed replay_witness outcome must bind witnessDigest and replayEnvDigest")
+    v = replayEnvelope()
+    v["outcome"]["replayResult"] = %"unavailable"
+    check problemAfterSeal(v).contains(
+      "replayResult cannot be unavailable when outcome.observed is true")
+    v = replayEnvelope()
+    v["outcome"]["stubStatus"] = %""
+    check problemAfterSeal(v).contains("outcome.stubStatus must be a non-empty string")
+    v = replayEnvelope()
+    v["outcome"]["observed"] = %false
+    v["outcome"]["replayResult"] = %"unavailable"
+    v["outcome"]["unsupportedReason"] = %"no-adapter"
+    v["outcome"]["witnessDigest"] = %""
+    v["outcome"]["replayEnvDigest"] = %""
+    v["unavailableReason"] = %"unsupported-kind"
+    v["outputDigest"] = %""
+    v["skippedChecks"] = %*["replay:no-adapter"]
+    check problemAfterSeal(v) == ""
+    v = replayEnvelope()
+    v["outcome"]["observed"] = %false
+    v["outcome"]["replayResult"] = %"unavailable"
+    v["outcome"]["unsupportedReason"] = %"no-adapter"
+    v["unavailableReason"] = %"unsupported-kind"
+    v["outputDigest"] = %""
+    v["skippedChecks"] = %*["replay:fixture-missing"]
+    check problemAfterSeal(v).contains(
+      "replay skippedChecks entry must match outcome.unsupportedReason")
+    v = replayEnvelope()
+    v["outcome"]["observed"] = %false
+    v["outcome"]["replayResult"] = %"agreed"
+    v["unavailableReason"] = %"timeout"
+    v["outputDigest"] = %""
+    check problemAfterSeal(v).contains(
+      "unobserved replay_witness outcome must record replayResult unavailable")
+    v = replayEnvelope()
+    v["outcome"]["observed"] = %false
+    v["outcome"]["replayResult"] = %"unavailable"
+    v["outcome"]["unsupportedReason"] = %""
+    v["unavailableReason"] = %"timeout"
+    v["outputDigest"] = %""
+    check problemAfterSeal(v).contains("must carry an unsupportedReason")
+    v = replayEnvelope()
+    v["outcome"]["observed"] = %false
+    v["outcome"]["replayResult"] = %"unavailable"
+    v["outcome"]["unsupportedReason"] = %"bogus"
+    v["unavailableReason"] = %"timeout"
+    v["outputDigest"] = %""
+    check problemAfterSeal(v).contains("not a closed replay token")
+    v = leanEnvelope()
+    v["skippedChecks"] = %*["replay:no-adapter"]
+    check problemAfterSeal(v).contains("require kind replay_witness")
