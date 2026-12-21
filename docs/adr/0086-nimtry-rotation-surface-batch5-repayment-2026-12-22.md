@@ -71,11 +71,11 @@ identities (78 warnings, 15 errors):
   `tests/unit/test_deterministic_report.nim`,
   `tests/unit/test_assurance_tier_node_report.nim`, and
   `tests/cli/test_cert_cli.nim`.
-- `./bin/quality_gate_runner --full-tree`: PASS (561 violations, all at or
+- `./bin/quality_gate_runner --full-tree`: PASS (560 violations, all at or
   below frozen baseline).
 - `make nimtry-baseline-check`, `./bin/nimtry src/`,
   `./bin/nimtry --diff-baseline src/`, `./bin/decision_binding_checker`
-  (249 files / 643 reasons, baseline allows 252 / 673),
+  (the ratchet measured 249 files and 643 reasons, which is below the permitted limit of 252 files and 673 reasons),
   `./bin/hermetic_build`, `make check-arch`, `make quality-ratchet`
   (93 / 93), `make sloc-verify`, and
   `make check-push-admissibility-integrity`: PASS.

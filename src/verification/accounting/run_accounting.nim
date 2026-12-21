@@ -1475,7 +1475,9 @@ func summaryProjection(runResult: CanonicalRunResult; preRun: JsonNode): JsonNod
                          status == "no_obligation": "pre_sieved"
                     else: status
     statusCounts[statusKey] = statusCounts.getOrDefault(statusKey) + 1
-  let verifiedCount = int(computeVerified(rawVerified, inductiveValid, vacuous))
+  # HARD truth only (#985): the summary's verified count excludes soft truth.
+  let verifiedCount = int(computeVerified(rawVerified, inductiveValid, vacuous,
+    includeInductiveValid = false))
   # Per-unit count over the merged rows (the same population as statusCounts);
   # the cumulative kernel-scope scalar keeps its own key, netVerifiedFunctions.
   result["verified"] = %verifiedCount
@@ -1497,8 +1499,9 @@ func summaryProjection(runResult: CanonicalRunResult; preRun: JsonNode): JsonNod
   # stale/reproof counts: per-unit-aggregatable (union across waves).
   result["staleCount"] = %runResult.executionEvidence.staleDependencyNodes.len
   result["reproofCount"] = %runResult.executionEvidence.reproofNodes.len
-  # verificationSuccessRate — from the merged counts.
-  let denom = verifiedCount + failed + vacuous + timeout + blocked
+  # verificationSuccessRate - from the merged counts. Soft-truth units stay
+  # in the denominator so their removal from the numerator cannot inflate it.
+  let denom = verifiedCount + inductiveValid + failed + vacuous + timeout + blocked
   result["verificationSuccessRate"] =
     if denom > 0: %(initAsiRatio(verifiedCount.float / float(denom)).get(defaultAsiRatio()).toFloat) else: %0.0
   var tc = newJObject()
