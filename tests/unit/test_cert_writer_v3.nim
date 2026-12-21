@@ -676,8 +676,10 @@ suite "Evidence capsule manifest digest wire":
       "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
       "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
     }
-    let a2 = capsuleClaimAssessment(adopted, observed2)
+    let manifestMb = adoptedModelManifest()["modelBinding"]
+    let a2 = capsuleClaimAssessment(adopted, observed2, manifestMb)
     check a2["status"].getStr() == "PASS"
+    check capsuleClaimAssessment(adopted, observed2)["status"].getStr() == "UNKNOWN"
     check a2["axes"].len == 2
     check not a2["axes"].hasKey("proofValidity")
     var kernelBacked = adopted.copy()
@@ -690,12 +692,12 @@ suite "Evidence capsule manifest digest wire":
       "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
       "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
     }
-    let a3 = capsuleClaimAssessment(kernelBacked, observed3)
+    let a3 = capsuleClaimAssessment(kernelBacked, observed3, manifestMb)
     check a3["status"].getStr() == "PASS"
     check a3["axes"].len == 3
     var replay = adopted.copy()
     replay["kind"] = %"replay_observation"
-    check capsuleClaimAssessment(replay, observed2)["status"].getStr() == "PASS"
+    check capsuleClaimAssessment(replay, observed2, manifestMb)["status"].getStr() == "PASS"
     var unbound = adopted.copy()
     unbound["modelBinding"] = newJNull()
     check capsuleClaimAssessment(unbound, observed2)["status"].getStr() == "UNKNOWN"
@@ -712,3 +714,46 @@ suite "Evidence capsule manifest digest wire":
     let assessment = capsuleClaimAssessment(claim, observed)
     check assessment["status"].getStr() == "UNKNOWN"
     check assessment["axes"].len == 0
+
+  test "modelBinding reference resolves to the manifest-level binding":
+    let manifest = adoptedModelManifest()
+    let full = manifest["modelBinding"]
+    let refBinding = manifest["claims"][0]["modelBinding"]
+    let resolvedFull = capsuleResolveModelBinding(full, nil)
+    check resolvedFull["state"].getStr() == "resolved"
+    check resolvedFull["binding"] == full
+    let resolvedRef = capsuleResolveModelBinding(refBinding, full)
+    check resolvedRef["state"].getStr() == "resolved"
+    check resolvedRef["binding"] == full
+    check capsuleResolveModelBinding(newJNull(), full)["state"].getStr() == "unresolved"
+    check capsuleResolveModelBinding(refBinding, nil)["state"].getStr() == "unresolved"
+    check capsuleResolveModelBinding(refBinding, refBinding)["state"].getStr() == "unresolved"
+    let mismatched = capsuleResolveModelBinding(
+      %*{"modelBindingDigest": capsuleSha('9')}, full)
+    check mismatched["state"].getStr() == "mismatch"
+    var badDigest = full.copy()
+    badDigest["modelBindingDigest"] = %capsuleSha('8')
+    check capsuleResolveModelBinding(refBinding, badDigest)["state"].getStr() == "unresolved"
+    var manifestRef = manifest.copy()
+    manifestRef["modelBinding"] = refBinding
+    manifestRef["capsuleDigest"] = %capsuleDigestOfManifest(manifestRef)
+    check capsuleManifestProblem(manifestRef).contains("full binding object")
+
+  test "claim assessment resolves modelBinding references and separates missing from mismatch":
+    let manifest = adoptedModelManifest()
+    let full = manifest["modelBinding"]
+    let adopted = manifest["claims"][0]
+    let observed = %*{
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-run-2"]},
+      "provenanceAuthenticity": {"status": "PASS", "evidence": ["external-anchor-verified"]}
+    }
+    check capsuleClaimAssessment(adopted, observed, full)["status"].getStr() == "PASS"
+    check capsuleClaimAssessment(adopted, observed)["status"].getStr() == "UNKNOWN"
+    var mismatched = adopted.copy()
+    mismatched["modelBinding"] = %*{"modelBindingDigest": capsuleSha('9')}
+    let mismatch = capsuleClaimAssessment(mismatched, observed, full)
+    check mismatch["status"].getStr() == "FAIL"
+    check mismatch["modelBinding"]["modelBindingDigest"].getStr() == capsuleSha('9')
+    var fullClaim = adopted.copy()
+    fullClaim["modelBinding"] = full
+    check capsuleClaimAssessment(fullClaim, observed)["status"].getStr() == "PASS"
