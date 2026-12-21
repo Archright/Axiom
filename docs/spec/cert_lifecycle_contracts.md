@@ -830,14 +830,30 @@ the claim kind (`direct_proof`: `proofValidity`, `reproducibility`,
 claim declaration asks for it. A narrower declared `requiredAxes` list never
 narrows this floor.
 
-`capsuleClaimAssessment(claim, observedAxes)` recomputes one claim's
-per-axis assessment from verifier-supplied observations. Each required axis
+`capsuleResolveModelBinding(claimBinding, manifestBinding)` resolves a
+claim-level `modelBinding` against the manifest-level binding (evidence
+capsule contract section 3.3): a full binding object resolves to itself, a
+`{"modelBindingDigest": ...}` reference resolves to the manifest-level
+full binding when the digests agree, returns state `mismatch` when the
+reference digest disagrees with the manifest-level binding, and state
+`unresolved` when the manifest-level value is null, not a full binding, or
+its own digest does not recompute.
+
+`capsuleClaimAssessment(claim, observedAxes, manifestBinding = nil)`
+recomputes one claim's per-axis assessment from verifier-supplied
+observations. Each required axis
 observation must be an object with exactly `status` (`PASS`, `FAIL`, or
 `UNKNOWN`) and a non-empty string array `evidence`; malformed, missing, or
 evidence-free entries project to `UNKNOWN`. The projected claim `status` is
 `FAIL` when any required axis is `FAIL` or when a `direct_proof` carries a
 non-null `modelBinding`, `PASS` only when every required axis is `PASS` and the
-kind-specific binding is complete, and `UNKNOWN` otherwise. Unknown claim
-kinds are `UNKNOWN` and emit no axes. The helper is a pure library projection:
+kind-specific binding is complete, and `UNKNOWN` otherwise. For
+`adopted_model` and `replay_observation` claims the claim-level
+`modelBinding` is resolved with `capsuleResolveModelBinding`: a reference
+mismatch projects `FAIL`, and an unresolvable reference (including a null
+`manifestBinding` argument) projects `UNKNOWN`. Unknown claim kinds are
+`UNKNOWN` and emit no axes. The exported assessment is unchanged when the
+claim carries a full binding object; the optional `manifestBinding`
+argument has no effect on `direct_proof` claims. The helper is a pure library projection:
 it adds no CLI surface, verdict, gate, or authority, and it does not produce
 the underlying observations or resolve external anchors.

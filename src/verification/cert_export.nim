@@ -416,6 +416,42 @@ func capsuleSubjectProblem(subject: JsonNode): string {.raises: [].} =
     return "subject.sourceSetDigest must be a sha256 digest"
   ""
 
+func capsuleResolveModelBinding*(claimBinding, manifestBinding: JsonNode): JsonNode {.raises: [].} =
+  ## Resolve a claim-level modelBinding against the manifest-level binding
+  ## (contract section 3.3). Returns {"state", "binding"}:
+  ##   "resolved" - a full binding object, or a reference object whose
+  ##                digest equals the recomputing manifest-level binding
+  ##   "unresolved" - null, malformed, or a reference with no resolvable
+  ##                manifest-level full binding
+  ##   "mismatch" - a reference whose digest disagrees with the resolved
+  ##                manifest-level binding
+  result = %*{"state": "unresolved", "binding": newJNull()}
+  if claimBinding.isNil or claimBinding.kind == JNull:
+    return
+  if claimBinding.kind != JObject:
+    return
+  if claimBinding.hasKey("proposalDigest"):
+    if capsuleModelBindingDigest(claimBinding) ==
+        claimBinding.getOrDefault("modelBindingDigest").getStr(""):
+      result = %*{"state": "resolved", "binding": claimBinding}
+    return
+  if not capsuleExactKeys(claimBinding, ["modelBindingDigest"]):
+    return
+  let refDigest = claimBinding.getOrDefault("modelBindingDigest").getStr("")
+  if not capsuleHasDigest(claimBinding, "modelBindingDigest"):
+    return
+  if manifestBinding.isNil or manifestBinding.kind != JObject or
+      not manifestBinding.hasKey("proposalDigest"):
+    return
+  let manifestDigest = manifestBinding.getOrDefault("modelBindingDigest").getStr("")
+  if manifestDigest.len == 0 or
+      capsuleModelBindingDigest(manifestBinding) != manifestDigest:
+    return
+  if refDigest == manifestDigest:
+    result = %*{"state": "resolved", "binding": manifestBinding}
+  else:
+    result = %*{"state": "mismatch", "binding": newJNull()}
+
 func capsuleModelBindingShapeProblem(modelBinding: JsonNode): string {.raises: [].} =
   if modelBinding.isNil: return "modelBinding is missing"
   if modelBinding.kind == JNull: return ""
@@ -681,6 +717,9 @@ func capsuleManifestProblem*(manifest: JsonNode): string {.raises: [], axiomDeci
   let manifestMb = manifest.getOrDefault("modelBinding")
   let mbProblem = capsuleModelBindingShapeProblem(manifestMb)
   if mbProblem.len > 0: return mbProblem
+  if not manifestMb.isNil and manifestMb.kind == JObject and
+      not manifestMb.hasKey("proposalDigest"):
+    return "manifest.modelBinding must be null or a full binding object"
   let mixProblem = capsuleModelBindingMixProblem(manifestMb, claims)
   if mixProblem.len > 0: return mixProblem
   let nonClaims = manifest.getOrDefault("nonClaims")
@@ -765,12 +804,16 @@ func capsuleAxisObservation(observed: JsonNode; axis: string): JsonNode {.raises
   result = %*{"status": status, "evidence": evidence}
 
 func capsuleClaimAssessment*(claim: JsonNode;
-                             observedAxes: JsonNode): JsonNode {.raises: [].} =
+                             observedAxes: JsonNode;
+                             manifestBinding: JsonNode = nil): JsonNode {.raises: [].} =
   ## Recompute one claim's per-axis assessment from verifier observations
   ## (contract sections 4.1-4.3). Axes not required by the claim kind are not
   ## emitted. Status is PASS only when every required axis is PASS; FAIL when
   ## any required axis is FAIL or the claim is structurally unusable; UNKNOWN
-  ## otherwise. The result carries no new verdict or authority.
+  ## otherwise. A claim modelBinding reference is resolved against
+  ## manifestBinding (contract section 3.3): an unresolvable reference is
+  ## missing required evidence (UNKNOWN), a digest mismatch is FAIL. The
+  ## result carries no new verdict or authority.
   result = %*{"kind": "", "proposition": newJNull(), "modelBinding": newJNull(),
     "axes": newJObject(), "status": "UNKNOWN"}
   if claim.isNil or claim.kind != JObject:
@@ -807,8 +850,16 @@ func capsuleClaimAssessment*(claim: JsonNode;
   let mbNode = claim.getOrDefault("modelBinding")
   let mbIsNull = mbNode.isNil or mbNode.kind == JNull
   let kindContradiction = kind == "direct_proof" and not mbIsNull
-  let kindIncomplete = kind != "direct_proof" and mbIsNull
-  if anyFail or kindContradiction:
+  var kindIncomplete = false
+  var kindMismatch = false
+  if kind in ["adopted_model", "replay_observation"]:
+    let resolved = capsuleResolveModelBinding(mbNode, manifestBinding)
+    let state = resolved.getOrDefault("state").getStr("")
+    if state == "mismatch":
+      kindMismatch = true
+    elif state != "resolved":
+      kindIncomplete = true
+  if anyFail or kindContradiction or kindMismatch:
     result["status"] = %"FAIL"
   elif allPass and not kindIncomplete:
     result["status"] = %"PASS"
