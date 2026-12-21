@@ -14,6 +14,7 @@ import std/times
 
 import core/judge/tautology_checker
 import core/orchestrator/orchestrator_types
+import core/sorter/sorter_core
 import core/telemetry/metrics
 import core/types/asi_types
 import core/types/vkd_types
@@ -40,11 +41,26 @@ type
     timestamp*: string
 
 proc countNodeStatuses(report: OrchestrationReport): tuple[verified, vacuous, failed, timeout, blocked: int] {.raises: [].} =
-  result.verified = report.nodeReports.countIt(it.status in [orchestrationVerified, orchestrationInductiveValid])
+  ## HARD truth only. `orchestrationInductiveValid` is soft truth: a solver-side
+  ## candidate (CHC/Spacer) that no kernel acceptance and no independently
+  ## discharged certificate obligation confirmed. Folding it into `verified`
+  ## made VKD/completion report proofs that were never checked (#985).
+  result.verified = report.nodeReports.countIt(it.status == orchestrationVerified)
   result.vacuous = report.nodeReports.countIt(it.status == orchestrationVacuousContradiction)
   result.failed = report.nodeReports.countIt(it.status == orchestrationProofFailed)
   result.timeout = report.nodeReports.countIt(it.status == orchestrationTimedOut)
   result.blocked = report.nodeReports.countIt(it.status == orchestrationBlocked)
+
+func kernelScopeVerifiedCount*(report: OrchestrationReport;
+    kernelSymbols: openArray[string]): int {.raises: [].} =
+  ## HARD-only count of verified nodes restricted to the kernel scope.
+  ## Used as the cumulative-VKD numerator override: soft truth never reaches
+  ## the numerator (#985). Extracted here so the accounting rule is testable
+  ## without constructing a BatchUapReport.
+  for nodeReport in report.nodeReports:
+    if nodeReport.status == orchestrationVerified and
+       sorterNodeIdString(nodeReport.nodeId) in kernelSymbols:
+      inc result
 
 proc isStaleVacuous*(node: OrchestrationNodeReport): bool {.raises: [].} =
   ## Vacuous node detected either by explicit status or stale reason marker.
