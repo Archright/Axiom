@@ -108,11 +108,10 @@ type
     sourceBytes: Table[string, string]
 
 func legStatusText*(status: BundleLegStatus): string {.raises: [].} =
-  case status
-  of blsPass: "PASS"
-  of blsFail: "FAIL"
-  of blsNotChecked: "NOT_CHECKED"
-  of blsSkipped: "SKIPPED"
+  if status == blsPass: "PASS"
+  elif status == blsFail: "FAIL"
+  elif status == blsNotChecked: "NOT_CHECKED"
+  else: "SKIPPED"
 
 func addLeg(legs: var seq[BundleLeg]; name: string; status: BundleLegStatus;
             detail: string) {.raises: [].} =
@@ -335,19 +334,18 @@ proc scanBundleFiles(root: string): Result[seq[string], string] {.raises: [Catch
     for kind, path in walkDir(item.absDir):
       let name = extractFilename(path)
       let rel = if item.relDir.len == 0: name else: item.relDir & "/" & name
-      case kind
-      of pcFile:
+      if kind == pcFile:
         if files.len >= MaxBundleFiles:
           return err("bundle contains too many files")
         files.add(rel)
-      of pcDir:
+      elif kind == pcDir:
         let allowed = rel == BundleCertDir or rel == BundleSourceDir or
           rel.startsWith(BundleCertDir & "/") or rel.startsWith(BundleSourceDir & "/")
         if not allowed:
           problems.add("bundle contains an unexpected directory: " & rel)
         else:
           stack.add((path, rel))
-      of pcLinkToFile, pcLinkToDir:
+      else:
         problems.add("bundle contains a symlink (refused): " & rel)
   if problems.len > 0:
     problems.sort()
@@ -690,10 +688,10 @@ proc verifyKernel(contents: BundleContents;
     if checkerRuns:
       let deep = checkLeanWithLeanChecker(doc, checkerExe = checker,
         projectRoot = repoRoot, timeoutMs = KernelLegTimeoutMs)
-      case deep
-      of lcPassed: discard
-      of lcMismatch: failures.add(irHash & ": " & leanCheckerVerdictReason(deep))
-      of lcSkipped: checkerSkipped = true
+      if deep == lcMismatch:
+        failures.add(irHash & ": " & leanCheckerVerdictReason(deep))
+      elif deep == lcSkipped:
+        checkerSkipped = true
     else:
       checkerSkipped = true
 

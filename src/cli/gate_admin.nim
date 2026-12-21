@@ -313,32 +313,31 @@ when isMainModule:
     quit(1)
 
   let cmd = paramStr(1)
-  case cmd
-  of "--self-test":
+  if cmd == "--self-test":
     cmdSelfTest()
-  of "list":
+  elif cmd == "list":
     cmdList()
-  of "status":
+  elif cmd == "status":
     if paramCount() < 2:
       stderrOut("Usage: gate_admin status <gate-id>")
       quit(1)
     cmdStatus(paramStr(2))
-  of "enable":
+  elif cmd == "enable":
     if paramCount() < 2:
       stderrOut("Usage: gate_admin enable <gate-id>")
       quit(1)
     cmdEnable(paramStr(2))
-  of "disable":
+  elif cmd == "disable":
     if paramCount() < 2:
       stderrOut("Usage: gate_admin disable <gate-id>")
       quit(1)
     cmdDisable(paramStr(2))
-  of "validate":
+  elif cmd == "validate":
     if paramCount() < 2:
       stderrOut("Usage: gate_admin validate <command>")
       quit(1)
     cmdValidate(paramStr(2))
-  of "--validate-stdin":
+  elif cmd == "--validate-stdin":
     cmdValidateStdin()
   else:
     stderrOut("Unknown command: " & cmd)

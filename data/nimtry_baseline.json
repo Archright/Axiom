@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-21T18:46:24+09:00",
-  "total_violations": 257,
-  "unique_identities": 252,
+  "created": "2026-12-21T20:47:10+09:00",
+  "total_violations": 234,
+  "unique_identities": 229,
   "by_severity": {
-    "warning": 235,
+    "warning": 212,
     "error": 22
   },
   "violations": [
@@ -660,24 +660,6 @@
       "detail": "[soc-surface-area] src/core/diagnostics/refactoring_engine.nim:183 function applyRefactoringTemplate spans 219 effective SLOC (max 150)"
     },
     {
-      "id": "2b3543f1b1f346933c9a2fbdda3ca2743a54e39842ebe54e16e339d5ee1dfc53",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/fsm/proof_typestate.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 49.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/fsm/proof_typestate.nim has 49 exported functions (layer core max 20)"
-    },
-    {
       "id": "ed24ac77049f3b63128e11408283d3a35f976e442993022b6c4e65173ce816b4",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -786,42 +768,6 @@
       "detail": "[soc-surface-area] src/core/parsers/pnode_nav.nim has 42 exported functions (layer core max 20)"
     },
     {
-      "id": "cc5ce227d16001f788ffe138abbf6c9d9c2fef0976c105151b28a8d63d137488",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/schema/git_schema.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 39.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/schema/git_schema.nim has 39 exported functions (layer core max 20)"
-    },
-    {
-      "id": "d9dacda64d6be8a0251cdbc27c22f284a78720e8c0f88c0c2effc64d881726af",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/schema/task_schema.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 36.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/schema/task_schema.nim has 36 exported functions (layer core max 20)"
-    },
-    {
       "id": "a6d4f6215cdd0dd93032f57cf9201e4e759b7c83efe7e575d5b08650aa942368",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -856,24 +802,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/symbolic/symbolic_types_expr.nim has 30 exported functions (layer core max 20)"
-    },
-    {
-      "id": "37050b61dccad9488874f690f952f8d49c5e8c6de4b48d8aa06a790ebad695fa",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/testing/pbt_engine.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 22.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/testing/pbt_engine.nim has 22 exported functions (layer core max 20)"
     },
     {
       "id": "75538ed874f71bcf3a6f7563e70e98413ae90af09e2cd45fdb1c831a61899513",
@@ -982,24 +910,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/trusted/axiom_ir_helpers.nim has 41 exported functions (layer core max 20)"
-    },
-    {
-      "id": "7a92f8965fb990277485d0e05077775629a97fe115f7581439dce26660d27cf8",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/trusted/import_parser.nim",
-      "subject": "function:parseImports@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 182.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/trusted/import_parser.nim:19 function parseImports spans 182 effective SLOC (max 150)"
     },
     {
       "id": "5a3f9c73820fdd5018d9cbf8bf455002aefaa13bf59488dca798df5a763b4230",
@@ -1126,42 +1036,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/types/certificate_types.nim has 22 exported functions (layer core max 20)"
-    },
-    {
-      "id": "91dc90a1757beaa57ebc31a34fc4b3292866ce37a930630ae112090081db0a05",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/types/debt_types.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 48.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/types/debt_types.nim has 48 exported functions (layer core max 20)"
-    },
-    {
-      "id": "c216e13d34d7397f41542fb1db32c578e263c2ac6aa35effa4e881cacb4a1e9c",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/utils/skreport_comparison.nim",
-      "subject": "function:compareSkReports@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 192.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/utils/skreport_comparison.nim:490 function compareSkReports spans 192 effective SLOC (max 150)"
     },
     {
       "id": "34a7e5cc021ff749709a65f2f28b5a1ca01be0becdb8e79e7895da737d9204c3",
@@ -1380,24 +1254,6 @@
       "detail": "[soc-surface-area] src/infrastructure/cas_index.nim has 32 exported functions (layer  max 20)"
     },
     {
-      "id": "dd95c0a8039811bc5500fec938bea51270675c132c66b74aa5d097eb5a456cbe",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/infrastructure/gate_signing/smtlib2_parser.nim",
-      "subject": "function:parseSmtLib2@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 183.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/infrastructure/gate_signing/smtlib2_parser.nim:80 function parseSmtLib2 spans 183 effective SLOC (max 150)"
-    },
-    {
       "id": "68e8fb8dc37ad380bb63c6053f269f36cafb941e8f753fa54282d7c2d168067c",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -1414,42 +1270,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/accounting/run_accounting.nim:782 function reduceRunAccounting spans 217 effective SLOC (max 150)"
-    },
-    {
-      "id": "2a53caf58e08bb515d8f752107c9e49fc9d822f845c0e29c02f50ad33967c8bb",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/analyzer/stage_02_fingerprint.nim",
-      "subject": "function:hydrateCertificate@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 166.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/analyzer/stage_02_fingerprint.nim:129 function hydrateCertificate spans 166 effective SLOC (max 150)"
-    },
-    {
-      "id": "e582c47af78f25a0aeeb5d2e7f7fd676ac8e42458ebb8192fce79acf5b15990a",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/analyzer/stage_05_lean_bridge.nim",
-      "subject": "function:runSymbolicAnalysis@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 180.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/analyzer/stage_05_lean_bridge.nim:32 function runSymbolicAnalysis spans 180 effective SLOC (max 150)"
     },
     {
       "id": "6eb171533711ac3f541d1a9164792f89fde4a3590e1192386c4b95754e381217",
@@ -1593,7 +1413,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:1000 function exportToDir spans 228 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:1051 function exportToDir spans 228 effective SLOC (max 150)"
     },
     {
       "id": "23257cd04c690067655ddd3076d09fc9765cd5ad80ebf758944cc502752b0ca2",
@@ -1611,7 +1431,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:1350 function verifyBundle spans 265 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:1401 function verifyBundle spans 265 effective SLOC (max 150)"
     },
     {
       "id": "fba78b6df095832b8b75765c02a546efb3f61de58debb4b2b8110b3c0da62e4a",
@@ -1704,24 +1524,6 @@
       "detail": "[soc-surface-area] src/verification/cert_writer.nim:280 function writeCertificateFromUapResult spans 332 effective SLOC (max 150)"
     },
     {
-      "id": "2cb6cd1b846fd4c2e851286a524c0e9eea67f5fe97e3f43ae2c6863bdf496a33",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/evidence_bundle/bundle_export.nim",
-      "subject": "function:exportEvidenceBundle@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 207.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/evidence_bundle/bundle_export.nim:348 function exportEvidenceBundle spans 207 effective SLOC (max 150)"
-    },
-    {
       "id": "cfddc32fdbf0c41591700a9448dbb56788426e4051ce5c9440e0209f5a81391a",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -1774,24 +1576,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/ledger_side_ref.nim:986 function localGitLedgerTransport spans 244 effective SLOC (max 150)"
-    },
-    {
-      "id": "e95f35ec4be0146cc8f0492a201ee13ceb65cd7addcb970b7303fb5fd82bc110",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "function:runSelfTest@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 159.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/orchestrator/healing_orchestrator.nim:363 function runSelfTest spans 159 effective SLOC (max 150)"
     },
     {
       "id": "46258a56b22a5f673d7425833d1e22ed8c2a60954ec298ea239a0530e79bd055",
@@ -2040,23 +1824,6 @@
       "detail": "[solid-ocp] src/cli/cli_surface_generated.nim has 15 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "943cb0bc294444d7ca2258c4b97fc0b412faf853a8cb25783ea591eae80b6ae7",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/cli/evidence_bundle_cli.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 17.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/cli/evidence_bundle_cli.nim has 17 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "697eefadeb1dbf59b80253476cd4376ec963348f0b2116155922cc5e5a96245f",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -2089,23 +1856,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/cli/external_subject_registry.nim has 20 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "522dfaf97d737db1fd14edcfe8300043bf5d776d185bb1e37ec2c836397abafc",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/cli/gate_admin.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 7.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/cli/gate_admin.nim has 7 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "a446370ae8fa7725ca47f167113a8dc6f52ee2b0967f49978cb1076f08d4dffc",
@@ -2805,23 +2555,6 @@
       "detail": "[solid-ocp] src/core/policy/parse_helpers.nim has 9 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "1d1fd27d2af6a3505e77bf271107a6836e968f1b93d5053c2c3ff5b5038a43a0",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/profiles/bitcoin_script_profile.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 4.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/profiles/bitcoin_script_profile.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "ce6eae84634457706d3af2fe362c1aa00057e62a19fa808f38b071056e45023e",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -2854,40 +2587,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/resilience/error_classifier.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "fad3ea6c5b3b656a99f1e46eefd657ae062f2e40d92e166c9b39dceb164771fb",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/schema/schema_utils.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 27.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/schema/schema_utils.nim has 27 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "6229a55398cd854963c565e56fe0a85a8cf3aaf2b8d667dddb13d72ba4ef8b8c",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/schema/schema_utils_macro.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 28.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/schema/schema_utils_macro.nim has 28 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "826b879a1647c452c991c8b6d1a167e63ae9be85880c8d8d729dd7b8222c8075",
@@ -3296,23 +2995,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/verified_axioms/verified_axioms_catalog_part1.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "f0f36ba2c296b48a665e330689106d1c6e0d28c31d6a567463a97a5525de39df",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/engine/dag_executor.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 17.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/engine/dag_executor.nim has 17 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "cde1e1e59e3a5278783586a025501f6652d5f496e8b9bfa6c7c101c48a767d2a",
@@ -3757,23 +3439,6 @@
       "detail": "[solid-ocp] src/gate/utils/inprocess_dispatch.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "428bf5e5edeb19792ceef7c1a5fded1fd9f9ce8e2661cb78e79a46ee1bb5526b",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/infrastructure/gate_signing/smtlib2_parser.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 21.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/infrastructure/gate_signing/smtlib2_parser.nim has 21 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "72ca60432122ca93c714d27bcc3dd0879e14cda2d4e2c83c0c32944acd068a3e",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -3806,40 +3471,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/sieve/sieve_refactor_bridge.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "df1c2a03c155436eaafcc0fb79cf96c8928cedd49f06be06dccb27d44a14e663",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/ui/ax_tui_reporter_part1.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 17.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/ui/ax_tui_reporter_part1.nim has 17 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "e7844bb38d7bbbe1a2511ce4dff9b3659b58619c02613c2b493c15ae6bc94eab",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/ui/ax_tui_reporter_part2.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/ui/ax_tui_reporter_part2.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "5d6c78bc3e1e7e6fd5373a09e2725f0cf7274d02096136d3b7c27ab7824e5bd4",
@@ -3959,40 +3590,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/verification/counterexample_validator.nim has 13 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "7ddd5d1c4454a56141f67b4daceb3c5aba5de3b2d0548bd2ba935da79d74afb6",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/verification/evidence_bundle/bundle_verify.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 10.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/verification/evidence_bundle/bundle_verify.nim has 10 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "9cb0364c832191f105d18550601e01d46aa0e22f84f0f2d3623087006cf8d8ae",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/verification/evidence_bundle/strict_json.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 23.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/verification/evidence_bundle/strict_json.nim has 23 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "caefe9ee08edf335aca561ead183ae01f452ace56f95474b25fc3521c0c9da2f",

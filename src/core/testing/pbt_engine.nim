@@ -77,7 +77,7 @@ func filter*[T](gen: Gen[T]; pred: proc(t: T): bool;
       result = gen(bs)
       if pred(result): return
     result = gen(bs)
-func oneOf*[T](gens: openArray[Gen[T]]): Gen[T] =
+func oneOf[T](gens: openArray[Gen[T]]): Gen[T] =
   ## Uniformly picks from provided generators.
   return proc(bs: var BitStream): T =
     let idx = bs.randInt(0, gens.high)
@@ -108,19 +108,19 @@ func genString*(minLen, maxLen: int): Gen[string] =
   return proc(bs: var BitStream): string =
     let len = bs.randInt(minLen, maxLen)
     bs.randAlphanumeric(len)
-func generateBitReduction*(bs: BitStream): BitStream =
+func generateBitReduction(bs: BitStream): BitStream =
   ## Course 1: halve the bitstream by resetting cursor midpoint.
   var reduced = bs
   reduced.cursor = max(0, bs.cursor div 2)
   reduced.shrinkDepth = bs.shrinkDepth + 1
   reduced
-func generateValueSimplification*(bs: BitStream): BitStream =
+func generateValueSimplification(bs: BitStream): BitStream =
   ## Course 2: zero out the rng seed to produce minimal values.
   var simplified = bs
   simplified.rng = initRand(0)
   simplified.shrinkDepth = bs.shrinkDepth + 1
   simplified
-func generateStructurePruning*(bs: BitStream): BitStream =
+func generateStructurePruning(bs: BitStream): BitStream =
   ## Course 3: reduce cursor by 1 (for seq length shrinkage).
   var pruned = bs
   pruned.cursor = max(0, bs.cursor - 1)
@@ -146,7 +146,7 @@ proc initSeed*(): int64 {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffec
   return int64(epochTime() * 1000) and 0x7FFFFFFFFFFFFFFF
 func initBitStream*(seed: int64): BitStream {.raises: [].} =
   BitStream(rng: initRand(seed), cursor: 0, seed: seed, shrinkDepth: 0)
-proc emitPbtMarker*(kind: string; seed: int64; detail: string = "";
+proc emitPbtMarker(kind: string; seed: int64; detail: string = "";
                     verbosity: PbtVerbosity = PbtSilent) {.raises: [IOError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   axiomIoHint("I/O boundary: echo for CI marker output")
   ## PbtSilent (default): only output FAILED/TIMEOUT markers.
@@ -162,7 +162,7 @@ proc emitPbtMarker*(kind: string; seed: int64; detail: string = "";
       logging_hub.logInfo("[PBT-SHRINK] " & $detail)
   else:
     discard
-proc shrinkToMinimal*[T](
+proc shrinkToMinimal[T](
     gen: Gen[T]; prop: proc(t: T): bool; origBs: BitStream;
     maxSteps: int = defaultMaxShrinkSteps;
     maxDuration: Duration = defaultMaxShrinkDuration

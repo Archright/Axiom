@@ -103,50 +103,54 @@ func reverify*(s: AxProofUnknown): AxProofUnattempted {.inline.} =
 # 검증 함수
 # ─────────────────────────────────────────────────────────────
 
-func isTerminal*(s: AxProofVerified): bool {.inline.} = true
-func isTerminal*(s: AxProofCounterEx): bool {.inline.} = true
-func isTerminal*(s: AxProofTimedOut): bool {.inline.} = true
-func isTerminal*(s: AxProofUnverifiable): bool {.inline.} = true
-func isTerminal*(s: AxProofBlocked): bool {.inline.} = true
-func isTerminal*(s: AxProofVacuous): bool {.inline.} = true
-func isTerminal*(s: AxProofUnknown): bool {.inline.} = true
-func isTerminal*(s: AxProofUnattempted): bool {.inline.} = false
-func isTerminal*(s: AxProofInProgress): bool {.inline.} = false
+func isTerminal*[T: AxProofVerified | AxProofCounterEx | AxProofTimedOut |
+    AxProofUnverifiable | AxProofBlocked | AxProofVacuous | AxProofUnknown |
+    AxProofUnattempted | AxProofInProgress](s: T): bool {.inline.} =
+  when T is AxProofVerified or T is AxProofCounterEx or T is AxProofTimedOut or
+      T is AxProofUnverifiable or T is AxProofBlocked or T is AxProofVacuous or
+      T is AxProofUnknown:
+    true
+  else:
+    false
 
-func isVerified*(s: AxProofVerified): bool {.inline.} = true
-func isVerified*(s: AxProofUnattempted | AxProofInProgress | AxProofCounterEx |
-                  AxProofTimedOut | AxProofUnverifiable | AxProofBlocked |
-                  AxProofVacuous | AxProofUnknown): bool {.inline.} = false
+func isVerified*[T: AxProofVerified | AxProofUnattempted | AxProofInProgress |
+    AxProofCounterEx | AxProofTimedOut | AxProofUnverifiable | AxProofBlocked |
+    AxProofVacuous | AxProofUnknown](s: T): bool {.inline.} =
+  when T is AxProofVerified: true
+  else: false
 
-# ─────────────────────────────────────────────────────────────
-# 카노니컬 직렬화 (메모리 레이아웃 독립적)
-# ─────────────────────────────────────────────────────────────
+# ---------------------------------------------------------------------------
+# Canonical serialization (memory-layout independent)
+# ---------------------------------------------------------------------------
 
-func stateName*(s: AxProofUnattempted): string = "unattempted"
-func stateName*(s: AxProofInProgress): string = "in_progress"
-func stateName*(s: AxProofVerified): string = "verified"
-func stateName*(s: AxProofCounterEx): string = "counter_example"
-func stateName*(s: AxProofTimedOut): string = "timed_out"
-func stateName*(s: AxProofUnverifiable): string = "unverifiable"
-func stateName*(s: AxProofBlocked): string = "blocked"
-func stateName*(s: AxProofVacuous): string = "vacuous_contradiction"
-func stateName*(s: AxProofUnknown): string = "unknown"
+func stateName*[T: AxProofUnattempted | AxProofInProgress | AxProofVerified |
+    AxProofCounterEx | AxProofTimedOut | AxProofUnverifiable | AxProofBlocked |
+    AxProofVacuous | AxProofUnknown](s: T): string {.inline.} =
+  when T is AxProofUnattempted: "unattempted"
+  elif T is AxProofInProgress: "in_progress"
+  elif T is AxProofVerified: "verified"
+  elif T is AxProofCounterEx: "counter_example"
+  elif T is AxProofTimedOut: "timed_out"
+  elif T is AxProofUnverifiable: "unverifiable"
+  elif T is AxProofBlocked: "blocked"
+  elif T is AxProofVacuous: "vacuous_contradiction"
+  else: "unknown"
 
-# ─────────────────────────────────────────────────────────────
-# 전이 이름 (감사 로그용)
-# ─────────────────────────────────────────────────────────────
+# ---------------------------------------------------------------------------
+# Transition names (audit log; internal)
+# ---------------------------------------------------------------------------
 
-func transitionName*(src: AxProofUnattempted, dst: AxProofInProgress): string = "start"
-func transitionName*(src: AxProofInProgress, dst: AxProofVerified): string = "succeed"
-func transitionName*(src: AxProofInProgress, dst: AxProofCounterEx): string = "counter_example"
-func transitionName*(src: AxProofInProgress, dst: AxProofTimedOut): string = "timeout"
-func transitionName*(src: AxProofInProgress, dst: AxProofUnverifiable): string = "unverifiable"
-func transitionName*(src: AxProofInProgress, dst: AxProofBlocked): string = "markBlocked"
-func transitionName*(src: AxProofInProgress, dst: AxProofVacuous): string = "vacuous"
-func transitionName*(src: AxProofTimedOut, dst: AxProofUnattempted): string = "retry"
-func transitionName*(src: AxProofCounterEx, dst: AxProofUnattempted): string = "retry"
-func transitionName*(src: AxProofUnverifiable, dst: AxProofUnattempted): string = "retry"
-func transitionName*(src: AxProofVacuous, dst: AxProofUnattempted): string = "retry"
-func transitionName*(src: AxProofBlocked, dst: AxProofUnattempted): string = "unblock"
-func transitionName*(src: AxProofVerified, dst: AxProofUnknown): string = "demote"
-func transitionName*(src: AxProofUnknown, dst: AxProofUnattempted): string = "reverify"
+func transitionName(src: AxProofUnattempted, dst: AxProofInProgress): string = "start"
+func transitionName(src: AxProofInProgress, dst: AxProofVerified): string = "succeed"
+func transitionName(src: AxProofInProgress, dst: AxProofCounterEx): string = "counter_example"
+func transitionName(src: AxProofInProgress, dst: AxProofTimedOut): string = "timeout"
+func transitionName(src: AxProofInProgress, dst: AxProofUnverifiable): string = "unverifiable"
+func transitionName(src: AxProofInProgress, dst: AxProofBlocked): string = "markBlocked"
+func transitionName(src: AxProofInProgress, dst: AxProofVacuous): string = "vacuous"
+func transitionName(src: AxProofTimedOut, dst: AxProofUnattempted): string = "retry"
+func transitionName(src: AxProofCounterEx, dst: AxProofUnattempted): string = "retry"
+func transitionName(src: AxProofUnverifiable, dst: AxProofUnattempted): string = "retry"
+func transitionName(src: AxProofVacuous, dst: AxProofUnattempted): string = "retry"
+func transitionName(src: AxProofBlocked, dst: AxProofUnattempted): string = "unblock"
+func transitionName(src: AxProofVerified, dst: AxProofUnknown): string = "demote"
+func transitionName(src: AxProofUnknown, dst: AxProofUnattempted): string = "reverify"

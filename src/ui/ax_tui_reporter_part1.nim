@@ -59,14 +59,13 @@ type
 # @axiom-hint: lean="verifiedKey ∧ unattemptedKey" smt="(assert (and verifiedKey unattemptedKey))"
 
 proc parseAxProofStatus*(statusStr: string): AxProofStatus =
-  case statusStr
-  of verifiedKey: axProofVerified
-  of "counter_example_found": axProofCounterExampleFound
-  of "blocked": axProofBlocked
-  of "partially_verified", "bounded": axProofBlocked
-  of "timed_out": axProofTimedOut
-  of "vacuous_contradiction": axProofVacuousContradiction
-  of unattemptedKey: axProofUnattempted
+  if statusStr == verifiedKey: axProofVerified
+  elif statusStr == "counter_example_found": axProofCounterExampleFound
+  elif statusStr == "blocked": axProofBlocked
+  elif statusStr in ["partially_verified", "bounded"]: axProofBlocked
+  elif statusStr == "timed_out": axProofTimedOut
+  elif statusStr == "vacuous_contradiction": axProofVacuousContradiction
+  elif statusStr == unattemptedKey: axProofUnattempted
   else: axProofUnknown
 
 ## Ellipsize Path.
@@ -104,15 +103,14 @@ proc formatEntryLabelField*(label: string; maxLabelWidth: int): string =
 ## Entry Status Label.
 # @axiom-hint: lean="axProofCounterExampleFound ∧ axProofVacuousContradiction ∧ axProofBlocked ∧ axProofTimedOut ∧ axProofVerified ∧ axProofUnattempted ∧ axProofUnverifiable ∧ axProofUnknown" smt="(assert (and axProofCounterExampleFound axProofVacuousContradiction axProofBlocked axProofTimedOut axProofVerified axProofUnattempted axProofUnverifiable axProofUnknown))"
 proc entryStatusLabel*(status: AxProofStatus): string =
-  case status
-  of axProofCounterExampleFound: "counter_example"
-  of axProofVacuousContradiction: "vacuous_contradiction"
-  of axProofBlocked: "blocked_branch"
-  of axProofTimedOut: "timeout"
-  of axProofVerified: verifiedKey
-  of axProofUnattempted: unattemptedKey
-  of axProofUnverifiable: "unverifiable"
-  of axProofUnknown: "unknown"
+  if status == axProofCounterExampleFound: "counter_example"
+  elif status == axProofVacuousContradiction: "vacuous_contradiction"
+  elif status == axProofBlocked: "blocked_branch"
+  elif status == axProofTimedOut: "timeout"
+  elif status == axProofVerified: verifiedKey
+  elif status == axProofUnattempted: unattemptedKey
+  elif status == axProofUnverifiable: "unverifiable"
+  else: "unknown"
 
 # @axiom-hint: lean="entries.size ≥ 0 ∧ maxAllowedWidth ≥ -9223372036854775808 ∧ maxAllowedWidth ≤ 9223372036854775807 ∧ maxEntries ≥ -9223372036854775808 ∧ maxEntries ≤ 9223372036854775807" smt="(assert (and (>= (seq.len entries) 0) (and (>= maxAllowedWidth -9223372036854775808) (<= maxAllowedWidth 9223372036854775807)) (and (>= maxEntries -9223372036854775808) (<= maxEntries 9223372036854775807))))"
 ## displayWidth shim — Nim 2.2.x std/unicode lacks displayWidth; len() suffices for ASCII labels.
@@ -132,8 +130,7 @@ proc parseEntryDisplayId*(entry: JsonNode; attemptedOrdinal: int): int =
     if not entry.hasKey(key):
       continue
     let idNode = entry[key]
-    case idNode.kind
-    of JString:
+    if idNode.kind == JString:
       let raw = idNode.getStr().strip()
       if raw.len == 0:
         continue
@@ -147,7 +144,7 @@ proc parseEntryDisplayId*(entry: JsonNode; attemptedOrdinal: int): int =
       let parsedOpt = parseIntOpt(digits)
       if parsedOpt.isSome:
         return parsedOpt.get()
-    of JInt, JFloat:
+    elif idNode.kind in {JInt, JFloat}:
       return idNode.getInt()
     else:
       discard
