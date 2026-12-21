@@ -37,17 +37,19 @@ func manifestInputId*(m: AuditInputManifest): AuditInputId {.raises: [].} =
   AuditInputId(sha256Ref("AuditInput:", canonicalizeManifest(m)))
 
 func policyArtifactDigest*(body, classifierVersion, taxonomyVersion, normalizationVersion: string): ContentDigest {.raises: [].} =
-  ## policyDigest = H(canonical(PolicyArtifact)) — body 뿐 아니라 모든
-  ## semantic 메타를 봉합(gam classifierVersion 버전 변경도 digest 변화). (v3#5)
+  ## policyDigest = H(canonical(PolicyArtifact)) — seals the body together
+  ## with all semantic metadata, so a classifierVersion change also changes
+  ## the digest. (v3#5)
   ContentDigest(sha256Ref("PolicyArtifact:",
     body & "\x1e" & classifierVersion & "\x1e" &
       taxonomyVersion & "\x1e" & normalizationVersion))
 
 func policyDecisionDigest*(candidateId, evidenceRoot, policyDigest: string;
                            verdict: IntegrityPolicyVerdict; rationale: string): ContentDigest {.raises: [].} =
-  ## decisionId = H(canonical(PolicyDecision-relevant-fields)). execution/runtime
-  ## metadata(decisionId/recordedAt/auditRunId/auditSequence) 제외 → 동일
-  ## evidence+policy 는 재사용 가능한 artifact. (v4-10)
+  ## decisionId = H(canonical(PolicyDecision-relevant-fields)). Execution and
+  ## runtime metadata (decisionId/recordedAt/auditRunId/auditSequence) are
+  ## excluded, so identical evidence plus policy yields a reusable artifact.
+  ## (v4-10)
   ContentDigest(sha256Ref("PolicyDecision:",
     candidateId & "\x1e" & evidenceRoot & "\x1e" & policyDigest & "\x1e" &
       integrityPolicyVerdictToStr(verdict) & "\x1e" & rationale))
