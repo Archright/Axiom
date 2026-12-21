@@ -30,8 +30,8 @@ and resolves 9 anchors (identities 292 to 283, errors 28 to 22):
      The leaf type module keeps the type declarations, JSON projections, and
      `materializationMatches`.
    - The leaf type module `src/core/types/debt_types.nim` no longer imports
-     the `checksums/sha2` package. Its digest constructors
-     (`sha256Ref`, `newExecutionId`, `newLineageId`,
+     the `checksums/sha2` package; instead, all of the digest constructor
+     functions (`sha256Ref`, `newExecutionId`, `newLineageId`,
      `newAuditRunId`, `manifestInputId`, `policyArtifactDigest`,
      `policyDecisionDigest`) move unchanged to a new domain module,
      `src/core/debt/debt_identity_digest.nim`. That module hashes through the
