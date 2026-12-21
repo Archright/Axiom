@@ -109,15 +109,21 @@ func computeUniverseDigest*(kernelSymbols: seq[string]; kernelTotal, vksTotal: i
     protocolVersion: "3")
   canonicalScopeDigest(scopeInput)
 
+const selectionStatusNames: array[SelectionStatus, string] = [
+  ssValid: "VALID",
+  ssFallbackRequired: "FALLBACK_REQUIRED",
+  ssError: "ERROR",
+]
+
+const universeModeNames: array[UniverseMode, string] = [
+  umFull: "FULL",
+  umSelected: "SELECTED",
+]
+
 func selectionStatusToString*(status: SelectionStatus): string =
-  case status
-  of ssValid: "VALID"
-  of ssFallbackRequired: "FALLBACK_REQUIRED"
-  of ssError: "ERROR"
+  selectionStatusNames[status]
 
 func universeModeToString*(mode: UniverseMode): string =
-  case mode
-  of umFull: "FULL"
-  of umSelected: "SELECTED"
+  universeModeNames[mode]
 
 {.pop.}

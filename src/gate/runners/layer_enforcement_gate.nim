@@ -273,22 +273,56 @@ func unregisteredPrefix(path: string): string {.raises: [].} =
     return segs[0] & "/" & segs[1] & "/"
   result = normalized
 
+const jsonEscapeTable = {
+  '"': "\\\"",
+  '\\': "\\\\",
+  '\n': "\\n",
+  '\r': "\\r",
+  '\t': "\\t",
+}.toTable
+  ## Data-driven escape registry for the deterministic JSON renderer.
+
 func jsonEscape(s: string): string {.raises: [].} =
   result = "\""
   for c in s:
-    case c
-    of '"': result.add("\\\"")
-    of '\\': result.add("\\\\")
-    of '\n': result.add("\\n")
-    of '\r': result.add("\\r")
-    of '\t': result.add("\\t")
-    else: result.add(c)
+    let escaped = jsonEscapeTable.getOrDefault(c, "")
+    if escaped.len > 0:
+      result.add(escaped)
+    else:
+      result.add(c)
   result.add("\"")
 
+const violationVerdictNames: array[ViolationVerdict, string] = [
+  vvRejected: "rejected",
+  vvUnparsed: "unparsed",
+]
+
 func violationVerdictName(v: ViolationVerdict): string {.raises: [].} =
-  case v
-  of vvRejected: "rejected"
-  of vvUnparsed: "unparsed"
+  violationVerdictNames[v]
+
+type
+  ViolationJsonRenderer = proc(v: Violation): string {.nimcall, noSideEffect, raises: [].}
+
+func renderForbiddenImportJson(v: Violation): string {.raises: [].} =
+  "{\"kind\": \"forbiddenImport\", \"verdict\": " &
+    jsonEscape(violationVerdictName(v.verdict)) &
+    ", \"file\": " & jsonEscape(v.file) &
+    ", \"line\": " & $v.line &
+    ", \"target\": " & jsonEscape(v.target) &
+    ", \"srcLayer\": " & jsonEscape(v.srcLayer) &
+    ", \"targetLayer\": " & jsonEscape(v.targetLayer) &
+    ", \"targetLayerEstimate\": " & jsonEscape(targetLayerEstimate(v.target)) &
+    ", \"deniedBy\": " & jsonEscape(denyTrace(v.srcLayer, v.target)) & "}"
+
+func renderUnknownLayerJson(v: Violation): string {.raises: [].} =
+  "{\"kind\": \"unknownLayer\", \"file\": " & jsonEscape(v.file) &
+    ", \"unregisteredPrefix\": " & jsonEscape(unregisteredPrefix(v.file)) & "}"
+
+const violationJsonRenderers: array[LayerViolationKind, ViolationJsonRenderer] = [
+  vkForbiddenImport: renderForbiddenImportJson,
+  vkUnknownLayer: renderUnknownLayerJson,
+]
+  ## Dispatch registry: one JSON renderer per violation kind.
 
 proc renderJson(totalFiles, totalEdges: int, layerCounts: CountTable[string],
                 allViolations: seq[Violation]): string =
@@ -312,22 +346,45 @@ proc renderJson(totalFiles, totalEdges: int, layerCounts: CountTable[string],
   result.add(", \"violations\": [")
   for i, v in allViolations:
     if i > 0: result.add(", ")
-    case v.kind
-    of vkForbiddenImport:
-      result.add("{\"kind\": \"forbiddenImport\", \"verdict\": " &
-        jsonEscape(violationVerdictName(v.verdict)) &
-        ", \"file\": " & jsonEscape(v.file) &
-        ", \"line\": " & $v.line &
-        ", \"target\": " & jsonEscape(v.target) &
-        ", \"srcLayer\": " & jsonEscape(v.srcLayer) &
-        ", \"targetLayer\": " & jsonEscape(v.targetLayer) &
-        ", \"targetLayerEstimate\": " & jsonEscape(targetLayerEstimate(v.target)) &
-        ", \"deniedBy\": " & jsonEscape(denyTrace(v.srcLayer, v.target)) & "}")
-    of vkUnknownLayer:
-      result.add("{\"kind\": \"unknownLayer\", \"file\": " & jsonEscape(v.file) &
-        ", \"unregisteredPrefix\": " & jsonEscape(unregisteredPrefix(v.file)) & "}")
+    result.add(violationJsonRenderers[v.kind](v))
   result.add("]")
   result.add("}")
+
+const layerMessageDash = "\xE2\x80\x94"
+
+type
+  ViolationVerdictRenderer = proc(v: Violation): string {.nimcall, noSideEffect, raises: [].}
+
+func renderForbiddenImportRejected(v: Violation): string {.raises: [].} =
+  "LAYER VIOLATION[rejected]: " & v.file & ":" & $v.line &
+    " imports '" & v.target & "' (" & targetLayerEstimate(v.target) &
+    " from " & v.srcLayer & ") " & layerMessageDash & " " &
+    denyTrace(v.srcLayer, v.target)
+
+func renderForbiddenImportUnparsed(v: Violation): string {.raises: [].} =
+  "LAYER VIOLATION[unparsed]: " & v.file & ":" & $v.line &
+    " fail-closed " & layerMessageDash &
+    " import target does not resolve to a canonical path ('" & v.target & "')"
+
+const violationVerdictRenderers: array[ViolationVerdict, ViolationVerdictRenderer] = [
+  vvRejected: renderForbiddenImportRejected,
+  vvUnparsed: renderForbiddenImportUnparsed,
+]
+  ## Dispatch registry: one text renderer per forbidden-import verdict.
+
+func renderForbiddenImportViolation(v: Violation): string {.raises: [].} =
+  violationVerdictRenderers[v.verdict](v)
+
+func renderUnknownLayerViolation(v: Violation): string {.raises: [].} =
+  "LAYER VIOLATION: " & v.file & " " & layerMessageDash &
+    " unclassified layer (fail-closed, DEBT#287): no inferLayer rule matches this path" &
+    " (unregistered prefix '" & unregisteredPrefix(v.file) & "')"
+
+const violationTextRenderers: array[LayerViolationKind, ViolationVerdictRenderer] = [
+  vkForbiddenImport: renderForbiddenImportViolation,
+  vkUnknownLayer: renderUnknownLayerViolation,
+]
+  ## Dispatch registry: one text renderer per violation kind.
 
 func renderViolation(v: Violation): string {.raises: [].} =
   ## Single human-readable rendering of a violation (SSOT for the log path).
@@ -335,20 +392,7 @@ func renderViolation(v: Violation): string {.raises: [].} =
   ## targetLayerEstimate); verdicts remain isAllowedImport's. The verdict
   ## vocabulary is the RL-14.4 falsification axis: [rejected] = parsed and
   ## denied, [unparsed] = fail-closed no-canonical-path.
-  case v.kind
-  of vkForbiddenImport:
-    case v.verdict
-    of vvRejected:
-      "LAYER VIOLATION[rejected]: " & v.file & ":" & $v.line &
-      " imports '" & v.target & "' (" & targetLayerEstimate(v.target) &
-      " from " & v.srcLayer & ") — " & denyTrace(v.srcLayer, v.target)
-    of vvUnparsed:
-      "LAYER VIOLATION[unparsed]: " & v.file & ":" & $v.line &
-      " fail-closed — import target does not resolve to a canonical path ('" & v.target & "')"
-  of vkUnknownLayer:
-    "LAYER VIOLATION: " & v.file &
-    " — unclassified layer (fail-closed, DEBT#287): no inferLayer rule matches this path" &
-    " (unregistered prefix '" & unregisteredPrefix(v.file) & "')"
+  violationTextRenderers[v.kind](v)
 
 proc main() =
   let args = commandLineParams()

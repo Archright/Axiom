@@ -75,17 +75,24 @@ proc lookup*(cache: var ProofCache; fingerprint, chcHash, z3Ver: string): Option
   cache.misses += 1
   none(ProofCacheEntry)
 
+const jsonEscapeTable = {
+  '"': "\\\"",
+  '\\': "\\\\",
+  '\n': "\\n",
+  '\r': "\\r",
+  '\t': "\\t",
+}.toTable
+  ## Data-driven escape registry for minimal JSON string quoting.
+
 func escapeJson(s: string): string {.raises: [].} =
   ## Minimal JSON string escaping for proof cache persistence.
   result = ""
   for c in s:
-    case c
-    of '"': result.add("\\\"")
-    of '\\': result.add("\\\\")
-    of '\n': result.add("\\n")
-    of '\r': result.add("\\r")
-    of '\t': result.add("\\t")
-    else: result.add(c)
+    let escaped = jsonEscapeTable.getOrDefault(c, "")
+    if escaped.len > 0:
+      result.add(escaped)
+    else:
+      result.add(c)
 
 proc store*(cache: var ProofCache; fingerprint, chcHash, z3Ver: string; result: FixedpointResult) {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Store a result in both memory and disk cache.

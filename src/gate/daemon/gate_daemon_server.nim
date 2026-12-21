@@ -62,55 +62,88 @@ proc warmStart*(db: var MemoDb, historyPath: string): int {.raises: [CatchableEr
 # ══════════════════════════════════════════════════════════════════════════════
 # Request Handler
 # ══════════════════════════════════════════════════════════════════════════════
+type
+  DaemonMethodHandler = proc(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+    nimcall, raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].}
+
+func handlePing(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let s = db.stats()
+  DaemonResponse(ok: true, message: "pong", revision: s.revision)
+
+func handleCheckCache(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if req.identity.len == 0:
+    return DaemonResponse(ok: false, message: "missing identity")
+  let entry = db.lookup(req.identity)
+  if entry.epoch > 0:
+    # Cache hit
+    DaemonResponse(ok: true, cached: true, result: entry.result,
+                   reason: entry.failReason,
+                   failCategory: entry.failCategory,
+                   revision: db.revision)
+  else:
+    # Cache miss
+    DaemonResponse(ok: true, cached: false, revision: db.revision)
+
+proc handlePersistResult(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if req.identity.len == 0:
+    return DaemonResponse(ok: false, message: "missing identity")
+  let entry = CacheEntry(
+    gateId: req.gateId,
+    subtreeRoot: req.subtreeRoot,
+    identity: req.identity,
+    result: req.result,
+    epoch: req.epoch,
+    failCategory: req.failCategory,
+    failReason: req.failReason,
+    timestamp: getTime().toUnix().int64,
+    revision: 0
+  )
+  db.persist(entry)
+  DaemonResponse(ok: true, revision: db.revision)
+
+func handleInvalidate(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if req.gateId.len == 0:
+    return DaemonResponse(ok: false, message: "missing gateId")
+  let removed = db.invalidate(req.gateId)
+  DaemonResponse(ok: true, message: $removed & " entries removed",
+                 revision: db.revision)
+
+func handleShutdown(db: var MemoDb; req: DaemonRequest): DaemonResponse {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  DaemonResponse(ok: true, message: "shutting down")
+
+type
+  DaemonMethodEntry = tuple[methodName: string, handler: DaemonMethodHandler]
+
+const daemonMethodRegistry: array[5, DaemonMethodEntry] = [
+  ("ping", DaemonMethodHandler(handlePing)),
+  ("check_cache", DaemonMethodHandler(handleCheckCache)),
+  ("persist_result", DaemonMethodHandler(handlePersistResult)),
+  ("invalidate", DaemonMethodHandler(handleInvalidate)),
+  ("shutdown", DaemonMethodHandler(handleShutdown)),
+]
+  ## Dispatch registry: one handler per daemon protocol method.
+
 proc handleRequest*(db: var MemoDb, req: DaemonRequest): DaemonResponse {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]} =
   ## Process a single request and return a response.
   if req.version != DaemonProtocolVersion:
     ## Refuse pre-v2 requests: stale daemon clients must degrade to disk memo
     ## instead of receiving weak-key cache hits.
     return DaemonResponse(ok: false, message: "protocol version mismatch")
-  case req.mthd
-  of "ping":
-    let s = db.stats()
-    DaemonResponse(ok: true, message: "pong", revision: s.revision)
-  of "check_cache":
-    if req.identity.len == 0:
-      return DaemonResponse(ok: false, message: "missing identity")
-    let entry = db.lookup(req.identity)
-    if entry.epoch > 0:
-      # Cache hit
-      DaemonResponse(ok: true, cached: true, result: entry.result,
-                     reason: entry.failReason,
-                     failCategory: entry.failCategory,
-                     revision: db.revision)
-    else:
-      # Cache miss
-      DaemonResponse(ok: true, cached: false, revision: db.revision)
-  of "persist_result":
-    if req.identity.len == 0:
-      return DaemonResponse(ok: false, message: "missing identity")
-    let entry = CacheEntry(
-      gateId: req.gateId,
-      subtreeRoot: req.subtreeRoot,
-      identity: req.identity,
-      result: req.result,
-      epoch: req.epoch,
-      failCategory: req.failCategory,
-      failReason: req.failReason,
-      timestamp: getTime().toUnix().int64,
-      revision: 0
-    )
-    db.persist(entry)
-    DaemonResponse(ok: true, revision: db.revision)
-  of "invalidate":
-    if req.gateId.len == 0:
-      return DaemonResponse(ok: false, message: "missing gateId")
-    let removed = db.invalidate(req.gateId)
-    DaemonResponse(ok: true, message: $removed & " entries removed",
-                   revision: db.revision)
-  of "shutdown":
-    DaemonResponse(ok: true, message: "shutting down")
-  else:
-    DaemonResponse(ok: false, message: "unknown method: " & req.mthd)
+  for row in daemonMethodRegistry:
+    if row[0] == req.mthd:
+      return row[1](db, req)
+  DaemonResponse(ok: false, message: "unknown method: " & req.mthd)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Server Loop

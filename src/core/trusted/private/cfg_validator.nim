@@ -11,6 +11,18 @@ type
     valid*: bool
     errors*: seq[string]
 
+const cfgSuccessorBounds: array[CFGNodeKind, tuple[minCount, maxCount: int]] = [
+  cnkEntry: (minCount: 1, maxCount: 1),
+  cnkExit: (minCount: 0, maxCount: 0),
+  cnkCondition: (minCount: 2, maxCount: 2),
+  cnkBlock: (minCount: 1, maxCount: 1),
+  cnkMerge: (minCount: 1, maxCount: high(int)),
+  cnkReturn: (minCount: 0, maxCount: 1),
+  cnkBreak: (minCount: 1, maxCount: 1),
+  cnkContinue: (minCount: 1, maxCount: 1),
+]
+  ## Per-node-kind successor-count contract registry (terminator correctness).
+
 func validateCFG*(cfg: FunctionCFG; model: VerificationModel): CFGValidationResult {.raises: [].} =
   var nodeMap: OrderedTable[uint32, CFGNode]
   for node in cfg.nodes:
@@ -41,34 +53,12 @@ func validateCFG*(cfg: FunctionCFG; model: VerificationModel): CFGValidationResu
     if uint32(node.id) notin reachable:
       errors.add("unreachable node: " & $(node.id))
 
-  # 2. Terminator Correctness
+  # 2. Terminator Correctness: successor-count bounds come from a per-kind registry
   for node in cfg.nodes:
     let actual = node.successors.len
-    case node.kind
-    of cnkEntry:
-      if actual != 1:
-        errors.add("invalid successor count for node " & $(node.id) & " kind " & $node.kind)
-    of cnkExit:
-      if actual != 0:
-        errors.add("invalid successor count for node " & $(node.id) & " kind " & $node.kind)
-    of cnkCondition:
-      if actual != 2:
-        errors.add("invalid successor count for node " & $(node.id) & " kind " & $node.kind)
-    of cnkBlock:
-      if actual != 1:
-        errors.add("invalid successor count for node " & $(node.id) & " kind " & $node.kind)
-    of cnkMerge:
-      if actual < 1:
-        errors.add("invalid successor count for node " & $(node.id) & " kind " & $node.kind)
-    of cnkReturn:
-      if actual > 1:
-        errors.add("invalid successor count for node " & $(node.id) & " kind " & $node.kind)
-    of cnkBreak:
-      if actual != 1:
-        errors.add("invalid successor count for node " & $(node.id) & " kind " & $node.kind)
-    of cnkContinue:
-      if actual != 1:
-        errors.add("invalid successor count for node " & $(node.id) & " kind " & $node.kind)
+    let bounds = cfgSuccessorBounds[node.kind]
+    if actual < bounds.minCount or actual > bounds.maxCount:
+      errors.add("invalid successor count for node " & $(node.id) & " kind " & $node.kind)
 
   # 3. Edge Validity
   for node in cfg.nodes:

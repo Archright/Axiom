@@ -104,6 +104,34 @@ proc resolveRegularFileUnder*(root, rel: string;
         return err("bundle path component is not a directory: " & seg)
   ok(current)
 
+type
+  DirComponentHandler = proc(current, rel: string): string {.
+    nimcall, raises: [OSError, ValueError, IOError].}
+
+proc createMissingDirComponent(current, rel: string): string {.
+    raises: [OSError, ValueError, IOError].} =
+  createDir(current)
+  ""
+
+func acceptExistingDirComponent(current, rel: string): string {.raises: [].} =
+  ""
+
+func rejectSymlinkDirComponent(current, rel: string): string {.raises: [].} =
+  "bundle directory is a symlink (refused): " & rel
+
+func rejectNonDirComponent(current, rel: string): string {.raises: [].} =
+  "bundle path exists and is not a directory: " & rel
+
+const dirComponentHandlers: array[StatKind, DirComponentHandler] = [
+  skMissing: createMissingDirComponent,
+  skDir: acceptExistingDirComponent,
+  skRegular: rejectNonDirComponent,
+  skLink: rejectSymlinkDirComponent,
+  skOther: rejectNonDirComponent,
+]
+  ## Dispatch registry: one component action per filesystem stat kind. A
+  ## handler returns a non-empty refusal message or "" on success.
+
 proc ensureDirectoryUnder*(root, rel: string): Result[string, string] {.
   raises: [OSError, ValueError, IOError], axiomDecision(id = "DECISION-0831",
     reason = "Export directory creation refuses a symlinked component instead of following it",
@@ -118,16 +146,32 @@ proc ensureDirectoryUnder*(root, rel: string): Result[string, string] {.
   var current = rootAbs
   for seg in rel.split('/'):
     current = current / seg
-    case statKind(current)
-    of skMissing:
-      createDir(current)
-    of skDir:
-      discard
-    of skLink:
-      return err("bundle directory is a symlink (refused): " & rel)
-    else:
-      return err("bundle path exists and is not a directory: " & rel)
+    let failure = dirComponentHandlers[statKind(current)](current, rel)
+    if failure.len > 0:
+      return err(failure)
   ok(current)
+
+type
+  WalkEntryHandler = proc(path: string; files: var seq[string]): string {.
+    nimcall, raises: [OSError, ValueError].}
+
+func collectRegularFileEntry(path: string; files: var seq[string]): string {.raises: [].} =
+  files.add(extractFilename(path))
+  ""
+
+func rejectSymlinkEntry(path: string; files: var seq[string]): string {.raises: [].} =
+  "bundle directory contains a symlink (refused): " & path
+
+func skipDirectoryEntry(path: string; files: var seq[string]): string {.raises: [].} =
+  ""
+
+const walkEntryHandlers: array[PathComponent, WalkEntryHandler] = [
+  pcFile: collectRegularFileEntry,
+  pcLinkToFile: rejectSymlinkEntry,
+  pcDir: skipDirectoryEntry,
+  pcLinkToDir: rejectSymlinkEntry,
+]
+  ## Dispatch registry: one action per directory entry kind.
 
 proc listRegularFiles* (dir: string): Result[seq[string], string] {.
   raises: [OSError, ValueError], axiomDecision(id = "DECISION-0832",
@@ -139,13 +183,9 @@ proc listRegularFiles* (dir: string): Result[seq[string], string] {.
     return err("bundle directory is missing: " & dir)
   var files: seq[string] = @[]
   for kind, path in walkDir(dir, relative = true):
-    case kind
-    of pcFile:
-      files.add(extractFilename(path))
-    of pcLinkToFile, pcLinkToDir:
-      return err("bundle directory contains a symlink (refused): " & path)
-    of pcDir:
-      continue
+    let failure = walkEntryHandlers[kind](path, files)
+    if failure.len > 0:
+      return err(failure)
   files.sort()
   ok(files)
 

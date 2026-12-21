@@ -196,6 +196,29 @@ proc auditFile*(filePath: string): AuditResult {.axiomEffect: IOEffect, tags: [A
   if sad == 0.0:
     return arStub
   result = arPass
+type
+  SadAuditReport = tuple[passed: bool, warnings: seq[string], failures: seq[string]]
+  SadFindingHandler = proc(report: var SadAuditReport; f: string; mode: AuditMode) {.nimcall, raises: [].}
+
+func ignoreSadFinding(report: var SadAuditReport; f: string; mode: AuditMode) {.raises: [].} =
+  discard
+
+func reportSadStub(report: var SadAuditReport; f: string; mode: AuditMode) {.raises: [].} =
+  if mode == amFail:
+    report.failures.add("SAD FAIL: " & f & " is a compilation-only stub (SAD=0.0)")
+    report.passed = false
+  else:
+    report.warnings.add("SAD WARNING: " & f & " has SAD=0.0. This will cause CI failure starting 2026-06-25.")
+
+const sadFindingHandlers: array[AuditResult, SadFindingHandler] = [
+  arPass: ignoreSadFinding,
+  arStub: reportSadStub,
+  arExempt: ignoreSadFinding,
+  arMissing: ignoreSadFinding,
+]
+  ## Dispatch registry from audit outcome to the finding reporter. arMissing is
+  ## left to the separate spec_presence_gate; arPass and arExempt are clean.
+
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 proc auditChangedFiles*(files: seq[string]; mode: AuditMode = amWarn): tuple[passed: bool, warnings: seq[string], failures: seq[string]] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Audit changed test files for SAD compliance
@@ -209,18 +232,7 @@ proc auditChangedFiles*(files: seq[string]; mode: AuditMode = amWarn): tuple[pas
     if "tests/legacy/" in f:
       continue  # Skip quarantined files
     let audit = auditFile(f)
-    case audit
-    of arPass, arExempt:
-      discard
-    of arStub:
-      case mode
-      of amWarn:
-        result.warnings.add("SAD WARNING: " & f & " has SAD=0.0. This will cause CI failure starting 2026-06-25.")
-      of amFail:
-        result.failures.add("SAD FAIL: " & f & " is a compilation-only stub (SAD=0.0)")
-        result.passed = false
-    of arMissing:
-      discard  # Handled by separate spec_presence_gate
+    sadFindingHandlers[audit](result, f, mode)
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 proc auditChangedFilesWithHotspotAwareness*(
   files: seq[string];

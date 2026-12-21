@@ -66,47 +66,98 @@ proc getNowMs(breaker: CircuitBreaker, clk: SystemClock): int64 {.inline, tags: 
   else: defaultClockMs(clk)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+type
+  CircuitCheckHandler = proc(breaker: var CircuitBreaker): bool {.
+    nimcall, raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].}
+  CircuitStateHandler = proc(breaker: var CircuitBreaker) {.nimcall, noSideEffect, raises: [].}
+  CircuitFailureHandler = proc(breaker: var CircuitBreaker) {.
+    nimcall, raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].}
+
+func checkClosedCircuit(breaker: var CircuitBreaker): bool {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  true
+
+proc checkOpenCircuit(breaker: var CircuitBreaker): bool {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  let elapsed = getNowMs(breaker, SystemClock()) - breaker.lastFailureMono
+  if elapsed >= breaker.resetAfterMs.int64:
+    breaker.state = cbsHalfOpen
+    breaker.probeSuccessCount = 0
+    true
+  else:
+    false
+
+func checkHalfOpenCircuit(breaker: var CircuitBreaker): bool {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  true  # allow probe request
+
+const circuitCheckHandlers: array[CircuitBreakerState, CircuitCheckHandler] = [
+  cbsClosed: checkClosedCircuit,
+  cbsOpen: checkOpenCircuit,
+  cbsHalfOpen: checkHalfOpenCircuit,
+]
+  ## Dispatch registry: one circuit-availability check per breaker state.
+
 proc checkCircuit*(breaker: var CircuitBreaker): bool {.tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect], axiomEffect: IOEffect.} =
   ## Check if circuit allows a request. Returns true if allowed.
-  case breaker.state
-  of cbsClosed:
-    true
-  of cbsOpen:
-    let elapsed = getNowMs(breaker, SystemClock()) - breaker.lastFailureMono
-    if elapsed >= breaker.resetAfterMs.int64:
-      breaker.state = cbsHalfOpen
-      breaker.probeSuccessCount = 0
-      true
-    else:
-      false
-  of cbsHalfOpen:
-    true  # allow probe request
+  circuitCheckHandlers[breaker.state](breaker)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func recordSuccess*(breaker: var CircuitBreaker) {.noSideEffect.} =
-  case breaker.state
-  of cbsHalfOpen:
-    breaker.probeSuccessCount += 1
-    if breaker.probeSuccessCount >= 1:  # single probe success closes circuit
-      breaker.state = cbsClosed
-      breaker.failureCount = 0
-  of cbsClosed:
+func onSuccessHalfOpen(breaker: var CircuitBreaker) {.noSideEffect.} =
+  breaker.probeSuccessCount += 1
+  if breaker.probeSuccessCount >= 1:  # single probe success closes circuit
+    breaker.state = cbsClosed
     breaker.failureCount = 0
-  of cbsOpen:
-    discard  # shouldn't happen
+
+func onSuccessClosed(breaker: var CircuitBreaker) {.noSideEffect.} =
+  breaker.failureCount = 0
+
+func onSuccessOpen(breaker: var CircuitBreaker) {.noSideEffect.} =
+  discard  # shouldn't happen
+
+const recordSuccessHandlers: array[CircuitBreakerState, CircuitStateHandler] = [
+  cbsClosed: onSuccessClosed,
+  cbsOpen: onSuccessOpen,
+  cbsHalfOpen: onSuccessHalfOpen,
+]
+  ## Dispatch registry: one success transition per breaker state.
+
+func recordSuccess*(breaker: var CircuitBreaker) {.noSideEffect.} =
+  recordSuccessHandlers[breaker.state](breaker)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func onFailureHalfOpen(breaker: var CircuitBreaker) {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  breaker.state = cbsOpen  # probe failed -- back to open
+
+func onFailureClosed(breaker: var CircuitBreaker) {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  if breaker.failureCount >= breaker.threshold:
+    breaker.state = cbsOpen
+
+func onFailureOpen(breaker: var CircuitBreaker) {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  discard  # already open
+
+const recordFailureHandlers: array[CircuitBreakerState, CircuitFailureHandler] = [
+  cbsClosed: onFailureClosed,
+  cbsOpen: onFailureOpen,
+  cbsHalfOpen: onFailureHalfOpen,
+]
+  ## Dispatch registry: one failure transition per breaker state.
+
 proc recordFailure*(breaker: var CircuitBreaker) {.tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect], axiomEffect: IOEffect.} =
   breaker.failureCount += 1
   breaker.lastFailureMono = getNowMs(breaker, SystemClock())
-  case breaker.state
-  of cbsHalfOpen:
-    breaker.state = cbsOpen  # probe failed → back to open
-  of cbsClosed:
-    if breaker.failureCount >= breaker.threshold:
-      breaker.state = cbsOpen
-  of cbsOpen:
-    discard  # already open
+  recordFailureHandlers[breaker.state](breaker)
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func computeBackoffMs*(config: RetryConfig; attempt: int;

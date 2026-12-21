@@ -6,45 +6,43 @@ axiomLayer "domain"
 ## ============================================================
 
 # 카노니컬 문자열 → Typestate 체크 함수
+const
+  canonicalStateNames = ["unattempted", "in_progress", "verified", "counter_example",
+                         "timed_out", "unverifiable", "blocked",
+                         "vacuous_contradiction", "unknown"]
+  terminalStateNames = ["verified", "counter_example", "timed_out", "unverifiable",
+                        "blocked", "vacuous_contradiction", "unknown"]
+  transitionRules: array[9, tuple[fromState: string, toStates: seq[string]]] = [
+    (fromState: "unattempted", toStates: @["in_progress"]),
+    (fromState: "in_progress", toStates: @["verified", "counter_example", "timed_out",
+                                           "unverifiable", "blocked",
+                                           "vacuous_contradiction"]),
+    (fromState: "verified", toStates: @["unknown"]),
+    (fromState: "counter_example", toStates: @["unattempted"]),
+    (fromState: "timed_out", toStates: @["unattempted"]),
+    (fromState: "unverifiable", toStates: @["unattempted"]),
+    (fromState: "vacuous_contradiction", toStates: @["unattempted"]),
+    (fromState: "blocked", toStates: @["unattempted"]),
+    (fromState: "unknown", toStates: @["unattempted"]),
+  ]
+    ## Data-driven state and transition registry: new states or edges are added
+    ## as registry rows instead of extending branching code.
+
 func isTerminalState*(name: string): bool =
-  case name
-  of "verified", "counter_example", "timed_out", "unverifiable",
-     "blocked", "vacuous_contradiction", "unknown":
-    true
-  of "unattempted", "in_progress":
-    false
-  else:
-    false
+  name in terminalStateNames
 
 func isVerifiedState*(name: string): bool =
   name == "verified"
 
 # 카노니컬 문자열 검증
 func isValidStateName*(name: string): bool =
-  case name
-  of "unattempted", "in_progress", "verified", "counter_example",
-     "timed_out", "unverifiable", "blocked", "vacuous_contradiction", "unknown":
-    true
-  else:
-    false
+  name in canonicalStateNames
 
 # 전이 유효성 검증 (문자열 기반 — 레거시 코드 마이그레이션용)
 func isValidTransition*(fromState, toState: string): bool =
   ## Returns true if the transition from fromState to toState is valid.
   ## Used by legacy code during migration period.
-  case fromState
-  of "unattempted":
-    toState in ["in_progress"]
-  of "in_progress":
-    toState in ["verified", "counter_example", "timed_out",
-                "unverifiable", "blocked", "vacuous_contradiction"]
-  of "verified":
-    toState in ["unknown"]
-  of "counter_example", "timed_out", "unverifiable", "vacuous_contradiction":
-    toState in ["unattempted"]
-  of "blocked":
-    toState in ["unattempted"]
-  of "unknown":
-    toState in ["unattempted"]
-  else:
-    false
+  for rule in transitionRules:
+    if rule.fromState == fromState:
+      return toState in rule.toStates
+  false

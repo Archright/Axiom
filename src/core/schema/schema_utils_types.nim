@@ -62,10 +62,13 @@ type
 # String conversions
 # ---------------------------------------------------------------------------
 
+const violationSeverityNames: array[ViolationSeverity, string] = [
+  vsError: "error",
+  vsWarning: "warning",
+]
+
 func `$`*(v: ViolationSeverity): string {.inline.} =
-  case v
-  of vsError: "error"
-  of vsWarning: "warning"
+  violationSeverityNames[v]
 
 func `$`*(sv: SchemaViolation): string =
   ## Human-readable representation of a violation.
@@ -74,14 +77,17 @@ func `$`*(sv: SchemaViolation): string =
   "[" & $sv.severity & "]" & loc & " " & sv.schemaName & "." &
     sv.fieldPath & ": " & sv.message
 
+const policyFieldKindNames: array[PolicyFieldKind, string] = [
+  pfkString: "string",
+  pfkInt: "int",
+  pfkFloat: "float",
+  pfkBool: "bool",
+  pfkArray: "array",
+  pfkObject: "object",
+]
+
 func `$`*(pk: PolicyFieldKind): string =
-  case pk
-  of pfkString: "string"
-  of pfkInt: "int"
-  of pfkFloat: "float"
-  of pfkBool: "bool"
-  of pfkArray: "array"
-  of pfkObject: "object"
+  policyFieldKindNames[pk]
 
 # ---------------------------------------------------------------------------
 # Schema Construction Helpers (pure -- no I/O, no JsonNode access)

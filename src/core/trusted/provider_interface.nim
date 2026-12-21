@@ -38,16 +38,25 @@ func toProviderStatus*(status: SolverStatus): ProviderSolverStatus {.inline, rai
   ## Convert enum SolverStatus to distinct string ProviderSolverStatus.
   solverStatusString(status).ProviderSolverStatus
 
+const solverStatusRegistry = [
+  (status: "sat", value: solverSat),
+  (status: "unsat", value: solverUnsat),
+  (status: "unknown", value: solverUnknown),
+  (status: "timeout", value: solverTimeout),
+  (status: "vacuous_contradiction", value: solverVacuousContradiction),
+]
+  ## Data-driven status registry: provider wire strings map to SolverStatus.
+
 func toSolverStatus*(ps: ProviderSolverStatus): SolverStatus {.raises: [].} =
   ## Convert distinct string ProviderSolverStatus back to enum SolverStatus.
+  ## Registered status strings map to their enum value; unknown strings fail
+  ## closed to solverUnknown.
   let s = string(ps)
-  case s
-  of "sat": solverSat
-  of "unsat": solverUnsat
-  of "unknown": solverUnknown
-  of "timeout": solverTimeout
-  of "vacuous_contradiction": solverVacuousContradiction
-  else: solverUnknown
+  for row in solverStatusRegistry:
+    if row.status == s:
+      return row.value
+  solverUnknown
+
 
 func providerStatusString*(ps: ProviderSolverStatus): string {.inline, raises: [].} =
   ## Get string representation of ProviderSolverStatus.

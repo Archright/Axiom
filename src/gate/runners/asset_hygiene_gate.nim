@@ -171,13 +171,27 @@ func getBaselineValue(baseline: seq[(string, int)], key: string): int =
     if k == key:
       return v
   0
+type
+  FindingSelector = proc(f: Findings): seq[string] {.nimcall, noSideEffect, raises: [].}
+
+func selectUntrackedBinaries(f: Findings): seq[string] = f.untrackedBinaries
+func selectOversizedLfs(f: Findings): seq[string] = f.oversizedLfs
+func selectOversizedNonLfs(f: Findings): seq[string] = f.oversizedNonLfs
+func selectZeroByteFiles(f: Findings): seq[string] = f.zeroByteFiles
+
+const findingSelectors = [
+  ("untracked_binaries", selectUntrackedBinaries),
+  ("oversized_lfs", selectOversizedLfs),
+  ("oversized_non_lfs", selectOversizedNonLfs),
+  ("zero_byte_files", selectZeroByteFiles),
+]
+  ## Dispatch registry: one findings selector per baseline count key.
+
 func getFindingItems(f: Findings, key: string): seq[string] =
-  case key
-  of "untracked_binaries": f.untrackedBinaries
-  of "oversized_lfs": f.oversizedLfs
-  of "oversized_non_lfs": f.oversizedNonLfs
-  of "zero_byte_files": f.zeroByteFiles
-  else: @[]
+  for row in findingSelectors:
+    if row[0] == key:
+      return row[1](f)
+  @[]
 proc saveBaseline(repoRoot: string, counts: seq[(string, int)]) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let baselinePath = repoRoot / BaselineRelPath
   let parentDir = baselinePath.parentDir()

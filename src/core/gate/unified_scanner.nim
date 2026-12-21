@@ -43,51 +43,74 @@ type
 const DfaStateCount = 8
 const DfaTableSize = DfaStateCount * 256
 
+type
+  DfaTransitionHandler = proc(ch: uint8): uint8 {.nimcall, noSideEffect, raises: [].}
+
+func fromInitial(ch: uint8): uint8 =
+  if ch == 0: return 0'u8  # EOF
+  let c = char(ch)
+  if c in {'a'..'z', 'A'..'Z', '_'}: return uint8(dsIdentifier)
+  if c == '"': return uint8(dsString)
+  if c == '\'' and false: return uint8(dsString)  # Nim uses ' for char
+  if c == '#': return uint8(dsLineComment)
+  if c in {'0'..'9'}: return uint8(dsNumber)
+  if c in {' ', '\t', '\n', '\r'}: return uint8(dsInitial)
+  return uint8(dsOperator)
+
+func fromIdentifier(ch: uint8): uint8 =
+  let c = char(ch)
+  if c in {'a'..'z', 'A'..'Z', '0'..'9', '_'}: return uint8(dsIdentifier)
+  return uint8(dsInitial)
+
+func fromString(ch: uint8): uint8 =
+  if ch == 0: return uint8(dsInitial)
+  let c = char(ch)
+  if c == '\\': return uint8(dsStringEscape)
+  if c == '"': return uint8(dsInitial)
+  return uint8(dsString)
+
+func fromStringEscape(ch: uint8): uint8 =
+  return uint8(dsString)  # Any char after backslash returns to string
+
+func fromLineComment(ch: uint8): uint8 =
+  if ch == 0: return uint8(dsInitial)
+  let c = char(ch)
+  if c == '\n': return uint8(dsInitial)
+  return uint8(dsLineComment)
+
+func fromBlockComment(ch: uint8): uint8 =
+  if ch == 0: return uint8(dsInitial)
+  let c = char(ch)
+  if c == '#': return uint8(dsInitial)  # Simplified: # ends block comment
+  return uint8(dsBlockComment)
+
+func fromNumber(ch: uint8): uint8 =
+  let c = char(ch)
+  if c in {'0'..'9', 'x', 'X', '.', 'e', 'E', '_', '\''}: return uint8(dsNumber)
+  return uint8(dsInitial)
+
+func fromOperator(ch: uint8): uint8 =
+  let c = char(ch)
+  if c in {'+', '-', '*', '/', '=', '<', '>', '!', '&', '|', '^', '~', '%',
+           '@', '.', ':', '?', '`', '\\'}: return uint8(dsOperator)
+  return uint8(dsInitial)
+
+const dfaTransitionRegistry: array[DfaState, DfaTransitionHandler] = [
+  dsInitial: fromInitial,
+  dsIdentifier: fromIdentifier,
+  dsString: fromString,
+  dsStringEscape: fromStringEscape,
+  dsLineComment: fromLineComment,
+  dsBlockComment: fromBlockComment,
+  dsNumber: fromNumber,
+  dsOperator: fromOperator,
+]
+  ## Dispatch registry: one transition handler per DFA state.
+
 func computeDfaTransition(state: uint8, ch: uint8): uint8 {.inline.} =
-  ## Compute DFA state transition. Pure function — no side effects.
+  ## Compute DFA state transition. Pure function -- no side effects.
   ## This is evaluated at compile time to generate DfaMatrix.
-  case DfaState(state)
-  of dsInitial:
-    if ch == 0: return 0'u8  # EOF
-    let c = char(ch)
-    if c in {'a'..'z', 'A'..'Z', '_'}: return uint8(dsIdentifier)
-    if c == '"': return uint8(dsString)
-    if c == '\'' and false: return uint8(dsString)  # Nim uses ' for char
-    if c == '#': return uint8(dsLineComment)
-    if c in {'0'..'9'}: return uint8(dsNumber)
-    if c in {' ', '\t', '\n', '\r'}: return uint8(dsInitial)
-    return uint8(dsOperator)
-  of dsIdentifier:
-    let c = char(ch)
-    if c in {'a'..'z', 'A'..'Z', '0'..'9', '_'}: return uint8(dsIdentifier)
-    return uint8(dsInitial)
-  of dsString:
-    if ch == 0: return uint8(dsInitial)
-    let c = char(ch)
-    if c == '\\': return uint8(dsStringEscape)
-    if c == '"': return uint8(dsInitial)
-    return uint8(dsString)
-  of dsStringEscape:
-    return uint8(dsString)  # Any char after backslash returns to string
-  of dsLineComment:
-    if ch == 0: return uint8(dsInitial)
-    let c = char(ch)
-    if c == '\n': return uint8(dsInitial)
-    return uint8(dsLineComment)
-  of dsBlockComment:
-    if ch == 0: return uint8(dsInitial)
-    let c = char(ch)
-    if c == '#': return uint8(dsInitial)  # Simplified: # ends block comment
-    return uint8(dsBlockComment)
-  of dsNumber:
-    let c = char(ch)
-    if c in {'0'..'9', 'x', 'X', '.', 'e', 'E', '_', '\''}: return uint8(dsNumber)
-    return uint8(dsInitial)
-  of dsOperator:
-    let c = char(ch)
-    if c in {'+', '-', '*', '/', '=', '<', '>', '!', '&', '|', '^', '~', '%',
-             '@', '.', ':', '?', '`', '\\'}: return uint8(dsOperator)
-    return uint8(dsInitial)
+  dfaTransitionRegistry[DfaState(state)](ch)
 
 # Generate the DFA matrix at compile time
 static:

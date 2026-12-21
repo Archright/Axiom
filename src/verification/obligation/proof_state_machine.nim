@@ -145,6 +145,54 @@ func analyze*(outcome: ObligationOutcome): TransitionResult[ObligationOutcome] {
 # decideObligations — Analyzed → ObligationDecision OR Terminal
 # ---------------------------------------------------------------------------
 
+type
+  ObligationDecisionHandler = proc(base: ObligationOutcome;
+    genResult: ObligationGenerationResult): ObligationOutcome {.
+    nimcall, noSideEffect, raises: [].}
+  TerminalReasonBuilder = proc(inconclusiveReason: InconclusiveReason;
+    artifactReason: ArtifactReason): Option[TerminalReason] {.
+    nimcall, noSideEffect, raises: [].}
+
+func decideGenerated(base: ObligationOutcome;
+    genResult: ObligationGenerationResult): ObligationOutcome {.raises: [].} =
+  ObligationOutcome(
+    phase: ppObligationDecision,
+    terminal: none(ProofTerminal),
+    detail: base.detail & "|generated:" & $genResult.obligations.len
+  )
+
+func decideNoApplicable(base: ObligationOutcome;
+    genResult: ObligationGenerationResult): ObligationOutcome {.raises: [].} =
+  ObligationOutcome(
+    phase: ppTerminal,
+    terminal: some(ptNoApplicableObligation),
+    detail: base.detail & "|noApplicable:" & genResult.provenance.derivationRule
+  )
+
+func decideUnsupported(base: ObligationOutcome;
+    genResult: ObligationGenerationResult): ObligationOutcome {.raises: [].} =
+  ObligationOutcome(
+    phase: ppTerminal,
+    terminal: some(ptUnsupported),
+    detail: base.detail & "|unsupported:" & $genResult.unsupportedReason
+  )
+
+func decideIllFormed(base: ObligationOutcome;
+    genResult: ObligationGenerationResult): ObligationOutcome {.raises: [].} =
+  ObligationOutcome(
+    phase: ppTerminal,
+    terminal: some(ptIllFormed),
+    detail: base.detail & "|illFormed:" & $genResult.illFormedReason
+  )
+
+const decideObligationHandlers: array[ObligationGenerationResultKind, ObligationDecisionHandler] = [
+  ogrGenerated: decideGenerated,
+  ogrNoApplicableObligation: decideNoApplicable,
+  ogrUnsupported: decideUnsupported,
+  ogrIllFormed: decideIllFormed,
+]
+  ## Dispatch registry: one outcome builder per generation-result kind.
+
 func decideObligations*(
   outcome: ObligationOutcome,
   genResult: ObligationGenerationResult
@@ -165,31 +213,7 @@ func decideObligations*(
   if base.phase != ppAnalyzed:
     return errResult[ObligationOutcome]("decideObligations requires phase=Analyzed, got " & $base.phase)
 
-  case genResult.kind
-  of ogrGenerated:
-    okResult(ObligationOutcome(
-      phase: ppObligationDecision,
-      terminal: none(ProofTerminal),
-      detail: base.detail & "|generated:" & $genResult.obligations.len
-    ))
-  of ogrNoApplicableObligation:
-    okResult(ObligationOutcome(
-      phase: ppTerminal,
-      terminal: some(ptNoApplicableObligation),
-      detail: base.detail & "|noApplicable:" & genResult.provenance.derivationRule
-    ))
-  of ogrUnsupported:
-    okResult(ObligationOutcome(
-      phase: ppTerminal,
-      terminal: some(ptUnsupported),
-      detail: base.detail & "|unsupported:" & $genResult.unsupportedReason
-    ))
-  of ogrIllFormed:
-    okResult(ObligationOutcome(
-      phase: ppTerminal,
-      terminal: some(ptIllFormed),
-      detail: base.detail & "|illFormed:" & $genResult.illFormedReason
-    ))
+  okResult(decideObligationHandlers[genResult.kind](base, genResult))
 
 # ---------------------------------------------------------------------------
 # attemptProof — ObligationDecision → ProofAttempted
@@ -216,6 +240,34 @@ func attemptProof*(outcome: ObligationOutcome): TransitionResult[ObligationOutco
 # ---------------------------------------------------------------------------
 # settleProof — ProofAttempted → Terminal
 # ---------------------------------------------------------------------------
+
+const proofEventTerminals: array[ProofEvent, ProofTerminal] = [
+  peSettleProved: ptProved,
+  peSettleRefuted: ptRefuted,
+  peSettleError: ptInconclusive,
+  peSettleInvalidArtifact: ptInvalidArtifact,
+]
+  ## Verdict registry: terminal value reached by each settle event.
+
+func noTerminalReason(inconclusiveReason: InconclusiveReason;
+    artifactReason: ArtifactReason): Option[TerminalReason] {.raises: [].} =
+  none(TerminalReason)  # proved/refuted carry no typed reason
+
+func inconclusiveTerminalReason(inconclusiveReason: InconclusiveReason;
+    artifactReason: ArtifactReason): Option[TerminalReason] {.raises: [].} =
+  some(TerminalReason(inconclusive: some(inconclusiveReason)))
+
+func artifactTerminalReason(inconclusiveReason: InconclusiveReason;
+    artifactReason: ArtifactReason): Option[TerminalReason] {.raises: [].} =
+  some(TerminalReason(artifact: some(artifactReason)))
+
+const terminalReasonBuilders: array[ProofEvent, TerminalReasonBuilder] = [
+  peSettleProved: noTerminalReason,
+  peSettleRefuted: noTerminalReason,
+  peSettleError: inconclusiveTerminalReason,
+  peSettleInvalidArtifact: artifactTerminalReason,
+]
+  ## Dispatch registry: one typed terminal-reason builder per settle event.
 
 func settleProof*(
   outcome: ObligationOutcome,
@@ -246,25 +298,8 @@ func settleProof*(
   if base.phase != ppProofAttempted:
     return errResult[ObligationOutcome]("settleProof requires phase=ProofAttempted, got " & $base.phase)
 
-  var terminalVal: ProofTerminal
-  case event
-  of peSettleProved:
-    terminalVal = ptProved
-  of peSettleRefuted:
-    terminalVal = ptRefuted
-  of peSettleError:
-    terminalVal = ptInconclusive
-  of peSettleInvalidArtifact:
-    terminalVal = ptInvalidArtifact
-
-  var terminalReason: Option[TerminalReason]
-  case event
-  of peSettleError:
-    terminalReason = some(TerminalReason(inconclusive: some(inconclusiveReason)))
-  of peSettleInvalidArtifact:
-    terminalReason = some(TerminalReason(artifact: some(artifactReason)))
-  else:
-    discard  # proved/refuted carry no typed reason
+  let terminalVal = proofEventTerminals[event]
+  let terminalReason = terminalReasonBuilders[event](inconclusiveReason, artifactReason)
 
   var detail = base.detail & "|settled:" & $terminalVal
   if errorInfo.code.len > 0 or errorInfo.detail.len > 0:

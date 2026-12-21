@@ -296,35 +296,39 @@ func validateProcessCommand*(cmd: ProcessCommand): bool {.raises: [].} =
 func `$`*(e: ProcessExitCode): string {.raises: [].} =
   ## String representation of exit code.
   $(int(e))
+const gitCommandNames: array[GitCommand, string] = [
+  gcMerge: "merge",
+  gcSquash: "squash",
+  gcRebase: "rebase",
+  gcBranch: "branch",
+  gcDeleteBranch: "delete-branch",
+  gcCherryPick: "cherry-pick",
+  gcReset: "reset",
+  gcCreateWorktree: "create-worktree",
+  gcRemoveWorktree: "remove-worktree",
+  gcStatus: "status",
+  gcCommit: "commit",
+  gcStage: "stage",
+  gcUnstage: "unstage",
+  gcStash: "stash",
+  gcStashPop: "stash-pop",
+  gcResolveStart: "resolve-start",
+  gcResolveAccept: "resolve-accept",
+  gcResolveAbort: "resolve-abort",
+  gcIgnore: "ignore",
+  gcSetRef: "set-ref",
+  gcPush: "push",
+  gcBranchReady: "branch-ready",
+  gcBranchCleanup: "branch-cleanup",
+  gcGetCurrentRef: "get-current-ref",
+  gcIsAncestor: "is-ancestor",
+]
+  ## Data-driven registry: one command name per GitCommand member.
+
 func gitCommandName*(gc: GitCommand): string {.raises: [].} =
   ## Return the string representation of a GitCommand.
   ## Equivalent to $gc but explicit for API consumers.
-  case gc
-  of gcMerge: "merge"
-  of gcSquash: "squash"
-  of gcRebase: "rebase"
-  of gcBranch: "branch"
-  of gcDeleteBranch: "delete-branch"
-  of gcCherryPick: "cherry-pick"
-  of gcReset: "reset"
-  of gcCreateWorktree: "create-worktree"
-  of gcRemoveWorktree: "remove-worktree"
-  of gcStatus: "status"
-  of gcCommit: "commit"
-  of gcStage: "stage"
-  of gcUnstage: "unstage"
-  of gcStash: "stash"
-  of gcStashPop: "stash-pop"
-  of gcResolveStart: "resolve-start"
-  of gcResolveAccept: "resolve-accept"
-  of gcResolveAbort: "resolve-abort"
-  of gcIgnore: "ignore"
-  of gcSetRef: "set-ref"
-  of gcPush: "push"
-  of gcBranchReady: "branch-ready"
-  of gcBranchCleanup: "branch-cleanup"
-  of gcGetCurrentRef: "get-current-ref"
-  of gcIsAncestor: "is-ancestor"
+  gitCommandNames[gc]
 
 {.pop.}
 

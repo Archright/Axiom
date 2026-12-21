@@ -11,13 +11,32 @@ func escapeLeanKeyword*(identifier: string): string =
   else:
     identifier
 
+type
+  IRExprRenderer = proc(expr: IRExpr): string {.nimcall, noSideEffect, raises: [].}
+
+func renderIRExpr*(expr: IRExpr): string
+
+func renderVar(expr: IRExpr): string = escapeLeanKeyword(expr.varName)
+func renderConst(expr: IRExpr): string = expr.val
+func renderBinaryOp(expr: IRExpr): string =
+  &"({renderIRExpr(expr.left)} {expr.op} {renderIRExpr(expr.right)})"
+func renderApp(expr: IRExpr): string =
+  &"{expr.fnName} " & expr.args.map(renderIRExpr).join(" ")
+func renderRefinement(expr: IRExpr): string =
+  &"{{{escapeLeanKeyword(expr.refVarName)} : {expr.refBaseType} // {renderIRExpr(expr.predicate)}}}"
+
+const irExprRenderers: array[IRExprKind, IRExprRenderer] = [
+  ieVar: renderVar,
+  ieConst: renderConst,
+  ieBinaryOp: renderBinaryOp,
+  ieApp: renderApp,
+  ieRefinement: renderRefinement,
+]
+  ## Dispatch registry: one renderer per IRExprKind. A new expression kind is
+  ## added by registering a renderer rather than extending a case chain.
+
 func renderIRExpr*(expr: IRExpr): string =
-  case expr.kind
-  of ieVar: escapeLeanKeyword(expr.varName)
-  of ieConst: expr.val
-  of ieBinaryOp: &"({renderIRExpr(expr.left)} {expr.op} {renderIRExpr(expr.right)})"
-  of ieApp: &"{expr.fnName} " & expr.args.map(renderIRExpr).join(" ")
-  of ieRefinement: &"{{{escapeLeanKeyword(expr.refVarName)} : {expr.refBaseType} // {renderIRExpr(expr.predicate)}}}"
+  irExprRenderers[expr.kind](expr)
 
 func selectFastTactic*(ir: AxiomIRNode): string =
   ## Tier 1: Fast Path

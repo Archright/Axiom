@@ -166,6 +166,21 @@ func validateObjectField*(json: JsonNode; field: PolicyFieldSpec;
 # Runtime Validation: validatePolicyConfig
 # ---------------------------------------------------------------------------
 
+type
+  FieldValidator = proc(json: JsonNode; field: PolicyFieldSpec;
+    schemaName: string; basePath: string;
+    violations: var seq[SchemaViolation]) {.nimcall, noSideEffect, raises: [CatchableError].}
+
+const fieldValidators: array[PolicyFieldKind, FieldValidator] = [
+  pfkString: validateStringField,
+  pfkInt: validateIntField,
+  pfkFloat: validateFloatField,
+  pfkBool: validateBoolField,
+  pfkArray: validateArrayField,
+  pfkObject: validateObjectField,
+]
+  ## Dispatch registry: one runtime validator per policy field kind.
+
 func validatePolicyConfig*(config: JsonNode;
     schema: PolicySchema): seq[SchemaViolation] =
   ## Validate a JsonNode policy config against a PolicySchema at runtime.
@@ -176,19 +191,7 @@ func validatePolicyConfig*(config: JsonNode;
   result = @[]
 
   for field in schema.fields:
-    case field.kind
-    of pfkString:
-      validateStringField(config, field, schema.name, "", result)
-    of pfkInt:
-      validateIntField(config, field, schema.name, "", result)
-    of pfkFloat:
-      validateFloatField(config, field, schema.name, "", result)
-    of pfkBool:
-      validateBoolField(config, field, schema.name, "", result)
-    of pfkArray:
-      validateArrayField(config, field, schema.name, "", result)
-    of pfkObject:
-      validateObjectField(config, field, schema.name, "", result)
+    fieldValidators[field.kind](config, field, schema.name, "", result)
 
 # ---------------------------------------------------------------------------
 # Runtime Validation: validateAll

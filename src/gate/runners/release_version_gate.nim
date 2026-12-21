@@ -68,6 +68,34 @@ proc runGit(repoRoot, args: string): string {.axiomEffect: IOEffect, tags: [Axio
     if code == 0: outp.strip() else: ""
   except CatchableError: ""
 
+type
+  DeriveOutcomeValidator = proc(derived: DeriveResult; lastTag, tagVer: string): Option[string] {.
+    nimcall, noSideEffect, raises: [].}
+
+func validateDerivedOk(derived: DeriveResult; lastTag, tagVer: string): Option[string] {.raises: [].} =
+  let expected = $derived.version
+  if expected != tagVer:
+    return some(": derived version \"" & expected & "\" != tag \"" & tagVer & "\"")
+  none(string)
+
+func validateDerivedNoBump(derived: DeriveResult; lastTag, tagVer: string): Option[string] {.raises: [].} =
+  let lastV = parseSemVer(lastTag)
+  if lastV.isSome:
+    let expected = $lastV.get()
+    if expected != tagVer:
+      return some(": derived version \"" & expected & "\" != tag \"" & tagVer & "\" (no bump from " & lastTag & ")")
+  none(string)
+
+func validateDerivedBadTag(derived: DeriveResult; lastTag, tagVer: string): Option[string] {.raises: [].} =
+  some(": last tag \"" & lastTag & "\" is not valid semver")
+
+const derivedOutcomeValidators: array[DeriveOutcome, DeriveOutcomeValidator] = [
+  doOk: validateDerivedOk,
+  doNoBump: validateDerivedNoBump,
+  doBadTag: validateDerivedBadTag,
+]
+  ## Dispatch registry: one derived-version validator per derivation outcome.
+
 proc checkTag(repoRoot, tagName, refSpec: string): tuple[ok: bool, msg: string] {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if isLegacyTag(tagName):
     return (false, tagName & ": legacy tag namespace is frozen (v0.4.12 and below)")
@@ -100,19 +128,9 @@ proc checkTag(repoRoot, tagName, refSpec: string): tuple[ok: bool, msg: string] 
     bodies.add(if parts.len >= 2: parts[1] else: "")
 
   let derived = deriveNextVersion(lastTag, subjects, bodies)
-  case derived.outcome
-  of doOk:
-    let expected = $derived.version
-    if expected != tagVer:
-      return (false, tagName & ": derived version \"" & expected & "\" != tag \"" & tagVer & "\"")
-  of doNoBump:
-    let lastV = parseSemVer(lastTag)
-    if lastV.isSome:
-      let expected = $lastV.get()
-      if expected != tagVer:
-        return (false, tagName & ": derived version \"" & expected & "\" != tag \"" & tagVer & "\" (no bump from " & lastTag & ")")
-  of doBadTag:
-    return (false, tagName & ": last tag \"" & lastTag & "\" is not valid semver")
+  let suffix = derivedOutcomeValidators[derived.outcome](derived, lastTag, tagVer)
+  if suffix.isSome:
+    return (false, tagName & suffix.get())
 
 proc parseNimbleDumpVersion(jsonText: string): Result[string, string] =
   ## Extracts the `version` field from `nimble dump --json`; parsing lives here,
@@ -130,6 +148,22 @@ proc parseNimbleDumpVersion(jsonText: string): Result[string, string] =
 type GateArgs = object
   tag, nimbleJson, binary, lakefile: string
 
+type
+  GateArgHandler = proc(args: var GateArgs; value: string) {.nimcall, raises: [].}
+
+func setTagArg(args: var GateArgs; value: string) {.raises: [].} = args.tag = value
+func setNimbleJsonArg(args: var GateArgs; value: string) {.raises: [].} = args.nimbleJson = value
+func setBinaryArg(args: var GateArgs; value: string) {.raises: [].} = args.binary = value
+func setLakefileArg(args: var GateArgs; value: string) {.raises: [].} = args.lakefile = value
+
+const gateArgRegistry: array[4, tuple[flag: string, missingMsg: string, setter: GateArgHandler]] = [
+  ("--tag", "--tag requires a value", setTagArg),
+  ("--nimble-json", "--nimble-json requires a path", setNimbleJsonArg),
+  ("--binary", "--binary requires a path", setBinaryArg),
+  ("--lakefile", "--lakefile requires a path", setLakefileArg),
+]
+  ## Dispatch registry: flag name, missing-value diagnostic, and setter.
+
 proc parseGateArgs(): tuple[args: GateArgs, code: int] {.
     axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Release-boundary mode: --tag <vX.Y.Z> --nimble-json <path>
@@ -137,29 +171,18 @@ proc parseGateArgs(): tuple[args: GateArgs, code: int] {.
   result.code = 0
   var i = 1
   while i <= paramCount():
-    case paramStr(i)
-    of "--tag":
-      inc i
-      if i > paramCount():
-        logError(GateTag, "--tag requires a value"); return (result.args, 1)
-      result.args.tag = paramStr(i)
-    of "--nimble-json":
-      inc i
-      if i > paramCount():
-        logError(GateTag, "--nimble-json requires a path"); return (result.args, 1)
-      result.args.nimbleJson = paramStr(i)
-    of "--binary":
-      inc i
-      if i > paramCount():
-        logError(GateTag, "--binary requires a path"); return (result.args, 1)
-      result.args.binary = paramStr(i)
-    of "--lakefile":
-      inc i
-      if i > paramCount():
-        logError(GateTag, "--lakefile requires a path"); return (result.args, 1)
-      result.args.lakefile = paramStr(i)
-    else:
-      logError(GateTag, "unknown argument: " & paramStr(i)); return (result.args, 1)
+    let flag = paramStr(i)
+    var matched = false
+    for row in gateArgRegistry:
+      if row.flag == flag:
+        inc i
+        if i > paramCount():
+          logError(GateTag, row.missingMsg); return (result.args, 1)
+        row.setter(result.args, paramStr(i))
+        matched = true
+        break
+    if not matched:
+      logError(GateTag, "unknown argument: " & flag); return (result.args, 1)
     inc i
 
 proc checkArgsPresent(a: GateArgs): bool {.

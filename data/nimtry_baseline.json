@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-21T14:13:21+09:00",
-  "total_violations": 288,
-  "unique_identities": 283,
+  "created": "2026-12-21T18:46:24+09:00",
+  "total_violations": 257,
+  "unique_identities": 252,
   "by_severity": {
-    "warning": 266,
+    "warning": 235,
     "error": 22
   },
   "violations": [
@@ -1287,7 +1287,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/gate/runners/manifest_consistency_gate.nim:435 function main spans 207 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/gate/runners/manifest_consistency_gate.nim:469 function main spans 207 effective SLOC (max 150)"
     },
     {
       "id": "06ea53240020e19772148c5ff00914f0a652cd8cae4c69264ff9416882183cb3",
@@ -2108,23 +2108,6 @@
       "detail": "[solid-ocp] src/cli/gate_admin.nim has 7 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "84b040506e278e498ffe8506b665209dde4f85483e3666ac78d25c23e91ca88c",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/cli/gate_admin_validate.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 6.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/cli/gate_admin_validate.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "a446370ae8fa7725ca47f167113a8dc6f52ee2b0967f49978cb1076f08d4dffc",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -2431,23 +2414,6 @@
       "detail": "[solid-ocp] src/core/audit/hotspot_render.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "7fdb008b1035f3b7b448fce06bf7fcb58685f9a3652e1e64bbbbeb3429f722fc",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/audit/sad_gate.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/audit/sad_gate.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "5809f787257e69d0b6f5cc6c33622b75aad5c4aeb9c1d3d0150a45453df3ae42",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -2480,23 +2446,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/bmc/transition_adapter.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "c4dbd2fe4e00aa64f9484203a36f528f0de1d0650a245ed29dffd7953f3b4547",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/boundary/axiom_consistency_checker.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 6.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/boundary/axiom_consistency_checker.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "da84c74d2260274c75854b61e0f30d073908a67d442f0d0026d8be78488237fd",
@@ -2533,23 +2482,6 @@
       "detail": "[solid-ocp] src/core/crypto/hash_kernel.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "a6d60cf34cdcd7f3f30ac147010169cc4ebd8d61e740f92f84a21b9e2d43f8d6",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/debt/debt_observation.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 14.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/debt/debt_observation.nim has 14 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "f21609ae18046d89273e0b76ed21d8831ac4f82dc30e6049ca0010674fbad832",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -2582,23 +2514,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/encoding/smt_to_lean/private/arithmetic_expr.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "114e461ccff846f0ae29e434d4e50d4d62c6c275bc23e1f3854d7d9d7fdbc5c0",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/fsm/proof_typestate_convert.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 9.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/fsm/proof_typestate_convert.nim has 9 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "38a7d5d24c82ea6fc7cec5745a7322cef83edd97e9f9c320866bcbeeff411df0",
@@ -2650,23 +2565,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/gate/trust_commit_scope_scan.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "2f4c71bfaafec522db10520b040fe4ad4939bd6342f037001b983f2dadf94e45",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/gate/unified_scanner.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 8.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/gate/unified_scanner.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "86295f1fde551b65d17da739d11d9cbb36496866f19afc4b31e307263f0abccc",
@@ -2735,23 +2633,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/interfaces/git_operations.nim has 12 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "af639aed90e20000611b0a18d68a251330c3c4f2ff072f57b60535836ab72de4",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/ir/ir_to_lean.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/ir/ir_to_lean.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "efff7fd78caf89bf24b47897f8daf6c232e33e1583dc4bd11589d3da82e1aa53",
@@ -2941,23 +2822,6 @@
       "detail": "[solid-ocp] src/core/profiles/bitcoin_script_profile.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "e22f2657aed1398cda4cc20319208765603d58a72845147be5ea2455d3a6e35f",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/proof/vk_properties.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/proof/vk_properties.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "ce6eae84634457706d3af2fe362c1aa00057e62a19fa808f38b071056e45023e",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -2992,40 +2856,6 @@
       "detail": "[solid-ocp] src/core/resilience/error_classifier.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "4df0cace5c62e8ba9ea17bb650d09ace4a33c09d561a8316959026b96a1e693a",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/resilience/retry_policy.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 9.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/resilience/retry_policy.nim has 9 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "754c216647c7115a089327b70d8c9cfce50f4b14675278f0370fad9b4d34821c",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/schema/io_schema.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 25.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/schema/io_schema.nim has 25 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "fad3ea6c5b3b656a99f1e46eefd657ae062f2e40d92e166c9b39dceb164771fb",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -3058,40 +2888,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/schema/schema_utils_macro.nim has 28 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "5e3ba2f8bcce369cb4122e4cd54b280ab6d654befad26e53ca6c91b30ca92c7e",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/schema/schema_utils_runtime.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 6.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/schema/schema_utils_runtime.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "4d9c609c2c5d310797acbe402e81c1de67981fd7dc093a89176039b712abbda2",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/schema/schema_utils_types.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 8.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/schema/schema_utils_types.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "826b879a1647c452c991c8b6d1a167e63ae9be85880c8d8d729dd7b8222c8075",
@@ -3177,23 +2973,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/symbol_graph/global_symbol_graph_builder_part2.nim has 14 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "7b3c1372b93a76b3bc87e95fb7948077229b15584d036ee434e22a8730474a3b",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/testing/generators.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 4.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/testing/generators.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "8c0e30392e17e3cfa38431cee5ddf62ee540930b7926622d480be5501dd358eb",
@@ -3315,23 +3094,6 @@
       "detail": "[solid-ocp] src/core/trusted/pnode_to_canon.nim has 98 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "f12a92dc01d676fee9fa7464fbe1a514a9062e5e3666ef5fb25a19214720f2f5",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/trusted/private/cfg_validator.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 8.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/trusted/private/cfg_validator.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "2b03f37206dfe42c6ffa6a87ff8f96d40cd808389aa9f74de0edfa93a8bf9e89",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -3347,40 +3109,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/trusted/private/chc_build_result.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "87618ae3456532d2b9280d7279287c21dc024ef0c9f9c0c5a4a5d80c5e54b470",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/trusted/private/semantic_contract.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 10.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/trusted/private/semantic_contract.nim has 10 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "20cf53cd5fb549855229a0d30fe20a02d943c0653c11ef9e3b903ff2374cee6c",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/trusted/provider_interface.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/trusted/provider_interface.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "d1ddd2a12763152460194fc5e2eb65cbfd0776c0b2a3b0b695f44768c76031f0",
@@ -3432,23 +3160,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/types/certificate_types.nim has 60 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "7d751536d361d3dbbe2f0a6130a3e1f2f392087e85becc2095c1ef6f81cc8ba3",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/types/debt_types.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 17.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/types/debt_types.nim has 17 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "015c0906339b25ab0adaac6c83ef9e5213a7e70096510cfc68a1951dd144c49f",
@@ -3517,23 +3228,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/core/types/pipeline_core_types.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "9e610b00b0e0c7dbd532bbcccc6d28a8f4d9d5615c96e097e9198b4b8472d1d7",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/types/request_result.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 8.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/types/request_result.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "c73de8dd0d60db70b4c183d0373eddd6e4349548d004929d08475e34c3329aac",
@@ -3687,23 +3381,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/gate/daemon/content_hash.nim has 11 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "9b0bb0d4392a675fdab3a8bdfc6e1fcefdf60686d4f74edbe256f17be64a2451",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/daemon/gate_daemon_server.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/daemon/gate_daemon_server.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "f3cc59b817531ba2948c7b98ea63b65d927439ce29b2e34b2a5ef4b4086b3857",
@@ -3910,57 +3587,6 @@
       "detail": "[solid-ocp] src/gate/process_selector.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "be5e27468c07ee6d41cedc2dfc9e6ffc63873816ad3582d199af6832812674c6",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/runners/asset_hygiene_gate.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 4.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/runners/asset_hygiene_gate.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "b9491a4aa714dd2de440d9df72170db25816dab150239b5ba69b89d9f53e3f28",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/runners/baseline_migration_gate.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 4.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/runners/baseline_migration_gate.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "ebb0ded4a78adfaabe6b2f826c5a622339a345db1a30ec18a00217cff5a9b405",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/runners/binary_artifact_gate.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/runners/binary_artifact_gate.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "3f669ed781b7516ef6ab4e588063cf04d33f66d82006d1599df80d01907f0501",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -3978,23 +3604,6 @@
       "detail": "[solid-ocp] src/gate/runners/core_invariant_gate.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "bc41fb228739618d595c1fbb8e8a5438758972c7403d7510883f6c60910ec068",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/runners/layer_enforcement_gate.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 13.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/runners/layer_enforcement_gate.nim has 13 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "bc686d335250e2f3b0904f42afeffc332e08bcc9f40165b0e1e5243f2785decf",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -4010,23 +3619,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/gate/runners/lean_z3_consensus_gate.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "c7249c5a6d0e2afea12ec89bf0f8bf1bd035119f66308dfc293561c92273e622",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/runners/manifest_consistency_gate.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 9.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/runners/manifest_consistency_gate.nim has 9 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "89476a5b8067831975b4644c166356a913665518fcf9e4c9dc9553fa71ab2dff",
@@ -4078,23 +3670,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/gate/runners/quality_gate_runner.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "236a75ea495b5ad90d195b41f6618ceeb0be04b72190945ccf3f59955bbf08cf",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/runners/release_version_gate.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 7.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/runners/release_version_gate.nim has 7 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "1f8f1a84d25023e347dea8e773f6b04cc38f663c2a6060dedbc9786a05a70028",
@@ -4180,23 +3755,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/gate/utils/inprocess_dispatch.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "f34d331e7e7f4399fe2af02075fe572a93bc01bd59f4d397de08fae9fb03880b",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/infrastructure/gate_signing/proof_verifier.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 11.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/infrastructure/gate_signing/proof_verifier.nim has 11 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "428bf5e5edeb19792ceef7c1a5fded1fd9f9ce8e2661cb78e79a46ee1bb5526b",
@@ -4301,23 +3859,6 @@
       "detail": "[solid-ocp] src/verification/admissibility.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "ef59af3b091b9e3a8575b588318c486817da21f6338ac4b539232d1980d1ff37",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/verification/analyzer/stage_08_reporter.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 16.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/verification/analyzer/stage_08_reporter.nim has 16 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "816a8f2f72bf3937eaff09dadbba743f3e9080622a54bc54c6dd409ab83adef4",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -4420,23 +3961,6 @@
       "detail": "[solid-ocp] src/verification/counterexample_validator.nim has 13 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "4de784e34e0b1b5df349d9bb9c7e2233449004117fc1051645ee2e4692f4f80a",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/verification/evidence_bundle/bundle_paths.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 6.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/verification/evidence_bundle/bundle_paths.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "7ddd5d1c4454a56141f67b4daceb3c5aba5de3b2d0548bd2ba935da79d74afb6",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -4520,23 +4044,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/verification/kernel_reexecution.nim has 15 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "95a624acda4df403d83f16ff9d4bb33612846af0d4895146ede427ac76f59290",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/verification/obligation/proof_state_machine.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 10.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/verification/obligation/proof_state_machine.nim has 10 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "be6f249da812d903668b15bd43efaa551693964e2f3e521510a5e7f8389fd349",
@@ -4709,23 +4216,6 @@
       "detail": "[solid-ocp] src/verification/rust_rust_pipeline.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "17278c25fc2ba6779898b1ec5a18073176249329e1712692539d40f583253f58",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/verification/selection/selection_builders.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/verification/selection/selection_builders.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "5a65bedce43c9dde20e7af0e969f29217caa42b0ca4eaa27c7eb461f7b1e39c2",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -4758,23 +4248,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/verification/solver/fixedpoint_engine.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "77b915ad68c16c1c6e96a703ee218008ef6b485e435e7b34dbb174e676154c7f",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/verification/solver/proof_cache.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/verification/solver/proof_cache.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "61e3b0d0670c1bea6bc3598d0802eba2cd6ae03aabbc688f116fe4bcde5a0fe9",

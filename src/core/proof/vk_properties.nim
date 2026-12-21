@@ -4,15 +4,24 @@ axiomLayer "domain"
 
 import std/[strutils]
 
+const vkSmtTemplateRegistry = [
+  ("vkBufferOverflow", "(and (>= $idx 0) (< $idx $length))"),
+  ("vkNullPointerDereference", "(not (= $ptr nil))"),
+  ("vkIntegerOverflowUnderflow", "(and (>= $amount 0) (<= $amount $balance))"),
+  ("vkGhostUpdate", "(>= $version_next $version)"),
+  ("vkDeadlockRaceCondition", "$lockHeld"),
+]
+  ## Data-driven template registry: one SMT template per vulnerability kind.
+  ## A new kind is added by registering a row, not by editing dispatch code.
+
+func vkPropertyTemplate(vulnerabilityKind: string): string {.raises: [].} =
+  for row in vkSmtTemplateRegistry:
+    if row[0] == vulnerabilityKind:
+      return row[1]
+  "true"
+
 func vkPropertySmt*(vulnerabilityKind: string, varMap: openArray[tuple[key, val: string]] = []): string {.raises: [].} =
-  let templ = case vulnerabilityKind
-    of "vkBufferOverflow": "(and (>= $idx 0) (< $idx $length))"
-    of "vkNullPointerDereference": "(not (= $ptr nil))"
-    of "vkIntegerOverflowUnderflow": "(and (>= $amount 0) (<= $amount $balance))"
-    of "vkGhostUpdate": "(>= $version_next $version)"
-    of "vkDeadlockRaceCondition": "$lockHeld"
-    else: "true"
-  result = templ
+  result = vkPropertyTemplate(vulnerabilityKind)
   # Prioritized: longer placeholders first to prevent $version corrupting $version_next
   const prioritizedPlaceholders = [
     "version_next", "version", "length", "balance", "amount", "lockHeld", "idx", "ptr"
