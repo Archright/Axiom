@@ -1904,6 +1904,166 @@ proc scanBodies(vaultDir: string; outcome: var ExportOutcome): seq[BodyRef] {.
 
 # ─── E1–E4 export ───────────────────────────────────────────────────────
 
+func resolveExportScope(declaredTargets: seq[string]; entries: seq[ManifestEntryV3];
+    bodies: seq[BodyRef]; index: Table[string, seq[int]]):
+    tuple[ok: bool; code: string; detail: string; scopeNode: JsonNode;
+          selected: seq[ManifestEntryV3]; outOfScope: seq[JsonNode]] {.raises: [CatchableError].} =
+  result.ok = true
+  result.scopeNode = newJNull()
+  result.selected = entries
+  result.outOfScope = @[]
+  if declaredTargets.len == 0:
+    return
+  var targets: seq[string] = @[]
+  for t in declaredTargets:
+    let trimmed = t.strip()
+    if trimmed.len == 0 or trimmed.find("::") <= 0:
+      result.ok = false
+      result.code = "CERT_INVENTORY_MISMATCH"
+      result.detail = "declared target is not <modulePath>::<functionName>: " & t
+      return
+    if trimmed notin targets: targets.add trimmed
+  targets.sort(proc(a, b: string): int = cmp(a, b))
+  var selectedEntries: seq[ManifestEntryV3] = @[]
+  for t in targets:
+    let sep = t.rfind("::")
+    let mp = t[0 ..< sep]
+    let fn = t[sep + 2 .. ^1]
+    var found = false
+    for e in entries:
+      if e.modulePath == mp and e.functionName == fn:
+        selectedEntries.add e
+        found = true
+        break
+    if not found:
+      result.ok = false
+      result.code = "CERT_INVENTORY_MISMATCH"
+      result.detail = "declared target is absent from the vault manifest: " & t
+      return
+  let targetSet = targets.toHashSet()
+  for e in entries:
+    if (e.modulePath & "::" & e.functionName) in targetSet: continue
+    if not isVerifiedCertificateStatus(e.status): continue
+    var row = newJObject()
+    row["modulePath"] = %e.modulePath
+    row["functionName"] = %e.functionName
+    row["status"] = %e.status
+    let cands = index.getOrDefault(e.modulePath & "\x1f" & e.functionName, @[])
+    row["certificateFile"] =
+      if cands.len == 1: %bodies[cands[0]].file else: newJNull()
+    row["reason"] = %"not-declared"
+    result.outOfScope.add row
+  result.outOfScope.sort(proc(a, b: JsonNode): int =
+    let ka = safeStr(a, "modulePath") & "\x1f" & safeStr(a, "functionName")
+    let kb = safeStr(b, "modulePath") & "\x1f" & safeStr(b, "functionName")
+    cmp(ka, kb))
+  result.selected = selectedEntries
+  var targetsArr = newJArray()
+  for t in targets: targetsArr.add(%t)
+  result.scopeNode = %*{
+    "schema": "axiom.admission.cert-scope.v1",
+    "targets": targetsArr
+  }
+
+func projectExportEntry(e: ManifestEntryV3; bodies: seq[BodyRef];
+    index: Table[string, seq[int]]; usedFiles: var HashSet[string]):
+    tuple[ok: bool; code: string; detail: string; entryOut: JsonNode;
+          digestNode: JsonNode; digestFile: string] {.raises: [CatchableError].} =
+  result.ok = true
+  result.entryOut = newJObject()
+  result.entryOut["modulePath"] = %e.modulePath
+  result.entryOut["functionName"] = %e.functionName
+  result.entryOut["status"] = %e.status
+  result.entryOut["solverMethod"] = %e.solverMethod
+  result.entryOut["lastVerifiedAt"] = %e.lastVerifiedAt
+  result.entryOut["irHash"] = %e.irHash
+  let verified = isVerifiedCertificateStatus(e.status)
+  let cands = index.getOrDefault(e.modulePath & "\x1f" & e.functionName, @[])
+  if cands.len > 1:
+    result.ok = false
+    result.code = "CERT_INVENTORY_MISMATCH"
+    result.detail = "ambiguous certificate identity for " & e.modulePath & "::" &
+      e.functionName & " (" & $cands.len & " bodies)"
+    return
+  if cands.len == 0:
+    if verified:
+      result.ok = false
+      result.code = "CERT_BODY_MISSING"
+      result.detail = "verified entry has no certificate body: " & e.modulePath &
+        "::" & e.functionName & " status=" & e.status
+      return
+    result.entryOut["certificateFile"] = newJNull()
+    result.entryOut["certificateSha256"] = newJNull()
+    result.entryOut["recomputedStatus"] = newJNull()
+    result.entryOut["theoremIdentity"] = newJNull()
+    var obs = newJObject()
+    obs["status"] = %"not-applicable"
+    obs["names"] = newJNull()
+    result.entryOut["axiomObservation"] = obs
+    return
+  let b = bodies[cands[0]]
+  let cas = certCasKey(b.node)
+  if cas.len == 0 or b.file != cas & ".json":
+    result.ok = false
+    result.code = "CERT_INVENTORY_MISMATCH"
+    result.detail = "certificate CAS key does not match its basename: " & b.file &
+      " (key='" & cas & "')"
+    return
+  if usedFiles.contains(b.file):
+    result.ok = false
+    result.code = "CERT_INVENTORY_MISMATCH"
+    result.detail = "certificate file bound to more than one manifest entry: " & b.file
+    return
+  usedFiles.incl(b.file)
+  if safeStr(b.node, "modulePath") != e.modulePath or
+      safeStr(b.node, "functionName") != e.functionName:
+    result.ok = false
+    result.code = "CERT_INVENTORY_MISMATCH"
+    result.detail = "certificate identity does not match manifest entry: " & b.file
+    return
+  let sha = sha256Hex(b.raw)
+  let recomputed = recomputedStatusOf(b.node)
+  if verified and recomputed != e.status:
+    result.ok = false
+    result.code = "CERT_STATUS_MISMATCH"
+    result.detail = "recomputed status " & recomputed & " != manifest status " &
+      e.status & " for " & e.modulePath & "::" & e.functionName
+    return
+  if verified and leanEvidencePresent(b.node) and
+      axiomObservationStatus(b.node) != "observed":
+    result.ok = false
+    result.code = "AXIOM_OBSERVATION_MISSING"
+    result.detail = "Lean-dependent verified entry has no axiom observation: " &
+      e.modulePath & "::" & e.functionName
+    return
+  let theorem = theoremIdentityOf(b.node)
+  let obsStatus = axiomObservationStatus(b.node)
+  let obsNames = axiomObservationNames(b.node)
+  result.entryOut["certificateFile"] = %b.file
+  result.entryOut["certificateSha256"] = %sha
+  result.entryOut["recomputedStatus"] = %recomputed
+  result.entryOut["theoremIdentity"] = stringOrNull(theorem)
+  var obs = newJObject()
+  obs["status"] = %obsStatus
+  if obsStatus == "observed":
+    var namesArr = newJArray()
+    for n in obsNames: namesArr.add(%n)
+    obs["names"] = namesArr
+  else:
+    obs["names"] = newJNull()
+  result.entryOut["axiomObservation"] = obs
+  var d = newJObject()
+  d["file"] = %b.file
+  d["sha256"] = %sha
+  d["modulePath"] = %e.modulePath
+  d["functionName"] = %e.functionName
+  d["status"] = %e.status
+  d["recomputedStatus"] = %recomputed
+  d["theoremIdentity"] = stringOrNull(theorem)
+  d["axiomObservation"] = %obsStatus
+  result.digestNode = d
+  result.digestFile = b.file
+
 proc exportToDir*(vaultDir, outRoot: string;
                   declaredTargets: seq[string] = @[]): ExportOutcome {.
     raises: [CatchableError], axiomEffect: IOEffect.} =
@@ -1955,58 +2115,14 @@ proc exportToDir*(vaultDir, outRoot: string;
   # than one body, is a claim the engine cannot substantiate: fail closed
   # before any file is written. Non-declared verified rows are disclosed,
   # never counted.
-  var scopeNode = newJNull()
-  var selected = entries
-  var outOfScope: seq[JsonNode] = @[]
-  if declaredTargets.len > 0:
-    var targets: seq[string] = @[]
-    for t in declaredTargets:
-      let trimmed = t.strip()
-      if trimmed.len == 0 or trimmed.find("::") <= 0:
-        result.codes.add("CERT_INVENTORY_MISMATCH")
-        result.detail = "declared target is not <modulePath>::<functionName>: " & t
-        return
-      if trimmed notin targets: targets.add trimmed
-    targets.sort(proc(a, b: string): int = cmp(a, b))
-    var selectedEntries: seq[ManifestEntryV3] = @[]
-    for t in targets:
-      let sep = t.rfind("::")
-      let mp = t[0 ..< sep]
-      let fn = t[sep + 2 .. ^1]
-      var found = false
-      for e in entries:
-        if e.modulePath == mp and e.functionName == fn:
-          selectedEntries.add e
-          found = true
-          break
-      if not found:
-        result.codes.add("CERT_INVENTORY_MISMATCH")
-        result.detail = "declared target is absent from the vault manifest: " & t
-        return
-    let targetSet = targets.toHashSet()
-    for e in entries:
-      if (e.modulePath & "::" & e.functionName) in targetSet: continue
-      if not isVerifiedCertificateStatus(e.status): continue
-      var row = newJObject()
-      row["modulePath"] = %e.modulePath
-      row["functionName"] = %e.functionName
-      row["status"] = %e.status
-      let cands = index.getOrDefault(e.modulePath & "\x1f" & e.functionName, @[])
-      row["certificateFile"] =
-        if cands.len == 1: %bodies[cands[0]].file else: newJNull()
-      row["reason"] = %"not-declared"
-      outOfScope.add row
-    outOfScope.sort(proc(a, b: JsonNode): int =
-      let ka = safeStr(a, "modulePath") & "\x1f" & safeStr(a, "functionName")
-      let kb = safeStr(b, "modulePath") & "\x1f" & safeStr(b, "functionName")
-      cmp(ka, kb))
-    selected = selectedEntries
-    var targetsArr = newJArray()
-    for t in targets: targetsArr.add(%t)
-    scopeNode = %*{
-      "schema": "axiom.admission.cert-scope.v1",
-      "targets": targetsArr
-    }
+  let scope = resolveExportScope(declaredTargets, entries, bodies, index)
+  if not scope.ok:
+    result.codes.add(scope.code)
+    result.detail = scope.detail
+    return
+  var scopeNode = scope.scopeNode
+  var selected = scope.selected
+  var outOfScope = scope.outOfScope
 
   var usedFiles = initHashSet[string]()
   var projections: seq[JsonNode] = @[]
@@ -2014,100 +2130,15 @@ proc exportToDir*(vaultDir, outRoot: string;
   var digestNodes = initTable[string, JsonNode]()
 
   for e in selected:
-    var entryOut = newJObject()
-    entryOut["modulePath"] = %e.modulePath
-    entryOut["functionName"] = %e.functionName
-    entryOut["status"] = %e.status
-    entryOut["solverMethod"] = %e.solverMethod
-    entryOut["lastVerifiedAt"] = %e.lastVerifiedAt
-    entryOut["irHash"] = %e.irHash
-    let verified = isVerifiedCertificateStatus(e.status)
-    let cands = index.getOrDefault(e.modulePath & "\x1f" & e.functionName, @[])
-
-    if cands.len > 1:
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.detail = "ambiguous certificate identity for " & e.modulePath & "::" &
-        e.functionName & " (" & $cands.len & " bodies)"
+    let projected = projectExportEntry(e, bodies, index, usedFiles)
+    if not projected.ok:
+      result.codes.add(projected.code)
+      result.detail = projected.detail
       return
-    if cands.len == 0:
-      if verified:
-        result.codes.add("CERT_BODY_MISSING")
-        result.detail = "verified entry has no certificate body: " & e.modulePath &
-          "::" & e.functionName & " status=" & e.status
-        return
-      entryOut["certificateFile"] = newJNull()
-      entryOut["certificateSha256"] = newJNull()
-      entryOut["recomputedStatus"] = newJNull()
-      entryOut["theoremIdentity"] = newJNull()
-      var obs = newJObject()
-      obs["status"] = %"not-applicable"
-      obs["names"] = newJNull()
-      entryOut["axiomObservation"] = obs
-      projections.add entryOut
-      continue
-
-    let b = bodies[cands[0]]
-    let cas = certCasKey(b.node)
-    if cas.len == 0 or b.file != cas & ".json":
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.detail = "certificate CAS key does not match its basename: " & b.file &
-        " (key='" & cas & "')"
-      return
-    if usedFiles.contains(b.file):
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.detail = "certificate file bound to more than one manifest entry: " & b.file
-      return
-    usedFiles.incl(b.file)
-    # Identity binding (the index key already matched; re-assert exact values).
-    if safeStr(b.node, "modulePath") != e.modulePath or
-        safeStr(b.node, "functionName") != e.functionName:
-      result.codes.add("CERT_INVENTORY_MISMATCH")
-      result.detail = "certificate identity does not match manifest entry: " & b.file
-      return
-
-    let sha = sha256Hex(b.raw)
-    let recomputed = recomputedStatusOf(b.node)
-    if verified and recomputed != e.status:
-      result.codes.add("CERT_STATUS_MISMATCH")
-      result.detail = "recomputed status " & recomputed & " != manifest status " &
-        e.status & " for " & e.modulePath & "::" & e.functionName
-      return
-    if verified and leanEvidencePresent(b.node) and
-        axiomObservationStatus(b.node) != "observed":
-      result.codes.add("AXIOM_OBSERVATION_MISSING")
-      result.detail = "Lean-dependent verified entry has no axiom observation: " &
-        e.modulePath & "::" & e.functionName
-      return
-
-    let theorem = theoremIdentityOf(b.node)
-    let obsStatus = axiomObservationStatus(b.node)
-    let obsNames = axiomObservationNames(b.node)
-    entryOut["certificateFile"] = %b.file
-    entryOut["certificateSha256"] = %sha
-    entryOut["recomputedStatus"] = %recomputed
-    entryOut["theoremIdentity"] = stringOrNull(theorem)
-    var obs = newJObject()
-    obs["status"] = %obsStatus
-    if obsStatus == "observed":
-      var namesArr = newJArray()
-      for n in obsNames: namesArr.add(%n)
-      obs["names"] = namesArr
-    else:
-      obs["names"] = newJNull()
-    entryOut["axiomObservation"] = obs
-    projections.add entryOut
-
-    var d = newJObject()
-    d["file"] = %b.file
-    d["sha256"] = %sha
-    d["modulePath"] = %e.modulePath
-    d["functionName"] = %e.functionName
-    d["status"] = %e.status
-    d["recomputedStatus"] = %recomputed
-    d["theoremIdentity"] = stringOrNull(theorem)
-    d["axiomObservation"] = %obsStatus
-    digestNodes[b.file] = d
-    digestFiles.add b.file
+    projections.add projected.entryOut
+    if projected.digestFile.len > 0:
+      digestNodes[projected.digestFile] = projected.digestNode
+      digestFiles.add projected.digestFile
 
   # E4 — canonical certificate-set digest, sorted by file bytes.
   digestFiles.sort(proc(a, b: string): int = cmp(a, b))

@@ -72,52 +72,13 @@ func buildTacticLines(loopDepth: int; branchDepth: int; aliasName: string; struc
     for line in buildProofBranch(aliasName, branchDepth, structuredStateName):
       result.add("  " & line.strip())
 
-## Infer Lean Spec.
-proc inferLeanSpec*(
-  modulePath: string;
-  functionName: string;
-  translation: UniversalTranslation;
-  sourceCode: string;
-  activeInvariant: string = "";
-  verificationVerdict: string = "proven_by_induction"
-): LeanSpecInference =
-  let theorem = sanitizeToken(modulePath.replace('/', '_').replace('\\', '_')) & "_" &
-    sanitizeToken(functionName) & "_inferred_safety"
-  let aliasName = buildGoalAliasName(theorem)
-  let assumptions = inferAssumptions(translation, activeInvariant)
-  let loopDepth = inferLoopDepth(translation)
-  let branchDepth = min(inferBranchDepth(translation), 3)
-  var sourceAst = none(PNode)
-  if translation.language.toLowerAscii() == "nim" and sourceCode.len > 0:
-    let parsedAst = parseStringAST(sourceCode)
-    if not parsedAst.isNil:
-      sourceAst = some(parsedAst)
-  let structuredStateName = inferStructuredStateName(sourceCode, translation.language, sourceAst)
-  let stateTypeName = buildStateTypeName(structuredStateName, functionName)
-  let namespaceName = buildLeanNamespace(modulePath, functionName)
-  let environmentInputs = inferEnvironmentInputs(translation, sourceCode, sourceAst)
-  let operationalSemantics = inferOperationalSemantics(translation)
-  let loopControlVariables = inferLoopControlVariables(translation)
-  let rankVariables = inferRankVariables(translation)
-  let internalConstructors = buildInternalStepConstructorNames(operationalSemantics)
-  let stepConstructors = internalConstructors & buildEnvStepConstructorNames(environmentInputs)
-  let proofReplayMethod = "proof_term_rewrite"
-  let proofReplayTactics = buildProofReplayTactics()
-  let strictSpecWarnings = inferStrictSpecWarnings(translation, activeInvariant)
-  # Vacuous invariant & empty SMT2: downstream logic already produces correct
-  # "unverified" result (leanKernelVerified=false, refinementProven=false).
-  # No exception needed — the warnings propagate through the output fields.
-  let solverUnsat = verificationVerdict != "refuted_by_counterexample"
-  let leanKernelVerified = inferLeanKernelVerified(solverUnsat, strictSpecWarnings, proofReplayTactics)
-  let proofReplayVerified = solverUnsat and leanKernelVerified
-  let refinementProven = solverUnsat and proofReplayVerified and strictSpecWarnings.len == 0
-  let soundnessNote = buildSoundnessNote(solverUnsat, leanKernelVerified)
-  let proofReplayStatus =
-    if verificationVerdict == "refuted_by_counterexample": "sat" else: "unsat"
-  let solverReplayValue =
-    if proofReplayVerified: "true" else: "false"
-  let terminationArgument = buildTerminationArgumentLabel(environmentInputs, rankVariables)
-  let minimalProofPath = minimizeProofPath(proofReplayTactics.join("\n"))
+func buildSpecPreamble(
+    namespaceName, stateTypeName: string; translation: UniversalTranslation;
+    assumptions, operationalSemantics, environmentInputs,
+    loopControlVariables, rankVariables, strictSpecWarnings,
+    proofReplayTactics, internalConstructors: seq[string];
+    leanKernelVerified: bool; soundnessNote, activeInvariant: string;
+    refinementProven: bool): seq[string] =
   var sourceLines: seq[string] = @[]
   sourceLines.add("import Std")
   sourceLines.add("import ax_solve")
@@ -170,6 +131,85 @@ proc inferLeanSpec*(
   for line in buildStepCaseTheorem(stateTypeName, internalConstructors, environmentInputs):
     sourceLines.add(line)
   sourceLines.add("")
+  sourceLines
+
+func buildSolverReplaySection(proofReplayStatus, proofReplayMethod,
+    solverReplayValue: string): seq[string] =
+  result.add("theorem initial_state_safe : invariant initialState := by")
+  result.add("  exact base_case")
+  result.add("")
+  result.add("structure SolverReplayArtifact where")
+  result.add("  solver : String")
+  result.add("  status : String")
+  result.add("  replayMethod : String")
+  result.add("  tactics : List String")
+  result.add("  operationalSemantics : List String")
+  result.add("  environmentInputs : List String")
+  result.add("  deriving Repr, DecidableEq")
+  result.add("")
+  result.add("def z3Artifact : SolverReplayArtifact := {")
+  result.add("  solver := " & buildLeanStringLiteral(DefaultSolverCommand) & ",")
+  result.add("  status := " & buildLeanStringLiteral(proofReplayStatus) & ",")
+  result.add("  replayMethod := " & buildLeanStringLiteral(proofReplayMethod) & ",")
+  result.add("  tactics := proofReplayTactics,")
+  result.add("  operationalSemantics := operationalSemantics,")
+  result.add("  environmentInputs := environmentInputs")
+  result.add("}")
+  result.add("")
+  result.add("def solverUnsatReplay : Bool := " & solverReplayValue)
+  result.add("def replayVerified : Prop :=")
+
+
+## Infer Lean Spec.
+proc inferLeanSpec*(
+  modulePath: string;
+  functionName: string;
+  translation: UniversalTranslation;
+  sourceCode: string;
+  activeInvariant: string = "";
+  verificationVerdict: string = "proven_by_induction"
+): LeanSpecInference =
+  let theorem = sanitizeToken(modulePath.replace('/', '_').replace('\\', '_')) & "_" &
+    sanitizeToken(functionName) & "_inferred_safety"
+  let aliasName = buildGoalAliasName(theorem)
+  let assumptions = inferAssumptions(translation, activeInvariant)
+  let loopDepth = inferLoopDepth(translation)
+  let branchDepth = min(inferBranchDepth(translation), 3)
+  var sourceAst = none(PNode)
+  if translation.language.toLowerAscii() == "nim" and sourceCode.len > 0:
+    let parsedAst = parseStringAST(sourceCode)
+    if not parsedAst.isNil:
+      sourceAst = some(parsedAst)
+  let structuredStateName = inferStructuredStateName(sourceCode, translation.language, sourceAst)
+  let stateTypeName = buildStateTypeName(structuredStateName, functionName)
+  let namespaceName = buildLeanNamespace(modulePath, functionName)
+  let environmentInputs = inferEnvironmentInputs(translation, sourceCode, sourceAst)
+  let operationalSemantics = inferOperationalSemantics(translation)
+  let loopControlVariables = inferLoopControlVariables(translation)
+  let rankVariables = inferRankVariables(translation)
+  let internalConstructors = buildInternalStepConstructorNames(operationalSemantics)
+  let stepConstructors = internalConstructors & buildEnvStepConstructorNames(environmentInputs)
+  let proofReplayMethod = "proof_term_rewrite"
+  let proofReplayTactics = buildProofReplayTactics()
+  let strictSpecWarnings = inferStrictSpecWarnings(translation, activeInvariant)
+  # Vacuous invariant & empty SMT2: downstream logic already produces correct
+  # "unverified" result (leanKernelVerified=false, refinementProven=false).
+  # No exception needed - the warnings propagate through the output fields.
+  let solverUnsat = verificationVerdict != "refuted_by_counterexample"
+  let leanKernelVerified = inferLeanKernelVerified(solverUnsat, strictSpecWarnings, proofReplayTactics)
+  let proofReplayVerified = solverUnsat and leanKernelVerified
+  let refinementProven = solverUnsat and proofReplayVerified and strictSpecWarnings.len == 0
+  let soundnessNote = buildSoundnessNote(solverUnsat, leanKernelVerified)
+  let proofReplayStatus =
+    if verificationVerdict == "refuted_by_counterexample": "sat" else: "unsat"
+  let solverReplayValue =
+    if proofReplayVerified: "true" else: "false"
+  let terminationArgument = buildTerminationArgumentLabel(environmentInputs, rankVariables)
+  let minimalProofPath = minimizeProofPath(proofReplayTactics.join("\n"))
+  var sourceLines = buildSpecPreamble(namespaceName, stateTypeName, translation,
+    assumptions, operationalSemantics, environmentInputs, loopControlVariables,
+    rankVariables, strictSpecWarnings, proofReplayTactics, internalConstructors,
+    leanKernelVerified, soundnessNote, activeInvariant, refinementProven)
 
   let generateInductiveProofs = translation.stateSpace.len > 0
 
@@ -203,29 +243,8 @@ proc inferLeanSpec*(
   sourceLines.add("  intro S S' ι hInv hStep")
   sourceLines.add("  exact environment_closure S S' ι hInv hStep")
   sourceLines.add("")
-  sourceLines.add("theorem initial_state_safe : invariant initialState := by")
-  sourceLines.add("  exact base_case")
-  sourceLines.add("")
-  sourceLines.add("structure SolverReplayArtifact where")
-  sourceLines.add("  solver : String")
-  sourceLines.add("  status : String")
-  sourceLines.add("  replayMethod : String")
-  sourceLines.add("  tactics : List String")
-  sourceLines.add("  operationalSemantics : List String")
-  sourceLines.add("  environmentInputs : List String")
-  sourceLines.add("  deriving Repr, DecidableEq")
-  sourceLines.add("")
-  sourceLines.add("def z3Artifact : SolverReplayArtifact := {")
-  sourceLines.add("  solver := " & buildLeanStringLiteral(DefaultSolverCommand) & ",")
-  sourceLines.add("  status := " & buildLeanStringLiteral(proofReplayStatus) & ",")
-  sourceLines.add("  replayMethod := " & buildLeanStringLiteral(proofReplayMethod) & ",")
-  sourceLines.add("  tactics := proofReplayTactics,")
-  sourceLines.add("  operationalSemantics := operationalSemantics,")
-  sourceLines.add("  environmentInputs := environmentInputs")
-  sourceLines.add("}")
-  sourceLines.add("")
-  sourceLines.add("def solverUnsatReplay : Bool := " & solverReplayValue)
-  sourceLines.add("def replayVerified : Prop :=")
+  sourceLines.add(buildSolverReplaySection(proofReplayStatus, proofReplayMethod,
+    solverReplayValue))
   sourceLines.add("  z3Artifact.solver = " & buildLeanStringLiteral(DefaultSolverCommand) & " ∧")
   sourceLines.add("  z3Artifact.status = " & buildLeanStringLiteral(proofReplayStatus) & " ∧")
   sourceLines.add("  z3Artifact.replayMethod = " & buildLeanStringLiteral(proofReplayMethod) & " ∧")
