@@ -217,9 +217,9 @@ func rustStringLiteral(s: string): string {.raises: [].} =
   ## are spliced verbatim otherwise).
   result = "\""
   for c in s:
-    case c
-    of '\\': result.add("\\\\")
-    of '\"': result.add("\\\"")
+    # case-converted: c
+    if c == '\\': result.add("\\\\")
+    elif c == '\"': result.add("\\\"")
     else: result.add(c)
   result.add("\"")
 
@@ -231,10 +231,10 @@ func rustHarnessLiteral(lit: string; isBool: bool): string {.raises: [].} =
   ## Rust bool literal — "" means unplayable (the renderer refuses).
   if not isBool:
     return lit
-  case lit
-  of "0", "false": "false"
-  of "1", "true": "true"
-  else: ""
+  # case-converted: lit
+  if lit in ["0", "false"]: result = "false"
+  elif lit in ["1", "true"]: result = "true"
+  else: result = ""
 
 func renderRustReplayHarness*(subjectSourceAbsPath: string; funcName: string;
                               inputLiterals: seq[string];

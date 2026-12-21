@@ -320,8 +320,8 @@ proc processOneNodeParallelBody(
   let isDisproved = nodeIdStr in ctx[].disprovedNodes
   let preSieveDecision = decidePreSieveNode(
     sieveResult.sieveVerdict, ctx.blockThreshold, isDisproved, isDisproved)
-  case preSieveDecision
-  of psndPreSieved:
+  # case-converted: preSieveDecision
+  if preSieveDecision == psndPreSieved:
     res.nodeReport = OrchestrationNodeReport(
       nodeId: item.nodeId,
       status: orchestrationPreSievedUnverifiable,
@@ -341,7 +341,7 @@ proc processOneNodeParallelBody(
       matchingReq.sourceCode, sieveResult.sieveVerdict)
     res.hasRefactorTrigger = true
     return
-  of psndDisproofTerminal:
+  elif preSieveDecision == psndDisproofTerminal:
     ## P4 disproof carve-out — parallel mirror of the sequential stage-2
     ## vsDisproved terminal: a fatal structural block must not swallow a
     ## P4-promoted, replay-confirmed disproof of an adopted claim (the
@@ -358,7 +358,7 @@ proc processOneNodeParallelBody(
       evidenceLogJson: "UAP failed"
     )
     return
-  of psndProceed:
+  elif preSieveDecision == psndProceed:
     ## VS-1: claim-scoped IR disproof terminal for ADMITTED (non-blocked)
     ## nodes — consumed BEFORE budget/spacer/UAP. `isDisproved` is the SAME
     ## claim-scoped status == vsDisproved membership the decision above
@@ -477,8 +477,8 @@ proc processOneNodeParallelBody(
       evidenceLogJson: "node timeout: " & $res.solverMs & "ms > " & $nodeWallClockTimeoutMs & "ms"
     )
     return
-  case uapOutcome.exitKind
-  of pekSuccess:
+  # case-converted: uapOutcome.exitKind
+  if uapOutcome.exitKind == pekSuccess:
     let uapOutput = uapOutcome.result
     # Circuit breaker weight
     if uapOutput.provenLayer in {plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge, plkUnknown}:
@@ -508,7 +508,7 @@ proc processOneNodeParallelBody(
     res.nodeReport = reportResult.report
     res.certInput = reportResult.certInput
     res.hasCertInput = true
-  of pekFailure:
+  elif uapOutcome.exitKind == pekFailure:
     res.nodeReport = OrchestrationNodeReport(
       nodeId: item.nodeId,
       status: orchestrationProofFailed,

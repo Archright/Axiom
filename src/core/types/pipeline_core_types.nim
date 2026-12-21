@@ -215,12 +215,12 @@ func toJsonNode*[T: object](info: T): JsonNode =
     result[name] = %*value
 
 func toJson*(ah: AnnotatedHit): JsonNode {.raises: [].} =
-  let payloadJson = case ah.hit.kind
-  of vkBufferOverflow: ah.hit.boInfo.toJsonNode()
-  of vkNullPointerDereference: ah.hit.npInfo.toJsonNode()
-  of vkIntegerOverflowUnderflow: ah.hit.ioInfo.toJsonNode()
-  of vkGhostUpdate: ah.hit.guInfo.toJsonNode()
-  of vkDeadlockRaceCondition: ah.hit.dlInfo.toJsonNode()
+  var payloadJson: JsonNode
+  if ah.hit.kind == vkBufferOverflow: payloadJson = ah.hit.boInfo.toJsonNode()
+  elif ah.hit.kind == vkNullPointerDereference: payloadJson = ah.hit.npInfo.toJsonNode()
+  elif ah.hit.kind == vkIntegerOverflowUnderflow: payloadJson = ah.hit.ioInfo.toJsonNode()
+  elif ah.hit.kind == vkGhostUpdate: payloadJson = ah.hit.guInfo.toJsonNode()
+  elif ah.hit.kind == vkDeadlockRaceCondition: payloadJson = ah.hit.dlInfo.toJsonNode()
   %*{
     "kind": $ah.hit.kind,
     "sat": ah.sat,

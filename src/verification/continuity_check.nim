@@ -180,10 +180,10 @@ proc verifyContinuityCert*(observed: MainShape; certPath: string): ContinuityVer
 func continuityVerdictCode*(verdict: ContinuityVerdict): string {.raises: [].} =
   ## Machine reason code for journaling (mirrors the reasonCode convention of
   ## merge-admission / merge-publish records).
-  case verdict
-  of ccPassed: "CC_PASSED"
-  of ccMismatch: "CC_MISMATCH"
-  of ccNoCert: "CC_NO_CERT"
-  of ccError: "CC_ERROR"
+  # case-converted: verdict
+  if verdict == ccPassed: result = "CC_PASSED"
+  elif verdict == ccMismatch: result = "CC_MISMATCH"
+  elif verdict == ccNoCert: result = "CC_NO_CERT"
+  elif verdict == ccError: result = "CC_ERROR"
 
 {.pop.}

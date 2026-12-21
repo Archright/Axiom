@@ -276,19 +276,19 @@ proc proveAxiomNode*(request: AxiomProofRequest): Result[AxiomProofResult, Axiom
     return err(axiomErrSolverUnknown)
 
   let verdict = parseZ3GateVerdict(solverStdout)
-  case verdict
-  of z3GateUnsat:
+  # case-converted: verdict
+  if verdict == z3GateUnsat:
     discard
-  of z3GateSat:
+  elif verdict == z3GateSat:
     return err(axiomErrSolverSatCounterExample)
-  of z3GateVacuousContradiction:
+  elif verdict == z3GateVacuousContradiction:
     return err(axiomErrVacuousContradiction)
-  of z3GateUnknown:
+  elif verdict == z3GateUnknown:
     let tokens = tokenizeLowered(solverStdout)
     if "timeout" in tokens:
       return err(axiomErrSolverTimeout)
     return err(axiomErrSolverUnknown)
-  of z3GateNoStatus:
+  elif verdict == z3GateNoStatus:
     return err(axiomErrSolverParseFailure)
 
   var z3outHash = ""

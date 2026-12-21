@@ -159,16 +159,16 @@ func findTopologyNodeContext*(
   some((metric: metric.get(), symbol: symbol.get()))
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func boundaryKindToInt(k: TopologyBoundaryKind): int {.raises: [].} =
-  case k
-  of topologyBoundaryNone: 0
-  of topologyBoundaryInterface: 1
-  of topologyBoundaryTrivialDiscard: 2
+  # case-converted: k
+  if k == topologyBoundaryNone: result = 0
+  elif k == topologyBoundaryInterface: result = 1
+  elif k == topologyBoundaryTrivialDiscard: result = 2
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func intToBoundaryKind(i: int): TopologyBoundaryKind {.raises: [].} =
-  case i
-  of 1: topologyBoundaryInterface
-  of 2: topologyBoundaryTrivialDiscard
-  else: topologyBoundaryNone
+  # case-converted: i
+  if i == 1: result = topologyBoundaryInterface
+  elif i == 2: result = topologyBoundaryTrivialDiscard
+  else: result = topologyBoundaryNone
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func topologySymbolToJson(sym: TopologySymbol): JsonNode {.raises: [].} =
   %*{

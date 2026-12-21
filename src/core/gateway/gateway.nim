@@ -51,8 +51,8 @@ func gatekeepStateInput*(
 ## Emit Type Constraint As Smt.
 func emitTypeConstraintAsSmt*(c: TypeConstraint): string {.raises: [], axiom: ["(assert (and (= (str.len parts) 0) (= (str.len parts) 1) (= (str.len eqs) 1)))", "parts.length = 0 ∧ parts.length = 1 ∧ eqs.length = 1"].} =
   ## Emit a single type constraint as an SMT-LIB2 assertion.
-  case c.kind
-  of tcRange:
+  # case-converted: c.kind
+  if c.kind == tcRange:
     var parts: seq[string] = @[]
     if c.lowerBound.isSome:
       parts.add("(>= " & c.varName & " " & $c.lowerBound.get() & ")")
@@ -63,11 +63,11 @@ func emitTypeConstraintAsSmt*(c: TypeConstraint): string {.raises: [], axiom: ["
     if parts.len == 1:
       return "(assert " & parts[0] & ")"
     return "(assert (and " & parts.join(" ") & "))"
-  of tcNonEmpty:
+  elif c.kind == tcNonEmpty:
     if c.smtSort == "String":
       return "(assert (> (str.len " & c.varName & ") 0))"
     return "(assert (> (seq.len " & c.varName & ") 0))"
-  of tcLength:
+  elif c.kind == tcLength:
     if c.lowerBound.isSome and c.upperBound.isSome:
       return "(assert (and (>= (seq.len " & c.varName & ") " & $c.lowerBound.get() & ") (<= (seq.len " & c.varName & ") " & $c.upperBound.get() & ")))"
     if c.lowerBound.isSome:
@@ -75,11 +75,11 @@ func emitTypeConstraintAsSmt*(c: TypeConstraint): string {.raises: [], axiom: ["
     if c.upperBound.isSome:
       return "(assert (<= (seq.len " & c.varName & ") " & $c.upperBound.get() & "))"
     return ""
-  of tcRefinement:
+  elif c.kind == tcRefinement:
     if c.refinementExpr.len > 0:
       return "(assert " & c.refinementExpr.replace("$var", c.varName) & ")"
     return ""
-  of tcEnum:
+  elif c.kind == tcEnum:
     if c.allowedValues.len > 0:
       var eqs: seq[string] = @[]
       for v in c.allowedValues:

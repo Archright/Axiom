@@ -84,16 +84,16 @@ func verifyAxiomHash*(axiomId: string; expectedHash: string): bool {.raises: [],
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func axiomMatchesNormalizedShape(axiomId: string; normalized: string): bool {.raises: [], axiom: ["(assert (and (>= (str.len axiomId) 0) (>= (str.len normalized) 0)))", "axiomId.length ≥ 0 ∧ normalized.length ≥ 0"].} =
   let compact = compactAxiomComparison(normalized)
-  case axiomId
-  of "nim.string.len.isNat":
-    compact.contains(".length>=0") and not normalized.contains("seq")
-  of "nim.seq.len.isNat":
-    compact.contains(".length>=0") and
+  # case-converted: axiomId
+  if axiomId == "nim.string.len.isNat":
+    result = compact.contains(".length>=0") and not normalized.contains("seq")
+  elif axiomId == "nim.seq.len.isNat":
+    result = compact.contains(".length>=0") and
       (normalized.contains("seq") or normalized.contains("list"))
-  of "nim.array.len.eqN":
-    compact.contains(".size=")
+  elif axiomId == "nim.array.len.eqN":
+    result = compact.contains(".size=")
   else:
-    false
+    result = false
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func axiomMatchesLeanProposition*(leanProp: string): Option[AxiomMapping] {.raises: [], axiom: ["(assert (and (>= (str.len leanProp) 0) (= (str.len normalized) 0) (>= axiomMappings 0)))", "leanProp.length ≥ 0 ∧ normalized.length = 0 ∧ (axiomMappings ≥ 0)"].} =
   ## Check if a Lean proposition string matches any axiom's proof obligation.
@@ -186,8 +186,8 @@ func getAxiomWeight*(axiomId: string): float {.raises: [], axiom: ["(assert (and
   ## Return the ASI weight for a given axiom.
   ## 0.0 for properties statically guaranteed by the Nim type system.
   ## 1.0 for runtime-meaningful invariants.
-  case axiomId
-  of "nim.string.len.isNat", "nim.seq.len.isNat", "nim.array.len.isNat":
+  # case-converted: axiomId
+  if axiomId in ["nim.string.len.isNat", "nim.seq.len.isNat", "nim.array.len.isNat"]:
     return 0.0
   else:
     return 1.0

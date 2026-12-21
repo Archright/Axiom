@@ -59,8 +59,7 @@ func parseAppendArgs(args: seq[string]): Result[AppendArgs, string] {.raises: []
   var parsed = AppendArgs(recordPath: "", refName: EvidenceCasRefName)
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--ref":
+    if args[i] == "--ref":
       if i + 1 >= args.len: return err("--ref requires a ref name")
       parsed.refName = args[i + 1]; inc i
     else:
@@ -141,8 +140,7 @@ func parseLookupArgs(args: seq[string]): Result[LookupArgs, string] {.raises: []
   var parsed = LookupArgs(evidenceKey: "", refName: EvidenceCasRefName)
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--ref":
+    if args[i] == "--ref":
       if i + 1 >= args.len: return err("--ref requires a ref name")
       parsed.refName = args[i + 1]; inc i
     else:
@@ -200,11 +198,10 @@ proc runEvidenceCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [Axi
   if args.len == 0 or args[0] == "--help" or args[0] == "-h":
     echo "Usage: ax evidence [ledger-append|ledger-lookup] [args...]"
     return 0
-  case args[0]
-  of "ledger-append":
-    runLedgerAppendCli(args[1 .. ^1])
-  of "ledger-lookup":
-    runLedgerLookupCli(args[1 .. ^1])
+  if args[0] == "ledger-append":
+    result = runLedgerAppendCli(args[1 .. ^1])
+  elif args[0] == "ledger-lookup":
+    result = runLedgerLookupCli(args[1 .. ^1])
   else:
     echo "Usage: ax evidence [ledger-append|ledger-lookup] [args...]"
-    1
+    result = 1

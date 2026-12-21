@@ -74,19 +74,19 @@ func mapClassToAbortScope*(class: ErrorClass): AbortScope {.noSideEffect.} =
   ## ecLogic = node-level problem (invariant inconsistency) → Local Abort
   ## ecSystem = system-level problem (filesystem/memory) → Global Abort
   ## ecTransient/ecRateLimited/ecValidation = retryable → No Abort
-  case class
-  of ecLogic: asLocal
-  of ecSystem: asGlobal
-  of ecTransient, ecRateLimited, ecValidation: asNone
+  # case-converted: class
+  if class == ecLogic: result = asLocal
+  elif class == ecSystem: result = asGlobal
+  elif class in {ecTransient, ecRateLimited, ecValidation}: result = asNone
 
 func mapClassToAction*(class: ErrorClass): RecoveryAction {.noSideEffect.} =
   ## Map ErrorClass to default RecoveryAction.
-  case class
-  of ecTransient: raRetry
-  of ecRateLimited: raRetry
-  of ecValidation: raRetryWithDegradedPrompt
-  of ecLogic: raLocalAbort
-  of ecSystem: raGlobalAbort
+  # case-converted: class
+  if class == ecTransient: result = raRetry
+  elif class == ecRateLimited: result = raRetry
+  elif class == ecValidation: result = raRetryWithDegradedPrompt
+  elif class == ecLogic: result = raLocalAbort
+  elif class == ecSystem: result = raGlobalAbort
 
 func determineRecovery*(
   class: ErrorClass;

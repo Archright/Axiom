@@ -89,9 +89,9 @@ func parseVerifiedSetBits(n: JsonNode): seq[uint64] {.raises: [].} =
     return @[]
   var words: seq[uint64]
   for item in n.items:
-    case item.kind
-    of JInt: words.add(uint64(item.getInt()))
-    of JString:
+    # case-converted: item.kind
+    if item.kind == JInt: words.add(uint64(item.getInt()))
+    elif item.kind == JString:
       try:
         words.add(uint64(parseBiggestUInt(item.getStr())))
       except ValueError:
@@ -193,20 +193,20 @@ proc runShadowCli*(args: seq[string]): int =
     return 1
 
   let cmd = args[0]
-  case cmd
-  of "run":
+  # case-converted: cmd
+  if cmd == "run":
     return shadowRun(args[1 .. ^1])
-  of "compare":
+  elif cmd == "compare":
     if args.len < 3:
       logInfo("shadow_cli", "Usage: ax shadow compare <file_a> <file_b>")
       return 1
     return shadowCompare(args[1], args[2])
-  of "digest":
+  elif cmd == "digest":
     if args.len < 3:
       logInfo("shadow_cli", "Usage: ax shadow digest <analysisJson> <proofStateJson>")
       return 1
     return shadowDigest(args[1], args[2])
-  of "compare-digests":
+  elif cmd == "compare-digests":
     if args.len < 3:
       logInfo("shadow_cli", "Usage: ax shadow compare-digests <a.json> <b.json>")
       return 1

@@ -70,12 +70,12 @@ func chcBuildInternalError*(diag: string): ChcBuildResult {.raises: [].} =
 
 func chcBuildMessage*(r: ChcBuildResult): string {.raises: [].} =
   ## Human-readable description of a non-success result ("" for success).
-  case r.kind
-  of cbSuccess: ""
-  of cbNotApplicable: "not-applicable:" & $r.notApplicableReason
-  of cbUnsupported: "unsupported:" & $r.unsupportedReason
-  of cbInvalidModel: "invalid-model:" & r.diagnostics.join(";")
-  of cbObligationMismatch: "obligation-mismatch: input obligation count does not match output property count"
-  of cbInternalError: "internal-error:" & r.errorDiagnostics.join(";")
+  # case-converted: r.kind
+  if r.kind == cbSuccess: result = ""
+  elif r.kind == cbNotApplicable: result = "not-applicable:" & $r.notApplicableReason
+  elif r.kind == cbUnsupported: result = "unsupported:" & $r.unsupportedReason
+  elif r.kind == cbInvalidModel: result = "invalid-model:" & r.diagnostics.join(";")
+  elif r.kind == cbObligationMismatch: result = "obligation-mismatch: input obligation count does not match output property count"
+  elif r.kind == cbInternalError: result = "internal-error:" & r.errorDiagnostics.join(";")
 
 {.pop.}

@@ -116,17 +116,17 @@ proc resolveExplicitVersion(opts: ReleaseOptions; tag: string; lastV: SemVer;
     logError("release_cli",
       "ax release: requested " & opts.requested & " is not greater than last tag " & tag)
     return ("", 2)
-  case dr.outcome
-  of doBadTag:
+  # case-converted: dr.outcome
+  if dr.outcome == doBadTag:
     logError("release_cli",
       "ax release: last tag '" & tag & "' is not a valid semver")
     return ("", 2)
-  of doNoBump:
+  elif dr.outcome == doNoBump:
     logError("release_cli",
       "ax release: no release-worthy commits since " & tag &
       " — refusing explicit " & opts.requested & " without a derived bump")
     return ("", 3)
-  of doOk:
+  elif dr.outcome == doOk:
     if $dr.version != $requestedV.get():
       if not opts.acceptNonDerived:
         logError("release_cli",
@@ -144,20 +144,20 @@ proc resolveVersion(opts: ReleaseOptions; tag: string; lastV: SemVer;
     axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if opts.hasRequested:
     return resolveExplicitVersion(opts, tag, lastV, dr)
-  case dr.outcome
-  of doBadTag:
+  # case-converted: dr.outcome
+  if dr.outcome == doBadTag:
     logError("release_cli",
       "ax release: last tag '" & tag & "' is not a valid semver")
-    ("", 2)
-  of doNoBump:
+    result = ("", 2)
+  elif dr.outcome == doNoBump:
     if opts.dryRun:
       stderr.writeLine("no-bump")
     else:
       logError("release_cli",
         "ax release: no release-worthy commits since " & tag)
-    ("", 3)
-  of doOk:
-    (dr.version.withPrefix(), 0)
+    result = ("", 3)
+  elif dr.outcome == doOk:
+    result = (dr.version.withPrefix(), 0)
 
 proc runGitCommand(cmd: string): tuple[output: string, exitCode: int] {.
     axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =

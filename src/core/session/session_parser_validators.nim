@@ -119,16 +119,15 @@ func parse4(s: string; pos: int): int {.inline, axiom: ["(assert (and (>= (str.l
 func isLeapYear(year: int): bool {.inline, axiom: ["(assert (and (and (>= year -9223372036854775808) (<= year 9223372036854775807))))", "year ≥ -9223372036854775808 ∧ year ≤ 9223372036854775807"].} =
   result = year mod 400 == 0 or (year mod 4 == 0 and year mod 100 != 0)
 func daysInMonth(year: int; month: int): int {.inline, axiom: ["(assert (and 1 3 5 7 8 10 12 4 6 9 11 2))", "1 ∧ 3 ∧ 5 ∧ 7 ∧ 8 ∧ 10 ∧ 12 ∧ 4 ∧ 6 ∧ 9 ∧ 11 ∧ 2"].} =
-  result = case month
-  of 1, 3, 5, 7, 8, 10, 12:
-    31
-  of 4, 6, 9, 11:
-    30
-  of 2:
-    if isLeapYear(year): 29
-    else: 28
+  if month in {1, 3, 5, 7, 8, 10, 12}:
+    result = 31
+  elif month in {4, 6, 9, 11}:
+    result = 30
+  elif month == 2:
+    if isLeapYear(year): result = 29
+    else: result = 28
   else:
-    0
+    result = 0
 
 ## I Valid Iso Date.
   ## axiom-smt: (assert (and (>= (str.len s) 0)))
@@ -148,11 +147,7 @@ func isValidIsoDate*(s: string): bool {.axiomOpaque.} =
 
 ## I Valid Schema Version.
 func isValidSchemaVersion*(s: string): bool {.inline, axiom: ["(assert (and (>= (str.len s) 0)))", "s.length ≥ 0"].} =
-  result = case s
-  of axiomSessionV1:
-    true
-  else:
-    false
+  result = (s == axiomSessionV1)
 func isAlphaNum(c: char): bool {.inline, axiom: ["(assert (and (>= depth 0)))", "depth >= 0"].} =
   result = c >= '0' and c <= '9' or c >= 'a' and c <= 'z' or c >= 'A' and c <= 'Z'
 func isMimeTokenChar(c: char): bool {.inline, axiom: ["(assert (and (>= depth 0)))", "depth >= 0"].} =

@@ -75,19 +75,19 @@ func deriveVerdict*(status: VerificationStatus; reason: ReasonKind;
   introduced = "v34").} =
   var coercedReason = reason
   var coercedStatus = status
-  case status
-  of vsProved:
+  # case-converted: status
+  if status == vsProved:
     if reason != rkNone:
       coercedReason = rkNone
-  of vsDisproved:
+  elif status == vsDisproved:
     if reason notin {rkCandidateCounterexample, rkNone}:
       coercedReason = rkCandidateCounterexample
-  of vsNoObligation:
+  elif status == vsNoObligation:
     ## rkNoObligation (legacy) and rkNoApplicableObligation (P5 formal) both
     ## coerce to rkNoObligation for backward compat.  The distinction is
     ## preserved in the ObligationVerdictInfo.kind field downstream.
     coercedReason = rkNoObligation
-  of vsInconclusive:
+  elif status == vsInconclusive:
     if reason == rkNone:
       coercedReason = rkEvidenceRejected
   VerificationResult(

@@ -23,17 +23,17 @@ type
 ## This is the ONLY place that maps CliOutcome → int.
 ## Exit code 4 is reserved for NOT_CURRENT: valid artifact but not current product truth.
 func exitCode*(o: CliOutcome): int {.raises: [].} =
-  case o
-  of CliOutcome.SUCCESS:
-    0
-  of CliOutcome.NOT_CURRENT:
-    4  # valid artifact, not current product truth — not a failure
-  of CliOutcome.VERIFICATION_FAILURE:
-    1
-  of CliOutcome.INTERNAL_ERROR:
-    2
-  of CliOutcome.INVALID_INPUT:
-    3
+  # case-converted: o
+  if o == CliOutcome.SUCCESS:
+    result = 0
+  elif o == CliOutcome.NOT_CURRENT:
+    result = 4  # valid artifact, not current product truth -- not a failure
+  elif o == CliOutcome.VERIFICATION_FAILURE:
+    result = 1
+  elif o == CliOutcome.INTERNAL_ERROR:
+    result = 2
+  elif o == CliOutcome.INVALID_INPUT:
+    result = 3
 
 ## cliOutcomeForRun — the exit projection of one run decision.
 ## The decision (core/utils/decision_algebra.projectRunOutcome) keeps the

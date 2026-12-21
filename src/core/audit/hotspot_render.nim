@@ -15,18 +15,18 @@ type
     rfTTY, rfMarkdown, rfJson
 
 func tierEmoji*(tier: HotspotTier): string =
-  case tier
-  of htCritical: "🔴"
-  of htHigh: "🟠"
-  of htMedium: "🟡"
-  of htLow: "🟢"
+  # case-converted: tier
+  if tier == htCritical: result = "\u{1F534}"
+  elif tier == htHigh: result = "\u{1F7E0}"
+  elif tier == htMedium: result = "\u{1F7E1}"
+  elif tier == htLow: result = "\u{1F7E2}"
 
 func tierLabel*(tier: HotspotTier): string =
-  case tier
-  of htCritical: "Critical (no test)"
-  of htHigh: "High (SAD<5%)"
-  of htMedium: "Medium (SAD<15%)"
-  of htLow: "Low (SAD≥15%)"
+  # case-converted: tier
+  if tier == htCritical: result = "Critical (no test)"
+  elif tier == htHigh: result = "High (SAD<5%)"
+  elif tier == htMedium: result = "Medium (SAD<15%)"
+  elif tier == htLow: result = "Low (SAD\u{2265}15%)"
 
 func renderMarkdown*(queue: seq[HotspotEntry]; sinceDays: int): string =
   result = "# Hotspot Burn-down Queue\n\n"

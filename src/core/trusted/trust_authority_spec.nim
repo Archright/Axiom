@@ -95,18 +95,18 @@ const trustRelevantDerivedStates*: seq[TrustAuthorityState] = @[
 # Persistence authority classification (I7-1 durable effect class)
 # ---------------------------------------------------------------------------
 func persistenceAuthorityOf*(state: TrustAuthorityState): PersistenceAuthority {.inline.} =
-  case state
-  of stVerifiedClaim, stAttestation, stPromotionRecord, stJournal:
-    paAuthoritative
-  of stCertificate:
-    paDerived
+  # case-converted: state
+  if state in {stVerifiedClaim, stAttestation, stPromotionRecord, stJournal}:
+    result = paAuthoritative
+  elif state == stCertificate:
+    result = paDerived
 
 func decisionInfluenceOf*(state: TrustAuthorityState): DecisionInfluence {.inline.} =
-  case state
-  of stCertificate:
-    diTrustRelevant
-  of stVerifiedClaim, stAttestation, stPromotionRecord, stJournal:
-    diTrustRelevant
+  # case-converted: state
+  if state == stCertificate:
+    result = diTrustRelevant
+  elif state in {stVerifiedClaim, stAttestation, stPromotionRecord, stJournal}:
+    result = diTrustRelevant
   # transient / cache / sandbox states are not part of this axis; they default
   # to diNone via their owning class (see durableEffectClassOf).
 
@@ -114,13 +114,13 @@ func durableEffectClassOf*(kind: string): DurableEffectClass {.inline.} =
   ## Map a named persistence-effect family onto its durable-effect class.
   ## `kind` is one of the closed-world classification labels produced by the
   ## I7 persistence-effect detector. Unknown labels fail closed (I7-1).
-  case kind
-  of "transient": decTransient
-  of "sandbox":   decSandbox
-  of "cache":     decCache
-  of "derived":   decDerived
-  of "authoritative": decAuthoritative
-  else: decUnknown
+  # case-converted: kind
+  if kind == "transient": result = decTransient
+  elif kind == "sandbox": result = decSandbox
+  elif kind == "cache": result = decCache
+  elif kind == "derived": result = decDerived
+  elif kind == "authoritative": result = decAuthoritative
+  else: result = decUnknown
 
 func isAuthoritativeEffect*(c: DurableEffectClass): bool {.inline.} =
   c == decAuthoritative

@@ -184,10 +184,10 @@ func classifyCommit*(subject: string; body: string = ""): BumpKind =
     return bkNone
   if breaking:
     return bkMajor
-  case token
-  of "feat": bkMinor
-  of "fix", "perf": bkPatch
-  else: bkNone
+  # case-converted: token
+  if token == "feat": result = bkMinor
+  elif token in ["fix", "perf"]: result = bkPatch
+  else: result = bkNone
 
 func maxBump*(kinds: openArray[BumpKind]): BumpKind =
   result = bkNone
@@ -196,11 +196,11 @@ func maxBump*(kinds: openArray[BumpKind]): BumpKind =
       result = k
 
 func bump*(v: SemVer; kind: BumpKind): SemVer =
-  case kind
-  of bkMajor: SemVer(major: v.major + 1, minor: 0, patch: 0)
-  of bkMinor: SemVer(major: v.major, minor: v.minor + 1, patch: 0)
-  of bkPatch: SemVer(major: v.major, minor: v.minor, patch: v.patch + 1)
-  of bkNone: v
+  # case-converted: kind
+  if kind == bkMajor: result = SemVer(major: v.major + 1, minor: 0, patch: 0)
+  elif kind == bkMinor: result = SemVer(major: v.major, minor: v.minor + 1, patch: 0)
+  elif kind == bkPatch: result = SemVer(major: v.major, minor: v.minor, patch: v.patch + 1)
+  elif kind == bkNone: result = v
 
 type
   DeriveOutcome* = enum
