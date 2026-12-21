@@ -470,6 +470,15 @@ func jsonRuntimeMeta(report: OrchestrationReport; finalState: SorterState): Json
     "hotspotLabel": verifyWorkflowLabelFromNodeId(finalState, report.executionStats.hotspotNodeId)
   }
 
+func verificationSuccessRate(verified, inductiveValid, failed, vacuous,
+    timedOut, blocked: int): float {.raises: [].} =
+  ## #985: soft truth (inductiveValid) stays in the DENOMINATOR while the
+  ## verified numerator is hard-only, so demoting a soft-truth candidate can
+  ## never inflate the ratio.
+  let denom = verified + inductiveValid + failed + vacuous + timedOut + blocked
+  if denom <= 0:
+    return 0.0
+  initAsiRatio(verified.float / float(denom)).get(defaultAsiRatio()).toFloat
 
 func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFunctions: int = 0): JsonNode {.raises: [CatchableError].} =
   let finalState = report.finalState
@@ -552,7 +561,8 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
       else:
         tierCounts[nodeReport.assuranceTier] = 1
     nodeReports.add(jsonNodeReport(nodeReport, finalState))
-  let verifiedCount = int(computeVerified(rawVerified, inductiveValidCount, vacuousCount))
+  # HARD truth only (#985): soft truth never enters the verified numerator.
+  let verifiedCount = int(computeVerified(rawVerified, inductiveValidCount, vacuousCount, includeInductiveValid = false))
   let nodeExecutionStats = jsonNodeExecutionStats(report, finalState)
   let depthExecutionStats = jsonDepthExecutionStats(report, finalState)
   ## R7 determinism: wall-clock timing values are separated from
@@ -571,7 +581,7 @@ func jsonFromOrchestrationReport*(report: OrchestrationReport; totalSourceFuncti
       "cacheHitCount": report.executionStats.cacheHitCount,
       "solverInvocationCount": report.executionStats.solverInvocationCount,
       "totalSourceFunctions": totalSourceFunctions,
-      "verificationSuccessRate": if verifiedCount + failedCount + vacuousCount + timeoutCount + blockedCount > 0: initAsiRatio(verifiedCount.float / float(verifiedCount + failedCount + vacuousCount + timeoutCount + blockedCount)).get(defaultAsiRatio()).toFloat else: 0.0,
+      "verificationSuccessRate": verificationSuccessRate(verifiedCount, inductiveValidCount, failedCount, vacuousCount, timeoutCount, blockedCount),
       "preSieved": preSievedCount,
       "classifiedNodes": classifiedNodes,
       "tierCounts": %*{

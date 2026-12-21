@@ -133,7 +133,7 @@ import verification/extraction_provenance
 import verification/rust_input_contract
   # fileSha256Hex + rustToolchainIdentityToken/validate — the §6c v2
   # measurement primitives (cli→verification has existing precedent)
-import verification/rust_extraction_agreement  # leanOleanPreflightReason (lane preflight)
+import verification/rust_extraction_agreement  # leanOleanPreflightReason (lane preflight); rustF64IsFinitePredicate (v1.9 spec is_finite)
 import verification/ledger_side_ref  # liveLedgerTransport / localGitLedgerTransport / LedgerTransport
 import verification/llbc_to_canonical
   # RustFileTableRejection — the structured producer rejection facts;
@@ -264,9 +264,13 @@ func specIdent(name: string; env: seq[SpecTypeEnvEntry];
 
 proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                  resultTy: RustType): SpecParseResult {.raises: [].} =
-  ## primary := ident | true | false | non-negative-integer | "(" specOr ")"
+  ## primary := ident | is_finite "(" specOr ")" | true | false |
+  ##            non-negative-integer | "(" specOr ")"
   ## The grammar is CLOSED: no operators beyond the lane's spec family, no
-  ## negative literals, no calls. Anything else is an explicit not-ok.
+  ## negative literals, no user function calls. The ONE predicate call is the
+  ## v1.9 `is_finite(<f64 term>)` (issue #984), lowered to the exact IEEE-754
+  ## exponent-bits test rustF64IsFinitePredicate. Anything else is an
+  ## explicit not-ok.
   while pos < s.len and s[pos] in {' ', '\t'}: inc pos
   if pos >= s.len:
     return SpecParseResult(ok: false, reason: "spec 'post' ended where a term was expected")
@@ -299,11 +303,30 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     let start = pos
     inc pos
     while pos < s.len and isSpecIdentChar(s[pos]): inc pos
-    return specIdent(s[start ..< pos], env, resultTy)
+    let name = s[start ..< pos]
+    if name == "is_finite":
+      var p = pos
+      while p < s.len and s[p] in {' ', '\t'}: inc p
+      if p < s.len and s[p] == '(':
+        pos = p + 1
+        let arg = specOr(s, pos, env, resultTy)
+        if not arg.ok: return arg
+        while pos < s.len and s[pos] in {' ', '\t'}: inc pos
+        if pos >= s.len or s[pos] != ')':
+          return SpecParseResult(ok: false, reason:
+            "spec 'post' is_finite(...) expected ')' - outside the closed grammar")
+        inc pos
+        if arg.sort.kind != rtyFloat:
+          return SpecParseResult(ok: false, reason:
+            "spec 'post' is_finite(...) requires an f64 operand - outside the closed grammar")
+        return SpecParseResult(ok: true,
+          expr: rustF64IsFinitePredicate(arg.expr),
+          sort: rustBoolType(), isProp: true, reason: "")
+    return specIdent(name, env, resultTy)
   SpecParseResult(ok: false, reason:
     "spec 'post' character '" & c & "' is outside the closed grammar " &
-    "(identifiers, non-negative integer literals, '+', '==', '!=', '<', " &
-    "'<=', '>', '>=', '!', '&&', '||', parentheses)")
+    "(identifiers, non-negative integer literals, is_finite(...), '+', " &
+    "'==', '!=', '<', '<=', '>', '>=', '!', '&&', '||', parentheses)")
 
 proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                   resultTy: RustType): SpecParseResult {.raises: [].} =
@@ -452,7 +475,9 @@ proc parseClosedSpecPost*(text: string; env: seq[SpecTypeEnvEntry];
   ## The CLOSED spec-post parser: `disjunction`. Builds the lane's IRExpr
   ## family: "result"/params -> irVar(BV64), "+" -> irAdd, "==" -> irEq,
   ## "!=" -> irNot(irEq), "<" -> boLt, "<=" -> boLe, ">" -> boGt,
-  ## ">=" -> boGe, "!" -> irNot, "&&" -> boAnd, "||" -> boOr, true/false -> 1/0. Bool typing is
+  ## ">=" -> boGe, "!" -> irNot, "&&" -> boAnd, "||" -> boOr, true/false -> 1/0,
+  ## is_finite(<f64 term>) -> rustF64IsFinitePredicate (v1.9, issue #984).
+  ## Bool typing is
   ## explicit (sort + isProp) so `result == (ch == 34 || …)` lowers to
   ## `result == ite(prop, 1, 0)` — the SAME embed the body derivation uses.
   ## Exactly the specAddAdd shape and the v1.3 bool-expression shape; anything

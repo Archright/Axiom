@@ -209,7 +209,7 @@ proc updateManifestForPromotion*(canonicalDir, candidatePath, irHash: string; ca
   except CatchableError:
     return false
 
-proc promotionDeepVerifyCallback(cert: JsonNode; certPath: string): bool {.nimcall, raises: [].} =
+func promotionDeepVerifyCallback(cert: JsonNode; certPath: string): bool {.nimcall, raises: [].} =
   ## Minimal deep-verify callback for promotion gate.
   ## Checks fingerprint validity and sourceHash presence.
   ## Full isDeepVerified is injected at the call site (DIP).

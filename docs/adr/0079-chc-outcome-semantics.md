@@ -63,3 +63,73 @@ while the assert-false `(check-sat)` form has `sat = inductive model exists`.
 - Regression tests live in `tests/unit/test_chc_pipeline_preservation.nim`
   (allowlisted A18 companion): bare `error` emission, four-outcome parsing,
   and fail-closed legacy cache handling.
+
+## Amendment A1: independent certificate validation and hard-only accounting (2026-12-22)
+
+**Status:** Accepted. Second hardening slice for #985. No public verdict
+authority, gate, or trust tier is added or changed.
+
+### Decision
+
+1. A CHC `(query error)` `unsat` is solver-safe only. It is promoted to an
+   obligation-level (soft-truth) proof only when the pinned solver printed a
+   certificate after the verdict AND the three plain-SMT obligations
+   (initiation, consecution, safety) are independently discharged over the
+   lowered model by `EvidenceValidator`.
+2. `parseChcCertificate` (in the closure member `src/verification/solver_adapter.nim`)
+   is narrow and fail-closed. It distinguishes `cckAbsent` from `cckRejected`
+   and accepts only a bare `true` or a single `forall` defining the `state`
+   relation as `(= (state args...) BODY)` / `(=> (state args...) BODY)` with a
+   `:weight` annotation. Binder names are alpha-renamed positionally onto the
+   lowered model state names. Nested `let`/quantifier/lambda bodies, multi-relation
+   `and` certificates, proof terms, arity mismatch, and `(error ...)` streams
+   are rejected. Absent and rejected certificates both fail closed to
+   `rkEvidenceRejected`.
+3. The two CHC branches request `:fp.print_certificate` for `(query ...)`
+   scripts. The previous `chcInductiveProvedVerdict()` soft-truth authority is
+   removed; a raw CHC verdict is never a proof by itself.
+4. Model-fidelity gate: `loopTransitionFaithful` admits only a counted `for`
+   loop with a single loop variable and non-nil step. `lowerLoopToTransition`
+   projects only `loopVars[0] := loopStep` and never reads `loopBody`, so a
+   `while` loop (no-op transition) or a body-assigned accumulator would
+   validate a transition system the program does not have. Those shapes now
+   return an honest non-failure skip (`rkNotEncodable`, `vpBmcSkipped`).
+5. `EvidenceValidator` consecution uses the obligation's own transition index
+   (`conc.transitionIndex`) rather than always `transitions[0]`, and `Proved`
+   additionally requires a non-empty `state` invariant.
+6. Hard-only accounting: `orchestrationInductiveValid` (soft truth) no longer
+   counts as verified or completed in `proof_gate` (`countNodeStatuses`,
+   `kernelScopeVerifiedCount`), the cumulative-VKD numerator, `closure_evaluation`,
+   `request_completeness`, `wf_render` summary, or `run_accounting` summary.
+   The success-rate denominators keep soft-truth units so removing them from
+   the numerator cannot inflate the ratio. `computeVerified` keeps its default
+   and callers opt out explicitly (`includeInductiveValid = false`).
+
+### Known limitations (not fixed in this slice)
+
+- The CHC encoder (`buildChcFromLoop`) uses unsigned BV comparisons while the
+  obligation builder uses signed `bvslt`/`bvsge`. A certificate validated against
+  the obligation model therefore does not prove the CHC encoder's signedness
+  matches the kernel transition formula. `transition_formula_builder` and the
+  golden test are unchanged.
+- A trivial `true` certificate discharges initiation and consecution vacuously;
+  only the exit-state obligation (PO3) is a real independent check for that
+  certificate. It remains soft truth and never reaches kernel acceptance,
+  `certGreen`, or the canonical VKD numerator.
+- The pre-push gate in `src/cli/axiom_engine.nim` still calls
+  `computeVerified(rawVerified, inductiveCount, vacuousCount)` with the default
+  `includeInductiveValid = true`. It only records via `GateReporter` and does
+  not affect process exit; left unchanged to keep gates invariant. Tracked as a
+  residual reporting leak.
+- Loop/recursion/error-propagation capability is out of scope; safety and
+  termination proofs stay separate.
+
+### Evidence
+
+- Regression tests live in `tests/unit/test_chc_pipeline_preservation.nim`
+  (allowlisted A18 companion): certificate normalization cases, absent vs
+  rejected, model-fidelity gate, while-true skip, and the real-pipeline soft
+  truth verdict with `summary.verified == 0`.
+- Accounting regression cases live in `tests/gateway/proof_gate_cumulative_test.nim`,
+  `tests/unit/closure_evaluation_test.nim`, `tests/unit/request_oracle_full_test.nim`,
+  and `tests/unit/phase_x10_accounting_test.nim`.
