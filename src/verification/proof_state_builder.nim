@@ -33,7 +33,7 @@ proc isEmpiricalCertificateNode(cert: JsonNode): bool {.raises: [].} =
     cert.getOrDefault("kind").getStr("") == "empirical" and
     not cert.getOrDefault("pbt").isNil and cert.getOrDefault("pbt").kind != JNull
 
-proc statusToProofState(status: string): string {.raises: [].} =
+func statusToProofState(status: string): string {.raises: [].} =
   let normalized = status.toLowerAscii()
   case normalized
   of "certpseudoverified": "pseudo_verified"
@@ -49,7 +49,7 @@ proc statusToProofState(status: string): string {.raises: [].} =
   of "pending": "unattempted"
   else: "unverifiable"
 
-proc statusToCertStatus(status: string): CertificateStatus {.raises: [].} =
+func statusToCertStatus(status: string): CertificateStatus {.raises: [].} =
   let normalized = status.toLowerAscii()
   case normalized
   of "certgreen": certGreen
@@ -66,7 +66,7 @@ proc statusToCertStatus(status: string): CertificateStatus {.raises: [].} =
   of "pending": certPending
   else: certRed
 
-proc hydrateCertificateClaim(
+func hydrateCertificateClaim(
   repoRoot: string; commitId: CommitId; evidenceId: string; claimNode: JsonNode
 ): tuple[entry: JsonNode; certificate: FunctionCertificate] {.raises: [].} =
   let modulePath = claimNode.getOrDefault("modulePath").getStr("")
