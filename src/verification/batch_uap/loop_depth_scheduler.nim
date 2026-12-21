@@ -594,10 +594,10 @@ proc reclassifyCertNoObligation*(
 ## depth level concurrently via createThread workers + a shared Channel.
 ## Results are merged deterministically (sorted by node order) into the shared
 ## report.  Falls back to a sequential loop when workerCount <= 1.
-proc filterParallelDepthPendingItems(
+func filterParallelDepthPendingItems(
     report: var OrchestrationReport; depthItems: seq[SorterWorkItem];
     requests: seq[OrchestrationProofRequest];
-    requestMap: Table[SorterNodeId, OrchestrationProofRequest]): seq[SorterWorkItem] =
+    requestMap: Table[SorterNodeId, OrchestrationProofRequest]): seq[SorterWorkItem] {.raises: [].} =
   # Filter items: skip already-verified, check budget, find requests
   # Build HashSet once for O(1) "already verified" lookups (was O(N²))
   var verifiedIds: HashSet[string]
