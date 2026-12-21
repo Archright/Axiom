@@ -732,6 +732,71 @@ proc allResolved*(projections: seq[ReferenceCertProjection]): bool {.raises: [].
     if proj.outcome != rpoResolved: return false
   result = true
 
+proc classifyBoundJournalCandidates(
+    boundCommits: seq[BoundJournalCommit];
+    currentSource: string;
+    currentStagedHash: string;
+    projectRoot: string
+): tuple[valid: seq[ValidJournalCandidate];
+          bindingFailures: int;
+          closureFailures: int] {.
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  var validCandidates: seq[ValidJournalCandidate]
+  var bindingFailureCount = 0
+  var closureFailureCount = 0
+  for bound in boundCommits:
+    let candidate = bound.commit
+    let commitId = bound.commitId
+
+    # Parse the candidate claim for field access (parse failure is a binding
+    # failure, never silently dropped and never reported as AMBIGUOUS).
+    var candidateClaim: JsonNode
+    try:
+      candidateClaim = parseJson(candidate.claim)
+    except CatchableError:
+      inc bindingFailureCount
+      continue
+    if candidateClaim.isNil or candidateClaim.kind != JObject:
+      inc bindingFailureCount
+      continue
+
+    # NC1 re-check: candidate.sourceHash must match current source snapshot.
+    let candidateSourceHash = candidateClaim.getOrDefault("sourceHash").getStr("")
+    if currentSource.len == 0 or currentStagedHash.len == 0 or
+        candidateSourceHash.len == 0 or
+        candidateSourceHash != currentStagedHash:
+      inc bindingFailureCount
+      continue
+
+    # NC3 Binding Chain: the candidate's recorded RecordLocator (trustCommitId)
+    # must resolve to the journal commit we are projecting from. If the claim
+    # records a different commit id than the one that actually carries it, the
+    # binding chain is inconsistent -> binding failure. Empty is tolerated
+    # (some v1/v2 records carry no explicit trustCommitId; the found commit is
+    # the de-facto RecordLocator).
+    let recordedTrustCommitId = candidateClaim.getOrDefault("trustCommitId").getStr("")
+    if recordedTrustCommitId.len > 0 and recordedTrustCommitId != commitId:
+      inc bindingFailureCount
+      continue
+
+    # NC2 Closure: the candidate must pass the trust closure. Inject
+    # trustCommitId on a projection-time copy so the journal binding resolves
+    # (mirrors reconstructCanonicalBytes). verifyCertificateClosureNode is the
+    # shared in-memory implementation behind verifyCertificateClosure: same
+    # closure semantics, no temp-file path and no cleanup that could fail.
+    var closureNode = candidateClaim.copy()
+    closureNode["trustCommitId"] = newJString(commitId)
+    let closure = verifyCertificateClosureNode(
+      closureNode, "journal:" & commitId, projectRoot)
+    if closure.status != ccsPass:
+      inc closureFailureCount
+      continue
+
+    validCandidates.add ValidJournalCandidate(
+      bound: bound, claim: candidateClaim)
+  result = (valid: validCandidates, bindingFailures: bindingFailureCount,
+            closureFailures: closureFailureCount)
+
 proc projectReferenceCertificate*(
   trackedCertPath: string;
   journalBaseDir: string;
@@ -860,59 +925,11 @@ proc projectReferenceCertificate*(
   #        • parse failure/non-object, NC1 re-check failure, or NC3 recorded
   #          trustCommitId mismatch → binding failure;
   #        • NC2 closure status != ccsPass → invalid-current-certificate failure.
-  var validCandidates: seq[ValidJournalCandidate]
-  var bindingFailureCount = 0
-  var closureFailureCount = 0
-  for bound in boundCommits:
-    let candidate = bound.commit
-    let commitId = bound.commitId
-
-    # Parse the candidate claim for field access (parse failure is a binding
-    # failure, never silently dropped and never reported as AMBIGUOUS).
-    var candidateClaim: JsonNode
-    try:
-      candidateClaim = parseJson(candidate.claim)
-    except CatchableError:
-      inc bindingFailureCount
-      continue
-    if candidateClaim.isNil or candidateClaim.kind != JObject:
-      inc bindingFailureCount
-      continue
-
-    # NC1 re-check: candidate.sourceHash must match current source snapshot.
-    let candidateSourceHash = candidateClaim.getOrDefault("sourceHash").getStr("")
-    if currentSource.len == 0 or currentStagedHash.len == 0 or
-        candidateSourceHash.len == 0 or
-        candidateSourceHash != currentStagedHash:
-      inc bindingFailureCount
-      continue
-
-    # NC3 Binding Chain: the candidate's recorded RecordLocator (trustCommitId)
-    # must resolve to the journal commit we are projecting from. If the claim
-    # records a different commit id than the one that actually carries it, the
-    # binding chain is inconsistent → binding failure. Empty is tolerated
-    # (some v1/v2 records carry no explicit trustCommitId; the found commit is
-    # the de-facto RecordLocator).
-    let recordedTrustCommitId = candidateClaim.getOrDefault("trustCommitId").getStr("")
-    if recordedTrustCommitId.len > 0 and recordedTrustCommitId != commitId:
-      inc bindingFailureCount
-      continue
-
-    # NC2 Closure: the candidate must pass the trust closure. Inject
-    # trustCommitId on a projection-time copy so the journal binding resolves
-    # (mirrors reconstructCanonicalBytes). verifyCertificateClosureNode is the
-    # shared in-memory implementation behind verifyCertificateClosure: same
-    # closure semantics, no temp-file path and no cleanup that could fail.
-    var closureNode = candidateClaim.copy()
-    closureNode["trustCommitId"] = newJString(commitId)
-    let closure = verifyCertificateClosureNode(
-      closureNode, "journal:" & commitId, projectRoot)
-    if closure.status != ccsPass:
-      inc closureFailureCount
-      continue
-
-    validCandidates.add ValidJournalCandidate(
-      bound: bound, claim: candidateClaim)
+  let classification = classifyBoundJournalCandidates(
+    boundCommits, currentSource, currentStagedHash, projectRoot)
+  let validCandidates = classification.valid
+  let bindingFailureCount = classification.bindingFailures
+  let closureFailureCount = classification.closureFailures
 
   # 10. Outcome from the pre-classified valid candidate set.
   if validCandidates.len == 1:
@@ -1009,6 +1026,8 @@ type
     counted*: int                       ## |symbols with exactly one distinct eligible claim|
     verdicts*: seq[JournalVkdSymbolVerdict]  ## one per journaled full-cert identity (sorted)
     journalSnapshotSize*: int           ## fixed-snapshot commit count (diagnostics)
+
+  JournalVkdCandidate = tuple[commitId: string; claim: JsonNode]
 
 func currentJournalToolchainPin*(): JsonNode {.raises: [].} =
   ## The current pinned toolchain identity, in the certificate
@@ -1275,6 +1294,82 @@ proc verifyJournalClaimClosure*(
     certNode, "journal:" & commitId, projectRoot)
   result = closure.status == ccsPass
 
+proc resolveJournalVkdSymbolVerdict(
+    admission: var JournalVkdAdmission;
+    symbol: string;
+    eligible: seq[JournalVkdCandidate];
+    scope: KernelScopeInfo;
+    projectRoot: string) {.
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if eligible.len == 0:
+    admission.verdicts.add(JournalVkdSymbolVerdict(
+      symbol: symbol, outcome: jvNoCurrentEvidence))
+    return
+
+  # Dedup eligible records by FUNCTION-LEVEL evidence key (step 7). The
+  # stored v3 identity binds the whole-repo subject tree merkle root, so a
+  # re-verification after an unrelated commit yields the same evidence under
+  # a different identityDigest. Ambiguity means different EVIDENCE, not
+  # different tree snapshots: keys > 1 -> UNKNOWN; one key -> count once.
+  var uniqueCandidates: seq[JournalVkdCandidate]
+  var seenKeys: seq[string]
+  var seenIdentities: seq[string]
+  for cand in eligible:
+    let identity = cand.claim.getOrDefault("identityDigest").getStr("")
+    if identity.len == 0:
+      continue  # a full-cert claim without identityDigest cannot be trusted
+    let key = journalEvidenceKeyStrict(cand.claim)
+    if key.len == 0:
+      continue
+    # Keep EVERY record for admission: the same evidence may be recorded by
+    # a verification commit and a promotion commit, and only one of them is
+    # signed for its own commit id. Distinct keys decide ambiguity.
+    uniqueCandidates.add(cand)
+    if key notin seenKeys:
+      seenKeys.add(key)
+      seenIdentities.add(identity)
+
+  if seenKeys.len > 1:
+    admission.verdicts.add(JournalVkdSymbolVerdict(
+      symbol: symbol, outcome: jvAmbiguous,
+      variantCount: seenKeys.len, identityDigests: seenIdentities.sorted()))
+    return
+  if seenKeys.len == 0:
+    # Every eligible claim lacked identityDigest/semantic key - no
+    # deduplicatable, trustworthy identity -> not current evidence.
+    admission.verdicts.add(JournalVkdSymbolVerdict(
+      symbol: symbol, outcome: jvNoCurrentEvidence))
+    return
+
+  # One distinct EVIDENCE key may have several journal records: the
+  # verification commit and the promotion commit carrying the same claim.
+  # Closure reconstructs a claim under the RECORD's commit id, so only the
+  # record the claim was signed for validates (a promotion record's claim
+  # still names the verification commit). Count the symbol when ANY record
+  # for this evidence passes the v1 closure AND the canonical VKD admission
+  # predicate; if none does, the evidence is not current (fail-closed).
+  let first = uniqueCandidates[0]
+  let entry = RuntimeAxiomEntry(
+    name: first.claim.getOrDefault("functionName").getStr(""),
+    sourcePath: first.claim.getOrDefault("modulePath").getStr(""),
+    isKernel: true,
+    irHash: first.claim.getOrDefault("irHash").getStr(""))
+  var admitted = false
+  for cand in uniqueCandidates:
+    var certNode = cand.claim
+    if verifyJournalClaimClosure(certNode, cand.commitId, projectRoot) and
+       proof_integrity.isVkdAdmissible(certNode, entry, scope, certificate_verifier.isDeepVerified) == proof_integrity.varAdmit:
+      admission.counted += 1
+      admission.verdicts.add(JournalVkdSymbolVerdict(
+        symbol: symbol, outcome: jvCounted,
+        commitId: cand.commitId,
+        identityDigest: cand.claim.getOrDefault("identityDigest").getStr("")))
+      admitted = true
+      break
+  if not admitted:
+    admission.verdicts.add(JournalVkdSymbolVerdict(
+      symbol: symbol, outcome: jvNoCurrentEvidence))
+
 proc computeJournalVkdAdmission*(
   journalBaseDir: string;
   scope: KernelScopeInfo;
@@ -1320,9 +1415,7 @@ proc computeJournalVkdAdmission*(
 
   # ── Single pass over the fixed snapshot: collect full-cert claims and
   #    quarantine bindings.
-  type
-    Candidate = tuple[commitId: string; claim: JsonNode]
-  var candidatesBySymbol = initTable[string, seq[Candidate]]()
+  var candidatesBySymbol = initTable[string, seq[JournalVkdCandidate]]()
   var quarantineSourceHashes = initTable[string, seq[string]]()
 
   for cid in snapshotIds:
@@ -1424,7 +1517,7 @@ proc computeJournalVkdAdmission*(
         break
     var strictCtx: StrictCompletenessContext
     var strictCtxMeasured = false
-    var eligible: seq[Candidate]
+    var eligible: seq[JournalVkdCandidate]
     for (cid, claim) in allCandidates:
       let strict = isStrictContractClaim(claim)
       if not strict and (strictMode or symbolHasStrictGeneration):
@@ -1450,74 +1543,7 @@ proc computeJournalVkdAdmission*(
           continue
       eligible.add((cid, claim))
 
-    if eligible.len == 0:
-      admission.verdicts.add(JournalVkdSymbolVerdict(
-        symbol: symbol, outcome: jvNoCurrentEvidence))
-      continue
-
-    # Dedup eligible records by FUNCTION-LEVEL evidence key (step 7). The
-    # stored v3 identity binds the whole-repo subject tree merkle root, so a
-    # re-verification after an unrelated commit yields the same evidence under
-    # a different identityDigest. Ambiguity means different EVIDENCE, not
-    # different tree snapshots: keys > 1 → UNKNOWN; one key → count once.
-    var uniqueCandidates: seq[Candidate]
-    var seenKeys: seq[string]
-    var seenIdentities: seq[string]
-    for cand in eligible:
-      let identity = cand.claim.getOrDefault("identityDigest").getStr("")
-      if identity.len == 0:
-        continue  # a full-cert claim without identityDigest cannot be trusted
-      let key = journalEvidenceKeyStrict(cand.claim)
-      if key.len == 0:
-        continue
-      # Keep EVERY record for admission: the same evidence may be recorded by
-      # a verification commit and a promotion commit, and only one of them is
-      # signed for its own commit id. Distinct keys decide ambiguity.
-      uniqueCandidates.add(cand)
-      if key notin seenKeys:
-        seenKeys.add(key)
-        seenIdentities.add(identity)
-
-    if seenKeys.len > 1:
-      admission.verdicts.add(JournalVkdSymbolVerdict(
-        symbol: symbol, outcome: jvAmbiguous,
-        variantCount: seenKeys.len, identityDigests: seenIdentities.sorted()))
-      continue
-    if seenKeys.len == 0:
-      # Every eligible claim lacked identityDigest/semantic key — no
-      # deduplicatable, trustworthy identity → not current evidence.
-      admission.verdicts.add(JournalVkdSymbolVerdict(
-        symbol: symbol, outcome: jvNoCurrentEvidence))
-      continue
-
-    # One distinct EVIDENCE key may have several journal records: the
-    # verification commit and the promotion commit carrying the same claim.
-    # Closure reconstructs a claim under the RECORD's commit id, so only the
-    # record the claim was signed for validates (a promotion record's claim
-    # still names the verification commit). Count the symbol when ANY record
-    # for this evidence passes the v1 closure AND the canonical VKD admission
-    # predicate; if none does, the evidence is not current (fail-closed).
-    let first = uniqueCandidates[0]
-    let entry = RuntimeAxiomEntry(
-      name: first.claim.getOrDefault("functionName").getStr(""),
-      sourcePath: first.claim.getOrDefault("modulePath").getStr(""),
-      isKernel: true,
-      irHash: first.claim.getOrDefault("irHash").getStr(""))
-    var admitted = false
-    for cand in uniqueCandidates:
-      var certNode = cand.claim
-      if verifyJournalClaimClosure(certNode, cand.commitId, projectRoot) and
-         proof_integrity.isVkdAdmissible(certNode, entry, scope, certificate_verifier.isDeepVerified) == proof_integrity.varAdmit:
-        admission.counted += 1
-        admission.verdicts.add(JournalVkdSymbolVerdict(
-          symbol: symbol, outcome: jvCounted,
-          commitId: cand.commitId,
-          identityDigest: cand.claim.getOrDefault("identityDigest").getStr("")))
-        admitted = true
-        break
-    if not admitted:
-      admission.verdicts.add(JournalVkdSymbolVerdict(
-        symbol: symbol, outcome: jvNoCurrentEvidence))
+    resolveJournalVkdSymbolVerdict(admission, symbol, eligible, scope, projectRoot)
 
   ok(admission)
 
