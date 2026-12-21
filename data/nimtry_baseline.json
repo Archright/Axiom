@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T02:34:51+09:00",
-  "total_violations": 105,
-  "unique_identities": 101,
+  "created": "2026-12-22T03:04:25+09:00",
+  "total_violations": 103,
+  "unique_identities": 99,
   "by_severity": {
-    "warning": 90,
+    "warning": 88,
     "error": 15
   },
   "violations": [
@@ -1078,42 +1078,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/cert_promotion.nim:212 function promoteToCanonical spans 171 effective SLOC (max 150)"
-    },
-    {
-      "id": "7391c80a4efa0e28c3567f4a2a27aa0c2ddbe7c0d0ece5314805ce5b9a7e6281",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/cert_reconcile.nim",
-      "subject": "function:computeJournalVkdAdmission@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 198.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/cert_reconcile.nim:1278 function computeJournalVkdAdmission spans 198 effective SLOC (max 150)"
-    },
-    {
-      "id": "539abea0cf08272eb9092098084fd303bc27759d9b5f335e983b75f01c1a07f1",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/cert_reconcile.nim",
-      "subject": "function:projectReferenceCertificate@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 187.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/cert_reconcile.nim:735 function projectReferenceCertificate spans 187 effective SLOC (max 150)"
     },
     {
       "id": "9d2a355a380621203d6c7c6d8d4e3c2aadfa1ff1255d237af7bcfdb089a9e9eb",
