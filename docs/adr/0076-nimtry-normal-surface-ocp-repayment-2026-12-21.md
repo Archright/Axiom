@@ -34,7 +34,7 @@ at 22):
      validators and manifest canonicalization to
      `src/core/debt/debt_identity_digest.nim`.
 
-2. `soc-surface-area` function SLOC limits (7 functions split into helpers):
+2. The batch also splits seven long functions into smaller helper functions to clear the `soc-surface-area` SLOC limit.
    - `src/core/trusted/import_parser.nim` (`parseImports`)
    - `src/core/utils/skreport_comparison.nim` (`compareSkReports`, split along
      its identity/structure/reason axes)
@@ -46,9 +46,7 @@ at 22):
      (`exportEvidenceBundle`)
    - `src/verification/orchestrator/healing_orchestrator.nim`
      (`runSelfTest`)
-   - `src/infrastructure/gate_signing/smtlib2_parser.nim` (`parseSmtLib2`
-     rewritten as a state-indexed handler registry, which also clears its OCP
-     finding).
+   - `src/infrastructure/gate_signing/smtlib2_parser.nim` (`parseSmtLib2`) is rewritten as a handler registry indexed by parser state, which also clears its OCP finding.
 
 3. Remaining product `solid-ocp` case chains:
    - `src/cli/evidence_bundle_cli.nim`, `src/cli/gate_admin.nim`,

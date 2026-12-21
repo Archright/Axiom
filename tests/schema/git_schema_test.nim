@@ -146,7 +146,7 @@ func makeMergeConflictData*(): MergeResult {.raises: [].} =
   MergeResult(
     conflict: true,
     conflictFiles: @["src/main.nim", "tests/unit_test.nim", "README.md"],
-    failedCommand: "git merge feature/new-api"
+    failedCommand: "git merge feature/new-feature"
   )
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func makeNoConflictData*(): MergeResult {.raises: [].} =
@@ -201,9 +201,9 @@ func makeRepositoryFixture*(): Repository {.raises: [].} =
   ## Standard Repository fixture with merge conflict in progress.
   Repository(
     localState: LocalState(
-      currentBranch: "feature/new-api",
+      currentBranch: "feature/new-feature",
       mergedBranches: @["main"],
-      activeBranches: @["main", "feature/new-api", "hotfix/urgent"]
+      activeBranches: @["main", "feature/new-feature", "hotfix/urgent"]
     ),
     gitRoot: "/home/user/project",
     autoPush: false,
@@ -216,7 +216,7 @@ func makeGitConflictError*(): GitError {.raises: [].} =
   GitError(
     kind: gitErrMergeConflict,
     message: "CONFLICT (content): Merge conflict in src/main.nim",
-    command: "git merge feature/new-api",
+    command: "git merge feature/new-feature",
     exitCode: 1
   )
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
@@ -264,7 +264,7 @@ suite "GitError object":
     let err = makeGitConflictError()
     check err.kind == gitErrMergeConflict
     check err.message == "CONFLICT (content): Merge conflict in src/main.nim"
-    check err.command == "git merge feature/new-api"
+    check err.command == "git merge feature/new-feature"
     check err.exitCode == 1
 
   test "makeGitTimeoutError fixture fields":
@@ -347,7 +347,7 @@ suite "MergeResult":
     check mr.conflict == true
     check mr.conflictFiles.len == 3
     check "src/main.nim" in mr.conflictFiles
-    check mr.failedCommand == "git merge feature/new-api"
+    check mr.failedCommand == "git merge feature/new-feature"
 
   test "makeNoConflictData fixture":
     let mr = makeNoConflictData()
@@ -408,7 +408,7 @@ suite "LocalState":
     let ls = repo.localState
     let node = toJson(ls)
     let restored = localStateFromJson(node)
-    check restored.currentBranch == "feature/new-api"
+    check restored.currentBranch == "feature/new-feature"
     check restored.mergedBranches == @["main"]
     check restored.activeBranches.len == 3
     check "hotfix/urgent" in restored.activeBranches
@@ -424,7 +424,7 @@ suite "Repository":
     check repo.autoPush == false
     check repo.workspace == "/home/user/project"
     check repo.ciWorkspace == "/home/user/project/.ci-workspace"
-    check repo.localState.currentBranch == "feature/new-api"
+    check repo.localState.currentBranch == "feature/new-feature"
 
   test "Repository JSON roundtrip":
     let original = makeRepositoryFixture()
@@ -567,7 +567,7 @@ suite "Full conflict scenario integration":
 
     # 6. Repository snapshot
     let repo = makeRepositoryFixture()
-    check repo.localState.currentBranch == "feature/new-api"
+    check repo.localState.currentBranch == "feature/new-feature"
 
     # 7. All types serialize to JSON without error
     let payload = %*{
