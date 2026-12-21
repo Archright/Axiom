@@ -90,13 +90,13 @@ existing identity is improved but remains anchored:
   `tests/cli/test_merge_admission_candidate.nim` signature-drift compile
   failure and `tests/unit/test_sidecar_binding.nim` missing local `ircheck`
   reference-extractor failure reproduce on the unchanged n12 base.
-- `./bin/quality_gate_runner --full-tree`: PASS (562 violations, all at or
+- `./bin/quality_gate_runner --full-tree`: PASS (561 violations, all at or
   below frozen baseline).
 - `make nimtry-baseline-check`: OK (83 violations, 79 identities, version 3).
 - `./bin/nimtry src/`: PASS (83 violations, 79 identities, 15 errors,
   68 warnings).
-- `./bin/decision_binding_checker`: PASS (the ratchet measured 249 files and
-  643 reasons, which is below the permitted limit of 252 files and 673 reasons).
+- `./bin/decision_binding_checker`: PASS (the ratchet measured 250 files and
+  645 reasons, which is below the permitted limit of 252 files and 673 reasons).
 - `./bin/hermetic_build`: PASS (all hermetic pre-build checks passed;
   type registry metadata unchanged/idempotent).
 - `make check-arch`: PASS (no architecture violations).
