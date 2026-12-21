@@ -10,8 +10,8 @@ axiomLayer "infrastructure"
 import core/types/refactor_task_types   # RefactorTask, RefactorResult, RefactorStatus, EscalationReason, SieveRuleKind
 import core/types/obligation_evidence   # emptyEvidence, withLayer, leFailedUnknown
 import core/diagnostics/refactoring_engine  # applyRefactoringTemplate
-import core/results                      # Result type for z3ExecPersistent return
-import verification/solver/z3_pool       # z3ExecPersistent (Phase A.4: Z3 model extraction)
+import core/results                      # Result type for z3ExecViaPool return
+import verification/solver/provers       # z3ExecViaPool (Phase A.4: Z3 model extraction)
 
 proc ruleKindToVulnKind*(rule: SieveRuleKind): string {.raises: [].} =
   case rule
@@ -28,10 +28,10 @@ proc executeRefactorTask*(
   of stratStructuralAST:
     let vulnKind = ruleKindToVulnKind(task.dominantRule)
     ## Phase A.4: Provide z3ModelQuery closure for Z3 model extraction.
-    ## Wraps z3ExecPersistent to return raw Z3 output (including counterexample models).
+    ## Wraps z3ExecViaPool to return raw Z3 output (including counterexample models).
     let z3ModelQuery = proc(query: string): string {.closure, gcsafe, raises: [CatchableError].} =
       var cd, td: string
-      let res = z3ExecPersistent(query, timeoutMs = 30_000,
+      let res = z3ExecViaPool(query, timeoutMs = 30_000,
         canonicalEnvelopeDigest = cd, transportPayloadDigest = td)
       if res.isErr:
         raise newException(CatchableError, res.error())

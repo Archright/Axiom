@@ -8,9 +8,11 @@ import std/strutils
 
 import core/boundary/persona_boundary
 import core/proof/proof_vacuity_gate
+import core/results
 import core/judge/lean_replay
 import core/encoding/smt_to_lean/private/parser
 import personas/legislator_feedback
+import verification/solver/provers
 export persona_boundary
 
 import ../core/trusted/env_access
@@ -416,11 +418,15 @@ proc checkVacuityGate(
       stateVars.add((d.name, d.smtType))
 
   # Layer 3: Z3 Non-Triviality Check (with fallback detection)
+  let z3Runner: VacuityZ3QueryFn = proc(query: string; timeoutMs: int): Result[string, string] {.closure, gcsafe, raises: [].} =
+    var cd, td: string
+    z3ExecViaPool(query, timeoutMs, canonicalEnvelopeDigest = cd, transportPayloadDigest = td)
   let z3Result = verifyNonTrivialityWithFallback(
     invariantClauses = @[artifact.finalInvariant],
     stateVars = stateVars,
     sourceContext = sourceCode,
-    timeoutMs = 5000
+    timeoutMs = 5000,
+    z3Query = z3Runner
   )
 
   # Layer 4: Negative Mutation Test

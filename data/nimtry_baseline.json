@@ -3,12 +3,12 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-21T05:21:27+09:00",
-  "total_violations": 311,
-  "unique_identities": 303,
+  "created": "2026-12-21T11:50:13+09:00",
+  "total_violations": 300,
+  "unique_identities": 295,
   "by_severity": {
     "warning": 269,
-    "error": 42
+    "error": 31
   },
   "violations": [
     {
@@ -2057,108 +2057,6 @@
       "detail": "[solid-forbidden-calls] src/core/gate/gate_to_smt.nim:116:19 calls concrete backend z3ExecPersistent from src/core/gate/gate_to_smt.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
     },
     {
-      "id": "f27d87b9b2d6fd9f2f9d32595e56dfd27577f203a1e058b9de5aa0ab94a6de2f",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/core/proof/proof_vacuity_gate.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/core/proof/proof_vacuity_gate.nim:391:34 calls concrete backend z3ExecPersistent from src/core/proof/proof_vacuity_gate.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "c1b4663f6cac8912696deb0a03005ce9b8c84f4280d224ce5c44d75afff991e6",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/ax_implication.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/verification/ax_implication.nim:82:33 calls concrete backend z3ExecPersistent from src/verification/ax_implication.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "77891f0b232016cdb5aff145396e67b11060dd1f272812030acebc0e128b4cc6",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/ax_tautology.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/verification/ax_tautology.nim:33:31 calls concrete backend z3ExecPersistent from src/verification/ax_tautology.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "bde151dec76d7ed549f40bd1c855e4edd7a0751669cc3bedbaff78910369b105",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[solid-forbidden-calls] src/verification/batch_uap/ir_pipeline_runner.nim:312:31 calls concrete backend z3ExecPersistent from src/verification/batch_uap/ir_pipeline_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "a02f64145dce42e9b102e33b36db28c41050caffee541ef6aad80cfb4dff483d",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/batch_uap/refactor_executor.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/verification/batch_uap/refactor_executor.nim:34:33 calls concrete backend z3ExecPersistent from src/verification/batch_uap/refactor_executor.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "f36c7de0388a0b6831a4ad49885dbbe65c51b360cdf99b12144b13b3d76ce4e5",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/cegar_engine.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/verification/cegar_engine.nim:443:33 calls concrete backend z3ExecPersistent from src/verification/cegar_engine.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
       "id": "319f55ac0a54e7e4989d789ad29b4af5700be2d0dc6417a3baadd4b66138e18f",
       "rule": "SOLID",
       "family": "solid-forbidden-calls",
@@ -2191,40 +2089,6 @@
         "occurrences": 1
       },
       "detail": "[solid-forbidden-calls] src/verification/solver/replay_runner.nim:19:29 calls concrete backend z3ExecPersistent from src/verification/solver/replay_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "2d90d070c07390b4006cb68fd191393ee37b179df343f6a5c0f5ce7205b26a56",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/solver/unsat_core_slicer.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[solid-forbidden-calls] src/verification/solver/unsat_core_slicer.nim:211:34 calls concrete backend z3ExecPersistent from src/verification/solver/unsat_core_slicer.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "5b8dbea3b051bad7a8a8416004eda06e2f8d108368b168ea49621bfc7b365c22",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/spacer_chc_router.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[solid-forbidden-calls] src/verification/spacer_chc_router.nim:480:36 calls concrete backend z3ExecPersistent from src/verification/spacer_chc_router.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
     },
     {
       "id": "2203420c043912178629563ede26b82cb524ce0d5fc5f20ab768f7361ea77d20",

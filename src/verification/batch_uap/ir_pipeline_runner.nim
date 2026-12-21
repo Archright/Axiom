@@ -56,7 +56,7 @@ import core/orchestrator/orchestrator_request_types
 import core/sorter/sorter_core_index_base
 import verification/cross_validation
 import core/results
-import verification/solver/z3_pool
+import verification/solver/provers
 import sieve/trivial_lean_router
 import infrastructure/logging_facade
 import infrastructure/external_ir_materializer
@@ -309,7 +309,7 @@ proc runZ3DecisionScript(smtScript: string; phase: SmtPhase;
     return SolverOutcome(status: sosUnknown)
   try:
     let budget = getBudgetFor(phase)
-    let res = z3ExecPersistent(smtScript, timeoutMs = budget.timeoutMs,
+    let res = z3ExecViaPool(smtScript, timeoutMs = budget.timeoutMs,
       canonicalEnvelopeDigest = canonicalEnvelopeDigest, transportPayloadDigest = transportPayloadDigest)
     if res.isOk:
       let output = res.get()
@@ -322,7 +322,7 @@ proc runZ3DecisionScript(smtScript: string; phase: SmtPhase;
       var evidenceOutput = output
       if status == sosSat and captureSatModel and not smtScript.contains("(get-model)"):
         var modelCanonicalDigest, modelTransportDigest: string
-        let modelRes = z3ExecPersistent(smtScript & '\n' & "(get-model)",
+        let modelRes = z3ExecViaPool(smtScript & '\n' & "(get-model)",
           timeoutMs = budget.timeoutMs,
           canonicalEnvelopeDigest = modelCanonicalDigest,
           transportPayloadDigest = modelTransportDigest)

@@ -28,6 +28,7 @@ import core/sync/sync_utils_process
 import core/types/z3_solver_config
 # axiomIoBoundary
 export prover_types
+export z3_pool
 
 const
   qfFpRlimit* = 500_000  ## QF_FP-specific rlimit budget (stricter than QF_BV's 30M).
@@ -107,6 +108,19 @@ proc proveRaw*(p: Z3PoolProver; query: string; timeoutMs: int): Result[string, s
   var cd2, td2: string
   z3ExecPersistent(query, timeoutMs, desiredWorkers = 1,
     canonicalEnvelopeDigest = cd2, transportPayloadDigest = td2)
+
+proc z3ExecViaPool*(query: string; timeoutMs: int; desiredWorkers: int = 1;
+    enableProofs: bool = false; queryType: string = "unknown"; cegarIters: int = 0;
+    canonicalEnvelopeDigest: var string; transportPayloadDigest: var string):
+    Result[string, string] {.gcsafe, raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  ## Approved full-signature façade over the persistent Z3 pool (RL-14.10).
+  ## Consumers outside the approved-caller list route through this module so the
+  ## concrete backend call stays in a single policy-approved location.
+  z3ExecPersistent(query, timeoutMs, desiredWorkers = desiredWorkers,
+    enableProofs = enableProofs, queryType = queryType, cegarIters = cegarIters,
+    canonicalEnvelopeDigest = canonicalEnvelopeDigest,
+    transportPayloadDigest = transportPayloadDigest)
 
 # ---------------------------------------------------------------------------
 # QF_FP Classification (post-{.pop.} — pure func, no effect constraints)
