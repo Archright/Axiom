@@ -24,9 +24,10 @@ func capped*(n: Positive): QueueLimit =
 func resolve*(limit: QueueLimit; default: Positive = 200): Positive =
   ## Resolve to a concrete positive integer. Never returns 0.
   # case-converted: limit.kind
-  if limit.kind == vbUnlimited:
-    return default
-  return limit.capValue
+  let chosen: Positive =
+    if limit.kind == vbUnlimited: default
+    else: limit.capValue
+  result = chosen
 
 func isUnlimited*(limit: QueueLimit): bool =
   limit.kind == vbUnlimited
