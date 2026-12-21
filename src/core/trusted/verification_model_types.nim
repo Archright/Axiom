@@ -5,6 +5,9 @@ import std/options
 import core/trusted/axiom_pragmas
 import core/trusted/axiom_ir
 import core/trusted/symbol_table_types
+import core/topology/symbol_interning
+export symbol_interning.NodeId, symbol_interning.`==`, symbol_interning.hash,
+  symbol_interning.`$`
 
 type
   LogicalDomain* = enum
@@ -23,8 +26,6 @@ type
     counterName*: string
     lowerBound*: Option[int64]
     upperBound*: Option[int64]
-
-  NodeId* = distinct uint32
 
   CFGNodeKind* = enum
     cnkEntry
@@ -134,8 +135,5 @@ func addAssignment*(update: var ParallelUpdate; symbol: string; expr: IRExpr) =
 
 func addHavoc*(update: var ParallelUpdate; symbol: string) =
   update.havocs.add(symbol)
-
-func `==`*(a, b: NodeId): bool {.borrow.}
-func `$`*(a: NodeId): string {.borrow.}
 
 {.pop.}
