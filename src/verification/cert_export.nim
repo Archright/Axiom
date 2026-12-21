@@ -1650,6 +1650,78 @@ func assessmentObservationBindingsProblem*(assessment, observations: JsonNode): 
         return "supportingObservations." & axis & " observation does not bind the assessment claim"
   ""
 
+# --- Observation reproducibility comparison (contract sections 5.2 and 6) ---
+# Pure projection and axis helper over validated axiom.observation.v1 records.
+# No gate, verdict, CLI surface, or authority is added.
+
+func observationClaimTripleEqual(a, b: JsonNode): bool {.raises: [].} =
+  let ca = a.getOrDefault("claim")
+  let cb = b.getOrDefault("claim")
+  safeStr(ca, "specIdentity") == safeStr(cb, "specIdentity") and
+    safeStr(ca, "propositionDigest") == safeStr(cb, "propositionDigest") and
+    safeStr(ca, "subjectBindingDigest") == safeStr(cb, "subjectBindingDigest")
+
+func observationReproducibilityProjection*(envelope: JsonNode): JsonNode {.raises: [].} =
+  ## Identity-bearing projection for reproducibility comparison (contract
+  ## section 6): schemaVersion, kind, claim, input, toolchain, checker, raw
+  ## kind-specific outcome, and skippedChecks. Excludes observationDigest,
+  ## producer, outputDigest, unavailableReason, nonClaims, timestamps, run IDs,
+  ## hostnames, and producer-local paths. Invalid envelopes return nil.
+  if observationEnvelopeProblem(envelope).len > 0:
+    return nil
+  result = newJObject()
+  for key in ["schemaVersion", "kind", "claim", "input", "toolchain", "checker",
+      "outcome", "skippedChecks"]:
+    result[key] = envelope.getOrDefault(key)
+
+func observationReproducibilityDigest*(envelope: JsonNode): string {.raises: [].} =
+  ## Canonical digest of the reproducibility projection; empty for an invalid
+  ## envelope. Equality of this digest means the identity-bearing projections
+  ## are equal.
+  let projection = observationReproducibilityProjection(envelope)
+  if projection.isNil:
+    return ""
+  "sha256:" & sha256Hex(canonicalJsonString(projection))
+
+func reproducibilityAxisObservation*(first, second: JsonNode;
+    firstRef, secondRef: string): JsonNode {.raises: [].} =
+  ## Derive the reproducibility axis observation from two axiom.observation.v1
+  ## records (contract sections 5.2 and 6). PASS requires two distinct
+  ## fresh-process observed runs of the same claim with equal identity-bearing
+  ## projection. Deterministic divergence is FAIL. Missing, invalid,
+  ## unobserved, non-fresh, skipped, or indistinct evidence is UNKNOWN and can
+  ## never satisfy reproducibility; PASS never implies proofValidity.
+  if first.isNil or second.isNil:
+    return capsuleAxisEvidence("UNKNOWN", ["observation-missing"])
+  if observationEnvelopeProblem(first).len > 0 or
+      observationEnvelopeProblem(second).len > 0:
+    return capsuleAxisEvidence("UNKNOWN", ["observation-invalid"])
+  let firstOutcome = first.getOrDefault("outcome")
+  let secondOutcome = second.getOrDefault("outcome")
+  if not firstOutcome.getOrDefault("observed").getBool(false) or
+      not secondOutcome.getOrDefault("observed").getBool(false):
+    return capsuleAxisEvidence("UNKNOWN", ["observation-unobserved"])
+  if safeStr(first.getOrDefault("producer"), "mode") != "fresh-process" or
+      safeStr(second.getOrDefault("producer"), "mode") != "fresh-process":
+    return capsuleAxisEvidence("UNKNOWN", ["fresh-process-required"])
+  let firstSkipped = first.getOrDefault("skippedChecks")
+  let secondSkipped = second.getOrDefault("skippedChecks")
+  if firstSkipped.isNil or secondSkipped.isNil or
+      firstSkipped.len > 0 or secondSkipped.len > 0:
+    return capsuleAxisEvidence("UNKNOWN", ["mandatory-check-skipped"])
+  if firstRef.len == 0 or secondRef.len == 0 or firstRef == secondRef:
+    return capsuleAxisEvidence("UNKNOWN", ["observation-refs-not-distinct"])
+  if not observationClaimTripleEqual(first, second):
+    return capsuleAxisEvidence("UNKNOWN", ["claim-mismatch"])
+  let firstProjection = observationReproducibilityDigest(first)
+  let secondProjection = observationReproducibilityDigest(second)
+  if firstProjection.len == 0 or secondProjection.len == 0:
+    return capsuleAxisEvidence("UNKNOWN", ["observation-invalid"])
+  if firstProjection == secondProjection:
+    capsuleAxisEvidence("PASS", ["fresh-runs-equal"])
+  else:
+    capsuleAxisEvidence("FAIL", ["deterministic-divergence"])
+
 proc capsuleCertificateSetBindingProblem*(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
