@@ -1482,6 +1482,174 @@ func observationEnvelopeProblem*(envelope: JsonNode): string {.raises: [].} =
     return "observationDigest does not recompute"
   ""
 
+# --- Assessment record validator (observation_envelope_contract.md) ---
+# Consumer-side axiom.assessment.v1 shape and supporting-observation binding
+# checks. Pure data-model validation only: no gate, verdict, CLI surface, or
+# authority is added.
+
+const AssessmentSchema* = "axiom.assessment.v1"
+
+func assessAxisEvidenceProblem(status: string; evidence: JsonNode): string {.raises: [].} =
+  if evidence.isNil or evidence.kind != JArray:
+    return "evidence must be an array"
+  for item in evidence.items:
+    if item.isNil or item.kind != JString or item.getStr("").len == 0:
+      return "evidence entries must be non-empty strings"
+  if status in ["PASS", "FAIL"] and evidence.len == 0:
+    return "evidence must not be empty for " & status
+  ""
+
+func assessAxisObjectProblem(axis: JsonNode; name: string): string {.raises: [].} =
+  if not obsExactKeys(axis, ["status", "evidence"]):
+    return "axes." & name & " must contain exactly status, evidence"
+  let statusNode = axis.getOrDefault("status")
+  if statusNode.isNil or statusNode.kind != JString:
+    return "axes." & name & ".status must be a string"
+  let status = statusNode.getStr("")
+  if status notin ["PASS", "FAIL", "UNKNOWN"]:
+    return "axes." & name & ".status must be PASS, FAIL, or UNKNOWN"
+  let evidenceProblem = assessAxisEvidenceProblem(
+    status, axis.getOrDefault("evidence"))
+  if evidenceProblem.len > 0:
+    return "axes." & name & ": " & evidenceProblem
+  ""
+
+func assessClaimProblem(claim: JsonNode): string {.raises: [].} =
+  if not obsExactKeys(claim, ["specIdentity", "propositionDigest",
+      "subjectBindingDigest"]):
+    return "claim must contain exactly specIdentity, propositionDigest, subjectBindingDigest"
+  if not capsuleHasStr(claim, "specIdentity"):
+    return "claim.specIdentity must be a non-empty string"
+  for key in ["propositionDigest", "subjectBindingDigest"]:
+    if not obsDigestString(claim, key):
+      return "claim." & key & " must be a sha256 digest"
+  ""
+
+func assessSupportingProblem(supporting: JsonNode): string {.raises: [].} =
+  if supporting.isNil or supporting.kind != JObject:
+    return "supportingObservations must be an object"
+  for key, list in supporting.pairs:
+    if key notin CapsuleRequiredAxisOrder:
+      return "supportingObservations contains unknown axis: " & key
+    if list.isNil or list.kind != JArray:
+      return "supportingObservations." & key & " must be an array"
+    for item in list.items:
+      if item.isNil or item.kind != JString or not isCapsuleDigest(item.getStr("")):
+        return "supportingObservations." & key & " entries must be sha256 digests"
+  ""
+
+func assessAxesProblem(axes: JsonNode; overall: string): string {.raises: [].} =
+  if axes.isNil or axes.kind != JObject:
+    return "axes must be an object"
+  var anyFail = false
+  var allPass = true
+  for key, axis in axes.pairs:
+    if key notin CapsuleRequiredAxisOrder:
+      return "axes contains unknown axis: " & key
+    let axisProblem = assessAxisObjectProblem(axis, key)
+    if axisProblem.len > 0: return axisProblem
+    let st = safeStr(axis, "status")
+    if st == "FAIL": anyFail = true
+    if st != "PASS": allPass = false
+  if anyFail and overall != "FAIL":
+    return "axes contain FAIL while status is " & overall
+  if overall == "PASS":
+    if axes.len == 0:
+      return "status PASS requires at least one PASS axis"
+    if not allPass:
+      return "status PASS requires every axis to be PASS"
+  ""
+
+func assessmentRecordProblem*(assessment: JsonNode): string {.raises: [].} =
+  ## Structural validator for axiom.assessment.v1 (contract sections 5 and 6).
+  ## Rejects unknown/missing fields, malformed axis objects, non-sha256
+  ## supporting observation digests, unknown axis names, and contradictory
+  ## status projections. Returns "" only when structurally valid.
+  if assessment.isNil or assessment.kind != JObject:
+    return "assessment is not a JSON object"
+  let allowedKeys = ["schemaVersion", "claim", "supportingObservations", "axes",
+    "status"]
+  for key, _ in assessment.pairs:
+    if key notin allowedKeys:
+      return "assessment contains unknown field: " & key
+  for key in allowedKeys:
+    if not assessment.hasKey(key):
+      return "assessment is missing required field: " & key
+  if safeStr(assessment, "schemaVersion") != AssessmentSchema:
+    return "schemaVersion must be " & AssessmentSchema
+  let claimProblem = assessClaimProblem(assessment.getOrDefault("claim"))
+  if claimProblem.len > 0: return claimProblem
+  let supporting = assessment.getOrDefault("supportingObservations")
+  let supportingProblem = assessSupportingProblem(supporting)
+  if supportingProblem.len > 0: return supportingProblem
+  let axes = assessment.getOrDefault("axes")
+  let statusNode = assessment.getOrDefault("status")
+  if statusNode.isNil or statusNode.kind != JString:
+    return "status must be a string"
+  let overall = statusNode.getStr("")
+  if overall notin ["PASS", "FAIL", "UNKNOWN"]:
+    return "status must be PASS, FAIL, or UNKNOWN"
+  let axesProblem = assessAxesProblem(axes, overall)
+  if axesProblem.len > 0: return axesProblem
+  for key, _ in axes.pairs:
+    if not supporting.hasKey(key):
+      return "supportingObservations is missing axis: " & key
+  ""
+
+func assessmentObservationBindingsProblem*(assessment, observations: JsonNode): string {.raises: [].} =
+  ## Verify every supporting observation digest in an axiom.assessment.v1 record
+  ## resolves to one of the supplied valid axiom.observation.v1 envelopes whose
+  ## claim triple (specIdentity, propositionDigest, subjectBindingDigest) equals
+  ## the assessment claim (contract section 5.1). A non-empty result is
+  ## fail-closed: the affected axis must project to UNKNOWN, never PASS or FAIL.
+  let recordProblem = assessmentRecordProblem(assessment)
+  if recordProblem.len > 0: return "assessment: " & recordProblem
+  if observations.isNil or observations.kind != JArray:
+    return "observations must be an array"
+  var digests: seq[string] = @[]
+  var claims: seq[tuple[spec, prop, subj: string]] = @[]
+  for i in 0 ..< observations.len:
+    let envelope = observations[i]
+    let envProblem = observationEnvelopeProblem(envelope)
+    if envProblem.len > 0:
+      return "observations[" & $i & "]: " & envProblem
+    let digest = safeStr(envelope, "observationDigest")
+    let claim = envelope.getOrDefault("claim")
+    let spec = safeStr(claim, "specIdentity")
+    let prop = safeStr(claim, "propositionDigest")
+    let subj = safeStr(claim, "subjectBindingDigest")
+    var foundAt = -1
+    for j in 0 ..< digests.len:
+      if digests[j] == digest:
+        foundAt = j
+        break
+    if foundAt >= 0:
+      if claims[foundAt].spec != spec or claims[foundAt].prop != prop or
+          claims[foundAt].subj != subj:
+        return "observations[" & $i & "] duplicates a digest with a different claim"
+    else:
+      digests.add(digest)
+      claims.add((spec: spec, prop: prop, subj: subj))
+  let claim = assessment.getOrDefault("claim")
+  let spec = safeStr(claim, "specIdentity")
+  let prop = safeStr(claim, "propositionDigest")
+  let subj = safeStr(claim, "subjectBindingDigest")
+  let supporting = assessment.getOrDefault("supportingObservations")
+  for axis, list in supporting.pairs:
+    for item in list.items:
+      let digest = item.getStr("")
+      var foundAt = -1
+      for j in 0 ..< digests.len:
+        if digests[j] == digest:
+          foundAt = j
+          break
+      if foundAt < 0:
+        return "supportingObservations." & axis & " has an unresolved observation digest: " & digest
+      if claims[foundAt].spec != spec or claims[foundAt].prop != prop or
+          claims[foundAt].subj != subj:
+        return "supportingObservations." & axis & " observation does not bind the assessment claim"
+  ""
+
 proc capsuleCertificateSetBindingProblem*(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
