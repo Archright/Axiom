@@ -63,8 +63,12 @@ func collectClosureState*(
     let nodeIdOpt = nodeIdForSorter(internSnapshot, node.id)
     if nodeIdOpt.isSome and verifiedSet.contains(nodeIdOpt.get()):
       result.verifiedStr.incl(sorterNodeIdString(node.id))
+  # Completion is HARD truth only. `orchestrationInductiveValid` is a
+  # solver-side candidate (soft truth) that no independent certificate
+  # discharge confirmed; treating it as completed made closureComplete true
+  # for work that was never verified (#985).
   result.completed = nodeReports.filterIt(
-    it.status in [orchestrationVerified, orchestrationNoObligation, orchestrationInductiveValid]
+    it.status in [orchestrationVerified, orchestrationNoObligation]
   ).mapIt(RequestId(sorterNodeIdString(it.nodeId)))
 
 # ---------------------------------------------------------------------------

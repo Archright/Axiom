@@ -375,7 +375,7 @@ proc applyRefactoringTemplate*(
         guardResult = pg.checkApplicability(sourceCode, pg.pgPatternFromRefactoring(fallback.get()))
         pattern = fallback.get()
       else:
-        # Plan exhausted — explicit accounting terminal (not silent pass).
+        # Plan exhausted - explicit accounting terminal (not silent pass).
         return RefactorResult(status: rsEscalated, escalateReason: erGuardHardReject,
           contextLog: "strategy plan exhausted after pattern mismatch: " & guardResult.reason,
           evidence: emptyEvidence().withLayer("StructuralAST", leFailedSat))

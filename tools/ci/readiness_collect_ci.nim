@@ -82,10 +82,11 @@
 ##                             -> true (red); cert absent -> null (fail-closed)
 ##     summaryVerifiedIncludesVacuous
 ##                             report summary arithmetic: verified ==
-##                             max(0, statusCounts.verified +
-##                             statusCounts.inductive_valid − vacuousCount)
-##                             (computeVerified demotes vacuous; the sum form
-##                             is the includes-vacuous red state)
+##                             max(0, statusCounts.verified - vacuousCount)
+##                             (computeVerified demotes vacuous and EXCLUDES
+##                             inductive_valid soft truth; any form that folds
+##                             soft truth or vacuous into verified is the red
+##                             state)
 ##     z3VsDualDistinguishable
 ##                             report summary.tierCounts carries separate
 ##                             "z3-verified" and "dual-verified" buckets
@@ -1061,20 +1062,29 @@ when isMainModule:
       let inductive = jInt(statusCounts, "inductive_valid", -1)
       let vacuous = jInt(summary, "vacuousCount", -1)
       if verified >= 0 and rawVerified >= 0 and inductive >= 0 and vacuous >= 0:
-        let demoted = verified == max0(rawVerified + inductive - vacuous)
-        let included = verified == rawVerified + inductive + vacuous
-        if included and not demoted:
-          obs.add(obsBool("summaryVerifiedIncludesVacuous", true, "summary",
-                          "verified == statusCounts.verified + inductive_valid + " &
-                          "vacuousCount — the summary folds vacuous into verified"))
-        elif demoted:
-          # demoted holds (also when vacuous == 0, where both arithmetic forms
-          # coincide and no vacuous proof exists to fold in)
+        # Canonical form: verified == max(0, statusCounts.verified - vacuousCount).
+        # Soft truth (inductive_valid) is EXCLUDED from the verified count
+        # (#985), so any arithmetic window that folds it in is a red state.
+        let hardOnly = verified == max0(rawVerified - vacuous)
+        let foldsSoftTruth = inductive > 0 and
+          (verified == max0(rawVerified + inductive - vacuous) or
+           verified == rawVerified + inductive + vacuous)
+        let foldsVacuous = vacuous > 0 and
+          verified == rawVerified + inductive + vacuous
+        if hardOnly:
           obs.add(obsBool("summaryVerifiedIncludesVacuous", false, "summary",
-                          "verified == max(0, statusCounts.verified + " &
-                          "statusCounts.inductive_valid − vacuousCount) = " &
-                          $max0(rawVerified + inductive - vacuous) &
-                          " (computeVerified demotes vacuous; vacuous=" & $vacuous & ")"))
+                          "verified == max(0, statusCounts.verified - vacuousCount) = " &
+                          $max0(rawVerified - vacuous) &
+                          " (computeVerified demotes vacuous and excludes soft " &
+                          "truth; inductive_valid=" & $inductive & " vacuous=" & $vacuous & ")"))
+        elif foldsSoftTruth or foldsVacuous:
+          obs.add(obsBool("summaryVerifiedIncludesVacuous", true, "summary",
+                          "verified matches " &
+                          $(if foldsSoftTruth: max0(rawVerified + inductive - vacuous)
+                            else: rawVerified + inductive + vacuous) &
+                          " - the summary folds inductive_valid soft truth or " &
+                          "vacuous into verified (inductive=" & $inductive &
+                          " vacuous=" & $vacuous & ")"))
         else:
           obs.add(obsNull("summaryVerifiedIncludesVacuous", "summary",
                           "verified=" & $verified & " matches neither the demoting " &

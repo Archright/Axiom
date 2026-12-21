@@ -1298,9 +1298,10 @@ suite "DEBT#459 cache-hit evidence attribution (REUSED basis)":
     check summary["verified"].getInt() == 1
     check summary["statusCounts"]["verified"].getInt() == 1
     check summary["netVerifiedFunctions"].getInt() == 0
+    # #985: summary.verified is hard-only - soft truth (inductive_valid) is
+    # never in the verified numerator, only the vacuous demotion applies.
     check summary["verified"].getInt() ==
-      max(0, summary["statusCounts"]["verified"].getInt() +
-             summary["statusCounts"]["inductive_valid"].getInt() -
+      max(0, summary["statusCounts"]["verified"].getInt() -
              summary["vacuousCount"].getInt())
 
   test "warm reuse — REUSED conditional: eligible record → PASS(REUSED); count-only → no PASS":

@@ -134,6 +134,48 @@ func irLetRust(name: string; v, body: IRExpr): IRExpr {.raises: [].} =
   IRExpr(kind: irLet, letName: name, letVal: v, letBody: body,
          isCompileTime: false, typ: body.typ)
 
+# IEEE-754 binary64 finiteness (v1.9, issue #984) over the width-64 bit-pattern
+# token. The rtyFloat domain is [0, 2^64-1] (the width-64 type-derived range
+# precondition): the unsigned reading of the IEEE-754-2008 binary64 encoding
+# (bit 63 sign, bits 62..52 exponent, bits 51..0 fraction). A pattern is finite
+# iff the exponent bits are not all ones; the sign bit and the fraction are
+# irrelevant. Over that domain the finite patterns are exactly
+#     x < 0x7FF0000000000000                            (sign 0)
+#     or 0x8000000000000000 <= x < 0xFFF0000000000000   (sign 1)
+# stated with UNSIGNED less-than (boLtU -> bvult in SMT, Int `<` in the Lean
+# token model where 0 <= x < 2^64 makes it exact). `0x8000000000000000 <= x`
+# is `not (x < 0x8000000000000000)`. Linear integer arithmetic only, so the
+# rendered obligation stays inside the closed omega template family.
+const
+  RustF64PosExpAllOnesLo = 0x7FF0000000000000'u64
+    ## lowest non-finite pattern with sign bit 0 (+infinity); < 2^63, so the
+    ## signed-domain IR literal carries it exactly.
+  RustF64SignBit = 0x8000000000000000'u64
+    ## 2^63 - the sign bit; patterns >= this are the negative half.
+  RustF64NegExpAllOnesLo = 0xFFF0000000000000'u64
+    ## lowest non-finite pattern with sign bit 1 (-infinity).
+
+func rustF64IsFinitePredicate*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 finiteness predicate over the bit-pattern token
+  ## `x`: TRUE iff exponent bits 52..62 are NOT all ones. Comparison nodes
+  ## carry typ Bool explicitly (boLtU is a Bool-valued comparison; the generic
+  ## irBinOp helper does not classify boLtU as a comparison), so the SMT
+  ## encoder reads the and/or operands as Bool and emits and/or, never
+  ## bvand/bvor.
+  let boolT = irTypeBool()
+  let posFinite = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+    binRhs: irLit(cast[int64](RustF64PosExpAllOnesLo)))
+  let signClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+    binRhs: irLitU64(RustF64SignBit))
+  let negBelow = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+    binRhs: irLitU64(RustF64NegExpAllOnesLo))
+  let negFinite = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+                   unaryArg: signClear),
+    binRhs: negBelow)
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posFinite,
+         binRhs: negFinite)
+
 func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Operand → IR. Copy and Move are reads of the same value: memory
   ## discipline (borrow/drop order) has NO IR image — both legs decode them
@@ -233,6 +275,9 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
   ## Rvalue → IR + result type.
   ##   Use          → the operand's expression
   ##   BinaryOp(Eq) → irBinOp(boEq, l, r); result bool
+  ##   IsFinite     -> rustF64IsFinitePredicate(operand); result bool (v1.9,
+  ##                  issue #984: the measured f64::is_finite intrinsic call;
+  ##                  operand MUST be an rtyFloat place)
   ##   AddChecked   → irBinOp(boAdd, l, r); result = lhs type. The checked
   ##                  operation form is preserved by the canonical/wire tag;
   ##                  its overflow→Panic edge is the tool-layer failureMode
@@ -267,6 +312,13 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     if not e.ok:
       return (false, nil, e.ty, e.err)
     (true, e.expr, e.ty, "")
+  of rrvIsFinite:
+    let o = operandExpr(env, rv.finiteOperand)
+    if not o.ok: return o
+    if o.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), "is_finite on non-f64 operand " &
+              $o.ty.kind & " outside the closed grammar")
+    (true, rustF64IsFinitePredicate(o.expr), rustBoolType(), "")
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).

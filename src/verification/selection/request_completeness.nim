@@ -139,10 +139,12 @@ func evaluateClosureCompleteness*(
   ## Evaluate whether the verification closure is complete.
   ##
   ## A required request is considered completed when:
-  ## - Its node ended orchestrationVerified (hard truth),
-  ## - orchestrationNoObligation (terminal — no obligation to verify), or
-  ## - orchestrationInductiveValid (soft truth — counts as completed for
-  ##   closure purposes, though kernel scope is not yet confirmed).
+  ## - Its node ended orchestrationVerified (hard truth), or
+  ## - orchestrationNoObligation (terminal - no obligation to verify).
+  ##
+  ## `orchestrationInductiveValid` is soft truth: a solver-side candidate whose
+  ## independent certificate discharge is not established. It is NOT completed
+  ## here (#985) - counting it made closureComplete true for unchecked work.
   ##
   ## A required request is covered by a disposition when validateBasis
   ## returns true for that disposition (evidence-backed, basis-consistent).
@@ -154,7 +156,7 @@ func evaluateClosureCompleteness*(
   var completedIds: HashSet[string] = initHashSet[string]()
   for nr in nodeReports:
     case nr.status
-    of orchestrationVerified, orchestrationNoObligation, orchestrationInductiveValid:
+    of orchestrationVerified, orchestrationNoObligation:
       completedIds.incl(sorterNodeIdString(nr.nodeId))
     else:
       discard
