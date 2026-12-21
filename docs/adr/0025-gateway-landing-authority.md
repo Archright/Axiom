@@ -1841,3 +1841,22 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A32 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A31 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-20. Basis: the owner's session-level authorization on 2026-12-20 to resolve all remaining open Axiom issues autonomously, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A33 (2026-12-22)
+
+**Scope**: finite amendment of A2 (i) for the `#984` v1.9 IEEE-754 `f64::is_finite` capability slice. This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice admits exactly one intrinsic `Call` shape (the measured `core::f64::<impl f64>::is_finite`) on the Rust certified lane end to end: producer, canonical rvalue, wire tag `0x28`, both INV-4 derivation legs, the closed-template obligation renderer, and the spec grammar. The rotation subject edits four trusted-closure members -- `src/verification/llbc_to_canonical.nim` (producer), `src/core/trusted/rust_canonical.nim` (canonical domain SSOT), `src/verification/rust_ast_wire.nim` (wire codec), and `src/verification/obligation/canonical_verification.nim` (renderer) -- and the remaining rust-lane closure members `src/verification/rust_extraction_agreement.nim` and `src/cli/rust_lane_cli.nim`. Already admitted: every one of those closure keys, `config/trusted_writer_set.json` and `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), `src/generated/type_registry_metadata.json` (A6), `docs/spec/rust_certified_subset.md` (A5), `proofs/IR/RustReferenceExtractor.lean` (A5-era proofs companion), `tests/unit/test_llbc_to_canonical.nim` (A5), and `Makefile` (A5).
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following seven paths:
+
+   - `tests/fixtures/rust/axiom_f64_probe/Cargo.lock`, `.../Cargo.toml`, `.../README.md`, `.../axiom.specs.json`, `.../axiom_f64_probe.llbc`, `.../src/lib.rs` (the new measured Charon 0.1.281 fixture, six files, that drives the slice end to end).
+   - `tests/unit/test_rust_f64_is_finite.nim` (the native contract suite: canonical, wire round-trip, both INV-4 legs, the closed-template renderer, real z3 SMT semantics with a negative control, and a real Lean kernel acceptance with a negative control).
+
+2. **Scope bound**: this authorizes seven exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change. No float arithmetic, rounding, float-literal, `is_nan`, or `is_infinite` authority is granted by this registration; those stay fail-closed.
+
+3. **Verification**: the A33 suite in `tests/cli/test_merge_cli.nim` exercises the measured v1.9 delta and rejects same-directory, exact-prefix, and sibling companions with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A33 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A32 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-22. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
