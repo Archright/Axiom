@@ -846,6 +846,166 @@ func isPassingLeanObservation*(o: LeanObservation; leanSource: string): bool {.r
     return false
   o.observed and o.verdict == krPassed
 
+func capsuleAxisEvidence(status: string; evidence: openArray[string]): JsonNode {.raises: [].} =
+  var items = newJArray()
+  for token in evidence:
+    items.add(%token)
+  result = %*{"status": status, "evidence": items}
+
+func capsuleIsLowerHex64(s: string): bool {.raises: [].} =
+  if s.len != 64:
+    return false
+  for c in s:
+    if c notin {'0'..'9', 'a'..'f'}:
+      return false
+  result = true
+
+func parseCapsuleLeanToolchainIdentity(raw: string):
+    tuple[valid: bool, leanVersion: string, checkerSha256: string] {.raises: [].} =
+  ## Parse the one-line Lean observation toolchain identity emitted by
+  ## `leanToolchainIdentity`: `lean:<version>;checker:sha256:<64hex>` or
+  ## `lean:<version>;checker:none|missing|unreadable`.
+  result = (valid: false, leanVersion: "", checkerSha256: "")
+  const prefix = "lean:"
+  const sep = ";checker:"
+  if not raw.startsWith(prefix):
+    return
+  let sepIdx = raw.find(sep)
+  if sepIdx < 0:
+    return
+  let leanVersion = raw[prefix.len ..< sepIdx]
+  let checkerPart = raw[sepIdx + sep.len .. ^1]
+  if leanVersion.len == 0:
+    return
+  var checkerSha = ""
+  if checkerPart.startsWith("sha256:"):
+    let digest = checkerPart["sha256:".len .. ^1]
+    if not capsuleIsLowerHex64(digest):
+      return
+    checkerSha = digest
+  elif checkerPart notin ["none", "missing", "unreadable"]:
+    return
+  result = (valid: true, leanVersion: leanVersion, checkerSha256: checkerSha)
+
+func capsuleContainsVersionToken(haystack, needle: string): bool {.raises: [].} =
+  if needle.len == 0 or haystack.len < needle.len:
+    return false
+  var start = 0
+  while start + needle.len <= haystack.len:
+    let idx = haystack.find(needle, start)
+    if idx < 0:
+      return false
+    let beforeOk = idx == 0 or haystack[idx - 1] in {' ', '\t', '(', ','}
+    let afterIdx = idx + needle.len
+    let afterOk = afterIdx == haystack.len or
+      haystack[afterIdx] in {' ', '\t', ',', ')', ';'}
+    if beforeOk and afterOk:
+      return true
+    start = idx + 1
+  result = false
+
+func capsuleToolchainPinEntry(manifest: JsonNode; name: string):
+    tuple[state: string, entry: JsonNode] {.raises: [].} =
+  ## Locate one `toolchainIdentity` entry by exact name. `state` is one of
+  ## "ok", "missing", "duplicate", or "malformed".
+  result = (state: "malformed", entry: nil)
+  if manifest.isNil or manifest.kind != JObject:
+    return
+  let toolchain = manifest.getOrDefault("toolchainIdentity")
+  if toolchain.isNil or toolchain.kind != JArray:
+    return
+  var found = 0
+  var entry: JsonNode = nil
+  for item in toolchain.items:
+    if item.isNil or item.kind != JObject:
+      return
+    if safeStr(item, "name") == name:
+      found.inc
+      entry = item
+  if found == 0:
+    return (state: "missing", entry: nil)
+  if found > 1:
+    return (state: "duplicate", entry: nil)
+  if safeStr(entry, "version").len == 0 or safeStr(entry, "binarySha256").len == 0:
+    return
+  result = (state: "ok", entry: entry)
+
+func capsuleLeanProofValidityObservation*(o: LeanObservation; leanSource: string;
+    manifest: JsonNode): JsonNode {.raises: [],
+    axiomDecision(id = "DECISION-CAPSULE-LEAN-AXIS-01",
+      reason = "Capsule proofValidity PASS is projected only from a self-consistent fresh Lean observation with allowlisted axioms, plain leanchecker replay, a resolved theorem target, and matching manifest Lean version and leanchecker SHA-256 pins",
+      adr = "docs/spec/evidence_capsule_contract.md",
+      introduced = "v34-capsule-axis").} =
+  ## Derive the capsule `proofValidity` axis observation from a FRESH Lean
+  ## kernel observation and the capsule manifest toolchain pins (contract
+  ## sections 2.1 and 4.3). PASS requires kernel acceptance, allowlisted
+  ## axioms, the mandatory plain leanchecker replay, a resolved theorem
+  ## target, the manifest Lean version pin, and the manifest leanchecker
+  ## SHA-256 pin. Missing or unavailable evidence is UNKNOWN; contradictory or
+  ## mismatched evidence is FAIL. The caller pairs this with
+  ## `capsuleCertificatePropositionProblem` and `capsuleClaimAssessment`.
+  if leanSource.len == 0:
+    return capsuleAxisEvidence("UNKNOWN", ["lean-source-missing"])
+  if not o.observed:
+    return capsuleAxisEvidence("UNKNOWN", ["lean-not-observed"])
+  case o.verdict
+  of krSorry:
+    return capsuleAxisEvidence("FAIL", ["axiom-sorry"])
+  of krAxiomViolation:
+    return capsuleAxisEvidence("FAIL", ["axiom-not-allowlisted"])
+  of krCompileError:
+    return capsuleAxisEvidence("FAIL", ["kernel-rejected"])
+  of krTimeout:
+    return capsuleAxisEvidence("UNKNOWN", ["kernel-timeout"])
+  of krMissingInput:
+    return capsuleAxisEvidence("UNKNOWN", ["kernel-input-missing"])
+  of krInternalError:
+    return capsuleAxisEvidence("UNKNOWN", ["kernel-internal-error"])
+  of krZ3Mismatch, krZ3Error:
+    return capsuleAxisEvidence("FAIL", ["observation-invalid"])
+  of krPassed:
+    discard
+  let pair = KernelObservation(lean: o, z3: Z3Observation(), verificationMode: "lean-only")
+  if kernelObservationValidationError(pair, leanSource, "").len > 0:
+    return capsuleAxisEvidence("FAIL", ["observation-invalid"])
+  if leanCheckerUnavailableMarker in o.skippedChecks:
+    return capsuleAxisEvidence("UNKNOWN", ["leanchecker-unavailable"])
+  let target = leanObservationTarget(leanSource)
+  if target.problem.len > 0 or o.theoremName != target.target:
+    return capsuleAxisEvidence("FAIL", ["theorem-target-mismatch"])
+  let toolchain = parseCapsuleLeanToolchainIdentity(o.toolchainIdentity)
+  if not toolchain.valid:
+    return capsuleAxisEvidence("FAIL", ["toolchain-identity-malformed"])
+  if toolchain.checkerSha256.len == 0:
+    return capsuleAxisEvidence("UNKNOWN", ["checker-pin-missing"])
+  let leanPin = capsuleToolchainPinEntry(manifest, "lean")
+  if leanPin.state == "malformed" or leanPin.state == "duplicate":
+    return capsuleAxisEvidence("FAIL", ["toolchain-pin-malformed"])
+  if leanPin.state != "ok":
+    return capsuleAxisEvidence("UNKNOWN", ["toolchain-pin-missing"])
+  let leanVersion = safeStr(leanPin.entry, "version")
+  if not capsuleContainsVersionToken(toolchain.leanVersion, leanVersion):
+    return capsuleAxisEvidence("FAIL", ["toolchain-lean-version-mismatch"])
+  let checkerPin = capsuleToolchainPinEntry(manifest, "leanchecker")
+  if checkerPin.state == "malformed" or checkerPin.state == "duplicate":
+    return capsuleAxisEvidence("FAIL", ["toolchain-pin-malformed"])
+  if checkerPin.state != "ok":
+    return capsuleAxisEvidence("UNKNOWN", ["toolchain-pin-missing"])
+  let expectedCheckerSha = safeStr(checkerPin.entry, "binarySha256")
+  if expectedCheckerSha != "sha256:" & toolchain.checkerSha256:
+    return capsuleAxisEvidence("FAIL", ["toolchain-checker-digest-mismatch"])
+  capsuleAxisEvidence("PASS",
+    ["kernel-accept", "leanchecker-plain", "axioms-observation"])
+
+func capsuleObservedAxesFromLean*(o: LeanObservation; leanSource: string;
+    manifest: JsonNode): JsonNode {.raises: [].} =
+  ## Build the verifier-recomputed `observedAxes` subset for a fresh Lean
+  ## observation: only the `proofValidity` axis is produced here. The
+  ## reproducibility and provenance axes remain separate observations from
+  ## their own producers before `capsuleClaimAssessment`.
+  result = newJObject()
+  result["proofValidity"] = capsuleLeanProofValidityObservation(o, leanSource, manifest)
+
 func capsuleClaimAssessment*(claim: JsonNode;
                              observedAxes: JsonNode;
                              manifestBinding: JsonNode = nil): JsonNode {.raises: [].} =
