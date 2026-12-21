@@ -1,0 +1,2213 @@
+{
+ "charon_version": "0.1.281",
+ "translated": {
+  "crate_name": "axiom_f64_probe",
+  "options": {
+   "ullbc": false,
+   "precise_drops": false,
+   "mir": null,
+   "rustc_args": [],
+   "targets": [],
+   "sysroot": null,
+   "monomorphize": false,
+   "monomorphize_mut": null,
+   "start_from": [],
+   "start_from_if_exists": [],
+   "start_from_attribute": [],
+   "start_from_pub": false,
+   "include": [],
+   "opaque": [],
+   "exclude": [],
+   "extract_opaque_bodies": false,
+   "translate_all_methods": false,
+   "eager_vtables": false,
+   "duplicate_defaulted_methods": false,
+   "lift_associated_types": [],
+   "hide_marker_traits": false,
+   "hide_allocator": false,
+   "no_doc_comments": false,
+   "remove_unused_clauses": false,
+   "remove_unused_self_clauses": false,
+   "remove_adt_clauses": false,
+   "desugar_drops": false,
+   "resugar_drops": false,
+   "detect_drop_flags": false,
+   "ops_to_function_calls": false,
+   "index_to_function_calls": false,
+   "treat_box_as_builtin": false,
+   "no_gen_tuple_structs": false,
+   "raw_consts": false,
+   "inline_anon_consts": false,
+   "consts": null,
+   "unsized_strings": false,
+   "reconstruct_fallible_operations": false,
+   "reconstruct_panic_calls": false,
+   "reconstruct_asserts": false,
+   "reconstruct_matches": false,
+   "deallocate_all_locals": false,
+   "unbind_item_vars": false,
+   "print_original_ullbc": false,
+   "print_ullbc": false,
+   "print_built_llbc": false,
+   "print_llbc": false,
+   "print_layouts": false,
+   "print_safety": false,
+   "dest_dir": null,
+   "dest_file": null,
+   "no_dedup_serialized_ast": false,
+   "format": null,
+   "run_with_minirust": false,
+   "no_serialize": false,
+   "skip_borrowck": false,
+   "erase_body_lifetimes": false,
+   "no_typecheck": false,
+   "no_normalize": false,
+   "no_reorder_decls": false,
+   "no_compute_layout_guarantees": false,
+   "abort_on_error": false,
+   "error_on_warnings": false,
+   "preset": null
+  },
+  "target_information": [
+   {
+    "key": "x86_64-unknown-linux-gnu",
+    "value": {
+     "target_pointer_size": 8,
+     "is_little_endian": true,
+     "c_enum_smallest_repr_ty": "I32",
+     "primitive_alignments": [
+      {
+       "key": "Bool",
+       "value": 1
+      },
+      {
+       "key": {
+        "Integer": {
+         "Signed": "I8"
+        }
+       },
+       "value": 1
+      },
+      {
+       "key": {
+        "Integer": {
+         "Signed": "I16"
+        }
+       },
+       "value": 2
+      },
+      {
+       "key": {
+        "Integer": {
+         "Signed": "I32"
+        }
+       },
+       "value": 4
+      },
+      {
+       "key": {
+        "Integer": {
+         "Signed": "I64"
+        }
+       },
+       "value": 8
+      },
+      {
+       "key": {
+        "Integer": {
+         "Signed": "I128"
+        }
+       },
+       "value": 16
+      },
+      {
+       "key": {
+        "Integer": {
+         "Signed": "Isize"
+        }
+       },
+       "value": 8
+      },
+      {
+       "key": {
+        "Integer": {
+         "Unsigned": "U8"
+        }
+       },
+       "value": 1
+      },
+      {
+       "key": {
+        "Integer": {
+         "Unsigned": "U16"
+        }
+       },
+       "value": 2
+      },
+      {
+       "key": {
+        "Integer": {
+         "Unsigned": "U32"
+        }
+       },
+       "value": 4
+      },
+      {
+       "key": {
+        "Integer": {
+         "Unsigned": "U64"
+        }
+       },
+       "value": 8
+      },
+      {
+       "key": {
+        "Integer": {
+         "Unsigned": "U128"
+        }
+       },
+       "value": 16
+      },
+      {
+       "key": {
+        "Integer": {
+         "Unsigned": "Usize"
+        }
+       },
+       "value": 8
+      },
+      {
+       "key": {
+        "Float": "F16"
+       },
+       "value": 2
+      },
+      {
+       "key": {
+        "Float": "F32"
+       },
+       "value": 4
+      },
+      {
+       "key": {
+        "Float": "F64"
+       },
+       "value": 8
+      },
+      {
+       "key": {
+        "Float": "F128"
+       },
+       "value": 16
+      },
+      {
+       "key": "Char",
+       "value": 4
+      }
+     ]
+    }
+   }
+  ],
+  "files": [
+   {
+    "id": 0,
+    "name": {
+     "Local": "src/lib.rs"
+    },
+    "crate_name": "axiom_f64_probe",
+    "contents": "pub fn is_finite_f(x: f64) -> bool {\n    x.is_finite()\n}\n\npub fn is_nan_f(x: f64) -> bool {\n    x.is_nan()\n}\n\npub fn is_finite_then_id(x: f64) -> f64 {\n    if x.is_finite() { x } else { 0.0 }\n}\n"
+   },
+   {
+    "id": 1,
+    "name": {
+     "Local": "/rustc/library/core/src/num/f64.rs"
+    },
+    "crate_name": "core",
+    "contents": null
+   },
+   {
+    "id": 2,
+    "name": {
+     "Local": "/rustc/library/core/src/lib.rs"
+    },
+    "crate_name": "core",
+    "contents": null
+   }
+  ],
+  "item_names": [
+   {
+    "key": {
+     "Type": 0
+    },
+    "value": [
+     {
+      "Builtin": [
+       {
+        "Tuple": 0
+       },
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 0
+    },
+    "value": [
+     {
+      "Ident": [
+       "f64_probe",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "is_finite_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 1
+    },
+    "value": [
+     {
+      "Ident": [
+       "f64_probe",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "is_nan_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 2
+    },
+    "value": [
+     {
+      "Ident": [
+       "f64_probe",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "is_finite_then_id",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 3
+    },
+    "value": [
+     {
+      "Ident": [
+       "core",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "f64",
+       0
+      ]
+     },
+     {
+      "Impl": {
+       "Ty": {
+        "params": {
+         "regions": [],
+         "types": [],
+         "const_generics": [],
+         "trait_clauses": [],
+         "regions_outlive": [],
+         "types_outlive": [],
+         "trait_type_constraints": []
+        },
+        "skip_binder": {
+         "Value": [
+          0,
+          {
+           "Scalar": {
+            "Float": "F64"
+           }
+          }
+         ]
+        },
+        "kind": "InherentImplBlock"
+       }
+      }
+     },
+     {
+      "Ident": [
+       "is_finite",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 4
+    },
+    "value": [
+     {
+      "Ident": [
+       "core",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "f64",
+       0
+      ]
+     },
+     {
+      "Impl": {
+       "Ty": {
+        "params": {
+         "regions": [],
+         "types": [],
+         "const_generics": [],
+         "trait_clauses": [],
+         "regions_outlive": [],
+         "types_outlive": [],
+         "trait_type_constraints": []
+        },
+        "skip_binder": {
+         "Deduplicated": 0
+        },
+        "kind": "InherentImplBlock"
+       }
+      }
+     },
+     {
+      "Ident": [
+       "is_nan",
+       0
+      ]
+     }
+    ]
+   }
+  ],
+  "assoc_item_names": [],
+  "short_names": [
+   {
+    "key": {
+     "Fun": 3
+    },
+    "value": [
+     {
+      "Ident": [
+       "is_finite",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 2
+    },
+    "value": [
+     {
+      "Ident": [
+       "is_finite_then_id",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 0
+    },
+    "value": [
+     {
+      "Ident": [
+       "is_finite_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 4
+    },
+    "value": [
+     {
+      "Ident": [
+       "is_nan",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 1
+    },
+    "value": [
+     {
+      "Ident": [
+       "is_nan_f",
+       0
+      ]
+     }
+    ]
+   }
+  ],
+  "type_decls": [
+   null
+  ],
+  "fun_decls": [
+   {
+    "def_id": 0,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "axiom_f64_probe",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "is_finite_f",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 1,
+         "col": 0
+        },
+        "end": {
+         "line": 3,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": "pub fn is_finite_f(x: f64) -> bool {\n    x.is_finite()\n}",
+     "attr_info": {
+      "attributes": [],
+      "inline": null,
+      "rename": null,
+      "public": true
+     },
+     "is_local": true,
+     "started_from": true,
+     "is_extern": false,
+     "opacity": "Transparent",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Value": [
+       1,
+       {
+        "Scalar": "Bool"
+       }
+      ]
+     }
+    },
+    "src": "Normal",
+    "body": {
+     "Structured": {
+      "span": {
+       "Value": [
+        0,
+        {
+         "data": {
+          "file_id": 0,
+          "beg": {
+           "line": 1,
+           "col": 0
+          },
+          "end": {
+           "line": 3,
+           "col": 1
+          }
+         },
+         "generated_from_span": null
+        }
+       ]
+      },
+      "bound_body_regions": 0,
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "span": {
+          "Value": [
+           1,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 1,
+              "col": 30
+             },
+             "end": {
+              "line": 1,
+              "col": 34
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 1
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 1,
+         "name": "x",
+         "span": {
+          "Value": [
+           2,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 1,
+              "col": 19
+             },
+             "end": {
+              "line": 1,
+              "col": 20
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 2,
+         "name": null,
+         "span": {
+          "Value": [
+           3,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 2,
+              "col": 4
+             },
+             "end": {
+              "line": 2,
+              "col": 5
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        }
+       ]
+      },
+      "body": {
+       "span": {
+        "Value": [
+         4,
+         {
+          "data": {
+           "file_id": 0,
+           "beg": {
+            "line": 2,
+            "col": 4
+           },
+           "end": {
+            "line": 3,
+            "col": 1
+           }
+          },
+          "generated_from_span": null
+         }
+        ]
+       },
+       "id": 3,
+       "statements": [
+        {
+         "span": {
+          "Deduplicated": 3
+         },
+         "id": 0,
+         "kind": {
+          "StorageLive": 0
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 3
+         },
+         "id": 1,
+         "kind": {
+          "StorageLive": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 3
+         },
+         "id": 2,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 2
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 1
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           5,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 2,
+              "col": 4
+             },
+             "end": {
+              "line": 2,
+              "col": 17
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 4,
+         "kind": {
+          "Call": {
+           "call": {
+            "func": {
+             "Regular": {
+              "kind": {
+               "Fun": 3
+              },
+              "generics": {
+               "regions": [],
+               "types": [],
+               "const_generics": [],
+               "trait_refs": []
+              }
+             }
+            },
+            "args": [
+             {
+              "Move": {
+               "kind": {
+                "Local": 2
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             }
+            ],
+            "dest": {
+             "kind": {
+              "Local": 0
+             },
+             "ty": {
+              "Deduplicated": 1
+             }
+            },
+            "safety": "Inherit"
+           },
+           "on_unwind": {
+            "span": {
+             "Deduplicated": 0
+            },
+            "id": 0,
+            "statements": [
+             {
+              "span": {
+               "Deduplicated": 0
+              },
+              "id": 3,
+              "kind": "UnwindResume",
+              "comments_before": []
+             }
+            ]
+           }
+          }
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           6,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 2,
+              "col": 16
+             },
+             "end": {
+              "line": 2,
+              "col": 17
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 5,
+         "kind": {
+          "StorageDead": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           7,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 3,
+              "col": 1
+             },
+             "end": {
+              "line": 3,
+              "col": 1
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 6,
+         "kind": "Return",
+         "comments_before": []
+        }
+       ]
+      },
+      "comments": []
+     }
+    }
+   },
+   {
+    "def_id": 1,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "axiom_f64_probe",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "is_nan_f",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 5,
+         "col": 0
+        },
+        "end": {
+         "line": 7,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": "pub fn is_nan_f(x: f64) -> bool {\n    x.is_nan()\n}",
+     "attr_info": {
+      "attributes": [],
+      "inline": null,
+      "rename": null,
+      "public": true
+     },
+     "is_local": true,
+     "started_from": true,
+     "is_extern": false,
+     "opacity": "Transparent",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 1
+     }
+    },
+    "src": "Normal",
+    "body": {
+     "Structured": {
+      "span": {
+       "Value": [
+        8,
+        {
+         "data": {
+          "file_id": 0,
+          "beg": {
+           "line": 5,
+           "col": 0
+          },
+          "end": {
+           "line": 7,
+           "col": 1
+          }
+         },
+         "generated_from_span": null
+        }
+       ]
+      },
+      "bound_body_regions": 0,
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "span": {
+          "Value": [
+           9,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 5,
+              "col": 27
+             },
+             "end": {
+              "line": 5,
+              "col": 31
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 1
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 1,
+         "name": "x",
+         "span": {
+          "Value": [
+           10,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 5,
+              "col": 16
+             },
+             "end": {
+              "line": 5,
+              "col": 17
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 2,
+         "name": null,
+         "span": {
+          "Value": [
+           11,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 6,
+              "col": 4
+             },
+             "end": {
+              "line": 6,
+              "col": 5
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        }
+       ]
+      },
+      "body": {
+       "span": {
+        "Value": [
+         12,
+         {
+          "data": {
+           "file_id": 0,
+           "beg": {
+            "line": 6,
+            "col": 4
+           },
+           "end": {
+            "line": 7,
+            "col": 1
+           }
+          },
+          "generated_from_span": null
+         }
+        ]
+       },
+       "id": 7,
+       "statements": [
+        {
+         "span": {
+          "Deduplicated": 11
+         },
+         "id": 7,
+         "kind": {
+          "StorageLive": 0
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 11
+         },
+         "id": 8,
+         "kind": {
+          "StorageLive": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 11
+         },
+         "id": 9,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 2
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 1
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           13,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 6,
+              "col": 4
+             },
+             "end": {
+              "line": 6,
+              "col": 14
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 11,
+         "kind": {
+          "Call": {
+           "call": {
+            "func": {
+             "Regular": {
+              "kind": {
+               "Fun": 4
+              },
+              "generics": {
+               "regions": [],
+               "types": [],
+               "const_generics": [],
+               "trait_refs": []
+              }
+             }
+            },
+            "args": [
+             {
+              "Move": {
+               "kind": {
+                "Local": 2
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             }
+            ],
+            "dest": {
+             "kind": {
+              "Local": 0
+             },
+             "ty": {
+              "Deduplicated": 1
+             }
+            },
+            "safety": "Inherit"
+           },
+           "on_unwind": {
+            "span": {
+             "Deduplicated": 8
+            },
+            "id": 4,
+            "statements": [
+             {
+              "span": {
+               "Deduplicated": 8
+              },
+              "id": 10,
+              "kind": "UnwindResume",
+              "comments_before": []
+             }
+            ]
+           }
+          }
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           14,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 6,
+              "col": 13
+             },
+             "end": {
+              "line": 6,
+              "col": 14
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 12,
+         "kind": {
+          "StorageDead": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           15,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 7,
+              "col": 1
+             },
+             "end": {
+              "line": 7,
+              "col": 1
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 13,
+         "kind": "Return",
+         "comments_before": []
+        }
+       ]
+      },
+      "comments": []
+     }
+    }
+   },
+   {
+    "def_id": 2,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "axiom_f64_probe",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "is_finite_then_id",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 9,
+         "col": 0
+        },
+        "end": {
+         "line": 11,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": "pub fn is_finite_then_id(x: f64) -> f64 {\n    if x.is_finite() { x } else { 0.0 }\n}",
+     "attr_info": {
+      "attributes": [],
+      "inline": null,
+      "rename": null,
+      "public": true
+     },
+     "is_local": true,
+     "started_from": true,
+     "is_extern": false,
+     "opacity": "Transparent",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 0
+     }
+    },
+    "src": "Normal",
+    "body": {
+     "Structured": {
+      "span": {
+       "Value": [
+        16,
+        {
+         "data": {
+          "file_id": 0,
+          "beg": {
+           "line": 9,
+           "col": 0
+          },
+          "end": {
+           "line": 11,
+           "col": 1
+          }
+         },
+         "generated_from_span": null
+        }
+       ]
+      },
+      "bound_body_regions": 0,
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "span": {
+          "Value": [
+           17,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 9,
+              "col": 36
+             },
+             "end": {
+              "line": 9,
+              "col": 39
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 1,
+         "name": "x",
+         "span": {
+          "Value": [
+           18,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 9,
+              "col": 25
+             },
+             "end": {
+              "line": 9,
+              "col": 26
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 2,
+         "name": null,
+         "span": {
+          "Value": [
+           19,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 10,
+              "col": 7
+             },
+             "end": {
+              "line": 10,
+              "col": 20
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 1
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 3,
+         "name": null,
+         "span": {
+          "Value": [
+           20,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 10,
+              "col": 7
+             },
+             "end": {
+              "line": 10,
+              "col": 8
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        }
+       ]
+      },
+      "body": {
+       "span": {
+        "Value": [
+         21,
+         {
+          "data": {
+           "file_id": 0,
+           "beg": {
+            "line": 10,
+            "col": 7
+           },
+           "end": {
+            "line": 11,
+            "col": 1
+           }
+          },
+          "generated_from_span": null
+         }
+        ]
+       },
+       "id": 15,
+       "statements": [
+        {
+         "span": {
+          "Deduplicated": 19
+         },
+         "id": 14,
+         "kind": {
+          "StorageLive": 0
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 19
+         },
+         "id": 15,
+         "kind": {
+          "StorageLive": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 20
+         },
+         "id": 16,
+         "kind": {
+          "StorageLive": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 20
+         },
+         "id": 17,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 3
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 1
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 19
+         },
+         "id": 19,
+         "kind": {
+          "Call": {
+           "call": {
+            "func": {
+             "Regular": {
+              "kind": {
+               "Fun": 3
+              },
+              "generics": {
+               "regions": [],
+               "types": [],
+               "const_generics": [],
+               "trait_refs": []
+              }
+             }
+            },
+            "args": [
+             {
+              "Move": {
+               "kind": {
+                "Local": 3
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             }
+            ],
+            "dest": {
+             "kind": {
+              "Local": 2
+             },
+             "ty": {
+              "Deduplicated": 1
+             }
+            },
+            "safety": "Inherit"
+           },
+           "on_unwind": {
+            "span": {
+             "Deduplicated": 16
+            },
+            "id": 8,
+            "statements": [
+             {
+              "span": {
+               "Deduplicated": 16
+              },
+              "id": 18,
+              "kind": "UnwindResume",
+              "comments_before": []
+             }
+            ]
+           }
+          }
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 21
+         },
+         "id": 25,
+         "kind": {
+          "Switch": {
+           "data": {
+            "scrutinee": {
+             "Value": {
+              "Move": {
+               "kind": {
+                "Local": 2
+               },
+               "ty": {
+                "Deduplicated": 1
+               }
+              }
+             }
+            },
+            "branches": [
+             [
+              {
+               "Value": [
+                0,
+                [
+                 {
+                  "Bool": false
+                 },
+                 {
+                  "Deduplicated": 1
+                 }
+                ]
+               ]
+              },
+              1
+             ]
+            ],
+            "fallback": 0
+           },
+           "branches": [
+            {
+             "span": {
+              "Deduplicated": 19
+             },
+             "id": 9,
+             "statements": []
+            },
+            {
+             "span": {
+              "Value": [
+               22,
+               {
+                "data": {
+                 "file_id": 0,
+                 "beg": {
+                  "line": 10,
+                  "col": 19
+                 },
+                 "end": {
+                  "line": 11,
+                  "col": 1
+                 }
+                },
+                "generated_from_span": null
+               }
+              ]
+             },
+             "id": 11,
+             "statements": [
+              {
+               "span": {
+                "Value": [
+                 23,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 10,
+                    "col": 19
+                   },
+                   "end": {
+                    "line": 10,
+                    "col": 20
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 21,
+               "kind": {
+                "StorageDead": 3
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 24,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 10,
+                    "col": 34
+                   },
+                   "end": {
+                    "line": 10,
+                    "col": 37
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 22,
+               "kind": {
+                "Assign": [
+                 {
+                  "kind": {
+                   "Local": 0
+                  },
+                  "ty": {
+                   "Deduplicated": 0
+                  }
+                 },
+                 {
+                  "Use": [
+                   {
+                    "Const": {
+                     "Value": [
+                      1,
+                      [
+                       {
+                        "Float": {
+                         "value": "0",
+                         "ty": "F64"
+                        }
+                       },
+                       {
+                        "Deduplicated": 0
+                       }
+                      ]
+                     ]
+                    }
+                   },
+                   "Yes"
+                  ]
+                 }
+                ]
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 25,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 10,
+                    "col": 38
+                   },
+                   "end": {
+                    "line": 10,
+                    "col": 39
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 23,
+               "kind": {
+                "StorageDead": 2
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 26,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 11,
+                    "col": 1
+                   },
+                   "end": {
+                    "line": 11,
+                    "col": 1
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 24,
+               "kind": "Return",
+               "comments_before": []
+              }
+             ]
+            }
+           ]
+          }
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 23
+         },
+         "id": 26,
+         "kind": {
+          "StorageDead": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           27,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 10,
+              "col": 23
+             },
+             "end": {
+              "line": 10,
+              "col": 24
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 27,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 0
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 1
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 25
+         },
+         "id": 28,
+         "kind": {
+          "StorageDead": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 26
+         },
+         "id": 29,
+         "kind": "Return",
+         "comments_before": []
+        }
+       ]
+      },
+      "comments": []
+     }
+    }
+   },
+   {
+    "def_id": 3,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "core",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "f64",
+        0
+       ]
+      },
+      {
+       "Impl": {
+        "Ty": {
+         "params": {
+          "regions": [],
+          "types": [],
+          "const_generics": [],
+          "trait_clauses": [],
+          "regions_outlive": [],
+          "types_outlive": [],
+          "trait_type_constraints": []
+         },
+         "skip_binder": {
+          "Deduplicated": 0
+         },
+         "kind": "InherentImplBlock"
+        }
+       }
+      },
+      {
+       "Ident": [
+        "is_finite",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 1,
+        "beg": {
+         "line": 714,
+         "col": 4
+        },
+        "end": {
+         "line": 714,
+         "col": 40
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": null,
+     "attr_info": {
+      "attributes": [
+       {
+        "DocComment": " Returns `true` if this number is neither infinite nor NaN."
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " ```"
+       },
+       {
+        "DocComment": " let f = 7.0f64;"
+       },
+       {
+        "DocComment": " let inf: f64 = f64::INFINITY;"
+       },
+       {
+        "DocComment": " let neg_inf: f64 = f64::NEG_INFINITY;"
+       },
+       {
+        "DocComment": " let nan: f64 = f64::NAN;"
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " assert!(f.is_finite());"
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " assert!(!nan.is_finite());"
+       },
+       {
+        "DocComment": " assert!(!inf.is_finite());"
+       },
+       {
+        "DocComment": " assert!(!neg_inf.is_finite());"
+       },
+       {
+        "DocComment": " ```"
+       }
+      ],
+      "inline": "Hint",
+      "rename": null,
+      "public": true
+     },
+     "is_local": false,
+     "started_from": false,
+     "is_extern": false,
+     "opacity": "Foreign",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 1
+     }
+    },
+    "src": "Normal",
+    "body": "Opaque"
+   },
+   {
+    "def_id": 4,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "core",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "f64",
+        0
+       ]
+      },
+      {
+       "Impl": {
+        "Ty": {
+         "params": {
+          "regions": [],
+          "types": [],
+          "const_generics": [],
+          "trait_clauses": [],
+          "regions_outlive": [],
+          "types_outlive": [],
+          "trait_type_constraints": []
+         },
+         "skip_binder": {
+          "Deduplicated": 0
+         },
+         "kind": "InherentImplBlock"
+        }
+       }
+      },
+      {
+       "Ident": [
+        "is_nan",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 1,
+        "beg": {
+         "line": 666,
+         "col": 4
+        },
+        "end": {
+         "line": 666,
+         "col": 37
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": null,
+     "attr_info": {
+      "attributes": [
+       {
+        "DocComment": " Returns `true` if this value is NaN."
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " ```"
+       },
+       {
+        "DocComment": " let nan = f64::NAN;"
+       },
+       {
+        "DocComment": " let f = 7.0_f64;"
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " assert!(nan.is_nan());"
+       },
+       {
+        "DocComment": " assert!(!f.is_nan());"
+       },
+       {
+        "DocComment": " ```"
+       }
+      ],
+      "inline": "Hint",
+      "rename": null,
+      "public": true
+     },
+     "is_local": false,
+     "started_from": false,
+     "is_extern": false,
+     "opacity": "Foreign",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 1
+     }
+    },
+    "src": "Normal",
+    "body": "Opaque"
+   }
+  ],
+  "global_decls": [],
+  "trait_decls": [],
+  "trait_impls": [],
+  "ordered_decls": [
+   {
+    "Fun": {
+     "NonRec": 4
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 3
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 0
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 1
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 2
+    }
+   }
+  ]
+ },
+ "has_errors": false
+}

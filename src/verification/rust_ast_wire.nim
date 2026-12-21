@@ -22,7 +22,9 @@ axiomLayer "infrastructure"
 ##               Return (0x14), Panic (0x15)
 ##   rvalues     Use (0x21), BinaryOp (0x22, form codes 1=Eq, 2=Lt, 3=And,
 ##               4=Or), AddChecked (0x23), Expr (0x24 — the Switch collapse's
-##               recursive expression tree)
+##               recursive expression tree), IsFinite (0x28 - one operand,
+##               the v1.9 f64::is_finite lowering; additive tag, older
+##               readers fail closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -70,6 +72,9 @@ axiomLayer "infrastructure"
 ##           [kind 4 (float) carries no typeTag]
 ##   constant := 0x33 · uint64 value-bits · uint64 domain (0=signed int64,
 ##               1=unsigned u64) · type
+##   isFinite   := 0x28 + operand (v1.9, issue #984 - the measured
+##               f64::is_finite intrinsic call; additive, older readers fail
+##               closed on the unknown tag)
 
 import core/trusted/rust_canonical
 
@@ -118,6 +123,11 @@ const
   rwBinaryOp* = 0x22'u8
   rwAddChecked* = 0x23'u8
   rwExpr* = 0x24'u8
+  rwIsFinite* = 0x28'u8
+  ## v1.9 (issue #984): the measured `f64::is_finite` intrinsic call low-
+  ## ered to ONE operand (payload = operand, same shape as rwUse). Additive
+  ## on wire version 3: every existing tag encoding is byte-identical and
+  ## older readers reject the unknown tag with rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -335,6 +345,9 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvExpr:
     writeTagAligned(buf, rwExpr)
     serializeExprWire(buf, rv.expr)
+  of rrvIsFinite:
+    writeTagAligned(buf, rwIsFinite)
+    serializeOperandWire(buf, rv.finiteOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -628,6 +641,12 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     if not deserializeExprWire(r, e, err, outKind):
       return false
     outRv = RustRvalue(kind: rrvExpr, expr: e)
+    true
+  of uint64(rwIsFinite):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvIsFinite, finiteOperand: operand)
     true
   else:
     err = rweUnsupportedKind
