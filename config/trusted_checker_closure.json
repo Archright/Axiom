@@ -3419,7 +3419,7 @@
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "083631e179a1437ec461014e64d263c1faf34d5b"
+      "sha": "f424bb51abe1fdaadc8e90f6dbbb32dc782f4de4"
     },
     "src/verification/admissibility.nim": {
       "mode": "100644",
@@ -3494,7 +3494,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b78785b7e67dd128535feb922ad0ceafc162c46d"
+      "sha": "71f9141f4f6f2b03dbc60ba344215cfbeabe5025"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
@@ -4189,7 +4189,7 @@
     "src/verification/selection/request_completeness.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9b7f366154e57863702dd204c8fc0795802d023f"
+      "sha": "cf73c11159889fab7969360092dd92560863be8a"
     },
     "src/verification/selection/request_derivation.nim": {
       "mode": "100644",
