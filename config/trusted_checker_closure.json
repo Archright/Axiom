@@ -1949,7 +1949,7 @@
     "src/core/trusted/axiom_ir.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3c7ebc6ca4db1f2cbd404882923dfd998f09a17f"
+      "sha": "7bf4d05adeeed7db057c4646a5b4dcb257eca149"
     },
     "src/core/trusted/axiom_ir_helpers.nim": {
       "mode": "100644",
@@ -2209,7 +2209,7 @@
     "src/core/trusted/private/obligation_smt_lowering.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c5be3462324f34c3f432ae7dba9d94c6ac84cce6"
+      "sha": "1b7f80e2d03269e360c4bbb0505c41f62fe4896f"
     },
     "src/core/trusted/private/semantic_identity.nim": {
       "mode": "100644",
@@ -3564,7 +3564,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c7af032b5ba1d863c94da1f49f80c0117f2c33ed"
+      "sha": "b5eafdfd71c8cb1415e07c99aabd1cd147986d2e"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
@@ -4004,7 +4004,7 @@
     "src/verification/pipeline_lean_spec_inference_part3.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b78a523d5cd6fbdd34b2f62548b845acb0390189"
+      "sha": "1e8474369c243c6d16c5a52a4a49af2b92617414"
     },
     "src/verification/pipeline_negative_scan.nim": {
       "mode": "100644",
@@ -4309,7 +4309,7 @@
     "src/verification/tested_tree_closure.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "48f2d2aef9cfe5e5bb995f826116bea16d9810c9"
+      "sha": "a3b3aebdddcbf0ed07ba60e776a00216eb029ed0"
     },
     "src/verification/thought_dashboard.nim": {
       "mode": "100644",
