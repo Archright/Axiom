@@ -160,21 +160,21 @@ proc runDocCompletenessGateInProcess*(ctx: InProcessGateContext): GateResult {.g
 
 proc runGateInProcess*(ctx: InProcessGateContext): GateResult {.gcsafe, raises: [].} =
   ## Dispatch an allowlisted light gate without spawning a subprocess.
-  case ctx.gateId
-  of "doc-completeness-gate":
+  # case-converted: ctx.gateId
+  if ctx.gateId == "doc-completeness-gate":
     return runDocCompletenessGateInProcess(ctx)
-  of "trust-commit-scope":
+  elif ctx.gateId == "trust-commit-scope":
     # DEBT#471: delegate to the runner's single judgment SSOT. A standalone AOT
     # link of a registerGate-only runner produces an empty binary, so this
     # in-process path is the enforcement path for this gate.
     return runTrustCommitScopeGate.runInProcess(ctx)
-  of "decision-binding-gate":
+  elif ctx.gateId == "decision-binding-gate":
     # DEBT#497 follow-up: same closure shape as trust-commit-scope — the
     # runner module has no standalone main (registerGate-only shape), so the
     # subprocess CAS binary is an empty exit-0 shell. Delegate to the runner's
     # single judgment SSOT via its in-process adapter.
     return runDecisionBindingGate.runInProcess(ctx)
-  of "delegation-enforcer":
+  elif ctx.gateId == "delegation-enforcer":
     # DEBT#497 follow-up: main() was never invoked at top level (hollow
     # standalone link). judgeWireLogs is the same judgment main() runs,
     # value-returning instead of quit()-coded.
@@ -193,10 +193,10 @@ proc isInProcessDispatchEnabled*(): bool {.raises: [], axiomEffect: IOEffect, ta
   ## AXIOM_INPROCESS_DISPATCH controls the fast path.
   ## Default is enabled; set "off", "0", "false", or "no" to force subprocess fallback.
   let mode = getAxiomEnv(evInProcessDispatch, "1").toLowerAscii()
-  case mode
-  of "1", "true", "yes", "on":
+  # case-converted: mode
+  if mode in ["1", "true", "yes", "on"]:
     return true
-  of "0", "false", "no", "off":
+  elif mode in ["0", "false", "no", "off"]:
     return false
   else:
     return true

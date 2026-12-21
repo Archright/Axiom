@@ -51,15 +51,15 @@ func parseClaim*(node: JsonNode): Option[VerifiedClaim] {.axiomDecision(id = "DE
     return none(VerifiedClaim)
   let subjectId = node.getOrDefault("subjectId").getStr()
   let outcomeStr = node.getOrDefault("outcome").getStr()
-  let outcome = case outcomeStr
-    of "clProved": clProved
-    of "clDisproved": clDisproved
-    of "clUnknown": clUnknown
-    of "clUnsupported": clUnsupported
-    of "clNoSpecification": clNoSpecification
-    of "clDependencyBlocked": clDependencyBlocked
-    of "clInvalidEvidence": clInvalidEvidence
-    else: return none(VerifiedClaim)
+  var outcome: VerificationOutcomeRef
+  if outcomeStr == "clProved": outcome = clProved
+  elif outcomeStr == "clDisproved": outcome = clDisproved
+  elif outcomeStr == "clUnknown": outcome = clUnknown
+  elif outcomeStr == "clUnsupported": outcome = clUnsupported
+  elif outcomeStr == "clNoSpecification": outcome = clNoSpecification
+  elif outcomeStr == "clDependencyBlocked": outcome = clDependencyBlocked
+  elif outcomeStr == "clInvalidEvidence": outcome = clInvalidEvidence
+  else: return none(VerifiedClaim)
   let assuranceNode = node.getOrDefault("assurance")
   let assurance = AssuranceProfile(
     specificationAuthority: assuranceNode.getOrDefault("specificationAuthority").getBool(),

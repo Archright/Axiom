@@ -30,18 +30,18 @@ func encodeTransitionAsBmc*(
   ##   - guard: boolean condition
   ##   - postState: variable assignments
   let preStateVars = @[(varName, "Int")]
-  let guardExpr = case rule.op
-    of transitionSub:
+  let guardExpr =
+    if rule.op == transitionSub:
       # x >= delta (prevents underflow)
       "(>= " & varName & " " & $rule.delta & ")"
-    of transitionAdd:
+    else:
       # true (no guard needed for addition)
       "true"
 
-  let postExpr = case rule.op
-    of transitionSub:
+  let postExpr =
+    if rule.op == transitionSub:
       varName & " (- " & varName & " " & $rule.delta & ")"
-    of transitionAdd:
+    else:
       varName & " (+ " & varName & " " & $rule.delta & ")"
 
   BmcTransition(

@@ -26,14 +26,14 @@ func bindingValue*(bindings: JsonNode; key: string; defaultValue: string): strin
   if bindings.kind != JObject or not bindings.hasKey(key):
     return defaultValue
   let value = bindings[key]
-  case value.kind
-  of JString:
+  # case-converted: value.kind
+  if value.kind == JString:
     value.getStr()
-  of JInt:
+  elif value.kind == JInt:
     $value.getInt()
-  of JFloat:
+  elif value.kind == JFloat:
     $value.getFloat()
-  of JBool:
+  elif value.kind == JBool:
     if value.getBool(): "true" else: "false"
   else:
     defaultValue
@@ -48,14 +48,14 @@ proc extractBindingsFromFallback*(fallbackJson: string): JsonNode {.raises: [], 
     let parsed = effect_shim.safeParseJson(trimmed)
     if parsed.kind == JObject:
       for key, value in parsed:
-        case value.kind
-        of JString:
+        # case-converted: value.kind
+        if value.kind == JString:
           result[key] = newJString(value.getStr())
-        of JInt:
+        elif value.kind == JInt:
           result[key] = newJString($value.getInt())
-        of JFloat:
+        elif value.kind == JFloat:
           result[key] = newJString($value.getFloat())
-        of JBool:
+        elif value.kind == JBool:
           result[key] = newJString(if value.getBool(): "true" else: "false")
         else:
           result[key] = newJString($value)

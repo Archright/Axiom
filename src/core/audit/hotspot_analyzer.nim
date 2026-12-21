@@ -18,11 +18,11 @@ type
     cp7d, cp14d, cp30d, cp90d
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func periodDays*(period: ChurnPeriod): int {.raises: [].} =
-  case period
-  of cp7d: 7
-  of cp14d: 14
-  of cp30d: 30
-  of cp90d: 90
+  # case-converted: period
+  if period == cp7d: result = 7
+  elif period == cp14d: result = 14
+  elif period == cp30d: result = 30
+  elif period == cp90d: result = 90
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 proc runGitLog*(sinceDays: int; sourceGlob: string = "src/**/*.nim"): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect], bestEffort("""git log — empty result on failure""").} =
   ## Execute git log to get file change list. Deterministic ordering.

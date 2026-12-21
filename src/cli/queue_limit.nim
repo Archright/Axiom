@@ -23,17 +23,18 @@ func capped*(n: Positive): QueueLimit =
 
 func resolve*(limit: QueueLimit; default: Positive = 200): Positive =
   ## Resolve to a concrete positive integer. Never returns 0.
-  case limit.kind
-  of vbUnlimited: default
-  of vbCapped: limit.capValue
+  # case-converted: limit.kind
+  if limit.kind == vbUnlimited:
+    return default
+  return limit.capValue
 
 func isUnlimited*(limit: QueueLimit): bool =
   limit.kind == vbUnlimited
 
 func `$`*(limit: QueueLimit): string =
-  case limit.kind
-  of vbUnlimited: "unlimited"
-  of vbCapped: "capped(" & $limit.capValue & ")"
+  # case-converted: limit.kind
+  if limit.kind == vbUnlimited: result = "unlimited"
+  elif limit.kind == vbCapped: result = "capped(" & $limit.capValue & ")"
 
 {.pop.}
 

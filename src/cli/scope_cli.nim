@@ -223,8 +223,8 @@ proc runScopeCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [AxiomI
   if sub.len > 0 and sub notin ["check", "init", "lock", "hash", "seed"]:
     echo "usage: ax scope [check|init|lock|hash|seed] — unknown subcommand: " & sub
     return 1
-  case sub
-  of "init":
+  # case-converted: sub
+  if sub == "init":
     let initRoot = getCurrentDir()
     let axiomRootPath = initRoot / ".axiom_root"
     if not fileExists(axiomRootPath):
@@ -254,14 +254,14 @@ proc runScopeCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [AxiomI
     echo "profile identity = " & profileIdentity
     echo "scope lock written"
     return 0
-  of "lock":
+  elif sub == "lock":
     ## Regenerate the scope lock from the compiled kernel registry (runtime).
     let (ok, kernelTotal) = writeScopeLockFromRegistry(root)
     if not ok:
       return 1
     echo "verification_scope.lock regenerated (kernel_total=" & $kernelTotal & ")"
     return 0
-  of "seed":
+  elif sub == "seed":
     ## Copy the effective repo/bundle lock into the state seed path
     ## (`$AXIOM_STATE_DIR/data/verification_scope.lock`), contract §1b. The
     ## repo/bundle lock itself is never modified; fail-closed when the state
@@ -300,7 +300,7 @@ proc runScopeCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [AxiomI
       return 1
     echo "[AXIOM] seeded state scope lock at " & destLock & " from " & sourceLock
     return 0
-  of "check":
+  elif sub == "check":
     ## Compare the lock against the runtime registry. `--lock <path>` validates
     ## a specific lock (e.g. a seeded state copy) directly.
     var lockOverride = ""
@@ -313,7 +313,7 @@ proc runScopeCli*(args: seq[string]): int {.axiomEffect: IOEffect, tags: [AxiomI
         echo "usage: ax scope check [--lock <path>] — unknown argument: " & args[i]
         return 1
     return checkScopeLockConsistency(root, lockOverride)
-  of "hash":
+  elif sub == "hash":
     ## Deterministic scope hash. Runtime read-only — fails fast when the lock
     ## is missing (never synthesizes one).
     if not fileExists(lockPath):

@@ -93,8 +93,8 @@ func buildValidityFromInvariant*(
   ## This produces a trivial SMT query that Z3 can solve instantly.
   let symbol = variableSymbol
 
-  case invariantRule.kind
-  of invariantMinValue:
+  # case-converted: invariantRule.kind
+  if invariantRule.kind == invariantMinValue:
     let postcondition = "(>= " & symbol & " " & $invariantRule.minValue & ")"
     return buildValidityPayload(
       declarations = declarations,
@@ -103,7 +103,7 @@ func buildValidityFromInvariant*(
       functionName = functionName,
       kind = vqPostconditionViolation
     )
-  of invariantMaxValue:
+  elif invariantRule.kind == invariantMaxValue:
     let postcondition = "(<= " & symbol & " " & $invariantRule.maxValue & ")"
     return buildValidityPayload(
       declarations = declarations,
@@ -140,10 +140,10 @@ func buildValidityFromTransition*(
     "(= " & x0 & " " & $initialValue & ")"
   ]
 
-  case transitionRule.op
-  of transitionAdd:
+  # case-converted: transitionRule.op
+  if transitionRule.op == transitionAdd:
     preconditions.add("(= " & x1 & " (+ " & x0 & " " & $transitionRule.delta & "))")
-  of transitionSub:
+  elif transitionRule.op == transitionSub:
     preconditions.add("(= " & x1 & " (- " & x0 & " " & $transitionRule.delta & "))")
 
   # Default postcondition: result >= 0 (no underflow)

@@ -14,18 +14,18 @@ import core/results                      # Result type for z3ExecViaPool return
 import verification/solver/provers       # z3ExecViaPool (Phase A.4: Z3 model extraction)
 
 proc ruleKindToVulnKind*(rule: SieveRuleKind): string {.raises: [].} =
-  case rule
-  of srkTopology: "vkGhostUpdate"
-  of srkAstAnalysis: "vkNullPointerDereference"
-  of srkUnsatCore: "vkBufferOverflow"
-  of srkIoBoundary: "vkDeadlockRaceCondition"
+  # case-converted: rule
+  if rule == srkTopology: result = "vkGhostUpdate"
+  elif rule == srkAstAnalysis: result = "vkNullPointerDereference"
+  elif rule == srkUnsatCore: result = "vkBufferOverflow"
+  elif rule == srkIoBoundary: result = "vkDeadlockRaceCondition"
 
 proc executeRefactorTask*(
   task: RefactorTask
 ): RefactorResult {.raises: [].} =
   ## Execute a single refactor task, returning the result.
-  case task.strategy
-  of stratStructuralAST:
+  # case-converted: task.strategy
+  if task.strategy == stratStructuralAST:
     let vulnKind = ruleKindToVulnKind(task.dominantRule)
     ## Phase A.4: Provide z3ModelQuery closure for Z3 model extraction.
     ## Wraps z3ExecViaPool to return raw Z3 output (including counterexample models).
@@ -45,7 +45,7 @@ proc executeRefactorTask*(
         contextLog: e.msg & "\n" & getStackTrace(),
         evidence: emptyEvidence().withLayer("Exception", leFailedUnknown)
       )
-  of stratInvariantInference:
+  elif task.strategy == stratInvariantInference:
     ## Phase 2: invariant_pipeline removed during shadow merge.
     ## Fallback to static refactoring templates.
     let vulnKind = ruleKindToVulnKind(task.dominantRule)

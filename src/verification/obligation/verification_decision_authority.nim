@@ -91,11 +91,11 @@ func makeVerifiedDecision(kaa: KernelAcceptanceAttestation;
       return vdPolicyRejected
 
   # Check sorry policy
-  case policy.sorryPolicy
-  of spForbid:
+  # case-converted: policy.sorryPolicy
+  if policy.sorryPolicy == spForbid:
     if kaa.kaaSorryScan().len > 0:
       return vdPolicyRejected
-  of spAllow, spIgnore:
+  elif policy.sorryPolicy in {spAllow, spIgnore}:
     # Doc-vs-code resolution (docs/spec/base36_sizing_binding_contract.md §5):
     # the code was wrong — a sorry-bearing artifact is tolerated as evidence
     # but caps at Candidate, never VERIFIED.
@@ -141,11 +141,11 @@ func policySatisfied*(kaa: KernelAcceptanceAttestation;
   for axiom in kaa.kaaAxiomSet():
     if axiom notin policy.allowedAxioms:
       return false
-  case policy.sorryPolicy
-  of spForbid:
+  # case-converted: policy.sorryPolicy
+  if policy.sorryPolicy == spForbid:
     if kaa.kaaSorryScan().len > 0:
       return false
-  of spAllow, spIgnore:
+  elif policy.sorryPolicy in {spAllow, spIgnore}:
     if kaa.kaaSorryScan().len > 0:
       return false
   true

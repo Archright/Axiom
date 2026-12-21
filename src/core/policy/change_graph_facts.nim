@@ -120,14 +120,14 @@ func parseChangeManifestContent*(content: string): seq[ChangeManifestNode] {.rai
   if sections.len == 1 and "__root__" in sections:
     var node = ChangeManifestNode()
     for (k, v) in sections.getOrDefault("__root__", @[]):
-      case k
-      of "id":
+      # case-converted: k
+      if k == "id":
         node.changeId = parseTomlString(v)
-      of "base_ref":
+      elif k == "base_ref":
         node.baseRef = parseTomlString(v)
-      of "depends_on":
+      elif k == "depends_on":
         node.dependsOn = parseTomlStringArray(v)
-      of "conflicts_with":
+      elif k == "conflicts_with":
         node.conflictsWith = parseTomlStringArray(v)
       else:
         discard
@@ -141,12 +141,12 @@ func parseChangeManifestContent*(content: string): seq[ChangeManifestNode] {.rai
       continue
     var node = ChangeManifestNode(changeId: name)
     for (k, v) in kvs:
-      case k
-      of "base_ref":
+      # case-converted: k
+      if k == "base_ref":
         node.baseRef = parseTomlString(v)
-      of "depends_on":
+      elif k == "depends_on":
         node.dependsOn = parseTomlStringArray(v)
-      of "conflicts_with":
+      elif k == "conflicts_with":
         node.conflictsWith = parseTomlStringArray(v)
       else:
         discard

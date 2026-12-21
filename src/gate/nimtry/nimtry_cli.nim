@@ -992,18 +992,18 @@ proc runNimtryInProcess*(args: seq[string]): NimtryResult {.raises: [], axiomEff
     var i = 0
     while i < params.len:
       let p = params[i]
-      case p
-      of "--full-tree":
+      # case-converted: p
+      if p == "--full-tree":
         fullTree = true
-      of "--update-lock":
+      elif p == "--update-lock":
         updateLock = true
-      of "--strict":
+      elif p == "--strict":
         strictMode = true
-      of "--update-baseline":
+      elif p == "--update-baseline":
         updateBaseline = true
-      of "--diff-baseline":
+      elif p == "--diff-baseline":
         diffBaseline = true
-      of "--base-ref":
+      elif p == "--base-ref":
         if i + 1 < params.len:
           i += 1
           baseRef = params[i]

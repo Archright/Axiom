@@ -111,21 +111,21 @@ func parseArithmeticFunction*(source: string): Option[ArithmeticFunction] {.rais
     name: fnName, params: params, returnType: "int", body: body.strip(), op: op
   ))
 func seArithOpSymbol(op: SmtExprKind): string {.raises: [].} =
-  case op
-  of exprAdd: "+"
-  of exprSub: "-"
-  of exprMul: "*"
-  else: "+"
+  # case-converted: op
+  if op == exprAdd: result = "+"
+  elif op == exprSub: result = "-"
+  elif op == exprMul: result = "*"
+  else: result = "+"
 
 # ---------------------------------------------------------------------------
 # Body expression parser (infix Nim arithmetic → SMT-LIB2 prefix / Lean infix)
 # ---------------------------------------------------------------------------
 type ArithExprPair* = tuple[smt: string, lean: string]
 func seArithOpPrecedence(op: string): int {.raises: [].} =
-  case op
-  of "+", "-": 1
-  of "*": 2
-  else: 0
+  # case-converted: op
+  if op in ["+", "-"]: result = 1
+  elif op == "*": result = 2
+  else: result = 0
 func seArithIsOperator(c: char): bool {.raises: [].} =
   c in {'+', '-', '*'}
 func seArithTokenize(body: string): Option[seq[string]] {.raises: [].} =
