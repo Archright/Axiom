@@ -54,19 +54,18 @@ merging clearances are the non-closure core and consumer files.
    - The baseline files and generated type-registry metadata are updated to
      the measured 300-anchor ledger.
 
-2. Non-closure repayers (normal part, 3 anchors resolved, 300 to 297):
-   - `src/verification/solver/provider_impl.nim` exports a full-signature
-     facade that delegates to the approved `z3ExecViaPool` path.
+2. Non-closure repayers (normal companion part, 3 anchors resolved, 300 to
+   297):
    - `src/verification/orchestrator/healing_orchestrator.nim` and
-     `src/verification/solver/replay_runner.nim` call that facade instead of
-     `z3ExecPersistent`.
+     `src/verification/solver/replay_runner.nim` call the approved
+     `provers.z3ExecViaPool` facade instead of `z3ExecPersistent`.
    - `src/core/gate/gate_to_smt.nim` removes its direct `z3ExecPersistent`
      call and its `verification/solver/z3_pool` import; `runZ3WithQuery` and
      `verifyNonVacuity` now require an injected query closure.
-   - `src/cli/shared/nonvacuity_solver.nim` provides the presentation-layer
-     adapter from the core closure contract to the approved prover facade, and
+   - A presentation-layer adapter module added by the companion PR binds that
+     core closure contract to the approved prover facade, and
      `tools/z3_nonvacuity_checker.nim` passes that closure to
-     `verifyNonVacuity`.
+     `verifyNonVacuityViaPool`.
 
 Because closure members may not import non-closure modules without a human
 closure-membership decision, the rotation part keeps all closure-member edges
