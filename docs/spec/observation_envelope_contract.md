@@ -319,17 +319,16 @@ following bind exactly:
    inadmissible; they are never converted to an observed theorem.
 
 Existing `KernelObservation` fields map to envelope fields without a wire
-change:
+change. The mapping is listed in the following bullets:
 
-| Existing certificate field | Envelope field |
-|---|---|
-| `lean.leanSourceDigest` | `input.checkerInputDigest` |
-| `lean.theoremName` | `outcome.theoremName` |
-| `lean.axiomSet` | `outcome.axiomSet` |
-| `lean.observed` | `outcome.observed` |
-| `lean.outputDigest` | `outputDigest` |
-| `lean.skippedChecks` | `skippedChecks` |
-| `lean.toolchainIdentity` | `toolchain` entries (`lean`, `leanchecker`) |
+- `lean.leanSourceDigest` maps to `input.checkerInputDigest`.
+- `lean.theoremName` maps to `outcome.theoremName`.
+- `lean.axiomSet` maps to `outcome.axiomSet`.
+- `lean.observed` maps to `outcome.observed`.
+- `lean.outputDigest` maps to `outputDigest`.
+- `lean.skippedChecks` maps to `skippedChecks`.
+- `lean.toolchainIdentity` maps to the `toolchain` entries for `lean` and
+  `leanchecker`.
 
 The legacy `verdict` is evaluated by the consumer into the assessment axes; the
 legacy JSON field stays in existing certificates and is not rewritten by this
