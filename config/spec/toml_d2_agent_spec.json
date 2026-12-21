@@ -60,5 +60,20 @@
     "NOT a claim that the multi-line gate (:554, {16,31,127}) is covered by the primary model — it is the auxiliary counterexample family only",
     "NOT a claim that nim-toml-serialization was modified or annotated in-tree (Zero-Footprint)",
     "NOT a re-derivation of the TOML v1.1.0 compliance text — forbid's provenance is the compliance claim plus the repository's own comment set (AGENT_SPEC §9-2)"
-  ]
+  ],
+  "capability": "constructed-gate",
+  "presencePolicy": "optional",
+  "precedence": 50,
+  "constructedIrTargets": {
+    "symbols": ["d2StringGateReject", "d2CommentGateReject"],
+    "allowBare": false
+  },
+  "replay": {
+    "templateId": "d2-gate-reject-v1",
+    "importModule": "toml_serialization",
+    "observation": {
+      "kind": "raise-bool",
+      "slots": ["<module>", "<lit>"]
+    }
+  }
 }

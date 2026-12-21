@@ -51,5 +51,8 @@
     "NOT a claim that nim-stew was modified or annotated in-tree (Zero-Footprint)",
     "NOT a claim that the replay validates the sizing formula or the inferred law in general — it observes ONE pinned input per case on the pinned subject bytes",
     "NOT an LLM/mined spec: the proposition content's AUTHORSHIP is a blind agent's output, but specOrigin is pinned soExplicit by explicitSpecFromOverlay and the authority is the hash-bound adoption act; any other declared origin fails closed"
-  ]
+  ],
+  "capability": "body-carry",
+  "presencePolicy": "optional",
+  "precedence": 10
 }

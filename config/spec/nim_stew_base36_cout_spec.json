@@ -56,5 +56,8 @@
     "NOT a claim that the pipeline verified decode's semantics (K is an external observation)",
     "NOT a claim that all inputs at every length violate (exists-type sweep only)",
     "NOT a claim that nim-stew was modified or annotated in-tree (Zero-Footprint)"
-  ]
+  ],
+  "capability": "body-carry",
+  "presencePolicy": "mandatory",
+  "precedence": 20
 }

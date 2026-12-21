@@ -62,5 +62,20 @@
     "NOT a claim about nim-libp2p's overall correctness, safety, or memory safety",
     "NOT a formal PROVED verdict in the engine's verdict vocabulary — v0.6.3 structurally cannot serialize one (NOT_DISPROVED unreachable, the documented serialization gap); the committed v1.1.0 claim is law conformance WITHIN the pinned carriers (the absence of a counterexample over the pinned domain), locally pre-verified twice over the fixed checkout and to be re-observed by the PR-time campaign over this committed overlay",
     "NOT a fully-autonomous proposition discovery — the rule's justification (Nim official inclusive toOpenArray semantics + production call-site requirements) was established by external investigation and adopted by an explicit user-approved act"
-  ]
+  ],
+  "capability": "arithmetic-law",
+  "presencePolicy": "optional",
+  "precedence": 60,
+  "constructedIrTargets": {
+    "symbols": ["bvSliceLenActual", "bvSliceLenControl"],
+    "allowBare": true
+  },
+  "replay": {
+    "templateId": "bv-slice-len-v1",
+    "importModule": "libp2p/utils/bytesview",
+    "observation": {
+      "kind": "single-call-int",
+      "slots": ["<module>", "<lit>"]
+    }
+  }
 }
