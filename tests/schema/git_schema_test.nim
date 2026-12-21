@@ -1,6 +1,235 @@
 import std/[unittest, json]
 import core/schema/git_schema
 
+# ---------------------------------------------------------------------------
+# Test-only fixtures and named decoders (moved out of product schema surface)
+# ---------------------------------------------------------------------------
+
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func defaultMergeResult*(): MergeResult {.raises: [].} =
+  ## Default MergeResult: no conflict.
+  MergeResult(conflict: false, conflictFiles: @[], failedCommand: "")
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func defaultRebaseResult*(): RebaseResult {.raises: [].} =
+  ## Default RebaseResult: success.
+  RebaseResult(success: true, failedCommand: "", conflictFile: "")
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func defaultWorkingState*(): WorkingState {.raises: [].} =
+  ## Default WorkingState: clean.
+  WorkingState(isClean: true, hasStagedChanges: false,
+               hasUnstagedChanges: false, hasUntrackedFiles: false)
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func defaultVerdict*(): Verdict {.raises: [].} =
+  ## Default Verdict: no issues.
+  Verdict(status: @[], issues: @[], hasBlockers: false)
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func gitErrorKindFromJson*(node: JsonNode): GitErrorKind {.raises: [].} =
+  case node.getStr()
+  of "gitErrMergeConflict": gitErrMergeConflict
+  of "gitErrTimeout": gitErrTimeout
+  of "gitErrMissingRef": gitErrMissingRef
+  of "gitErrNotRepo": gitErrNotRepo
+  of "gitErrBranchNotFound": gitErrBranchNotFound
+  of "gitErrPushRejected": gitErrPushRejected
+  of "gitErrRebaseFailed": gitErrRebaseFailed
+  of "gitErrStashFailed": gitErrStashFailed
+  of "gitErrDetachFailed": gitErrDetachFailed
+  of "gitErrRemoteUnavailable": gitErrRemoteUnavailable
+  else: gitErrMergeConflict  ## fallback: safe default
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func gitErrorFromJson*(node: JsonNode): GitError {.raises: [].} =
+  ## Safe deserialization using `{}` access (no KeyError).
+  GitError(
+    kind: gitErrorKindFromJson(node{"kind"}),
+    message: node{"message"}.getStr(),
+    command: node{"command"}.getStr(),
+    exitCode: node{"exitCode"}.getInt()
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func branchTypeFromJson*(node: JsonNode): BranchType {.raises: [].} =
+  case node.getStr()
+  of "btFeature": btFeature
+  of "btHotfix": btHotfix
+  of "btBugfix": btBugfix
+  of "btSpike": btSpike
+  of "btDeps": btDeps
+  else: btFeature  ## fallback
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func mergeResultFromJson*(node: JsonNode): MergeResult {.raises: [].} =
+  ## Safe deserialization using `{}` access (no KeyError).
+  var files: seq[string]
+  let filesNode = node{"conflictFiles"}
+  if filesNode.kind == JArray:
+    for item in filesNode:
+      files.add(item.getStr())
+  MergeResult(
+    conflict: node{"conflict"}.getBool(),
+    conflictFiles: files,
+    failedCommand: node{"failedCommand"}.getStr()
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func rebaseResultFromJson*(node: JsonNode): RebaseResult {.raises: [].} =
+  ## Safe deserialization using `{}` access (no KeyError).
+  RebaseResult(
+    success: node{"success"}.getBool(),
+    failedCommand: node{"failedCommand"}.getStr(),
+    conflictFile: node{"conflictFile"}.getStr()
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func localStateFromJson*(node: JsonNode): LocalState {.raises: [].} =
+  ## Safe deserialization using `{}` access (no KeyError).
+  var merged, active: seq[string]
+  let mergedNode = node{"mergedBranches"}
+  if mergedNode.kind == JArray:
+    for item in mergedNode:
+      merged.add(item.getStr())
+  let activeNode = node{"activeBranches"}
+  if activeNode.kind == JArray:
+    for item in activeNode:
+      active.add(item.getStr())
+  LocalState(
+    currentBranch: node{"currentBranch"}.getStr(),
+    mergedBranches: merged,
+    activeBranches: active
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func repositoryFromJson*(node: JsonNode): Repository {.raises: [].} =
+  ## Safe deserialization using `{}` access (no KeyError).
+  Repository(
+    localState: localStateFromJson(node{"localState"}),
+    gitRoot: node{"gitRoot"}.getStr(),
+    autoPush: node{"autoPush"}.getBool(),
+    workspace: node{"workspace"}.getStr(),
+    ciWorkspace: node{"ciWorkspace"}.getStr()
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func workingStateFromJson*(node: JsonNode): WorkingState {.raises: [].} =
+  ## Safe deserialization using `{}` access (no KeyError).
+  WorkingState(
+    isClean: node{"isClean"}.getBool(),
+    hasStagedChanges: node{"hasStagedChanges"}.getBool(),
+    hasUnstagedChanges: node{"hasUnstagedChanges"}.getBool(),
+    hasUntrackedFiles: node{"hasUntrackedFiles"}.getBool()
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func verdictFromJson*(node: JsonNode): Verdict {.raises: [].} =
+  ## Safe deserialization using `{}` access (no KeyError).
+  var status, issues: seq[string]
+  let statusNode = node{"status"}
+  if statusNode.kind == JArray:
+    for item in statusNode:
+      status.add(item.getStr())
+  let issuesNode = node{"issues"}
+  if issuesNode.kind == JArray:
+    for item in issuesNode:
+      issues.add(item.getStr())
+  Verdict(
+    status: status,
+    issues: issues,
+    hasBlockers: node{"hasBlockers"}.getBool()
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func conflictInfoFromJson*(node: JsonNode): ConflictInfo {.raises: [].} =
+  ## Safe deserialization using `{}` access (no KeyError).
+  var files: seq[string]
+  let filesNode = node{"files"}
+  if filesNode.kind == JArray:
+    for item in filesNode:
+      files.add(item.getStr())
+  ConflictInfo(
+    files: files,
+    baseBranch: node{"baseBranch"}.getStr()
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeMergeConflictData*(): MergeResult {.raises: [].} =
+  ## Standard merge conflict fixture for schema tests.
+  MergeResult(
+    conflict: true,
+    conflictFiles: @["src/main.nim", "tests/unit_test.nim", "README.md"],
+    failedCommand: "git merge feature/new-feature"
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeNoConflictData*(): MergeResult {.raises: [].} =
+  ## Standard clean merge fixture.
+  MergeResult(
+    conflict: false,
+    conflictFiles: @[],
+    failedCommand: ""
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeRebaseConflictData*(): RebaseResult {.raises: [].} =
+  ## Standard rebase conflict fixture.
+  RebaseResult(
+    success: false,
+    failedCommand: "git rebase main",
+    conflictFile: "src/core/engine.nim"
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeCleanWorkingState*(): WorkingState {.raises: [].} =
+  ## Standard clean working tree fixture.
+  defaultWorkingState()
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeDirtyWorkingState*(): WorkingState {.raises: [].} =
+  ## Standard dirty working tree fixture.
+  WorkingState(
+    isClean: false,
+    hasStagedChanges: true,
+    hasUnstagedChanges: true,
+    hasUntrackedFiles: false
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeConflictVerdict*(): Verdict {.raises: [].} =
+  ## Standard conflict verdict fixture.
+  Verdict(
+    status: @["conflict", "needs-resolution"],
+    issues: @["src/main.nim has unresolved markers", "tests/unit_test.nim mismatch"],
+    hasBlockers: true
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeCleanVerdict*(): Verdict {.raises: [].} =
+  ## Standard clean verdict fixture.
+  defaultVerdict()
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeConflictInfoFixture*(): ConflictInfo {.raises: [].} =
+  ## Standard ConflictInfo fixture.
+  ConflictInfo(
+    files: @["src/main.nim", "tests/unit_test.nim"],
+    baseBranch: "main"
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeRepositoryFixture*(): Repository {.raises: [].} =
+  ## Standard Repository fixture with merge conflict in progress.
+  Repository(
+    localState: LocalState(
+      currentBranch: "feature/new-feature",
+      mergedBranches: @["main"],
+      activeBranches: @["main", "feature/new-feature", "hotfix/urgent"]
+    ),
+    gitRoot: "/home/user/project",
+    autoPush: false,
+    workspace: "/home/user/project",
+    ciWorkspace: "/home/user/project/.ci-workspace"
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeGitConflictError*(): GitError {.raises: [].} =
+  ## Standard GitError fixture for merge conflict.
+  GitError(
+    kind: gitErrMergeConflict,
+    message: "CONFLICT (content): Merge conflict in src/main.nim",
+    command: "git merge feature/new-feature",
+    exitCode: 1
+  )
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+func makeGitTimeoutError*(): GitError {.raises: [].} =
+  ## Standard GitError fixture for timeout.
+  GitError(
+    kind: gitErrTimeout,
+    message: "git fetch origin timed out after 30s",
+    command: "git fetch origin",
+    exitCode: 124
+  )
+
+
 # ===========================================================================
 # GitErrorKind Enum Tests
 # ===========================================================================
@@ -35,7 +264,7 @@ suite "GitError object":
     let err = makeGitConflictError()
     check err.kind == gitErrMergeConflict
     check err.message == "CONFLICT (content): Merge conflict in src/main.nim"
-    check err.command == "git merge feature/new-api"
+    check err.command == "git merge feature/new-feature"
     check err.exitCode == 1
 
   test "makeGitTimeoutError fixture fields":
@@ -118,7 +347,7 @@ suite "MergeResult":
     check mr.conflict == true
     check mr.conflictFiles.len == 3
     check "src/main.nim" in mr.conflictFiles
-    check mr.failedCommand == "git merge feature/new-api"
+    check mr.failedCommand == "git merge feature/new-feature"
 
   test "makeNoConflictData fixture":
     let mr = makeNoConflictData()
@@ -179,7 +408,7 @@ suite "LocalState":
     let ls = repo.localState
     let node = toJson(ls)
     let restored = localStateFromJson(node)
-    check restored.currentBranch == "feature/new-api"
+    check restored.currentBranch == "feature/new-feature"
     check restored.mergedBranches == @["main"]
     check restored.activeBranches.len == 3
     check "hotfix/urgent" in restored.activeBranches
@@ -195,7 +424,7 @@ suite "Repository":
     check repo.autoPush == false
     check repo.workspace == "/home/user/project"
     check repo.ciWorkspace == "/home/user/project/.ci-workspace"
-    check repo.localState.currentBranch == "feature/new-api"
+    check repo.localState.currentBranch == "feature/new-feature"
 
   test "Repository JSON roundtrip":
     let original = makeRepositoryFixture()
@@ -338,7 +567,7 @@ suite "Full conflict scenario integration":
 
     # 6. Repository snapshot
     let repo = makeRepositoryFixture()
-    check repo.localState.currentBranch == "feature/new-api"
+    check repo.localState.currentBranch == "feature/new-feature"
 
     # 7. All types serialize to JSON without error
     let payload = %*{

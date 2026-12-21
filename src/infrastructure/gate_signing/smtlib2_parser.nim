@@ -77,13 +77,185 @@ func classifySymbol(value: string): TokenKind {.raises: [].} =
       return tkNumeral
   tkSymbol
 
+type
+  DfaContext = object
+    input: string
+    tokens: seq[Token]
+    state: DfaState
+    line, col: int
+    maxDepth, currentDepth: int
+    tokenStartLine, tokenStartCol: int
+    buf: string
+    i: int
+    errorMsg: string
+
+  StateHandler = proc(c: var DfaContext; ch: char)
+    {.nimcall, noSideEffect, raises: [].}
+  FinalizeHandler = proc(c: var DfaContext)
+    {.nimcall, noSideEffect, raises: [].}
+
+func advanceChar(c: var DfaContext) {.raises: [].} =
+  if c.input[c.i] == '\n':
+    inc c.line
+    c.col = 1
+  else:
+    inc c.col
+  inc c.i
+
+func stepIdle(c: var DfaContext; ch: char) {.raises: [].} =
+  if ch == '(':
+    inc c.currentDepth
+    if c.currentDepth > c.maxDepth:
+      c.maxDepth = c.currentDepth
+    if c.currentDepth > MaxSmtNestingDepth:
+      c.errorMsg = "Nesting depth exceeds MaxSmtNestingDepth (" &
+        $MaxSmtNestingDepth & ")"
+      return
+    c.tokens.add(Token(kind: tkOpenParen, value: "(",
+      line: c.line, col: c.col))
+    advanceChar(c)
+  elif ch == ')':
+    if c.currentDepth <= 0:
+      c.errorMsg = "Unmatched closing parenthesis"
+      return
+    dec c.currentDepth
+    c.tokens.add(Token(kind: tkCloseParen, value: ")",
+      line: c.line, col: c.col))
+    advanceChar(c)
+  elif ch == '"':
+    c.state = dfaInString
+    c.tokenStartLine = c.line
+    c.tokenStartCol = c.col
+    c.buf = ""
+    advanceChar(c)
+  elif ch == ';':
+    c.state = dfaInComment
+    c.tokenStartLine = c.line
+    c.tokenStartCol = c.col
+    c.buf = ""
+    advanceChar(c)
+  elif ch == ':':
+    c.state = dfaInKeyword
+    c.tokenStartLine = c.line
+    c.tokenStartCol = c.col
+    c.buf = ":"
+    advanceChar(c)
+  elif ch == '|':
+    c.state = dfaInQuotedSymbol
+    c.tokenStartLine = c.line
+    c.tokenStartCol = c.col
+    c.buf = ""
+    advanceChar(c)
+  elif ch in WhitespaceChars:
+    advanceChar(c)
+  elif ch in SymbolStartChars or ch in DigitChars:
+    c.state = dfaInSymbol
+    c.tokenStartLine = c.line
+    c.tokenStartCol = c.col
+    c.buf = ""
+    c.buf.add(ch)
+    advanceChar(c)
+  else:
+    c.errorMsg = "Unexpected character '" & ch & "'"
+
+func stepInSymbol(c: var DfaContext; ch: char) {.raises: [].} =
+  if ch in SymbolContinuationChars:
+    c.buf.add(ch)
+    if c.buf.len > MaxTokenSize:
+      c.errorMsg = "Token exceeds MaxTokenSize (" & $MaxTokenSize & ")"
+      return
+    advanceChar(c)
+  else:
+    c.tokens.add(Token(kind: classifySymbol(c.buf), value: c.buf,
+      line: c.tokenStartLine, col: c.tokenStartCol))
+    c.state = dfaIdle
+
+func stepInString(c: var DfaContext; ch: char) {.raises: [].} =
+  if ch == '\\':
+    advanceChar(c)
+    if c.i < c.input.len:
+      c.buf.add(c.input[c.i])
+      advanceChar(c)
+    else:
+      c.errorMsg = "Unexpected end of input in string escape"
+      return
+  elif ch == '"':
+    c.tokens.add(Token(kind: tkString, value: c.buf,
+      line: c.tokenStartLine, col: c.tokenStartCol))
+    c.state = dfaIdle
+    advanceChar(c)
+  else:
+    c.buf.add(ch)
+    if c.buf.len > MaxTokenSize:
+      c.errorMsg = "String exceeds MaxTokenSize (" & $MaxTokenSize & ")"
+      return
+    advanceChar(c)
+
+func stepInComment(c: var DfaContext; ch: char) {.raises: [].} =
+  if ch == '\n':
+    c.tokens.add(Token(kind: tkComment, value: c.buf,
+      line: c.tokenStartLine, col: c.tokenStartCol))
+    c.state = dfaIdle
+    advanceChar(c)
+  else:
+    c.buf.add(ch)
+    advanceChar(c)
+
+func stepInKeyword(c: var DfaContext; ch: char) {.raises: [].} =
+  if ch in SymbolContinuationChars:
+    c.buf.add(ch)
+    if c.buf.len > MaxTokenSize:
+      c.errorMsg = "Keyword exceeds MaxTokenSize (" & $MaxTokenSize & ")"
+      return
+    advanceChar(c)
+  else:
+    c.tokens.add(Token(kind: tkKeyword, value: c.buf,
+      line: c.tokenStartLine, col: c.tokenStartCol))
+    c.state = dfaIdle
+
+func stepInQuotedSymbol(c: var DfaContext; ch: char) {.raises: [].} =
+  if ch == '|':
+    c.tokens.add(Token(kind: tkSymbol, value: c.buf,
+      line: c.tokenStartLine, col: c.tokenStartCol))
+    c.state = dfaIdle
+    advanceChar(c)
+  else:
+    c.buf.add(ch)
+    if c.buf.len > MaxTokenSize:
+      c.errorMsg = "Quoted symbol exceeds MaxTokenSize (" & $MaxTokenSize & ")"
+      return
+    advanceChar(c)
+
+func finalizeIdle(c: var DfaContext) {.raises: [].} = discard
+func finalizeSymbol(c: var DfaContext) {.raises: [].} =
+  c.tokens.add(Token(kind: classifySymbol(c.buf), value: c.buf,
+    line: c.tokenStartLine, col: c.tokenStartCol))
+func finalizeString(c: var DfaContext) {.raises: [].} =
+  c.errorMsg = "Unterminated string starting at line " & $c.tokenStartLine
+func finalizeComment(c: var DfaContext) {.raises: [].} =
+  c.tokens.add(Token(kind: tkComment, value: c.buf,
+    line: c.tokenStartLine, col: c.tokenStartCol))
+func finalizeKeyword(c: var DfaContext) {.raises: [].} =
+  c.tokens.add(Token(kind: tkKeyword, value: c.buf,
+    line: c.tokenStartLine, col: c.tokenStartCol))
+func finalizeQuoted(c: var DfaContext) {.raises: [].} =
+  c.errorMsg = "Unterminated quoted symbol starting at line " & $c.tokenStartLine
+
+const
+  StateHandlers: array[DfaState, StateHandler] = [
+    StateHandler(stepIdle), StateHandler(stepInSymbol),
+    StateHandler(stepInString), StateHandler(stepInComment),
+    StateHandler(stepInKeyword), StateHandler(stepInQuotedSymbol)]
+  FinalizeHandlers: array[DfaState, FinalizeHandler] = [
+    FinalizeHandler(finalizeIdle), FinalizeHandler(finalizeSymbol),
+    FinalizeHandler(finalizeString), FinalizeHandler(finalizeComment),
+    FinalizeHandler(finalizeKeyword), FinalizeHandler(finalizeQuoted)]
+
 func parseSmtLib2*(input: string): ParseResult {.raises: [].} =
   ## Tokenize SMT-LIB2 input using a DFA state machine.
   ## Rejects input exceeding MaxZ3ProofSize, tokens exceeding MaxTokenSize,
   ## and nesting depth exceeding MaxSmtNestingDepth.
   ## Returns ParseResult with tokens on success or error details on failure.
-
-  # Size validation: reject immediately if input exceeds limit
   if input.len > MaxZ3ProofSize:
     return ParseResult(
       success: false,
@@ -91,189 +263,25 @@ func parseSmtLib2*(input: string): ParseResult {.raises: [].} =
       errorLine: 1, errorCol: 1
     )
 
-  var
-    tokens: seq[Token]
-    state = dfaIdle
-    line = 1
-    col = 1
-    maxDepth = 0
-    currentDepth = 0
-    tokenStartLine = 1
-    tokenStartCol = 1
-    buf: string
-    i = 0
+  var c = DfaContext(input: input, state: dfaIdle, line: 1, col: 1,
+    maxDepth: 0, currentDepth: 0, tokenStartLine: 1, tokenStartCol: 1,
+    buf: "", i: 0, errorMsg: "", tokens: @[])
 
-  template advanceChar() =
-    if input[i] == '\n':
-      inc line
-      col = 1
-    else:
-      inc col
-    inc i
+  while c.i < input.len:
+    let ch = input[c.i]
+    StateHandlers[c.state](c, ch)
+    if c.errorMsg.len > 0:
+      return ParseResult(success: false, errorMsg: c.errorMsg,
+        errorLine: c.line, errorCol: c.col)
 
-  template emitError(msg: string): ParseResult =
-    ParseResult(
-      success: false,
-      errorMsg: msg,
-      errorLine: line,
-      errorCol: col
-    )
+  FinalizeHandlers[c.state](c)
+  if c.errorMsg.len > 0:
+    return ParseResult(success: false, errorMsg: c.errorMsg,
+      errorLine: c.line, errorCol: c.col)
 
-  while i < input.len:
-    let ch = input[i]
+  if c.currentDepth > 0:
+    return ParseResult(success: false,
+      errorMsg: "Unclosed parenthesis (depth=" & $c.currentDepth & ")",
+      errorLine: c.line, errorCol: c.col)
 
-    case state
-    of dfaIdle:
-      case ch
-      of '(':
-        inc currentDepth
-        if currentDepth > maxDepth:
-          maxDepth = currentDepth
-        if currentDepth > MaxSmtNestingDepth:
-          return emitError("Nesting depth exceeds MaxSmtNestingDepth (" &
-                           $MaxSmtNestingDepth & ")")
-        tokens.add(Token(kind: tkOpenParen, value: "(",
-                         line: line, col: col))
-        advanceChar()
-      of ')':
-        if currentDepth <= 0:
-          return emitError("Unmatched closing parenthesis")
-        dec currentDepth
-        tokens.add(Token(kind: tkCloseParen, value: ")",
-                         line: line, col: col))
-        advanceChar()
-      of '"':
-        state = dfaInString
-        tokenStartLine = line
-        tokenStartCol = col
-        buf = ""
-        advanceChar()
-      of ';':
-        state = dfaInComment
-        tokenStartLine = line
-        tokenStartCol = col
-        buf = ""
-        advanceChar()
-      of ':':
-        state = dfaInKeyword
-        tokenStartLine = line
-        tokenStartCol = col
-        buf = ":"
-        advanceChar()
-      of '|':
-        state = dfaInQuotedSymbol
-        tokenStartLine = line
-        tokenStartCol = col
-        buf = ""
-        advanceChar()
-      of WhitespaceChars:
-        advanceChar()
-      of SymbolStartChars:
-        state = dfaInSymbol
-        tokenStartLine = line
-        tokenStartCol = col
-        buf = ""
-        buf.add(ch)
-        advanceChar()
-      of DigitChars:
-        state = dfaInSymbol
-        tokenStartLine = line
-        tokenStartCol = col
-        buf = ""
-        buf.add(ch)
-        advanceChar()
-      else:
-        return emitError("Unexpected character '" & ch & "'")
-
-    of dfaInSymbol:
-      if ch in SymbolContinuationChars:
-        buf.add(ch)
-        if buf.len > MaxTokenSize:
-          return emitError("Token exceeds MaxTokenSize (" & $MaxTokenSize & ")")
-        advanceChar()
-      else:
-        tokens.add(Token(kind: classifySymbol(buf), value: buf,
-                         line: tokenStartLine, col: tokenStartCol))
-        state = dfaIdle
-
-    of dfaInString:
-      if ch == '\\':
-        advanceChar()
-        if i < input.len:
-          buf.add(input[i])
-          advanceChar()
-        else:
-          return emitError("Unexpected end of input in string escape")
-      elif ch == '"':
-        tokens.add(Token(kind: tkString, value: buf,
-                         line: tokenStartLine, col: tokenStartCol))
-        state = dfaIdle
-        advanceChar()
-      else:
-        buf.add(ch)
-        if buf.len > MaxTokenSize:
-          return emitError("String exceeds MaxTokenSize (" & $MaxTokenSize & ")")
-        advanceChar()
-
-    of dfaInComment:
-      if ch == '\n':
-        tokens.add(Token(kind: tkComment, value: buf,
-                         line: tokenStartLine, col: tokenStartCol))
-        state = dfaIdle
-        advanceChar()
-      else:
-        buf.add(ch)
-        advanceChar()
-
-    of dfaInKeyword:
-      if ch in SymbolContinuationChars:
-        buf.add(ch)
-        if buf.len > MaxTokenSize:
-          return emitError("Keyword exceeds MaxTokenSize (" & $MaxTokenSize & ")")
-        advanceChar()
-      else:
-        tokens.add(Token(kind: tkKeyword, value: buf,
-                         line: tokenStartLine, col: tokenStartCol))
-        state = dfaIdle
-
-    of dfaInQuotedSymbol:
-      if ch == '|':
-        tokens.add(Token(kind: tkSymbol, value: buf,
-                         line: tokenStartLine, col: tokenStartCol))
-        state = dfaIdle
-        advanceChar()
-      else:
-        buf.add(ch)
-        if buf.len > MaxTokenSize:
-          return emitError("Quoted symbol exceeds MaxTokenSize (" &
-                           $MaxTokenSize & ")")
-        advanceChar()
-
-  # Flush any pending token at end of input
-  case state
-  of dfaInSymbol:
-    tokens.add(Token(kind: classifySymbol(buf), value: buf,
-                     line: tokenStartLine, col: tokenStartCol))
-  of dfaInString:
-    return emitError("Unterminated string starting at line " & $tokenStartLine)
-  of dfaInComment:
-    tokens.add(Token(kind: tkComment, value: buf,
-                     line: tokenStartLine, col: tokenStartCol))
-  of dfaInKeyword:
-    tokens.add(Token(kind: tkKeyword, value: buf,
-                     line: tokenStartLine, col: tokenStartCol))
-  of dfaInQuotedSymbol:
-    return emitError("Unterminated quoted symbol starting at line " &
-                     $tokenStartLine)
-  of dfaIdle:
-    discard
-
-  # Verify all parentheses are closed
-  if currentDepth > 0:
-    return emitError("Unclosed parenthesis (depth=" & $currentDepth & ")")
-
-  ParseResult(
-    success: true,
-    tokens: tokens,
-    maxDepth: maxDepth
-  )
+  ParseResult(success: true, tokens: c.tokens, maxDepth: c.maxDepth)

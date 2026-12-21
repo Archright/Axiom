@@ -49,12 +49,8 @@ func peek(p: StrictParser): char {.inline.} =
   if p.pos < p.text.len: p.text[p.pos] else: '\0'
 
 func skipWs(p: var StrictParser) {.raises: [].} =
-  while p.pos < p.text.len:
-    case p.text[p.pos]
-    of ' ', '\t', '\n', '\r':
-      inc p.pos
-    else:
-      break
+  while p.pos < p.text.len and p.text[p.pos] in {' ', '\t', '\n', '\r'}:
+    inc p.pos
 
 func addUtf8(outBuf: var string; cp: int) {.raises: [].} =
   if cp <= 0x7F:
@@ -73,10 +69,9 @@ func addUtf8(outBuf: var string; cp: int) {.raises: [].} =
     outBuf.add(char(0x80 or (cp and 0x3F)))
 
 func hexVal(c: char): int {.raises: [].} =
-  case c
-  of '0'..'9': ord(c) - ord('0')
-  of 'a'..'f': ord(c) - ord('a') + 10
-  of 'A'..'F': ord(c) - ord('A') + 10
+  if c in {'0'..'9'}: ord(c) - ord('0')
+  elif c in {'a'..'f'}: ord(c) - ord('a') + 10
+  elif c in {'A'..'F'}: ord(c) - ord('A') + 10
   else: -1
 
 func readHex4(p: var StrictParser): int {.raises: [].} =
@@ -108,16 +103,15 @@ func parseString(p: var StrictParser): string {.raises: [].} =
         return ""
       let esc = p.text[p.pos]
       inc p.pos
-      case esc
-      of '"': outBuf.add('"')
-      of '\\': outBuf.add('\\')
-      of '/': outBuf.add('/')
-      of 'b': outBuf.add('\b')
-      of 'f': outBuf.add('\f')
-      of 'n': outBuf.add('\n')
-      of 'r': outBuf.add('\r')
-      of 't': outBuf.add('\t')
-      of 'u':
+      if esc == '"': outBuf.add('"')
+      elif esc == '\\': outBuf.add('\\')
+      elif esc == '/': outBuf.add('/')
+      elif esc == 'b': outBuf.add('\b')
+      elif esc == 'f': outBuf.add('\f')
+      elif esc == 'n': outBuf.add('\n')
+      elif esc == 'r': outBuf.add('\r')
+      elif esc == 't': outBuf.add('\t')
+      elif esc == 'u':
         let first = readHex4(p)
         if first < 0:
           return ""
@@ -233,10 +227,9 @@ func parseObject(p: var StrictParser; depth: int): JsonNode {.raises: [].} =
     if p.atEnd:
       p.fail("unterminated object")
       return nil
-    case p.peek()
-    of ',':
+    if p.peek() == ',':
       inc p.pos
-    of '}':
+    elif p.peek() == '}':
       inc p.pos
       return
     else:
@@ -259,10 +252,9 @@ func parseArray(p: var StrictParser; depth: int): JsonNode {.raises: [].} =
     if p.atEnd:
       p.fail("unterminated array")
       return nil
-    case p.peek()
-    of ',':
+    if p.peek() == ',':
       inc p.pos
-    of ']':
+    elif p.peek() == ']':
       inc p.pos
       return
     else:
@@ -281,29 +273,29 @@ func parseValue(p: var StrictParser; depth: int): JsonNode {.raises: [].} =
   if p.atEnd:
     p.fail("unexpected end of input")
     return nil
-  case p.peek()
-  of '{':
+  let ch = p.peek()
+  if ch == '{':
     result = p.parseObject(depth)
-  of '[':
+  elif ch == '[':
     result = p.parseArray(depth)
-  of '"':
+  elif ch == '"':
     result = %p.parseString()
     if p.err.len > 0: return nil
-  of 't':
+  elif ch == 't':
     if p.pos + 4 <= p.text.len and p.text[p.pos ..< p.pos + 4] == "true":
       p.pos += 4
       result = %true
     else:
       p.fail("invalid literal")
       return nil
-  of 'f':
+  elif ch == 'f':
     if p.pos + 5 <= p.text.len and p.text[p.pos ..< p.pos + 5] == "false":
       p.pos += 5
       result = %false
     else:
       p.fail("invalid literal")
       return nil
-  of 'n':
+  elif ch == 'n':
     if p.pos + 4 <= p.text.len and p.text[p.pos ..< p.pos + 4] == "null":
       p.pos += 4
       result = newJNull()

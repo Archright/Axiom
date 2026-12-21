@@ -487,17 +487,9 @@ func reasonLeafBindingHolds(left, right: SkReportRun;
       return false
   true
 
-func compareSkReports*(left, right: SkReportRun): JsonNode {.raises: [].} =
-  ## §6c verdict record ("axiom.skreport-comparison.v3"). Pure; no I/O; no
-  ## default-equal. The record embeds both identity sections, digests of both
-  ## raw payloads, and every raw reason string verbatim (originals are never
-  ## rewritten — the caller preserves the payload artifacts themselves).
-  let leftReport = left.payload
-  let rightReport = right.payload
-  let leftIdentity = sidecarIdentity(left.sidecar)
-  let rightIdentity = sidecarIdentity(right.sidecar)
-  var c = Comparison(identity: axEqual, structure: axEqual, reason: axEqual)
-
+func identityAxisPass(left, right: SkReportRun;
+    leftReport, rightReport: JsonNode;
+    leftIdentity, rightIdentity: JsonNode; c: var Comparison) {.raises: [].} =
   # ── identity axis ──────────────────────────────────────────────────────
   let missingLeft = missingIdentityKeys(leftIdentity)
   let missingRight = missingIdentityKeys(rightIdentity)
@@ -579,6 +571,8 @@ func compareSkReports*(left, right: SkReportRun): JsonNode {.raises: [].} =
                         nodeAt(identity, "claim.symbol").getStr() &
                         "' does not bind targets[0].name on " & side)
 
+func structureAxisPass(leftReport, rightReport: JsonNode;
+    c: var Comparison) {.raises: [].} =
   # ── structure axis ─────────────────────────────────────────────────────
   var schemaOk = true
   for pair in [("left", leftReport), ("right", rightReport)]:
@@ -617,6 +611,8 @@ func compareSkReports*(left, right: SkReportRun): JsonNode {.raises: [].} =
         for n in notes:
           c.notes.add(n)
 
+func reasonAxisPass(left, right: SkReportRun;
+    leftReport, rightReport: JsonNode; c: var Comparison) {.raises: [].} =
   # ── reason axis (verbatim, on the RAW payloads) ────────────────────────
   if c.structure != axNotEqual:
     for pair in [("left", leftReport), ("right", rightReport)]:
@@ -661,6 +657,22 @@ func compareSkReports*(left, right: SkReportRun): JsonNode {.raises: [].} =
                         "error-class change; preserved verbatim in the record")
         if unpromoted > 0:
           c.reason = axUnknown
+
+func compareSkReports*(left, right: SkReportRun): JsonNode {.raises: [].} =
+  ## Sec. 6c verdict record ("axiom.skreport-comparison.v3"). Pure; no I/O; no
+  ## default-equal. The record embeds both identity sections, digests of both
+  ## raw payloads, and every raw reason string verbatim (originals are never
+  ## rewritten ??the caller preserves the payload artifacts themselves).
+  let leftReport = left.payload
+  let rightReport = right.payload
+  let leftIdentity = sidecarIdentity(left.sidecar)
+  let rightIdentity = sidecarIdentity(right.sidecar)
+  var c = Comparison(identity: axEqual, structure: axEqual, reason: axEqual)
+
+  identityAxisPass(left, right, leftReport, rightReport,
+    leftIdentity, rightIdentity, c)
+  structureAxisPass(leftReport, rightReport, c)
+  reasonAxisPass(left, right, leftReport, rightReport, c)
 
   # ── the record ─────────────────────────────────────────────────────────
   func embeddedDigest(report: JsonNode): JsonNode {.raises: [].} =

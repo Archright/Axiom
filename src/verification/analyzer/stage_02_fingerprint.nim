@@ -124,6 +124,75 @@ func selfHealMatchedStatus*(current: CertificateStatus;
     return current
   tierToCertStatus(evidenceTier)
 
+proc recordFingerprintMismatch(cert: var FunctionCertificate;
+    localAuditPath, fpReason: string;
+    mismatchedFingerprints: var int) {.raises: [CatchableError],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  setCertificateStatus(cert, certStale, fpReason)
+  inc mismatchedFingerprints
+  try:
+    let rootOpt = readJsonFile(string(cert.certificatePath))
+    if rootOpt.isSome:
+      var node = rootOpt.get()
+      node[statusKey] = newJString("certStale")
+      node[reasonKey] = newJString(fpReason)
+      node["currentFingerprint"] = %cert.currentFingerprint
+      if not writeCertificate(string(cert.certificatePath), node):
+        discard # write failure is non-fatal; {.raises: [].} prevents stderr logging
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+  let fpPayload = %*{
+    "fingerprint": cert.fingerprint,
+    "currentFingerprint": cert.currentFingerprint,
+    "reason": fpReason
+  }
+  discard appendGenericAuditEvent(localAuditPath,
+      "certificate_fingerprint_stale", cert.functionName, fpPayload)
+
+proc recordFingerprintMatch(cert: var FunctionCertificate;
+    localAuditPath, currentGraphHash: string) {.raises: [CatchableError],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+    # L2 (verification_density.md): self-healing is evidence-based - see
+    # selfHealMatchedStatus. A matching fingerprint never promotes a certificate
+    # to certGreen by default; the healed status is derived from stored
+    # evidence, and missing/unparseable evidence leaves the status unchanged.
+    var matchedStatus = cert.status
+    let rootOpt = readJsonFile(string(cert.certificatePath))
+    if rootOpt.isSome:
+      matchedStatus = selfHealMatchedStatus(cert.status, rootOpt.get())
+    setCertificateStatus(cert, matchedStatus, "fingerprint-matched")
+    ## Self-Healing: update stale globalGraphFingerprint when body fingerprint matches.
+    if currentGraphHash.len > 0 and cert.globalGraphFingerprint != currentGraphHash:
+      let oldGraphFingerprint = cert.globalGraphFingerprint
+      cert.globalGraphFingerprint = currentGraphHash
+      try:
+        let rootOpt = readJsonFile(string(cert.certificatePath))
+        if rootOpt.isSome:
+          var node = rootOpt.get()
+          node["globalGraphFingerprint"] = %cert.globalGraphFingerprint
+          if not writeCertificate(string(cert.certificatePath), node):
+            discard # write failure is non-fatal; {.raises: [].} prevents stderr logging
+      except CatchableError:
+        discard  # axiom:best-effort(ioboundary catch)
+      let healPayload = %*{
+        "functionName": cert.functionName,
+        "oldGraphFingerprint": oldGraphFingerprint,
+        "newGraphFingerprint": currentGraphHash
+      }
+      discard appendGenericAuditEvent(localAuditPath,
+          "certificate_graph_fingerprint_healed", cert.functionName, healPayload)
+    let fpPayload = %*{
+      "fingerprint": cert.fingerprint,
+      "currentFingerprint": cert.currentFingerprint,
+      "reason": "fingerprint-matched"
+    }
+    discard appendGenericAuditEvent(localAuditPath,
+        "certificate_fingerprint_matched", cert.functionName, fpPayload)
+
+# @axiom-hint: lean="depth >= 0" smt="(assert (and (>= depth 0)))"
+# @axiom-hint: lean="cyclicFunctions.length = 0  and  (summary >= 0)" smt="(assert (and (= (str.len cyclicFunctions) 0) (>= summary 0)))"
+
+
 # @axiom-hint: lean="n ≥ -9223372036854775808 ∧ n ≤ 9223372036854775807" smt="(assert (and (and (>= n -9223372036854775808) (<= n 9223372036854775807))))"
 # @axiom-hint: lean="n ≤ 0" smt="(assert (and (<= n 0)))"
 proc hydrateCertificate*(
@@ -236,65 +305,9 @@ proc hydrateCertificate*(
     let fpReason = if cert.currentFingerprint.len > 0 and
         cert.currentFingerprint !=
         cert.fingerprint: "source-changed" else: "fingerprint-mismatch"
-    setCertificateStatus(cert, certStale, fpReason)
-    inc mismatchedFingerprints
-    try:
-      let rootOpt = readJsonFile(string(cert.certificatePath))
-      if rootOpt.isSome:
-        var node = rootOpt.get()
-        node[statusKey] = newJString("certStale")
-        node[reasonKey] = newJString(fpReason)
-        node["currentFingerprint"] = %cert.currentFingerprint
-        if not writeCertificate(string(cert.certificatePath), node):
-          discard # write failure is non-fatal; {.raises: [].} prevents stderr logging
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-    let fpPayload = %*{
-      "fingerprint": cert.fingerprint,
-      "currentFingerprint": cert.currentFingerprint,
-      "reason": fpReason
-    }
-    discard appendGenericAuditEvent(localAuditPath,
-        "certificate_fingerprint_stale", cert.functionName, fpPayload)
+    recordFingerprintMismatch(cert, localAuditPath, fpReason,
+      mismatchedFingerprints)
   elif cert.status != certPending:
-    # L2 (verification_density.md): self-healing is evidence-based — see
-    # selfHealMatchedStatus. A matching fingerprint never promotes a certificate
-    # to certGreen by default; the healed status is derived from stored
-    # evidence, and missing/unparseable evidence leaves the status unchanged.
-    var matchedStatus = cert.status
-    let rootOpt = readJsonFile(string(cert.certificatePath))
-    if rootOpt.isSome:
-      matchedStatus = selfHealMatchedStatus(cert.status, rootOpt.get())
-    setCertificateStatus(cert, matchedStatus, "fingerprint-matched")
-    ## Self-Healing: update stale globalGraphFingerprint when body fingerprint matches.
-    if currentGraphHash.len > 0 and cert.globalGraphFingerprint != currentGraphHash:
-      let oldGraphFingerprint = cert.globalGraphFingerprint
-      cert.globalGraphFingerprint = currentGraphHash
-      try:
-        let rootOpt = readJsonFile(string(cert.certificatePath))
-        if rootOpt.isSome:
-          var node = rootOpt.get()
-          node["globalGraphFingerprint"] = %cert.globalGraphFingerprint
-          if not writeCertificate(string(cert.certificatePath), node):
-            discard # write failure is non-fatal; {.raises: [].} prevents stderr logging
-      except CatchableError:
-        discard  # axiom:best-effort(ioboundary catch)
-      let healPayload = %*{
-        "functionName": cert.functionName,
-        "oldGraphFingerprint": oldGraphFingerprint,
-        "newGraphFingerprint": currentGraphHash
-      }
-      discard appendGenericAuditEvent(localAuditPath,
-          "certificate_graph_fingerprint_healed", cert.functionName, healPayload)
-    let fpPayload = %*{
-      "fingerprint": cert.fingerprint,
-      "currentFingerprint": cert.currentFingerprint,
-      "reason": "fingerprint-matched"
-    }
-    discard appendGenericAuditEvent(localAuditPath,
-        "certificate_fingerprint_matched", cert.functionName, fpPayload)
-
-# @axiom-hint: lean="depth >= 0" smt="(assert (and (>= depth 0)))"
-# @axiom-hint: lean="cyclicFunctions.length = 0 ∧ (summary ≥ 0)" smt="(assert (and (= (str.len cyclicFunctions) 0) (>= summary 0)))"
+    recordFingerprintMatch(cert, localAuditPath, currentGraphHash)
 
 {.pop.}

@@ -13,22 +13,17 @@ type
     dkQuirk        = "quirk"
     dkLegacy       = "legacy"
 
+const DebtKindLabels: array[DebtKind, string] = [
+  "architecture", "safety", "performance", "quirk", "legacy"]
+
 func parseDebtKind*(s: string): Option[DebtKind] {.raises: [].} =
   ## Parse a string into DebtKind at runtime.
   ## Returns none if the string is not a valid DebtKind value.
-  ##
-  ## Example:
-  ##   parseDebtKind("quirk")       → some(dkQuirk)
-  ##   parseDebtKind("architecture") → some(dkArchitecture)
-  ##   parseDebtKind("invalid")      → none(DebtKind)
-  ## Data-driven lookup over the enum's own string-valued members, so a new
-  ## DebtKind member is parseable without editing this function.
   let normalized = s.strip().toLowerAscii()
   for kind in DebtKind:
-    if $kind == normalized:
+    if DebtKindLabels[kind] == normalized:
       return some(kind)
   none(DebtKind)
-
 func debtKindToStr*(kind: DebtKind): string {.raises: [].} =
   ## Convert DebtKind to its string representation.
   ## Inverse of parseDebtKind().
@@ -42,18 +37,12 @@ type
     dcResolved     ## Entry is closed with a resolution
     dcQuirk        ## Category contains "quirk"
 
-const debtClassLabels: array[DebtClass, string] = [
-  dcOpenDebt: "OPEN_DEBT",
-  dcUnverified: "UNVERIFIED",
-  dcStale: "STALE",
-  dcResolved: "RESOLVED",
-  dcQuirk: "QUIRK",
-]
+const DebtClassLabels: array[DebtClass, string] = [
+  "OPEN_DEBT", "UNVERIFIED", "STALE", "RESOLVED", "QUIRK"]
 
 func debtClassToStr*(dc: DebtClass): string {.raises: [].} =
   ## Convert DebtClass to its canonical string label.
-  debtClassLabels[dc]
-
+  DebtClassLabels[dc]
 # ---------------------------------------------------------------------------
 # Evidence-First 재아키텍처 — 공용 타입 계약 (Phase 0/0b/3/6 기반)
 #
@@ -217,21 +206,12 @@ type
     nodes*: seq[ProvenanceNode]
     edges*: seq[ProvenanceEdge]
 
-func observationIdentity*(subject: string; semanticIdentity: string): string
-    {.raises: [].} =
-  ## Raw concatenation forming the input to candidateId hash.
-  ## (Hashing itself is provided by sha2 in the identity module.)
-  subject & "\x1e" & semanticIdentity
-
-const quirkOwnershipLabels: array[QuirkOwnership, string] = [
-  qoUpstreamConfirmed: "UPSTREAM_CONFIRMED",
-  qoProjectLocal: "PROJECT_LOCAL",
-  qoUnverifiedHistorical: "UNVERIFIED_HISTORICAL",
-]
+const QuirkOwnershipLabels: array[QuirkOwnership, string] = [
+  "UPSTREAM_CONFIRMED", "PROJECT_LOCAL", "UNVERIFIED_HISTORICAL"]
 
 func quirkOwnershipToStr*(q: QuirkOwnership): string {.raises: [].} =
-  quirkOwnershipLabels[q]
-
+  ## Convert QuirkOwnership to its canonical string label.
+  QuirkOwnershipLabels[q]
 # ---------------------------------------------------------------------------
 # Phase 0 — Typed Identity Namespace (I11: raw string → typed identity only
 # via a validated constructor; no free-form casting).
@@ -251,16 +231,6 @@ func quirkOwnershipToStr*(q: QuirkOwnership): string {.raises: [].} =
 ## Digest constructors (sha256Ref and the typed identity factories) live in
 ## core/debt/debt_identity_digest; this leaf type module stays hash-free.
 
-func isValidSha256Ref*(s: string): bool {.raises: [].} =
-  ## True iff ``s`` is exactly ``sha256:`` followed by 64 lowercase hex chars.
-  ## This is the canonical form for all content-addressed identities.
-  if s.len != 71 or not s.startsWith("sha256:"):
-    return false
-  for c in s[7 .. ^1]:
-    if c notin {'0'..'9', 'a'..'f'}:
-      return false
-  true
-
 type
   ContentDigest* = distinct string
   ExecutionId*   = distinct string
@@ -277,61 +247,27 @@ type
 type
   Digest*[T] = distinct string
 
-func raw*(x: ContentDigest): string {.raises: [].} = string(x)
-func raw*(x: ExecutionId): string   {.raises: [].} = string(x)
-func raw*(x: LineageId): string     {.raises: [].} = string(x)
-func raw*(x: PromotionId): string   {.raises: [].} = string(x)
-func raw*(x: AuditInputId): string  {.raises: [].} = string(x)
-func raw*(x: AuditRunId): string    {.raises: [].} = string(x)
-func raw*(x: EventId): string       {.raises: [].} = string(x)
-func raw*(x: CandidateId): string   {.raises: [].} = string(x)
-func raw*[T](x: Digest[T]): string  {.raises: [].} = string(x)
+type
+  DebtTypedId = ContentDigest | ExecutionId | LineageId | PromotionId |
+    AuditInputId | AuditRunId | EventId | CandidateId
 
-func `$`*(x: ContentDigest): string {.raises: [].} = string(x)
-func `$`*(x: ExecutionId): string   {.raises: [].} = string(x)
-func `$`*(x: LineageId): string     {.raises: [].} = string(x)
-func `$`*(x: PromotionId): string   {.raises: [].} = string(x)
-func `$`*(x: AuditInputId): string  {.raises: [].} = string(x)
-func `$`*(x: AuditRunId): string    {.raises: [].} = string(x)
-func `$`*(x: EventId): string       {.raises: [].} = string(x)
-func `$`*(x: CandidateId): string   {.raises: [].} = string(x)
-func `$`*[T](x: Digest[T]): string  {.raises: [].} = string(x)
+func raw*[T: DebtTypedId](x: T): string {.raises: [].} = string(x)
+func raw*[T](x: Digest[T]): string {.raises: [].} = string(x)
+
+func `$`*[T: DebtTypedId](x: T): string {.raises: [].} = string(x)
+func `$`*[T](x: Digest[T]): string {.raises: [].} = string(x)
 
 # Distinct-string value semantics for all typed identities. `==`/`!=` compare
 # the underlying raw form so tests and provenance lookups can compare safely.
-func `==`*(a, b: ContentDigest): bool {.raises: [].} = string(a) == string(b)
-func `==`*(a, b: ExecutionId): bool   {.raises: [].} = string(a) == string(b)
-func `==`*(a, b: LineageId): bool     {.raises: [].} = string(a) == string(b)
-func `==`*(a, b: PromotionId): bool   {.raises: [].} = string(a) == string(b)
-func `==`*(a, b: AuditInputId): bool  {.raises: [].} = string(a) == string(b)
-func `==`*(a, b: AuditRunId): bool    {.raises: [].} = string(a) == string(b)
-func `==`*(a, b: EventId): bool       {.raises: [].} = string(a) == string(b)
-func `==`*(a, b: CandidateId): bool   {.raises: [].} = string(a) == string(b)
-func `==`*[T](a, b: Digest[T]): bool  {.raises: [].} = string(a) == string(b)
+func `==`*[T: DebtTypedId](a, b: T): bool {.raises: [].} =
+  string(a) == string(b)
+func `==`*[T](a, b: Digest[T]): bool {.raises: [].} =
+  string(a) == string(b)
 
-func `!=`*(a, b: ContentDigest): bool {.raises: [].} = not (a == b)
-func `!=`*(a, b: ExecutionId): bool   {.raises: [].} = not (a == b)
-func `!=`*(a, b: LineageId): bool     {.raises: [].} = not (a == b)
-func `!=`*(a, b: PromotionId): bool   {.raises: [].} = not (a == b)
-func `!=`*(a, b: AuditInputId): bool  {.raises: [].} = not (a == b)
-func `!=`*(a, b: AuditRunId): bool    {.raises: [].} = not (a == b)
-func `!=`*(a, b: EventId): bool       {.raises: [].} = not (a == b)
-func `!=`*(a, b: CandidateId): bool   {.raises: [].} = not (a == b)
-func `!=`*[T](a, b: Digest[T]): bool  {.raises: [].} = not (a == b)
+func `!=`*[T: DebtTypedId](a, b: T): bool {.raises: [].} = not (a == b)
+func `!=`*[T](a, b: Digest[T]): bool {.raises: [].} = not (a == b)
 
-# Validated constructors (I11) — invalid shapes are rejected at the boundary.
-func parseContentDigest*(s: string): Option[ContentDigest] {.raises: [].} =
-  if isValidSha256Ref(s): some(ContentDigest(s)) else: none(ContentDigest)
-
-func parseEventId*(s: string): Option[EventId] {.raises: [].} =
-  if isValidSha256Ref(s): some(EventId(s)) else: none(EventId)
-
-func parseCandidateId*(s: string): Option[CandidateId] {.raises: [].} =
-  if isValidSha256Ref(s): some(CandidateId(s)) else: none(CandidateId)
-
-func parseAuditInputId*(s: string): Option[AuditInputId] {.raises: [].} =
-  if isValidSha256Ref(s): some(AuditInputId(s)) else: none(AuditInputId)
-
+# Validated constructors (I11) -- invalid shapes are rejected at the boundary.
 # ---------------------------------------------------------------------------
 # Phase 2/5 — Integrity policy model. A Pattern is NOT a Debt; it is promoted
 # through an explicit policy evaluation only:
@@ -472,16 +408,6 @@ type
     status*: AuditRunStatus        ## materialized metadata (authority = AuditCommit)
     recordedAt*: string            ## metadata — never part of the run id
 
-func canonicalizeManifest*(m: AuditInputManifest): string {.raises: [].} =
-  m.repositorySnapshot & "\x1e" &
-    raw(m.evidenceRoot) & "\x1e" &
-    raw(m.provenanceRoot) & "\x1e" &
-    raw(m.artifactRoot) & "\x1e" &
-    raw(m.executionRoot) & "\x1e" &
-    m.ruleSetHash & "\x1e" &
-    raw(m.policyDigest) & "\x1e" &
-    m.toolchainContext
-
 # ---------------------------------------------------------------------------
 # Phase 3 — EvidenceCollector interface. Static, runtime and external evidence
 # all feed through one interface so Layer-3 runtime/proof correlation is a
@@ -542,16 +468,6 @@ type
 # ---------------------------------------------------------------------------
 # v4 — digest helpers & invariant contracts.
 # ---------------------------------------------------------------------------
-
-const integrityPolicyVerdictLabels: array[IntegrityPolicyVerdict, string] = [
-  ipvAcceptable: "ACCEPT",
-  ipvWarning: "WARN",
-  ipvViolation: "VIOLATION",
-  ipvUnverified: "UNVERIFIED",
-]
-
-func integrityPolicyVerdictToStr*(v: IntegrityPolicyVerdict): string {.raises: [].} =
-  integrityPolicyVerdictLabels[v]
 
 const
   I12ProjectionDeterminism* =

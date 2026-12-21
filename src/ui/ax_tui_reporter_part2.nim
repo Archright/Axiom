@@ -270,16 +270,16 @@ func renderTuiReportWithWidth*(report: AxProofReport; termWidth: int; useColor: 
   var unattemptedEntries: seq[AxProofEntry] = @[]
   var unknownEntries: seq[AxProofEntry] = @[]
   for entry in report.entries:
-    case entry.status
-    of axProofUnverifiable, axProofCounterExampleFound, axProofTimedOut, axProofVacuousContradiction:
+    if entry.status in {axProofUnverifiable, axProofCounterExampleFound,
+                        axProofTimedOut, axProofVacuousContradiction}:
       criticalEntries.add(entry)
-    of axProofBlocked:
+    elif entry.status == axProofBlocked:
       warningEntries.add(entry)
-    of axProofVerified:
+    elif entry.status == axProofVerified:
       successEntries.add(entry)
-    of axProofUnattempted:
+    elif entry.status == axProofUnattempted:
       unattemptedEntries.add(entry)
-    of axProofUnknown:
+    else:
       unknownEntries.add(entry)
   var visibleLabels: seq[string] = @[]
   for e in criticalEntries: visibleLabels.add(e.label)

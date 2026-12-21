@@ -1,11 +1,11 @@
-## Unified Import Parser — single source of truth for Nim import path extraction.
+## Unified Import Parser -- single source of truth for Nim import path extraction.
 ##
 ## Merges the logic of:
 ##   - `tokenizeImports()` from axiom_pragmas.nim (compile-time, HashSet-based)
 ##   - `extractImports()` from architecture_config_gate.nim (runtime, seq-based)
 ##
 ## Design: pure `func` only, zero I/O, works at compile time via `staticRead`.
-## All functions are deterministic: identical input → identical output.
+## All functions are deterministic: identical input -- identical output.
 
 import core/trusted/layer_declaration
 axiomLayer "domain"
@@ -14,7 +14,46 @@ axiomLayer "domain"
 
 import std/strutils
 
-# ─── Core Parser ──────────────────────────────────────────────────────────────
+# ---------------------------------------------------------------------------
+# Core Parser
+# ---------------------------------------------------------------------------
+
+func addUniqueImport(imports: var seq[string]; modPath: string) {.raises: [].} =
+  ## Append `modPath` only when non-empty and not already present.
+  if modPath.len == 0:
+    return
+  for existing in imports:
+    if existing == modPath:
+      return
+  imports.add(modPath)
+
+func normalizeImportLine(line: string): string {.raises: [].} =
+  ## Normalize Windows path separators (backslash to slash) in one line.
+  result = ""
+  for ch in line:
+    if ch == '\\':
+      result.add('/')
+    else:
+      result.add(ch)
+
+func addBracketEntries(imports: var seq[string]; inner, prefix: string) {.raises: [].} =
+  ## Parse comma-separated bracket import entries, strip `as`/`except`
+  ## suffixes, join the shared prefix, and register each unique path.
+  for entry in inner.split(','):
+    var modPath = entry.strip()
+    let asIdx = modPath.find(" as ")
+    if asIdx >= 0:
+      modPath = modPath[0 ..< asIdx].strip()
+    let excIdx = modPath.find(" except ")
+    if excIdx >= 0:
+      modPath = modPath[0 ..< excIdx].strip()
+    if modPath.len > 0:
+      var fullPath = ""
+      if prefix.len > 0:
+        fullPath = prefix & "/" & modPath
+      else:
+        fullPath = modPath
+      imports.addUniqueImport(fullPath)
 
 func parseImports*(content: string): seq[string] =
   ## Extract all import paths from Nim source text.
@@ -23,7 +62,7 @@ func parseImports*(content: string): seq[string] =
   ##          import X except Y,
   ##          bracket imports import pkg/[a, b, c]
   ##          bare import blocks (indented continuation lines)
-  ##          Windows path separators (backslash → slash)
+  ##          Windows path separators (backslash -> slash)
   ## Returns raw import paths (e.g., "core/topology/lock").
   result = @[]
 
@@ -41,17 +80,10 @@ func parseImports*(content: string): seq[string] =
       inImportBlock = false
       continue
 
-    # Normalize Windows path separators
-    var normalized = ""
-    for ch in line:
-      if ch == '\\':
-        normalized.add('/')
-      else:
-        normalized.add(ch)
-
+    let normalized = normalizeImportLine(line)
     let normStripped = normalized.strip()
 
-    # ── Bracket accumulation state ──────────────────────────────────────────
+    # Bracket accumulation state
     if inBracket:
       bracketAccum.add(" ")
       bracketAccum.add(normalized)
@@ -60,45 +92,22 @@ func parseImports*(content: string): seq[string] =
         let openIdx = bracketAccum.find('[')
         let closeIdx = bracketAccum.rfind(']')
         if openIdx >= 0 and closeIdx > openIdx:
-          let inner = bracketAccum[openIdx + 1 ..< closeIdx]
-          for entry in inner.split(','):
-            var modPath = entry.strip()
-            # Strip ` as <alias>`
-            let asIdx = modPath.find(" as ")
-            if asIdx >= 0:
-              modPath = modPath[0 ..< asIdx].strip()
-            # Strip `except <name>`
-            let excIdx = modPath.find(" except ")
-            if excIdx >= 0:
-              modPath = modPath[0 ..< excIdx].strip()
-            if modPath.len > 0:
-              var fullPath = ""
-              if bracketPrefix.len > 0:
-                fullPath = bracketPrefix & "/" & modPath
-              else:
-                fullPath = modPath
-              # Deduplicate
-              var found = false
-              for existing in result:
-                if existing == fullPath:
-                  found = true
-                  break
-              if not found:
-                result.add(fullPath)
+          result.addBracketEntries(bracketAccum[openIdx + 1 ..< closeIdx],
+            bracketPrefix)
         bracketAccum = ""
         bracketPrefix = ""
       continue
 
-    # ── Bare import block: indented continuation after a bare `import` ──────
+    # Bare import block: indented continuation after a bare `import`
     if inImportBlock:
       if line.len > 0 and (line[0] == ' ' or line[0] == '\t'):
-        # Continuation of import block — treat as an import line
+        # Continuation of import block -- treat as an import line
         discard  # fall through to the import parsing below
       else:
         inImportBlock = false
-        # Fall through — this line might itself be an import/from statement
+        # Fall through -- this line might itself be an import/from statement
 
-    # ── from X import Y ─────────────────────────────────────────────────────
+    # from X import Y
     if normStripped.startsWith("from ") and " import " in normStripped:
       let fromEnd = 5  # len("from ")
       let importStart = normStripped.find(" import ")
@@ -108,23 +117,16 @@ func parseImports*(content: string): seq[string] =
         let asIdx = modPath.find(" as ")
         if asIdx >= 0:
           modPath = modPath[0 ..< asIdx].strip()
-        if modPath.len > 0:
-          var found = false
-          for existing in result:
-            if existing == modPath:
-              found = true
-              break
-          if not found:
-            result.add(modPath)
+        result.addUniqueImport(modPath)
       continue
 
-    # ── import ... ───────────────────────────────────────────────────────────
+    # import ...
     if "import " in normStripped:
       let importIdx = normStripped.find("import ")
       if importIdx >= 0:
         let afterImport = normStripped[importIdx + 7 .. ^1].strip()
 
-        # Bracket opens on this line but does not close → enter bracket mode
+        # Bracket opens on this line but does not close -- enter bracket mode
         if '[' in afterImport and ']' notin afterImport:
           let openIdx = afterImport.find('[')
           bracketPrefix = afterImport[0 ..< openIdx].strip()
@@ -143,31 +145,7 @@ func parseImports*(content: string): seq[string] =
           # Normalize: remove trailing slash
           if prefix.len > 0 and prefix[^1] == '/':
             prefix = prefix[0 ..< ^1]
-          let bracketContent = afterImport[openIdx + 1 ..< closeIdx]
-
-          for entry in bracketContent.split(','):
-            var modPath = entry.strip()
-            # Strip ` as <alias>`
-            let asIdx = modPath.find(" as ")
-            if asIdx >= 0:
-              modPath = modPath[0 ..< asIdx].strip()
-            # Strip `except <name>`
-            let excIdx = modPath.find(" except ")
-            if excIdx >= 0:
-              modPath = modPath[0 ..< excIdx].strip()
-            if modPath.len > 0:
-              var fullPath = ""
-              if prefix.len > 0:
-                fullPath = prefix & "/" & modPath
-              else:
-                fullPath = modPath
-              var found = false
-              for existing in result:
-                if existing == fullPath:
-                  found = true
-                  break
-              if not found:
-                result.add(fullPath)
+          result.addBracketEntries(afterImport[openIdx + 1 ..< closeIdx], prefix)
           continue
 
         # Comma-separated or single import on one line
@@ -181,42 +159,29 @@ func parseImports*(content: string): seq[string] =
           let asIdx = modPath.find(" as ")
           if asIdx >= 0:
             modPath = modPath[0 ..< asIdx].strip()
-          if modPath.len > 0:
-            var found = false
-            for existing in result:
-              if existing == modPath:
-                found = true
-                break
-            if not found:
-              result.add(modPath)
+          result.addUniqueImport(modPath)
       continue
 
-    # ── Bare import block: indented path without `import` keyword ─────────
-    # If we're in a bare import block and no pattern matched above,
-    # treat the stripped line as a raw import path.
+    # Bare import block: indented path without `import` keyword
     if inImportBlock and normStripped.len > 0:
-      var found = false
-      for existing in result:
-        if existing == normStripped:
-          found = true
-          break
-      if not found:
-        result.add(normStripped)
+      result.addUniqueImport(normStripped)
       continue
 
-    # ── Bare `import` keyword (no path after it) → enter import block ───────
+    # Bare `import` keyword (no path after it) -- enter import block
     if normStripped == "import":
       inImportBlock = true
       continue
 
-# ─── Domain Utilities ─────────────────────────────────────────────────────────
+# ---------------------------------------------------------------------------
+# Domain Utilities
+# ---------------------------------------------------------------------------
 
 func getDomainPrefix*(importPath: string): string =
   ## Extract domain prefix from import path.
-  ## "core/topology/lock" → "topology"
-  ## "std/json" → "" (stdlib, not a domain)
-  ## "verification/solver/z3_pool" → "verification"
-  ## "foo" → "" (single-component import, skip)
+  ## "core/topology/lock" -> "topology"
+  ## "std/json" -> "" (stdlib, not a domain)
+  ## "verification/solver/z3_pool" -> "verification"
+  ## "foo" -> "" (single-component import, skip)
   result = ""
 
   # Skip stdlib and pkg paths

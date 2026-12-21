@@ -17,9 +17,8 @@ export schema_utils_runtime
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func `$`*(v: ViolationSeverity): string {.inline, raises: [].} =
-  case v
-  of vsError: "error"
-  of vsWarning: "warning"
+  if v == vsError: result = "error"
+  elif v == vsWarning: result = "warning"
 func validateFieldAtCompileTime(node: NimNode; field: PolicyFieldSpec;
     schemaName: string; violations: var seq[SchemaViolation]) =
   ## Validate a single field node against its spec at compile time.
@@ -29,8 +28,7 @@ func validateFieldAtCompileTime(node: NimNode; field: PolicyFieldSpec;
   let line = li.line
   let col = li.column
 
-  case field.kind
-  of pfkString:
+  if field.kind == pfkString:
     if node.kind != nnkStrLit and node.kind != nnkRStrLit and
         node.kind != nnkTripleStrLit:
       violations.add(SchemaViolation(
@@ -74,7 +72,7 @@ func validateFieldAtCompileTime(node: NimNode; field: PolicyFieldSpec;
           message: "value '" & s & "' not in allowed set",
           line: line, column: col
         ))
-  of pfkInt:
+  elif field.kind == pfkInt:
     if node.kind notin {nnkIntLit, nnkInt8Lit, nnkInt16Lit, nnkInt32Lit,
         nnkInt64Lit, nnkUIntLit, nnkUInt8Lit, nnkUInt16Lit, nnkUInt32Lit,
         nnkUInt64Lit}:
@@ -85,7 +83,7 @@ func validateFieldAtCompileTime(node: NimNode; field: PolicyFieldSpec;
         message: "expected int, got " & $node.kind,
         line: line, column: col
       ))
-  of pfkFloat:
+  elif field.kind == pfkFloat:
     if node.kind notin {nnkFloatLit, nnkFloat32Lit, nnkFloat64Lit,
         nnkFloat128Lit} and not (node.kind in {nnkIntLit, nnkInt8Lit,
         nnkInt16Lit, nnkInt32Lit, nnkInt64Lit}):
@@ -96,7 +94,7 @@ func validateFieldAtCompileTime(node: NimNode; field: PolicyFieldSpec;
         message: "expected float, got " & $node.kind,
         line: line, column: col
       ))
-  of pfkBool:
+  elif field.kind == pfkBool:
     if node.kind != nnkIdent or node.strVal notin ["true", "false"]:
       violations.add(SchemaViolation(
         severity: vsError,
@@ -105,7 +103,7 @@ func validateFieldAtCompileTime(node: NimNode; field: PolicyFieldSpec;
         message: "expected bool (true/false), got " & $node.kind,
         line: line, column: col
       ))
-  of pfkArray:
+  elif field.kind == pfkArray:
     if node.kind != nnkBracket:
       violations.add(SchemaViolation(
         severity: vsError,
@@ -114,7 +112,7 @@ func validateFieldAtCompileTime(node: NimNode; field: PolicyFieldSpec;
         message: "expected array [...], got " & $node.kind,
         line: line, column: col
       ))
-  of pfkObject:
+  elif field.kind == pfkObject:
     if node.kind notin {nnkObjConstr, nnkPar}:
       violations.add(SchemaViolation(
         severity: vsError,
@@ -168,13 +166,12 @@ func validateObjectFields(node: NimNode; schema: PolicySchema;
 func extractFieldKind(node: NimNode): PolicyFieldKind {.compileTime.} =
   ## Extract a PolicyFieldKind enum value from a NimNode identifier.
   let name = node.strVal
-  case name
-  of "pfkString": pfkString
-  of "pfkInt": pfkInt
-  of "pfkFloat": pfkFloat
-  of "pfkBool": pfkBool
-  of "pfkArray": pfkArray
-  of "pfkObject": pfkObject
+  if name == "pfkString": pfkString
+  elif name == "pfkInt": pfkInt
+  elif name == "pfkFloat": pfkFloat
+  elif name == "pfkBool": pfkBool
+  elif name == "pfkArray": pfkArray
+  elif name == "pfkObject": pfkObject
   else: pfkString  # fallback — validation will catch type mismatches
 func extractStringSeq(node: NimNode): seq[string] {.compileTime.} =
   ## Extract a seq[string] from a NimNode bracket or @[] expression.
@@ -208,18 +205,17 @@ func extractPolicyFieldSpec(node: NimNode): PolicyFieldSpec {.compileTime.} =
       if arg.kind == nnkExprEqExpr and arg.len >= 2:
         let key = arg[0].strVal
         let val = arg[1]
-        case key
-        of "required":
+        if key == "required":
           result.required = (val.kind == nnkIdent and val.strVal == "true")
-        of "minLength":
+        elif key == "minLength":
           if val.kind in {nnkIntLit, nnkInt8Lit, nnkInt16Lit, nnkInt32Lit,
               nnkInt64Lit}:
             result.minLength = val.intVal.int
-        of "maxLength":
+        elif key == "maxLength":
           if val.kind in {nnkIntLit, nnkInt8Lit, nnkInt16Lit, nnkInt32Lit,
               nnkInt64Lit}:
             result.maxLength = val.intVal.int
-        of "allowedValues":
+        elif key == "allowedValues":
           result.allowedValues = extractStringSeq(val)
   # Handle PolicyFieldSpec(name: "x", kind: pfkString, ...) object constructor
   elif node.kind == nnkObjConstr:
@@ -227,22 +223,21 @@ func extractPolicyFieldSpec(node: NimNode): PolicyFieldSpec {.compileTime.} =
       if child.kind == nnkExprColonExpr and child.len >= 2:
         let key = child[0].strVal
         let val = child[1]
-        case key
-        of "name":
+        if key == "name":
           result.name = val.strVal
-        of "kind":
+        elif key == "kind":
           result.kind = extractFieldKind(val)
-        of "required":
+        elif key == "required":
           result.required = (val.kind == nnkIdent and val.strVal == "true")
-        of "minLength":
+        elif key == "minLength":
           if val.kind in {nnkIntLit, nnkInt8Lit, nnkInt16Lit, nnkInt32Lit,
               nnkInt64Lit}:
             result.minLength = val.intVal.int
-        of "maxLength":
+        elif key == "maxLength":
           if val.kind in {nnkIntLit, nnkInt8Lit, nnkInt16Lit, nnkInt32Lit,
               nnkInt64Lit}:
             result.maxLength = val.intVal.int
-        of "allowedValues":
+        elif key == "allowedValues":
           result.allowedValues = extractStringSeq(val)
 func extractPolicySchema(node: NimNode): PolicySchema {.compileTime.} =
   ## Extract a PolicySchema from a NimNode representing a mkSchema() call
@@ -271,10 +266,9 @@ func extractPolicySchema(node: NimNode): PolicySchema {.compileTime.} =
       if child.kind == nnkExprColonExpr and child.len >= 2:
         let key = child[0].strVal
         let val = child[1]
-        case key
-        of "name": result.name = val.strVal
-        of "version": result.version = val.strVal
-        of "fields":
+        if key == "name": result.name = val.strVal
+        elif key == "version": result.version = val.strVal
+        elif key == "fields":
           if val.kind == nnkPrefix and val.len >= 2:
             let bracket = val[1]
             if bracket.kind == nnkBracket:

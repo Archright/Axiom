@@ -8,12 +8,57 @@ axiomLayer "domain"
 ## (src/core/types/debt_types.nim) so the type module carries no hash
 ## dependency (soc-leaf-module-imports).
 
+import std/[options, strutils]
 import core/crypto/hash_kernel
 import core/types/debt_types
 
 func sha256Ref*(prefix, payload: string): string {.raises: [].} =
   ## ``"sha256:" & hex(sha256(prefix & payload))`` — canonical content digest.
   "sha256:" & sha256Hex(prefix & payload)
+
+func isValidSha256Ref*(s: string): bool {.raises: [].} =
+  ## True iff ``s`` is exactly ``sha256:`` followed by 64 lowercase hex chars.
+  ## This is the canonical form for all content-addressed identities.
+  if s.len != 71 or not s.startsWith("sha256:"):
+    return false
+  for c in s[7 .. ^1]:
+    if c notin {'0'..'9', 'a'..'f'}:
+      return false
+  true
+
+
+func parseContentDigest*(s: string): Option[ContentDigest] {.raises: [].} =
+  if isValidSha256Ref(s): some(ContentDigest(s)) else: none(ContentDigest)
+
+
+func parseEventId*(s: string): Option[EventId] {.raises: [].} =
+  if isValidSha256Ref(s): some(EventId(s)) else: none(EventId)
+
+
+func parseCandidateId*(s: string): Option[CandidateId] {.raises: [].} =
+  if isValidSha256Ref(s): some(CandidateId(s)) else: none(CandidateId)
+
+
+func parseAuditInputId*(s: string): Option[AuditInputId] {.raises: [].} =
+  if isValidSha256Ref(s): some(AuditInputId(s)) else: none(AuditInputId)
+
+
+func canonicalizeManifest*(m: AuditInputManifest): string {.raises: [].} =
+  m.repositorySnapshot & "\x1e" &
+    raw(m.evidenceRoot) & "\x1e" &
+    raw(m.provenanceRoot) & "\x1e" &
+    raw(m.artifactRoot) & "\x1e" &
+    raw(m.executionRoot) & "\x1e" &
+    m.ruleSetHash & "\x1e" &
+    raw(m.policyDigest) & "\x1e" &
+    m.toolchainContext
+
+
+const IntegrityPolicyLabels: array[IntegrityPolicyVerdict, string] = [
+  "ACCEPT", "WARN", "VIOLATION", "UNVERIFIED"]
+
+func integrityPolicyVerdictToStr*(v: IntegrityPolicyVerdict): string {.raises: [].} =
+  IntegrityPolicyLabels[v]
 
 func newExecutionId*(parentExecution, toolchain, config, inputArtifacts, params: string): ExecutionId {.raises: [].} =
   ## Content-addressed execution identity: changing any execution parameter
