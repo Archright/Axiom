@@ -785,6 +785,111 @@ suite "Evidence capsule manifest digest wire":
     sorry.verdict = krSorry
     check not isPassingLeanObservation(sorry, src)
 
+  test "Lean proof axis observation requires toolchain pins and a real checker":
+    let src = "theorem t : True := trivial"
+    let good = LeanObservation(observed: true, theoremName: "t", axiomSet: @[],
+      verdict: krPassed, leanSourceDigest: sha256Hex(src),
+      outputDigest: sha256Hex("out"),
+      toolchainIdentity: "lean:Lean 4.33.0;checker:sha256:" & repeat('a', 64),
+      skippedChecks: @[])
+    var pinned = directProofManifest()
+    pinned["toolchainIdentity"] = %*[
+      {"name": "lean", "version": "4.33.0",
+       "binarySha256": capsuleSha('8'),
+       "publicSource": "https://example.invalid/lean"},
+      {"name": "leanchecker", "version": "4.33.0",
+       "binarySha256": "sha256:" & repeat('a', 64),
+       "publicSource": "https://example.invalid/leanchecker"}
+    ]
+    let axis = capsuleLeanProofValidityObservation(good, src, pinned)
+    check axis["status"].getStr() == "PASS"
+    check axis["evidence"].len == 3
+    check axis["evidence"][0].getStr() == "kernel-accept"
+    check axis["evidence"][1].getStr() == "leanchecker-plain"
+    check axis["evidence"][2].getStr() == "axioms-observation"
+    let axes = capsuleObservedAxesFromLean(good, src, pinned)
+    let observed = capsuleClaimAssessment(directProofManifest()["claims"][0], axes)
+    check observed["axes"]["proofValidity"]["status"].getStr() == "PASS"
+    check observed["status"].getStr() == "UNKNOWN"
+
+    var unchecked = good
+    unchecked.skippedChecks = @[leanCheckerUnavailableMarker]
+    let uncheckedAxis = capsuleLeanProofValidityObservation(unchecked, src, pinned)
+    check uncheckedAxis["status"].getStr() == "UNKNOWN"
+    check uncheckedAxis["evidence"][0].getStr() == "leanchecker-unavailable"
+
+    var badChecker = pinned.copy()
+    badChecker["toolchainIdentity"][1]["binarySha256"] = %capsuleSha('b')
+    let badCheckerAxis = capsuleLeanProofValidityObservation(good, src, badChecker)
+    check badCheckerAxis["status"].getStr() == "FAIL"
+    check badCheckerAxis["evidence"][0].getStr() ==
+      "toolchain-checker-digest-mismatch"
+
+    let missingPin = capsuleLeanProofValidityObservation(
+      good, src, directProofManifest())
+    check missingPin["status"].getStr() == "UNKNOWN"
+    check missingPin["evidence"][0].getStr() == "toolchain-pin-missing"
+
+    var badLean = pinned.copy()
+    badLean["toolchainIdentity"][0]["version"] = %"4.32.0"
+    let badLeanAxis = capsuleLeanProofValidityObservation(good, src, badLean)
+    check badLeanAxis["status"].getStr() == "FAIL"
+    check badLeanAxis["evidence"][0].getStr() == "toolchain-lean-version-mismatch"
+
+    var wrongTarget = good
+    wrongTarget.theoremName = "other"
+    let wrongTargetAxis = capsuleLeanProofValidityObservation(wrongTarget, src, pinned)
+    check wrongTargetAxis["status"].getStr() == "FAIL"
+    check wrongTargetAxis["evidence"][0].getStr() == "theorem-target-mismatch"
+
+    var sorry = good
+    sorry.axiomSet = @["sorryAx"]
+    sorry.verdict = krSorry
+    let sorryAxis = capsuleLeanProofValidityObservation(sorry, src, pinned)
+    check sorryAxis["status"].getStr() == "FAIL"
+    check sorryAxis["evidence"][0].getStr() == "axiom-sorry"
+
+    var unobserved = good
+    unobserved.observed = false
+    let unobservedAxis = capsuleLeanProofValidityObservation(unobserved, src, pinned)
+    check unobservedAxis["status"].getStr() == "UNKNOWN"
+    check unobservedAxis["evidence"][0].getStr() == "lean-not-observed"
+
+    var malformed = good
+    malformed.toolchainIdentity = "checker:none"
+    let malformedAxis = capsuleLeanProofValidityObservation(malformed, src, pinned)
+    check malformedAxis["status"].getStr() == "FAIL"
+    check malformedAxis["evidence"][0].getStr() ==
+      "toolchain-identity-malformed"
+
+    var noDigest = good
+    noDigest.toolchainIdentity = "lean:Lean 4.33.0;checker:none"
+    let noDigestAxis = capsuleLeanProofValidityObservation(noDigest, src, pinned)
+    check noDigestAxis["status"].getStr() == "UNKNOWN"
+    check noDigestAxis["evidence"][0].getStr() == "checker-pin-missing"
+
+    var compileError = good
+    compileError.verdict = krCompileError
+    let compileErrorAxis = capsuleLeanProofValidityObservation(
+      compileError, src, pinned)
+    check compileErrorAxis["status"].getStr() == "FAIL"
+    check compileErrorAxis["evidence"][0].getStr() == "kernel-rejected"
+
+    var wrongSourceDigest = good
+    wrongSourceDigest.leanSourceDigest = sha256Hex("other")
+    let wrongSourceAxis = capsuleLeanProofValidityObservation(
+      wrongSourceDigest, src, pinned)
+    check wrongSourceAxis["status"].getStr() == "FAIL"
+    check wrongSourceAxis["evidence"][0].getStr() == "observation-invalid"
+
+    var disallowed = good
+    disallowed.axiomSet = @["Lean.ofReduceBool"]
+    disallowed.verdict = krAxiomViolation
+    let disallowedAxis = capsuleLeanProofValidityObservation(
+      disallowed, src, pinned)
+    check disallowedAxis["status"].getStr() == "FAIL"
+    check disallowedAxis["evidence"][0].getStr() == "axiom-not-allowlisted"
+
   test "modelBinding reference resolves to the manifest-level binding":
     let manifest = adoptedModelManifest()
     let full = manifest["modelBinding"]
