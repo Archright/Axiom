@@ -840,6 +840,112 @@ func parseIRType*(s: string; pos: var int): IRType {.raises: [].} =
 func parseBinOpKind*(s: string; pos: var int): BinOpKind {.raises: [].}
 func parseUnaryOpKind(s: string; pos: var int): UnaryOpKind {.raises: [].}
 func parseIRExprSeq(s: string; pos: var int): seq[IRExpr] {.raises: [].}
+func parseIRExpr*(s: string; pos: var int): IRExpr {.raises: [].}
+
+func parseCaseExpr(s: string; pos: var int): IRExpr {.raises: [].} =
+  pos += 5
+  let scrutinee = parseIRExpr(s, pos)
+  discard expect(s, pos, '{')
+  var branches: seq[CaseBranch]
+  var defaultExpr: IRExpr = nil
+  while pos < s.len and s[pos] != '}':
+    skipWs(s, pos)
+    let before = pos
+    if pos < s.len and s[pos] == '|':
+      # Default branch: |D=>expr
+      inc pos  # skip |
+      discard parseIdent(s, pos)
+      discard expect(s, pos, '=')
+      discard expect(s, pos, '>')
+      defaultExpr = parseIRExpr(s, pos)
+    else:
+      # Regular branch: pattern=>expr
+      let pattern = parseInt64(s, pos)
+      discard expect(s, pos, '=')
+      discard expect(s, pos, '>')
+      let body = parseIRExpr(s, pos)
+      branches.add(CaseBranch(pattern: pattern, body: body))
+    skipWs(s, pos)
+    if pos < s.len and s[pos] == ',':
+      inc pos
+    if pos == before:
+      abortParse(pos)
+      break
+  discard expect(s, pos, '}')
+  discard expect(s, pos, ')')
+  return IRExpr(kind: irCase, caseScrutinee: scrutinee,
+                caseBranches: branches, caseDefault: defaultExpr)
+
+func parseLoopExpr(s: string; pos: var int): IRExpr {.raises: [].} =
+  pos += 5  # skip LOOP(
+  let kindStr = parseIdent(s, pos)
+  let loopKind = if kindStr == "lkFor": lkFor else: lkWhile
+  discard expect(s, pos, ',')
+  # Parse loopVars
+  if not expect(s, pos, '['): return nil
+  var loopVars: seq[string] = @[]
+  while pos < s.len and s[pos] != ']':
+    let before = pos
+    let v = parseAlphaIdent(s, pos)
+    if v.len > 0: loopVars.add(v)
+    skipWs(s, pos)
+    if pos < s.len and s[pos] == ',':
+      inc pos
+    if pos == before:
+      abortParse(pos)
+      break
+  discard expect(s, pos, ']')
+  discard expect(s, pos, ',')
+  # Parse loopInits
+  if not expect(s, pos, '['): return nil
+  var loopInits: seq[IRExpr] = @[]
+  while pos < s.len and s[pos] != ']':
+    let before = pos
+    let init = parseIRExpr(s, pos)
+    if init != nil: loopInits.add(init)
+    skipWs(s, pos)
+    if pos < s.len and s[pos] == ',':
+      inc pos
+    if pos == before:
+      abortParse(pos)
+      break
+  discard expect(s, pos, ']')
+  discard expect(s, pos, ',')
+  let loopCond = parseIRExpr(s, pos)
+  discard expect(s, pos, ',')
+  var loopStep: IRExpr = nil
+  if pos + 3 <= s.len and s[pos ..< pos + 3] == "NIL":
+    pos += 3
+  else:
+    loopStep = parseIRExpr(s, pos)
+  discard expect(s, pos, ',')
+  let loopBody = parseIRExpr(s, pos)
+  discard expect(s, pos, ',')
+  if not expect(s, pos, '['): return nil
+  var loopInvariants: seq[IRExpr] = @[]
+  while pos < s.len and s[pos] != ']':
+    let before = pos
+    let inv = parseIRExpr(s, pos)
+    if inv != nil: loopInvariants.add(inv)
+    skipWs(s, pos)
+    if pos < s.len and s[pos] == ',':
+      inc pos
+    if pos == before:
+      abortParse(pos)
+      break
+  discard expect(s, pos, ']')
+  discard expect(s, pos, ',')
+  # Parse variant (optional: NIL means no variant)
+  var loopVariant: IRExpr = nil
+  if pos + 3 <= s.len and s[pos ..< pos + 3] == "NIL":
+    pos += 3
+  else:
+    loopVariant = parseIRExpr(s, pos)
+  discard expect(s, pos, ')')
+  return IRExpr(kind: irLoop, loopKind: loopKind, loopVars: loopVars,
+    loopInits: loopInits, loopCond: loopCond, loopStep: loopStep,
+    loopBody: loopBody, loopInvariants: loopInvariants,
+    loopVariant: loopVariant)
 
 func parseIRExpr*(s: string; pos: var int): IRExpr {.raises: [].} =
   if parseAborted(pos): return nil
@@ -919,38 +1025,7 @@ func parseIRExpr*(s: string; pos: var int): IRExpr {.raises: [].} =
 
   # CASE(scrutinee{branches...})
   if pos + 4 < s.len and s[pos ..< pos + 4] == "CASE" and s[pos + 4] == '(':
-    pos += 5
-    let scrutinee = parseIRExpr(s, pos)
-    discard expect(s, pos, '{')
-    var branches: seq[CaseBranch]
-    var defaultExpr: IRExpr = nil
-    while pos < s.len and s[pos] != '}':
-      skipWs(s, pos)
-      let before = pos
-      if pos < s.len and s[pos] == '|':
-        # Default branch: |D=>expr
-        inc pos  # skip |
-        discard parseIdent(s, pos)
-        discard expect(s, pos, '=')
-        discard expect(s, pos, '>')
-        defaultExpr = parseIRExpr(s, pos)
-      else:
-        # Regular branch: pattern=>expr
-        let pattern = parseInt64(s, pos)
-        discard expect(s, pos, '=')
-        discard expect(s, pos, '>')
-        let body = parseIRExpr(s, pos)
-        branches.add(CaseBranch(pattern: pattern, body: body))
-      skipWs(s, pos)
-      if pos < s.len and s[pos] == ',':
-        inc pos
-      if pos == before:
-        abortParse(pos)
-        break
-    discard expect(s, pos, '}')
-    discard expect(s, pos, ')')
-    return IRExpr(kind: irCase, caseScrutinee: scrutinee,
-                  caseBranches: branches, caseDefault: defaultExpr)
+    return parseCaseExpr(s, pos)
 
   # CALL(name,args)
   if pos + 4 < s.len and s[pos ..< pos + 4] == "CALL" and s[pos + 4] == '(':
@@ -990,75 +1065,7 @@ func parseIRExpr*(s: string; pos: var int): IRExpr {.raises: [].} =
 
   # LOOP(kind,[vars],[inits],cond,step,body,[invariants])
   if pos + 4 < s.len and s[pos ..< pos + 4] == "LOOP" and s[pos + 4] == '(':
-    pos += 5  # skip LOOP(
-    let kindStr = parseIdent(s, pos)
-    let loopKind = if kindStr == "lkFor": lkFor else: lkWhile
-    discard expect(s, pos, ',')
-    # Parse loopVars
-    if not expect(s, pos, '['): return nil
-    var loopVars: seq[string] = @[]
-    while pos < s.len and s[pos] != ']':
-      let before = pos
-      let v = parseAlphaIdent(s, pos)
-      if v.len > 0: loopVars.add(v)
-      skipWs(s, pos)
-      if pos < s.len and s[pos] == ',':
-        inc pos
-      if pos == before:
-        abortParse(pos)
-        break
-    discard expect(s, pos, ']')
-    discard expect(s, pos, ',')
-    # Parse loopInits
-    if not expect(s, pos, '['): return nil
-    var loopInits: seq[IRExpr] = @[]
-    while pos < s.len and s[pos] != ']':
-      let before = pos
-      let init = parseIRExpr(s, pos)
-      if init != nil: loopInits.add(init)
-      skipWs(s, pos)
-      if pos < s.len and s[pos] == ',':
-        inc pos
-      if pos == before:
-        abortParse(pos)
-        break
-    discard expect(s, pos, ']')
-    discard expect(s, pos, ',')
-    let loopCond = parseIRExpr(s, pos)
-    discard expect(s, pos, ',')
-    var loopStep: IRExpr = nil
-    if pos + 3 <= s.len and s[pos ..< pos + 3] == "NIL":
-      pos += 3
-    else:
-      loopStep = parseIRExpr(s, pos)
-    discard expect(s, pos, ',')
-    let loopBody = parseIRExpr(s, pos)
-    discard expect(s, pos, ',')
-    if not expect(s, pos, '['): return nil
-    var loopInvariants: seq[IRExpr] = @[]
-    while pos < s.len and s[pos] != ']':
-      let before = pos
-      let inv = parseIRExpr(s, pos)
-      if inv != nil: loopInvariants.add(inv)
-      skipWs(s, pos)
-      if pos < s.len and s[pos] == ',':
-        inc pos
-      if pos == before:
-        abortParse(pos)
-        break
-    discard expect(s, pos, ']')
-    discard expect(s, pos, ',')
-    # Parse variant (optional: NIL means no variant)
-    var loopVariant: IRExpr = nil
-    if pos + 3 <= s.len and s[pos ..< pos + 3] == "NIL":
-      pos += 3
-    else:
-      loopVariant = parseIRExpr(s, pos)
-    discard expect(s, pos, ')')
-    return IRExpr(kind: irLoop, loopKind: loopKind, loopVars: loopVars,
-      loopInits: loopInits, loopCond: loopCond, loopStep: loopStep,
-      loopBody: loopBody, loopInvariants: loopInvariants,
-      loopVariant: loopVariant)
+    return parseLoopExpr(s, pos)
 
   # FL(val) — float literal
   if pos + 1 < s.len and s[pos] == 'F' and s[pos + 1] == 'L':

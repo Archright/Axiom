@@ -427,6 +427,77 @@ func lockEntryIdentity*(name: string; entry: JsonNode): string {.raises: [].} =
 # The derivation
 # ---------------------------------------------------------------------------
 
+proc buildTreeIndex(repoRoot, treeOid: string):
+    tuple[ok: bool; byPath: Table[string, TreeElement]; err: string]
+    {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result.byPath = initTable[string, TreeElement]()
+  let universe = listTreeUniverse(repoRoot, treeOid)
+  if universe.isErr:
+    result.err = universe.error
+    return
+  for e in universe.get:
+    result.byPath[e.path] = e
+  if result.byPath.len == 0:
+    result.err = "tested_tree_closure: the tested tree has an empty universe (fail-closed)"
+    return
+  result.ok = true
+
+proc loadLockPackages(repoRoot: string; byPath: Table[string, TreeElement]):
+    tuple[ok: bool; packages: Table[string, JsonNode]; err: string]
+    {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result.ok = true
+  result.packages = initTable[string, JsonNode]()
+  if not byPath.hasKey(NimbleLockPath):
+    return
+  let lockBlob = readBlob(repoRoot, byPath[NimbleLockPath].oid)
+  if lockBlob.isErr:
+    result.ok = false
+    result.err = lockBlob.error
+    return
+  var lockNode: JsonNode
+  try:
+    lockNode = parseJson(lockBlob.get)
+  except CatchableError as e:
+    result.ok = false
+    result.err = "tested_tree_closure: " & NimbleLockPath &
+      " is unparsable (fail-closed): " & e.msg
+    return
+  if lockNode.kind != JObject:
+    result.ok = false
+    result.err = "tested_tree_closure: " & NimbleLockPath &
+      " is not a JSON object (fail-closed)"
+    return
+  let packages = lockNode.getOrDefault("packages")
+  if packages.kind == JObject:
+    for name, entry in packages.pairs:
+      result.packages[name] = entry
+
+func pinIdentityValue(pinIdentities: Table[string, string]): string {.raises: [].} =
+  var pinNames: seq[string] = @[]
+  for name in pinIdentities.keys:
+    pinNames.add(name)
+  pinNames.sort()
+  var identity = ""
+  for name in pinNames:
+    if identity.len > 0:
+      identity.add("|")
+    identity.add(pinIdentities.getOrDefault(name))
+  identity
+
+func fixtureDigest(byPath: Table[string, TreeElement]; fixturePaths: seq[string]):
+    tuple[ok: bool; digest: string; err: string] {.raises: [].} =
+  var fixtureElements: seq[TreeElement] = @[]
+  for f in fixturePaths:
+    if not byPath.hasKey(f):
+      result.err = "tested_tree_closure: the fixture is absent from the tested tree " &
+        "(fail-closed): " & f
+      return
+    fixtureElements.add(byPath.getOrDefault(f))
+  result.digest = semanticDigestFromRecords(fixtureElements)
+  result.ok = true
+
 proc deriveTestedTreeClosure*(repoRoot, treeOid: string;
     entryPaths, fixturePaths: seq[string]): Result[TestedTreeClosure, string] {.
   raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
@@ -439,34 +510,16 @@ proc deriveTestedTreeClosure*(repoRoot, treeOid: string;
   if not isHexLen(treeOid, 40):
     return err("tested_tree_closure: tested tree OID is not 40-hex (fail-closed): '" &
       treeOid & "'")
-  let universe = listTreeUniverse(repoRoot, treeOid)
-  if universe.isErr:
-    return err(universe.error)
-  var byPath = initTable[string, TreeElement]()
-  for e in universe.get:
-    byPath[e.path] = e
-  if byPath.len == 0:
-    return err("tested_tree_closure: the tested tree has an empty universe (fail-closed)")
+  let treeIndex = buildTreeIndex(repoRoot, treeOid)
+  if not treeIndex.ok:
+    return err(treeIndex.err)
+  let byPath = treeIndex.byPath
 
   # The lock — M's OWN nimble.lock (the pin source; never the workdir's).
-  var lockPackages = initTable[string, JsonNode]()
-  if byPath.hasKey(NimbleLockPath):
-    let lockBlob = readBlob(repoRoot, byPath[NimbleLockPath].oid)
-    if lockBlob.isErr:
-      return err(lockBlob.error)
-    var lockNode: JsonNode
-    try:
-      lockNode = parseJson(lockBlob.get)
-    except CatchableError as e:
-      return err("tested_tree_closure: " & NimbleLockPath &
-        " is unparsable (fail-closed): " & e.msg)
-    if lockNode.kind != JObject:
-      return err("tested_tree_closure: " & NimbleLockPath &
-        " is not a JSON object (fail-closed)")
-    let packages = lockNode.getOrDefault("packages")
-    if packages.kind == JObject:
-      for name, entry in packages.pairs:
-        lockPackages[name] = entry
+  let lockLoaded = loadLockPackages(repoRoot, byPath)
+  if not lockLoaded.ok:
+    return err(lockLoaded.err)
+  var lockPackages = lockLoaded.packages
 
   var closure = TestedTreeClosure(probeTreeOid: treeOid)
   var visited = initHashSet[string]()
@@ -603,26 +656,14 @@ proc deriveTestedTreeClosure*(repoRoot, treeOid: string;
   closure.sourceDigest = semanticDigestFromRecords(closure.members)
 
   # The fixture set's digest (③) — the fixture paths' blob OIDs from M's tree.
-  var fixtureElements: seq[TreeElement] = @[]
-  for f in fixturePaths:
-    if not byPath.hasKey(f):
-      return err("tested_tree_closure: the fixture is absent from the tested tree " &
-        "(fail-closed): " & f)
-    fixtureElements.add(byPath[f])
-  closure.fixturesDigest = semanticDigestFromRecords(fixtureElements)
+  let fixtures = fixtureDigest(byPath, fixturePaths)
+  if not fixtures.ok:
+    return err(fixtures.err)
+  closure.fixturesDigest = fixtures.digest
 
   # The pin identity (narrowing-only) — the lock entries the closure rests
   # on, in a canonical order.
-  var pinNames: seq[string] = @[]
-  for name in pinIdentities.keys:
-    pinNames.add(name)
-  pinNames.sort()
-  var identity = ""
-  for name in pinNames:
-    if identity.len > 0:
-      identity.add("|")
-    identity.add(pinIdentities[name])
-  closure.pinIdentity = identity
+  closure.pinIdentity = pinIdentityValue(pinIdentities)
   ok(closure)
 
 {.pop.}

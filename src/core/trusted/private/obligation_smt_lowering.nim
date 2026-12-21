@@ -734,6 +734,82 @@ func planImplBinding(funcDef: IRFuncDef; logic: SmtLogic;
 # Main lowering primitive
 # ---------------------------------------------------------------------------
 
+func collectDeclaredFreeVars(scoped: IRExpr; facts: seq[SemanticFact];
+    boundNames: seq[string]): seq[string] =
+  var fvFacts: seq[string]
+  for fact in facts:
+    fvFacts.add collectFreeVars(fact.proposition)
+  let fvProp = collectFreeVars(scoped)
+  var allFreeVars = fvProp & fvFacts
+  allFreeVars = allFreeVars.sorted
+  var deduped: seq[string]
+  for i, v in allFreeVars:
+    if i == 0 or v != allFreeVars[i - 1]:
+      deduped.add v
+  allFreeVars = deduped
+  var declaredVars: seq[string]
+  for v in allFreeVars:
+    if v notin boundNames:
+      declaredVars.add v
+  declaredVars
+
+func planImplBodyBinding(context: SmtLoweringContext; scoped: IRExpr;
+    allFreeVars: var seq[string]; boundNames: seq[string]):
+    tuple[ok: bool; errorMsg: string; hasImpl: bool; defLine: string;
+          letPair: string; paramSorts: seq[(string, string)]] =
+  result.ok = true
+  result.paramSorts = @[]
+  if not (context.funcDef.isSome and "result" in allFreeVars and "result" notin boundNames):
+    return
+  let fd = context.funcDef.get
+  let implOpt = planImplBinding(fd, context.logic, allFreeVars)
+  if implOpt.isNone:
+    result.ok = false
+    result.errorMsg = "lowerObligationToSmt: 'result' requires body binding but the " &
+                  "subject body is not expressible in the typed define-fun impl form"
+    return
+  let impl = implOpt.get
+  var paramNames: seq[string]
+  for p in fd.params:
+    paramNames.add p.name
+  for bv in collectFreeVars(fd.body):
+    if bv notin paramNames and bv notin allFreeVars:
+      result.ok = false
+      result.errorMsg = "lowerObligationToSmt: subject body reads undeclared symbol '" &
+                    bv & "'"
+      return
+  for fact in context.semanticFacts:
+    if "result" in collectFreeVars(fact.proposition):
+      result.ok = false
+      result.errorMsg = "lowerObligationToSmt: fact references let-bound 'result' " &
+                    "(define-fun impl wrapper)"
+      return
+  for p in fd.params:
+    let paramSort = inferVarSort(p.name, p.ty)
+    if p.name in allFreeVars:
+      let treeSort = inferVarSort(p.name, findVarTypeInTree(scoped, p.name))
+      if treeSort != paramSort:
+        result.ok = false
+        result.errorMsg = "lowerObligationToSmt: parameter '" & p.name &
+                      "' sort disagrees between funcDef and proposition (" &
+                      paramSort & " vs " & treeSort & ")"
+        return
+    else:
+      allFreeVars.add p.name
+    result.paramSorts.add((p.name, paramSort))
+  let ri = allFreeVars.find("result")
+  if ri >= 0:
+    allFreeVars.delete(ri)
+  allFreeVars.sort()
+  var merged: seq[string]
+  for i, v in allFreeVars:
+    if i == 0 or v != allFreeVars[i - 1]:
+      merged.add v
+  allFreeVars = merged
+  result.hasImpl = true
+  result.defLine = impl.defLine
+  result.letPair = impl.letPair
+
 func lowerObligationToSmt*(proposition: IRExpr,
                             context: SmtLoweringContext): SmtLoweringResult =
   ## Pure primitive: lower a type-complete IRExpr proposition to an
@@ -791,30 +867,7 @@ func lowerObligationToSmt*(proposition: IRExpr,
 
   # INV-1: Free-var collection extended with semantic facts.
   # fvFacts = union of free vars from each fact proposition.
-  var fvFacts: seq[string]
-  for fact in context.semanticFacts:
-    fvFacts.add collectFreeVars(fact.proposition)
-  let fvProp = collectFreeVars(scoped)
-  # Deduplicate the combined free-var universe (manual dedup, sorted).
-  var allFreeVars = fvProp & fvFacts
-  allFreeVars = allFreeVars.sorted
-  var deduped: seq[string]
-  for i, v in allFreeVars:
-    if i == 0 or v != allFreeVars[i - 1]:
-      deduped.add v
-  allFreeVars = deduped
-
-  # Drop names the irLet chain already binds.  An SMT `let` shadows a
-  # same-named declare-fun, so keeping them would leave a dead declaration that
-  # misstates the script's own symbol universe.  Subtracting after the union
-  # also covers a let-bound name that a fact proposition references.  collectFreeVars
-  # reads through the nest, so a binding's own right-hand side contributes the
-  # names it reads (`bytes` above) without a second pass here.
-  var declaredVars: seq[string]
-  for v in allFreeVars:
-    if v notin boundNames:
-      declaredVars.add v
-  allFreeVars = declaredVars
+  var allFreeVars = collectDeclaredFreeVars(scoped, context.semanticFacts, boundNames)
 
   # ── DEBT#465 body binding (form 2) ────────────────────────────────────────
   # When the caller carries the subject funcDef and the proposition reads
@@ -825,70 +878,16 @@ func lowerObligationToSmt*(proposition: IRExpr,
   # keeps the classic emitter's script when this refuses.
   var impl = none(ImplBinding)
   var paramSorts: seq[(string, string)]
-  if context.funcDef.isSome and "result" in allFreeVars and "result" notin boundNames:
-    let fd = context.funcDef.get
-    impl = planImplBinding(fd, context.logic, allFreeVars)
-    if impl.isNone:
-      return SmtLoweringResult(
-        obligationKind: context.obligationKind,
-        empty: true,
-        lostInformation: true,
-        errorMsg: "lowerObligationToSmt: 'result' requires body binding but the " &
-                  "subject body is not expressible in the typed define-fun impl form")
-    # A body free variable that is neither a parameter nor already declared
-    # would make the define-fun body reference an unknown constant.
-    var paramNames: seq[string]
-    for p in fd.params:
-      paramNames.add p.name
-    for bv in collectFreeVars(fd.body):
-      if bv notin paramNames and bv notin allFreeVars:
-        return SmtLoweringResult(
-          obligationKind: context.obligationKind,
-          empty: true,
-          lostInformation: true,
-          errorMsg: "lowerObligationToSmt: subject body reads undeclared symbol '" &
-                    bv & "'")
-    # Facts are asserted at script scope, outside the let wrapper: a fact that
-    # reads `result` would constrain the bare name, not the impl application —
-    # a proof about the wrong program.
-    for fact in context.semanticFacts:
-      if "result" in collectFreeVars(fact.proposition):
-        return SmtLoweringResult(
-          obligationKind: context.obligationKind,
-          empty: true,
-          lostInformation: true,
-          errorMsg: "lowerObligationToSmt: fact references let-bound 'result' " &
-                    "(define-fun impl wrapper)")
-    # The query applies the impl to the parameters, so every parameter joins
-    # the script's symbol universe even when the proposition never reads it.
-    # A parameter the proposition does read must agree with the tree-inferred
-    # sort — a disagreement would be an ill-sorted script, not a proof.
-    for p in fd.params:
-      let paramSort = inferVarSort(p.name, p.ty)
-      if p.name in allFreeVars:
-        let treeSort = inferVarSort(p.name, findVarTypeInTree(scoped, p.name))
-        if treeSort != paramSort:
-          return SmtLoweringResult(
-            obligationKind: context.obligationKind,
-            empty: true,
-            lostInformation: true,
-            errorMsg: "lowerObligationToSmt: parameter '" & p.name &
-                      "' sort disagrees between funcDef and proposition (" &
-                      paramSort & " vs " & treeSort & ")")
-      else:
-        allFreeVars.add p.name
-      paramSorts.add((p.name, paramSort))
-    # `result` is let-bound by the wrapper now; declaring it as a 0-ary
-    # constant would misstate the script's own symbol universe.
-    let ri = allFreeVars.find("result")
-    if ri >= 0:
-      allFreeVars.delete(ri)
-    allFreeVars.sort()
-    var merged: seq[string]
-    for i, v in allFreeVars:
-      if i == 0 or v != allFreeVars[i - 1]:
-        merged.add v
-    allFreeVars = merged
+  let planned = planImplBodyBinding(context, scoped, allFreeVars, boundNames)
+  if not planned.ok:
+    return SmtLoweringResult(
+      obligationKind: context.obligationKind,
+      empty: true,
+      lostInformation: true,
+      errorMsg: planned.errorMsg)
+  if planned.hasImpl:
+    impl = some(ImplBinding(defLine: planned.defLine, letPair: planned.letPair))
+  paramSorts = planned.paramSorts
 
   # Infer sorts for each free var (extended universe).
   var varSorts: seq[string]
