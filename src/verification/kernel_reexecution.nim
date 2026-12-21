@@ -693,41 +693,50 @@ func parseKernelObservation*(node: JsonNode): Result[KernelObservation, string] 
   if mode.isErr: return err(mode.error)
   ok(KernelObservation(lean: lean.get, z3: z3.get, verificationMode: mode.get))
 
+func leanObservationValidationError(o: LeanObservation; leanSource: string): string {.raises: [].} =
+  ## "" = the Lean observation is self-consistent; otherwise the rejection
+  ## reason. Shared by the kernel-pair gate and the Lean-only capsule axis so
+  ## the two paths cannot drift on allowlist/digest/verdict checks.
+  if o.observed:
+    if o.theoremName.len == 0:
+      return "kernel observation: theoremName required when the lean run was observed (fail-closed)"
+    for skipped in o.skippedChecks:
+      if skipped.startsWith("lean-hazard:") or skipped.startsWith("lean-target:"):
+        return "kernel observation: an observed lean run cannot carry source-rejection marker '" &
+          skipped & "' (fail-closed)"
+    if o.axiomSet != normalizeAxiomSet(o.axiomSet):
+      return "kernel observation: axiomSet must be sorted and deduplicated (fail-closed)"
+    if not isHexOfLen(o.leanSourceDigest, 64):
+      return "kernel observation: leanSourceDigest must be 64 lowercase hex (fail-closed)"
+    if leanSource.len > 0 and o.leanSourceDigest != sha256Hex(leanSource):
+      return "kernel observation: leanSourceDigest does not match the bound leanSource (fail-closed)"
+    if not isHexOfLen(o.outputDigest, 64):
+      return "kernel observation: lean outputDigest must be 64 lowercase hex (fail-closed)"
+    if o.toolchainIdentity.len == 0:
+      return "kernel observation: toolchainIdentity required when the lean run was observed (fail-closed)"
+    if o.toolchainIdentity.contains('\n') or o.toolchainIdentity.contains('\r'):
+      return "kernel observation: toolchainIdentity must be a single line (fail-closed)"
+    for name in o.axiomSet:
+      if not isAxiomAllowed(name):
+        return "kernel observation: observed axiom '" & name & "' is outside the INV-6 allowlist (fail-closed)"
+    let recomputed = evaluateObservedAxioms(AxiomPrintObservation(
+      names: o.axiomSet, observedAny: true))
+    if o.verdict != recomputed:
+      return "kernel observation: lean verdict '" & $o.verdict &
+        "' is not the allowlist evaluation of the recorded axiom set ('" & $recomputed & "') (fail-closed)"
+  else:
+    if o.theoremName.len > 0 or o.axiomSet.len > 0:
+      return "kernel observation: an unobserved lean run cannot claim a theorem or axioms (fail-closed)"
+  ""
+
 func kernelObservationValidationError*(o: KernelObservation;
                                       leanSource, smtlib2: string): string {.raises: [].} =
   ## "" = self-consistent; otherwise the rejection reason. This is the gate
   ## both the witness parser and the certificate writer use, so a recorded
   ## observation can never claim a kernel fact its own digests/flags deny.
-  if o.lean.observed:
-    if o.lean.theoremName.len == 0:
-      return "kernel observation: theoremName required when the lean run was observed (fail-closed)"
-    for skipped in o.lean.skippedChecks:
-      if skipped.startsWith("lean-hazard:") or skipped.startsWith("lean-target:"):
-        return "kernel observation: an observed lean run cannot carry source-rejection marker '" &
-          skipped & "' (fail-closed)"
-    if o.lean.axiomSet != normalizeAxiomSet(o.lean.axiomSet):
-      return "kernel observation: axiomSet must be sorted and deduplicated (fail-closed)"
-    if not isHexOfLen(o.lean.leanSourceDigest, 64):
-      return "kernel observation: leanSourceDigest must be 64 lowercase hex (fail-closed)"
-    if leanSource.len > 0 and o.lean.leanSourceDigest != sha256Hex(leanSource):
-      return "kernel observation: leanSourceDigest does not match the bound leanSource (fail-closed)"
-    if not isHexOfLen(o.lean.outputDigest, 64):
-      return "kernel observation: lean outputDigest must be 64 lowercase hex (fail-closed)"
-    if o.lean.toolchainIdentity.len == 0:
-      return "kernel observation: toolchainIdentity required when the lean run was observed (fail-closed)"
-    if o.lean.toolchainIdentity.contains('\n') or o.lean.toolchainIdentity.contains('\r'):
-      return "kernel observation: toolchainIdentity must be a single line (fail-closed)"
-    for name in o.lean.axiomSet:
-      if not isAxiomAllowed(name):
-        return "kernel observation: observed axiom '" & name & "' is outside the INV-6 allowlist (fail-closed)"
-    let recomputed = evaluateObservedAxioms(AxiomPrintObservation(
-      names: o.lean.axiomSet, observedAny: true))
-    if o.lean.verdict != recomputed:
-      return "kernel observation: lean verdict '" & $o.lean.verdict &
-        "' is not the allowlist evaluation of the recorded axiom set ('" & $recomputed & "') (fail-closed)"
-  else:
-    if o.lean.theoremName.len > 0 or o.lean.axiomSet.len > 0:
-      return "kernel observation: an unobserved lean run cannot claim a theorem or axioms (fail-closed)"
+  let leanProblem = leanObservationValidationError(o.lean, leanSource)
+  if leanProblem.len > 0:
+    return leanProblem
   if o.z3.observed:
     if not isHexOfLen(o.z3.queryDigest, 64):
       return "kernel observation: z3 queryDigest must be 64 lowercase hex (fail-closed)"
