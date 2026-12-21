@@ -18,9 +18,9 @@ proc elemBoundaryConstraints*(elemType: string): tuple[lean: string, smt: string
   result.smt = logic.resultConstraintTemplate
   ## Derive lean proposition from registry category.
   # case-converted: logic.category
-  if logic.category == "numeric": result.lean = "elem ≥ 0"
-  elif logic.category == "string": result.lean = "elem.length ≥ 0"
-  elif logic.category == "bool": result.lean = "elem = true ∨ elem = false"
+  if logic.category == "numeric": result.lean = "elem \u{2265} 0"
+  elif logic.category == "string": result.lean = "elem.length \u{2265} 0"
+  elif logic.category == "bool": result.lean = "elem = true \u{2228} elem = false"
   else: result.lean = ""
 
 import core/types/hubs/semantic_hint_hub

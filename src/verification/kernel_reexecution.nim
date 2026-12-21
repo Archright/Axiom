@@ -1244,8 +1244,8 @@ type LeanCheckerVerdict* = enum
 func leanCheckerVerdictReason*(v: LeanCheckerVerdict): string =
   # case-converted: v
   result = if v == lcPassed: "leanchecker re-validation passed"
-  elif v == lcMismatch: "leanchecker re-validation MISMATCH — independent kernel-level re-check failed"
-  else: "leanchecker binary not found — independent deep check skipped (additive)"
+  elif v == lcMismatch: "leanchecker re-validation MISMATCH \u{2014} independent kernel-level re-check failed"
+  else: "leanchecker binary not found \u{2014} independent deep check skipped (additive)"
 
 proc resolveLeanChecker(explicit: string): string =
   ## Resolution order: explicit argument > PATH lookup (the `leanchecker`

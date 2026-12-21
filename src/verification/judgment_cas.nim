@@ -1669,12 +1669,12 @@ func planLogLine*(plan: JudgmentPlan): string {.raises: [].} =
     if plan.subject.len == 0 or plan.subject == "s1a": ""
     else: "[" & plan.subject & "] "
   # case-converted: plan.mode
-  result = if plan.mode == jOff: "AXIOM_JUDGMENT_CAS: OFF — unarmed (legacy execution path)"
+  result = if plan.mode == jOff: "AXIOM_JUDGMENT_CAS: OFF \u{2014} unarmed (legacy execution path)"
   elif plan.mode == jReused: "AXIOM_JUDGMENT_CAS" & (if subjectTag.len > 0: " " & subjectTag else: "") &
-      ": REUSED — record " &
+      ": REUSED \u{2014}record " &
       plan.evidenceKey[0 ..< min(plan.evidenceKey.len, 12)] & " re-verified (" & plan.reason & ")"
-  else:
-      ": EXECUTED — " & plan.reason
+  else: "AXIOM_JUDGMENT_CAS" & (if subjectTag.len > 0: " " & subjectTag else: "") &
+      ": EXECUTED \u{2014}" & plan.reason
 
 proc planJudgmentCasForSubjectWithTransport*(s: JudgmentSubject;
     transport: LedgerTransport): JudgmentPlan {.
