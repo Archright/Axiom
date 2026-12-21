@@ -18,6 +18,7 @@ axiomLayer "domain"
 ## emitSmtModule (proc, outside {.push raises: [].}) stays in this file.
 
 import core/trusted/axiom_ir_helpers
+import core/trusted/private/ir_to_smt_chunk1
 import std/strutils
 import std/tables
 import core/trusted/axiom_pragmas
@@ -46,7 +47,6 @@ func buildBmcMatrixWhile(
 func irExprToSmt*(e: IRExpr, indent: int = 0, logic: SmtLogic = slQfBv,
                   u64Ctx: bool = false): string
 
-include core/trusted/private/ir_to_smt_chunk1
 include core/trusted/private/ir_to_smt_chunk2
 include core/trusted/private/ir_to_smt_chunk3
 

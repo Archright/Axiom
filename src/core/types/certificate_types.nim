@@ -154,7 +154,7 @@ type
     spSpacerCHC    ## Verified by Spacer CHC (medium confidence)
     spHeuristic    ## Pre-sieved by heuristic (low confidence)
     spUnknown      ## Missing/unrecognized provenance (lowest confidence — never Z3)
-func parseSolverProvenance*(s: string): SolverProvenance =
+func parseSolverProvenance(s: string): SolverProvenance =
   ## Parse solver provenance string from certificate JSON.
   ## Unknown/missing values default to `spUnknown` (explicit low-trust).
   ## NEVER to spZ3SAT — silent trust inflation is a Theater violation (WS-P2-B).
@@ -172,14 +172,14 @@ type
 
 # --- NonNegativeDuration: Safe Factory ---
 
-func initNonNegativeDuration*(raw: float): Option[NonNegativeDuration] =
+func initNonNegativeDuration(raw: float): Option[NonNegativeDuration] =
   ## Safely creates NonNegativeDuration. Returns none if value is negative.
   if raw >= 0.0:
     some(NonNegativeDuration(val: raw))
   else:
     none(NonNegativeDuration)
 
-func defaultDuration*(): NonNegativeDuration =
+func defaultDuration(): NonNegativeDuration =
   ## Module-internal default. Duration of 0.0 for unknown/unset durations.
   NonNegativeDuration(val: 0.0)
 
@@ -263,7 +263,7 @@ type
 
 # ─── Smart Constructor: Certificate Status Validation ──────────────
 
-func isValidCertificateStatus*(s: string): bool =
+func isValidCertificateStatus(s: string): bool =
   # case-converted: s
   result = if s in ["certGreen", "certRed", "certPending", "certYellow", "certNoObligation", "certStale", "certVerifiedAxiom", "certPseudoVerified", "certZ3Verified", "certLeanVerified", "certDualVerified", "certTypeLevelVerified", "certWellFormed", "certSafetyVerified", "certSoundnessDebt"]:
     true
@@ -307,17 +307,17 @@ func isValidTransition*(fromSt, toSt: CertificateStatus): bool =
   else:
     toVal in {csbPending, csbRed}
 
-func transitionStatus*(cert: var FunctionCertificate; newStatus: CertificateStatus): bool =
+func transitionStatus(cert: var FunctionCertificate; newStatus: CertificateStatus): bool =
   if isValidTransition(cert.status, newStatus):
     cert.status = newStatus
     true
   else:
     false
 
-func isValidCertificate*(cert: FunctionCertificate): bool =
+func isValidCertificate(cert: FunctionCertificate): bool =
   cert.modulePath.string.len > 0 and cert.functionName.len > 0
 
-func newCertificate*(
+func newCertificate(
   status: CertificateStatus;
   modulePath: FilePath;
   functionName: string;

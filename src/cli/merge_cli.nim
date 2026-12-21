@@ -1407,7 +1407,7 @@ func trustSurfaceMatch*(filename: string; renamedFrom: string;
         return some(TrustSurfaceHit(path: filename, renamedFrom: renamedFrom))
   none(TrustSurfaceHit)
 
-func parseTrustSurfaceJson*(node: JsonNode): Result[seq[string], string] {.raises: [].} =
+func parseTrustSurfaceJson(node: JsonNode): Result[seq[string], string] {.raises: [].} =
   ## Pure core of the trust-surface load: extract the `trustSurface` array
   ## from a parsed config/policy/merge_admission.json. Fail-closed —
   ## non-object root, missing/non-array trustSurface, non-string or empty
@@ -1602,7 +1602,7 @@ func adjudicateRotation*(derivedH, derivedB, derivedM: HashSet[string];
         " — ADR-0025 A2) — subject Δ != 0 (fail-closed)"
     return
 
-func qualificationName*(q: RotationQualification): string {.raises: [].} =
+func qualificationName(q: RotationQualification): string {.raises: [].} =
   # case-converted: q
   result = if q == rqUnspecified: "UNSPECIFIED"
   elif q == rqNormal: "NORMAL"
@@ -1653,24 +1653,24 @@ const
   LayerPolicyLockPath*: string = "src/gate/architecture_policy.lock"
   LayerPairRegistryKey*: string = "core_to_verification_pairs"
 
-func isCoreSourcePath*(path: string): bool {.raises: [].} =
+func isCoreSourcePath(path: string): bool {.raises: [].} =
   ## A PR changed path that lands a Nim module in the Domain layer (RL-14.4's
   ## subject side; trusted/ INCLUDED — the pair registry explicitly grants
   ## core/trusted crossings, so they are judged, not skipped).
   path.startsWith("src/core/") and path.endsWith(".nim")
 
-func layerStatusName*(s: LayerAdmissibilityStatus): string {.raises: [].} =
+func layerStatusName(s: LayerAdmissibilityStatus): string {.raises: [].} =
   # case-converted: s
   result = if s == lasPass: "PASS"
   elif s == lasFail: "FAIL"
   else: "UNKNOWN"
 
-func layerVerdictName*(v: LayerImportVerdict): string {.raises: [].} =
+func layerVerdictName(v: LayerImportVerdict): string {.raises: [].} =
   # case-converted: v
   result = if v == livRejected: "REJECTED"
   else: "UNPARSED"
 
-func unknownLayerFacts*(note: string; scanned: int): LayerAdmissibilityFacts {.raises: [].} =
+func unknownLayerFacts(note: string; scanned: int): LayerAdmissibilityFacts {.raises: [].} =
   ## The fail-closed collection-failure shape — the predicate maps this to
   ## LAYER_ADMISSIBILITY_UNKNOWN (deny), never to a silent pass (AGENTS §4:
   ## 검증 불가 = fail closed).
@@ -1707,7 +1707,7 @@ func splitImportList(importPart: string): seq[string] {.raises: [].} =
       current.add(ch)
   result.add(current.strip())
 
-func extractImportTargets*(content: string): seq[tuple[line: int, target: string]] {.raises: [].} =
+func extractImportTargets(content: string): seq[tuple[line: int, target: string]] {.raises: [].} =
   ## Line-scan of one file's content for import targets — a faithful mirror of
   ## layer_enforcement_gate.scanFile's statement walk (the live RL-14.4
   ## enforcement layer): `import …` statements with bracket-continuation
@@ -1741,7 +1741,7 @@ func extractImportTargets*(content: string): seq[tuple[line: int, target: string
     for t in targets:
       result.add((lineNum, t))
 
-func judgeCoreFileImports*(srcFile, content: string;
+func judgeCoreFileImports(srcFile, content: string;
                            approved: seq[(string, string)]): seq[LayerAdmissibilityViolation] {.raises: [].} =
   ## M-41 judging for ONE changed src/core file's head content — pure. Per
   ## import target, mirroring the runtime gate's judgeTarget precedence:
@@ -1774,7 +1774,7 @@ func judgeCoreFileImports*(srcFile, content: string;
         file: srcFile, line: lineNum, target: raw,
         verdict: livRejected, normalizedTarget: canonical))
 
-func layerAdmissibilityVerdict*(coreContents: seq[tuple[path, content: string]];
+func layerAdmissibilityVerdict(coreContents: seq[tuple[path, content: string]];
                                 approved: seq[(string, string)]): LayerAdmissibilityFacts {.raises: [].} =
   ## Pure fold — the M-41 verdict over the collected (path, content) snapshot.
   ## PASS iff NO changed src/core file introduces an unapproved forbidden-layer
@@ -1788,7 +1788,7 @@ func layerAdmissibilityVerdict*(coreContents: seq[tuple[path, content: string]];
   if result.violations.len > 0:
     result.status = lasFail
 
-func firstLayerViolation*(L: LayerAdmissibilityFacts): LayerAdmissibilityViolation {.raises: [].} =
+func firstLayerViolation(L: LayerAdmissibilityFacts): LayerAdmissibilityViolation {.raises: [].} =
   ## The citation for a FAIL verdict — a REJECTED (unapproved forbidden-layer)
   ## violation takes precedence over an UNPARSED one so the reasonCode names
   ## the layer crossing itself when both are present.
@@ -1875,7 +1875,7 @@ func buildDryRunJson*(prNumber: int; headSha, baseSha: string;
     "layerAdmissibility": layerJson
   }
 
-func trustSurfaceOutcome*(F: AdmissionFacts): Option[MergeAdmissionOutcome] {.raises: [].} =
+func trustSurfaceOutcome(F: AdmissionFacts): Option[MergeAdmissionOutcome] {.raises: [].} =
   ## Pass 2.7/2.8 — PR-files listing completeness + trust surface — the
   ## single source of truth for the codes.
   if not F.listingComplete:
@@ -2237,7 +2237,7 @@ proc loadJson*(text: string): JsonNode {.raises: [CatchableError].} =
   except CatchableError:
     %*{}
 
-proc checkedStr*(node: JsonNode; path: varargs[string]): string {.raises: [CatchableError].} =
+proc checkedStr(node: JsonNode; path: varargs[string]): string {.raises: [CatchableError].} =
   if node.isNil:
     return ""
   var n = node
@@ -2254,7 +2254,7 @@ proc checkedStr*(node: JsonNode; path: varargs[string]): string {.raises: [Catch
   else:
     ""
 
-proc checkedInt*(node: JsonNode; path: varargs[string]): int {.raises: [CatchableError].} =
+proc checkedInt(node: JsonNode; path: varargs[string]): int {.raises: [CatchableError].} =
   var n = node
   for key in path:
     try:
@@ -2302,7 +2302,7 @@ proc ghGet*(url: string; token: string): JsonNode {.raises: [CatchableError, OSE
 # GitHub API calls — each logical fact source fetched ONCE per snapshot
 # ---------------------------------------------------------------------------
 
-proc getPrFiles*(prNumber: int; token: string; repo: string = DefaultRepo): tuple[files: seq[tuple[filename, previous: string]], complete: bool] {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc getPrFiles(prNumber: int; token: string; repo: string = DefaultRepo): tuple[files: seq[tuple[filename, previous: string]], complete: bool] {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Full-paginate GET /pulls/{N}/files. `complete=false` when pagination did
   ## not terminate cleanly or the 3000-file cap was reached (listing cannot
   ## be proven complete → fail-closed upstream).
@@ -2351,7 +2351,7 @@ func decodeBase64*(s: string): string {.raises: [].} =
       bits -= 8
       result.add(char((acc shr bits) and 0xFF))
 
-proc getChangeGraphFacts*(headSha: string; token: string; repo: string = DefaultRepo): ChangeGraphStatus {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc getChangeGraphFacts(headSha: string; token: string; repo: string = DefaultRepo): ChangeGraphStatus {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## ChangeGraphFacts(H): fetch config/changes/*.toml at ref=H (immutable
   ## snapshot; flat-only contract — subdirectories are fixtures) and evaluate.
   let j = ghGet("https://api.github.com/repos/" & repo & "/contents/config/changes?ref=" & headSha, token)
@@ -2374,7 +2374,7 @@ proc getChangeGraphFacts*(headSha: string; token: string; repo: string = Default
 # RL-14.4 layer admissibility (M-41, S5) — collection (I/O boundary)
 # ---------------------------------------------------------------------------
 
-proc fetchFileAtRef*(path: string; refSha: string; token: string;
+proc fetchFileAtRef(path: string; refSha: string; token: string;
                      repo: string = DefaultRepo): Result[string, int]
     {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## GET /contents/{path}?ref={refSha} → decoded file text — the head-side
@@ -2435,7 +2435,7 @@ func isDateFormExpiry(expires: string): bool {.raises: [].} =
   ## release-gated and kept (decision §3.2).
   expires.len == 10 and expires.count('-') == 2
 
-proc parseLayerPairRegistry*(lockPath: string): Result[seq[(string, string)], string]
+proc parseLayerPairRegistry(lockPath: string): Result[seq[(string, string)], string]
     {.raises: [CatchableError, OSError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Read the approved (source, target) pair registry from the WORKSPACE
   ## policy lock — the base-state authority, so a PR can never approve its own
@@ -2487,7 +2487,7 @@ proc parseLayerPairRegistry*(lockPath: string): Result[seq[(string, string)], st
     return err("pair registry '" & LayerPairRegistryKey & "' not found in " & lockPath)
   ok(pairs)
 
-proc collectLayerAdmissibility*(files: seq[tuple[filename, previous: string]];
+proc collectLayerAdmissibility(files: seq[tuple[filename, previous: string]];
                                 headSha: string; token: string;
                                 repo: string = DefaultRepo): LayerAdmissibilityFacts
     {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -2688,7 +2688,7 @@ proc collectCertificateContinuityFacts*(headSha: string; token: string; repo: st
 proc certificateFactFromPath(certPath, headSha: string): Result[CertificateContinuityFacts, string]
     {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].}
 
-proc collectVaultCertFacts*(baseSha, headSha: string; changedFiles: seq[string];
+proc collectVaultCertFacts(baseSha, headSha: string; changedFiles: seq[string];
                             token: string; repo: string = DefaultRepo): Result[Option[VaultCertContinuityFacts], string]
     {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].}
 
@@ -2871,7 +2871,7 @@ proc appendGateHistory*(entry: string) {.raises: [CatchableError, OSError], axio
   defer: f.close()
   f.write(entry & "\n")
 
-proc logMergePublish*(prNumber: int; cert: JsonNode; baseSha, headSha, mergeSha, verdict: string)
+proc logMergePublish(prNumber: int; cert: JsonNode; baseSha, headSha, mergeSha, verdict: string)
     {.raises: [CatchableError, OSError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Append a merge-publish evidence record to .axiom/gate_history.jsonl —
   ## used for the merge-shape/continuity deny paths (Pass 7/8 fail-closed)
@@ -2890,7 +2890,7 @@ proc logMergePublish*(prNumber: int; cert: JsonNode; baseSha, headSha, mergeSha,
   }
   appendGateHistory($entry)
 
-proc logMergeAdmission*(headSha: string; testedBaseSha: string; mainSha: string;
+proc logMergeAdmission(headSha: string; testedBaseSha: string; mainSha: string;
                         decision: MergeAdmissionResult; reason: string; reasonCode: string; prNumber: int) {.raises: [CatchableError, OSError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Append a merge-admission evidence record to .axiom/gate_history.jsonl.
   let ts = getTimestamp()
@@ -2911,7 +2911,7 @@ proc logMergeAdmission*(headSha: string; testedBaseSha: string; mainSha: string;
 # Merge execution — GitHub REST API server-side merge (merge method)
 # ---------------------------------------------------------------------------
 
-proc parseMergeSuccess*(node: JsonNode): Option[MergeOutcome] {.raises: [CatchableError].} =
+proc parseMergeSuccess(node: JsonNode): Option[MergeOutcome] {.raises: [CatchableError].} =
   ## Extract the merge-commit OID L from a 2xx PUT /pulls/{n}/merge body.
   ## A 2xx whose body omits `sha` (or has an empty one) is unresolvable → None
   ## (fail-closed: L is the continuity fact source).
@@ -2927,7 +2927,7 @@ proc parseMergeSuccess*(node: JsonNode): Option[MergeOutcome] {.raises: [Catchab
     merged: merged,
     ghMessage: checkedStr(node, "message")))
 
-proc requestGitHubPut*(url: string; body: string; token: string): Result[JsonNode, MergeFailure]
+proc requestGitHubPut(url: string; body: string; token: string): Result[JsonNode, MergeFailure]
     {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Single-shot PUT — NO retry loop. 2xx → ok(parsed body); any other status
   ## → err(MergeFailure) with the status + GitHub message + rate-limit headers
@@ -3004,7 +3004,7 @@ func buildGhArmCommand*(prNumber: int; headSha: string): string {.raises: [].} =
 # Merge failure classification — ONE observation GET, no merge-time retry
 # ---------------------------------------------------------------------------
 
-proc observePullState*(prNumber: int; token: string; repo: string = DefaultRepo): Result[JsonNode, string]
+proc observePullState(prNumber: int; token: string; repo: string = DefaultRepo): Result[JsonNode, string]
     {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Single GET /repos/{repo}/pulls/{n} AFTER a failed merge request — the
   ## only classification evidence (head staleness / mergeable_state / GH
@@ -3016,7 +3016,7 @@ proc observePullState*(prNumber: int; token: string; repo: string = DefaultRepo)
   else:
     err("observability GET " & url & " returned non-object (fail-closed)")
 
-proc classifyMergeFailure*(failure: MergeFailure; expectedHead: string; prState: JsonNode): MergeDenial {.raises: [CatchableError].} =
+proc classifyMergeFailure(failure: MergeFailure; expectedHead: string; prState: JsonNode): MergeDenial {.raises: [CatchableError].} =
   ## Classify a failed PUT /pulls/{n}/merge into the shared mergeAborted
   ## vocabulary with a precise machine reasonCode. Retry is NEVER produced
   ## here — every branch is final (fail-closed). `prState` is the observation
@@ -3104,7 +3104,7 @@ proc resolveMergeShapeApi*(mergeSha: string; token: string; repo: string = Defau
   ok(MainShape(mainSha: mergeSha, parent1: parent1, parent2: parent2,
     headTreeOid: parent2Tree))
 
-proc resolveMergeShapeLocal*(mergeSha: string): Result[MainShape, string] {.raises: [CatchableError, OSError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc resolveMergeShapeLocal(mergeSha: string): Result[MainShape, string] {.raises: [CatchableError, OSError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## LOCAL-MODE fallback ONLY — resolve the merge-commit shape via local git
   ## (MERGE_HEAD / ^1 / ^2 / ^{tree}). Used when the API transport is
   ## unavailable in local tests — never the primary path in CI. Fail-closed.
@@ -3588,7 +3588,7 @@ proc collectVaultCertFactsCore*(baseSha, headSha: string; changedFiles: seq[stri
     currentPolicyDigest: currentRes.get.currentPolicy,
     currentScopeDigest: currentRes.get.currentScope)))
 
-proc collectVaultCertFacts*(baseSha, headSha: string; changedFiles: seq[string];
+proc collectVaultCertFacts(baseSha, headSha: string; changedFiles: seq[string];
                             token: string; repo: string = DefaultRepo): Result[Option[VaultCertContinuityFacts], string]
     {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Live wrapper: bind the GitHub contents API as the vault fetch transport.
@@ -3618,7 +3618,7 @@ proc collectVaultCertFacts*(baseSha, headSha: string; changedFiles: seq[string];
 ## AdmissionFacts snapshot bound to that anchor, evaluates the pure predicate,
 ## logs evidence, and optionally executes the server-side merge (pinned to the
 ## evaluated head SHA) when --apply is given.
-proc runMergeCli*(args: seq[string]; dryRun: bool; certPath = ""; jsonOut = false; preflight = false): int {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc runMergeCli(args: seq[string]; dryRun: bool; certPath = ""; jsonOut = false; preflight = false): int {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   # Phase attribution — wall-clock totals emitted to stderr logs ONLY; never
   # enters the --json stdout line, the journal, or any certificate payload.
   let attributionT0 = epochTime()
@@ -3770,7 +3770,7 @@ type MergeActuatorOutcome* = enum
   maContinuityMismatch  ## merge commit parents or continuity verdict failed
   maJournalError        ## journal write failed
 
-proc runMergeActuatorCli*(args: seq[string]; dryRun: bool;
+proc runMergeActuatorCli(args: seq[string]; dryRun: bool;
                           certPath = ""): int {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let token = getEnv("GITHUB_TOKEN")
   if token.len == 0:
