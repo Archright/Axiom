@@ -349,6 +349,28 @@ checkVerdict("ambiguous target → krMissingInput", ambiguousObs.verdict, krMiss
 checkTrue("ambiguous target recorded in skippedChecks", ambiguousObs.skippedChecks.len == 1 and
   ambiguousObs.skippedChecks[0].startsWith("lean-target:"))
 
+# A real hazard/target source rejects BEFORE observation, so an observed record
+# carrying either marker is self-contradictory and must fail closed.
+let markerSrc = "theorem obs_marker : True := trivial"
+var markerObs = KernelObservation(
+  lean: LeanObservation(
+    observed: true, theoremName: "obs_marker", axiomSet: @[], verdict: krPassed,
+    leanSourceDigest: sha256Hex(markerSrc), outputDigest: sha256Hex("marker-output"),
+    toolchainIdentity: "lean:4.33.0;checker:sha256:" & repeat('a', 64),
+    skippedChecks: @["lean-hazard:run_cmd"]),
+  z3: Z3Observation(observed: false),
+  verificationMode: observationVerificationMode(true, false))
+checkTrue("observed hazard marker fails observation validation",
+  kernelObservationValidationError(markerObs, markerSrc, "").len > 0)
+checkTrue("observed hazard marker is not a passing observation",
+  not isPassingKernelObservation(markerObs, markerSrc, ""))
+markerObs.lean.skippedChecks = @["lean-target:ambiguous"]
+checkTrue("observed target marker fails observation validation",
+  kernelObservationValidationError(markerObs, markerSrc, "").len > 0)
+markerObs.lean.skippedChecks = @[]
+checkEq("control observed observation still validates clean",
+  kernelObservationValidationError(markerObs, markerSrc, ""), "")
+
 const ObsLeanSource = "theorem obs_real : True := by trivial"
 const ObsSmt = "(declare-const x Int)\n(assert (and (> x 0) (< x 0)))\n(check-sat)"
 if leanAvailable() and z3Available():

@@ -701,6 +701,10 @@ func kernelObservationValidationError*(o: KernelObservation;
   if o.lean.observed:
     if o.lean.theoremName.len == 0:
       return "kernel observation: theoremName required when the lean run was observed (fail-closed)"
+    for skipped in o.lean.skippedChecks:
+      if skipped.startsWith("lean-hazard:") or skipped.startsWith("lean-target:"):
+        return "kernel observation: an observed lean run cannot carry source-rejection marker '" &
+          skipped & "' (fail-closed)"
     if o.lean.axiomSet != normalizeAxiomSet(o.lean.axiomSet):
       return "kernel observation: axiomSet must be sorted and deduplicated (fail-closed)"
     if not isHexOfLen(o.lean.leanSourceDigest, 64):
