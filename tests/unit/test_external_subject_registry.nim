@@ -4,9 +4,11 @@
 ## Measured here:
 ##   1.  Load: the fixture overlay registers through the GENERIC loader with
 ##       specDir pointed at tests/fixtures/spec_overlays/ — an engine-unknown
-##       document, zero engine registration. The six production lanes parse
-##       into schema v2 through the compat mapping (lane-shaped JSONs, files
-##       untouched).
+##       document, zero engine registration. The six adapter-backed production
+##       lanes now carry their EXPLICIT v2 envelope (group 1b verifies the
+##       triple AND its identity-neutrality against the compat projection); the
+##       varint seam lane (no installed adapter) still parses through the
+##       compat mapping.
 ##   2.  Envelope rejections: every closed-vocabulary violation fails the
 ##       load with a message naming the rule (duplicate specId, UNKNOWN
 ##       capability, unknown observation kind incl. the named FUTURE kind
@@ -180,20 +182,20 @@ suite "registry load — generic loader over fixtureDir and config/spec":
     check entry.replay.get.observation == obsSingleCallBool
     check entry.replay.get.slots == @["<module>", "<lit>"]
 
-  test "the production lane catalog parses into schema v2 without touching the files":
+  test "the production lane catalog parses into schema v2 (all eight documents load)":
+    # Group 1b pins the six adapter-backed lanes' EXPLICIT envelope triples.
+    # This test pins the CATALOG-LEVEL invariants: total membership, the
+    # (precedence, specRelPath) total order, the envelope-derived governed
+    # sets. The varint seam lane (no installed adapter) classifies through
+    # the compat projection -- adoption object -> body-carry, optional,
+    # precedence 10, ordered before the sidecar by specRelPath. The
+    # jrpc-errclass lane ships flipped from birth: v2 envelope keys,
+    # precedence 70, presence-optional.
     let regRes = loadExternalSubjectRegistry(
       repoRootConst() / "config" / "spec")
     check regRes.isOk()
     let reg = regRes.get()
     check reg.entries.len == 8
-    # (precedence, specRelPath, specId, capability, presence) — the
-    # audit-verified lane table (REGISTRY_SPEC §1.2-§1.4), reproduced by
-    # the PR-0 compat mapping over the lane-shaped documents. The varint
-    # adoption document (no lane dispatches it — the seam lane) classifies
-    # through the same compat mapping: adoption object → body-carry,
-    # optional, precedence 10, ordered before the sidecar by specRelPath.
-    # The jrpc-errclass lane (the error-code classification slice) ships
-    # flipped from birth: v2 envelope keys, precedence 70, presence-optional.
     let expected: seq[tuple[prec: int; rel, sid: string; cap: ExternalSubjectCapability;
         pres: PresencePolicy]] = @[
       (10, "nim_libp2p_varint_roundtrip.json", "SPEC-LIBP2P-VARINT-RT", capBodyCarry, ppOptional),
@@ -271,6 +273,192 @@ suite "registry load — generic loader over fixtureDir and config/spec":
       "echo \"AXIOM_REPLAY_BEGIN\"\n" &
       "echo $(bv.toOpenArray(1, <lit>).len)\n" &
       "echo \"AXIOM_REPLAY_END\"\n"
+
+# ---------------------------------------------------------------------------
+# Group 1b -- the six adapter-backed production lanes carry their EXPLICIT v2
+# envelope (the compat-mapping retirement). The flip must be IDENTITY-NEUTRAL:
+# the additive keys classify the document through the strict v2 path, while the
+# same document with only those keys removed still projects to the SAME
+# (capability, presencePolicy, precedence) triple through
+# `compatLaneEnvelopeProjection` -- so `canonicalSpecIR`, `specOrigin` and
+# `ruleVersion` (the SpecID inputs) are untouched and a v2 document remains
+# forward-run-safe under the pre-migration engine (REGISTRY_SPEC sec-1, sec-1.4).
+# ---------------------------------------------------------------------------
+
+const v2EnvelopeKeys = ["capability", "presencePolicy", "precedence",
+                        "constructedIrTargets", "replay"]
+  ## The five ADDITIVE schema-v2 envelope keys. The first three are the
+  ## classification triple; the last two are capability-payload envelopes.
+
+type LaneEnvelopeExpectation = tuple[rel: string;
+  cap: ExternalSubjectCapability; pres: PresencePolicy; prec: int]
+
+const sixAdapterBackedLanes: array[6, LaneEnvelopeExpectation] = [
+  # (precedence, specRelPath, capability, presence) -- REGISTRY_SPEC sec-1.4.
+  (rel: "nim_stew_base36_sidecar.json", cap: capBodyCarry,
+   pres: ppOptional, prec: 10),
+  (rel: "nim_stew_base36_cout_spec.json", cap: capBodyCarry,
+   pres: ppMandatory, prec: 20),
+  (rel: "base36_sizing_relational_spec.json", cap: capBetaComposition,
+   pres: ppMandatory, prec: 30),
+  (rel: "nim_stew_base32_rem_spec.json", cap: capTermSplice,
+   pres: ppMandatory, prec: 40),
+  (rel: "toml_d2_agent_spec.json", cap: capConstructedGate,
+   pres: ppOptional, prec: 50),
+  (rel: "nim_libp2p_bytesview_slice.json", cap: capArithmeticLaw,
+   pres: ppOptional, prec: 60)]
+
+proc committedSpecDoc(name: string): JsonNode =
+  parseJson(readFile(repoRootConst() / "config" / "spec" / name))
+
+proc withoutV2Envelope(doc: JsonNode; removedCount: var int): JsonNode =
+  ## The same document with ONLY the additive v2 envelope keys removed --
+  ## every legacy field (canonicalSpecIR, specOrigin, ruleVersion, the lane
+  ## payload) is carried verbatim. This is the pre-flip shape, so the loader
+  ## classifies it through `compatLaneEnvelopeProjection`. `removedCount`
+  ## reports how many of the five keys the document actually stated (3 for
+  ## the four lanes with no constructed carriers / replay harness, 5 for d2
+  ## and bv). The caller passes a copy: `delete` mutates in place (JsonNode
+  ## is a ref).
+  result = doc
+  removedCount = 0
+  for key in v2EnvelopeKeys:
+    if result.hasKey(key):
+      result.delete(key)
+      inc removedCount
+
+proc singleLoadedEntry(dir: string): RegistryEntry =
+  let regRes = loadExternalSubjectRegistry(dir)
+  check regRes.isOk()
+  if regRes.isErr():
+    raise newException(ValueError, "registry load failed: " & regRes.error)
+  let reg = regRes.get()
+  check reg.entries.len == 1
+  reg.entries[0]
+
+proc committedRegistry(): ExternalSubjectRegistry =
+  let regRes = loadExternalSubjectRegistry(repoRootConst() / "config" / "spec")
+  check regRes.isOk()
+  if regRes.isErr():
+    raise newException(ValueError,
+      "committed catalog unavailable: " & regRes.error)
+  regRes.get()
+
+suite "production envelope flip -- explicit v2 triple, identity-neutral (compat parity)":
+
+  test "each lane carries its explicit v2 triple AND the stripped copy projects identically":
+    let reg = committedRegistry()
+    for want in sixAdapterBackedLanes:
+      var found = false
+      var entry: RegistryEntry
+      for e in reg.entries:
+        if e.specRelPath == want.rel:
+          found = true
+          entry = e
+          break
+      check found
+      # (a) the LOADED entry exposes the expected explicit envelope triple,
+      # and the document really states it -- `capability` present is the
+      # strict-v2 route (the compat projection never runs for it).
+      check entry.capability == want.cap
+      check entry.presence == want.pres
+      check entry.precedence == want.prec
+      check entry.raw{"capability"}.getStr("") == $want.cap
+      check entry.raw{"presencePolicy"}.getStr("") == $want.pres
+      check entry.raw{"precedence"}.getInt(-1) == want.prec
+      # (b) identity-neutral flip: the same document with ONLY the v2 envelope
+      # keys stripped loads through the compat projection to the SAME triple.
+      let strictDoc = committedSpecDoc(want.rel)
+      var removedKeys = 0
+      let stripped = withoutV2Envelope(strictDoc.copy(), removedKeys)
+      # the strip removed the keys themselves and nothing else
+      for key in v2EnvelopeKeys:
+        check stripped.hasKey(key) == false
+      check removedKeys == strictDoc.len - stripped.len
+      # d2/bv state all five envelope keys; the other four only the triple
+      check removedKeys == (if want.cap in {capConstructedGate, capArithmeticLaw}:
+                              5 else: 3)
+      # every legacy/identity field survives the strip byte-identically
+      for key in ["specId", "specOrigin", "ruleId", "ruleVersion", "contract",
+                  "canonicalSpecIR", "claimOwnership", "subject", "carriers",
+                  "adoption", "claimConstant", "theorem", "propositions"]:
+        if strictDoc.hasKey(key):
+          check stripped.hasKey(key)
+          check stripped{key} == strictDoc{key}
+      let dir = writeTempSpecDir(
+        "envelope_strip_" & want.rel.changeFileExt(""),
+        @[(want.rel, $stripped)])
+      let compatEntry = singleLoadedEntry(dir)
+      check (compatEntry.capability, compatEntry.presence,
+             compatEntry.precedence) == (want.cap, want.pres, want.prec)
+      # the two routes agree on every other registry identity field -- only
+      # the classification route differs (no second semantic source)
+      check compatEntry.specId == entry.specId
+      check compatEntry.ruleId == entry.ruleId
+      check compatEntry.governedModule == entry.governedModule
+      check compatEntry.governedSymbols == entry.governedSymbols
+      check compatEntry.governedBlobSha256 == entry.governedBlobSha256
+      # the SpecID itself (sorted canonicalSpecIR | origin | ruleVersion) is
+      # byte-stable across the flip -- the flip moves no identity input
+      let strictSpec = explicitSpecFromOverlay(strictDoc)
+      let compatSpec = explicitSpecFromOverlay(stripped)
+      check strictSpec.isOk()
+      check compatSpec.isOk()
+      check strictSpec.value.specIdentity == compatSpec.value.specIdentity
+
+  test "d2 and bv expose their constructed targets and replay spec; the other four declare neither":
+    let reg = committedRegistry()
+    var d2 = RegistryEntry()
+    var bv = RegistryEntry()
+    for e in reg.entries:
+      if e.specRelPath == "toml_d2_agent_spec.json": d2 = e
+      if e.specRelPath == "nim_libp2p_bytesview_slice.json": bv = e
+    check d2.specId == "SPEC-TOML-D2-AGENT"
+    check bv.specId == "SPEC-LIBP2P-BV-SLICE"
+    # (c) d2: constructed-gate carriers, canonical-only targeting, raise-bool
+    check d2.constructed.isSome
+    check d2.constructed.get.symbols ==
+      @["d2StringGateReject", "d2CommentGateReject"]
+    check d2.constructed.get.allowBare == false
+    check d2.replay.isSome
+    check d2.replay.get.templateId == "d2-gate-reject-v1"
+    check d2.replay.get.importModule == "toml_serialization"
+    check d2.replay.get.observation == obsRaiseBool
+    check d2.replay.get.slots == @["<module>", "<lit>"]
+    # the named templateId resolves in the closed registry, and the stated
+    # importModule is the sec-1.6 derivation of subject.module (parent dir)
+    check replayTemplate(d2.replay.get.templateId).isOk
+    check d2.governedModule == "toml_serialization/lexer.nim"
+    check d2.replay.get.importModule == splitFile(d2.governedModule).dir
+    # (c) bv: arithmetic-law carriers, bare targeting allowed, single-call-int
+    check bv.constructed.isSome
+    check bv.constructed.get.symbols ==
+      @["bvSliceLenActual", "bvSliceLenControl"]
+    check bv.constructed.get.allowBare == true
+    check bv.replay.isSome
+    check bv.replay.get.templateId == "bv-slice-len-v1"
+    check bv.replay.get.importModule == "libp2p/utils/bytesview"
+    check bv.replay.get.observation == obsSingleCallInt
+    check bv.replay.get.slots == @["<module>", "<lit>"]
+    check replayTemplate(bv.replay.get.templateId).isOk
+    check bv.governedModule == "libp2p/utils/bytesview.nim"
+    let bvParts = splitFile(bv.governedModule)
+    check bv.replay.get.importModule == bvParts.dir / bvParts.name
+    # the four lanes that synthesize no constructed carriers stamp no replay
+    # harness in v2: both blocks are absent and project to none()
+    for rel in ["base36_sizing_relational_spec.json",
+                "nim_stew_base32_rem_spec.json",
+                "nim_stew_base36_cout_spec.json",
+                "nim_stew_base36_sidecar.json"]:
+      var found = false
+      for e in reg.entries:
+        if e.specRelPath == rel:
+          found = true
+          check e.constructed.isNone
+          check e.replay.isNone
+          check e.raw{"constructedIrTargets"}.isNil
+          check e.raw{"replay"}.isNil
+      check found
 
 # ---------------------------------------------------------------------------
 # Group 2 — Envelope rejections (each → err naming the rule)

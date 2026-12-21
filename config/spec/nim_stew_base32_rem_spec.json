@@ -47,5 +47,8 @@
     "NOT a buffer-safety claim about base32 encode or decode",
     "NOT valid for negative length (truncated-mod sign divergence; 0 <= length is a discharged hypothesis)",
     "NOT a claim that nim-stew was modified or annotated in-tree (Zero-Footprint)"
-  ]
+  ],
+  "capability": "term-splice",
+  "presencePolicy": "mandatory",
+  "precedence": 40
 }

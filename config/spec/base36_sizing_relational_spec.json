@@ -52,5 +52,8 @@
     "NOT a claim that encodedLength/decodedLength cannot raise at runtime (OverflowDefect is outside the effect system)",
     "NOT valid for n < 0 (division-semantics divergence)",
     "NOT a claim that nim-stew was modified or annotated in-tree (Zero-Footprint)"
-  ]
+  ],
+  "capability": "beta-composition",
+  "presencePolicy": "mandatory",
+  "precedence": 30
 }
