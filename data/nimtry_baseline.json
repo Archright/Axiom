@@ -3,12 +3,12 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-21T11:50:13+09:00",
-  "total_violations": 300,
-  "unique_identities": 295,
+  "created": "2026-12-21T13:23:17+09:00",
+  "total_violations": 297,
+  "unique_identities": 292,
   "by_severity": {
     "warning": 269,
-    "error": 31
+    "error": 28
   },
   "violations": [
     {
@@ -1695,7 +1695,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:881 function exportToDir spans 228 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:1000 function exportToDir spans 228 effective SLOC (max 150)"
     },
     {
       "id": "23257cd04c690067655ddd3076d09fc9765cd5ad80ebf758944cc502752b0ca2",
@@ -1713,7 +1713,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/cert_export.nim:1231 function verifyBundle spans 265 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/cert_export.nim:1350 function verifyBundle spans 265 effective SLOC (max 150)"
     },
     {
       "id": "fba78b6df095832b8b75765c02a546efb3f61de58debb4b2b8110b3c0da62e4a",
@@ -2038,57 +2038,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/tested_tree_closure.nim:430 function deriveTestedTreeClosure spans 179 effective SLOC (max 150)"
-    },
-    {
-      "id": "d52286c0d95aad5608aac9d3e94862c074bbe990884517e2337f2e3a86d331f1",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/core/gate/gate_to_smt.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/core/gate/gate_to_smt.nim:116:19 calls concrete backend z3ExecPersistent from src/core/gate/gate_to_smt.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "319f55ac0a54e7e4989d789ad29b4af5700be2d0dc6417a3baadd4b66138e18f",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/orchestrator/healing_orchestrator.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/verification/orchestrator/healing_orchestrator.nim:214:34 calls concrete backend z3ExecPersistent from src/verification/orchestrator/healing_orchestrator.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
-    },
-    {
-      "id": "66f84b02307a15ecf022ae66c6cd672c8f59bc16d53126847c4c1a26726c9c91",
-      "rule": "SOLID",
-      "family": "solid-forbidden-calls",
-      "file": "src/verification/solver/replay_runner.nim",
-      "subject": "call:z3ExecPersistent",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[solid-forbidden-calls] src/verification/solver/replay_runner.nim:19:29 calls concrete backend z3ExecPersistent from src/verification/solver/replay_runner.nim; allowed only from src/core/solver_bridge.nim, src/core/provider_interface.nim, src/core/solver/fixedpoint_engine.nim, src/verification/solver/triviality_filter.nim, src/verification/solver/provider_impl.nim, src/verification/solver/provers.nim"
     },
     {
       "id": "2203420c043912178629563ede26b82cb524ce0d5fc5f20ab768f7361ea77d20",
