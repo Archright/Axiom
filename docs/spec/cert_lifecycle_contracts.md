@@ -818,12 +818,8 @@ validates it with `capsuleManifestProblem`, and verifies the on-disk capsule:
 every capsule file except the root `manifest.json` must be an inventory-listed
 regular file (no symlinks or non-regular entries), no listed path may be
 missing, no extra file may exist, and each inventory file's byte size and
-SHA-256 must match its manifest entry. It also resolves every `certificateSet`
-entry to an inventoried certificate body: the body bytes must recompute
-`bodySha256`, the parsed certificate's stored `identityDigest` must recompute
-through `v3IdentityFromJson`, and that digest must equal the manifest entry's
-`identityDigest`. The procedure only reads capsule-relative paths and never
-writes.
+SHA-256 must match its manifest entry. The procedure only reads
+capsule-relative paths and never writes.
 
 ### 12.2 Capsule per-claim axis assessment
 
