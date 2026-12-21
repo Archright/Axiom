@@ -95,15 +95,15 @@ existing identity is improved but remains anchored:
 - `make nimtry-baseline-check`: OK (83 violations, 79 identities, version 3).
 - `./bin/nimtry src/`: PASS (83 violations, 79 identities, 15 errors,
   68 warnings).
-- `./bin/decision_binding_checker`: PASS (ratchet PASS, measured 249 files /
-  643 reasons against allowed 252 / 673).
+- `./bin/decision_binding_checker`: PASS (the ratchet measured 249 files and
+  643 reasons, which is below the permitted limit of 252 files and 673 reasons).
 - `./bin/hermetic_build`: PASS (all hermetic pre-build checks passed;
   type registry metadata unchanged/idempotent).
 - `make check-arch`: PASS (no architecture violations).
-- `make quality-ratchet`: PASS (active violations 83 / cap 83).
+- `make quality-ratchet`: PASS (the active violation count is 83 and the cap is 83).
 - `make sloc-verify`: PASS (all SLOC verification checks passed).
-- `make check-push-admissibility-integrity`: PASS (declared == executed,
-  9 = 9; universe membership OK).
+- `make check-push-admissibility-integrity`: PASS (the declared gate set equals
+  the executed gate set at 9 of 9, and universe membership is OK).
 
 ## References
 
