@@ -440,7 +440,7 @@ under which `claimId`, `specificationId`, `policyId`, `subjectCommit`, and
 their identity, and a marker field without the marker is rejected
 (`src/verification/certificate_identity.nim`).
 
-A later, opt-in change may let claim-bound certificates reference
+A future opt-in amendment may allow claim-bound certificates to reference
 `subjectBindingDigest`:
 
 1. the reference appears only under an explicit opt-in marker, following the
