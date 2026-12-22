@@ -28465,6 +28465,21 @@
       "typeCategory": "numeric"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "currentBranch",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "Int",
@@ -28491,6 +28506,36 @@
       "typeCategory": "bool"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[bool, GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "isDirty",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[bool, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[seq[string], GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "listFiles",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[seq[string], GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "GitIndexMtimeEntry",
@@ -28503,6 +28548,21 @@
       "returnType": "GitIndexMtimeEntry",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[MergeResult, GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "merge",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[MergeResult, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": true,
@@ -28519,6 +28579,35 @@
       "typeCategory": "string"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "MockGitOps",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "newMockGitOps",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "MockGitOps",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[MergeResult, GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "rebaseOnto",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[MergeResult, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "String",
@@ -28531,6 +28620,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "revParse",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": true,
@@ -28547,6 +28651,66 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "status",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[void, GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "updateRef",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[void, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[void, GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "worktreeAdd",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[void, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[void, GitError]",
+      "module": "src/core/gate/git_index_mtime_cache.nim",
+      "name": "worktreeRemove",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[void, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": true,
@@ -28589,6 +28753,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "currentBranch",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": true,
@@ -28635,6 +28814,65 @@
       "typeCategory": "bool"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[bool, GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "isDirty",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[bool, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[seq[string], GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "listFiles",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[seq[string], GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[MergeResult, GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "merge",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[MergeResult, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "DryRunGitOps",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "newDryRunGitOps",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "DryRunGitOps",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "GitSnapshot",
@@ -28649,6 +28887,36 @@
       "typeCategory": "object"
     },
     {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[MergeResult, GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "rebaseOnto",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[MergeResult, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "revParse",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
       "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "String",
@@ -28661,6 +28929,66 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "status",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[void, GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "updateRef",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[void, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[void, GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "worktreeAdd",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[void, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[void, GitError]",
+      "module": "src/core/gate/git_snapshot.nim",
+      "name": "worktreeRemove",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[void, GitError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": true,
@@ -32942,50 +33270,6 @@
     },
     {
       "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[string, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "currentBranch",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[string, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "currentBranch",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "findRealGit",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/core/interfaces/git_operations.nim",
@@ -33031,36 +33315,6 @@
     },
     {
       "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[bool, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "isDirty",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[bool, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[bool, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "isDirty",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[bool, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/core/interfaces/git_operations.nim",
@@ -33078,36 +33332,6 @@
     {
       "hasAxiomHint": true,
       "ignorable": false,
-      "leanType": "Result[seq[string], GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "listFiles",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[seq[string], GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[seq[string], GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "listFiles",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[seq[string], GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
       "leanType": "Result[MergeResult, GitError]",
       "module": "src/core/interfaces/git_operations.nim",
       "name": "merge",
@@ -33119,50 +33343,6 @@
       "returnType": "Result[MergeResult, GitError]",
       "smtSort": "Int",
       "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[MergeResult, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "merge",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[MergeResult, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[MergeResult, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "merge",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[MergeResult, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "DryRunGitOps",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "newDryRunGitOps",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "DryRunGitOps",
-      "smtSort": "Int",
-      "typeCategory": "object"
     },
     {
       "hasAxiomHint": true,
@@ -33175,20 +33355,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "LiveGitOps[E]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "MockGitOps",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "newMockGitOps",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "MockGitOps",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -33219,66 +33385,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "Result[MergeResult, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[MergeResult, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "rebaseOnto",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[MergeResult, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[MergeResult, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "rebaseOnto",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[MergeResult, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[string, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "revParse",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[string, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "revParse",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, GitError]",
       "smtSort": "Int",
       "typeCategory": "result"
     },
@@ -33342,36 +33448,6 @@
     },
     {
       "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[string, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "status",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[string, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "status",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/core/interfaces/git_operations.nim",
@@ -33422,97 +33498,7 @@
       "ignorable": false,
       "leanType": "Result[void, GitError]",
       "module": "src/core/interfaces/git_operations.nim",
-      "name": "updateRef",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[void, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[void, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "updateRef",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[void, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[void, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
       "name": "worktreeAdd",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[void, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[void, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "worktreeAdd",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[void, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[void, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "worktreeAdd",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[void, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[void, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "worktreeRemove",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[void, GitError]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Result[void, GitError]",
-      "module": "src/core/interfaces/git_operations.nim",
-      "name": "worktreeRemove",
       "negativeConstraints": [
         "result >= 0 is invalid — Result is not numeric",
         "Use 'result.isOk or result.isErr' instead"

@@ -909,12 +909,12 @@
     "src/core/gate/git_index_mtime_cache.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d63d0791505adf2b5a03082fcdf4007ab52c7630"
+      "sha": "30e9de2c5d0abc44b9254fd85ff3f555ba77487e"
     },
     "src/core/gate/git_snapshot.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0049ba19fb3fe791a54b893a0eb0ed944b1fb137"
+      "sha": "7e3ab6d62a0fe349eaf46854e0545ff31d43f719"
     },
     "src/core/gate/hash_types.nim": {
       "mode": "100644",
@@ -1044,12 +1044,12 @@
     "src/core/interfaces/git_operations.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bb95051a16e3d55d56a5bdf5ba4a8a71bb7e4cb1"
+      "sha": "44598fffa51d4ef16666fe0ffcf8038823cd59cf"
     },
     "src/core/interfaces/git_ops_hub.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9f32bc286b33770a6e2df2cda2fef1f1b99e9281"
+      "sha": "b5d4f133b563f8d7b7dfb36a9974b3d84e344d9a"
     },
     "src/core/interfaces/io_executor.nim": {
       "mode": "100644",

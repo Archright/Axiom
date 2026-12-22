@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T17:44:31+09:00",
-  "total_violations": 60,
-  "unique_identities": 56,
+  "created": "2026-12-22T22:04:32+09:00",
+  "total_violations": 59,
+  "unique_identities": 55,
   "by_severity": {
-    "warning": 45,
+    "warning": 44,
     "error": 15
   },
   "violations": [
@@ -250,24 +250,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 111 imports (layer cli max 40)"
-    },
-    {
-      "id": "c745099daaac3a7aa89838c00fb6db9a1ae0afdb953f5f90af2c34932b37724e",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/interfaces/git_operations.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 39.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/interfaces/git_operations.nim has 39 exported functions (layer core max 20)"
     },
     {
       "id": "34a7e5cc021ff749709a65f2f28b5a1ca01be0becdb8e79e7895da737d9204c3",

@@ -13,6 +13,9 @@ axiomLayer "domain"
 
 import std/[osproc, strutils, sequtils]
 import ../trusted/env_access
+import core/interfaces/git_ops_hub
+import core/interfaces/io_executor
+import core/types/results
 
 type
   GitSnapshot* = object
@@ -99,5 +102,77 @@ func headShort*(snap: GitSnapshot): string {.raises: [].} =
   ## First 8 characters of HEAD commit hash. Empty if no HEAD.
   if snap.head.len >= 8: snap.head[0 ..< 8]
   else: snap.head
+
+# ---------------------------------------------------------------------------
+# DryRunGitOps - Logs commands without executing, always returns success
+# ---------------------------------------------------------------------------
+
+func newDryRunGitOps*(workDir: string = ""): DryRunGitOps {.raises: [].} =
+  DryRunGitOps(workDir: workDir)
+
+func merge*(g: var DryRunGitOps, strategy: MergeStrategy,
+            branch: string): Result[MergeResult, GitError] {.raises: [].} =
+  var args: seq[string]
+  # case-converted: strategy
+  if strategy == msFastForward: args = @["merge", "--ff-only", branch]
+  elif strategy == msMergeCommit: args = @["merge", "--no-ff", branch]
+  elif strategy == msRebase: args = @["rebase", branch]
+  elif strategy == msSquash: args = @["merge", "--squash", branch]
+  g.log.add(ProcessCommand(program: "git", args: args, workingDir: g.workDir))
+  ok(MergeResult(stdout: "", exitCode: 0))
+
+func rebaseOnto*(g: var DryRunGitOps, upstream: string,
+                 branch: string): Result[MergeResult, GitError]
+    {.raises: [].} =
+  g.log.add(ProcessCommand(program: "git",
+    args: @["rebase", "--onto", upstream, branch], workingDir: g.workDir))
+  ok(MergeResult(stdout: "", exitCode: 0))
+
+func updateRef*(g: var DryRunGitOps, refname: string,
+                newTarget: string): Result[void, GitError] {.raises: [].} =
+  let args = @["update-ref", refname, newTarget]
+  g.log.add(ProcessCommand(program: "git", args: args, workingDir: g.workDir))
+  Result[void, GitError](ok: true)
+
+func worktreeAdd*(g: var DryRunGitOps, path: string,
+                  branch: string): Result[void, GitError] {.raises: [].} =
+  let args = @["worktree", "add", path, branch]
+  g.log.add(ProcessCommand(program: "git", args: args, workingDir: g.workDir))
+  Result[void, GitError](ok: true)
+
+func worktreeRemove*(g: var DryRunGitOps,
+                     path: string): Result[void, GitError] {.raises: [].} =
+  let args = @["worktree", "remove", path, "--force"]
+  g.log.add(ProcessCommand(program: "git", args: args, workingDir: g.workDir))
+  Result[void, GitError](ok: true)
+
+func isDirty*(g: var DryRunGitOps): Result[bool, GitError] {.raises: [].} =
+  g.log.add(ProcessCommand(program: "git", args: @["diff", "--quiet"],
+    workingDir: g.workDir))
+  ok(false)
+
+func currentBranch*(g: var DryRunGitOps): Result[string, GitError]
+    {.raises: [].} =
+  g.log.add(ProcessCommand(program: "git",
+    args: @["branch", "--show-current"], workingDir: g.workDir))
+  ok("main")
+
+func revParse*(g: var DryRunGitOps,
+               refname: string): Result[string, GitError] {.raises: [].} =
+  g.log.add(ProcessCommand(program: "git", args: @["rev-parse", refname],
+    workingDir: g.workDir))
+  ok("")
+
+func status*(g: var DryRunGitOps): Result[string, GitError] {.raises: [].} =
+  g.log.add(ProcessCommand(program: "git", args: @["status", "--porcelain"],
+    workingDir: g.workDir))
+  ok("")
+
+func listFiles*(g: var DryRunGitOps): Result[seq[string], GitError]
+    {.raises: [].} =
+  g.log.add(ProcessCommand(program: "git", args: @["ls-files"],
+    workingDir: g.workDir))
+  var empty: seq[string]
+  ok(empty)
 
 {.pop.}
