@@ -647,7 +647,7 @@ func capsuleSignatureMessage(capsuleDigest: string): string {.raises: [].} =
   ## UTF8("axiom.evidence-capsule.v1") || 0x00 || UTF8(capsuleDigest).
   CapsuleDigestDomain & "\x00" & capsuleDigest
 
-func capsuleSignatureProblem*(manifest: JsonNode): string {.raises: [], axiomDecision.} =
+func capsuleSignatureProblem(manifest: JsonNode): string {.raises: [], axiomDecision.} =
   ## Verify an optional manifest signature (section 5.5). Missing or null is
   ## valid; a present signature must be an attestation-shaped object over the
   ## exact domain-separated capsuleDigest message with the pinned key.
@@ -3019,6 +3019,105 @@ proc capsuleDirectoryProblem*(capsuleRoot: string): string {.
   let certBinding = capsuleCertificateSetBindingProblem(capsuleRoot, manifest)
   if certBinding.len > 0:
     return certBinding
+  ""
+
+
+proc capsuleEmitDirectory*(capsuleRoot: string; manifest: JsonNode;
+    files: openArray[tuple[path, role, content: string]]): string {.
+    raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Emit one portable evidence capsule directory (contract sections 3.1,
+  ## 3.2, and 8). `capsuleRoot` must be a non-empty path that does not exist
+  ## yet or is an existing empty directory; an existing non-empty root, a
+  ## symlink, or a non-directory is rejected without touching it. `files`
+  ## must be supplied already strictly sorted ascending by `path`, with valid
+  ## capsule-relative paths, non-empty roles, no duplicates, and no
+  ## directory-prefix conflicts. The inventory in the caller-provided
+  ## `manifest` is ignored and rebuilt from `files` itself (byte length and
+  ## SHA-256 of `content`); `capsuleDigest` is recomputed over the rebuilt
+  ## manifest and `signature` is reset to null, so callers cannot smuggle a
+  ## precomputed inventory or signature. The manifest is validated with
+  ## `capsuleManifestProblem` before anything is written. On success the
+  ## files and `manifest.json` are written and the directory is verified with
+  ## `capsuleDirectoryProblem`; if post-write verification fails, the emitted
+  ## tree is removed (or the pre-existing empty root is restored empty) and
+  ## the problem is returned. Returns "" only on success.
+  if capsuleRoot.len == 0:
+    return "capsule root is empty"
+  if symlinkExists(capsuleRoot):
+    return "capsule root must not be a symlink"
+  if fileExists(capsuleRoot) and not dirExists(capsuleRoot):
+    return "capsule root exists and is not a directory"
+  let rootExisted = dirExists(capsuleRoot)
+  if rootExisted:
+    for _ in walkDir(capsuleRoot):
+      return "capsule root already exists and is not empty"
+  var seen: HashSet[string] = initHashSet[string]()
+  var prevPath = ""
+  var inventory = newJArray()
+  for i in 0 ..< files.len:
+    let entry = files[i]
+    let pathProblem = capsulePathProblem(entry.path)
+    if pathProblem.len > 0:
+      return "files[" & $i & "].path invalid: " & pathProblem
+    if entry.role.len == 0:
+      return "files[" & $i & "].role must be non-empty"
+    if i > 0 and entry.path == prevPath:
+      return "files contains duplicate path: " & entry.path
+    if i > 0 and entry.path < prevPath:
+      return "files must be strictly sorted ascending by path"
+    var slash = entry.path.find('/')
+    while slash >= 0:
+      let candidate = entry.path[0 ..< slash]
+      if candidate in seen:
+        return "files path has a directory-prefix conflict: " & candidate &
+          " and " & entry.path
+      slash = entry.path.find('/', slash + 1)
+    seen.incl(entry.path)
+    prevPath = entry.path
+    var manifestEntry = newJObject()
+    manifestEntry["path"] = %entry.path
+    manifestEntry["role"] = %entry.role
+    manifestEntry["size"] = %entry.content.len
+    manifestEntry["sha256"] = %("sha256:" & sha256Hex(entry.content))
+    inventory.add(manifestEntry)
+  if manifest.isNil or manifest.kind != JObject:
+    return "manifest is not a JSON object"
+  var validated = manifest.copy()
+  validated["inventory"] = inventory
+  validated["signature"] = newJNull()
+  validated["capsuleDigest"] = %capsuleDigestOfManifest(validated)
+  let manifestProblem = capsuleManifestProblem(validated)
+  if manifestProblem.len > 0:
+    return manifestProblem
+  try:
+    if not rootExisted:
+      createDir(capsuleRoot)
+    for i in 0 ..< files.len:
+      let entry = files[i]
+      let absPath = capsuleRoot / entry.path
+      let parent = parentDir(absPath)
+      if parent.len > 0 and not dirExists(parent):
+        createDir(parent)
+      writeFile(absPath, entry.content)
+    writeFile(capsuleRoot / "manifest.json", pretty(validated))
+    let verifyProblem = capsuleDirectoryProblem(capsuleRoot)
+    if verifyProblem.len > 0:
+      try:
+        removeDir(capsuleRoot)
+        if rootExisted:
+          createDir(capsuleRoot)
+      except CatchableError: # axiom:best-effort(cleanup of the failed capsule tree)
+        discard
+      return verifyProblem
+  except CatchableError as e:
+    try:
+      removeDir(capsuleRoot)
+      if rootExisted:
+        createDir(capsuleRoot)
+    except CatchableError: # axiom:best-effort(cleanup of the failed capsule tree)
+      discard
+    return "capsule emission failed: " & e.msg
   ""
 
 
