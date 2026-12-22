@@ -117116,6 +117116,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "BatchRunState",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "initBatchRunState",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "BatchRunState",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/verification/batch_uap/loop_driver.nim",
       "name": "normalizeScopeModulePath",
@@ -117144,6 +117158,48 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "FunctionVerificationSummary",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "persistProvenCertificate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "FunctionVerificationSummary",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[irResultMap: Table[string, IrPipelineResult];",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "populateIrPipeline",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[irResultMap: Table[string, IrPipelineResult];",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[depthPlan: DepthPlan;",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "primeAndPlan",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[depthPlan: DepthPlan;",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "BatchUapReport",
       "module": "src/verification/batch_uap/loop_driver.nim",
       "name": "runBatchUapOrchestration",
@@ -117154,6 +117210,22 @@
       "returnType": "BatchUapReport",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "runDepthLoop",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -117169,6 +117241,49 @@
       "returnType": "bool",
       "smtSort": "Bool",
       "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "runParallelDepthPhase",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SequentialItemOutcome",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "runSequentialProofStages",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SequentialItemOutcome",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SequencedStage1Result",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "runSequentialStage1",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SequencedStage1Result",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
