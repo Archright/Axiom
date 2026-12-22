@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e4bd35f842cf0b6dd0b2b611e32ec66297145d82"
+      "sha": "c2067a5afd0a07f29f3d811006172f9483663a93"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "211064d5caa96d1b97847067b3a2465d1cbf1125"
+      "sha": "b7ea7618251d2e7a42aaa1f06a6e9fa073c04eeb"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -314,7 +314,7 @@
     "src/cli/upstream_report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9762de56823182bea26f94deea46b962344d33d6"
+      "sha": "bd083f1fa0e2873e37f037b53ff78ec173339642"
     },
     "src/cli/vacuity_classifier.nim": {
       "mode": "100644",
@@ -1984,7 +1984,7 @@
     "src/core/trusted/axiom_pragmas_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "242992cc80526f657890c27c7e5783b49dbbcde6"
+      "sha": "6776bc8833faad3c602069142e3a5abdeb5f586e"
     },
     "src/core/trusted/axiom_pragmas_vm_helpers.nim": {
       "mode": "100644",
@@ -2319,7 +2319,7 @@
     "src/core/trusted/verification_model_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ad18cde6e3cebaa3cd4373e7bf8f7955c897f35f"
+      "sha": "9377aec45171a90d61fd68e9465fb0606b1f2467"
     },
     "src/core/trusted/verification_result_types.nim": {
       "mode": "100644",
