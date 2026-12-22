@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T06:06:43+09:00",
-  "total_violations": 73,
-  "unique_identities": 69,
+  "created": "2026-12-22T06:49:15+09:00",
+  "total_violations": 68,
+  "unique_identities": 64,
   "by_severity": {
-    "warning": 58,
+    "warning": 53,
     "error": 15
   },
   "violations": [
@@ -214,60 +214,6 @@
         "occurrences": 1
       },
       "detail": "[safety-forbidden-patterns] src/gate/self_ref_detect.nim:60 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, or a guard that dispatches to a main procedure."
-    },
-    {
-      "id": "cfa52ac918c105facaa4fa9bdccd950988b9d10e5cf1eec5e4d0bf182828fb2f",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/axiom_engine.nim",
-      "subject": "function:prepareProofRun@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 263.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:6881 function prepareProofRun spans 263 effective SLOC (max 150)"
-    },
-    {
-      "id": "53456ca498ec6f785103d35e1b733ec24138958db979de7a237e259986da4287",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/axiom_engine.nim",
-      "subject": "function:runAxiomEngineCli@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 228.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:7744 function runAxiomEngineCli spans 228 effective SLOC (max 150)"
-    },
-    {
-      "id": "0070bb944a53ebbd19b4b31c26e6c8791b30586d471038c65b0c8909fc0efd5c",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/axiom_engine.nim",
-      "subject": "function:runBatchVerification@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 377.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim:598 function runBatchVerification spans 377 effective SLOC (max 150)"
     },
     {
       "id": "8b598f804fb457f62a29989fb359fae5e8bc918eb92a45c427e498b122db0658",
@@ -1093,42 +1039,6 @@
         "occurrences": 1
       },
       "detail": "[ssot-type-duplication] Type 'VfsHandle' defined with identical structure in 3 files: src/core/gate/flat_vfs.nim, src/gate/gate_run_context.nim, src/gate/utils/gate_macros.nim"
-    },
-    {
-      "id": "c6ada3085719b7e79c8bdd314221482821ee8fe2d2c321373849d0494de080dc",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/topology/symbol_interning.nim",
-      "subject": "type:NodeId",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 0.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'NodeId' defined with identical structure in 2 files: src/core/topology/symbol_interning.nim, src/core/trusted/verification_model_types.nim"
-    },
-    {
-      "id": "c19a03a2e9c512793ba4acc2855fa32de1d951f291f87a5b79a05fb04a18bb04",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/core/trusted/axiom_pragmas_lite.nim",
-      "subject": "type:PropertyKind",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 0.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'PropertyKind' defined with identical structure in 2 files: src/core/trusted/axiom_pragmas_lite.nim, src/core/trusted/axiom_pragmas_types.nim"
     },
     {
       "id": "c892e15e02270cec2700256dd6c0a930c4e65b8b5a3c1f62e29c03357e17a026",

@@ -594,63 +594,24 @@ func promoteJrpcErrclassConjunction*(domain: JrpcErrclassDomain;
     result.results[i] = r
     return
 
-proc runBatchVerification*(
-  engine: var AxiomEngine;
-  task: ProofTask;
-  state: var SorterState;
-  requests: seq[OrchestrationProofRequest];
-  topologyAnalysis: TopologyAnalysis = TopologyAnalysis();
-  totalSourceFunctions: int = 0;
-  historicalVerified: int = 0;
-  verifiedFuncs: HashSet[string] = initHashSet[string]();
-  kernelScope: KernelScopeInfo = KernelScopeInfo();
-  externalCandidates: seq[ExternalIrEntry] = @[];
-  jrpcErrclassDomain: Option[JrpcErrclassDomain] = none(JrpcErrclassDomain);
-  subjectRepoRoot: string = "";
-  targetVkd: string = ""; certDir: string = ""; workUnitIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity](); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext();
-  preHydratedRows: seq[OrchestrationNodeReport] = @[]
-): Result[ProofReport, string] {.raises: [Exception, IOEffect], axiomEffect: IOEffect, tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
-  ## Full 4-layer pipeline path via batch UAP orchestrator.
-  ## IO Shell: evaluates gates, delegates pure computation to computeGateAssessment.
-  ## `subjectRepoRoot` is threaded to the canonical verification path (§2.1a
-  ## subject binding): the analysis root, which IS the subject root for the
-  ## external flow. `targetVkd` is the §13.1-frozen VKD baseline — read once at
-  ## prepare, never re-read mid-run.
-  logStage(skCliEntry, "", "ax prove started: " & $requests.len & " requests")
-  let waveStartMs = getMonoTime().ticks
-  let reporter = newGateReporter()
-
-  # Gate 1: Pre-commit — quick syntax/structural validation
-  let syntaxCheckPassed = requests.allIt(it.sourceCode.len > 0 and sorterNodeIdString(it.nodeId).len > 0)
-  reporter.report(toDisplayName(toSemanticAlias("pre-commit")), syntaxCheckPassed, "structural validation of " & $requests.len & " requests", getMonoTime().ticks)
-
-  # IO boundary: resolve vault dir from env + task config
-  var envTable = initTable[string, string]()
-  let envVaultRaw = getAxiomEnv(evProveVaultDir)
-  if envVaultRaw.len > 0:
-    envTable["AXIOM_PROVE_VAULT_DIR"] = envVaultRaw
-  let vaultDir = resolveVaultDirForWrite(task.vaultDir, envTable)
-
-  # Stall count: loaded from selection_state for deterministic threshold relaxation.
-  var stallCount = 0
-  block loadStallCount:
-    # WP2-a: cache routes to stateRoot when set (subject immutability).
-    let stateCacheDir = stateJoin(".axiom", "cache")
-    var tmpSelState = loadSelectionState(stateCacheDir)
-    stallCount = tmpSelState.stallCount
-
-  # ── Phase 10: Pipeline Parallelism ─────────────────────────────────
-  # Extract IR registry entries on main thread (TLS-safe data extraction),
-  # then spawn IR pipeline in background thread while UAP runs in foreground.
-  # §13.1 start-snapshot unification: the kernel scope and the VKD baseline
-  # are the frozen prepared values (parameters) — no mid-run scope-lock or
-  # baseline re-read (execution_accounting_contract.md §13.1).
+proc prepareBatchIrExecution(
+    requests: seq[OrchestrationProofRequest];
+    kernelScope: KernelScopeInfo;
+    targetVkd: string;
+    verifiedFuncs: HashSet[string];
+    externalCandidates: seq[ExternalIrEntry];
+    subjectRepoRoot: string;
+    jrpcErrclassDomain: Option[JrpcErrclassDomain];
+    capture: AttemptCapture
+): tuple[irResults: seq[IrPipelineResult],
+         sharedIrCache: Table[string, IrPipelineResult],
+         onWritten: CertificateWriteObserver]
+    {.raises: [Exception, IOEffect], axiomEffect: IOEffect,
+      tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Select IR entries, run the IR worker, and promote JRPC claims.
   let irPool = selectProofCandidates(requests.len, kernelScope.kernelTotal, targetVkd, verifiedFuncs, externalCandidates, subjectRepoRoot)
-  # Execution slice (admissible_candidate_selection §5 / execution_accounting
-  # §13.1): the VKD ratchet widens the FETCH scope only — `--limit` is the
   # proof-attempt budget. The pool stays authoritative for fetch, eligibility
   # and order; the executor receives the upper layer's slice of it
-  # (ir_pipeline_integration.md: the executor contains no limit — it processes
   # exactly what it is handed). Required keys are the request identities plus,
   # when the JRPC errclass lane is active, its P1..P13 carrier identities (the
   # conjunction is decided from all of them; the slice may not drop any).
@@ -672,7 +633,6 @@ proc runBatchVerification*(
   # IR worker pay the main-thread parse/completeness cost. The fetch-pool
   # width is unchanged (VKD ratchet remains authoritative for fetch).
   prepareIrEntryBindings(irEntries, subjectRepoRoot)
-  let capture = task.attemptCapture
   var onWritten: CertificateWriteObserver
   if not capture.isNil:
     for request in requests:
@@ -695,7 +655,6 @@ proc runBatchVerification*(
   let irThreadStartMs = getMonoTime().ticks
   createThread(irThread, irPipelineWorker, irCtx)
 
-  # ── Phase 10: Sync IR Background Thread ───────────────────────────
   # The honest certGreen short-circuit in loop_driver.stage2Budget requires
   # the IR pipeline results (z3Sat + leanSource) to be present while the UAP
   # loop runs. Join the IR thread first so preComputedIrResults is fully
@@ -705,19 +664,11 @@ proc runBatchVerification*(
   var irResults = irCtx.result
   # Same-run CAS-keyed IR memo cache (populated by the background worker via
   # `runIrPipelinesFor(entries, ctx.memoCache)`). Extracted by value BEFORE
-  # `dealloc(irCtx)` so the GC-backed Table buffer survives the struct free —
   # identical ownership pattern to `irResults = irCtx.result`. Reused by the
   # S9 refactor loop to avoid recomputing IR for identical inlined funcDefs
   # (same-run deterministic-derivation memo only; never cross-invocation).
   let sharedIrCache = irCtx.memoCache
   dealloc(irCtx)
-
-  # ── jrpc-errclass governed claim (C = P1 ∧ … ∧ P13, contract §5.1) ──
-  # C is decided from the 13 carriers' own deriveClaim records + replay-agreed
-  # quartets — never from certificate labels. A disconfirmed C projects the
-  # violated Pi's witness onto the governed symbol, so the ONE accounting/VDA
-  # path decides vrFail; clProved/UNKNOWN leave the results untouched (no
-  # pass is synthesized, no non-witness fails a unit).
   if jrpcErrclassDomain.isSome:
     let promoted = promoteJrpcErrclassConjunction(jrpcErrclassDomain.get,
       irResults)
@@ -737,31 +688,12 @@ proc runBatchVerification*(
         " instances bound; no promotion)")
     irResults = promoted.results
 
-  var currentRequests = requests
-  var batchReport = runBatchUapOrchestration(
-    state,
-    currentRequests,
-    vaultDir,
-    topologyAnalysis = topologyAnalysis,
-    maxRounds = task.maxRounds,
-    stallCount = stallCount,
-    preComputedIrResults = irResults,
-    preComputedIrProvided = true,
-    skipIrPipeline = false,
-    kernelTotal = kernelScope.kernelTotal,
-    targetVkd = targetVkd,
-    fresh = task.fresh, certDir = certDir, sourceRoot = subjectRepoRoot, workUnitIdentities = workUnitIdentities, reuseContext = reuseContext,
-    preHydratedRows = preHydratedRows, onWritten = onWritten
-  )
+  (irResults, sharedIrCache, onWritten)
 
-  # R8 persist leg: accumulate canonical-vault promotion failures from every
-  # batch pass (the refactor loop below reassigns `batchReport`, so the
-  # accumulator must live here, at function scope).
-  var persistFailures: seq[string] = batchReport.persistFailures
-  # Same accumulator discipline for the verification-axis IR pipeline failures
-  # (surfaced as report.irPipelineFailures below — never the persist axis).
-  var irPipelineFailures: seq[string] = batchReport.irPipelineFailures
-
+proc logAndSyncIrBatchVault(irResults: seq[IrPipelineResult]; vaultDir: string)
+    {.raises: [Exception, IOEffect], axiomEffect: IOEffect,
+      tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Emit IR batch diagnostics and sync certificate entries into the manifest.
   let irBatch = irResults.toCertificateBatch()
   for cert in irBatch.certificates:
     if cert.status == psSkip or cert.status == psNoObligation:
@@ -776,7 +708,6 @@ proc runBatchVerification*(
         " status=" & $cert.status & " provenance=" & cert.provenance)
   logInfo("axiom_engine", "phase-10: IR pipeline completed — " & irBatch.formatSummary())
 
-  # ── Phase 13: Content-Addressable Vault Manifest Sync ──────────────
   # Mirrors collectKernelSymbols normalization (axiom_pragmas_procs.nim) so
   # the manifest/certificate modulePath matches verification_scope.lock
   # kernel_symbols entries ("src/...::funcName") for VKD Set Membership.
@@ -825,13 +756,30 @@ proc runBatchVerification*(
     logInfo("axiom_engine", "phase-13: vault manifest synced — " &
       $manifest.entries.len & " entries → " & manifestPath)
 
-  # ── S9: Refactoring Re-verification Loop ──────────────────────────────
-  # Lexicographic Progress Metric M = ⟨U, F⟩ for formal termination guarantee.
-  # U = unverified items, F = refinement fuel. Well-founded ordering on ℕ×ℕ.
-  # Fixed-point detection via state hash catches pipeline state cycles.
-  var refactorResults: seq[RefactorResult] = @[]
-  var refactorTaskNames: seq[string] = @[]
-  var accumulatedEvidence = emptyEvidence()
+proc runBatchRefactorLoop(
+    state: var SorterState;
+    batchReport: var BatchUapReport;
+    currentRequests: var seq[OrchestrationProofRequest];
+    persistFailures: var seq[string];
+    irPipelineFailures: var seq[string];
+    refactorResults: var seq[RefactorResult];
+    refactorTaskNames: var seq[string];
+    accumulatedEvidence: var ObligationEvidence;
+    task: ProofTask;
+    vaultDir: string;
+    topologyAnalysis: TopologyAnalysis;
+    stallCount: int;
+    kernelScope: KernelScopeInfo;
+    targetVkd, certDir, subjectRepoRoot: string;
+    workUnitIdentities: Table[string, WorkUnitIdentity];
+    reuseContext: ReuseVerificationContext;
+    preHydratedRows: seq[OrchestrationNodeReport];
+    sharedIrCache: Table[string, IrPipelineResult];
+    capture: AttemptCapture
+): tuple[ok: bool, error: string]
+    {.raises: [Exception, IOEffect], axiomEffect: IOEffect,
+      tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Run S9 refactor cycles, flush the VFS, and update batch accumulators.
   if batchReport.refactorTasks.len > 0:
     var vfs = RefactorVfs()
     const lexInitialFuel = 6
@@ -892,7 +840,7 @@ proc runBatchVerification*(
       if successfulRefactors == 0:
         break
       if not capture.isNil:
-        return err("cannot retain a selected attempt after a source refactor")
+        return (false, "cannot retain a selected attempt after a source refactor")
       vfsCommitAll(vfs)
       currentRequests = syncRequestsFromVfs(vfs, currentRequests)
       batchReport = runBatchUapOrchestration(
@@ -921,23 +869,22 @@ proc runBatchVerification*(
         logError("axiom_engine", "VFS flush failed — refactored source may be lost")
         if existsEnv("AXIOM_STRICT_VFS"):
           raise newException(CatchableError, "CRITICAL: VFS flush failed in strict mode")
-  # 렌더링 경계: 코어 루프 외부에서 디스패치
-  dispatchRefactorReport(refactorResults, refactorTaskNames)
+  (true, "")
 
-  # Gate 2: Pre-push — verification success rate
-  let rawVerified = batchReport.orchestrationReport.nodeReports.countIt(it.status == orchestrationVerified)
-  let inductiveCount = batchReport.orchestrationReport.nodeReports.countIt(it.status == orchestrationInductiveValid)
-  let vacuousCount = batchReport.orchestrationReport.nodeReports.countIt(it.status == orchestrationVacuousContradiction)
-  let verifiedCount = int(computeVerified(rawVerified, inductiveCount, vacuousCount))
-  let allPassed = verifiedCount == batchReport.orchestrationReport.nodeReports.len and batchReport.orchestrationReport.nodeReports.len > 0
-  reporter.report(toDisplayName(toSemanticAlias("pre-push")), allPassed, "verified " & $verifiedCount & "/" & $batchReport.orchestrationReport.nodeReports.len & " nodes (inductiveValid=" & $inductiveCount & ")", getMonoTime().ticks)
-
-  # Gate 3: CI/CD — depth coverage. The shared gas pool is aggregate telemetry,
-  # never a judgment input (§8.3 #4): observing it here made the gate verdict
-  # depend on the plan's frontier size.
-  let depthCoverage = batchReport.orchestrationReport.executionStats.depthStats.len > 0
-  reporter.report(toDisplayName(toSemanticAlias("ci-cd")), depthCoverage, "depthCoverage=" & $depthCoverage, getMonoTime().ticks)
-
+proc buildBatchVerificationReport(
+    batchReport: BatchUapReport;
+    historicalVerified, totalSourceFunctions: int;
+    kernelScope: KernelScopeInfo;
+    accumulatedEvidence: ObligationEvidence;
+    reporter: GateReporter;
+    persistFailures, irPipelineFailures: seq[string];
+    irResults: seq[IrPipelineResult];
+    capture: AttemptCapture
+): tuple[canonicalState: CanonicalVKDState, ledgerEvent: LedgerEvent,
+          reportJson: JsonNode]
+    {.raises: [Exception, IOEffect], axiomEffect: IOEffect,
+      tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Compute gate assessment and build the report JSON projection.
   # Pure computation: ASI/VSR metrics + ledger event spec (no IO, no JSON)
   let (canonicalState, _, ledgerEvent) = computeGateAssessment(
     batchReport, historicalVerified, totalSourceFunctions, kernelScope)
@@ -959,18 +906,15 @@ proc runBatchVerification*(
   # Verified Kernel Density. It is the cumulative full-function success rate
   # (netVerifiedFunctions / totalSourceFunctions over all 40 kernel functions,
   # denominator = |Kernel| = kernel_total, NOT |VKS| = 23). Canonical VKD
-  # (|VKS ∩ certGreen| / |VKS|) lives in report_json["metrics"]["vkd"], wired
   # from getCanonicalVkdMetrics in report_cli.nim (Phase 3 single-canonical-wire).
   # Renamed to verifiedRatio so no user-facing output claims "vkd" here.
   reportJson["summary"]["verifiedRatio"] = %(safeParseFloat(asString(canonicalState.vkd)).getOrDefault(0.0))
   reportJson["summary"]["vsr"] = %canonicalState.vsr
   reportJson["summary"]["completionRate"] = %canonicalState.completionRate
-  # verified = per-unit count (summaryProjection); netVerifiedFunctions = cumulative kernel scope (§11).
   reportJson["summary"]["netVerifiedFunctions"] = %canonicalState.netVerifiedFunctions
   reportJson["summary"]["vacuousDemotions"] = %canonicalState.vacuousDemotions
   reportJson["summary"]["tautologyDemotions"] = %canonicalState.tautologyDemotions
 
-  # S11: ASI reflection — refactored-then-verified nodes are counted as
   # orchestrationVerified in the final batchReport, naturally reflected in
   # canonicalState.netVerifiedFunctions. Explicit repair count for audit.
   let refactorRepairedCount = canonicalState.netVerifiedFunctions
@@ -980,7 +924,6 @@ proc runBatchVerification*(
   reportJson["schemaVersion"] = %axiomReportSchemaVersion
 
   # R8 persist leg: a promotable certificate whose canonical-vault promotion
-  # failed is a persist FAIL — surfaced in the report document and as a distinct
   # exit code (2 = INTERNAL_ERROR), never silently swallowed. Verification
   # failures (run produced no promotable cert) keep their pre-existing exit-1
   # semantics via axProofShortcutExitCode.
@@ -995,24 +938,15 @@ proc runBatchVerification*(
     reportJson["persistFailed"] = %false
 
   # Verification-axis observability: IR pipeline failures of kernel units are
-  # verification failures of those units, not persist failures — they surface
   # here (and in the IR batch summary + ERROR logs) without coupling the exit
-  # axis, which stays the §7 run-exit rule over the summary.
   reportJson["irPipelineFailures"] = %irPipelineFailures
 
-  # §2.4d display-scope evidence projection (wave-stage, in-memory only): the
-  # per-unit claim/quartet ref the display builder joins on — keyed
-  # `modulePath::funcName`, verbatim claim identity + the §2.2 payload lines.
   # Reference COPY of already-decided records (no new authority); the wave
   # loop merges these into the run's unitEvidence map and nothing here is
   # persisted beyond the display block the builder derives from it.
-  # DEBT#531 closure: the §2.1 vdVerified conjunct rides the SAME projection —
   # `r.evidence` is the sealed CanonicalLeanEvidence the IR pipeline sets
-  # exclusively on the canonical-success branch (VDA evaluate → vdVerified ∧
   # subject-bound seal; ir_pipeline_runner.nim), so its presence IS the
   # VDA-decided verified state (the loop_driver verified=true precedent). The
-  # spelling is written only here, from the typed carrier — never from a
-  # certificate-status string (certLeanVerified can never mint it) — and the
   # sealed evidence's identity digests ride beside it as the audit binding.
   block unitEvidenceProjection:
     var unitEvidence = newJObject()
@@ -1044,10 +978,8 @@ proc runBatchVerification*(
           "leanSourceHash": ev.cleLeanSourceHash(),
           "kaaDigest": ev.cleKaaDigest(),
           "toolchainFingerprint": ev.cleToolchainFingerprint()}
-        # Evidence Bundle v2 §6: the canonical proposition text is the one
         # identity input the certificate body does not persist. The sealed
         # CLE carries it and its constructor guarantees
-        # sha256Hex(proposition) == propositionHash. Non-empty only —
         # absence, never a fabricated empty string.
         let canonicalProposition = ev.cleProposition()
         if canonicalProposition.len > 0:
@@ -1058,6 +990,131 @@ proc runBatchVerification*(
       if node.len > 0:
         unitEvidence[key] = node
     reportJson["unitEvidenceRefs"] = unitEvidence
+  (canonicalState, ledgerEvent, reportJson)
+
+proc runBatchVerification*(
+  engine: var AxiomEngine;
+  task: ProofTask;
+  state: var SorterState;
+  requests: seq[OrchestrationProofRequest];
+  topologyAnalysis: TopologyAnalysis = TopologyAnalysis();
+  totalSourceFunctions: int = 0;
+  historicalVerified: int = 0;
+  verifiedFuncs: HashSet[string] = initHashSet[string]();
+  kernelScope: KernelScopeInfo = KernelScopeInfo();
+  externalCandidates: seq[ExternalIrEntry] = @[];
+  jrpcErrclassDomain: Option[JrpcErrclassDomain] = none(JrpcErrclassDomain);
+  subjectRepoRoot: string = "";
+  targetVkd: string = ""; certDir: string = ""; workUnitIdentities: Table[string, WorkUnitIdentity] = initTable[string, WorkUnitIdentity](); reuseContext: ReuseVerificationContext = defaultReuseVerificationContext();
+  preHydratedRows: seq[OrchestrationNodeReport] = @[]
+): Result[ProofReport, string] {.raises: [Exception, IOEffect], axiomEffect: IOEffect, tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Full 4-layer pipeline path via batch UAP orchestrator.
+  ## IO Shell: evaluates gates, delegates pure computation to computeGateAssessment.
+  ## `subjectRepoRoot` is threaded to the canonical verification path (section 2.1a
+  ## subject binding): the analysis root, which IS the subject root for the
+  ## external flow. `targetVkd` is the section 13.1-frozen VKD baseline - read once at
+  ## prepare, never re-read mid-run.
+  logStage(skCliEntry, "", "ax prove started: " & $requests.len & " requests")
+  let waveStartMs = getMonoTime().ticks
+  let reporter = newGateReporter()
+
+  # Gate 1: Pre-commit - quick syntax/structural validation
+  let syntaxCheckPassed = requests.allIt(it.sourceCode.len > 0 and sorterNodeIdString(it.nodeId).len > 0)
+  reporter.report(toDisplayName(toSemanticAlias("pre-commit")), syntaxCheckPassed, "structural validation of " & $requests.len & " requests", getMonoTime().ticks)
+
+  # IO boundary: resolve vault dir from env + task config
+  var envTable = initTable[string, string]()
+  let envVaultRaw = getAxiomEnv(evProveVaultDir)
+  if envVaultRaw.len > 0:
+    envTable["AXIOM_PROVE_VAULT_DIR"] = envVaultRaw
+  let vaultDir = resolveVaultDirForWrite(task.vaultDir, envTable)
+
+  # Stall count: loaded from selection_state for deterministic threshold relaxation.
+  var stallCount = 0
+  block loadStallCount:
+    # WP2-a: cache routes to stateRoot when set (subject immutability).
+    let stateCacheDir = stateJoin(".axiom", "cache")
+    var tmpSelState = loadSelectionState(stateCacheDir)
+    stallCount = tmpSelState.stallCount
+
+  # -- Phase 10: Pipeline Parallelism ---------------------------------
+  # Extract IR registry entries on main thread (TLS-safe data extraction),
+  # then spawn IR pipeline in background thread while UAP runs in foreground.
+  # section 13.1 start-snapshot unification: the kernel scope and the VKD baseline
+  # are the frozen prepared values (parameters) - no mid-run scope-lock or
+  # baseline re-read (execution_accounting_contract.md section 13.1).
+  let capture = task.attemptCapture
+  let batchIr = prepareBatchIrExecution(requests, kernelScope, targetVkd,
+    verifiedFuncs, externalCandidates, subjectRepoRoot, jrpcErrclassDomain,
+    capture)
+  var irResults = batchIr.irResults
+  let sharedIrCache = batchIr.sharedIrCache
+  let onWritten = batchIr.onWritten
+  var currentRequests = requests
+  var batchReport = runBatchUapOrchestration(
+    state,
+    currentRequests,
+    vaultDir,
+    topologyAnalysis = topologyAnalysis,
+    maxRounds = task.maxRounds,
+    stallCount = stallCount,
+    preComputedIrResults = irResults,
+    preComputedIrProvided = true,
+    skipIrPipeline = false,
+    kernelTotal = kernelScope.kernelTotal,
+    targetVkd = targetVkd,
+    fresh = task.fresh, certDir = certDir, sourceRoot = subjectRepoRoot, workUnitIdentities = workUnitIdentities, reuseContext = reuseContext,
+    preHydratedRows = preHydratedRows, onWritten = onWritten
+  )
+
+  # R8 persist leg: accumulate canonical-vault promotion failures from every
+  # batch pass (the refactor loop below reassigns `batchReport`, so the
+  # accumulator must live here, at function scope).
+  var persistFailures: seq[string] = batchReport.persistFailures
+  # Same accumulator discipline for the verification-axis IR pipeline failures
+  # (surfaced as report.irPipelineFailures below - never the persist axis).
+  var irPipelineFailures: seq[string] = batchReport.irPipelineFailures
+
+  logAndSyncIrBatchVault(irResults, vaultDir)
+
+  # -- S9: Refactoring Re-verification Loop ------------------------------
+  # Lexicographic Progress Metric M = <U, F> for formal termination guarantee.
+  # U = unverified items, F = refinement fuel. Well-founded ordering on NxN.
+  # Fixed-point detection via state hash catches pipeline state cycles.
+  var refactorResults: seq[RefactorResult] = @[]
+  var refactorTaskNames: seq[string] = @[]
+  var accumulatedEvidence = emptyEvidence()
+  let refactorOutcome = runBatchRefactorLoop(
+    state, batchReport, currentRequests, persistFailures,
+    irPipelineFailures, refactorResults, refactorTaskNames,
+    accumulatedEvidence, task, vaultDir, topologyAnalysis, stallCount,
+    kernelScope, targetVkd, certDir, subjectRepoRoot, workUnitIdentities,
+    reuseContext, preHydratedRows, sharedIrCache, capture)
+  if not refactorOutcome.ok:
+    return err(refactorOutcome.error)
+  dispatchRefactorReport(refactorResults, refactorTaskNames)
+
+  # Gate 2: Pre-push - verification success rate
+  let rawVerified = batchReport.orchestrationReport.nodeReports.countIt(it.status == orchestrationVerified)
+  let inductiveCount = batchReport.orchestrationReport.nodeReports.countIt(it.status == orchestrationInductiveValid)
+  let vacuousCount = batchReport.orchestrationReport.nodeReports.countIt(it.status == orchestrationVacuousContradiction)
+  let verifiedCount = int(computeVerified(rawVerified, inductiveCount, vacuousCount))
+  let allPassed = verifiedCount == batchReport.orchestrationReport.nodeReports.len and batchReport.orchestrationReport.nodeReports.len > 0
+  reporter.report(toDisplayName(toSemanticAlias("pre-push")), allPassed, "verified " & $verifiedCount & "/" & $batchReport.orchestrationReport.nodeReports.len & " nodes (inductiveValid=" & $inductiveCount & ")", getMonoTime().ticks)
+
+  # Gate 3: CI/CD - depth coverage. The shared gas pool is aggregate telemetry,
+  # never a judgment input (section 8.3 #4): observing it here made the gate verdict
+  # depend on the plan's frontier size.
+  let depthCoverage = batchReport.orchestrationReport.executionStats.depthStats.len > 0
+  reporter.report(toDisplayName(toSemanticAlias("ci-cd")), depthCoverage, "depthCoverage=" & $depthCoverage, getMonoTime().ticks)
+
+  let reportParts = buildBatchVerificationReport(batchReport,
+    historicalVerified, totalSourceFunctions, kernelScope,
+    accumulatedEvidence, reporter, persistFailures, irPipelineFailures,
+    irResults, capture)
+  let canonicalState = reportParts.canonicalState
+  let ledgerEvent = reportParts.ledgerEvent
+  var reportJson = reportParts.reportJson
 
   let exitCode = if persistFailures.len > 0: CliOutcome.INTERNAL_ERROR.exitCode()
                  else: axProofShortcutExitCode(reportJson,
@@ -6877,207 +6934,90 @@ proc computeInitialFrontier(prepared: PreparedRun; bundle: TopologyCliAnalysisBu
   computeVerifiedFrontier(bundle.analysis, prepared.verifiedSet, prepared.internSnapshot,
     computeLimit, prepared.kernelScope, subjectMode = externalSubjectMode)
 
-proc prepareProofRun(task: ProofTask; sourceRoot: string;
-                     shortcutStatePathOverride: string): Result[PreparedRun, PrepareFailure] {.
-  raises: [Exception], axiomEffect: IOEffect,
-  tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
-  ## Topology scan → vault hydration → frontier selection → pre-loop persist.
-  ## Everything the wave loop needs, resolved before any wave runs.
-  var prepared: PreparedRun
-  prepared.fresh = task.fresh
-  # ── VS-2 PR-6: external-subject registry — the AUTHORITATIVE load (§2.3) ──
-  # All six lanes flipped (PR-1..PR-6): the registry is loaded ONCE per run,
-  # here. The legacy chain arms (sizing, rem) were retired in PR-6; the
-  # parity shadow is gone. A load rejection (any document) blocks the run
-  # fail-closed.
-  # BYOA specDir seam: the runtime proposition overlay ($AXIOM_STATE_DIR/specs,
-  # installed by the --proposals intake) shadow-merges over the committed
-  # catalog when present — same specRelPath wins by the overlay document;
-  # envelope + duplicate-specId + overlap checks stay fail-closed unchanged.
-  let subjectRegistryRes = loadExternalSubjectRegistry(
-    overlayDir = runtimeOverlaySpecDir())
-  if subjectRegistryRes.isErr():
-    return err(documentRefusal(
-      "external subject registry unavailable (fail-closed): " &
-      subjectRegistryRes.error))
-  prepared.subjectRegistry = subjectRegistryRes.get
-  prepared.propositionIntake = task.propositionIntake
-  # Flipped-lane presence + pin + payload (§2.3 rule 3, §2.4): an entry with
-  # an installed adapter is pin-verified against this run's subject root,
-  # then payload-validated from ITS OWN raw document (no second semantic
-  # source). Absent module under the root → explicitly-logged inert binding;
-  # present-but-invalid → fail-closed regardless of presence policy. The
-  # sidecar entry's pin carries the adoption-record mismatch wording — the
-  # diagnostic voice its retired lane body logged (§2.4). The C_out entry
-  # runs NO pin (mandatory lanes never had one) and its payload validation
-  # carries the same fail-closed voice the retired load block logged.
-  block registryFlippedLanePrep:
-    for entry in prepared.subjectRegistry.entries:
-      let adapterOpt = capabilityAdapterFor(entry)
-      if adapterOpt.isNone:
+proc prepRegistryFlippedLanes(prepared: var PreparedRun; sourceRoot: string):
+    tuple[ok: bool, failure: PrepareFailure]
+    {.raises: [Exception], axiomEffect: IOEffect,
+      tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Verify optional lane pins and payloads and require mandatory lane docs.
+  for entry in prepared.subjectRegistry.entries:
+    let adapterOpt = capabilityAdapterFor(entry)
+    if adapterOpt.isNone:
+      continue
+    let diag = flippedLaneDiagnostics(entry.specRelPath)
+    if entry.presence == ppOptional and entry.governedBlobSha256.len > 0:
+      let pin = verifySubjectBlobPin(entry.specRelPath, entry.governedModule,
+        entry.governedBlobSha256, sourceRoot,
+        entryPinWording(entry))
+      if pin.isErr():
+        return (false, documentRefusal(diag.pinRejected & pin.error))
+      if not pin.get:
+        logInfo("axiom_engine", diag.inertModule & entry.governedModule)
         continue
-      let diag = flippedLaneDiagnostics(entry.specRelPath)
-      if entry.presence == ppOptional and entry.governedBlobSha256.len > 0:
-        let pin = verifySubjectBlobPin(entry.specRelPath, entry.governedModule,
-          entry.governedBlobSha256, sourceRoot,
-          entryPinWording(entry))
-        if pin.isErr():
-          return err(documentRefusal(diag.pinRejected & pin.error))
-        if not pin.get:
-          logInfo("axiom_engine", diag.inertModule & entry.governedModule)
-          continue
-      let payloadRes = adapterOpt.get.validate(entry.raw)
-      if payloadRes.isErr():
-        return err(documentRefusal(diag.docInvalid & payloadRes.error))
-      prepared.registryPayloads.add((entry.specRelPath, payloadRes.get))
-    # A flipped OPTIONAL lane whose DOCUMENT is absent has no entry to loop
-    # over: the absence is an explicitly-logged inert binding (§1.3), the
-    # exact line the retired legacy block logged. The check is per flipped
-    # DOCUMENT (specRelPath — the flip gate's own key), not per capability:
-    # body-carry's two members flip in different PRs (sidecar PR-3, cout
-    # PR-4), so a capability-level probe cannot stand in for either.
-    for lanePath in flippedLaneSpecRelPaths:
+    let payloadRes = adapterOpt.get.validate(entry.raw)
+    if payloadRes.isErr():
+      return (false, documentRefusal(diag.docInvalid & payloadRes.error))
+    prepared.registryPayloads.add((entry.specRelPath, payloadRes.get))
+  # A flipped OPTIONAL lane whose DOCUMENT is absent has no entry to loop
+  # exact line the retired legacy block logged. The check is per flipped
+  # body-carry's two members flip in different PRs (sidecar PR-3, cout
+  # PR-4), so a capability-level probe cannot stand in for either.
+  for lanePath in flippedLaneSpecRelPaths:
+    var present = false
+    for entry in prepared.subjectRegistry.entries:
+      if entry.specRelPath == lanePath:
+        present = true
+        break
+    if not present:
+      logInfo("axiom_engine", flippedLaneDiagnostics(lanePath).docAbsent)
+  # documents' absence blocks the run fail-closed with the retired load
+  # blocks' exact error lines. Never inert logs.
+  block mandatoryPresenceChecks:
+    for (lanePath, errPrefix, blockName) in [
+        (base36RelationalRegistryEntryRelPath,
+          "base36 sizing binding overlay unavailable (fail-closed): ",
+          "sizing"),
+        (base32RemRegistryEntryRelPath,
+          "base32 rem binding overlay unavailable (fail-closed): ",
+          "rem")]:
       var present = false
       for entry in prepared.subjectRegistry.entries:
         if entry.specRelPath == lanePath:
           present = true
           break
       if not present:
-        logInfo("axiom_engine", flippedLaneDiagnostics(lanePath).docAbsent)
-    # PR-5/PR-6: sizing and rem are presence-MANDATORY (§1.3) — their
-    # documents' absence blocks the run fail-closed with the retired load
-    # blocks' exact error lines. Never inert logs.
-    block mandatoryPresenceChecks:
-      for (lanePath, errPrefix, blockName) in [
-          (base36RelationalRegistryEntryRelPath,
-            "base36 sizing binding overlay unavailable (fail-closed): ",
-            "sizing"),
-          (base32RemRegistryEntryRelPath,
-            "base32 rem binding overlay unavailable (fail-closed): ",
-            "rem")]:
-        var present = false
-        for entry in prepared.subjectRegistry.entries:
-          if entry.specRelPath == lanePath:
-            present = true
-            break
-        if not present:
-          let dirRes = resolveExternalSubjectSpecDir()
-          if dirRes.isErr():
-            return err(documentRefusal(errPrefix & dirRes.error))
-          return err(documentRefusal(errPrefix &
-            "cannot read spec overlay " & dirRes.get / lanePath &
-            " (missing, unreadable, or not valid JSON)"))
-    # coutMandatoryPresence check retained for exact backward compatibility
-    block coutMandatoryPresence:
-      var coutPresent = false
-      for entry in prepared.subjectRegistry.entries:
-        if entry.specRelPath == coutRegistryEntryRelPath:
-          coutPresent = true
-          break
-      if not coutPresent:
-        let coutDirRes = resolveExternalSubjectSpecDir()
-        if coutDirRes.isErr():
-          return err(documentRefusal(
-            "base36 C_out binding overlay unavailable (fail-closed): " &
-            coutDirRes.error))
-        return err(documentRefusal(
-          "base36 C_out binding overlay unavailable (fail-closed): " &
-          "cannot read spec overlay " & coutDirRes.get /
-          coutRegistryEntryRelPath &
+        let dirRes = resolveExternalSubjectSpecDir()
+        if dirRes.isErr():
+          return (false, documentRefusal(errPrefix & dirRes.error))
+        return (false, documentRefusal(errPrefix &
+          "cannot read spec overlay " & dirRes.get / lanePath &
           " (missing, unreadable, or not valid JSON)"))
-  let effectiveQueueLimit = task.limit.resolve()
-  let analysisRes = analyzeSubjectSource(sourceRoot, effectiveQueueLimit, not task.limit.isUnlimited())
-  if analysisRes.isErr(): return err(internalFailure(analysisRes.error))
-  let bundle = analysisRes.get()
-  prepared.analysis = bundle.analysis
-  prepared.sourceRoot = bundle.sourceRoot
+  # coutMandatoryPresence check retained for exact backward compatibility
+  block coutMandatoryPresence:
+    var coutPresent = false
+    for entry in prepared.subjectRegistry.entries:
+      if entry.specRelPath == coutRegistryEntryRelPath:
+        coutPresent = true
+        break
+    if not coutPresent:
+      let coutDirRes = resolveExternalSubjectSpecDir()
+      if coutDirRes.isErr():
+        return (false, documentRefusal(
+          "base36 C_out binding overlay unavailable (fail-closed): " &
+          coutDirRes.error))
+      return (false, documentRefusal(
+        "base36 C_out binding overlay unavailable (fail-closed): " &
+        "cannot read spec overlay " & coutDirRes.get /
+        coutRegistryEntryRelPath &
+        " (missing, unreadable, or not valid JSON)"))
+  (true, PrepareFailure())
 
-  # Build VerifiedSet from the certificate vault and compute the unverified frontier.
-  # Vault resolves to the RUNTIME canonical store (data/trusted/certificates/)
-  # for reading — the current-product-truth source. Reference/engineering readers
-  # (src/verification/certificates/) are separate and used only by maintenance tools.
-  hydrateRunVault(prepared, bundle, sourceRoot, fresh = task.fresh)
-  let subjectResolver = makeSubjectResolver(sourceRoot, bundle.sourceContentCache)
-  let frontierLimit = if task.limit.isUnlimited(): 0 else: effectiveQueueLimit
-  # F1: when an explicit --target is present, compute the UNRESTRICTED frontier so
-  # target pre-filtering can find the symbol even when it lies beyond the --limit
-  # boundary. selectFrontierNodes re-applies frontierLimit in its Step 3, so the
-  # effective limit is preserved for the selected prepared. No-target runs keep the
-  # original bounded computation (zero-drift).
-  prepared.computeLimit = if task.target.len > 0: 0 else: frontierLimit
-  prepared.frontier = computeInitialFrontier(prepared, bundle, prepared.computeLimit)
-  if prepared.frontier.len == 0 and effectiveQueueLimit > 0:
-    logInfo("axiom_engine", "NO_ADMISSIBLE_VKD_CANDIDATE: no admissible kernel-scope candidate available (kernelScope.kernelSymbols.len=" &
-      $prepared.kernelScope.kernelSymbols.len & ")")
-
-  # Save pre-eligibility frontier so --target can find its symbol even when
-  # --limit would have selected a different node that is later excluded by the
-  # eligibility gate.
-  prepared.preEligibilityFrontier = prepared.frontier
-  let nodeIndices = buildNodeIndices(bundle.analysis)
-
-  # Candidacy census, one record per external-subject candidate the frontier
-  # eligibility gate examined. This is the census' only data source, and it is
-  # populated exclusively on the registry-MISS branch — kernel-registry entries
-  # never appear here, which is what scopes the census to external subjects.
-  prepared.census = ExternalCandidateCensus()
-  let isEligible = proc(fnName, modulePath: string): bool {.raises: [].} =
-    # Registry hit keeps the existing isFrontierSelectionEligible behavior;
-    # a registry miss falls through to subject-source materialization.
-    if isRegistryEligible(fnName):
-      return true
-    # VS-2 PR-1: the registry dispatch loop (REGISTRY_SPEC §2.7) for the
-    # FLIPPED lanes — ascending (precedence, specRelPath) order, the
-    # capability's adapter decides, and the chain's return protocol is
-    # preserved verbatim: ok(true) and ok(false) BOTH return; err falls
-    # through to the examined symbol's own census record. Post-flip note
-    # (PR-5/PR-6 retired the last chain arms — this loop is the sole
-    # dispatch site): the iteration order stays load-bearing for the
-    # governed stew/base36.nim::decodedLength symbol the body-carry members
-    # (sidecar 10, C_out 20) share with the sizing composite (30) —
-    # precedence §1.4 requires the HASH-BOUND adoption to decide first and
-    # the C_out carrier before the sizing composite (the retired arms sat
-    # in exactly that order); bv (60) and d2 (50) are module-disjoint from
-    # the base36 stew lanes.
-    # An entry without a pre-validated payload is inert on this tree
-    # (absent document or pin-inert — logged at prep).
-    block registryDispatch:
-      for entry in prepared.subjectRegistry.entries:
-        let adapterOpt = capabilityAdapterFor(entry)
-        if adapterOpt.isNone:
-          continue
-        let payloadOpt = registryPayloadFor(prepared, entry.specRelPath)
-        if payloadOpt.isNone:
-          continue
-        if adapterOpt.get.declares(payloadOpt.get, fnName, modulePath):
-          let synth = adapterOpt.get.synthesize(fnName, modulePath,
-            payloadOpt.get, subjectResolver, prepared.census, sourceRoot)
-          if synth.isOk():
-            # Display v3: record the dispatch-winner lane's adopted overlay
-            # identity for this unit (the decision dispatch already made).
-            prepared.adoptedSpecRefs.add((modulePath & "::" & fnName,
-              entry.specRelPath, entry.specId))
-            return synth.value
-          logWarn("axiom_engine",
-            flippedLaneDiagnostics(entry.specRelPath).synthUnavailable &
-            synth.error &
-            " — examined symbol falls back to its own census record")
-    classifyExternalCandidate(fnName, modulePath, subjectResolver, prepared.census,
-      sourceRoot)
-
-  # Apply --target filter and eligibility gate in the correct order:
-  # --target applies BEFORE automatic frontier filtering (eligibility gate + limit).
-  # This ensures that a targeted symbol is found even when --limit selects a
-  # different node first and the eligibility gate then removes that node,
-  # leaving the frontier empty. Eligibility is still enforced as a final guard —
-  # an explicitly targeted non-eligible symbol is still excluded.
-  let preSelectLen = prepared.frontier.len
-  prepared.frontier = selectFrontierNodes(prepared.preEligibilityFrontier, task.target,
-    nodeIndices.fnIdx, nodeIndices.moduleIdx, frontierLimit, isEligible)
-  let postSelectLen = prepared.frontier.len
-
+proc resolvePreparedTarget(prepared: var PreparedRun; task: ProofTask;
+    subjectResolver: ModuleContentResolver; sourceRoot: string):
+    tuple[ok: bool, failure: PrepareFailure]
+    {.raises: [Exception], axiomEffect: IOEffect,
+      tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Apply canonical and bare target-routing passes and refusal handling.
   var refusal = canonicalTargetRefusal(task.target, prepared.frontier.len)
-  # VS-2 PR-1: registry target routing (§2.7) for the FLIPPED capabilities —
   # the canonical pass first (attempted only on a canonical-target refusal,
   # exactly the retired arm's guard), then the bare pass below. The retired
   # arms' fail-closed asymmetry is reproduced verbatim: a canonical pass
@@ -7085,7 +7025,6 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
   if refusal.len > 0:
     # Canonical standalone targetability for a flipped lane's constructed
     # carriers (and governed symbols): same synthesizer, same census, same
-    # refusal semantics as the retired arm — a routed hit that synthesizes
     # clears the refusal; one that cannot keeps it (logged).
     for entry in prepared.subjectRegistry.entries:
       let adapterOpt = capabilityAdapterFor(entry)
@@ -7112,7 +7051,6 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
       prepared.frontier.len == 0:
     # A BARE carrier target names a constructed carrier that has NO
     # subject-parse presence at all: the canonical-target refusal machinery
-    # does not fire for a non-canonical target, so the routing happens here —
     # the same synthesizer, the same census, the same carriers. A synthesis
     # failure is fail-closed (an explicitly requested carrier that cannot be
     # produced must never degrade into a silent empty run). Only a lane
@@ -7129,7 +7067,7 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
         let synth = adapterOpt.get.synthesize(routed.fnName, routed.modulePath,
           payloadOpt.get, subjectResolver, prepared.census, sourceRoot)
         if synth.isErr:
-          return err(documentRefusal(
+          return (false, documentRefusal(
             flippedLaneDiagnostics(entry.specRelPath).carrierTarget &
             " (fail-closed): " & synth.error))
         # Display v3: record the bare-routing winner's adopted overlay
@@ -7139,7 +7077,6 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
   if refusal.len > 0:
     if task.propositionIntake.propositions.len > 0:
       # BYOA 5.1: a propositions-introduced target whose lane is absent is
-      # NOT a run error — it degrades to the proposition's INCAPABLE
       # {LANE_NOT_EQUIPPED} rollup entry and the run completes in-contract
       # (exit 0/1). Non-propositions --target invocations keep the
       # fail-closed refusal unchanged (the WP4-e contract).
@@ -7147,7 +7084,166 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
         " — propositions-introduced target: degrading to per-proposition " &
         "INCAPABLE{" & $pcrLaneNotEquipped & "} (byo_agent_proposition_contract §3); run continues")
     else:
-      return err(documentRefusal(refusal))
+      return (false, documentRefusal(refusal))
+  (true, PrepareFailure())
+
+proc checkFrontierEligibility(
+    fnName, modulePath: string; prepared: var PreparedRun;
+    subjectResolver: ModuleContentResolver; sourceRoot: string
+): bool {.raises: [].} =
+  ## Registry dispatch plus subject-source materialization eligibility.
+  # Registry hit keeps the existing isFrontierSelectionEligible behavior;
+  # a registry miss falls through to subject-source materialization.
+  if isRegistryEligible(fnName):
+    return true
+  # capability's adapter decides, and the chain's return protocol is
+  # preserved verbatim: ok(true) and ok(false) BOTH return; err falls
+  # through to the examined symbol's own census record. Post-flip note
+  # dispatch site): the iteration order stays load-bearing for the
+  # governed stew/base36.nim::decodedLength symbol the body-carry members
+  # the C_out carrier before the sizing composite (the retired arms sat
+  # in exactly that order); bv (60) and d2 (50) are module-disjoint from
+  # the base36 stew lanes.
+  # An entry without a pre-validated payload is inert on this tree
+  block registryDispatch:
+    for entry in prepared.subjectRegistry.entries:
+      let adapterOpt = capabilityAdapterFor(entry)
+      if adapterOpt.isNone:
+        continue
+      let payloadOpt = registryPayloadFor(prepared, entry.specRelPath)
+      if payloadOpt.isNone:
+        continue
+      if adapterOpt.get.declares(payloadOpt.get, fnName, modulePath):
+        let synth = adapterOpt.get.synthesize(fnName, modulePath,
+          payloadOpt.get, subjectResolver, prepared.census, sourceRoot)
+        if synth.isOk():
+          # Display v3: record the dispatch-winner lane's adopted overlay
+          # identity for this unit (the decision dispatch already made).
+          prepared.adoptedSpecRefs.add((modulePath & "::" & fnName,
+            entry.specRelPath, entry.specId))
+          return synth.value
+        logWarn("axiom_engine",
+          flippedLaneDiagnostics(entry.specRelPath).synthUnavailable &
+          synth.error &
+          " — examined symbol falls back to its own census record")
+  classifyExternalCandidate(fnName, modulePath, subjectResolver, prepared.census,
+    sourceRoot)
+
+func attachPreHydratedEligibility(prepared: var PreparedRun) {.raises: [].} =
+  ## Admit verified pre-hydrated reuse rows as proof candidates.
+  if prepared.preHydratedReuseRows.len > 0:
+    var eligibilityObj = prepared.reportJson{"eligibility"}
+    if eligibilityObj.isNil or eligibilityObj.kind != JObject:
+      eligibilityObj = newJObject()
+      prepared.reportJson["eligibility"] = eligibilityObj
+    for row in prepared.preHydratedReuseRows:
+      # Fail-closed: only a verified cache hit whose complete reuse record was
+      # measured under THIS run's context may be admitted as a required proof
+      # candidate. A row with any missing/mismatched basis stays unclassified
+      # (never admitted on speculation).
+      if not hasVerifiedReuseBasis(row):
+        continue
+      if row.reuseRecord.executionBundleFingerprint !=
+          prepared.reuseContext.executionBundleFingerprint or
+          row.reuseRecord.executionConfigDigest !=
+            prepared.reuseContext.executionConfigDigest or
+          row.reuseRecord.toolchainIdentity != prepared.reuseContext.toolchainIdentity or
+          row.reuseRecord.validatedAtEpoch != prepared.reuseContext.currentEpoch:
+        continue
+      let unitId = sorterNodeIdString(row.nodeId)
+      if unitId.len > 0 and not eligibilityObj.hasKey(unitId):
+        eligibilityObj[unitId] = %"elProofCandidate"
+
+proc prepareProofRun(task: ProofTask; sourceRoot: string;
+                     shortcutStatePathOverride: string): Result[PreparedRun, PrepareFailure] {.
+  raises: [Exception], axiomEffect: IOEffect,
+  tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Topology scan -> vault hydration -> frontier selection -> pre-loop persist.
+  ## Everything the wave loop needs, resolved before any wave runs.
+  var prepared: PreparedRun
+  prepared.fresh = task.fresh
+  # -- VS-2 PR-6: external-subject registry - the AUTHORITATIVE load (section 2.3) --
+  # All six lanes flipped (PR-1..PR-6): the registry is loaded ONCE per run,
+  # here. The legacy chain arms (sizing, rem) were retired in PR-6; the
+  # parity shadow is gone. A load rejection (any document) blocks the run
+  # fail-closed.
+  # BYOA specDir seam: the runtime proposition overlay ($AXIOM_STATE_DIR/specs,
+  # installed by the --proposals intake) shadow-merges over the committed
+  # catalog when present - same specRelPath wins by the overlay document;
+  # envelope + duplicate-specId + overlap checks stay fail-closed unchanged.
+  let subjectRegistryRes = loadExternalSubjectRegistry(
+    overlayDir = runtimeOverlaySpecDir())
+  if subjectRegistryRes.isErr():
+    return err(documentRefusal(
+      "external subject registry unavailable (fail-closed): " &
+      subjectRegistryRes.error))
+  prepared.subjectRegistry = subjectRegistryRes.get
+  prepared.propositionIntake = task.propositionIntake
+  # Flipped-lane presence + pin + payload (section 2.3 rule 3, section 2.4): an entry with
+  # an installed adapter is pin-verified against this run's subject root,
+  # then payload-validated from ITS OWN raw document (no second semantic
+  # source). Absent module under the root -> explicitly-logged inert binding;
+  # present-but-invalid -> fail-closed regardless of presence policy. The
+  # sidecar entry's pin carries the adoption-record mismatch wording - the
+  # diagnostic voice its retired lane body logged (section 2.4). The C_out entry
+  # runs NO pin (mandatory lanes never had one) and its payload validation
+  # carries the same fail-closed voice the retired load block logged.
+  let registryPrep = prepRegistryFlippedLanes(prepared, sourceRoot)
+  if not registryPrep.ok:
+    return err(registryPrep.failure)
+  let effectiveQueueLimit = task.limit.resolve()
+  let analysisRes = analyzeSubjectSource(sourceRoot, effectiveQueueLimit, not task.limit.isUnlimited())
+  if analysisRes.isErr(): return err(internalFailure(analysisRes.error))
+  let bundle = analysisRes.get()
+  prepared.analysis = bundle.analysis
+  prepared.sourceRoot = bundle.sourceRoot
+
+  # Build VerifiedSet from the certificate vault and compute the unverified frontier.
+  # Vault resolves to the RUNTIME canonical store (data/trusted/certificates/)
+  # for reading - the current-product-truth source. Reference/engineering readers
+  # (src/verification/certificates/) are separate and used only by maintenance tools.
+  hydrateRunVault(prepared, bundle, sourceRoot, fresh = task.fresh)
+  let subjectResolver = makeSubjectResolver(sourceRoot, bundle.sourceContentCache)
+  let frontierLimit = if task.limit.isUnlimited(): 0 else: effectiveQueueLimit
+  # F1: when an explicit --target is present, compute the UNRESTRICTED frontier so
+  # target pre-filtering can find the symbol even when it lies beyond the --limit
+  # boundary. selectFrontierNodes re-applies frontierLimit in its Step 3, so the
+  # effective limit is preserved for the selected prepared. No-target runs keep the
+  # original bounded computation (zero-drift).
+  prepared.computeLimit = if task.target.len > 0: 0 else: frontierLimit
+  prepared.frontier = computeInitialFrontier(prepared, bundle, prepared.computeLimit)
+  if prepared.frontier.len == 0 and effectiveQueueLimit > 0:
+    logInfo("axiom_engine", "NO_ADMISSIBLE_VKD_CANDIDATE: no admissible kernel-scope candidate available (kernelScope.kernelSymbols.len=" &
+      $prepared.kernelScope.kernelSymbols.len & ")")
+
+  # Save pre-eligibility frontier so --target can find its symbol even when
+  # --limit would have selected a different node that is later excluded by the
+  # eligibility gate.
+  prepared.preEligibilityFrontier = prepared.frontier
+  let nodeIndices = buildNodeIndices(bundle.analysis)
+
+  # Candidacy census, one record per external-subject candidate the frontier
+  # eligibility gate examined. This is the census' only data source, and it is
+  # populated exclusively on the registry-MISS branch - kernel-registry entries
+  # never appear here, which is what scopes the census to external subjects.
+  prepared.census = ExternalCandidateCensus()
+  let isEligible = proc(fnName, modulePath: string): bool {.raises: [].} =
+    checkFrontierEligibility(fnName, modulePath, prepared, subjectResolver, sourceRoot)
+
+  # Apply --target filter and eligibility gate in the correct order:
+  # --target applies BEFORE automatic frontier filtering (eligibility gate + limit).
+  # This ensures that a targeted symbol is found even when --limit selects a
+  # different node first and the eligibility gate then removes that node,
+  # leaving the frontier empty. Eligibility is still enforced as a final guard -
+  # an explicitly targeted non-eligible symbol is still excluded.
+  let preSelectLen = prepared.frontier.len
+  prepared.frontier = selectFrontierNodes(prepared.preEligibilityFrontier, task.target,
+    nodeIndices.fnIdx, nodeIndices.moduleIdx, frontierLimit, isEligible)
+  let postSelectLen = prepared.frontier.len
+
+  let targetResolution = resolvePreparedTarget(prepared, task, subjectResolver, sourceRoot)
+  if not targetResolution.ok:
+    return err(targetResolution.failure)
 
   logSelectionSummary(task.target, prepared.preEligibilityFrontier, preSelectLen, postSelectLen)
 
@@ -7187,28 +7283,7 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
   # classification). Without this the unit would be UNRESOLVED and a warm run
   # could never project PASS(REUSED) — the exact silent exclusion this phase
   # closes.
-  if prepared.preHydratedReuseRows.len > 0:
-    var eligibilityObj = prepared.reportJson{"eligibility"}
-    if eligibilityObj.isNil or eligibilityObj.kind != JObject:
-      eligibilityObj = newJObject()
-      prepared.reportJson["eligibility"] = eligibilityObj
-    for row in prepared.preHydratedReuseRows:
-      # Fail-closed: only a verified cache hit whose complete reuse record was
-      # measured under THIS run's context may be admitted as a required proof
-      # candidate. A row with any missing/mismatched basis stays unclassified
-      # (never admitted on speculation).
-      if not hasVerifiedReuseBasis(row):
-        continue
-      if row.reuseRecord.executionBundleFingerprint !=
-          prepared.reuseContext.executionBundleFingerprint or
-          row.reuseRecord.executionConfigDigest !=
-            prepared.reuseContext.executionConfigDigest or
-          row.reuseRecord.toolchainIdentity != prepared.reuseContext.toolchainIdentity or
-          row.reuseRecord.validatedAtEpoch != prepared.reuseContext.currentEpoch:
-        continue
-      let unitId = sorterNodeIdString(row.nodeId)
-      if unitId.len > 0 and not eligibilityObj.hasKey(unitId):
-        eligibilityObj[unitId] = %"elProofCandidate"
+  attachPreHydratedEligibility(prepared)
   # §13.1: the pre-run snapshot document carries the declared set.
   prepared.reportJson["declaredRequired"] = %prepared.declaredRequired
   prepared.preRun = buildPreRunContext(prepared.reportJson)
@@ -7740,6 +7815,151 @@ proc persistExternalReplayClaimDisplay*(stateRoot, sourceRoot: string):
     return err("external replay claim state persist failed: " & persisted.error)
   ok(true)
 
+proc ingestCliPropositions(
+    proposals: string; target: var string
+): tuple[ok: bool, err: CliError, intake: PropositionIntake]
+    {.raises: [Exception, IOEffect], axiomEffect: IOEffect,
+      tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Validate proposition intake, log its summary, and project its target.
+  var intake = PropositionIntake()
+  if proposals.len > 0:
+    let intakeRes = ingestPropositionsFile(proposals)
+    if intakeRes.isErr():
+      return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg: intakeRes.error), intake)
+    intake = intakeRes.get()
+    var incapableLines: seq[string] = @[]
+    for seed in intake.incapableSeeds:
+      incapableLines.add(seed.id & "=" & $seed.reason)
+    logInfo("axiom_engine", "PROPOSITIONS_INTAKE: agent=" & intake.agentId &
+      "/" & intake.agentVersion & " subject=" & intake.subjectRepository &
+      "@" & intake.subjectCommit & " specs=" & intake.overlaySpecRelPaths.join(",") &
+      " propositions=" & $intake.propositions.len &
+      " incapable=[" & incapableLines.join(",") & "]")
+    if target.len == 0:
+      target = intake.target
+    elif target != intake.target:
+      return (false, CliError(kind: CliOutcome.INVALID_INPUT,
+        msg: "--target \"" & target & "\" conflicts with the propositions target \"" &
+             intake.target & "\" — pass one or the other, not both"), intake)
+  (true, CliError(), intake)
+
+proc setupAxiomEngineProjectContext(flags: AxProveFlags):
+    tuple[projectAbs: string, subject: VerificationSubject,
+          usedFallback: bool, hasSubmodules: bool, stateRoot: string,
+          done: bool, ok: bool, err: CliError, report: ProofReport]
+    {.raises: [Exception, IOEffect], axiomEffect: IOEffect,
+      tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Resolve an explicit project root and dispatch Cargo subject lanes.
+  var projectAbs = ""
+  var subject = default(VerificationSubject)
+  var usedFallback = false
+  var hasSubmodules = false
+  var stateRoot = ""
+  if flags.project.len > 0:
+    projectAbs = absolutePath(expandTilde(flags.project))
+    if not dirExists(projectAbs):
+      return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+        true, false,
+        CliError(kind: CliOutcome.INVALID_INPUT,
+          msg: "[AXIOM] --project requires an existing directory: " & flags.project),
+        ProofReport())
+    let stateRootRes = requireProjectStateRoot(getEnv("AXIOM_STATE_DIR", ""))
+    if stateRootRes.isErr():
+      return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+        true, false, stateRootRes.error, ProofReport())
+    stateRoot = stateRootRes.get()
+    if fileExists(projectAbs / "Cargo.toml"):
+      if flags.backend == "kani":
+        let kaniRes = runKaniLaneCli(projectAbs, stateRoot, flags.target,
+                                     flags.features)
+        if kaniRes.isErr():
+          return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+            true, false, kaniRes.error, ProofReport())
+        let kani = kaniRes.get()
+        return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+          true, true, CliError(), ProofReport(
+            outputJson: kani.outputJson,
+            logLines: kani.logLines,
+            exitCode: kani.exitCode,
+            emitJson: not isatty(stdout)))
+      let laneRes = runRustLaneCli(projectAbs, stateRoot, flags.target)
+      if laneRes.isErr():
+        return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+          true, false, laneRes.error, ProofReport())
+      let lane = laneRes.get()
+      let claimState = persistExternalReplayClaimDisplay(stateRoot, projectAbs)
+      if claimState.isErr():
+        return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+          true, false,
+          CliError(kind: CliOutcome.INTERNAL_ERROR, msg: claimState.error),
+          ProofReport())
+      var laneLogs = lane.logLines
+      if claimState.get():
+        laneLogs.add("[AXIOM][rust-lane] external replay claim state persisted: " &
+          stateRoot / "logs" / "ax_proof_state.json")
+      return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+        true, true, CliError(), ProofReport(
+          outputJson: lane.outputJson,
+          logLines: laneLogs,
+          exitCode: lane.exitCode,
+          emitJson: not isatty(stdout)))
+    if flags.backend == "kani":
+      return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+        true, false,
+        CliError(kind: CliOutcome.INVALID_INPUT,
+          msg: "[AXIOM] --backend kani requires a Cargo.toml subject: " & projectAbs),
+        ProofReport())
+    let subjRes = buildVerificationSubject(projectAbs)
+    if subjRes.isErr():
+      return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+        true, false,
+        CliError(kind: CliOutcome.INVALID_INPUT,
+          msg: "[AXIOM] subject load failed: " & subjRes.error),
+        ProofReport())
+    subject = subjRes.get()
+    usedFallback = collectSubjectFileSet(projectAbs).usedFallback
+    hasSubmodules = subjectFlagHasSubmodules
+    discard VerificationRun(
+      subject: subject,
+      axiomRevision: AxiomEngineVersionHash,
+      environmentIdentity: "fallback=" & (if usedFallback: "walkDirRec" else: "git-ls-files") &
+        ";submodules=" & (if hasSubmodules: "true" else: "false") & ";stateDir=set",
+      stateRoot: stateRoot,
+      executionWorkspace: ""
+    )
+  (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+   false, true, CliError(), ProofReport())
+
+proc loadAxiomEngineVaultConfig(projectAbs: string): string
+    {.raises: [Exception, IOEffect], axiomEffect: IOEffect,
+      tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Resolve axiom.toml, return prove.vault_dir, and seed Leanstral env vars.
+  let tomlPath = block:
+    if projectAbs.len > 0 and fileExists(projectAbs / "axiom.toml"):
+      projectAbs / "axiom.toml"
+    else:
+      let rootRes = findRepoRootStrict()
+      if rootRes.isOk():
+        let root = rootRes.get()
+        if fileExists(root / "config" / "axiom.toml"): root / "config" / "axiom.toml"
+        else: root / "axiom.toml"
+      else: ""
+  let proveConfig = loadTomlConfigIfPresent(tomlPath).getSection("prove")
+  result = proveConfig.getString("vault_dir", "")
+  let leanstralConfig = loadTomlConfigIfPresent(tomlPath).getSection("leanstral")
+  if getAxiomEnv(evLlmApiUrl).len == 0:
+    let url = leanstralConfig.getString("api_url", "")
+    if url.len > 0:
+      putEnv("AXIOM_LLM_API_URL", url)
+  if getAxiomEnv(evLlmModel).len == 0:
+    let model = leanstralConfig.getString("model", "")
+    if model.len > 0:
+      putEnv("AXIOM_LLM_MODEL", model)
+  if getAxiomEnv(evLlmApiKey).len == 0:
+    let key = leanstralConfig.getString("api_key", "")
+    if key.len > 0:
+      putEnv("AXIOM_LLM_API_KEY", key)
+
 proc runAxiomEngineCli*(
   args: seq[string];
   cwdOverride: string  = "";
@@ -7790,101 +8010,21 @@ proc runAxiomEngineCli*(
   # document-level rejection is INVALID_INPUT (exit 3); per-proposition
   # INCAPABLE facts ride the intake result into the report's
   # display.propositions[] rollup and the run completes in-contract.
-  var propositionIntake = PropositionIntake()
-  if flags.proposals.len > 0:
-    let intakeRes = ingestPropositionsFile(flags.proposals)
-    if intakeRes.isErr():
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: intakeRes.error))
-    propositionIntake = intakeRes.get()
-    var incapableLines: seq[string] = @[]
-    for seed in propositionIntake.incapableSeeds:
-      incapableLines.add(seed.id & "=" & $seed.reason)
-    logInfo("axiom_engine", "PROPOSITIONS_INTAKE: agent=" & propositionIntake.agentId &
-      "/" & propositionIntake.agentVersion & " subject=" & propositionIntake.subjectRepository &
-      "@" & propositionIntake.subjectCommit & " specs=" & propositionIntake.overlaySpecRelPaths.join(",") &
-      " propositions=" & $propositionIntake.propositions.len &
-      " incapable=[" & incapableLines.join(",") & "]")
-    if flags.target.len == 0:
-      flags.target = propositionIntake.target
-    elif flags.target != propositionIntake.target:
-      return err(CliError(kind: CliOutcome.INVALID_INPUT,
-        msg: "--target \"" & flags.target & "\" conflicts with the propositions target \"" &
-             propositionIntake.target & "\" — pass one or the other, not both"))
+  let propositionResult = ingestCliPropositions(flags.proposals, flags.target)
+  if not propositionResult.ok:
+    return err(propositionResult.err)
+  var propositionIntake = propositionResult.intake
   # ── §10: --project explicit subject root (fail-closed w/o AXIOM_STATE_DIR) ──
-  var projectAbs = ""
-  var subjectForRuntimeMeta: VerificationSubject
-  var usedFallbackForRuntimeMeta = false
-  var hasSubmodulesForRuntimeMeta = false
-  var stateRootForRuntimeMeta = ""
-  if flags.project.len > 0:
-    # §10 identity discipline: the subject root is ALWAYS absolutized — a
-    # relative spelling that happens to exist from the CWD would otherwise
-    # leak into identity-bearing consumers (lane workDir hash, guard-replay
-    # harness `include!` which rustc resolves relative to the harness file).
-    projectAbs = absolutePath(expandTilde(flags.project))
-    if not dirExists(projectAbs):
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: "[AXIOM] --project requires an existing directory: " & flags.project))
-    # D4 P2: AXIOM_STATE_DIR pairing (inlined env read — proc-budget rule).
-    let stateRootRes = requireProjectStateRoot(getEnv("AXIOM_STATE_DIR", ""))
-    if stateRootRes.isErr():
-      return err(stateRootRes.error)
-    let stateRoot = stateRootRes.get()
-    # Rust subject lane (feat/rust-lane-live-cli): a Cargo.toml subject is
-    # served by the pinned-charon → existing-issuance chain and the ENTIRE
-    # Nim pipeline is skipped — the lane returns the report document and the
-    # pinned exit projection itself. --project absent or a non-cargo subject
-    # never enters this branch (zero behavior change).
-    if fileExists(projectAbs / "Cargo.toml"):
-      if flags.backend == "kani":
-        let kaniRes = runKaniLaneCli(projectAbs, stateRoot, flags.target,
-                                    flags.features)
-        if kaniRes.isErr():
-          return err(kaniRes.error)
-        let kani = kaniRes.get()
-        return ok(ProofReport(
-          outputJson: kani.outputJson,
-          logLines: kani.logLines,
-          exitCode: kani.exitCode,
-          emitJson: not isatty(stdout)))
-      let laneRes = runRustLaneCli(projectAbs, stateRoot, flags.target)
-      if laneRes.isErr():
-        return err(laneRes.error)
-      let lane = laneRes.get()
-      # External replay claim wiring (docs/spec/external_replay_claim_contract.md
-      # §10): the claim projection under <state>/claims is canonical and
-      # already derived (claim_authority). Project its DISPROVED claim into
-      # the existing display/state carrier so `ax report --upstream` can
-      # consume it. No projection for this subject ⇒ zero behavior change.
-      let claimState = persistExternalReplayClaimDisplay(stateRoot, projectAbs)
-      if claimState.isErr():
-        return err(CliError(kind: CliOutcome.INTERNAL_ERROR, msg: claimState.error))
-      var laneLogs = lane.logLines
-      if claimState.get():
-        laneLogs.add("[AXIOM][rust-lane] external replay claim state persisted: " &
-          stateRoot / "logs" / "ax_proof_state.json")
-      return ok(ProofReport(
-        outputJson: lane.outputJson,
-        logLines: laneLogs,
-        exitCode: lane.exitCode,
-        emitJson: not isatty(stdout)))
-    if flags.backend == "kani":
-      return err(CliError(kind: CliOutcome.INVALID_INPUT,
-        msg: "[AXIOM] --backend kani requires a Cargo.toml subject: " & projectAbs))
-    let subjRes = buildVerificationSubject(projectAbs)
-    if subjRes.isErr():
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: "[AXIOM] subject load failed: " & subjRes.error))
-    subjectForRuntimeMeta = subjRes.get()
-    usedFallbackForRuntimeMeta = collectSubjectFileSet(projectAbs).usedFallback
-    hasSubmodulesForRuntimeMeta = subjectFlagHasSubmodules
-    stateRootForRuntimeMeta = stateRoot
-    discard VerificationRun(
-      subject: subjectForRuntimeMeta,
-      axiomRevision: AxiomEngineVersionHash,
-      environmentIdentity: "fallback=" & (if usedFallbackForRuntimeMeta: "walkDirRec" else: "git-ls-files") &
-        ";submodules=" & (if hasSubmodulesForRuntimeMeta: "true" else: "false") & ";stateDir=set",
-      stateRoot: stateRoot,
-      executionWorkspace: ""
-    )
+  let projectSetup = setupAxiomEngineProjectContext(flags)
+  if projectSetup.done:
+    if projectSetup.ok:
+      return ok(projectSetup.report)
+    return err(projectSetup.err)
+  let projectAbs = projectSetup.projectAbs
+  let subjectForRuntimeMeta = projectSetup.subject
+  let usedFallbackForRuntimeMeta = projectSetup.usedFallback
+  let hasSubmodulesForRuntimeMeta = projectSetup.hasSubmodules
+  let stateRootForRuntimeMeta = projectSetup.stateRoot
   ## WP2-a: Gate external-subject execution path when --project is active.
   if projectAbs.len > 0:
     setExternalSubjectMode(true)
@@ -7916,33 +8056,7 @@ proc runAxiomEngineCli*(
   # yields the optional EMPTY config — every prove-consumed field carries a
   # safe default; fail-closed (§1b:40, Q-013) governs catalog reads, not
   # the optional toml.
-  let tomlPath = block:
-    if projectAbs.len > 0 and fileExists(projectAbs / "axiom.toml"):
-      projectAbs / "axiom.toml"
-    else:
-      let rootRes = findRepoRootStrict()
-      if rootRes.isOk():
-        let root = rootRes.get()
-        if fileExists(root / "config" / "axiom.toml"): root / "config" / "axiom.toml"
-        else: root / "axiom.toml"
-      else: ""
-  let proveConfig = loadTomlConfigIfPresent(tomlPath).getSection("prove")
-  let configVaultDir = proveConfig.getString("vault_dir", "")
-
-  # Bootstrap Leanstral environment from axiom.toml if not set
-  let leanstralConfig = loadTomlConfigIfPresent(tomlPath).getSection("leanstral")
-  if getAxiomEnv(evLlmApiUrl).len == 0:
-    let url = leanstralConfig.getString("api_url", "")
-    if url.len > 0:
-      putEnv("AXIOM_LLM_API_URL", url)
-  if getAxiomEnv(evLlmModel).len == 0:
-    let model = leanstralConfig.getString("model", "")
-    if model.len > 0:
-      putEnv("AXIOM_LLM_MODEL", model)
-  if getAxiomEnv(evLlmApiKey).len == 0:
-    let key = leanstralConfig.getString("api_key", "")
-    if key.len > 0:
-      putEnv("AXIOM_LLM_API_KEY", key)
+  let configVaultDir = loadAxiomEngineVaultConfig(projectAbs)
 
   let emitJson = not isatty(stdout)
   let taskRes = buildProofTask(flags, configVaultDir, emitJson)

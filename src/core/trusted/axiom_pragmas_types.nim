@@ -82,17 +82,6 @@ type
 
 var runtimeAxiomRegistry*: seq[RuntimeAxiomEntry] = @[]
 
-type
-  PropertyKind* = enum
-    pkCommutative
-    pkAssociative
-    pkIdempotent
-    pkIdentity
-    pkInverse
-    pkDistributive
-    pkMonotonic
-    pkConfluent
-
 var registryLookup*: Table[string, RuntimeAxiomEntry]
 
 type
