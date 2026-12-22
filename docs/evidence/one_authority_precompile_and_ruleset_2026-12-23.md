@@ -19,7 +19,7 @@ Two production-effect changes delivered through the normal merge queue (no bypas
    `admission-check` from App `5795152`, which ruleset `27097366` already
    requires with the same `integration_id`.
 
-No required check, producer binding, queue parameter, or bypass was changed.
+This slice did not modify any required check, producer binding, queue parameter, or bypass.
 
 ## Pre-change ruleset snapshot
 
@@ -37,19 +37,21 @@ Backups were taken before deletion with `gh api repos/Archright/Axiom/rulesets/<
 
 ## Post-change readback
 
-- `GET repos/Archright/Axiom/rules/branches/main` effective ruleset ids:
-  `[27097366]` only (types: deletion, non_fast_forward, pull_request,
-  required_status_checks, merge_queue).
-- `GET repos/Archright/Axiom/rulesets/27525972` returns HTTP 404.
-- `27097366`: active, `bypass_actors: []`; required contexts
-  `admission-check`@5795152, `bsec-integrity`@15368,
-  `generation-acceptance`@15368, `axiom-operational-slice`@15368,
-  `publication-integrity`@15368, `readiness-verdict`@15368,
-  `verify-trusted-writer-set`@15368; merge queue `ALLGREEN`,
-  `max_entries_to_build: 1`, `max_entries_to_merge: 1`,
-  `min_entries_to_merge: 1`, `MERGE`, timeout 120; pull_request
-  `required_approving_review_count: 0`, `require_code_owner_review: false`,
-  `allowed_merge_methods: ["merge"]`.
+The effective rules on `refs/heads/main` now come only from ruleset
+`27097366`, and the readback lists deletion, non_fast_forward, pull_request,
+required_status_checks, and merge_queue. A GET of
+`repos/Archright/Axiom/rulesets/27525972` returns HTTP 404.
+
+Ruleset `27097366` is still active and has no bypass actors. Its required
+checks are seven contexts: `admission-check` from App `5795152`, plus
+`bsec-integrity`, `generation-acceptance`, `axiom-operational-slice`,
+`publication-integrity`, `readiness-verdict`, and `verify-trusted-writer-set`
+from Actions `15368`.
+
+The merge queue keeps all-green grouping, with one entry to build, one entry to
+merge, and a 120-minute timeout, and it uses the merge method. The pull request
+rule requires zero approvals and no code owner review, and it allows only the
+merge method.
 
 ## Verification evidence
 
