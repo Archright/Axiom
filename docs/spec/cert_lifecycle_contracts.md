@@ -1266,3 +1266,35 @@ otherwise, so an incomplete observation cannot pass `proofValidity`), and
 observation output digest. The function recomputes `observationDigest` and
 validates with `observationEnvelopeProblem`, returning nil on any
 inadmissible observation, toolchain, claim, or input.
+
+
+### 12.15 Solver observation envelope producer
+
+`src/verification/cert_export.nim` implements `solverObservationEnvelope(o,
+smtlib2Query, claim, toolchain, queryForm, rawSolverAnswer, evidenceRef = "")`,
+the pure data-model projection from an existing fresh `Z3Observation` into the
+producer-side `axiom.observation.v1` `solver_query` envelope of
+`docs/spec/observation_envelope_contract.md` sections 3 and 4. It runs no
+process and adds no gate, verdict, CLI surface, or authority.
+
+The projector requires the exact smtlib2 query bytes whose sha256 equals
+`o.queryDigest` (a digest without query bytes is rejected), a structurally
+valid claim triple, an optional capsule-relative `evidenceRef`, a `queryForm`
+of `query-error` or `check-sat`, a `rawSolverAnswer` of `sat`, `unsat`,
+`unknown`, or `error` (observed `error` is rejected; unobserved runs accept
+only `unknown` or `error`), a valid toolchain array carrying the `z3` entry
+whose `binarySha256` equals `"sha256:"` plus the measured `o.binaryDigest`,
+and, for observed runs, non-empty 64-hex `queryDigest`, `outputDigest`, and
+`binaryDigest`. The raw answer is a recorded measured fact and is never
+interpreted into a global polarity; assessments must read it through the
+query form.
+
+The envelope uses producer `axiom-z3-query` with capability `solver-query` and
+mode `fresh-process`, `checker` `z3` in `solver` mode, `input.inputKind =
+smtlib2_query` with `checkerInputDigest` equal to the query digest, observed
+`outputDigest` equal to `"sha256:"` plus `o.outputDigest`, and a closed
+`unavailableReason` for unobserved runs (`timeout` for `krTimeout`,
+`input-missing` for `krMissingInput`, `checker-unavailable` for
+`krZ3Error`/`krZ3Mismatch`, `internal-error` otherwise). The function
+recomputes `observationDigest` and validates with `observationEnvelopeProblem`,
+returning nil on any inadmissible input.

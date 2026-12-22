@@ -120799,6 +120799,20 @@
       "ignorable": false,
       "leanType": "JsonNode",
       "module": "src/verification/cert_export.nim",
+      "name": "solverObservationEnvelope",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/verification/cert_export.nim",
       "name": "stringOrNull",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
