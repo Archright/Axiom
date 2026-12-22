@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-23T02:10:29+09:00",
-  "total_violations": 58,
-  "unique_identities": 54,
+  "created": "2026-12-23T05:38:30+09:00",
+  "total_violations": 56,
+  "unique_identities": 52,
   "by_severity": {
-    "warning": 43,
+    "warning": 41,
     "error": 15
   },
   "violations": [
@@ -268,42 +268,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/gate/lib/debt_scanner.nim:73 function scanFile spans 152 effective SLOC (max 150)"
-    },
-    {
-      "id": "f51560a0b18f65ce8db379c191b44823b33036bf537aa19e5f7412446f79439a",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/gate/orchestrator/hook/executor.nim",
-      "subject": "function:runAllGatesParallel@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 709.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/gate/orchestrator/hook/executor.nim:662 function runAllGatesParallel spans 709 effective SLOC (max 150)"
-    },
-    {
-      "id": "4a855aeb442102269eb05d53a68cef696da8a7822cac566f13f772e2008e6f5d",
-      "rule": "SoC",
-      "family": "soc-surface-area",
-      "file": "src/gate/orchestrator/hook/executor.nim",
-      "subject": "module:imports",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "import_count",
-        "observed": 53.0,
-        "threshold": 40.0,
-        "direction": "higher_is_worse",
-        "unit": "imports",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/gate/orchestrator/hook/executor.nim has 53 imports (layer gate max 40)"
     },
     {
       "id": "783b7502cb49828cfb7a3555fa3cd6dd3f93738c322c05338ac6ca9bcbda3cc4",

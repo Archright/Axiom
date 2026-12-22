@@ -28,7 +28,6 @@ import gate/daemon/gate_daemon_client  # for isDaemonRunning, startDaemon
 import gate/daemon/symbol_cas
 import gate/config_loader  # axiom:gate-config — Phase 3-C runtime config
 import gate/types
-import std/cpuinfo
 import core/crypto/hash_kernel  # for sha256Hex
 import core/gate/git_snapshot
 import core/gate/hash_types
@@ -43,20 +42,7 @@ import infrastructure/cas_index  # for CasEntry, persistCas
 import core/trusted/bypass_verify  # for isEmergencyBypass
 import malebolgia  # for createMaster
 import infrastructure/vfs_intern
-import std/os
-import std/osproc
-import std/strformat
-import std/strutils
-import std/tables
-import std/times
-import std/monotimes
-import std/options
-import std/posix
-import std/sets
-import std/streams  # for Stream readLine
-import std/sequtils
-import std/algorithm  # for sort
-import std/json
+import std/[algorithm, cpuinfo, json, monotimes, options, os, osproc, posix, sequtils, sets, streams, strformat, strutils, tables, times]
 
 # ---------------------------------------------------------------------------
 # Command execution helpers
@@ -659,38 +645,59 @@ func canDispatchAnyQueue(readyQueue: seq[GateConfig]; availableTokens: int): boo
       return true
   false
 
-proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
-                           maxJobs: int; epoch: int;
-                           pushRefs: seq[PushRef] = @[];
-                           forCommit: bool = false;
-                           updateBaseline: bool = false): bool {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
-  var reports: seq[GateReport] = @[]
-  var reportedGates = initHashSet[string]()
-  var log = analyzer.initOrchestratorLog()
+# ---------------------------------------------------------------------------
+# Parallel run state and phase helpers
+# ---------------------------------------------------------------------------
+const MaxConcurrentL2 = 6
 
-  let snap = newGitSnapshot()
-  # Deterministic change-set: a real commit operates on staged files, while a
-  # --dry-run inspects the unstaged working tree (what would be committed next).
-  let changedFiles = if forCommit: snap.stagedFiles else: snap.unstagedFiles
-  let stageName =
-    if stage == gsPreCommit: "pre-commit"
-    elif stage == gsPrePush: "pre-push"
-    elif stage == gsManual: "manual"
-    else: "ci"
-  var telemetry = initTelemetry(initContext(stageName, changedFiles.len, epoch))
-  log.log(&"[GATE] HEAD: {snap.headShort()}  staged: {snap.stagedFiles.len}  unstaged: {snap.unstagedFiles.len}")
+type
+  ParallelRunContext = object
+    stage: GateStage
+    repoRoot: string
+    maxJobs: int
+    epoch: int
+    pushRefs: seq[PushRef]
+    forCommit: bool
+    updateBaseline: bool
+    stageName: string
+    snap: GitSnapshot
+    changedFiles: seq[string]
+    vfs: MerkleVfs
+    telemetry: TelemetryBuffer
+    log: OrchestratorLog
+    reports: seq[GateReport]
+    reportedGates: HashSet[string]
 
-  if not isDaemonRunning(repoRoot):
-    discard startDaemon(repoRoot)
+  L2State = object
+    dag: GateDag
+    dagLayers: seq[seq[string]]
+    artifactTracker: ArtifactTracker
+    tier1Affected: HashSet[string]
+    failedGates: HashSet[string]
+    skippedGates: HashSet[string]
+    remainingDeps: Table[string, int]
+    depToGates: Table[string, seq[string]]
+    gateLookup: Table[string, GateConfig]
+    gateIdToIdx: Table[string, int]
+    critPath: Table[string, int]
+    readyQueue: seq[GateConfig]
+    availableTokens: int
+    running: seq[RunningGate]
+    lightBatch: seq[GateConfig]
+    heavyContexts: seq[HeavyGateContext]
+    journal: SessionJournal
+    stageStr: string
+    allOk: bool
 
+proc internAndTrackChanges(repoRoot: string; changedFiles: seq[string];
+                           salsaDb: var SalsaMemoDb; symbolRegistry: var SymbolRegistry;
+                           log: var OrchestratorLog) =
   var inheritedVfsRoot = getEnv("AXIOM_VFS_ROOT_HASH")
   var skipVfsIntern = false
   if inheritedVfsRoot.len > 0:
     skipVfsIntern = true
-    log.log("[GATE] Inherited VFS root hash from parent — skipping re-intern")
+    log.log("[GATE] Inherited VFS root hash from parent \u{2014} skipping re-intern")
 
-  var salsaDb = initSalsaMemoDb()
-  var symbolRegistry = initSymbolRegistry()
   var vfsIntern: VfsTable
   if not skipVfsIntern and changedFiles.len > 0:
     try:
@@ -713,40 +720,32 @@ proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
           log.log(&"[SALSA] {f}: {report.affectedGates.len} gates affected by symbol changes")
       except CatchableError:
         discard  # axiom:best-effort(ioboundary catch)
-  context.setSalsaDbPtr(addr salsaDb)
-  defer: context.setSalsaDbPtr(nil)
-  log.log(&"[SALSA] Initialized: {salsaDb.nodes.len} entries, " &
-          &"{salsaDb.dependents.len} dependency edges")
 
-  initFileHashCache(repoRoot)
+proc writeAttestationReport(stageName: string; snap: GitSnapshot;
+                            reports: seq[GateReport]; repoRoot: string) =
+  try:
+    var att = AttestationManifest(
+      version: 1, stage: stageName, commitHash: snap.head,
+      treeHash: snap.treeHash,
+      branch: execProcess(gitExe & " rev-parse --abbrev-ref HEAD").strip(),
+      timestamp: int64(epochTime()),
+      totalDurationNs: 0, gateCount: reports.len,
+      passedCount: reports.countIt(it.ok),
+      failedCount: reports.countIt(not it.ok),
+      cachedCount: reports.countIt(it.category.contains("CACHED")),
+      bottleneckId: "", bottleneckNs: 0,
+      contextId: getAxiomEnv(evGateContextId),
+      receiptHash: "", binaryFreshnessOk: true, manifestHash: "")
+    var maxMs: int = 0
+    for r in reports:
+      if r.elapsedMs > maxMs: maxMs = r.elapsedMs; att.bottleneckId = r.id
+    att.bottleneckNs = maxMs.int64 * 1_000_000
+    discard writeAttestation(att, repoRoot)
+  except CatchableError as e:
+    logError("", "[GATE] Attestation write failed: " & e.msg)
 
-  template writeAttestationReport() =
-    try:
-      var att = AttestationManifest(
-        version: 1, stage: stageName, commitHash: snap.head,
-        treeHash: snap.treeHash,
-        branch: execProcess(gitExe & " rev-parse --abbrev-ref HEAD").strip(),
-        timestamp: int64(epochTime()),
-        totalDurationNs: 0, gateCount: reports.len,
-        passedCount: reports.countIt(it.ok),
-        failedCount: reports.countIt(not it.ok),
-        cachedCount: reports.countIt(it.category.contains("CACHED")),
-        bottleneckId: "", bottleneckNs: 0,
-        contextId: getAxiomEnv(evGateContextId),
-        receiptHash: "", binaryFreshnessOk: true, manifestHash: "")
-      var maxMs: int = 0
-      for r in reports:
-        if r.elapsedMs > maxMs: maxMs = r.elapsedMs; att.bottleneckId = r.id
-      att.bottleneckNs = maxMs.int64 * 1_000_000
-      discard writeAttestation(att, repoRoot)
-    except CatchableError as e:
-      logError("", "[GATE] Attestation write failed: " & e.msg)
-
-  let vfs = getOrBuildVfs(repoRoot)
-  log.log(&"[GATE] Merkle VFS: {vfs.fileCount()} files indexed, root={vfs.vfsRootHash()[0..15]}...")
-
-  var ruleHashHex = ""
-  let baseCommitHex = snap.head
+proc loadRuleHashHex(repoRoot: string): string =
+  result = ""
   try:
     var ruleContent = ""
     let configPath = repoRoot / "config.nims"
@@ -755,21 +754,25 @@ proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
       ruleContent &= readFile(configPath)
     if fileExists(debtPath):
       ruleContent &= readFile(debtPath)
-    ruleHashHex = hash_kernel.sha256Hex(ruleContent)
+    result = hash_kernel.sha256Hex(ruleContent)
   except CatchableError:
     discard  # axiom:best-effort(ioboundary catch)
 
+proc selectGatesForRun(stage: GateStage; repoRoot: string; changedFiles: seq[string];
+                       epoch: int; ruleHashHex, baseCommitHex: string;
+                       log: var OrchestratorLog):
+                       tuple[allGatesDefs, active, l1Gates, l2Gates: seq[GateConfig]] =
   let allGatesDefs = allGates()
   var stageMatched = allGatesDefs.filterIt(shouldRun(it, stage, changedFiles))
 
-  # ── Phase 3-C: Runtime config filtering (axiom:gate-config) ──────────────
+  # -- Phase 3-C: Runtime config filtering (axiom:gate-config) --
   # Disabled gates are removed before any further processing.
   let runtimeCfg = loadGateRuntimeConfig()
   var disabledCount = 0
   for g in stageMatched:
     if not runtimeCfg.isEnabled(g.id):
       disabledCount += 1
-      log.log(&"[GATE-CONFIG] DISABLED {g.name} ({g.id}) — enabled=false in runtime config")
+      log.log(&"[GATE-CONFIG] DISABLED {g.name} ({g.id}) \u{2014} enabled=false in runtime config")
   if disabledCount > 0:
     stageMatched = stageMatched.filterIt(runtimeCfg.isEnabled(it.id))
     log.log(&"[GATE-CONFIG] Filtered {disabledCount} disabled gate(s), {stageMatched.len} remaining")
@@ -827,12 +830,6 @@ proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
       discard  # axiom:best-effort(ioboundary catch)
 
   let (active, _) = filterDeferredGates(stageMatched)
-
-  if active.len == 0:
-    log.log("[GATE] No applicable gates for stage " & $stage)
-    writeAttestationReport()
-    return true
-
   var (l1Gates, l2Gates) = partitionByLayer(active)
 
   block l1FilesPatternPruning:
@@ -846,50 +843,51 @@ proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
       log.log(&"[GATE] L1 filesPattern pruning: {l1Active.len}/{l1Gates.len} L1 gates retained")
     l1Gates = l1Active
 
-  log.log(&"[GATE] Running {active.len} gate(s) — L1={l1Gates.len} sequential, L2={l2Gates.len} parallel (maxJobs={maxJobs})...")
+  result = (allGatesDefs, active, l1Gates, l2Gates)
 
+proc runL1Gates(ctx: var ParallelRunContext; l1Gates: seq[GateConfig]): bool =
   for g in l1Gates:
-    let subtreeRoot = if vfs != nil: vfs.computeSubtreeRoot(g.filesPattern) else: ""
-    let skip = memo.trySkipGate(g, changedFiles, repoRoot, epoch, subtreeRoot)
+    let subtreeRoot = if ctx.vfs != nil: ctx.vfs.computeSubtreeRoot(g.filesPattern) else: ""
+    let skip = memo.trySkipGate(g, ctx.changedFiles, ctx.repoRoot, ctx.epoch, subtreeRoot)
     if skip.isSome:
       let label = &"{g.name} ({g.id})"
       if skip.get.result:
-        log.log(&"  PASS  {label}  (cached)")
-        reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
+        ctx.log.log(&"  PASS  {label}  (cached)")
+        ctx.reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
                                category: "PASS_CACHED", reason: "",
                                elapsedMs: 0, failureCategory: fcTransient))
-        reportedGates.incl(g.id)
+        ctx.reportedGates.incl(g.id)
       else:
         let reasonStr = if skip.get.reason.len > 0: &" ({skip.get.reason})" else: ""
-        log.log(&"  FAIL  {label}  (cached, {skip.get.category}){reasonStr}")
-        reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
+        ctx.log.log(&"  FAIL  {label}  (cached, {skip.get.category}){reasonStr}")
+        ctx.reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
                                category: "FAIL_CACHED",
                                reason: skip.get.reason,
                                elapsedMs: 0,
                                failureCategory: skip.get.category))
-        reportedGates.incl(g.id)
+        ctx.reportedGates.incl(g.id)
         if analyzer.resolveEffectiveSeverity(g) == gsWarn:
-          log.log(&"  WARN  {label}  (cached) [{skip.get.category}] — gsWarn, continuing")
+          ctx.log.log(&"  WARN  {label}  (cached) [{skip.get.category}] \u{2014} gsWarn, continuing")
           continue
-        log.flushSummary()
-        printDiagnosticMatrix(reports)
-        log.log(&"[GATE] L1 Meta gate {g.id} FAILED (cached, {skip.get.category}). Aborting L2 dispatch.")
-        writeAttestationReport()
+        ctx.log.flushSummary()
+        printDiagnosticMatrix(ctx.reports)
+        ctx.log.log(&"[GATE] L1 Meta gate {g.id} FAILED (cached, {skip.get.category}). Aborting L2 dispatch.")
+        writeAttestationReport(ctx.stageName, ctx.snap, ctx.reports, ctx.repoRoot)
         return false
       continue
 
-    let res = dispatchGate(g, repoRoot, changedFiles, maxJobs, stage,
-                           context.loadGateSla(g.id, forCommit = forCommit), telemetry,
-                           updateBaseline)
+    let res = dispatchGate(g, ctx.repoRoot, ctx.changedFiles, ctx.maxJobs, ctx.stage,
+                           context.loadGateSla(g.id, forCommit = ctx.forCommit), ctx.telemetry,
+                           ctx.updateBaseline)
     let label = &"{res.name} ({g.id})"
     if res.ok:
-      memo.persistGateMemo(g, changedFiles, true, repoRoot, epoch, subtreeRoot)
-      log.log(&"  PASS  {label}  ({res.duration.inMilliseconds}ms)")
-      reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
+      memo.persistGateMemo(g, ctx.changedFiles, true, ctx.repoRoot, ctx.epoch, subtreeRoot)
+      ctx.log.log(&"  PASS  {label}  ({res.duration.inMilliseconds}ms)")
+      ctx.reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
                              category: "PASS", reason: "",
                              elapsedMs: res.duration.inMilliseconds,
                              failureCategory: fcTransient))
-      reportedGates.incl(g.id)
+      ctx.reportedGates.incl(g.id)
     else:
       # DEBT#471 value closure: the gate's own structured verdict fields are
       # authoritative when present; otherwise classifyFailure still supplies
@@ -898,9 +896,9 @@ proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
           (res.failureCategory, res.failureReason)
         else:
           (classifyFailure(1, res.stdout).category, "")
-      memo.persistGateMemo(g, changedFiles, false, repoRoot, epoch, subtreeRoot,
+      memo.persistGateMemo(g, ctx.changedFiles, false, ctx.repoRoot, ctx.epoch, subtreeRoot,
                       failCat, failReason, gateOutput = res.stdout)
-      log.log(&"  FAIL  {label}  ({res.duration.inMilliseconds}ms) [{failCat}]")
+      ctx.log.log(&"  FAIL  {label}  ({res.duration.inMilliseconds}ms) [{failCat}]")
       const maxL1OutputLen = 2048
       try:
         if res.stdout.len > 0:
@@ -910,493 +908,504 @@ proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
             res.stdout
           for line in truncated.splitLines():
             if line.len > 0:
-              log.log("    " & line)
+              ctx.log.log("    " & line)
       except system.IOError:
         discard
-      reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
+      ctx.reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
                              category: "FAIL", reason: failReason,
                              elapsedMs: res.duration.inMilliseconds,
                              failureCategory: failCat))
-      reportedGates.incl(g.id)
+      ctx.reportedGates.incl(g.id)
       if analyzer.resolveEffectiveSeverity(g) == gsWarn:
-        log.log(&"  WARN  {label}  ({res.duration.inMilliseconds}ms) [{failCat}] — gsWarn, continuing")
+        ctx.log.log(&"  WARN  {label}  ({res.duration.inMilliseconds}ms) [{failCat}] \u{2014} gsWarn, continuing")
         continue
-      log.flushSummary()
-      printDiagnosticMatrix(reports)
-      log.log(&"[GATE] L1 Meta gate {g.id} FAILED [{failCat}]. Aborting L2 dispatch.")
-      writeAttestationReport()
+      ctx.log.flushSummary()
+      printDiagnosticMatrix(ctx.reports)
+      ctx.log.log(&"[GATE] L1 Meta gate {g.id} FAILED [{failCat}]. Aborting L2 dispatch.")
+      writeAttestationReport(ctx.stageName, ctx.snap, ctx.reports, ctx.repoRoot)
       return false
+  true
 
-  if l2Gates.len == 0:
-    log.flushSummary()
-    printDiagnosticMatrix(reports)
-    writeAttestationReport()
-    return true
+proc prepareL2Plan(ctx: var ParallelRunContext; l2Gates: seq[GateConfig]):
+                   tuple[proceed: bool; st: L2State] =
+  var st: L2State
+  st.dag = buildGateDag(l2Gates)
+  st.dagLayers = topologicalLayers(st.dag)
 
-  let dag = buildGateDag(l2Gates)
-  let dagLayers = topologicalLayers(dag)
-
-  let artifactTracker = buildArtifactTracker(l2Gates)
-  let artifactLines = logArtifactSubscriptions(artifactTracker)
+  st.artifactTracker = buildArtifactTracker(l2Gates)
+  let artifactLines = logArtifactSubscriptions(st.artifactTracker)
   if artifactLines.len > 0:
-    log.log(&"[GATE-ARTIFACT] {artifactLines.len} subscription(s):")
+    ctx.log.log(&"[GATE-ARTIFACT] {artifactLines.len} subscription(s):")
     for line in artifactLines:
-      log.log(&"[GATE-ARTIFACT]{line}")
+      ctx.log.log(&"[GATE-ARTIFACT]{line}")
 
   var affected: HashSet[string]
   block importTreeBlock:
     try:
-      let coreDir = repoRoot / "src" / "core"
+      let coreDir = ctx.repoRoot / "src" / "core"
       let importGraph = buildImportGraph(coreDir)
-      affected = findAffectedByImportTree(dag, changedFiles, importGraph, l2Gates)
-      log.log(&"[GATE-IMPORT-TREE] {affected.len} gate(s) affected via import tree analysis")
+      affected = findAffectedByImportTree(st.dag, ctx.changedFiles, importGraph, l2Gates)
+      ctx.log.log(&"[GATE-IMPORT-TREE] {affected.len} gate(s) affected via import tree analysis")
     except CatchableError:
-      affected = findAffectedGates(dag, changedFiles, l2Gates)
-      log.log(&"[GATE-IMPORT-TREE] Import graph unavailable, falling back to filesPattern matching")
+      affected = findAffectedGates(st.dag, ctx.changedFiles, l2Gates)
+      ctx.log.log("[GATE-IMPORT-TREE] Import graph unavailable, falling back to filesPattern matching")
 
-  var tier1Affected = initHashSet[string]()
+  st.tier1Affected = initHashSet[string]()
   for g in l2Gates:
     if g.id in affected and g.tier == 1:
-      tier1Affected.incl(g.id)
+      st.tier1Affected.incl(g.id)
 
-  var failedGates = initHashSet[string]()
-  var skippedGates = initHashSet[string]()
+  st.failedGates = initHashSet[string]()
+  st.skippedGates = initHashSet[string]()
 
-  log.log(&"[GATE-DAG] {dagLayers.len} layer(s), {tier1Affected.len}/{l2Gates.len} gates affected (tier 1)")
-  for li, layer in dagLayers:
+  ctx.log.log(&"[GATE-DAG] {st.dagLayers.len} layer(s), {st.tier1Affected.len}/{l2Gates.len} gates affected (tier 1)")
+  for li, layer in st.dagLayers:
     var layerNames: seq[string]
     for gateId in layer:
-      if gateId in tier1Affected:
+      if gateId in st.tier1Affected:
         layerNames.add(gateId)
     if layerNames.len > 0:
-      log.log(&"[GATE-DAG] Layer {li}: {layerNames.join(\", \")}")
+      ctx.log.log(&"[GATE-DAG] Layer {li}: {layerNames.join(\", \")}")
   for g in l2Gates:
-    if g.id notin tier1Affected:
-      log.log(&"[GATE-DAG] SKIP (unaffected): {g.name} ({g.id})")
+    if g.id notin st.tier1Affected:
+      ctx.log.log(&"[GATE-DAG] SKIP (unaffected): {g.name} ({g.id})")
 
-  if tier1Affected.len == 0:
-    log.log("[GATE-DAG] No tier-1 affected gates — all L2 gates skipped/unaffected")
+  if st.tier1Affected.len == 0:
+    ctx.log.log("[GATE-DAG] No tier-1 affected gates \u{2014} all L2 gates skipped/unaffected")
     garbageCollectOldEpochs()
-    flushFileHashCache(repoRoot)
-    log.flushSummary()
-    printDiagnosticMatrix(reports)
-    writeAttestationReport()
-    return true
+    flushFileHashCache(ctx.repoRoot)
+    ctx.log.flushSummary()
+    printDiagnosticMatrix(ctx.reports)
+    writeAttestationReport(ctx.stageName, ctx.snap, ctx.reports, ctx.repoRoot)
+    return (false, st)
 
-  const MaxConcurrentL2 = 6
+  result = (true, st)
+
+proc initL2Scheduler(ctx: var ParallelRunContext; l2Gates: seq[GateConfig];
+                     st: var L2State) =
   const stageStrs = [gsPreCommit: "pre-commit", gsPrePush: "pre-push", gsManual: "manual", gsCI: "ci", gsAnyCi: "ci"]
-  let stageStr = stageStrs[stage]
+  st.stageStr = stageStrs[ctx.stage]
 
   let globalConcurrencyBudget = computeGlobalConcurrencyBudget()
-  log.log(&"[GATE] Global concurrency budget: {globalConcurrencyBudget} workers (CPU cores: {cpuinfo.countProcessors()})")
+  ctx.log.log(&"[GATE] Global concurrency budget: {globalConcurrencyBudget} workers (CPU cores: {cpuinfo.countProcessors()})")
 
-  var allOk = true
-  let journal = context.newSessionJournal()
+  st.allOk = true
+  st.journal = context.newSessionJournal()
 
-  let critPath = computeCriticalPath(dag, l2Gates)
+  let critPath = computeCriticalPath(st.dag, l2Gates)
+  st.critPath = critPath
 
-  var remainingDeps = initTable[string, int]()
-  var depToGates = initTable[string, seq[string]]()
-  var gateLookup = initTable[string, GateConfig]()
-  var gateIdToIdx = initTable[string, int]()
+  st.remainingDeps = initTable[string, int]()
+  st.depToGates = initTable[string, seq[string]]()
+  st.gateLookup = initTable[string, GateConfig]()
+  st.gateIdToIdx = initTable[string, int]()
   for i, g in l2Gates:
-    gateLookup[g.id] = g
-    gateIdToIdx[g.id] = i
-    remainingDeps[g.id] = 0
+    st.gateLookup[g.id] = g
+    st.gateIdToIdx[g.id] = i
+    st.remainingDeps[g.id] = 0
   for g in l2Gates:
     for depId in g.after:
-      if depId in tier1Affected:
-        remainingDeps[g.id] = remainingDeps.getOrDefault(g.id, 0) + 1
-        if depId notin depToGates:
-          depToGates[depId] = @[]
-        depToGates[depId].add(g.id)
+      if depId in st.tier1Affected:
+        st.remainingDeps[g.id] = st.remainingDeps.getOrDefault(g.id, 0) + 1
+        if depId notin st.depToGates:
+          st.depToGates[depId] = @[]
+        st.depToGates[depId].add(g.id)
 
-  var readyQueue: seq[GateConfig]
+  st.readyQueue = @[]
   for g in l2Gates:
-    if g.id in tier1Affected and remainingDeps.getOrDefault(g.id, 0) == 0:
-      readyQueue.add(g)
+    if g.id in st.tier1Affected and st.remainingDeps.getOrDefault(g.id, 0) == 0:
+      st.readyQueue.add(g)
 
-  readyQueue.sort(proc(a, b: GateConfig): int =
+  st.readyQueue.sort(proc(a, b: GateConfig): int =
     cmp(critPath.getOrDefault(b.id, 0), critPath.getOrDefault(a.id, 0)))
 
-  let maxCp = if readyQueue.len > 0: critPath.getOrDefault(readyQueue[0].id, 0) else: 0
-  log.log(&"[GATE-DAG] Eager scheduling: {readyQueue.len} gate(s) initially ready, " &
-          &"{dagLayers.len} topological layer(s), critical path max={maxCp}")
+  let maxCp = if st.readyQueue.len > 0: critPath.getOrDefault(st.readyQueue[0].id, 0) else: 0
+  ctx.log.log(&"[GATE-DAG] Eager scheduling: {st.readyQueue.len} gate(s) initially ready, " &
+          &"{st.dagLayers.len} topological layer(s), critical path max={maxCp}")
 
-  var availableTokens = GlobalMaxTokens
-  var running: seq[RunningGate]
-  var lightBatch: seq[GateConfig]
-  var heavyContexts: seq[HeavyGateContext]
+  st.availableTokens = GlobalMaxTokens
+  st.running = @[]
+  st.lightBatch = @[]
+  st.heavyContexts = @[]
 
-  while readyQueue.len > 0 or running.len > 0:
-    var dispatchedAny = false
-    while readyQueue.len > 0 and running.len < MaxConcurrentL2:
-      let g = readyQueue[^1]
-      readyQueue.setLen(readyQueue.len - 1)
+proc dispatchReadyL2Gates(ctx: var ParallelRunContext; st: var L2State):
+                          tuple[dispatchedAny, breakOuter: bool] =
+  var dispatchedAny = false
+  let critPath = st.critPath
+  while st.readyQueue.len > 0 and st.running.len < MaxConcurrentL2:
+    let g = st.readyQueue[^1]
+    st.readyQueue.setLen(st.readyQueue.len - 1)
 
-      if g.id in skippedGates or g.id in failedGates:
-        log.log(&"  SKIP  {g.name} ({g.id})  (upstream failed)")
-        reports.add(GateReport(id: g.id, ok: false, exitCode: -1,
-                               category: "SKIPPED",
-                               reason: "upstream failed", elapsedMs: 0,
-                               failureCategory: fcTransient))
-        reportedGates.incl(g.id)
-        continue
+    if g.id in st.skippedGates or g.id in st.failedGates:
+      ctx.log.log(&"  SKIP  {g.name} ({g.id})  (upstream failed)")
+      ctx.reports.add(GateReport(id: g.id, ok: false, exitCode: -1,
+                             category: "SKIPPED",
+                             reason: "upstream failed", elapsedMs: 0,
+                             failureCategory: fcTransient))
+      ctx.reportedGates.incl(g.id)
+      continue
 
-      let subtreeRoot = if vfs != nil: vfs.computeSubtreeRoot(g.filesPattern) else: ""
-      let skip = memo.trySkipGate(g, changedFiles, repoRoot, epoch, subtreeRoot)
-      if skip.isSome:
-        let label = &"{g.name} ({g.id})"
-        if skip.get.result:
-          log.log(&"  PASS  {label}  (cached)")
-          logGate(telemetry, g.id, "cached", 0, cached = true, tier = g.tier, dagLayer = -1)
-          reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
-                                 category: "PASS_CACHED", reason: "",
-                                 elapsedMs: 0, failureCategory: fcTransient))
-          reportedGates.incl(g.id)
-          for depId in depToGates.getOrDefault(g.id, @[]):
-            remainingDeps[depId] = max(0, remainingDeps.getOrDefault(depId, 1) - 1)
-            if remainingDeps[depId] == 0 and depId in tier1Affected and
-               depId notin skippedGates and depId notin failedGates:
-              readyQueue.add(gateLookup[depId])
-        else:
-          let reasonStr = if skip.get.reason.len > 0: &" ({skip.get.reason})" else: ""
-          log.log(&"  FAIL  {label}  (cached, {skip.get.category}){reasonStr}")
-          logGate(telemetry, g.id, "cached", 0, cached = true, tier = g.tier, dagLayer = -1)
-          reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
-                                 category: "FAIL_CACHED",
-                                 reason: skip.get.reason,
-                                 elapsedMs: 0,
-                                 failureCategory: skip.get.category))
-          reportedGates.incl(g.id)
-          if analyzer.resolveEffectiveSeverity(g) != gsWarn:
-            failedGates.incl(g.id)
-            allOk = false
-        continue
-
-      let cost = g.weight.int
-      if cost > availableTokens:
-        readyQueue.add(g)
-        readyQueue.sort(proc(a, b: GateConfig): int =
-          cmp(critPath.getOrDefault(b.id, 0), critPath.getOrDefault(a.id, 0)))
-        break
-      dispatchedAny = true
-      availableTokens -= cost
-
-      if g.weight >= gwHeavy:
-        let activeGateCount = running.len + 1
-        let childJobs = globalThrottledMaxJobs(cost, activeGateCount)
-        putEnv("AXIOM_JOBS", $childJobs)
-        putEnv("AXIOM_SINGLE_GATE_ID", g.id)
-        putEnv("AXIOM_STAGED_FILES", changedFiles.join(","))
-        if pushRefs.len > 0:
-          putEnv("AXIOM_PUSH_COMMITS", pushRefs.mapIt(it.localSha).join(" "))
-        if vfs != nil:
-          putEnv("AXIOM_VFS_ROOT_HASH", vfs.vfsRootHash())
-        putEnv("AXIOM_CI_EPOCH", $epoch)
-
-        let childCmd = "bin/gate_hook " & quoteShell(stageStr) & " < /dev/null"
-        let wrappedCmd = wrapWithCgroupsIfAvailable(childCmd)
-        # A1: subprocess-launch can raise independently of gate logic. The heavy
-        # gate's tokens were already deducted at :1049; restore them exactly once
-        # so a launch failure cannot leak the token pool and strand the scheduler.
-        var launched: Process
-        try:
-          launched = startProcess("/bin/sh", args = @["-c", wrappedCmd],
-                                  workingDir = repoRoot,
-                                  options = {poStdErrToStdOut, poUsePath})
-        except CatchableError:
-          availableTokens += cost
-          log.log(&"SCHEDULER_DISPATCH_FAILURE: startProcess failed for {g.name} ({g.id}); " &
-                  &"restored {cost} tokens")
-          failedGates.incl(g.id)
-          allOk = false
-          break
-        let p = launched
-        let stableIdx = gateIdToIdx.getOrDefault(g.id, 0)
-        running.add(RunningGate(process: p, gateIdx: stableIdx, startTime: getTime(),
-                                allocatedTokens: cost, outputLog: ""))
-        heavyContexts.add(HeavyGateContext(
-          process: p, pid: p.processID(), gateId: g.id, startTime: getTime()))
-        log.log(&"[GATE-Φ3A] HEAVY→subprocess: {g.name} ({g.id}) pid={p.processID()}")
+    let subtreeRoot = if ctx.vfs != nil: ctx.vfs.computeSubtreeRoot(g.filesPattern) else: ""
+    let skip = memo.trySkipGate(g, ctx.changedFiles, ctx.repoRoot, ctx.epoch, subtreeRoot)
+    if skip.isSome:
+      let label = &"{g.name} ({g.id})"
+      if skip.get.result:
+        ctx.log.log(&"  PASS  {label}  (cached)")
+        logGate(ctx.telemetry, g.id, "cached", 0, cached = true, tier = g.tier, dagLayer = -1)
+        ctx.reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
+                               category: "PASS_CACHED", reason: "",
+                               elapsedMs: 0, failureCategory: fcTransient))
+        ctx.reportedGates.incl(g.id)
+        for depId in st.depToGates.getOrDefault(g.id, @[]):
+          st.remainingDeps[depId] = max(0, st.remainingDeps.getOrDefault(depId, 1) - 1)
+          if st.remainingDeps[depId] == 0 and depId in st.tier1Affected and
+             depId notin st.skippedGates and depId notin st.failedGates:
+            st.readyQueue.add(st.gateLookup[depId])
       else:
-        lightBatch.add(g)
-        log.log(&"[GATE-Φ3A] LIGHT/MEDIUM→batch: {g.name} ({g.id}) weight={g.weight}")
+        let reasonStr = if skip.get.reason.len > 0: &" ({skip.get.reason})" else: ""
+        ctx.log.log(&"  FAIL  {label}  (cached, {skip.get.category}){reasonStr}")
+        logGate(ctx.telemetry, g.id, "cached", 0, cached = true, tier = g.tier, dagLayer = -1)
+        ctx.reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
+                               category: "FAIL_CACHED",
+                               reason: skip.get.reason,
+                               elapsedMs: 0,
+                               failureCategory: skip.get.category))
+        ctx.reportedGates.incl(g.id)
+        if analyzer.resolveEffectiveSeverity(g) != gsWarn:
+          st.failedGates.incl(g.id)
+          st.allOk = false
+      continue
 
-    # A2: no-progress deadlock — nothing dispatched, nothing in flight, gates still
-    # queued, and none of them can dispatch with the current token budget. Fail
-    # closed with structured diagnostics instead of spinning until CI timeout.
-    if not dispatchedAny and running.len == 0 and lightBatch.len == 0 and
-       readyQueue.len > 0 and not canDispatchAnyQueue(readyQueue, availableTokens):
-      let nextRequired = readyQueue[^1].weight.int
-      log.log(&"SCHEDULER_DEADLOCK: ready={readyQueue.len} running=0 " &
-              &"availableTokens={availableTokens} nextRequired={nextRequired}")
-      allOk = false
+    let cost = g.weight.int
+    if cost > st.availableTokens:
+      st.readyQueue.add(g)
+      st.readyQueue.sort(proc(a, b: GateConfig): int =
+        cmp(critPath.getOrDefault(b.id, 0), critPath.getOrDefault(a.id, 0)))
       break
+    dispatchedAny = true
+    st.availableTokens -= cost
 
-    if running.len == 0 and readyQueue.len == 0 and lightBatch.len == 0:
-      break
+    if g.weight >= gwHeavy:
+      let activeGateCount = st.running.len + 1
+      let childJobs = globalThrottledMaxJobs(cost, activeGateCount)
+      putEnv("AXIOM_JOBS", $childJobs)
+      putEnv("AXIOM_SINGLE_GATE_ID", g.id)
+      putEnv("AXIOM_STAGED_FILES", ctx.changedFiles.join(","))
+      if ctx.pushRefs.len > 0:
+        putEnv("AXIOM_PUSH_COMMITS", ctx.pushRefs.mapIt(it.localSha).join(" "))
+      if ctx.vfs != nil:
+        putEnv("AXIOM_VFS_ROOT_HASH", ctx.vfs.vfsRootHash())
+      putEnv("AXIOM_CI_EPOCH", $ctx.epoch)
 
-    if lightBatch.len > 0:
-      log.log(&"[GATE-Φ3A] Malebolgia batch: {lightBatch.len} light/medium gate(s)")
-      let batchStart = getTime()
-
-      # A1: exception-safe token accounting. The batch loop restores each light gate's
-      # tokens on the normal path (:1178), but an exception mid-loop (memo persist,
-      # logging, report append, or the malebolgia master itself) would leak the tokens
-      # of every unhandled gate in the batch and leave ctxPtr allocations unfreed.
-      # Wrap the whole batch in try/finally so exactly once, on any path, every
-      # not-yet-restored gate is returned and every ctxPtr is deallocated. The
-      # handledLightGates cursor prevents double-restore on the normal path.
-      var handledLightGates = 0
-      var ctxPtrs: seq[ptr L2GateWorkerCtx]
+      let childCmd = "bin/gate_hook " & quoteShell(st.stageStr) & " < /dev/null"
+      let wrappedCmd = wrapWithCgroupsIfAvailable(childCmd)
+      # A1: subprocess-launch can raise independently of gate logic. The heavy
+      # gate's tokens were already deducted; restore them exactly once
+      # so a launch failure cannot leak the token pool and strand the scheduler.
+      var launched: Process
       try:
-        var batchResults: seq[L2GateWorkerResult]
-        batchResults.setLen(lightBatch.len)
-        var master = createMaster()
-        master.awaitAll:
-          for i, g in lightBatch:
-            let ctx = create(L2GateWorkerCtx)
-            ctx[] = L2GateWorkerCtx(
-              gate: g,
-              repoRoot: repoRoot,
-              stagedFiles: changedFiles,
-              maxJobs: globalThrottledMaxJobs(g.weight.int, running.len + 1),
-              effectiveTimeoutMs: context.loadGateSla(g.id),
-              stageOrd: ord(stage),
-              updateBaseline: updateBaseline)
-            ctxPtrs.add(ctx)
-            master.spawn runL2GateWorker(ctx) -> batchResults[i]
+        launched = startProcess("/bin/sh", args = @["-c", wrappedCmd],
+                                workingDir = ctx.repoRoot,
+                                options = {poStdErrToStdOut, poUsePath})
+      except CatchableError:
+        st.availableTokens += cost
+        ctx.log.log(&"SCHEDULER_DISPATCH_FAILURE: startProcess failed for {g.name} ({g.id}); " &
+                &"restored {cost} tokens")
+        st.failedGates.incl(g.id)
+        st.allOk = false
+        break
+      let p = launched
+      let stableIdx = st.gateIdToIdx.getOrDefault(g.id, 0)
+      st.running.add(RunningGate(process: p, gateIdx: stableIdx, startTime: getTime(),
+                              allocatedTokens: cost, outputLog: ""))
+      st.heavyContexts.add(HeavyGateContext(
+        process: p, pid: p.processID(), gateId: g.id, startTime: getTime()))
+      ctx.log.log(&"[GATE-\u{03a6}3A] HEAVY\u{2192}subprocess: {g.name} ({g.id}) pid={p.processID()}")
+    else:
+      st.lightBatch.add(g)
+      ctx.log.log(&"[GATE-\u{03a6}3A] LIGHT/MEDIUM\u{2192}batch: {g.name} ({g.id}) weight={g.weight}")
 
-        for i, ctxPtr in ctxPtrs:
-          let res = batchResults[i]
-          let g = lightBatch[i]
-          let subtreeRoot = if vfs != nil: vfs.computeSubtreeRoot(g.filesPattern) else: ""
+  # A2: no-progress deadlock -- nothing dispatched, nothing in flight, gates still
+  # queued, and none of them can dispatch with the current token budget. Fail
+  # closed with structured diagnostics instead of spinning until CI timeout.
+  if not dispatchedAny and st.running.len == 0 and st.lightBatch.len == 0 and
+     st.readyQueue.len > 0 and not canDispatchAnyQueue(st.readyQueue, st.availableTokens):
+    let nextRequired = st.readyQueue[^1].weight.int
+    ctx.log.log(&"SCHEDULER_DEADLOCK: ready={st.readyQueue.len} running=0 " &
+            &"availableTokens={st.availableTokens} nextRequired={nextRequired}")
+    st.allOk = false
+    return (dispatchedAny, true)
+  (dispatchedAny, false)
 
-          if res.ok:
-            memo.persistGateMemo(g, changedFiles, true, repoRoot, epoch, subtreeRoot)
-            logGate(telemetry, g.id, "pass", res.durationMs.int64 * 1_000_000,
-                    tier = g.tier, dagLayer = -1)
-            log.log(&"  PASS  {g.name} ({g.id})  ({res.durationMs}ms) [Φ3A-malebolgia]")
-            reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
-                                   category: "PASS", reason: "",
-                                   elapsedMs: res.durationMs,
-                                   failureCategory: fcTransient))
-            reportedGates.incl(g.id)
+proc runLightGateBatch(ctx: var ParallelRunContext; l2Gates: seq[GateConfig];
+                       st: var L2State) =
+  ctx.log.log(&"[GATE-\u{03a6}3A] Malebolgia batch: {st.lightBatch.len} light/medium gate(s)")
+  let batchStart = getTime()
+  let lightBatch = st.lightBatch
+  let runningCount = st.running.len
 
-            for depId in depToGates.getOrDefault(g.id, @[]):
-              remainingDeps[depId] = max(0, remainingDeps.getOrDefault(depId, 1) - 1)
-              if remainingDeps[depId] == 0 and depId in tier1Affected and
-                 depId notin skippedGates and depId notin failedGates:
-                if depId in gateLookup:
-                  readyQueue.add(gateLookup[depId])
+  # A1: exception-safe token accounting. The batch loop restores each light gate's
+  # tokens on the normal path, but an exception mid-loop (memo persist,
+  # logging, report append, or the malebolgia master itself) would leak the tokens
+  # of every unhandled gate in the batch and leave ctxPtr allocations unfreed.
+  # Wrap the whole batch in try/finally so exactly once, on any path, every
+  # not-yet-restored gate is returned and every ctxPtr is deallocated. The
+  # handledLightGates cursor prevents double-restore on the normal path.
+  var handledLightGates = 0
+  var ctxPtrs: seq[ptr L2GateWorkerCtx]
+  try:
+    var batchResults: seq[L2GateWorkerResult]
+    batchResults.setLen(lightBatch.len)
+    var master = createMaster()
+    master.awaitAll:
+      for i, g in lightBatch:
+        let workerCtx = create(L2GateWorkerCtx)
+        workerCtx[] = L2GateWorkerCtx(
+          gate: g,
+          repoRoot: ctx.repoRoot,
+          stagedFiles: ctx.changedFiles,
+          maxJobs: globalThrottledMaxJobs(g.weight.int, runningCount + 1),
+          effectiveTimeoutMs: context.loadGateSla(g.id),
+          stageOrd: ord(ctx.stage),
+          updateBaseline: ctx.updateBaseline)
+        ctxPtrs.add(workerCtx)
+        master.spawn runL2GateWorker(workerCtx) -> batchResults[i]
 
-            var completedSet = initHashSet[string]()
-            completedSet.incl(g.id)
-            let invalidated = findAffectedByArtifacts(artifactTracker, completedSet, l2Gates)
-            for invId in invalidated:
-              if invId notin tier1Affected and invId notin skippedGates and
-                 invId notin failedGates and invId notin reportedGates:
-                tier1Affected.incl(invId)
-                log.log(&"[GATE-ARTIFACT] Invalidated {invId} (subscribes to artifact produced by {g.id})")
-                if invId in gateLookup:
-                  remainingDeps[invId] = 0
-                  readyQueue.add(gateLookup[invId])
-          else:
-            # DEBT#471 value closure: category only + findings mining — the
-            # worker result carries raw stdout, which is never the memo reason.
-            let failCat = classifyFailure(res.exitCode, res.stdout).category
-            memo.persistGateMemo(g, changedFiles, false, repoRoot, epoch, subtreeRoot,
-                            failCat, "", gateOutput = res.stdout)
-            logGate(telemetry, g.id, "fail", res.durationMs.int64 * 1_000_000,
-                    tier = g.tier, dagLayer = -1)
-            if res.stdout.len > 0:
-              memo.writeGateOutputToFile(g.id, res.stdout)
-            log.log(&"  FAIL  {g.name} ({g.id})  ({res.durationMs}ms) [{failCat}] [Φ3A-malebolgia]")
-            reports.add(GateReport(id: g.id, ok: false, exitCode: res.exitCode,
-                                   category: "FAIL", reason: "",
-                                   elapsedMs: res.durationMs,
-                                   failureCategory: failCat))
-            reportedGates.incl(g.id)
-            if analyzer.resolveEffectiveSeverity(g) != gsWarn:
-              failedGates.incl(g.id)
-              allOk = false
+    for i, ctxPtr in ctxPtrs:
+      let res = batchResults[i]
+      let g = lightBatch[i]
+      let subtreeRoot = if ctx.vfs != nil: ctx.vfs.computeSubtreeRoot(g.filesPattern) else: ""
 
-            if analyzer.resolveEffectiveSeverity(g) == gsWarn:
-              for depId in depToGates.getOrDefault(g.id, @[]):
-                remainingDeps[depId] = max(0, remainingDeps.getOrDefault(depId, 1) - 1)
-                if remainingDeps[depId] == 0 and depId in tier1Affected and
-                   depId notin skippedGates and depId notin failedGates:
-                  if depId in gateLookup:
-                    readyQueue.add(gateLookup[depId])
+      if res.ok:
+        memo.persistGateMemo(g, ctx.changedFiles, true, ctx.repoRoot, ctx.epoch, subtreeRoot)
+        logGate(ctx.telemetry, g.id, "pass", res.durationMs.int64 * 1_000_000,
+                tier = g.tier, dagLayer = -1)
+        ctx.log.log(&"  PASS  {g.name} ({g.id})  ({res.durationMs}ms) [\u{03a6}3A-malebolgia]")
+        ctx.reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
+                               category: "PASS", reason: "",
+                               elapsedMs: res.durationMs,
+                               failureCategory: fcTransient))
+        ctx.reportedGates.incl(g.id)
 
-          # Restore the tokens this light (malebolgia) gate consumed while enqueued,
-          # mirroring the heavy subprocess path (availableTokens += rg.allocatedTokens
-          # in the poll loop below). Without this, all tokens are permanently consumed
-          # by the first wave of L2 gates and any later readyQueue gate is re-enqueued
-          # forever (cost > availableTokens) with nothing running -> infinite spin
-          # -> CI step timeout (EXIT=124). FAIL-CLOSED: token accounting only.
-          availableTokens += g.weight.int
-          dealloc(ctxPtr)
-          inc handledLightGates
-      finally:
-        # On any exception path, restore the tokens of light gates not yet handled
-        # in the loop above, and free every worker context allocation. Exactly-once:
-        # the handledLightGates cursor excludes gates already restored at :1178.
-        for idx in handledLightGates ..< lightBatch.len:
-          availableTokens += lightBatch[idx].weight.int
-        for ctxPtr in ctxPtrs:
-          dealloc(ctxPtr)
+        for depId in st.depToGates.getOrDefault(g.id, @[]):
+          st.remainingDeps[depId] = max(0, st.remainingDeps.getOrDefault(depId, 1) - 1)
+          if st.remainingDeps[depId] == 0 and depId in st.tier1Affected and
+             depId notin st.skippedGates and depId notin st.failedGates:
+            if depId in st.gateLookup:
+              st.readyQueue.add(st.gateLookup[depId])
 
-      let batchMs = (getTime() - batchStart).inMilliseconds
-      log.log(&"[GATE-Φ3A] Malebolgia batch completed: {lightBatch.len} gate(s) in {batchMs}ms")
-      lightBatch.setLen(0)
+        var completedSet = initHashSet[string]()
+        completedSet.incl(g.id)
+        let invalidated = findAffectedByArtifacts(st.artifactTracker, completedSet, l2Gates)
+        for invId in invalidated:
+          if invId notin st.tier1Affected and invId notin st.skippedGates and
+             invId notin st.failedGates and invId notin ctx.reportedGates:
+            st.tier1Affected.incl(invId)
+            ctx.log.log(&"[GATE-ARTIFACT] Invalidated {invId} (subscribes to artifact produced by {g.id})")
+            if invId in st.gateLookup:
+              st.remainingDeps[invId] = 0
+              st.readyQueue.add(st.gateLookup[invId])
+      else:
+        # DEBT#471 value closure: category only + findings mining -- the
+        # worker result carries raw stdout, which is never the memo reason.
+        let failCat = classifyFailure(res.exitCode, res.stdout).category
+        memo.persistGateMemo(g, ctx.changedFiles, false, ctx.repoRoot, ctx.epoch, subtreeRoot,
+                        failCat, "", gateOutput = res.stdout)
+        logGate(ctx.telemetry, g.id, "fail", res.durationMs.int64 * 1_000_000,
+                tier = g.tier, dagLayer = -1)
+        if res.stdout.len > 0:
+          memo.writeGateOutputToFile(g.id, res.stdout)
+        ctx.log.log(&"  FAIL  {g.name} ({g.id})  ({res.durationMs}ms) [{failCat}] [\u{03a6}3A-malebolgia]")
+        ctx.reports.add(GateReport(id: g.id, ok: false, exitCode: res.exitCode,
+                               category: "FAIL", reason: "",
+                               elapsedMs: res.durationMs,
+                               failureCategory: failCat))
+        ctx.reportedGates.incl(g.id)
+        if analyzer.resolveEffectiveSeverity(g) != gsWarn:
+          st.failedGates.incl(g.id)
+          st.allOk = false
 
-      if failedGates.len > 0:
-        let prevSkipped = skippedGates
-        skippedGates = propagateFailures(dag, failedGates)
-        for gId in skippedGates:
-          if gId notin prevSkipped and gId notin failedGates and gId in tier1Affected:
-            log.log(&"[GATE-DAG] SKIP (upstream failed): {gId}")
-            reports.add(GateReport(id: gId, ok: false, exitCode: -1,
-                                   category: "SKIPPED",
-                                   reason: "upstream dependency failed", elapsedMs: 0,
-                                   failureCategory: fcTransient))
-            reportedGates.incl(gId)
-        var filteredQueue: seq[GateConfig]
-        for g in readyQueue:
-          if g.id notin skippedGates and g.id notin failedGates:
-            filteredQueue.add(g)
-        readyQueue = filteredQueue
+        if analyzer.resolveEffectiveSeverity(g) == gsWarn:
+          for depId in st.depToGates.getOrDefault(g.id, @[]):
+            st.remainingDeps[depId] = max(0, st.remainingDeps.getOrDefault(depId, 1) - 1)
+            if st.remainingDeps[depId] == 0 and depId in st.tier1Affected and
+               depId notin st.skippedGates and depId notin st.failedGates:
+              if depId in st.gateLookup:
+                st.readyQueue.add(st.gateLookup[depId])
 
-    let prevRunning = running
-    var nextRunning: seq[RunningGate]
-    try:
-      nextRunning = pollL2GatesWithTimeout(running, l2Gates, L2GateTimeoutMs,
-        changedFiles, repoRoot, epoch, telemetry, vfs, journal = journal)[0]
-    except CatchableError:
-      # A1: subprocess-poll infrastructure failure. Every in-flight heavy gate still
-      # holds allocatedTokens that were never returned on the normal completion path
-      # (:1189). Restore them all and fail closed with a distinct structured error —
-      # never leak the tokens and spin the caller, and never mask the infra failure.
-      var held = 0
-      for rg in prevRunning:
-        availableTokens += rg.allocatedTokens
-        held += rg.allocatedTokens
-      log.log(&"SCHEDULER_POLL_FAILURE: pollL2GatesWithTimeout raised; " &
-              &"restored {prevRunning.len} in-flight heavy gate(s) totaling {held} tokens")
-      allOk = false
-      break
+      # Restore the tokens this light (malebolgia) gate consumed while enqueued,
+      # mirroring the heavy subprocess path (availableTokens += rg.allocatedTokens
+      # in the poll loop below). Without this, all tokens are permanently consumed
+      # by the first wave of L2 gates and any later readyQueue gate is re-enqueued
+      # forever (cost > availableTokens) with nothing running -> infinite spin
+      # -> CI step timeout (EXIT=124). FAIL-CLOSED: token accounting only.
+      st.availableTokens += g.weight.int
+      dealloc(ctxPtr)
+      inc handledLightGates
+  finally:
+    # On any exception path, restore the tokens of light gates not yet handled
+    # in the loop above, and free every worker context allocation. Exactly-once:
+    # the handledLightGates cursor excludes gates already restored above.
+    for idx in handledLightGates ..< lightBatch.len:
+      st.availableTokens += lightBatch[idx].weight.int
+    for ctxPtr in ctxPtrs:
+      dealloc(ctxPtr)
 
+  let batchMs = (getTime() - batchStart).inMilliseconds
+  ctx.log.log(&"[GATE-\u{03a6}3A] Malebolgia batch completed: {lightBatch.len} gate(s) in {batchMs}ms")
+  st.lightBatch.setLen(0)
+
+  if st.failedGates.len > 0:
+    let prevSkipped = st.skippedGates
+    st.skippedGates = propagateFailures(st.dag, st.failedGates)
+    for gId in st.skippedGates:
+      if gId notin prevSkipped and gId notin st.failedGates and gId in st.tier1Affected:
+        ctx.log.log(&"[GATE-DAG] SKIP (upstream failed): {gId}")
+        ctx.reports.add(GateReport(id: gId, ok: false, exitCode: -1,
+                               category: "SKIPPED",
+                               reason: "upstream dependency failed", elapsedMs: 0,
+                               failureCategory: fcTransient))
+        ctx.reportedGates.incl(gId)
+    var filteredQueue: seq[GateConfig]
+    for g in st.readyQueue:
+      if g.id notin st.skippedGates and g.id notin st.failedGates:
+        filteredQueue.add(g)
+    st.readyQueue = filteredQueue
+
+proc pollAndAdvanceL2Gates(ctx: var ParallelRunContext; l2Gates: seq[GateConfig];
+                           st: var L2State): bool =
+  let prevRunning = st.running
+  var nextRunning: seq[RunningGate]
+  try:
+    nextRunning = pollL2GatesWithTimeout(st.running, l2Gates, L2GateTimeoutMs,
+      ctx.changedFiles, ctx.repoRoot, ctx.epoch, ctx.telemetry, ctx.vfs, journal = st.journal)[0]
+  except CatchableError:
+    # A1: subprocess-poll infrastructure failure. Every in-flight heavy gate still
+    # holds allocatedTokens that were never returned on the normal completion path.
+    # Restore them all and fail closed with a distinct structured error --
+    # never leak the tokens and spin the caller, and never mask the infra failure.
+    var held = 0
     for rg in prevRunning:
-      var stillActive = false
-      for nr in nextRunning:
-        if nr.gateIdx == rg.gateIdx:
-          stillActive = true
-          break
-      if not stillActive:
-        availableTokens += rg.allocatedTokens
-        let completedId = l2Gates[rg.gateIdx].id
+      st.availableTokens += rg.allocatedTokens
+      held += rg.allocatedTokens
+    ctx.log.log(&"SCHEDULER_POLL_FAILURE: pollL2GatesWithTimeout raised; " &
+            &"restored {prevRunning.len} in-flight heavy gate(s) totaling {held} tokens")
+    st.allOk = false
+    return true
 
-        if journal.isFailed(completedId):
-          let completedGate = l2Gates[rg.gateIdx]
-          if analyzer.resolveEffectiveSeverity(completedGate) == gsWarn:
-            log.log(&"[GATE-DAG] WARN (non-blocking): {completedGate.name} ({completedId})")
-          else:
-            failedGates.incl(completedId)
-            allOk = false
+  for rg in prevRunning:
+    var stillActive = false
+    for nr in nextRunning:
+      if nr.gateIdx == rg.gateIdx:
+        stillActive = true
+        break
+    if not stillActive:
+      st.availableTokens += rg.allocatedTokens
+      let completedId = l2Gates[rg.gateIdx].id
 
-        for depId in depToGates.getOrDefault(completedId, @[]):
-          remainingDeps[depId] = max(0, remainingDeps.getOrDefault(depId, 1) - 1)
-          if remainingDeps[depId] == 0 and depId in tier1Affected and
-             depId notin skippedGates and depId notin failedGates:
-            if depId in gateLookup:
-              readyQueue.add(gateLookup[depId])
+      if st.journal.isFailed(completedId):
+        let completedGate = l2Gates[rg.gateIdx]
+        if analyzer.resolveEffectiveSeverity(completedGate) == gsWarn:
+          ctx.log.log(&"[GATE-DAG] WARN (non-blocking): {completedGate.name} ({completedId})")
+        else:
+          st.failedGates.incl(completedId)
+          st.allOk = false
 
-        if completedId notin failedGates:
-          var completedSet = initHashSet[string]()
-          completedSet.incl(completedId)
-          let invalidated = findAffectedByArtifacts(artifactTracker, completedSet, l2Gates)
-          for invId in invalidated:
-            if invId notin tier1Affected and invId notin skippedGates and
-               invId notin failedGates and invId notin reportedGates:
-              tier1Affected.incl(invId)
-              log.log(&"[GATE-ARTIFACT] Invalidated {invId} (subscribes to artifact produced by {completedId})")
-              if invId in gateLookup:
-                remainingDeps[invId] = 0
-                readyQueue.add(gateLookup[invId])
+      for depId in st.depToGates.getOrDefault(completedId, @[]):
+        st.remainingDeps[depId] = max(0, st.remainingDeps.getOrDefault(depId, 1) - 1)
+        if st.remainingDeps[depId] == 0 and depId in st.tier1Affected and
+           depId notin st.skippedGates and depId notin st.failedGates:
+          if depId in st.gateLookup:
+            st.readyQueue.add(st.gateLookup[depId])
 
-    if failedGates.len > 0:
-      let prevSkipped = skippedGates
-      skippedGates = propagateFailures(dag, failedGates)
-      for gId in skippedGates:
-        if gId notin prevSkipped and gId notin failedGates and gId in tier1Affected:
-          log.log(&"[GATE-DAG] SKIP (upstream failed): {gId}")
-          reports.add(GateReport(id: gId, ok: false, exitCode: -1,
-                                 category: "SKIPPED",
-                                 reason: "upstream dependency failed", elapsedMs: 0,
-                                 failureCategory: fcTransient))
-          reportedGates.incl(gId)
-      var filteredQueue: seq[GateConfig]
-      for g in readyQueue:
-        if g.id notin skippedGates and g.id notin failedGates:
-          filteredQueue.add(g)
-      readyQueue = filteredQueue
+      if completedId notin st.failedGates:
+        var completedSet = initHashSet[string]()
+        completedSet.incl(completedId)
+        let invalidated = findAffectedByArtifacts(st.artifactTracker, completedSet, l2Gates)
+        for invId in invalidated:
+          if invId notin st.tier1Affected and invId notin st.skippedGates and
+             invId notin st.failedGates and invId notin ctx.reportedGates:
+            st.tier1Affected.incl(invId)
+            ctx.log.log(&"[GATE-ARTIFACT] Invalidated {invId} (subscribes to artifact produced by {completedId})")
+            if invId in st.gateLookup:
+              st.remainingDeps[invId] = 0
+              st.readyQueue.add(st.gateLookup[invId])
 
-    readyQueue.sort(proc(a, b: GateConfig): int =
-      cmp(critPath.getOrDefault(b.id, 0), critPath.getOrDefault(a.id, 0)))
+  if st.failedGates.len > 0:
+    let prevSkipped = st.skippedGates
+    st.skippedGates = propagateFailures(st.dag, st.failedGates)
+    for gId in st.skippedGates:
+      if gId notin prevSkipped and gId notin st.failedGates and gId in st.tier1Affected:
+        ctx.log.log(&"[GATE-DAG] SKIP (upstream failed): {gId}")
+        ctx.reports.add(GateReport(id: gId, ok: false, exitCode: -1,
+                               category: "SKIPPED",
+                               reason: "upstream dependency failed", elapsedMs: 0,
+                               failureCategory: fcTransient))
+        ctx.reportedGates.incl(gId)
+    var filteredQueue: seq[GateConfig]
+    for g in st.readyQueue:
+      if g.id notin st.skippedGates and g.id notin st.failedGates:
+        filteredQueue.add(g)
+    st.readyQueue = filteredQueue
 
-    running = nextRunning
-    if running.len > 0 and readyQueue.len > 0:
-      sleep(10)
+  let critPath = st.critPath
+  st.readyQueue.sort(proc(a, b: GateConfig): int =
+    cmp(critPath.getOrDefault(b.id, 0), critPath.getOrDefault(a.id, 0)))
 
+  st.running = nextRunning
+  if st.running.len > 0 and st.readyQueue.len > 0:
+    sleep(10)
+  false
+
+proc finalizeL2Run(ctx: var ParallelRunContext; l2Gates: seq[GateConfig];
+                   st: var L2State): bool =
   garbageCollectOldEpochs()
-  flushFileHashCache(repoRoot)
+  flushFileHashCache(ctx.repoRoot)
   memo.gcVerificationReceipts()
 
   for g in l2Gates:
-    if g.id in tier1Affected and g.id notin reportedGates:
-      let rec = journal.entries.getOrDefault(g.id)
-      if g.id in failedGates:
-        reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
+    if g.id in st.tier1Affected and g.id notin ctx.reportedGates:
+      let rec = st.journal.entries.getOrDefault(g.id)
+      if g.id in st.failedGates:
+        ctx.reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
                                category: "FAIL", reason: rec.failReason,
                                elapsedMs: rec.elapsedMs,
                                failureCategory: rec.failCategory))
-      elif g.id in skippedGates:
-        reports.add(GateReport(id: g.id, ok: false, exitCode: -1,
+      elif g.id in st.skippedGates:
+        ctx.reports.add(GateReport(id: g.id, ok: false, exitCode: -1,
                                category: "SKIPPED",
                                reason: "downstream dependency failed", elapsedMs: 0,
                                failureCategory: fcTransient))
-        logGate(telemetry, g.id, "skip", 0, tier = g.tier)
+        logGate(ctx.telemetry, g.id, "skip", 0, tier = g.tier)
       elif rec.status == grsSuccess:
-        reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
+        ctx.reports.add(GateReport(id: g.id, ok: true, exitCode: 0,
                                category: "PASS", reason: "",
                                elapsedMs: rec.elapsedMs,
                                failureCategory: fcTransient))
       else:
-        logError("", &"[GATE] UNKNOWN STATUS for gate {g.id} — category not recognized; reporting as FAIL per §0.9")
-        reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
+        logError("", &"[GATE] UNKNOWN STATUS for gate {g.id} \u{2014} category not recognized; reporting as FAIL per \u{00a7}0.9")
+        ctx.reports.add(GateReport(id: g.id, ok: false, exitCode: 1,
                                 category: "FAIL_UNKNOWN_STATUS",
                                 reason: "status category not recognized",
                                 elapsedMs: 0, failureCategory: fcUnknown))
-        allOk = false
-      reportedGates.incl(g.id)
+        st.allOk = false
+      ctx.reportedGates.incl(g.id)
 
-  log.flushSummary()
-  flushToDisk(telemetry)
-  printDiagnosticMatrix(reports)
-  # writeTreeReceipt removed — verification receipt system deleted
+  ctx.log.flushSummary()
+  flushToDisk(ctx.telemetry)
+  printDiagnosticMatrix(ctx.reports)
+  # writeTreeReceipt removed -- verification receipt system deleted
 
-  writeAttestationReport()
+  writeAttestationReport(ctx.stageName, ctx.snap, ctx.reports, ctx.repoRoot)
 
-  if allOk:
+  if st.allOk:
     try:
-      let transHash = computeTransitiveHash(repoRoot)
+      let transHash = computeTransitiveHash(ctx.repoRoot)
       if transHash.len > 0:
         var gateResults: Table[string, bool]
-        for r in reports:
+        for r in ctx.reports:
           gateResults[r.id] = r.ok
-        let buildEnvHash = computeBuildEnvHash(repoRoot)
+        let buildEnvHash = computeBuildEnvHash(ctx.repoRoot)
         let entry = CasEntry(
           transitiveHash: transHash,
           artifacts: @["bin/axiom"],
@@ -1405,11 +1414,94 @@ proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
           buildEnvHash: buildEnvHash
         )
         persistCas(entry)
-        log.log(&"[GATE-CAS] Persisted CAS entry: transitiveHash={transHash[0..15]}... ({reports.len} gates)")
+        ctx.log.log(&"[GATE-CAS] Persisted CAS entry: transitiveHash={transHash[0..15]}... ({ctx.reports.len} gates)")
     except CatchableError:
       discard  # axiom:best-effort(ioboundary catch)
 
-  allOk
+  st.allOk
+
+proc runAllGatesParallel*(stage: GateStage; repoRoot: string;
+                           maxJobs: int; epoch: int;
+                           pushRefs: seq[PushRef] = @[];
+                           forCommit: bool = false;
+                           updateBaseline: bool = false): bool {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffect, RootEffect].} =
+  var ctx = ParallelRunContext(
+    stage: stage, repoRoot: repoRoot, maxJobs: maxJobs, epoch: epoch,
+    pushRefs: pushRefs, forCommit: forCommit, updateBaseline: updateBaseline)
+  ctx.reports = @[]
+  ctx.reportedGates = initHashSet[string]()
+  ctx.log = analyzer.initOrchestratorLog()
+
+  ctx.snap = newGitSnapshot()
+  # Deterministic change-set: a real commit operates on staged files, while a
+  # --dry-run inspects the unstaged working tree (what would be committed next).
+  ctx.changedFiles = if forCommit: ctx.snap.stagedFiles else: ctx.snap.unstagedFiles
+  ctx.stageName =
+    if stage == gsPreCommit: "pre-commit"
+    elif stage == gsPrePush: "pre-push"
+    elif stage == gsManual: "manual"
+    else: "ci"
+  ctx.telemetry = initTelemetry(initContext(ctx.stageName, ctx.changedFiles.len, epoch))
+  ctx.log.log(&"[GATE] HEAD: {ctx.snap.headShort()}  staged: {ctx.snap.stagedFiles.len}  unstaged: {ctx.snap.unstagedFiles.len}")
+
+  if not isDaemonRunning(repoRoot):
+    discard startDaemon(repoRoot)
+
+  var salsaDb = initSalsaMemoDb()
+  var symbolRegistry = initSymbolRegistry()
+  internAndTrackChanges(repoRoot, ctx.changedFiles, salsaDb, symbolRegistry, ctx.log)
+  context.setSalsaDbPtr(addr salsaDb)
+  defer: context.setSalsaDbPtr(nil)
+  ctx.log.log(&"[SALSA] Initialized: {salsaDb.nodes.len} entries, " &
+          &"{salsaDb.dependents.len} dependency edges")
+
+  initFileHashCache(repoRoot)
+
+  ctx.vfs = getOrBuildVfs(repoRoot)
+  ctx.log.log(&"[GATE] Merkle VFS: {ctx.vfs.fileCount()} files indexed, root={ctx.vfs.vfsRootHash()[0..15]}...")
+
+  let ruleHashHex = loadRuleHashHex(repoRoot)
+  let sel = selectGatesForRun(stage, repoRoot, ctx.changedFiles, epoch, ruleHashHex,
+                              ctx.snap.head, ctx.log)
+
+  if sel.active.len == 0:
+    ctx.log.log("[GATE] No applicable gates for stage " & $stage)
+    writeAttestationReport(ctx.stageName, ctx.snap, ctx.reports, repoRoot)
+    return true
+
+  ctx.log.log(&"[GATE] Running {sel.active.len} gate(s) \u{2014} L1={sel.l1Gates.len} sequential, L2={sel.l2Gates.len} parallel (maxJobs={maxJobs})...")
+
+  if not runL1Gates(ctx, sel.l1Gates):
+    return false
+
+  if sel.l2Gates.len == 0:
+    ctx.log.flushSummary()
+    printDiagnosticMatrix(ctx.reports)
+    writeAttestationReport(ctx.stageName, ctx.snap, ctx.reports, repoRoot)
+    return true
+
+  let planRes = prepareL2Plan(ctx, sel.l2Gates)
+  if not planRes.proceed:
+    return true
+
+  var st = planRes.st
+  initL2Scheduler(ctx, sel.l2Gates, st)
+
+  while st.readyQueue.len > 0 or st.running.len > 0:
+    let dispatchRes = dispatchReadyL2Gates(ctx, st)
+    if dispatchRes.breakOuter:
+      break
+
+    if st.running.len == 0 and st.readyQueue.len == 0 and st.lightBatch.len == 0:
+      break
+
+    if st.lightBatch.len > 0:
+      runLightGateBatch(ctx, sel.l2Gates, st)
+
+    if pollAndAdvanceL2Gates(ctx, sel.l2Gates, st):
+      break
+
+  finalizeL2Run(ctx, sel.l2Gates, st)
 
 # ---------------------------------------------------------------------------
 # Exported entry points for gate_hook.nim
