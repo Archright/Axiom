@@ -296,10 +296,27 @@ gh api repos/Archright/Axiom/rulesets/27525972 --jq '{name,bypass:(.bypass_actor
 # => {"name":"main-admission","bypass":0}
 ```
 
-Both rulesets are `active` with an empty bypass list. Required contexts are
-unchanged: 6 on `main` (admission-check, bsec-integrity,
+Both rulesets were `active` with an empty bypass list. Required contexts were
+6 on `main` (admission-check, bsec-integrity,
 generation-acceptance, axiom-operational-slice, publication-integrity,
 readiness-verdict) and 1 on `main-admission`.
+
+**Current state (2026-12-23)**: the strictly redundant `main-admission`
+ruleset `27525972` (required only `admission-check` from `5795152`) was
+removed while the merge queue was empty. Effective `refs/heads/main` rules now
+come only from ruleset `27097366`, which stays active with an empty bypass list
+and enforces deletion, non_fast_forward, pull_request,
+required_status_checks, and merge_queue. The pull_request policy keeps zero
+required approvals, no code-owner review requirement, and merge as the only
+allowed method. The required checks are seven contexts: `admission-check` from
+App `5795152`, plus `bsec-integrity`, `generation-acceptance`,
+`axiom-operational-slice`, `publication-integrity`, `readiness-verdict`, and
+`verify-trusted-writer-set` from Actions `15368`. The merge queue keeps
+`ALLGREEN` grouping with `max_entries_to_build: 1`, `max_entries_to_merge: 1`,
+`min_entries_to_merge: 1`, `MERGE`, and a 120-minute timeout.
+A GET of `repos/Archright/Axiom/rulesets/27525972` now returns 404. The
+pre-change snapshot is preserved at
+`docs/evidence/one_authority_precompile_and_ruleset_2026-12-23.md`.
 
 **Open residual: #360 acceptance item 1.** The negative test (a `PUT
 /repos/Archright/Axiom/rulesets/{id}` returning 403/404) has NOT been observed.
