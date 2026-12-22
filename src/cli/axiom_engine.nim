@@ -7129,9 +7129,7 @@ proc checkFrontierEligibility(
   classifyExternalCandidate(fnName, modulePath, subjectResolver, prepared.census,
     sourceRoot)
 
-proc attachPreHydratedEligibility(prepared: var PreparedRun)
-    {.raises: [Exception], axiomEffect: IOEffect,
-      tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+func attachPreHydratedEligibility(prepared: var PreparedRun) {.raises: [].} =
   ## Admit verified pre-hydrated reuse rows as proof candidates.
   if prepared.preHydratedReuseRows.len > 0:
     var eligibilityObj = prepared.reportJson{"eligibility"}

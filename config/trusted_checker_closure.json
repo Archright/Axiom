@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c2067a5afd0a07f29f3d811006172f9483663a93"
+      "sha": "5bf667dbbb7e0914c971af94daf3e84c92185e5f"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b7ea7618251d2e7a42aaa1f06a6e9fa073c04eeb"
+      "sha": "211064d5caa96d1b97847067b3a2465d1cbf1125"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -314,7 +314,7 @@
     "src/cli/upstream_report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bd083f1fa0e2873e37f037b53ff78ec173339642"
+      "sha": "9762de56823182bea26f94deea46b962344d33d6"
     },
     "src/cli/vacuity_classifier.nim": {
       "mode": "100644",
@@ -3564,7 +3564,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8d17bddb23df0004c9707e6d7002f6e1da86e497"
+      "sha": "22b24b13a5d8027f93d847e8409f0ba49090e873"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
