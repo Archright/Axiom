@@ -5,111 +5,29 @@
 
 import core/trusted/axiom_pragmas_lite
 import compiler/[ast, idents]
-import std/[options, tables, strutils, sets]
-
-# ── PNode kind sets (NKind enum values confirmed working in Nim 2.2.10) ────
-const
-  ProcDefKinds* = {nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef,
-                   nkConverterDef, nkMacroDef, nkTemplateDef}
-  DeclarationSectionKinds* = {nkVarSection, nkLetSection, nkConstSection, nkTypeSection}
+import std/[options, strutils, sets]
+import core/parser_utils
+import core/ast_kernel
+export ProcDefKinds, DeclarationSectionKinds
+export FunctionNodeIndex, FunctionDef
+export findNodesP, findFirstNodeP, childElements
+export pNodeText, innerText, nodeText
+export lineStartOffsets, sourceSlice
+export isPNodeElement, pNodeTag
+export findFunctionNodeP, indexFunctionNodesP
+export buildFunctionNodeIndexP, findIndexedFunctionNodeP
+export findFunctionNode, extractFunctionDefsFromAstP
+export collectCallIdentifiersP, collectDotExpressionsP
+export collectAssertConditionsP, collectIfConditionsP
+export assignmentLhsP, collectLocalVariablesP
 
 # ── PNode recursive search ────────────────────────────────────────
 
-func findNodesP*(root: PNode; testKind: set[TNodeKind]): seq[PNode] =
-  ## Recursively collect all descendant nodes matching given NKind set.
-  if root.isNil: return
-  if root.kind in testKind:
-    result.add(root)
-  if not root.isNil:
-    for child in root:
-      if not child.isNil:
-        result.add(findNodesP(child, testKind))
-
-func findFirstNodeP*(root: PNode; testKind: set[TNodeKind]): Option[PNode]  {.axiomDecision.} =
-  ## Find first descendant matching given NKind set (depth-first).
-  if root.isNil: return none(PNode)
-  if root.kind in testKind:
-    return some(root)
-  if not root.isNil:
-    for child in root:
-      if not child.isNil:
-        let found = findFirstNodeP(child, testKind)
-        if found.isSome:
-          return found
-  none(PNode)
-
 # ── PNode child elements ────────────────────────────────────────
-
-func childElements*(node: PNode): seq[PNode] =
-  ## Return non-nil children of a PNode (PNode equivalent of nav.childElements).
-  result = @[]
-  if node.isNil: return
-  for i in 0 ..< node.len:
-    if not node[i].isNil:
-      result.add(node[i])
 
 # ── PNode nodeText helpers ────────────────────────────────────────
 
-func pNodeText*(node: PNode): string =
-  ## Extract text content from a PNode (compat with legacy XmlNode.nodeText).
-  if node.isNil: return ""
-  case node.kind
-  of nkIdent:
-    result = node.ident.s
-  of nkSym:
-    result = node.sym.name.s
-  of nkStrLit, nkTripleStrLit:
-    result = node.strVal
-  of nkCharLit:
-    # Char literals store their codepoint in intVal, not strVal (TNode layout).
-    result = $chr(int(node.intVal))
-  of nkIntLit, nkInt8Lit, nkInt16Lit, nkInt32Lit, nkInt64Lit, nkUIntLit, nkUInt8Lit, nkUInt16Lit, nkUInt32Lit, nkUInt64Lit:
-    result = $node.intVal
-  of nkFloatLit, nkFloat32Lit, nkFloat64Lit, nkFloat128Lit:
-    result = $node.floatVal
-  else:
-    # Leaf/literal nodes have no children — iterating sons raises Defect.
-    if node.kind in {nkIntLit, nkInt8Lit, nkInt16Lit, nkInt32Lit, nkInt64Lit,
-                       nkUIntLit, nkUInt8Lit, nkUInt16Lit, nkUInt32Lit, nkUInt64Lit,
-                       nkFloatLit, nkFloat32Lit, nkFloat64Lit, nkFloat128Lit,
-                       nkStrLit, nkTripleStrLit, nkCharLit, nkNilLit, nkCommentStmt,
-                       nkNone}:
-      discard
-    else:
-      for child in node:
-        if not child.isNil:
-          result.add(pNodeText(child))
-
-func innerText*(node: PNode): string =
-  pNodeText(node)
-
-## PNode-compatible nodeText overload (compat with legacy XmlNode API)
-func nodeText*(node: PNode): string =
-  pNodeText(node)
-
 # ── PNode line offset table ────────────────────────────────────────
-
-func lineStartOffsets*(s: string): seq[int] {.raises: [].} =
-  result.add(0)
-  var i = 0
-  while i < s.len:
-    if s[i] == '\n':
-      result.add(i + 1)
-    inc i
-
-func sourceSlice*(sourceCode: string; srow, scol, erow, ecol: int): Option[string] {.raises: [], axiomDecision.} =
-  if srow < 0 or scol < 0 or erow < 0 or ecol < 0:
-    return none(string)
-  let offsets = lineStartOffsets(sourceCode)
-  if srow >= offsets.len or erow >= offsets.len:
-    return none(string)
-  let startOffset = offsets[srow] + scol
-  let endOffset = min(offsets[erow] + ecol, sourceCode.len)
-  if endOffset <= startOffset:
-    return none(string)
-  some(sourceCode[startOffset ..< endOffset])
-
-# ── PNode field access helpers ────────────────────────────────────
 
 func nodeFieldP*(node: PNode; fieldName: string): Option[PNode]  {.axiomDecision.} =
   ## Find child node by field name pattern.
@@ -145,76 +63,7 @@ func nodeFieldP*(node: PNode; fieldName: string): Option[PNode]  {.axiomDecision
 
 # ── PNode declaration name resolution ─────────────────────────────
 
-func declarationNameP(declNameNode: PNode): string =
-  ## Resolve a declaration's own name from its name node (`declNode[0]`).
-  ## An exported declaration wraps the name: `proc foo*()` carries
-  ## `nkPostfix(nkIdent"*", nkIdent"foo")` (docs/spec/nim_ast_node_shape_quirks
-  ## .md Q1), so `findFirstNodeP` returns the marker `"*"`, not the name.
-  ## Unwrapping to the last nkIdent son keeps working if a declaration gains
-  ## another wrapping form. Same rule as procNameFromDeclNode in
-  ## symbol_graph/global_symbol_graph_builder_part2.nim and extractName in
-  ## gate/nimtry/nimtry_extract_part1.nim; neither is reachable from here (the
-  ## first imports this module, the second is the gate layer), so the predicate
-  ## lives once, in this file.
-  if declNameNode.isNil: return ""
-  var nameNode: PNode
-  if declNameNode.kind == nkPostfix:
-    if declNameNode.len < 2: return ""
-    for identNode in findNodesP(declNameNode, {nkIdent}):
-      nameNode = identNode
-  else:
-    let nameNodeOpt = findFirstNodeP(declNameNode, {nkIdent})
-    if nameNodeOpt.isNone: return ""
-    nameNode = nameNodeOpt.get
-  if nameNode.isNil: return ""
-  if nameNode.kind == nkIdent:
-    result = nameNode.ident.s
-  elif nameNode.kind == nkSym:
-    result = nameNode.sym.name.s
-
 # ── PNode function discovery ──────────────────────────────────────
-
-func findFunctionNodeP*(ast: PNode; functionName: string): Option[PNode]  {.axiomDecision.} =
-  if ast.isNil: return none(PNode)
-  let target = functionName.strip().toLowerAscii()
-  for node in findNodesP(ast, ProcDefKinds):
-    if node.len > 0 and not node[0].isNil:
-      if declarationNameP(node[0]).strip().toLowerAscii() == target:
-        return some(node)
-  none(PNode)
-
-func indexFunctionNodesP*(ast: PNode): Table[string, PNode] =
-  if ast.isNil: return
-  for node in findNodesP(ast, ProcDefKinds):
-    if node.len > 0 and not node[0].isNil:
-      let nm = declarationNameP(node[0])
-      if nm.len > 0:
-        result[nm] = node
-
-type FunctionNodeIndex* = Table[string, PNode]
-  ## Case-folded declaration-name → ProcDef node. Built once per module; callers
-  ## that resolve many names in the same AST look up in O(1) instead of
-  ## re-walking every ProcDef per name.
-
-func buildFunctionNodeIndexP*(ast: PNode): FunctionNodeIndex =
-  ## Build the lookup `findIndexedFunctionNodeP` consumes. The key is the same
-  ## `strip().toLowerAscii()` form `findFunctionNodeP` compares against, so the
-  ## two resolve identically; later duplicates win exactly as they do in the
-  ## linear scan's `return some(node)` order.
-  if ast.isNil: return
-  for node in findNodesP(ast, ProcDefKinds):
-    if node.len > 0 and not node[0].isNil:
-      let nm = declarationNameP(node[0]).strip().toLowerAscii()
-      if nm.len > 0:
-        result[nm] = node
-
-func findIndexedFunctionNodeP*(index: FunctionNodeIndex; functionName: string): Option[PNode] =
-  ## O(1) counterpart of `findFunctionNodeP` over a prebuilt index.
-  let target = functionName.strip().toLowerAscii()
-  if target.len == 0: return none(PNode)
-  let node = index.getOrDefault(target)
-  if node.isNil: return none(PNode)
-  some(node)
 
 # ── PNode predicate helpers ───────────────────────────────────────
 
@@ -256,35 +105,6 @@ func hasInfixOperatorP*(ast: PNode; op: string): bool =
 
 # ── PNode extraction helpers ──────────────────────────────────────
 
-type
-  FunctionDef* = object
-    name*: string
-    params*: seq[tuple[name, nimType: string]]
-    returnType*: string
-    bodyNode*: PNode
-
-func extractFunctionDefsFromAstP*(ast: PNode): seq[FunctionDef] =
-  if ast.isNil: return
-  for node in findNodesP(ast, ProcDefKinds):
-    var fd: FunctionDef
-    if node.len > 0 and not node[0].isNil:
-      fd.name = declarationNameP(node[0])
-    if fd.name.len == 0: continue
-    for paramNode in findNodesP(node, {nkIdentDefs}):
-      var paramName = ""
-      var paramType = ""
-      if paramNode.len > 0 and not paramNode[0].isNil:
-        paramName = paramNode[0].ident.s
-      if paramNode.len > 1 and not paramNode[1].isNil:
-        paramType = pNodeText(paramNode[1])
-      if paramName.len > 0:
-        fd.params.add((name: paramName, nimType: paramType))
-    for child in node:
-      if not child.isNil and child.kind in {nkStmtList, nkBlockStmt, nkBlockExpr}:
-        fd.bodyNode = child
-        break
-    result.add(fd)
-
 func extractAssignmentsP*(node: PNode): seq[tuple[varName, expr: string]] =
   if node.isNil: return
   case node.kind
@@ -319,78 +139,6 @@ const
   ]
 
 # ── PNode call identifier collection ────────────────────────────────
-
-func collectCallIdentifiersP*(fnNode: PNode): seq[string] =
-  ## Collect all call identifiers from a PNode (PNode equivalent of legacy XmlNode API).
-  if fnNode.isNil: return
-  for callNode in findNodesP(fnNode, {nkCall}):
-    if callNode.len > 0 and not callNode[0].isNil:
-      let nameNode = callNode[0]
-      if nameNode.kind in {nkIdent, nkSym}:
-        let nm = if nameNode.kind == nkIdent:
-                   nameNode.ident.s
-                 else:
-                   nameNode.sym.name.s
-        if nm.len > 0:
-          result.add(nm)
-  # Also check nkPrefix calls (e.g., `^x`)
-  for prefixNode in findNodesP(fnNode, {nkPrefix}):
-    if prefixNode.len > 0 and not prefixNode[0].isNil:
-      let nameNode = prefixNode[0]
-      if nameNode.kind in {nkIdent, nkSym}:
-        let nm = if nameNode.kind == nkIdent:
-                   nameNode.ident.s
-                 else:
-                   nameNode.sym.name.s
-        if nm.len > 0:
-          result.add(nm)
-
-# ── PNode dot expression collection ────────────────────────────────
-
-func collectDotExpressionsP*(fnNode: PNode): seq[string] =
-  ## Collect base names from dot expressions (a.b.c → "a") (PNode equivalent of legacy XmlNode API).
-  if fnNode.isNil: return
-  for dotNode in findNodesP(fnNode, {nkDotExpr}):
-    if dotNode.len > 0 and not dotNode[0].isNil:
-      let base = dotNode[0]
-      if base.kind == nkIdent:
-        let nm = base.ident.s
-        if nm.len > 0:
-          result.add(nm)
-      elif base.kind == nkDotExpr:
-        # Nested dot expr: a.b.c — get the leftmost base
-        var n = base
-        while n.len > 0 and not n[0].isNil and n[0].kind == nkDotExpr:
-          n = n[0]
-        if n[0].kind == nkIdent:
-          let nm = n[0].ident.s
-          if nm.len > 0:
-            result.add(nm)
-
-# ── PNode assertion/if condition collection (equivalent to pred.nim) ───
-
-func collectAssertConditionsP*(ast: PNode): seq[PNode] =
-  ## Collect all doAssert call nodes from the AST.
-  ## PNode equivalent of legacy XmlNode-based collectAssertConditions in pred.nim.
-  if ast.isNil: return
-  for callNode in findNodesP(ast, {nkCall}):
-    if callNode.len > 0 and not callNode[0].isNil:
-      let funcName = pNodeText(callNode[0])
-      if funcName == "doAssert":
-        result.add(callNode)
-
-func collectIfConditionsP*(ast: PNode): seq[PNode] =
-  ## Collect all if-statement conditions from the AST.
-  ## Handles both nkIfStmt (statement if) and nkIfExpr (inline if).
-  ## PNode equivalent of legacy XmlNode-based collectIfConditions in pred.nim.
-  if ast.isNil: return
-  for ifNode in findNodesP(ast, {nkIfStmt}):
-    for child in ifNode:
-      if child.kind == nkOfBranch and child.len > 0 and not child[0].isNil:
-        result.add(child[0])
-  for ifExpr in findNodesP(ast, {nkIfExpr}):
-    if ifExpr.len > 0 and not ifExpr[0].isNil:
-      result.add(ifExpr[0])
 
 func hasAssignmentToP*(ast: PNode; targetName: string): bool =
   ## Check if AST contains assignment to the given target name.
@@ -446,37 +194,6 @@ func hasRaiseOrQuitP*(ast: PNode): bool =
   for raiseStmt in findNodesP(ast, {nkRaiseStmt}):
     return true
   false
-
-func assignmentLhsP*(assignNode: PNode): Option[PNode]  {.axiomDecision.} =
-  ## Get the left-hand side of an assignment node.
-  ## PNode equivalent of legacy XmlNode-based assignmentLhs in collect.nim.
-  if assignNode.isNil: return none(PNode)
-  case assignNode.kind
-  of nkAsgn:
-    if assignNode.len > 0 and not assignNode[0].isNil:
-      return some(assignNode[0])
-  of nkInfix, nkPrefix, nkPostfix:
-    discard
-  else:
-    if assignNode.len > 0 and not assignNode[0].isNil:
-      return some(assignNode[0])
-  none(PNode)
-
-func collectLocalVariablesP*(fnNode: PNode): HashSet[string] =
-  ## Collect local variable names from declarations, parameters, and loops.
-  ## PNode equivalent of legacy XmlNode-based collectLocalVariables in collect.nim.
-  if fnNode.isNil: return
-  let targetKinds: set[TNodeKind] = {nkIdentDefs, nkVarSection, nkLetSection}
-  for identDef in findNodesP(fnNode, targetKinds):
-    if identDef.len > 0 and identDef[0].kind == nkIdent:
-      result.incl(identDef[0].ident.s)
-  for paramDef in findNodesP(fnNode, {nkIdentDefs}):
-    # Parameter definitions at proc level
-    if paramDef.len > 0 and paramDef[0].kind == nkIdent:
-      result.incl(paramDef[0].ident.s)
-  for forStmt in findNodesP(fnNode, {nkForStmt}):
-    if forStmt.len > 1 and not forStmt[1].isNil and forStmt[1].kind == nkIdent:
-      result.incl(forStmt[1].ident.s)
 
 func collectMutatedResourcesP*(fnNode: PNode; moduleGlobals: HashSet[string]): seq[string] =
   ## Collect names of global variables that are mutated (assigned to) in the function.
@@ -564,17 +281,6 @@ func findFirstNode*(root: PNode; tag: string): Option[PNode]  {.axiomDecision.} 
         return found
   none(PNode)
 
-func findFunctionNode*(ast: PNode; functionName: string): Option[PNode]  {.axiomDecision.} =
-  ## PNode-compatible findFunctionNode (compat with legacy XmlNode API).
-  if ast.isNil: return none(PNode)
-  let target = functionName.strip().toLowerAscii()
-  for node in findNodesP(ast, ProcDefKinds):
-    if node.len > 0 and not node[0].isNil:
-      if declarationNameP(node[0]).strip().toLowerAscii() == target:
-        return some(node)
-  none(PNode)
-
-
 # ── PNode Construction Helpers ──
 
 func newNode*(k: TNodeKind; children: openArray[PNode] = @[]): PNode =
@@ -598,22 +304,4 @@ func newInt64Lit*(v: int64): PNode =
 func newFloat64Lit*(v: float64): PNode =
   result = newNode(nkFloat64Lit)
   result.floatVal = v
-
-
-func isPNodeElement*(node: PNode): bool =
-  ## Check if a PNode represents a structural element (not a leaf value).
-  if node.isNil: return false
-  case node.kind
-  of nkIdent, nkSym, nkStrLit, nkCharLit, nkIntLit, nkInt8Lit, nkInt16Lit, nkInt32Lit, nkInt64Lit,
-     nkUIntLit, nkUInt8Lit, nkUInt16Lit, nkUInt32Lit, nkUInt64Lit,
-     nkFloatLit, nkFloat32Lit, nkFloat64Lit, nkFloat128Lit,
-     nkNilLit, nkEmpty, nkHiddenAddr:
-    return false
-  else:
-    return true
-
-func pNodeTag*(node: PNode): string =
-  ## Get a string representation of a PNode's kind (for tree-sitter compat).
-  if node.isNil: return ""
-  $node.kind
 

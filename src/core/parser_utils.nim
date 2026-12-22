@@ -8,6 +8,7 @@ import core/crypto/hash_kernel
 import core/results
 import core/utils/io_utils
 import std/json
+import std/options
 
 # ── Global thread-local caches ────────────────────────────────────
 var identCache* {.threadvar.}: IdentCache
@@ -187,3 +188,114 @@ proc parseNimRes*(source: string): Result[PNode, string] {.raises: [], axiomDeci
   if ast.isNil:
     return err("Failed to parse Nim source")
   ok(ast)
+
+# ---------------------------------------------------------------------------
+# PNode navigation foundation (moved from core/parsers/pnode_nav.nim)
+# ---------------------------------------------------------------------------
+
+{.push raises: [].}
+# -- PNode kind sets (NKind enum values confirmed working in Nim 2.2.10) ----
+const
+  ProcDefKinds* = {nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef,
+                   nkConverterDef, nkMacroDef, nkTemplateDef}
+  DeclarationSectionKinds* = {nkVarSection, nkLetSection, nkConstSection, nkTypeSection}
+func findNodesP*(root: PNode; testKind: set[TNodeKind]): seq[PNode] =
+  ## Recursively collect all descendant nodes matching given NKind set.
+  if root.isNil: return
+  if root.kind in testKind:
+    result.add(root)
+  if not root.isNil:
+    for child in root:
+      if not child.isNil:
+        result.add(findNodesP(child, testKind))
+func findFirstNodeP*(root: PNode; testKind: set[TNodeKind]): Option[PNode]  {.axiomDecision.} =
+  ## Find first descendant matching given NKind set (depth-first).
+  if root.isNil: return none(PNode)
+  if root.kind in testKind:
+    return some(root)
+  if not root.isNil:
+    for child in root:
+      if not child.isNil:
+        let found = findFirstNodeP(child, testKind)
+        if found.isSome:
+          return found
+  none(PNode)
+func childElements*(node: PNode): seq[PNode] =
+  ## Return non-nil children of a PNode (PNode equivalent of nav.childElements).
+  result = @[]
+  if node.isNil: return
+  for i in 0 ..< node.len:
+    if not node[i].isNil:
+      result.add(node[i])
+func pNodeText*(node: PNode): string =
+  ## Extract text content from a PNode (compat with legacy XmlNode.nodeText).
+  if node.isNil: return ""
+  case node.kind
+  of nkIdent:
+    result = node.ident.s
+  of nkSym:
+    result = node.sym.name.s
+  of nkStrLit, nkTripleStrLit:
+    result = node.strVal
+  of nkCharLit:
+    # Char literals store their codepoint in intVal, not strVal (TNode layout).
+    result = $chr(int(node.intVal))
+  of nkIntLit, nkInt8Lit, nkInt16Lit, nkInt32Lit, nkInt64Lit, nkUIntLit, nkUInt8Lit, nkUInt16Lit, nkUInt32Lit, nkUInt64Lit:
+    result = $node.intVal
+  of nkFloatLit, nkFloat32Lit, nkFloat64Lit, nkFloat128Lit:
+    result = $node.floatVal
+  else:
+    # Leaf/literal nodes have no children - iterating sons raises Defect.
+    if node.kind in {nkIntLit, nkInt8Lit, nkInt16Lit, nkInt32Lit, nkInt64Lit,
+                       nkUIntLit, nkUInt8Lit, nkUInt16Lit, nkUInt32Lit, nkUInt64Lit,
+                       nkFloatLit, nkFloat32Lit, nkFloat64Lit, nkFloat128Lit,
+                       nkStrLit, nkTripleStrLit, nkCharLit, nkNilLit, nkCommentStmt,
+                       nkNone}:
+      discard
+    else:
+      for child in node:
+        if not child.isNil:
+          result.add(pNodeText(child))
+func innerText*(node: PNode): string =
+  pNodeText(node)
+## PNode-compatible nodeText overload (compat with legacy XmlNode API)
+func nodeText*(node: PNode): string =
+  pNodeText(node)
+func lineStartOffsets*(s: string): seq[int] {.raises: [].} =
+  result.add(0)
+  var i = 0
+  while i < s.len:
+    if s[i] == '\n':
+      result.add(i + 1)
+    inc i
+func sourceSlice*(sourceCode: string; srow, scol, erow, ecol: int): Option[string] {.raises: [], axiomDecision.} =
+  if srow < 0 or scol < 0 or erow < 0 or ecol < 0:
+    return none(string)
+  let offsets = lineStartOffsets(sourceCode)
+  if srow >= offsets.len or erow >= offsets.len:
+    return none(string)
+  let startOffset = offsets[srow] + scol
+  let endOffset = min(offsets[erow] + ecol, sourceCode.len)
+  if endOffset <= startOffset:
+    return none(string)
+  some(sourceCode[startOffset ..< endOffset])
+
+# -- PNode field access helpers ------------------------------------
+func isPNodeElement*(node: PNode): bool =
+  ## Check if a PNode represents a structural element (not a leaf value).
+  if node.isNil: return false
+  case node.kind
+  of nkIdent, nkSym, nkStrLit, nkCharLit, nkIntLit, nkInt8Lit, nkInt16Lit, nkInt32Lit, nkInt64Lit,
+     nkUIntLit, nkUInt8Lit, nkUInt16Lit, nkUInt32Lit, nkUInt64Lit,
+     nkFloatLit, nkFloat32Lit, nkFloat64Lit, nkFloat128Lit,
+     nkNilLit, nkEmpty, nkHiddenAddr:
+    return false
+  else:
+    return true
+
+func pNodeTag*(node: PNode): string =
+  ## Get a string representation of a PNode's kind (for tree-sitter compat).
+  if node.isNil: return ""
+  $node.kind
+
+{.pop.}

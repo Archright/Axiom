@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T13:47:50+09:00",
-  "total_violations": 64,
-  "unique_identities": 60,
+  "created": "2026-12-22T14:47:54+09:00",
+  "total_violations": 63,
+  "unique_identities": 59,
   "by_severity": {
-    "warning": 49,
+    "warning": 48,
     "error": 15
   },
   "violations": [
@@ -304,24 +304,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/interfaces/git_operations.nim has 39 exported functions (layer core max 20)"
-    },
-    {
-      "id": "5a520c1049310a1d5830e944c6ffd84a9d1aa53d8fab4bb8d470748fa45da5a8",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/parsers/pnode_nav.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 42.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/parsers/pnode_nav.nim has 42 exported functions (layer core max 20)"
     },
     {
       "id": "19de3bb6cf981ac72cc26756bbbe71f1493d7824d6156db26daafbd0b78df599",
