@@ -38,6 +38,7 @@ import core/crypto/hash_kernel
 import core/parsers/safe_parsers
 import core/results
 import core/trusted/stdlib_shield
+from core/pure/json_parse import pureParseJson
 import core/utils/decision_algebra
 import core/utils/repo_root
 import verification/report_engine
@@ -875,13 +876,13 @@ func extractIssueUrl*(output: string): tuple[number: int; url: string] {.raises:
 func issueNumberFromUrl*(url: string): int {.raises: [].} =
   extractIssueUrl(url).number
 
-proc parseIssueView*(output: string): Result[tuple[number: int; url: string;
+func parseIssueView*(output: string): Result[tuple[number: int; url: string;
     state: string; body: string; createdAt: string], string] {.raises: [].} =
   ## `gh issue view --json number,url,state[,body],createdAt` payload. The
   ## createdAt timestamp is the §6 backfill source for a migrated legacy
   ## receipt's submittedAt (GitHub is the authority for that instant).
   try:
-    let n = parseJson(output)
+    let n = pureParseJson(output)
     if n.isNil or n.kind != JObject:
       return err("issue view payload is not a JSON object")
     ok((n{"number"}.getInt(0), n{"url"}.getStr(""),
@@ -890,11 +891,11 @@ proc parseIssueView*(output: string): Result[tuple[number: int; url: string;
   except CatchableError as e:
     err("unparsable issue view payload: " & e.msg)
 
-proc parseIssueRefList*(output: string): Result[seq[tuple[number: int; url: string]], string] {.raises: [].} =
+func parseIssueRefList*(output: string): Result[seq[tuple[number: int; url: string]], string] {.raises: [].} =
   ## `gh search issues --json number,url` / `gh issue list --json number,url,state`
   ## payload (a JSON array of issue references).
   try:
-    let n = parseJson(output)
+    let n = pureParseJson(output)
     if n.isNil or n.kind != JArray:
       return err("issue list payload is not a JSON array")
     var refs: seq[tuple[number: int; url: string]] = @[]
@@ -904,10 +905,10 @@ proc parseIssueRefList*(output: string): Result[seq[tuple[number: int; url: stri
   except CatchableError as e:
     err("unparsable issue list payload: " & e.msg)
 
-proc decodeGhContentsJson*(output: string): Result[string, string] {.raises: [].} =
+func decodeGhContentsJson*(output: string): Result[string, string] {.raises: [].} =
   ## `gh api repos/<r>/contents/<path>` payload (base64 content) -> file bytes.
   try:
-    let n = parseJson(output)
+    let n = pureParseJson(output)
     if n.isNil or n.kind != JObject:
       return err("contents payload is not a JSON object")
     if n{"encoding"}.getStr("") != "base64":
@@ -1406,7 +1407,7 @@ proc loadSpecOverlay*(repoRoot: string; specRelPath: string): Result[JsonNode, s
   except CatchableError as e:
     err("spec overlay unparsable (fail-closed): " & e.msg)
 
-proc ledgerReceiptPath*(ledgerDir: string; findingKey: string): string {.raises: [].} =
+func ledgerReceiptPath*(ledgerDir: string; findingKey: string): string {.raises: [].} =
   ## §10: the authoritative receipt location — data/upstream_reports/<findingKey>.json.
   joinPath(ledgerDir, findingKey & ".json")
 
@@ -1473,6 +1474,625 @@ proc loadLegacyReceipts*(ledgerDir: string; excludePath: string):
 # Orchestrator
 # ---------------------------------------------------------------------------
 
+type
+  UpstreamAbort = object of CatchableError
+
+  UpstreamRunContext = object
+    cfg: UpstreamRunConfig
+    gh: GhAdapter
+    clock: Clock
+    repoRoot: string
+
+  UpstreamRunState = object
+    outcomes: seq[UpstreamUnitOutcome]
+    preflighted: bool
+    preflightOk: bool
+
+  UpstreamUnitFrame = object
+    unit: ReportableUnit
+    attempts: seq[UpstreamAttempt]
+    facts: OverlayFacts
+    specIrDigest: string
+    resolved: string
+    hasIssues: bool
+    identity: FindingIdentity
+    ledgerPath: string
+    prior: Option[UpstreamReceipt]
+    migratedFromLegacy: bool
+    priorReceipt: UpstreamReceipt
+    priorUnresolved: bool
+    anchors: seq[string]
+
+template upstreamRecordAttempt(frame, ctx: untyped; attemptPhase,
+    attemptOutcome: untyped; attemptCandidateUrl: untyped = "") =
+  frame.attempts.add(UpstreamAttempt(
+    ts: ctx.clock(),
+    phase: attemptPhase,
+    outcome: excerptOf(attemptOutcome),
+    candidateUrl: attemptCandidateUrl))
+
+template upstreamPersistAndRecord(ctx, run, frame: untyped; receipt,
+    ledgerPath, outcomeBlocked, outcomeIssueNumber, outcomeIssueUrl,
+    outcomeDetail: untyped) =
+  block:
+    var detailLine = outcomeDetail
+    var persistError = ""
+    if ctx.cfg.dryRun:
+      detailLine.add(" (dry-run — receipt not persisted)")
+    else:
+      let saved = saveReceiptAtomic(receipt, ledgerPath)
+      if saved.isErr:
+        persistError = saved.error
+        detailLine.add(" (receipt persist failed: " & saved.error & ")")
+    run.outcomes.add(UpstreamUnitOutcome(
+      targetSymbol: frame.unit.targetSymbol,
+      findingKey: receipt.findingKey,
+      status: receipt.status,
+      blockedReason: outcomeBlocked,
+      detail: detailLine,
+      issueNumber: outcomeIssueNumber,
+      issueUrl: outcomeIssueUrl,
+      requestedRepository: receipt.requestedRepository,
+      resolvedRepository: receipt.resolvedRepository))
+    if persistError.len > 0:
+      var issueDesc = ""
+      if receipt.issueNumber > 0 and receipt.issueUrl.len > 0:
+        issueDesc = ", issue " & $receipt.issueNumber & " " & receipt.issueUrl
+      raise newException(UpstreamAbort, "upstream report: receipt persistence FAILED (" &
+        $receipt.status & ", findingKey " & receipt.findingKey &
+        issueDesc & "): " & persistError)
+
+proc upstreamAdmitUnit(ctx: UpstreamRunContext; run: var UpstreamRunState;
+    frame: var UpstreamUnitFrame): bool {.raises: [CatchableError],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # -- findingEvidence gate (section 11: the common four evidence elements are a --
+  # -- reporting precondition; a gated unit performs NO gh call and writes --
+  # -- NOTHING - the state re-derives the gate on every run) --
+  if frame.unit.evidenceMissing:
+    run.outcomes.add(UpstreamUnitOutcome(
+      targetSymbol: frame.unit.targetSymbol,
+      status: ursBlocked,
+      blockedReason: blockedEvidenceMissing,
+      detail: "no findingEvidence block for '" & frame.unit.targetSymbol &
+        "' — the common four evidence elements (bug_verdict_glossary.md " &
+        "§2.2) are a reporting precondition; the counterexample is " &
+        "recorded as empty and READY is unreachable"))
+    return true
+  if frame.unit.normalized.len == 0:
+    run.outcomes.add(UpstreamUnitOutcome(
+      targetSymbol: frame.unit.targetSymbol,
+      status: ursBlocked,
+      blockedReason: blockedEvidenceEmpty,
+      detail: "findingEvidence present but its counterExample lines carry " &
+        "no `input.<key>=<value>` bindings — the common four evidence " &
+        "elements (bug_verdict_glossary.md §2.2) are a reporting " &
+        "precondition; READY is unreachable"))
+    return true
+
+  # -- gh preflight (once; section 2.4 - credentials ONLY via the native gh client) --
+  if not run.preflighted:
+    let pf = ctx.gh("gh auth status")
+    run.preflightOk = classifyGhOutcome(pf.exitCode, pf.output) == gokOk
+    run.preflighted = true
+  if not run.preflightOk:
+    run.outcomes.add(UpstreamUnitOutcome(
+      targetSymbol: frame.unit.targetSymbol,
+      status: ursBlocked,
+      blockedReason: blockedGhAuth,
+      detail: "gh auth preflight failed (gh missing or unauthenticated)"))
+    return true
+
+  # -- spec overlay (committed, repo-local; fail-closed) --
+  let overlayRes = loadSpecOverlay(ctx.repoRoot, frame.unit.specRelPath)
+  if overlayRes.isErr:
+    raise newException(UpstreamAbort, overlayRes.error)
+  frame.facts = extractOverlayFacts(overlayRes.get(), frame.unit)
+  if frame.facts.requestedRepository.len == 0:
+    raise newException(UpstreamAbort, "upstream report: repository not resolvable from spec " &
+      "overlay " & frame.unit.specRelPath & " (fail-closed)")
+  frame.specIrDigest = canonicalSpecIrDigest(frame.facts.clauses)
+
+  # -- resolve the target repository through GitHub (redirect-following) --
+  let repoApi = ctx.gh(ghRepoCmd(frame.facts.requestedRepository))
+  upstreamRecordAttempt(frame, ctx, "resolve-repository", "exit=" & $repoApi.exitCode & " " & repoApi.output)
+  let repoKind = classifyGhOutcome(repoApi.exitCode, repoApi.output)
+  var resolved = ""
+  var hasIssues = true
+  if repoKind == gokOk and repoApi.output.strip().len > 0:
+    try:
+      let repoJson = parseJson(repoApi.output)
+      resolved = repoJson{"full_name"}.getStr("")
+      let hi = repoJson{"has_issues"}
+      if not hi.isNil and hi.kind == JBool:
+        hasIssues = hi.getBool(false)
+    except CatchableError:
+      resolved = ""
+  if resolved.len == 0:
+    let reason =
+      if repoKind == gokOk or blockedReasonFor(repoKind, repoApi.output).len == 0:
+        blockedRepoResolution
+      else:
+        blockedReasonFor(repoKind, repoApi.output)
+    run.outcomes.add(UpstreamUnitOutcome(
+      targetSymbol: frame.unit.targetSymbol,
+      status: ursBlocked,
+      blockedReason: reason,
+      detail: "repository " & frame.facts.requestedRepository &
+        " not resolvable through GitHub",
+      requestedRepository: frame.facts.requestedRepository))
+    return true
+  frame.resolved = resolved
+  frame.hasIssues = hasIssues
+  return false
+
+proc upstreamLoadPrior(ctx: UpstreamRunContext; run: var UpstreamRunState;
+    frame: var UpstreamUnitFrame): bool {.raises: [CatchableError],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # -- findingKey + evidenceDigest (v2 identity; deterministic, section 4) --
+  let findingKey = composeFindingKey(frame.resolved, frame.unit.targetSymbol,
+    frame.facts.specId, frame.facts.ruleId, frame.facts.ruleVersion, frame.specIrDigest)
+  frame.identity = FindingIdentity(
+    findingKey: findingKey,
+    evidenceDigest: composeEvidenceDigest(frame.unit.claimOutcome,
+      frame.unit.machineVerdict, frame.unit.rowStatus, frame.unit.quartetPayloadDigest,
+      frame.unit.machineEstablished, frame.unit.normalized, frame.unit.subjectCommit,
+      frame.unit.subjectBlob))
+  frame.ledgerPath = ledgerReceiptPath(ctx.cfg.ledgerDir, frame.identity.findingKey)
+
+  # -- ledger read (single-writer idempotency; fail-closed) --
+  let existingRes = loadReceipt(frame.ledgerPath)
+  if existingRes.isErr:
+    raise newException(UpstreamAbort, existingRes.error)
+  frame.prior = existingRes.get()
+  frame.migratedFromLegacy = false
+  if frame.prior.isNone:
+    # -- section 6 legacy receipt lookup (v1 migration) --
+    # <findingKey>.json missed: scan the ledger's legacy receipts (file
+    # name = v1 fingerprint) and inherit the evidence of the ONE receipt
+    # whose identity triple (resolved repository + subject + proposition)
+    # matches. The original v1 file stays immutable; the inherited state is
+    # rewritten as a v2 receipt at the authoritative <findingKey>.json.
+    let legacyRes = loadLegacyReceipts(ctx.cfg.ledgerDir, frame.ledgerPath)
+    if legacyRes.isErr:
+      raise newException(UpstreamAbort, "upstream report: legacy receipt scan failed (" &
+        legacyRes.error & ") — fail-closed, no create")
+    var legacyMatches: seq[tuple[path: string; receipt: UpstreamReceipt]] = @[]
+    for entry in legacyRes.get():
+      if legacyReceiptMatchesIdentity(entry.receipt, frame.resolved,
+          frame.unit.targetSymbol, frame.facts.specId, frame.facts.ruleId, frame.facts.ruleVersion,
+          frame.specIrDigest):
+        legacyMatches.add(entry)
+    if legacyMatches.len > 1:
+      # Multiple receipts claim this identity - fail-closed BLOCKED. The
+      # verdict is recorded WITHOUT persisting (a persisted BLOCKED receipt
+      # would fall through to create on a later run); the ambiguity
+      # re-derives every run until the ambiguous legacy files are resolved
+      # by a human (the v1 originals stay immutable).
+      var matchedNames = ""
+      for m in legacyMatches:
+        if matchedNames.len > 0:
+          matchedNames.add(", ")
+        matchedNames.add(extractFilename(m.path))
+      run.outcomes.add(UpstreamUnitOutcome(
+        targetSymbol: frame.unit.targetSymbol,
+        findingKey: frame.identity.findingKey,
+        status: ursBlocked,
+        blockedReason: blockedLegacyAmbiguous,
+        detail: $legacyMatches.len & " legacy receipts match the identity " &
+          "triple (" & matchedNames & ") — migration is ambiguous; " &
+          "resolve the conflicting legacy receipts before reporting " &
+          "(no create, nothing persisted)"))
+      return true
+    if legacyMatches.len == 1:
+      let legacy = legacyMatches[0].receipt
+      upstreamRecordAttempt(frame, ctx, "legacy-migrate", "inherited legacy receipt " &
+        extractFilename(legacyMatches[0].path) &
+        (if legacy.issueNumber > 0: " (issue " & $legacy.issueNumber & " " &
+          legacy.issueUrl & ")" else: "") &
+        (if ctx.cfg.dryRun: " (dry-run — migrated receipt not persisted)"
+         else: ""))
+      var migrated = baseReceipt(frame.unit, frame.facts, frame.identity,
+        frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+      migrated.status = legacy.status
+      carryForwardReceiptEvidence(migrated, legacy)
+      # verdict succession: the receipt records the verdict the original
+      # submission observed - the v1 record wins over the fresh display
+      # projection only as the historical record of that submission.
+      if legacy.propositionVerdict.len > 0:
+        migrated.propositionVerdict = legacy.propositionVerdict
+      if legacy.requirementSourceStatus.len > 0:
+        migrated.requirementSourceStatus = legacy.requirementSourceStatus
+      if legacy.bugAttribution.len > 0:
+        migrated.bugAttribution = legacy.bugAttribution
+      frame.identity.legacyFingerprints = mergeLegacyFingerprints(
+        frame.identity.legacyFingerprints,
+        legacyReceiptFingerprints(legacy, frame.resolved, frame.unit.targetSymbol,
+          frame.facts.specId, frame.facts.ruleId, frame.facts.ruleVersion, frame.specIrDigest))
+      migrated.legacyFingerprints = frame.identity.legacyFingerprints
+      if not ctx.cfg.dryRun:
+        let migratedSaved = saveReceiptAtomic(migrated, frame.ledgerPath)
+        if migratedSaved.isErr:
+          raise newException(UpstreamAbort, "upstream report: legacy migration receipt persist " &
+            "FAILED (" & failedLegacyPersist & ", " & $migrated.status &
+            ", findingKey " & frame.identity.findingKey & "): " &
+            migratedSaved.error)
+      frame.prior = some(migrated)
+      frame.migratedFromLegacy = true
+  # Legacy fingerprints survive every later transition: fold the prior
+  # receipt's record into the identity every receipt in this run is built
+  # from (the section 6 re-linking record is durable, not per-run).
+  if frame.prior.isSome:
+    frame.identity.legacyFingerprints = mergeLegacyFingerprints(
+      frame.identity.legacyFingerprints, frame.prior.get().legacyFingerprints)
+  frame.anchors = identityAnchors(frame.identity.findingKey,
+    frame.identity.legacyFingerprints)
+  frame.priorReceipt = if frame.prior.isSome: frame.prior.get() else: UpstreamReceipt()
+  # A READY receipt in the ledger can only be the pre-create intent (dry-run
+  # never persists, and no other transition persists READY): the process may
+  # have died between the intent save and the create, so its creation state
+  # is unresolved exactly like RR / FAILED(remote-unverifiable).
+  frame.priorUnresolved = frame.prior.isSome and
+    (frame.prior.get().status == ursReady or
+    frame.prior.get().status == ursReconciliationRequired or
+    (frame.prior.get().status == ursFailed and
+      frame.prior.get().blockedReason == failedRemoteUnverifiable))
+  return false
+
+proc upstreamHandlePriorState(ctx: UpstreamRunContext;
+    run: var UpstreamRunState; frame: var UpstreamUnitFrame): bool {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if not frame.hasIssues:
+    if frame.priorUnresolved:
+      # An unresolved creation (RR, or FAILED remote-unverifiable) must not
+      # lose its reconciliation safety while issues are disabled - demoting
+      # it to BLOCKED would let a later has_issues=true run regenerate over
+      # the still-unverified candidate. The state stays
+      # RECONCILIATION_REQUIRED with the attempt evidence carried forward.
+      upstreamRecordAttempt(frame, ctx, "reconcile", "issues disabled while a creation stays unresolved")
+      var recReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+        frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+      recReceipt.status = ursReconciliationRequired
+      recReceipt.attempts = frame.attempts
+      carryForwardReceiptEvidence(recReceipt, frame.priorReceipt)
+      upstreamPersistAndRecord(ctx, run, frame, recReceipt, frame.ledgerPath, "", 0, "",
+        "issues are disabled on " & frame.resolved &
+        " — the unresolved prior creation keeps " & $ursReconciliationRequired &
+        "; create stays forbidden")
+      return true
+    var blockedReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+      frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+    blockedReceipt.status = ursBlocked
+    blockedReceipt.blockedReason = blocked410
+    blockedReceipt.attempts = frame.attempts
+    carryForwardReceiptEvidence(blockedReceipt, frame.priorReceipt)
+    upstreamPersistAndRecord(ctx, run, frame, blockedReceipt, frame.ledgerPath, blocked410, 0, "",
+      "issues are disabled on " & frame.resolved)
+    return true
+
+  if frame.prior.isSome:
+    let receipt = frame.prior.get()
+    if receipt.issueNumber > 0:
+      # The ledger carries a structured issue identity (SUBMITTED,
+      # DUPLICATE, or one carried through a BLOCKED/RR/FAILED transition):
+      # verify it through a DIRECT gh issue view before linking - a search
+      # index is never trusted for an identity we already observed, and a
+      # re-create is forbidden while it cannot be re-verified.
+      let viewRes = ctx.gh(ghIssueViewCmd(receipt.issueNumber, frame.resolved, false))
+      upstreamRecordAttempt(frame, ctx, "verify-ledger-submission",
+        "exit=" & $viewRes.exitCode & " " & viewRes.output)
+      var verified = false
+      var viewCreatedAt = ""
+      if classifyGhOutcome(viewRes.exitCode, viewRes.output) == gokOk:
+        let parsed = parseIssueView(viewRes.output)
+        if parsed.isOk and parsed.get().number == receipt.issueNumber:
+          verified = true
+          viewCreatedAt = parsed.get().createdAt
+      if verified:
+        var dupReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+          frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+        dupReceipt.status = ursDuplicate
+        dupReceipt.issueNumber = receipt.issueNumber
+        dupReceipt.issueUrl = receipt.issueUrl
+        if frame.priorReceipt.submittedAt.len == 0 and viewCreatedAt.len > 0:
+          # section 6: a receipt whose submittedAt was never observed (a migrated
+          # legacy record, or a later recovery of it) backfills from the
+          # GitHub issue's created_at - GitHub is the authority for that
+          # instant; an observation is recorded, never invented.
+          upstreamRecordAttempt(frame, ctx, "legacy-backfill",
+            "submittedAt <- issue created_at " & viewCreatedAt)
+        elif frame.migratedFromLegacy and frame.priorReceipt.submittedAt.len == 0:
+          upstreamRecordAttempt(frame, ctx, "legacy-backfill",
+            "created_at unavailable in the issue view payload — " &
+            "submittedAt stays unset")
+        dupReceipt.attempts = frame.attempts
+        carryForwardReceiptEvidence(dupReceipt, frame.priorReceipt)
+        if dupReceipt.submittedAt.len == 0 and viewCreatedAt.len > 0:
+          dupReceipt.submittedAt = viewCreatedAt
+        upstreamPersistAndRecord(ctx, run, frame, dupReceipt, frame.ledgerPath, "", receipt.issueNumber,
+          receipt.issueUrl, "duplicate of ledger-recorded submission")
+        return true
+      else:
+        var recReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+          frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+        recReceipt.status = ursReconciliationRequired
+        upstreamRecordAttempt(frame, ctx, "reconcile", reconciliationLedgerUnverifiable)
+        if frame.migratedFromLegacy and frame.priorReceipt.submittedAt.len == 0:
+          upstreamRecordAttempt(frame, ctx, "legacy-backfill",
+            "skipped — the ledger issue could not be re-verified (no " &
+            "created_at observation; submittedAt stays unset)")
+        recReceipt.attempts = frame.attempts
+        carryForwardReceiptEvidence(recReceipt, frame.priorReceipt)
+        upstreamPersistAndRecord(ctx, run, frame, recReceipt, frame.ledgerPath, "",
+          0, "", reconciliationLedgerUnverifiable &
+          " — next run must re-query before any re-create")
+        return true
+    elif receipt.status == ursReconciliationRequired or
+        (receipt.status == ursFailed and
+          receipt.blockedReason == failedRemoteUnverifiable):
+      # NEVER blind-retry: recover the recorded candidate first (an
+      # ambiguous create outcome, or a create whose remote verification
+      # failed - both leave a candidateUrl attempt record).
+      var candidateUrl = ""
+      for a in receipt.attempts:
+        if a.candidateUrl.len > 0:
+          candidateUrl = a.candidateUrl
+      if candidateUrl.len > 0:
+        let candidateNumber = issueNumberFromUrl(candidateUrl)
+        if candidateNumber > 0:
+          let viewRes = ctx.gh(ghIssueViewCmd(candidateNumber, frame.resolved, true))
+          upstreamRecordAttempt(frame, ctx, "reconcile-candidate",
+            "exit=" & $viewRes.exitCode & " " & viewRes.output, candidateUrl)
+          if classifyGhOutcome(viewRes.exitCode, viewRes.output) == gokOk:
+            let parsed = parseIssueView(viewRes.output)
+            if parsed.isOk and bodyCarriesIdentity(parsed.get().body, frame.anchors):
+              var dupReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+                frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+              dupReceipt.status = ursDuplicate
+              dupReceipt.issueNumber = parsed.get().number
+              dupReceipt.issueUrl = parsed.get().url
+              dupReceipt.attempts = frame.attempts
+              carryForwardReceiptEvidence(dupReceipt, frame.priorReceipt)
+              upstreamPersistAndRecord(ctx, run, frame, dupReceipt, frame.ledgerPath, "",
+                parsed.get().number, parsed.get().url,
+                "duplicate — recovered from a previous ambiguous attempt")
+              return true
+  return false
+
+proc upstreamDuplicateGate(ctx: UpstreamRunContext;
+    run: var UpstreamRunState; frame: var UpstreamUnitFrame): bool {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # -- mandatory remote duplicate check (ALWAYS before any create) --
+  # The identity anchors (findingKey + every legacy v1 fingerprint) are all
+  # queried - pre-v2 issues embed the reportFingerprint line, so a v2 run
+  # must find them too.
+  var dupUrl = ""
+  var dupNumber = 0
+  var dupCheckBlocked = ""
+  block anchorSearch:
+    for anchor in frame.anchors:
+      for cmd in [ghSearchCmd(frame.resolved, anchor), ghListCmd(frame.resolved, anchor)]:
+        let res = ctx.gh(cmd)
+        upstreamRecordAttempt(frame, ctx, "duplicate-check", "exit=" & $res.exitCode & " " & res.output)
+        let kind = classifyGhOutcome(res.exitCode, res.output)
+        if kind != gokOk:
+          let reason = blockedReasonFor(kind, res.output)
+          dupCheckBlocked = if reason.len > 0: reason else: blockedDupCheck
+          break anchorSearch
+        let refs = parseIssueRefList(res.output)
+        if refs.isErr:
+          dupCheckBlocked = blockedDupCheck
+          break anchorSearch
+        for r in refs.get():
+          if r.url.len > 0 and r.number > 0:
+            dupUrl = r.url
+            dupNumber = r.number
+            break
+        if dupUrl.len > 0:
+          break anchorSearch
+  if dupCheckBlocked.len == 0 and dupNumber > 0:
+    # Confirm the hit actually carries OUR identity before linking.
+    let viewRes = ctx.gh(ghIssueViewCmd(dupNumber, frame.resolved, true))
+    upstreamRecordAttempt(frame, ctx, "duplicate-verify", "exit=" & $viewRes.exitCode & " " & viewRes.output)
+    if classifyGhOutcome(viewRes.exitCode, viewRes.output) == gokOk:
+      let parsed = parseIssueView(viewRes.output)
+      if parsed.isOk and bodyCarriesIdentity(parsed.get().body, frame.anchors):
+        var dupReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+          frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+        dupReceipt.status = ursDuplicate
+        dupReceipt.issueNumber = dupNumber
+        dupReceipt.issueUrl = dupUrl
+        dupReceipt.attempts = frame.attempts
+        carryForwardReceiptEvidence(dupReceipt, frame.priorReceipt)
+        upstreamPersistAndRecord(ctx, run, frame, dupReceipt, frame.ledgerPath, "", dupNumber, dupUrl,
+          "duplicate of an existing upstream issue")
+        return true
+      # a hit without our fingerprint is not ours - keep going
+    else:
+      dupCheckBlocked = blockedDupCheck
+  if dupCheckBlocked.len > 0:
+    if frame.priorUnresolved:
+      # An ambiguous/unverifiable creation is already on record - demoting
+      # it to BLOCKED would bury the candidate recovery input under a
+      # status the next run does not reconcile from. The state stays
+      # RECONCILIATION_REQUIRED with the failed re-query recorded in the
+      # attempt history.
+      upstreamRecordAttempt(frame, ctx, "reconcile", "duplicate check unavailable during reconciliation")
+      var recReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+        frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+      recReceipt.status = ursReconciliationRequired
+      recReceipt.attempts = frame.attempts
+      carryForwardReceiptEvidence(recReceipt, frame.priorReceipt)
+      upstreamPersistAndRecord(ctx, run, frame, recReceipt, frame.ledgerPath, "", 0, "",
+        "duplicate check unavailable during reconciliation — state stays " &
+        $ursReconciliationRequired &
+        " (candidate recovery input preserved); create forbidden")
+      return true
+    var blockedReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+      frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+    blockedReceipt.status = ursBlocked
+    blockedReceipt.blockedReason = dupCheckBlocked
+    blockedReceipt.attempts = frame.attempts
+    carryForwardReceiptEvidence(blockedReceipt, frame.priorReceipt)
+    upstreamPersistAndRecord(ctx, run, frame, blockedReceipt, frame.ledgerPath, dupCheckBlocked, 0, "",
+      "duplicate check unavailable — creating is forbidden (would risk a duplicate)")
+    return true
+
+  if frame.priorUnresolved:
+    # The remote re-query observed no issue carrying our fingerprint: section 5
+    # allows RECONCILIATION_REQUIRED -> SUBMITTED | DUPLICATE only, and a
+    # search index is not authoritative for freshly created issues -
+    # regeneration stays forbidden while the ambiguity is unresolved.
+    upstreamRecordAttempt(frame, ctx, "reconcile", "remote re-query found no confirmed issue")
+    var recReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+      frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+    recReceipt.status = ursReconciliationRequired
+    recReceipt.attempts = frame.attempts
+    carryForwardReceiptEvidence(recReceipt, frame.priorReceipt)
+    upstreamPersistAndRecord(ctx, run, frame, recReceipt, frame.ledgerPath, "", 0, "",
+      "reconciliation unresolved — the remote re-query did not confirm the " &
+      "issue; regeneration is forbidden (state stays " &
+      $ursReconciliationRequired & ")")
+    return true
+  return false
+
+proc upstreamPrepareIssueBodyAndReady(ctx: UpstreamRunContext;
+    frame: var UpstreamUnitFrame): tuple[title, tmpBody: string] {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # -- issue body: mirror the target repo's bug-report template when present --
+  var sections = defaultIssueSections
+  let tplRes = ctx.gh(ghTemplateCmd(frame.resolved))
+  upstreamRecordAttempt(frame, ctx, "fetch-issue-template", "exit=" & $tplRes.exitCode & " " & tplRes.output)
+  if classifyGhOutcome(tplRes.exitCode, tplRes.output) == gokOk:
+    let decoded = decodeGhContentsJson(tplRes.output)
+    if decoded.isOk:
+      let tplSections = extractTemplateSections(decoded.get())
+      if tplSections.len > 0:
+        sections = tplSections
+    # template absent (404) -> default sections: the normal path
+  let title = composeIssueTitle(frame.facts, frame.unit.normalized)
+  let body = composeIssueBody(frame.facts, frame.unit, frame.facts.requestedRepository,
+    frame.resolved, frame.identity, sections)
+  let tmpBody = joinPath(getTempDir(), "axiom-upstream-body-" &
+    frame.identity.findingKey & ".md")
+  try:
+    writeFile(tmpBody, body)
+  except CatchableError as e:
+    raise newException(UpstreamAbort, "upstream report: cannot write issue body tmpfile: " & e.msg)
+  # Persist the READY intent BEFORE the external write - a crash mid-create
+  # still leaves a findingKey-keyed receipt the next run reconciles from.
+  var readyReceipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+    frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+  readyReceipt.attempts = frame.attempts
+  carryForwardReceiptEvidence(readyReceipt, frame.priorReceipt)
+  let readySaved = saveReceiptAtomic(readyReceipt, frame.ledgerPath)
+  if readySaved.isErr:
+    # fail-closed: the READY intent could not be recorded, so the external
+    # write is forbidden - an ambiguous create outcome would leave no
+    # ledger state to reconcile from. (Persisting a FAILED receipt instead
+    # would hit the same broken ledger: report the refusal as a hard error.)
+    upstreamRecordAttempt(frame, ctx, "ready-intent", "receipt persist failed: " & readySaved.error)
+    try:
+      removeFile(tmpBody)
+    except CatchableError:
+      discard  # axiom:best-effort(ioboundary catch)
+    raise newException(UpstreamAbort, "upstream report: READY intent persistence FAILED (" &
+      failedReadyPersist & ", findingKey " & frame.identity.findingKey & "): " &
+      readySaved.error & " — the external create is forbidden (fail-closed)")
+  return (title, tmpBody)
+
+proc upstreamCreateAndClassify(ctx: UpstreamRunContext;
+    frame: var UpstreamUnitFrame; tmpBody, title: string):
+    tuple[receipt: UpstreamReceipt, detail: string] {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # -- the external write --
+  let createRes = ctx.gh(ghCreateCmd(frame.resolved, title, tmpBody))
+  upstreamRecordAttempt(frame, ctx, "create-issue", "exit=" & $createRes.exitCode & " " & createRes.output)
+  try:
+    removeFile(tmpBody)
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+
+  let createKind = classifyGhOutcome(createRes.exitCode, createRes.output)
+  var receipt = baseReceipt(frame.unit, frame.facts, frame.identity,
+    frame.facts.requestedRepository, frame.resolved, frame.specIrDigest)
+  var detail = ""
+  # case-converted: createKind
+  if createKind == gokOk:
+    let found = extractIssueUrl(createRes.output)
+    if found.number > 0:
+      let viewRes = ctx.gh(ghIssueViewCmd(found.number, frame.resolved, false))
+      upstreamRecordAttempt(frame, ctx, "verify-submission", "exit=" & $viewRes.exitCode & " " & viewRes.output,
+        attemptCandidateUrl = found.url)
+      if classifyGhOutcome(viewRes.exitCode, viewRes.output) == gokOk:
+        let parsed = parseIssueView(viewRes.output)
+        if parsed.isOk:
+          receipt.status = ursSubmitted
+          receipt.issueNumber = parsed.get().number
+          receipt.issueUrl = parsed.get().url
+          receipt.submittedAt = ctx.clock()
+          detail = "issue created and verified"
+        else:
+          receipt.status = ursFailed
+          receipt.blockedReason = failedRemoteUnverifiable
+          detail = "failed: " & failedRemoteUnverifiable
+      else:
+        receipt.status = ursFailed
+        receipt.blockedReason = failedRemoteUnverifiable
+        detail = "failed: " & failedRemoteUnverifiable
+    else:
+      # exit 0 without a printed URL: the creation state is unknown.
+      upstreamRecordAttempt(frame, ctx, "create-outcome", "exit=0 without an issue URL — ambiguous")
+      receipt.status = ursReconciliationRequired
+      detail = "creation state unresolved — next run must re-query before re-create"
+  elif createKind in {gokGhMissing, gokAuth}:
+    receipt.status = ursBlocked
+    receipt.blockedReason = blockedGhAuth
+    detail = "blocked: " & blockedGhAuth
+  elif createKind == gokHttp403:
+    let reason = blockedReasonFor(createKind, createRes.output)
+    receipt.status = ursBlocked
+    receipt.blockedReason = reason
+    detail =
+      if reason == blocked403RateLimited:
+        blocked403RateLimitedDetail
+      else:
+        "blocked: " & reason
+  elif createKind == gokHttp404:
+    receipt.status = ursBlocked
+    receipt.blockedReason = blocked404
+    detail = "blocked: " & blocked404
+  elif createKind == gokHttp410:
+    receipt.status = ursBlocked
+    receipt.blockedReason = blocked410
+    detail = "blocked: " & blocked410
+  elif createKind == gokHttp429:
+    # section 8: rate limited (primary/secondary) - a transient restriction in its
+    # own right (the status code is the throttle signal), BLOCKED with the
+    # honest rate-limit reason; no auto-retry.
+    receipt.status = ursBlocked
+    receipt.blockedReason = blocked429
+    detail = blocked429Detail
+  elif createKind == gokRejected:
+    receipt.status = ursFailed
+    receipt.blockedReason = failedConfirmed
+    detail = "failed: " & failedConfirmed
+  elif createKind in {gokTimeout, gokAmbiguous}:
+    # timeout / ambiguous: the creation state is unknown - the NEXT run
+    # must re-query (ledger reconciliation + direct candidate recovery)
+    # before any re-create.
+    let found = extractIssueUrl(createRes.output)
+    upstreamRecordAttempt(frame, ctx, "create-outcome", "exit=" & $createRes.exitCode & " " & createRes.output,
+      attemptCandidateUrl = (if found.number > 0: found.url else: ""))
+    receipt.status = ursReconciliationRequired
+    detail = "creation state unresolved — next run must re-query before re-create"
+  receipt.attempts = frame.attempts
+  carryForwardReceiptEvidence(receipt, frame.priorReceipt)
+  return (receipt, detail)
+
 proc runUpstreamReport*(stateJson: JsonNode; cfg: UpstreamRunConfig; gh: GhAdapter;
     clock: Clock): Result[seq[UpstreamUnitOutcome], string] {.raises: [CatchableError],
     axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -1507,601 +2127,41 @@ proc runUpstreamReport*(stateJson: JsonNode; cfg: UpstreamRunConfig; gh: GhAdapt
     return err("upstream report must be executed within an Axiom repository " &
       "worktree (.axiom_root not found at " & repoRoot & ")")
 
-  var outcomes: seq[UpstreamUnitOutcome] = @[]
-  var preflighted = false
-  var preflightOk = false
-
-  for u in units:
-    var unit = u
-    var attempts: seq[UpstreamAttempt] = @[]
-    proc attempt(phase: string; outcome: string; candidateUrl: string = "") =
-      attempts.add(UpstreamAttempt(
-        ts: clock(),
-        phase: phase,
-        outcome: excerptOf(outcome),
-        candidateUrl: candidateUrl))
-
-    template persistAndRecord(receipt: UpstreamReceipt; ledgerPath: string;
-                              outcomeBlocked: string; outcomeIssueNumber: int;
-                              outcomeIssueUrl: string; outcomeDetail: string) =
-      ## Persist the SSOT receipt, then record the unit outcome truthfully.
-      ## Dry-run records the truthful preview outcome and never writes (and
-      ## never fails for it). A persistence failure expands into a hard error
-      ## carrying the receipt identity (`return` returns from the orchestrator):
-      ## an SSOT write failure is never reported as terminal success.
-      ## (Parameter names avoid the UpstreamUnitOutcome field names — template
-      ## substitution would otherwise rewrite the constructor keys.)
-      var detailLine = outcomeDetail
-      var persistError = ""
-      if cfg.dryRun:
-        detailLine.add(" (dry-run — receipt not persisted)")
-      else:
-        let saved = saveReceiptAtomic(receipt, ledgerPath)
-        if saved.isErr:
-          persistError = saved.error
-          detailLine.add(" (receipt persist failed: " & saved.error & ")")
-      outcomes.add(UpstreamUnitOutcome(
-        targetSymbol: unit.targetSymbol,
-        findingKey: receipt.findingKey,
-        status: receipt.status,
-        blockedReason: outcomeBlocked,
-        detail: detailLine,
-        issueNumber: outcomeIssueNumber,
-        issueUrl: outcomeIssueUrl,
-        requestedRepository: receipt.requestedRepository,
-        resolvedRepository: receipt.resolvedRepository))
-      if persistError.len > 0:
-        var issueDesc = ""
-        if receipt.issueNumber > 0 and receipt.issueUrl.len > 0:
-          issueDesc = ", issue " & $receipt.issueNumber & " " & receipt.issueUrl
-        return err("upstream report: receipt persistence FAILED (" &
-          $receipt.status & ", findingKey " & receipt.findingKey &
-          issueDesc & "): " & persistError)
-
-    # ── findingEvidence gate (§11: the common four evidence elements are a ──
-    # ── reporting precondition; a gated unit performs NO gh call and writes ──
-    # ── NOTHING — the state re-derives the gate on every run) ──
-    if unit.evidenceMissing:
-      outcomes.add(UpstreamUnitOutcome(
-        targetSymbol: unit.targetSymbol,
-        status: ursBlocked,
-        blockedReason: blockedEvidenceMissing,
-        detail: "no findingEvidence block for '" & unit.targetSymbol &
-          "' — the common four evidence elements (bug_verdict_glossary.md " &
-          "§2.2) are a reporting precondition; the counterexample is " &
-          "recorded as empty and READY is unreachable"))
-      continue
-    if unit.normalized.len == 0:
-      outcomes.add(UpstreamUnitOutcome(
-        targetSymbol: unit.targetSymbol,
-        status: ursBlocked,
-        blockedReason: blockedEvidenceEmpty,
-        detail: "findingEvidence present but its counterExample lines carry " &
-          "no `input.<key>=<value>` bindings — the common four evidence " &
-          "elements (bug_verdict_glossary.md §2.2) are a reporting " &
-          "precondition; READY is unreachable"))
-      continue
-
-    # ── gh preflight (once; §2.4 — credentials ONLY via the native gh client) ──
-    if not preflighted:
-      let pf = gh("gh auth status")
-      preflightOk = classifyGhOutcome(pf.exitCode, pf.output) == gokOk
-      preflighted = true
-    if not preflightOk:
-      outcomes.add(UpstreamUnitOutcome(
-        targetSymbol: unit.targetSymbol,
-        status: ursBlocked,
-        blockedReason: blockedGhAuth,
-        detail: "gh auth preflight failed (gh missing or unauthenticated)"))
-      continue
-
-    # ── spec overlay (committed, repo-local; fail-closed) ──
-    let overlayRes = loadSpecOverlay(repoRoot, unit.specRelPath)
-    if overlayRes.isErr:
-      return err(overlayRes.error)
-    let facts = extractOverlayFacts(overlayRes.get(), unit)
-    if facts.requestedRepository.len == 0:
-      return err("upstream report: repository not resolvable from spec " &
-        "overlay " & unit.specRelPath & " (fail-closed)")
-    let specIrDigest = canonicalSpecIrDigest(facts.clauses)
-
-    # ── resolve the target repository through GitHub (redirect-following) ──
-    let repoApi = gh(ghRepoCmd(facts.requestedRepository))
-    attempt("resolve-repository", "exit=" & $repoApi.exitCode & " " & repoApi.output)
-    let repoKind = classifyGhOutcome(repoApi.exitCode, repoApi.output)
-    var resolved = ""
-    var hasIssues = true
-    if repoKind == gokOk and repoApi.output.strip().len > 0:
-      try:
-        let repoJson = parseJson(repoApi.output)
-        resolved = repoJson{"full_name"}.getStr("")
-        let hi = repoJson{"has_issues"}
-        if not hi.isNil and hi.kind == JBool:
-          hasIssues = hi.getBool(false)
-      except CatchableError:
-        resolved = ""
-    if resolved.len == 0:
-      let reason =
-        if repoKind == gokOk or blockedReasonFor(repoKind, repoApi.output).len == 0:
-          blockedRepoResolution
-        else:
-          blockedReasonFor(repoKind, repoApi.output)
-      outcomes.add(UpstreamUnitOutcome(
-        targetSymbol: unit.targetSymbol,
-        status: ursBlocked,
-        blockedReason: reason,
-        detail: "repository " & facts.requestedRepository &
-          " not resolvable through GitHub",
-        requestedRepository: facts.requestedRepository))
-      continue
-    # ── findingKey + evidenceDigest (v2 identity; deterministic, §4) ──
-    let findingKey = composeFindingKey(resolved, unit.targetSymbol,
-      facts.specId, facts.ruleId, facts.ruleVersion, specIrDigest)
-    var identity = FindingIdentity(
-      findingKey: findingKey,
-      evidenceDigest: composeEvidenceDigest(unit.claimOutcome,
-        unit.machineVerdict, unit.rowStatus, unit.quartetPayloadDigest,
-        unit.machineEstablished, unit.normalized, unit.subjectCommit,
-        unit.subjectBlob))
-    let ledgerPath = ledgerReceiptPath(cfg.ledgerDir, identity.findingKey)
-
-    # ── ledger read (single-writer idempotency; fail-closed) ──
-    let existingRes = loadReceipt(ledgerPath)
-    if existingRes.isErr:
-      return err(existingRes.error)
-    var prior = existingRes.get()
-    var migratedFromLegacy = false
-    if prior.isNone:
-      # ── §6 legacy receipt lookup (v1 migration) ──
-      # <findingKey>.json missed: scan the ledger's legacy receipts (file
-      # name = v1 fingerprint) and inherit the evidence of the ONE receipt
-      # whose identity triple (resolved repository + subject + proposition)
-      # matches. The original v1 file stays immutable; the inherited state is
-      # rewritten as a v2 receipt at the authoritative <findingKey>.json.
-      let legacyRes = loadLegacyReceipts(cfg.ledgerDir, ledgerPath)
-      if legacyRes.isErr:
-        return err("upstream report: legacy receipt scan failed (" &
-          legacyRes.error & ") — fail-closed, no create")
-      var legacyMatches: seq[tuple[path: string; receipt: UpstreamReceipt]] = @[]
-      for entry in legacyRes.get():
-        if legacyReceiptMatchesIdentity(entry.receipt, resolved,
-            unit.targetSymbol, facts.specId, facts.ruleId, facts.ruleVersion,
-            specIrDigest):
-          legacyMatches.add(entry)
-      if legacyMatches.len > 1:
-        # Multiple receipts claim this identity — fail-closed BLOCKED. The
-        # verdict is recorded WITHOUT persisting (a persisted BLOCKED receipt
-        # would fall through to create on a later run); the ambiguity
-        # re-derives every run until the ambiguous legacy files are resolved
-        # by a human (the v1 originals stay immutable).
-        var matchedNames = ""
-        for m in legacyMatches:
-          if matchedNames.len > 0:
-            matchedNames.add(", ")
-          matchedNames.add(extractFilename(m.path))
-        outcomes.add(UpstreamUnitOutcome(
-          targetSymbol: unit.targetSymbol,
-          findingKey: identity.findingKey,
-          status: ursBlocked,
-          blockedReason: blockedLegacyAmbiguous,
-          detail: $legacyMatches.len & " legacy receipts match the identity " &
-            "triple (" & matchedNames & ") — migration is ambiguous; " &
-            "resolve the conflicting legacy receipts before reporting " &
-            "(no create, nothing persisted)"))
+  let ctx = UpstreamRunContext(cfg: cfg, gh: gh, clock: clock, repoRoot: repoRoot)
+  var run: UpstreamRunState
+  try:
+    for u in units:
+      var frame = UpstreamUnitFrame(unit: u, hasIssues: true)
+      if upstreamAdmitUnit(ctx, run, frame):
         continue
-      if legacyMatches.len == 1:
-        let legacy = legacyMatches[0].receipt
-        attempt("legacy-migrate", "inherited legacy receipt " &
-          extractFilename(legacyMatches[0].path) &
-          (if legacy.issueNumber > 0: " (issue " & $legacy.issueNumber & " " &
-            legacy.issueUrl & ")" else: "") &
-          (if cfg.dryRun: " (dry-run — migrated receipt not persisted)"
-           else: ""))
-        var migrated = baseReceipt(unit, facts, identity,
-          facts.requestedRepository, resolved, specIrDigest)
-        migrated.status = legacy.status
-        carryForwardReceiptEvidence(migrated, legacy)
-        # verdict succession: the receipt records the verdict the original
-        # submission observed — the v1 record wins over the fresh display
-        # projection only as the historical record of that submission.
-        if legacy.propositionVerdict.len > 0:
-          migrated.propositionVerdict = legacy.propositionVerdict
-        if legacy.requirementSourceStatus.len > 0:
-          migrated.requirementSourceStatus = legacy.requirementSourceStatus
-        if legacy.bugAttribution.len > 0:
-          migrated.bugAttribution = legacy.bugAttribution
-        identity.legacyFingerprints = mergeLegacyFingerprints(
-          identity.legacyFingerprints,
-          legacyReceiptFingerprints(legacy, resolved, unit.targetSymbol,
-            facts.specId, facts.ruleId, facts.ruleVersion, specIrDigest))
-        migrated.legacyFingerprints = identity.legacyFingerprints
-        if not cfg.dryRun:
-          let migratedSaved = saveReceiptAtomic(migrated, ledgerPath)
-          if migratedSaved.isErr:
-            return err("upstream report: legacy migration receipt persist " &
-              "FAILED (" & failedLegacyPersist & ", " & $migrated.status &
-              ", findingKey " & identity.findingKey & "): " &
-              migratedSaved.error)
-        prior = some(migrated)
-        migratedFromLegacy = true
-    # Legacy fingerprints survive every later transition: fold the prior
-    # receipt's record into the identity every receipt in this run is built
-    # from (the §6 re-linking record is durable, not per-run).
-    if prior.isSome:
-      identity.legacyFingerprints = mergeLegacyFingerprints(
-        identity.legacyFingerprints, prior.get().legacyFingerprints)
-    let anchors = identityAnchors(identity.findingKey,
-      identity.legacyFingerprints)
-    let priorReceipt = if prior.isSome: prior.get() else: UpstreamReceipt()
-    # A READY receipt in the ledger can only be the pre-create intent (dry-run
-    # never persists, and no other transition persists READY): the process may
-    # have died between the intent save and the create, so its creation state
-    # is unresolved exactly like RR / FAILED(remote-unverifiable).
-    let priorUnresolved = prior.isSome and
-      (prior.get().status == ursReady or
-      prior.get().status == ursReconciliationRequired or
-      (prior.get().status == ursFailed and
-        prior.get().blockedReason == failedRemoteUnverifiable))
-
-    if not hasIssues:
-      if priorUnresolved:
-        # An unresolved creation (RR, or FAILED remote-unverifiable) must not
-        # lose its reconciliation safety while issues are disabled — demoting
-        # it to BLOCKED would let a later has_issues=true run regenerate over
-        # the still-unverified candidate. The state stays
-        # RECONCILIATION_REQUIRED with the attempt evidence carried forward.
-        attempt("reconcile", "issues disabled while a creation stays unresolved")
-        var recReceipt = baseReceipt(unit, facts, identity,
-          facts.requestedRepository, resolved, specIrDigest)
-        recReceipt.status = ursReconciliationRequired
-        recReceipt.attempts = attempts
-        carryForwardReceiptEvidence(recReceipt, priorReceipt)
-        persistAndRecord(recReceipt, ledgerPath, "", 0, "",
-          "issues are disabled on " & resolved &
-          " — the unresolved prior creation keeps " & $ursReconciliationRequired &
-          "; create stays forbidden")
+      if upstreamLoadPrior(ctx, run, frame):
         continue
-      var blockedReceipt = baseReceipt(unit, facts, identity,
-        facts.requestedRepository, resolved, specIrDigest)
-      blockedReceipt.status = ursBlocked
-      blockedReceipt.blockedReason = blocked410
-      blockedReceipt.attempts = attempts
-      carryForwardReceiptEvidence(blockedReceipt, priorReceipt)
-      persistAndRecord(blockedReceipt, ledgerPath, blocked410, 0, "",
-        "issues are disabled on " & resolved)
-      continue
-
-    var handled = false
-    if prior.isSome:
-      let receipt = prior.get()
-      if receipt.issueNumber > 0:
-        # The ledger carries a structured issue identity (SUBMITTED,
-        # DUPLICATE, or one carried through a BLOCKED/RR/FAILED transition):
-        # verify it through a DIRECT gh issue view before linking — a search
-        # index is never trusted for an identity we already observed, and a
-        # re-create is forbidden while it cannot be re-verified.
-        let viewRes = gh(ghIssueViewCmd(receipt.issueNumber, resolved, false))
-        attempt("verify-ledger-submission",
-          "exit=" & $viewRes.exitCode & " " & viewRes.output)
-        var verified = false
-        var viewCreatedAt = ""
-        if classifyGhOutcome(viewRes.exitCode, viewRes.output) == gokOk:
-          let parsed = parseIssueView(viewRes.output)
-          if parsed.isOk and parsed.get().number == receipt.issueNumber:
-            verified = true
-            viewCreatedAt = parsed.get().createdAt
-        if verified:
-          var dupReceipt = baseReceipt(unit, facts, identity,
-            facts.requestedRepository, resolved, specIrDigest)
-          dupReceipt.status = ursDuplicate
-          dupReceipt.issueNumber = receipt.issueNumber
-          dupReceipt.issueUrl = receipt.issueUrl
-          if priorReceipt.submittedAt.len == 0 and viewCreatedAt.len > 0:
-            # §6: a receipt whose submittedAt was never observed (a migrated
-            # legacy record, or a later recovery of it) backfills from the
-            # GitHub issue's created_at — GitHub is the authority for that
-            # instant; an observation is recorded, never invented.
-            attempt("legacy-backfill",
-              "submittedAt <- issue created_at " & viewCreatedAt)
-          elif migratedFromLegacy and priorReceipt.submittedAt.len == 0:
-            attempt("legacy-backfill",
-              "created_at unavailable in the issue view payload — " &
-              "submittedAt stays unset")
-          dupReceipt.attempts = attempts
-          carryForwardReceiptEvidence(dupReceipt, priorReceipt)
-          if dupReceipt.submittedAt.len == 0 and viewCreatedAt.len > 0:
-            dupReceipt.submittedAt = viewCreatedAt
-          persistAndRecord(dupReceipt, ledgerPath, "", receipt.issueNumber,
-            receipt.issueUrl, "duplicate of ledger-recorded submission")
-          handled = true
-        else:
-          var recReceipt = baseReceipt(unit, facts, identity,
-            facts.requestedRepository, resolved, specIrDigest)
-          recReceipt.status = ursReconciliationRequired
-          attempt("reconcile", reconciliationLedgerUnverifiable)
-          if migratedFromLegacy and priorReceipt.submittedAt.len == 0:
-            attempt("legacy-backfill",
-              "skipped — the ledger issue could not be re-verified (no " &
-              "created_at observation; submittedAt stays unset)")
-          recReceipt.attempts = attempts
-          carryForwardReceiptEvidence(recReceipt, priorReceipt)
-          persistAndRecord(recReceipt, ledgerPath, "",
-            0, "", reconciliationLedgerUnverifiable &
-            " — next run must re-query before any re-create")
-          handled = true
-      elif receipt.status == ursReconciliationRequired or
-          (receipt.status == ursFailed and
-            receipt.blockedReason == failedRemoteUnverifiable):
-        # NEVER blind-retry: recover the recorded candidate first (an
-        # ambiguous create outcome, or a create whose remote verification
-        # failed — both leave a candidateUrl attempt record).
-        var candidateUrl = ""
-        for a in receipt.attempts:
-          if a.candidateUrl.len > 0:
-            candidateUrl = a.candidateUrl
-        if candidateUrl.len > 0:
-          let candidateNumber = issueNumberFromUrl(candidateUrl)
-          if candidateNumber > 0:
-            let viewRes = gh(ghIssueViewCmd(candidateNumber, resolved, true))
-            attempt("reconcile-candidate",
-              "exit=" & $viewRes.exitCode & " " & viewRes.output, candidateUrl)
-            if classifyGhOutcome(viewRes.exitCode, viewRes.output) == gokOk:
-              let parsed = parseIssueView(viewRes.output)
-              if parsed.isOk and bodyCarriesIdentity(parsed.get().body, anchors):
-                var dupReceipt = baseReceipt(unit, facts, identity,
-                  facts.requestedRepository, resolved, specIrDigest)
-                dupReceipt.status = ursDuplicate
-                dupReceipt.issueNumber = parsed.get().number
-                dupReceipt.issueUrl = parsed.get().url
-                dupReceipt.attempts = attempts
-                carryForwardReceiptEvidence(dupReceipt, priorReceipt)
-                persistAndRecord(dupReceipt, ledgerPath, "",
-                  parsed.get().number, parsed.get().url,
-                  "duplicate — recovered from a previous ambiguous attempt")
-                handled = true
-    if handled:
-      continue
-
-    # ── mandatory remote duplicate check (ALWAYS before any create) ──
-    # The identity anchors (findingKey + every legacy v1 fingerprint) are all
-    # queried — pre-v2 issues embed the reportFingerprint line, so a v2 run
-    # must find them too.
-    var dupUrl = ""
-    var dupNumber = 0
-    var dupCheckBlocked = ""
-    block anchorSearch:
-      for anchor in anchors:
-        for cmd in [ghSearchCmd(resolved, anchor), ghListCmd(resolved, anchor)]:
-          let res = gh(cmd)
-          attempt("duplicate-check", "exit=" & $res.exitCode & " " & res.output)
-          let kind = classifyGhOutcome(res.exitCode, res.output)
-          if kind != gokOk:
-            let reason = blockedReasonFor(kind, res.output)
-            dupCheckBlocked = if reason.len > 0: reason else: blockedDupCheck
-            break anchorSearch
-          let refs = parseIssueRefList(res.output)
-          if refs.isErr:
-            dupCheckBlocked = blockedDupCheck
-            break anchorSearch
-          for r in refs.get():
-            if r.url.len > 0 and r.number > 0:
-              dupUrl = r.url
-              dupNumber = r.number
-              break
-          if dupUrl.len > 0:
-            break anchorSearch
-    if dupCheckBlocked.len == 0 and dupNumber > 0:
-      # Confirm the hit actually carries OUR identity before linking.
-      let viewRes = gh(ghIssueViewCmd(dupNumber, resolved, true))
-      attempt("duplicate-verify", "exit=" & $viewRes.exitCode & " " & viewRes.output)
-      if classifyGhOutcome(viewRes.exitCode, viewRes.output) == gokOk:
-        let parsed = parseIssueView(viewRes.output)
-        if parsed.isOk and bodyCarriesIdentity(parsed.get().body, anchors):
-          var dupReceipt = baseReceipt(unit, facts, identity,
-            facts.requestedRepository, resolved, specIrDigest)
-          dupReceipt.status = ursDuplicate
-          dupReceipt.issueNumber = dupNumber
-          dupReceipt.issueUrl = dupUrl
-          dupReceipt.attempts = attempts
-          carryForwardReceiptEvidence(dupReceipt, priorReceipt)
-          persistAndRecord(dupReceipt, ledgerPath, "", dupNumber, dupUrl,
-            "duplicate of an existing upstream issue")
-          continue
-        # a hit without our fingerprint is not ours — keep going
-      else:
-        dupCheckBlocked = blockedDupCheck
-    if dupCheckBlocked.len > 0:
-      if priorUnresolved:
-        # An ambiguous/unverifiable creation is already on record — demoting
-        # it to BLOCKED would bury the candidate recovery input under a
-        # status the next run does not reconcile from. The state stays
-        # RECONCILIATION_REQUIRED with the failed re-query recorded in the
-        # attempt history.
-        attempt("reconcile", "duplicate check unavailable during reconciliation")
-        var recReceipt = baseReceipt(unit, facts, identity,
-          facts.requestedRepository, resolved, specIrDigest)
-        recReceipt.status = ursReconciliationRequired
-        recReceipt.attempts = attempts
-        carryForwardReceiptEvidence(recReceipt, priorReceipt)
-        persistAndRecord(recReceipt, ledgerPath, "", 0, "",
-          "duplicate check unavailable during reconciliation — state stays " &
-          $ursReconciliationRequired &
-          " (candidate recovery input preserved); create forbidden")
+      if upstreamHandlePriorState(ctx, run, frame):
         continue
-      var blockedReceipt = baseReceipt(unit, facts, identity,
-        facts.requestedRepository, resolved, specIrDigest)
-      blockedReceipt.status = ursBlocked
-      blockedReceipt.blockedReason = dupCheckBlocked
-      blockedReceipt.attempts = attempts
-      carryForwardReceiptEvidence(blockedReceipt, priorReceipt)
-      persistAndRecord(blockedReceipt, ledgerPath, dupCheckBlocked, 0, "",
-        "duplicate check unavailable — creating is forbidden (would risk a duplicate)")
-      continue
-
-    if priorUnresolved:
-      # The remote re-query observed no issue carrying our fingerprint: §5
-      # allows RECONCILIATION_REQUIRED -> SUBMITTED | DUPLICATE only, and a
-      # search index is not authoritative for freshly created issues —
-      # regeneration stays forbidden while the ambiguity is unresolved.
-      attempt("reconcile", "remote re-query found no confirmed issue")
-      var recReceipt = baseReceipt(unit, facts, identity,
-        facts.requestedRepository, resolved, specIrDigest)
-      recReceipt.status = ursReconciliationRequired
-      recReceipt.attempts = attempts
-      carryForwardReceiptEvidence(recReceipt, priorReceipt)
-      persistAndRecord(recReceipt, ledgerPath, "", 0, "",
-        "reconciliation unresolved — the remote re-query did not confirm the " &
-        "issue; regeneration is forbidden (state stays " &
-        $ursReconciliationRequired & ")")
-      continue
-
-    # ── dry-run: READY is the terminal state; nothing persisted ──
-    if cfg.dryRun:
-      attempt("dry-run", "READY preview — no external write performed")
-      let title = composeIssueTitle(facts, unit.normalized)
-      outcomes.add(UpstreamUnitOutcome(
-        targetSymbol: unit.targetSymbol,
-        findingKey: identity.findingKey,
-        status: ursReady,
-        detail: "READY (dry-run preview): " & title,
-        requestedRepository: facts.requestedRepository,
-        resolvedRepository: resolved))
-      continue
-
-    # ── issue body: mirror the target repo's bug-report template when present ──
-    var sections = defaultIssueSections
-    let tplRes = gh(ghTemplateCmd(resolved))
-    attempt("fetch-issue-template", "exit=" & $tplRes.exitCode & " " & tplRes.output)
-    if classifyGhOutcome(tplRes.exitCode, tplRes.output) == gokOk:
-      let decoded = decodeGhContentsJson(tplRes.output)
-      if decoded.isOk:
-        let tplSections = extractTemplateSections(decoded.get())
-        if tplSections.len > 0:
-          sections = tplSections
-      # template absent (404) -> default sections: the normal path
-    let title = composeIssueTitle(facts, unit.normalized)
-    let body = composeIssueBody(facts, unit, facts.requestedRepository,
-      resolved, identity, sections)
-    let tmpBody = joinPath(getTempDir(), "axiom-upstream-body-" &
-      identity.findingKey & ".md")
-    try:
-      writeFile(tmpBody, body)
-    except CatchableError as e:
-      return err("upstream report: cannot write issue body tmpfile: " & e.msg)
-
-    # Persist the READY intent BEFORE the external write — a crash mid-create
-    # still leaves a findingKey-keyed receipt the next run reconciles from.
-    var readyReceipt = baseReceipt(unit, facts, identity,
-      facts.requestedRepository, resolved, specIrDigest)
-    readyReceipt.attempts = attempts
-    carryForwardReceiptEvidence(readyReceipt, priorReceipt)
-    let readySaved = saveReceiptAtomic(readyReceipt, ledgerPath)
-    if readySaved.isErr:
-      # fail-closed: the READY intent could not be recorded, so the external
-      # write is forbidden — an ambiguous create outcome would leave no
-      # ledger state to reconcile from. (Persisting a FAILED receipt instead
-      # would hit the same broken ledger: report the refusal as a hard error.)
-      attempt("ready-intent", "receipt persist failed: " & readySaved.error)
-      try:
-        removeFile(tmpBody)
-      except CatchableError:
-        discard  # axiom:best-effort(ioboundary catch)
-      return err("upstream report: READY intent persistence FAILED (" &
-        failedReadyPersist & ", findingKey " & identity.findingKey & "): " &
-        readySaved.error & " — the external create is forbidden (fail-closed)")
-
-    # ── the external write ──
-    let createRes = gh(ghCreateCmd(resolved, title, tmpBody))
-    attempt("create-issue", "exit=" & $createRes.exitCode & " " & createRes.output)
-    try:
-      removeFile(tmpBody)
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-
-    let createKind = classifyGhOutcome(createRes.exitCode, createRes.output)
-    var receipt = baseReceipt(unit, facts, identity,
-      facts.requestedRepository, resolved, specIrDigest)
-    var detail = ""
-    # case-converted: createKind
-    if createKind == gokOk:
-      let found = extractIssueUrl(createRes.output)
-      if found.number > 0:
-        let viewRes = gh(ghIssueViewCmd(found.number, resolved, false))
-        attempt("verify-submission", "exit=" & $viewRes.exitCode & " " & viewRes.output,
-          candidateUrl = found.url)
-        if classifyGhOutcome(viewRes.exitCode, viewRes.output) == gokOk:
-          let parsed = parseIssueView(viewRes.output)
-          if parsed.isOk:
-            receipt.status = ursSubmitted
-            receipt.issueNumber = parsed.get().number
-            receipt.issueUrl = parsed.get().url
-            receipt.submittedAt = clock()
-            detail = "issue created and verified"
-          else:
-            receipt.status = ursFailed
-            receipt.blockedReason = failedRemoteUnverifiable
-            detail = "failed: " & failedRemoteUnverifiable
-        else:
-          receipt.status = ursFailed
-          receipt.blockedReason = failedRemoteUnverifiable
-          detail = "failed: " & failedRemoteUnverifiable
-      else:
-        # exit 0 without a printed URL: the creation state is unknown.
-        attempt("create-outcome", "exit=0 without an issue URL — ambiguous")
-        receipt.status = ursReconciliationRequired
-        detail = "creation state unresolved — next run must re-query before re-create"
-    elif createKind in {gokGhMissing, gokAuth}:
-      receipt.status = ursBlocked
-      receipt.blockedReason = blockedGhAuth
-      detail = "blocked: " & blockedGhAuth
-    elif createKind == gokHttp403:
-      let reason = blockedReasonFor(createKind, createRes.output)
-      receipt.status = ursBlocked
-      receipt.blockedReason = reason
-      detail =
-        if reason == blocked403RateLimited:
-          blocked403RateLimitedDetail
-        else:
-          "blocked: " & reason
-    elif createKind == gokHttp404:
-      receipt.status = ursBlocked
-      receipt.blockedReason = blocked404
-      detail = "blocked: " & blocked404
-    elif createKind == gokHttp410:
-      receipt.status = ursBlocked
-      receipt.blockedReason = blocked410
-      detail = "blocked: " & blocked410
-    elif createKind == gokHttp429:
-      # §8: rate limited (primary/secondary) — a transient restriction in its
-      # own right (the status code is the throttle signal), BLOCKED with the
-      # honest rate-limit reason; no auto-retry.
-      receipt.status = ursBlocked
-      receipt.blockedReason = blocked429
-      detail = blocked429Detail
-    elif createKind == gokRejected:
-      receipt.status = ursFailed
-      receipt.blockedReason = failedConfirmed
-      detail = "failed: " & failedConfirmed
-    elif createKind in {gokTimeout, gokAmbiguous}:
-      # timeout / ambiguous: the creation state is unknown — the NEXT run
-      # must re-query (ledger reconciliation + direct candidate recovery)
-      # before any re-create.
-      let found = extractIssueUrl(createRes.output)
-      attempt("create-outcome", "exit=" & $createRes.exitCode & " " & createRes.output,
-        candidateUrl = (if found.number > 0: found.url else: ""))
-      receipt.status = ursReconciliationRequired
-      detail = "creation state unresolved — next run must re-query before re-create"
-    receipt.attempts = attempts
-    carryForwardReceiptEvidence(receipt, priorReceipt)
-    # Persist IMMEDIATELY (contract), exactly once — a persistence failure
-    # after the external write is a hard error carrying the issue identity,
-    # and the on-disk READY intent (its save succeeded, or the create never
-    # ran) keeps the next run on the no-regeneration recovery path.
-    persistAndRecord(receipt, ledgerPath, receipt.blockedReason,
-      receipt.issueNumber, receipt.issueUrl, detail)
-
-  ok(outcomes)
-
+      if upstreamDuplicateGate(ctx, run, frame):
+        continue
+      if ctx.cfg.dryRun:
+        upstreamRecordAttempt(frame, ctx, "dry-run",
+          "READY preview — no external write performed")
+        let title = composeIssueTitle(frame.facts, frame.unit.normalized)
+        run.outcomes.add(UpstreamUnitOutcome(
+          targetSymbol: frame.unit.targetSymbol,
+          findingKey: frame.identity.findingKey,
+          status: ursReady,
+          detail: "READY (dry-run preview): " & title,
+          requestedRepository: frame.facts.requestedRepository,
+          resolvedRepository: frame.resolved))
+        continue
+      let bodyPrep = upstreamPrepareIssueBodyAndReady(ctx, frame)
+      let created = upstreamCreateAndClassify(ctx, frame, bodyPrep.tmpBody,
+        bodyPrep.title)
+      upstreamPersistAndRecord(ctx, run, frame, created.receipt,
+        frame.ledgerPath, created.receipt.blockedReason,
+        created.receipt.issueNumber, created.receipt.issueUrl,
+        created.detail)
+  except UpstreamAbort as e:
+    return err(e.msg)
+  ok(run.outcomes)
 # ---------------------------------------------------------------------------
 # CLI surface
 # ---------------------------------------------------------------------------

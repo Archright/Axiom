@@ -13076,22 +13076,6 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/upstream_report_cli.nim",
-      "name": "attempt",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/upstream_report_cli.nim",
       "name": "baseReceipt",
       "negativeConstraints": [
         "result does not exist in this function's scope",
@@ -13850,22 +13834,6 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/upstream_report_cli.nim",
-      "name": "persistAndRecord",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "String",
       "module": "src/cli/upstream_report_cli.nim",
@@ -14043,6 +14011,52 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/upstream_report_cli.nim",
+      "name": "upstreamAdmitUnit",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/upstream_report_cli.nim",
+      "name": "upstreamCreateAndClassify",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/upstream_report_cli.nim",
+      "name": "upstreamDuplicateGate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Int",
       "module": "src/cli/upstream_report_cli.nim",
       "name": "upstreamExitCode",
@@ -14050,6 +14064,82 @@
       "returnType": "int",
       "smtSort": "Int",
       "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/upstream_report_cli.nim",
+      "name": "upstreamHandlePriorState",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/upstream_report_cli.nim",
+      "name": "upstreamLoadPrior",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/upstream_report_cli.nim",
+      "name": "upstreamPersistAndRecord",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[title, tmpBody: string]",
+      "module": "src/cli/upstream_report_cli.nim",
+      "name": "upstreamPrepareIssueBodyAndReady",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[title, tmpBody: string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/upstream_report_cli.nim",
+      "name": "upstreamRecordAttempt",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
