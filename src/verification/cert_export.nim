@@ -1994,6 +1994,63 @@ func disprovedReplayObservationProblem*(envelope: JsonNode;
     return replayWitnessBindingProblem(envelope, witnessPayload)
   replayUnsupportedRecordingProblem(envelope)
 
+func replayUnsupportedObservation*(claim, input, toolchain: JsonNode;
+    unsupportedReason: string): JsonNode {.raises: [].} =
+  ## Build a sealed unobserved replay_witness observation envelope recording
+  ## that replay was unavailable for a closed reason (observation envelope
+  ## contract sections 3.1, 3.2, 7.2, and 7.3). The envelope binds the supplied
+  ## claim, input, and single-entry toolchain (the entry name becomes the
+  ## fresh-mode checker name), carries the closed unsupportedReason, the
+  ## matching replay:<reason> skippedChecks marker, an empty outputDigest, and
+  ## the fixed unsupported-kind unavailableReason. Returns nil when the reason
+  ## is not a closed replay token or when the parts do not form a structurally
+  ## valid envelope. This records replay-unsupported only; it confirms nothing
+  ## and adds no verdict, gate, or authority.
+  if unsupportedReason notin ReplayUnsupportedTokens:
+    return nil
+  if claim.isNil or claim.kind != JObject:
+    return nil
+  if input.isNil or input.kind != JObject:
+    return nil
+  if toolchain.isNil or toolchain.kind != JArray or toolchain.len != 1:
+    return nil
+  if toolchain[0].isNil or toolchain[0].kind != JObject:
+    return nil
+  let checkerName = safeStr(toolchain[0], "name")
+  if checkerName.len == 0:
+    return nil
+  result = %*{
+    "schemaVersion": ObservationEnvelopeSchema,
+    "observationDigest": "",
+    "kind": "replay_witness",
+    "producer": {
+      "name": "axiom-replay-adapter",
+      "capability": "replay-witness",
+      "mode": "fresh-process"
+    },
+    "claim": claim,
+    "input": input,
+    "toolchain": toolchain,
+    "checker": {"name": checkerName, "mode": "fresh"},
+    "outcome": {
+      "observed": false,
+      "replayResult": "unavailable",
+      "witnessDigest": "",
+      "replayEnvDigest": "",
+      "stubStatus": "none",
+      "assumptionStatus": "none",
+      "unsupportedReason": unsupportedReason
+    },
+    "outputDigest": "",
+    "skippedChecks": ["replay:" & unsupportedReason],
+    "unavailableReason": "unsupported-kind",
+    "nonClaims": ["observation-is-not-assessment",
+                  "producer-identity-is-not-authority"]
+  }
+  result["observationDigest"] = %observationEnvelopeDigest(result)
+  if observationEnvelopeProblem(result).len > 0:
+    return nil
+
 # --- Provenance authenticity axis projection from an external anchor ---
 # Implements the pure consumer-side anchor comparison leg of the evidence
 # capsule contract sections 2.3, 5.1, and 5.2 and the observation envelope

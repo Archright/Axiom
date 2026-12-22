@@ -2596,3 +2596,91 @@ suite "Provenance authenticity axis projection from an external anchor":
     let manifestAxis = provenanceAnchorAxisObservation(brokenManifest, resolvedAnchor())
     check manifestAxis["status"].getStr() == "FAIL"
     check manifestAxis["evidence"][0].getStr() == "manifest-invalid"
+
+
+
+suite "Replay-unsupported observation builder":
+  proc unsupSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc unsupClaim(): JsonNode =
+    %*{
+      "specIdentity": "claim-law-v1",
+      "propositionDigest": unsupSha('1'),
+      "subjectBindingDigest": unsupSha('2')
+    }
+
+  proc unsupInput(): JsonNode =
+    %*{
+      "inputKind": "replay_fixture",
+      "checkerInputDigest": unsupSha('3')
+    }
+
+  proc unsupToolchain(): JsonNode =
+    %*[{
+      "name": "nim-replay",
+      "version": "nim-replay-v1",
+      "binarySha256": unsupSha('9'),
+      "publicSource": "https://example.invalid/replay"
+    }]
+
+  test "closed replay reasons build valid unobserved replay_witness records":
+    for reason in ["no-adapter", "unsupported-call-shape", "unsupported-type",
+        "unsupported-toolchain", "fixture-missing", "subject-unavailable",
+        "model-incomplete"]:
+      let envelope = replayUnsupportedObservation(
+        unsupClaim(), unsupInput(), unsupToolchain(), reason)
+      check not envelope.isNil
+      check observationEnvelopeProblem(envelope) == ""
+      check envelope["observationDigest"].getStr() == observationEnvelopeDigest(envelope)
+      check envelope["outcome"]["observed"].getBool() == false
+      check envelope["outcome"]["replayResult"].getStr() == "unavailable"
+      check envelope["outcome"]["unsupportedReason"].getStr() == reason
+      check envelope["skippedChecks"][0].getStr() == "replay:" & reason
+      check envelope["unavailableReason"].getStr() == "unsupported-kind"
+      check envelope["outputDigest"].getStr() == ""
+      check disprovedReplayObservationProblem(envelope, @[]) == ""
+      check replayWitnessBindingProblem(envelope, @[]).contains("not observed")
+
+  test "open reasons and malformed parts fail closed":
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      unsupToolchain(), "bogus").isNil
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      unsupToolchain(), "").isNil
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(), nil,
+      "no-adapter").isNil
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(), %*[],
+      "no-adapter").isNil
+    var twoToolchain = unsupToolchain()
+    twoToolchain.add(twoToolchain[0].copy())
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      twoToolchain, "no-adapter").isNil
+    var badToolchain = unsupToolchain()
+    badToolchain[0]["name"] = %""
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      badToolchain, "no-adapter").isNil
+    check replayUnsupportedObservation(nil, unsupInput(), unsupToolchain(),
+      "no-adapter").isNil
+    var badInput = unsupInput()
+    badInput["checkerInputDigest"] = %"sha256:abc"
+    check replayUnsupportedObservation(unsupClaim(), badInput,
+      unsupToolchain(), "no-adapter").isNil
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      unsupToolchain(), "no-adapter") != nil
+
+  test "built record rejects tampered skip marker and claim binding":
+    var envelope = replayUnsupportedObservation(
+      unsupClaim(), unsupInput(), unsupToolchain(), "model-incomplete")
+    check not envelope.isNil
+    var tampered = envelope.copy()
+    tampered["skippedChecks"] = %*["replay:no-adapter"]
+    tampered["observationDigest"] = %observationEnvelopeDigest(tampered)
+    check observationEnvelopeProblem(tampered).len > 0
+    check disprovedReplayObservationProblem(tampered, @[]).len > 0
+    var claimed = envelope.copy()
+    claimed["outcome"]["witnessDigest"] = %unsupSha('a')
+    claimed["observationDigest"] = %observationEnvelopeDigest(claimed)
+    check observationEnvelopeProblem(claimed) == ""
+    check disprovedReplayObservationProblem(claimed, @[]).contains(
+      "must not claim witness")
+    check envelope["nonClaims"].len == 2
