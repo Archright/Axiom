@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T04:34:55+09:00",
-  "total_violations": 83,
-  "unique_identities": 79,
+  "created": "2026-12-22T05:15:36+09:00",
+  "total_violations": 78,
+  "unique_identities": 74,
   "by_severity": {
-    "warning": 68,
+    "warning": 63,
     "error": 15
   },
   "violations": [
@@ -414,24 +414,6 @@
       "detail": "[soc-surface-area] src/core/parsers/pnode_nav.nim has 42 exported functions (layer core max 20)"
     },
     {
-      "id": "4311942c67a229969b93ca6cd8d96df7a0d21196df3b460d329591345852cf51",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/trusted/ast_to_ir.nim",
-      "subject": "function:convertBodyFrom@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 316.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/trusted/ast_to_ir.nim:741 function convertBodyFrom spans 316 effective SLOC (max 150)"
-    },
-    {
       "id": "19de3bb6cf981ac72cc26756bbbe71f1493d7824d6156db26daafbd0b78df599",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -753,25 +735,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:873 function runBatchUapOrchestration spans 662 effective SLOC (max 150)"
-    },
-    {
-      "id": "ad47087197d7b4e27eb24d4a26ac45e366e230fb30b7cca0c946eb3b361690cc",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/batch_uap/loop_driver.nim",
-      "subject": "function:stage2Budget@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 283.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:443 function stage2Budget spans 283 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:915 function runBatchUapOrchestration spans 662 effective SLOC (max 150)"
     },
     {
       "id": "276d9831f7eab9288c0968a98b06578437bcfacd453ff5f03712798e35b60083",
@@ -844,60 +808,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/lean_lsp_proof_search.nim:24 function runDynamicProofSearch spans 215 effective SLOC (max 150)"
-    },
-    {
-      "id": "f87f6b8bd243e4f5538845ae3400d0448be4c1ac79214bbe8a2a37e09893d08c",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/ledger_side_ref.nim",
-      "subject": "function:localGitLedgerTransport@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 244.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/ledger_side_ref.nim:986 function localGitLedgerTransport spans 244 effective SLOC (max 150)"
-    },
-    {
-      "id": "83fd04e942f1a6088150bcf774db30917b78118a4c25462e78001b41c5dc92f5",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/rust_rust_pipeline.nim",
-      "subject": "function:rustSubjectIssuance@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 260.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/rust_rust_pipeline.nim:804 function rustSubjectIssuance spans 260 effective SLOC (max 150)"
-    },
-    {
-      "id": "2d964a74c075ef28765467ddcc8530e32fbbd8c081596e217218e8f425283328",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/solver/z3_pool.nim",
-      "subject": "function:z3ExecPersistent@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 272.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/solver/z3_pool.nim:858 function z3ExecPersistent spans 272 effective SLOC (max 150)"
     },
     {
       "id": "86295f1fde551b65d17da739d11d9cbb36496866f19afc4b31e307263f0abccc",
