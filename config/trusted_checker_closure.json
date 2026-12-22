@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "42741bd06e091cbd0452921a569ef11cfd3c29b8"
+      "sha": "29851eef60b38908e856c1ea825780154a81c71c"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
@@ -4169,7 +4169,7 @@
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "aa634777fdf3c9c611d74edf5c7aa685e928cd95"
+      "sha": "c90be73696c82a5fdb64be8144807ab0d802bce7"
     },
     "src/verification/rust_rust_pipeline.nim": {
       "mode": "100644",
