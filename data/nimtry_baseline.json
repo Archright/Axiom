@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-23T05:38:30+09:00",
-  "total_violations": 56,
-  "unique_identities": 52,
+  "created": "2026-12-23T07:27:56+09:00",
+  "total_violations": 54,
+  "unique_identities": 50,
   "by_severity": {
-    "warning": 41,
+    "warning": 39,
     "error": 15
   },
   "violations": [
@@ -412,42 +412,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim has 62 imports (layer verification max 40)"
-    },
-    {
-      "id": "00fe4be2096b4cc38acbb54146bda1e258760954120370b153acbf94e22e0c68",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/batch_uap/loop_driver.nim",
-      "subject": "function:runBatchUapOrchestration@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 662.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim:915 function runBatchUapOrchestration spans 662 effective SLOC (max 150)"
-    },
-    {
-      "id": "276d9831f7eab9288c0968a98b06578437bcfacd453ff5f03712798e35b60083",
-      "rule": "SoC",
-      "family": "soc-surface-area",
-      "file": "src/verification/batch_uap/loop_driver.nim",
-      "subject": "module:imports",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "import_count",
-        "observed": 60.0,
-        "threshold": 40.0,
-        "direction": "higher_is_worse",
-        "unit": "imports",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim has 60 imports (layer verification max 40)"
     },
     {
       "id": "86295f1fde551b65d17da739d11d9cbb36496866f19afc4b31e307263f0abccc",

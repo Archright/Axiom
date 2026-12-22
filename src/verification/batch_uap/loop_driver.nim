@@ -1,65 +1,22 @@
 import core/trusted/layer_declaration
 axiomLayer "infrastructure"
-import core/axiom_pragmas
+
 from core/types/asi_types import computeRelaxedThreshold
-import core/contracts/universal_pipeline_contract
-import core/function_verification_summary
-import core/orchestration/pipeline_dispatch
-import core/orchestrator/orchestrator_types
-import core/orchestrator/orchestrator_vault
-import core/parsers/safe_parsers
-import std/math
-import core/pipeline_core_types
-import core/proof/proof_budget
-import core/proof/source_fingerprint
-import core/results
-import core/sorter/sorter_core
-import core/sync/sync_utils_resource
-import core/topology/topology_engine
-import core/trusted/stdlib_shield
-import core/trusted/verification_result_types
-import core/types/refactor_task_types
-import core/types/solver_types
-import core/utils/constants
-import core/crypto/hash_kernel
-import infrastructure/process_utils
-import sieve/sieve_refactor_bridge
-import std/algorithm
-import std/json
-import std/monotimes
-import std/options
-import std/os
-import std/sets
-import std/strutils
-import std/tables
-import checksums/sha2
+import core/[axiom_pragmas, contracts/universal_pipeline_contract, function_verification_summary, orchestration/pipeline_dispatch, orchestrator/orchestrator_types, orchestrator/orchestrator_vault, parsers/safe_parsers, pipeline_core_types, proof/proof_budget, proof/source_fingerprint, results, sorter/sorter_core, sync/sync_utils_resource, topology/topology_engine, trusted/stdlib_shield, trusted/verification_result_types, types/refactor_task_types, types/solver_types, utils/constants, crypto/hash_kernel]
+import std/[algorithm, json, math, monotimes, options, os, sets, strutils, tables]
+import verification/[obligation/lean_kernel_boundary, batch_uap/ir_pipeline_runner, batch_uap/private/request_builder, certificate_hydration, cert_promotion, certificate_eligibility, cert_writer, pipeline_state_types, solver/z3_pool, unified_trajectory, universal_pipeline, obligation/obligation_ir, obligation/obligation_types, obligation/lean_evidence, obligation/kernel_acceptance_authority, lean_lsp_compiler]
+import infrastructure/[logging_facade, process_utils]
 import verification/batch_uap/certificate_hydration_runner
-import verification/obligation/lean_kernel_boundary
-import verification/batch_uap/ir_pipeline_runner
+import verification/batch_uap/instrumentation
 import verification/batch_uap/loop_depth_scheduler
 import verification/batch_uap/loop_topology
-import verification/batch_uap/private/request_builder
-import verification/batch_uap/private/types
-import verification/batch_uap/stages  # Phase 3: extracted pipeline stages
-import verification/certificate_hydration
-import verification/cert_promotion  ## R8: mandatory canonical promotion + promotion-eligibility status gate
-import verification/certificate_eligibility  ## P4: hasSemanticEvidence for 4-way promotion classification
-import verification/cert_writer
-import verification/io_axiom_builder
-import verification/pipeline_state_types
-import verification/solver/z3_pool  ## pool sizing: maxWorkers >= AXIOM_PROVE_WORKERS
-import verification/unified_trajectory
-import verification/universal_pipeline
-import infrastructure/logging_facade
-import verification/batch_uap/instrumentation
 import verification/batch_uap/pbt_adapter
-import verification/obligation/obligation_ir  ## P3: ObligationGenerationResultKind
-import verification/obligation/obligation_types  ## DEBT#422: canonical ObligationSkipReason
-import verification/obligation/lean_evidence  ## P4: kernel acceptance + evidence validation chain
-import verification/obligation/kernel_acceptance_authority  ## S2: CanonicalLeanEvidence
-import verification/lean_lsp_compiler
-
-import engine/proof_aggregator  ## AGENT-C: ProofCertificate batch aggregation
+import verification/io_axiom_builder
+import verification/batch_uap/stages
+import verification/batch_uap/private/types
+import sieve/sieve_refactor_bridge
+import checksums/sha2
+import engine/proof_aggregator
 
 export types.BatchUapReport, types.BatchUapProgressSink
 export loop_depth_scheduler.FingerprintWorkItem, loop_depth_scheduler.FingerprintResult
@@ -912,6 +869,839 @@ proc summaryWithCertificateArtifact(
     result.contractDigest = string(wi.contractDigest)
     result.workUnitExecutionConfigDigest = string(wi.executionConfigDigest)
 
+type
+  BatchRunConfig = object
+    vaultDir: string
+    topologyAnalysis: TopologyAnalysis
+    maxRounds: int
+    progressSink: BatchUapProgressSink
+    workUnitIdentities: Table[string, WorkUnitIdentity]
+    reuseContext: ReuseVerificationContext
+    onWritten: CertificateWriteObserver
+    fresh: bool
+    certDir: string
+    sourceRoot: string
+    totalRequests: int
+
+  BatchRunState = object
+    irResultMap: Table[string, IrPipelineResult]
+    irPipelineFailures: seq[string]
+    ogrGeneratedCount: int
+    ogrAttemptedCount: int
+    ogrTargetsWithObligations: int
+    ogrEligibleTargets: int
+    promoVerifiedCount: int
+    promoNoObligationCount: int
+    promoUnverifiableCount: int
+    promoFailedCount: int
+    nodePromoStatus: OrchestrationNodeStatus
+    state: SorterState
+    report: OrchestrationReport
+    persistFailures: seq[string]
+    collectedRefactorTasks: seq[RefactorTask]
+    budget: ProofBudget
+    uapResults: Table[string, UniversalPipelineResult]
+    blockThreshold: float
+    tfSourceCache: Table[string, string]
+    tfMemo: Table[string, string]
+    circuitBreakerThreshold: int
+    leanstralFailureStreak: int
+    circuitBroken: bool
+    timingLog: AxiomTimingLog
+    ioAxiomCount: int
+    workerCount: int
+
+  SequencedStage1Result = object
+    proceed: bool
+    stopDepth: bool
+    hasCached: bool
+    cached: ref CachedPayload
+    attemptIR: IrPipelineResult
+    matchingReq: OrchestrationProofRequest
+    parts: NodeIdParts
+    nodeTf: string
+
+  SequentialItemOutcome = enum
+    sioContinue
+    sioStopDepth
+
+proc populateIrPipeline(
+    requests: seq[OrchestrationProofRequest];
+    preComputedIrResults: seq[IrPipelineResult];
+    preComputedIrProvided: bool;
+    sharedIrMemoCache: Table[string, IrPipelineResult];
+    skipIrPipeline: bool;
+    kernelTotal: int;
+    targetVkd: string
+): tuple[irResultMap: Table[string, IrPipelineResult];
+          irPipelineFailures: seq[string]] =
+  var irResultMap = initTable[string, IrPipelineResult]()
+  ## IR pipeline failures collected during candidate selection; folded into the
+  ## deterministic outcome state (promoFailedCount + persistFailures) below so
+  ## they can never be swallowed as an unobserved integrity-breach log line.
+  var irPipelineFailures: seq[string] = @[]
+  if not useLegacyUap:
+    if skipIrPipeline:
+      logInfo("loop_driver", "batch-uap: IR pipeline skipped (parallel background path)")
+    elif preComputedIrProvided or preComputedIrResults.len > 0:
+      ## Provided-state branch. `preComputedIrProvided` distinguishes "scope
+      ## supplied and empty" (Some(@[]) to execute zero units, terminal) from
+      ## "no scope supplied" (None to wide selection below); a non-empty seq
+      ## from a legacy caller implies supplied. Falling through on an empty
+      ## supplied scope would re-run the entire pool the upper layer sliced
+      ## away.
+      logInfo("loop_driver", "batch-uap: IR pipeline \u{2014} using " & $preComputedIrResults.len & " pre-computed results (parallel path)")
+      let irResults = preComputedIrResults
+      for irResult in irResults:
+        if irResult.funcName.len > 0:
+          if irResult.funcName in irResultMap:
+            logWarn("loop_driver", "Duplicate IR result key (skipping): " & irResult.funcName)
+          else:
+            irResultMap[irResult.funcName] = irResult
+      let irBatch = irResults.toCertificateBatch()
+      for cert in irBatch.certificates:
+        if cert.status == psSkip:
+          logInfo("loop_driver", "IR pipeline skip: " & cert.functionName &
+            " status=psSkip provenance=" & cert.provenance &
+            " (expected \u{2014} type not BMC-representable or loop bound unresolved)")
+        elif cert.status != psPass:
+          logError("loop_driver", "IR pipeline FAIL: " & cert.functionName &
+            " status=" & $cert.status & " provenance=" & cert.provenance)
+      logInfo("loop_driver", "batch-uap: IR pipeline completed \u{2014} " & irBatch.formatSummary())
+    else:
+      var targetEntries = selectProofCandidates(requests.len, kernelTotal, targetVkd)
+      prepareIrEntryBindings(targetEntries)
+      logInfo("loop_driver", "batch-uap: IR pipeline \u{2014} processing " & $targetEntries.len &
+        "/" & $runtimeAxiomRegistry.len & " registry entries (limit=" & $requests.len &
+        ", sharedCacheKeys=" & $sharedIrMemoCache.len & ")")
+      # Seed the CAS-keyed memo cache with the same-run shared results so IR
+      # already computed earlier in THIS run (identical inlined funcDef) is
+      # reused instead of recomputed. Same-run deterministic-derivation memo
+      # only -- not persistent, not cross-invocation, not a truth authority.
+      var irMemoCache = sharedIrMemoCache
+      let irResults = runIrPipelinesFor(targetEntries, irMemoCache)
+      let irBatch = irResults.toCertificateBatch()
+      for cert in irBatch.certificates:
+        if cert.status == psSkip:
+          logInfo("loop_driver", "IR pipeline skip: " & cert.functionName &
+            " status=psSkip provenance=" & cert.provenance &
+            " (expected \u{2014} type not BMC-representable or loop bound unresolved)")
+        elif cert.status != psPass:
+          logError("loop_driver", "IR pipeline FAIL: " & cert.functionName &
+            " status=" & $cert.status & " provenance=" & cert.provenance)
+      logInfo("loop_driver", "batch-uap: IR pipeline completed \u{2014} " & irBatch.formatSummary())
+      ## IR pipeline failures are folded into the promotion classification as
+      ## psFail/persist-eligible failures rather than swallowed by a log-only
+      ## stub. The symbolic status is already produced by toProofCertificate
+      ## (r.success == false -> psFail/psError); this records the failed kernels
+      ## explicitly so they surface in the state mesh, never as an unobserved
+      ## "Integrity Breach" log line.
+      for idx in 0 ..< targetEntries.len:
+        if idx < irResults.len:
+          let irResult = irResults[idx]
+          if not irResult.success:
+            irPipelineFailures.add(targetEntries[idx].entry.name)
+            logError("loop_driver", "IR pipeline FAILED for kernel: " & targetEntries[idx].entry.name &
+              " \u{2014} recorded as verification failure (status=" & $irResult.verification.status & ")")
+      for idx in 0 ..< targetEntries.len:
+        if idx < irResults.len and irResults[idx].success:
+          let mapKey = targetEntries[idx].entry.name
+          if mapKey in irResultMap:
+            logWarn("loop_driver", "Duplicate IR result key (skipping): " & mapKey)
+          else:
+            irResultMap[mapKey] = irResults[idx]
+  else:
+    logInfo("loop_driver", "batch-uap: using LEGACY path (--legacy-uap)")
+  result = (irResultMap, irPipelineFailures)
+
+proc initBatchRunState(
+    initialState: SorterState;
+    requests: seq[OrchestrationProofRequest];
+    stallCount: int;
+    fresh: bool;
+    reuseContext: ReuseVerificationContext;
+    preHydratedRows: seq[OrchestrationNodeReport];
+    irResultMap: Table[string, IrPipelineResult];
+    irPipelineFailures: seq[string]
+): BatchRunState =
+  result = BatchRunState()
+  result.irResultMap = irResultMap
+  result.irPipelineFailures = irPipelineFailures
+
+  # -- P6: OGR/PAR runtime counter aggregation --
+  # Walk irResultMap once to compute additive counters.
+  # These are recorded in report.executionStats for JSON output.
+  result.ogrGeneratedCount = 0
+  result.ogrAttemptedCount = 0
+  result.ogrTargetsWithObligations = 0
+  result.ogrEligibleTargets = irResultMap.len
+  for irResult in irResultMap.values:
+    if irResult.obligationVerdict.kind == ogrGenerated:
+      inc result.ogrTargetsWithObligations
+      result.ogrGeneratedCount += irResult.obligationVerdict.obligationCount
+
+  result.promoVerifiedCount = 0
+  result.promoNoObligationCount = 0
+  result.promoUnverifiableCount = 0
+  result.promoFailedCount = 0
+  result.nodePromoStatus = orchestrationVerified
+  ## IR pipeline failures are verification failures in the state mesh: fold them
+  ## into the failed classification and the aggregate node status so a swallowed
+  ## IR failure can never present as orchestrationVerified. This is the single
+  ## place IR-level failures enter the deterministic outcome state.
+  for failedKernel in irPipelineFailures:
+    inc result.promoFailedCount
+    result.nodePromoStatus = orchestrationProofFailed
+
+  result.state = initialState
+  result.report = OrchestrationReport()
+  # workunit_fingerprint_cas_contract section 2.5 Phase 1b (#697): pre-frontier vault hydration rows are
+  # primed observations (the same mechanism the certificate-hydration pre-pass
+  # uses). They carry the REUSED basis the accounting reducer must see and are
+  # excluded from the depth node limit by the primedReportCount snapshot below.
+  # Fresh mode never primes them (no prior result may satisfy a unit), and a row
+  # without a complete verified reuse basis recorded under this run's context is
+  # never primeable (fail-closed; no speculative reuse).
+  if not fresh:
+    for row in preHydratedRows:
+      if not hasVerifiedReuseBasis(row):
+        continue
+      if row.reuseRecord.executionBundleFingerprint !=
+          reuseContext.executionBundleFingerprint or
+          row.reuseRecord.executionConfigDigest != reuseContext.executionConfigDigest or
+          row.reuseRecord.toolchainIdentity != reuseContext.toolchainIdentity or
+          row.reuseRecord.validatedAtEpoch != reuseContext.currentEpoch:
+        continue
+      result.report.nodeReports.add(row)
+      inc result.report.executionStats.cacheHitCount
+  result.persistFailures = @[]  ## R8: promotable-cert promotion failures (persist FAIL accumulator)
+  ## IR pipeline failures are verification failures of their own kernel units,
+  ## NOT persist failures: R8's persist leg covers a VERIFIED node whose
+  ## certificate write/canonical promotion failed -- an IR-failed kernel produced
+  ## no verified node and no promotable certificate, so there is nothing whose
+  ## persistence failed. Folding them here reclassified unrelated units'
+  ## verification failures onto the persist axis (persistFailed=true, exit 2
+  ## INTERNAL_ERROR) and contaminated every other claim's run outcome. They stay
+  ## surfaced on the verification axis: promoFailedCount/promotionClassifications
+  ## above, the IR batch summary, ERROR logs, and report.irPipelineFailures
+  ## (wired by the engine from BatchUapReport.irPipelineFailures).
+  result.collectedRefactorTasks = @[]
+  result.budget = initProofBudget()
+  result.uapResults = initTable[string, UniversalPipelineResult]()
+  result.blockThreshold = computeRelaxedThreshold(stallCount)
+
+  # Transitive source cache for deterministic dependency-aware memoization.
+  # Seed with the request table; dependency sources are read on demand and
+  # cached across all nodes in this batch.
+  result.tfSourceCache = initTable[string, string]()
+  for r in requests:
+    result.tfSourceCache[sorterNodeIdString(r.nodeId)] = computeStableSourceFingerprint(r.sourceCode)
+  result.tfMemo = initTable[string, string]()
+
+  # Circuit Breaker: Leanstral supply chain collapse detection
+  # Bounded step function: deterministic thresholds by batch size
+  result.circuitBreakerThreshold = if requests.len <= 4: 2
+                                    elif requests.len <= 20: 5
+                                    else: 10
+  result.leanstralFailureStreak = 0
+  result.circuitBroken = false
+
+  # AGENT-D: Deterministic scheduler timing instrumentation
+  result.timingLog = initTimingLog()
+
+  # Load I/O axiom table once at pipeline initialization
+  let ioAxiomTable = loadIoAxiomTable()
+  result.ioAxiomCount = ioAxiomTable.len
+
+  # Phase 2: AXIOM_PROVE_WORKERS env var controls parallelism (default 1)
+  var workerCount = 1
+  let workersEnv = getEnv("AXIOM_PROVE_WORKERS", "1")
+  let parsedWorkers = safeParseInt(workersEnv)
+  if parsedWorkers.isErr():
+    workerCount = 1
+  else:
+    workerCount = parsedWorkers.get()
+  if workerCount < 1:
+    workerCount = 1
+  # Size the Z3 pool to the actual parallelism before the depth loop: each
+  # worker thread leases a distinct z3 process per query (z3_pool lease), so
+  # a pool smaller than the thread count would serialize every thread onto
+  # one z3 pipe.
+  z3EnsurePersistentPool(workerCount)
+  result.workerCount = workerCount
+
+proc primeAndPlan(
+    run: var BatchRunState;
+    requests: seq[OrchestrationProofRequest];
+    vaultDir: string;
+    progressSink: BatchUapProgressSink;
+    fresh: bool;
+    certDir: string;
+    sourceRoot: string;
+    workUnitIdentities: Table[string, WorkUnitIdentity];
+    reuseContext: ReuseVerificationContext
+): tuple[depthPlan: DepthPlan;
+          requestMap: Table[SorterNodeId, OrchestrationProofRequest];
+          effectiveNodeLimit: int;
+          primedReportCount: int] =
+  # Step 1: Incremental verification -- skip already-proven nodes
+  if fresh:
+    ## Fresh mode: no earlier proof result may satisfy a candidate. The global
+    ## memo is process-scoped (clear it), and vault fingerprint priming is
+    ## skipped entirely -- no stored vault record is hydrated into the cache.
+    summaryCache.clear()
+    logInfo("loop_driver", "[fresh] global summary cache cleared; vault fingerprint priming skipped \u{2014} stored results cannot satisfy a unit")
+  else:
+    logInfo("loop_driver", "priming fingerprint cache (" & $requests.len & " nodes)...")
+    ## R7 determinism: the "ready" line carries no wall-clock timing; priming
+    ## duration is captured in executionStats/JSON only.
+    primeTransitiveFingerprintCache(run.state, run.report, requests, vaultDir, nil)
+    logInfo("loop_driver", "fingerprint cache ready")
+
+  # Step 2: Build work plan from topological sort
+  let plan = buildSorterPlan(run.state)
+
+  # Step 2b: Content-Addressed Certificate Hydration Pre-Pass
+  # Delegated to certificate_hydration_runner to keep this module under the
+  # 500-line limit.
+  runCertificateHydrationPrePass(run.state, plan, requests, run.report, progressSink, fresh, certDir, sourceRoot, workUnitIdentities, reuseContext)
+
+  # Step 3: Process by dependency depth (topological order)
+  let effectiveNodeLimit = requests.len
+  ## D1 fix: snapshot primed count so depth-loop limit counts only NEW reports.
+  ## primeTransitiveFingerprintCache + runCertificateHydrationPrePass add reports
+  ## to report.nodeReports before this loop; those must not count toward the limit.
+  let primedReportCount = run.report.nodeReports.len
+  logInfo("loop_driver", "verifying " & $effectiveNodeLimit & " nodes (primed=" & $primedReportCount & ")...")
+
+  # W3-D: Build immutable depth plan via loop_topology
+  let depthPlan = buildDepthPlan(plan.workItems, primedReportCount, effectiveNodeLimit)
+
+  # Build request lookup table for O(1) access across all depths
+  let requestMap = buildRequestMap(requests)
+  result = (depthPlan, requestMap, effectiveNodeLimit, primedReportCount)
+
+proc runSequentialStage1(
+    run: var BatchRunState;
+    cfg: BatchRunConfig;
+    item: SorterWorkItem;
+    nodeIdStr: string;
+    verifiedIds: HashSet[string];
+    effectiveNodeLimit: int;
+    primedReportCount: int;
+    requestMap: Table[SorterNodeId, OrchestrationProofRequest]
+): SequencedStage1Result =
+  result = SequencedStage1Result(proceed: false, stopDepth: false,
+    hasCached: false, cached: nil)
+  # Check if already verified by cache -- O(1) lookup
+  if string(item.nodeId) in verifiedIds:
+    inc run.report.executionStats.cacheHitCount
+    return
+
+  # Node limit: count only NEW reports (total - primed).
+  if effectiveNodeLimit > 0 and (run.report.nodeReports.len - primedReportCount) >= effectiveNodeLimit:
+    result.stopDepth = true
+    return
+
+  # Find matching request
+  let (matchingReq, found) = findMatchingRequest(item.nodeId, requestMap)
+  if not found:
+    return
+
+  # Parse node ID parts
+  let parts = parseNodeIdParts(nodeIdStr)
+
+  # Compute transitive fingerprint once
+  let nodeTf = computeTransitiveFingerprintWithCaches(
+    run.state, nodeIdStr, run.tfSourceCache, run.tfMemo, engineSalt="")
+
+  # -- Typestate pipeline: Stage 1 (Cache Check) --
+  var unverified = UnverifiedInput(
+    item: item, nodeIdStr: nodeIdStr,
+    matchingReq: matchingReq, parts: parts, nodeTf: nodeTf)
+  var cached = stage1CacheCheck(move(unverified), cfg.vaultDir, cfg.topologyAnalysis, run.blockThreshold, cfg.maxRounds, run.state, summaryCache, run.budget, run.ioAxiomCount, run.irResultMap,
+    expectedIdentity = (if cfg.workUnitIdentities.hasKey(nodeIdStr): some(cfg.workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)),
+    reuseContext = cfg.reuseContext)
+
+  # -- P6: obligation attempt accounting --
+  # A node counts as attempted when its generated obligations are
+  # dispatched toward a proof-resolution path IN THIS RUN: type-directed
+  # arithmetic proofs, stage-2 CHC/lean attempts, and replay of a
+  # persisted verdict (cache-hit) all resolve obligations with
+  # evidence. Nodes terminated by the shared admission rule as PRE-SIEVED
+  # are excluded -- they are classified unverifiable without dispatching
+  # their obligations. Placing the count before all early exits keeps
+  # OGR/PAR stable regardless of cache warmth (deterministic metrics,
+  # not just deterministic logs).
+  # Attribution is decided once and shared: the P6 attempt accounting
+  # and the stage-1 termination gate below both key off the SAME
+  # decision stage1CacheCheck recorded on the payload (VS-1 shared
+  # rule), and the parallel aggregation mirrors exactly this predicate.
+  let attemptIR = scopedIrResultForNode(run.irResultMap, nodeIdStr)
+  let preSieveDecision = cached.preSieveDecision
+
+  # A carved-out node reaches the disproof terminal, so its generated
+  # obligations ARE attempted: the P6 accounting counts them (the
+  # `not cached.blocked` guard predates the carve-out and silently
+  # dropped them).
+  if preSieveAttemptsObligations(preSieveDecision):
+    if attemptIR.funcName.len > 0 and
+        attemptIR.obligationVerdict.kind == ogrGenerated:
+      run.ogrAttemptedCount += attemptIR.obligationVerdict.obligationCount
+
+  # Handle stage 1 early exits
+  if cached.verified and cached.cacheHit:
+    # Summary cache hit -- only reachable with a full identity + concrete
+    # certificate artifact (stage1CacheCheck fails closed otherwise).
+    run.uapResults[nodeIdStr] = buildCachedResult(nodeTf,
+      cached.summary, nodeIdStr)
+    inc run.report.executionStats.cacheHitCount
+    inc run.report.executionStats.solverInvocationCount
+    let reuseReport = cachedReuseReport(item.nodeId, nodeTf, cached.summary, cfg.workUnitIdentities, cfg.reuseContext)
+    if reuseReport.isSome:
+      run.report.nodeReports.add(reuseReport.get())
+    if cfg.progressSink != nil:
+      cfg.progressSink(nodeIdStr, "CACHE-HIT")
+    return
+
+  if cached.verified and not (attemptIR.funcName.len > 0 and
+      attemptIR.obligationVerdict.kind == ogrGenerated):
+    # Type-directed proof succeeded -- arithmetic proof, not z3/lean tier.
+    # P3b: No Lean kernel acceptance evidence -> fail-closed.
+    # This is a candidate proof, not orchestrationVerified.
+    # A type-directed result alone never terminates an obligation-
+    # bearing node: the stage-1a self-equivalence query is contract-
+    # blind (the declared post is not part of the query), so its
+    # verdict cannot adjudicate a declared contract. Obligation-bearing
+    # nodes fall through to stage-2Budget, which adjudicates from the
+    # IR obligation evidence and never reads this cached.verified.
+    run.report.nodeReports.add(OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: orchestrationProofFailed,
+      evidenceLogJson: "TYPE-DIRECTED (candidate only, no kernel acceptance): arithmetic proof",
+      assuranceTier: "unknown",
+      tierResolution: "unavailable"
+    ))
+    run.report.executionStats.solverInvocationCount += 1
+    if cfg.progressSink != nil:
+      cfg.progressSink(nodeIdStr, "TYPE-DIRECTED-CANDIDATE")
+    logInfo("loop_driver", "  [" & $run.report.nodeReports.len &
+      "/" & $cfg.totalRequests & "] " & nodeIdStr & " \u{2014} candidate (no kernel acceptance)")
+    return
+
+  if preSieveDecision == psndPreSieved:
+    # Shared-rule terminal: fatal pre-sieve block (or UAP request build
+    # failure) with no scoped disproof -- VS-1 keeps this gate and the
+    # P6 accounting above keyed to the ONE recorded decision, and the
+    # parallel worker applies the identical rule at its stage-5.
+    run.report.nodeReports.add(OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: orchestrationPreSievedUnverifiable,
+      evidenceLogJson: "PRE-SIEVED",
+      assuranceTier: "unknown",
+      tierResolution: "unavailable"
+    ))
+    # S3: Collect refactoring triggers from PRE-SIEVED nodes
+    if cached.hasRefactorTrigger:
+      run.collectedRefactorTasks.add(cached.refactorTrigger)
+    if cfg.progressSink != nil:
+      cfg.progressSink(nodeIdStr, "PRE-SIEVED")
+    logInfo("loop_driver", "  [" & $run.report.nodeReports.len &
+      "/" & $cfg.totalRequests & "] " & nodeIdStr & " \u{2014} pre-sieved")
+    return
+
+  result.proceed = true
+  result.hasCached = true
+  result.cached = new(CachedPayload)
+  result.cached[] = cached
+  result.attemptIR = attemptIR
+  result.matchingReq = matchingReq
+  result.parts = parts
+  result.nodeTf = nodeTf
+
+proc persistProvenCertificate(
+    run: var BatchRunState;
+    cfg: BatchRunConfig;
+    nodeIdStr: string;
+    proven: ProvenOutput;
+    attemptIR: IrPipelineResult
+): FunctionVerificationSummary =
+  result = proven.summary
+  if proven.certInput.status in {orchestrationVerified, orchestrationInductiveValid}:
+    let certDir = cfg.vaultDir
+    var certLogLines: seq[string] = @[]
+    let irHash = sha256Hex(proven.certInput.modulePath & proven.certInput.functionName & proven.certInput.sourceCode)
+    let wroteOk = writeCertificateFromUapResult(
+      certDir,
+      proven.certInput.modulePath,
+      proven.certInput.functionName,
+      proven.certInput.sourceCode,
+      proven.certInput.kernelVerified,
+      proven.certInput.smtlib2,
+      proven.certInput.solverStatus,
+      certLogLines,
+      proven.certInput.vacuityProven,
+      irHash = irHash,
+      leanProposition = proven.certInput.leanProposition,
+      negativeTestResult = false,
+      obligationVerdict = proven.certInput.obligationVerdict,
+      evidence = proven.certInput.evidence,
+      counterExample = proven.certInput.counterExample,
+      onWritten = cfg.onWritten,
+      workUnitIdentity = (if cfg.workUnitIdentities.hasKey(nodeIdStr): some(cfg.workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity))
+    )
+    let writtenCertPath = certDir / (irHash & ".json")
+    result = summaryWithCertificateArtifact(result, writtenCertPath, wroteOk, cfg.workUnitIdentities, nodeIdStr)
+    if not wroteOk:
+      # R8 persist leg: the verified node produced NO durable certificate
+      # artifact (journalled cert write failed). This is a persist FAIL --
+      # the old best-effort `discard` is forbidden; the in-memory verdict
+      # alone does not constitute persistence.
+      run.persistFailures.add(nodeIdStr & ": certificate write failed for " & certDir / (irHash & ".json"))
+      logError("loop_driver", "PERSIST FAIL: " & nodeIdStr &
+        " \u{2014} verified but certificate not written to " & certDir &
+        (if certLogLines.len > 0: " (writer: " & certLogLines.join("; ") & ")" else: ""))
+    else:
+      # R8 persist leg: a promotable v3 cert written in this run MUST be
+      # promoted to the runtime canonical vault (data/trusted/certificates/).
+      # Promotion failure on a promotion-eligible cert is a persist FAIL
+      # surfaced in the batch report -> prove report/exit -- never silently
+      # swallowed. A genuinely unverifiable node (no promotable cert)
+      # stays a verification failure, NOT a persist failure.
+      let candidatePath = writtenCertPath
+      var certStatus = ""
+      var certNode: JsonNode = nil
+      try:
+        let content = readFile(candidatePath)
+        certNode = parseJson(content)
+        if certNode.kind == JObject:
+          certStatus = certNode{"status"}.getStr("")
+      except CatchableError:
+        certStatus = ""
+        certNode = nil
+      if certNode.isNil or certNode.kind != JObject:
+        # Malformed: written but unreadable or not a JSON object -> FAIL
+        # (fail-closed -- structurally malformed candidates are a
+        # genuine persistence failure, not a classification issue).
+        run.persistFailures.add(nodeIdStr & ": certificate written but unreadable at " & candidatePath & " \u{2014} canonical promotion not attempted")
+        logError("loop_driver", "PERSIST FAIL: " & nodeIdStr &
+          " \u{2014} certificate written but unreadable at " & candidatePath)
+        inc run.promoFailedCount
+        run.nodePromoStatus = orchestrationProofFailed
+      elif certStatus == "certNoObligation":
+        # Explicitly classified as noObligation -- not a failure.
+        # certNoObligation means the symbol has no verification
+        # obligation; it is in the kernel scope but has no evidence
+        # to promote. Promotion eligibility is not kernel scope membership.
+        logInfo("loop_driver", "node " & nodeIdStr &
+          " \u{2014} certNoObligation; no obligation, not a persist failure")
+        inc run.promoNoObligationCount
+        run.nodePromoStatus = orchestrationNoObligation
+      elif not hasSemanticEvidence(certNode):
+        # No semantic evidence (no Z3 passed, no Lean verified) --
+        # unverifiable/unsupported. NOT a persist failure -- the
+        # symbol has nothing to prove, but that is not a structural
+        # failure of the pipeline.
+        logInfo("loop_driver", "node " & nodeIdStr &
+          " \u{2014} no semantic evidence; unverifiable/unsupported; cert retained, not a persist failure")
+        inc run.promoUnverifiableCount
+        run.nodePromoStatus = orchestrationNotVerifiable
+      elif certStatus == "certZ3Candidate" and
+          attemptIR.provenance == vpInductiveLoop:
+        # Canonical CHC/Spacer inductive evidence: the Z3-only
+        # candidate certificate is retained but NOT promoted. The node
+        # keeps its honest soft-truth label instead of being flattened
+        # to not_verifiable; canonical VKD admission (certGreen-gated)
+        # stays closed.
+        logInfo("loop_driver", "node " & nodeIdStr &
+          " - certZ3Candidate (CHC inductive) retained as soft truth; not promoted")
+        inc run.promoUnverifiableCount
+        run.nodePromoStatus = orchestrationInductiveValid
+      elif isPromotionAllowedStatus(certStatus):
+        # Evidence-ready and status promotion-eligible -> promote.
+        let promoRes = promoteToCanonical(candidatePath, candidateRoot = certDir)
+        if promoRes.isErr:
+          run.persistFailures.add(nodeIdStr & ": canonical promotion failed for " & candidatePath & ": " & promoRes.error)
+          logError("loop_driver", "PERSIST FAIL: " & nodeIdStr & " \u{2014} " & promoRes.error)
+          inc run.promoFailedCount
+          run.nodePromoStatus = orchestrationProofFailed
+        else:
+          logInfo("loop_driver", "node " & nodeIdStr &
+            " \u{2014} promoted to canonical")
+          inc run.promoVerifiedCount
+          run.nodePromoStatus = orchestrationVerified
+      else:
+        # Has evidence but status not promotion-eligible -> transient
+        # cert retained. Not a failure -- the cert exists but its
+        # status doesn't permit promotion (e.g. certZ3Candidate).
+        # certNotCurrent / certStale are retained as legacy; they
+        # are not promoted and not a failure -- they simply lack
+        # a current evidence path.
+        logWarn("loop_driver", "node " & nodeIdStr &
+          " \u{2014} cert status " & certStatus & " not promotion-eligible; transient cert retained (not a persist failure)")
+        inc run.promoUnverifiableCount
+        run.nodePromoStatus = orchestrationNotVerifiable
+
+proc runSequentialProofStages(
+    run: var BatchRunState;
+    cfg: BatchRunConfig;
+    item: SorterWorkItem;
+    stage1: SequencedStage1Result;
+    depthSolverMs: var int64;
+    maxNodeMs: var int64
+): SequentialItemOutcome =
+  let nodeIdStr = sorterNodeIdString(item.nodeId)
+  # -- Typestate pipeline: Stage 2 (Budget & Proof) --
+  if cfg.progressSink != nil:
+    cfg.progressSink(nodeIdStr, "verifying")
+  logStage(skSwat, nodeIdStr, "verifying", status=ssStarted)
+  inc run.report.executionStats.solverInvocationCount
+
+  var cached = stage1.cached[]
+  var budgeted = stage2Budget(move(cached), run.budget, stage1.matchingReq, run.irResultMap)
+
+  # Accumulate solver timing for depth stats
+  depthSolverMs += budgeted.solverMs
+  if budgeted.solverMs > maxNodeMs:
+    maxNodeMs = budgeted.solverMs
+
+  if budgeted.timedOut:
+    run.report.nodeReports.add(OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: orchestrationTimedOut,
+      evidenceLogJson: "node timeout during UAP",
+      assuranceTier: "unknown",
+      tierResolution: "unavailable"
+    ))
+    logInfo("loop_driver", "  [" & $run.report.nodeReports.len &
+      "/" & $cfg.totalRequests & "] " & nodeIdStr & " \u{2014} timed out")
+    return sioContinue
+
+  if not budgeted.verified:
+    # UAP failed, skipped by theory, or obligation terminal.
+    # P3: osrObligationTerminal maps to orchestrationNotVerifiable
+    # (terminal but preserves reproduction detail in evidenceLogJson).
+    let status = if budgeted.skipReason == osrBmcSkipped:
+        orchestrationSkippedByTheory
+      elif budgeted.skipReason == osrObligationTerminal:
+        orchestrationNotVerifiable
+      else:
+        orchestrationProofFailed
+    logStage(skSwat, nodeIdStr,
+      if status == orchestrationSkippedByTheory:
+        "Skipped by theory (BMC incompatible)"
+      elif status == orchestrationNotVerifiable:
+        "Obligation terminal \u{2014} not verifiable"
+      else:
+        "UAP failed",
+      status = ssFailed)
+    run.report.nodeReports.add(OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: status,
+      evidenceLogJson: if status == orchestrationSkippedByTheory:
+          "UAP skipped by theory (BMC incompatible)"
+        elif status == orchestrationNotVerifiable:
+          if budgeted.skipDetail.len > 0: budgeted.skipDetail else: $budgeted.skipReason
+        else:
+          "UAP failed",
+      assuranceTier: "unknown",
+      tierResolution: "unavailable"
+    ))
+    logError("loop_driver", "  [" & $run.report.nodeReports.len &
+      "/" & $cfg.totalRequests & "] " & nodeIdStr &
+      (if status == orchestrationSkippedByTheory:
+          " \u{2014} skipped by theory"
+        elif status == orchestrationNotVerifiable:
+          if budgeted.skipDetail.len > 0: " \u{2014} obligation terminal: " & budgeted.skipDetail
+          else: " \u{2014} obligation terminal"
+        else:
+          " \u{2014} failed"))
+    return sioContinue
+
+  # -- Typestate pipeline: Stage 3 (Proven Output) --
+  let proven = stage3Proof(move(budgeted), cfg.vaultDir)
+
+  if proven.verified:
+    # UAP success: store result and update circuit breaker
+    run.uapResults[nodeIdStr] = proven.uapOutput
+    # Soft-truth inductive nodes must never inherit the default
+    # Verified label if certificate persistence fails; the promotion
+    # classification below may still refine this provisional status.
+    if proven.report.status == orchestrationInductiveValid:
+      run.nodePromoStatus = orchestrationInductiveValid
+
+    # Circuit Breaker: track verification success/failure
+    if proven.summary.provenLayer in {
+        plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge, plkUnknown}:
+      run.leanstralFailureStreak = 0
+    else:
+      inc run.leanstralFailureStreak
+    if run.leanstralFailureStreak >= run.circuitBreakerThreshold:
+      logStage(skReport, "",
+        "CIRCUIT BREAKER: Leanstral 0/" &
+        $run.circuitBreakerThreshold &
+        " success \u{2014} upstream supply chain collapse",
+        status=ssSkipped)
+      run.circuitBroken = true
+      return sioStopDepth
+
+    # Write certificate from main thread (I/O safety, single-threaded vault writes)
+    let summaryForStore = persistProvenCertificate(run, cfg, nodeIdStr, proven, stage1.attemptIR)
+    storeSummary(summaryCache, summaryForStore)
+    # P4: Apply the promotion classification to the node report
+    # so the status label is honest about the promotion outcome
+    # (verified/failed/noObligation/unverifiable), not just the
+    # UAP pipeline result. Promotion eligibility is not kernel scope
+    # membership -- a symbol being in scope does not mean it has
+    # evidence to promote.
+    var finalReport = proven.report
+    finalReport.status = run.nodePromoStatus
+    run.report.nodeReports.add(finalReport)
+    # P3b/R3: the stage-3 log label MUST mirror the actual node status, not a
+    # blanket "verified". A Z3-only candidate is NOT a lean-kernel VERIFIED.
+    # oracleVerificationVerified is the only final VERIFIED.
+    let finalStatus = finalReport.status
+    logInfo("loop_driver", "  [" & $run.report.nodeReports.len &
+      "/" & $cfg.totalRequests & "] " & nodeIdStr &
+      (if finalStatus == orchestrationVerified: " \u{2014} verified"
+       else: " \u{2014} " & $finalStatus))
+
+    # PBT adapter hook for non-kernel (empirical) functions
+    var entryIsKernel = false
+    if registryLookup.hasKey(stage1.parts.functionName):
+      entryIsKernel = registryLookup[stage1.parts.functionName].isKernel
+    if not entryIsKernel and registryLookup.hasKey(stage1.parts.functionName):
+      let repoRoot = parentDir(parentDir(cfg.vaultDir))
+      try:
+        executePbtAndWriteCert(registryLookup[stage1.parts.functionName], repoRoot)
+      except CatchableError as e:
+        raise (ref CatchableError)(msg: e.msg)
+  else:
+    logStage(skSwat, nodeIdStr, "final report build failed",
+      status=ssFailed)
+    run.report.nodeReports.add(OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: orchestrationProofFailed,
+      evidenceLogJson: "final report build failed"
+    ))
+  sioContinue
+
+proc runParallelDepthPhase(
+    run: var BatchRunState;
+    cfg: BatchRunConfig;
+    requests: seq[OrchestrationProofRequest];
+    depthItems: seq[SorterWorkItem];
+    depth: int
+): bool =
+  logInfo("loop_driver", "deterministic-scheduler: depth=" & $depth &
+    " items=" & $depthItems.len & " workers=" & $run.workerCount)
+
+  # Phase 2: Parallel execution via createThread + Channel (deterministic order)
+  let parallelStartMs = getMonoTime().ticks
+  var depthFailed = false
+  block parallelExec:
+    var parallelResult = false
+    try:
+      # P3b mirror input: nodes whose scoped IR evidence carries generated
+      # obligations must not be terminated by the contract-blind
+      # type-directed stage in the parallel path either -- the same gate
+      # the sequential path applies at its stage-1 early exits.
+      # VS-1 parity inputs are derived from the SAME claim-scoped lookup
+      # the sequential path consumes (scopedIrResultForNode): the
+      # P4 confirmed-disproof nodes (disprovedNodes -- the carve-out set,
+      # derived deterministically in string-sorted order) and the
+      # per-node obligation counts the parallel aggregation needs to
+      # mirror the sequential P6 attempt accounting.
+      var obligationBearingNodes = initHashSet[string]()
+      var obligationAttemptCounts = initTable[string, int]()
+      var disprovedNodeStrs: seq[string] = @[]
+      for item in depthItems:
+        let itemNodeStr = sorterNodeIdString(item.nodeId)
+        let itemIR = scopedIrResultForNode(run.irResultMap, itemNodeStr)
+        if itemIR.funcName.len > 0:
+          if itemIR.obligationVerdict.kind == ogrGenerated:
+            obligationBearingNodes.incl itemNodeStr
+            obligationAttemptCounts[itemNodeStr] =
+              itemIR.obligationVerdict.obligationCount
+          if itemIR.verification.status == vsDisproved:
+            disprovedNodeStrs.add(itemNodeStr)
+      disprovedNodeStrs.sort()  # deterministic string-sorted derivation
+      var disprovedNodes = initHashSet[string]()
+      for ds in disprovedNodeStrs:
+        disprovedNodes.incl(ds)
+      parallelResult = runParallelDepthBatchUap(
+        run.state, run.report, run.uapResults, depthItems, obligationBearingNodes, disprovedNodes, obligationAttemptCounts, requests, cfg.vaultDir, cfg.topologyAnalysis, cfg.maxRounds, run.budget, run.ogrAttemptedCount, run.leanstralFailureStreak, run.circuitBroken, run.circuitBreakerThreshold, run.tfSourceCache, run.tfMemo, run.ioAxiomCount, run.blockThreshold, run.workerCount, cfg.progressSink, run.collectedRefactorTasks, cfg.workUnitIdentities, cfg.reuseContext, cfg.onWritten)
+    except CatchableError as e:
+      raise (ref CatchableError)(msg: e.msg)
+    depthFailed = not parallelResult
+  let parallelElapsedMs = float(getMonoTime().ticks - parallelStartMs) / 1_000_000
+  run.timingLog.recordEntry("depth-" & $depth & "-parallel", parallelElapsedMs)
+  depthFailed
+
+proc runDepthLoop(
+    run: var BatchRunState;
+    cfg: BatchRunConfig;
+    depthPlan: DepthPlan;
+    requests: seq[OrchestrationProofRequest];
+    requestMap: Table[SorterNodeId, OrchestrationProofRequest];
+    effectiveNodeLimit: int;
+    primedReportCount: int;
+    remainingFuel: var int
+) =
+  for depth in 0 .. depthPlan.maxDepth:
+    ## Deterministic termination via loop_topology predicate
+    let newReportCount = run.report.nodeReports.len - depthPlan.primedReportCount
+    if not shouldContinueDepth(newReportCount, depthPlan.effectiveNodeLimit, remainingFuel):
+      break
+    # AGENT-D: Deterministic scheduler -- sort depth items for deterministic parallel dispatch.
+    # Sort by nodeId string to guarantee identical processing order regardless of
+    # topological insertion order within the same dependency depth level.
+    let depthItems = depthPlan.depthToItems.getOrDefault(depth, @[]).sorted(
+      proc(a, b: SorterWorkItem): int =
+        cmp(sorterNodeIdString(a.nodeId), sorterNodeIdString(b.nodeId)))
+    var depthFailed = false
+    let depthStartMs = getMonoTime().ticks div 1_000_000
+    var depthSolverMs = 0'i64
+    var maxNodeMs = 0'i64
+
+    if run.workerCount > 1 and depthItems.len > 1:
+      depthFailed = runParallelDepthPhase(run, cfg, requests, depthItems, depth)
+    else:
+      # Sequential execution via typestate pipeline
+      # Build HashSet via loop_topology for O(1) "already verified" lookups
+      var verifiedIds = computeVerifiedIds(run.report.nodeReports)
+      for item in depthItems:
+        let nodeIdStr = sorterNodeIdString(item.nodeId)
+        let stage1 = runSequentialStage1(run, cfg, item, nodeIdStr, verifiedIds,
+          effectiveNodeLimit, primedReportCount, requestMap)
+        if not stage1.proceed:
+          if stage1.stopDepth:
+            break
+          continue
+        if runSequentialProofStages(run, cfg, item, stage1, depthSolverMs, maxNodeMs) == sioStopDepth:
+          break
+
+    let depthEndMs = getMonoTime().ticks div 1_000_000
+    # AGENT-D: Record depth-level timing
+    if run.workerCount <= 1 or depthItems.len <= 1:
+      run.timingLog.recordEntry("depth-" & $depth & "-sequential",
+        float(depthEndMs - depthStartMs))
+    addDepthExecutionStat(
+      run.report,
+      dependencyDepth = depth,
+      startedAtMs = depthStartMs,
+      endedAtMs = depthEndMs,
+      solverElapsedMs = depthSolverMs,
+      maxSolverElapsedMs = maxNodeMs,
+      activeNodeCount = depthItems.len,
+      workerCount = (if run.workerCount > 1: run.workerCount else: 1),
+      resourceSnapshot = ResourceSnapshot(availableMemoryBytes: 0, cpuLoadRatio: 0.0, recommendedLimit: 0)
+    )
+    ## Decrement fuel after processing each depth level
+    remainingFuel -= FuelPerDepthLevel
+    if depthFailed or run.circuitBroken:
+      break
+
 proc runBatchUapOrchestration*(
   initialState: SorterState;
   requests: seq[OrchestrationProofRequest];
@@ -941,722 +1731,76 @@ proc runBatchUapOrchestration*(
   generatePbtRegistry()
   logInfo("loop_driver", "PBT Registry: " & $getPbtRegistrySize() & " properties registered")
   if getPbtRegistrySize() == 0:
-    logWarn("loop_driver", "PBT Registry empty — empirical functions will be skipped")
+    logWarn("loop_driver", "PBT Registry empty \u{2014} empirical functions will be skipped")
 
-  var irResultMap = initTable[string, IrPipelineResult]()
-  ## IR pipeline failures collected during candidate selection; folded into the
-  ## deterministic outcome state (promoFailedCount + persistFailures) below so
-  ## they can never be swallowed as an unobserved integrity-breach log line.
-  var irPipelineFailures: seq[string] = @[]
-
-  if not useLegacyUap:
-    if skipIrPipeline:
-      logInfo("loop_driver", "batch-uap: IR pipeline skipped (parallel background path)")
-    elif preComputedIrProvided or preComputedIrResults.len > 0:
-      ## Provided-state branch. `preComputedIrProvided` distinguishes "scope
-      ## supplied and empty" (Some(@[]) → execute zero units, terminal) from
-      ## "no scope supplied" (None → wide selection below); a non-empty seq
-      ## from a legacy caller implies supplied. Falling through on an empty
-      ## supplied scope would re-run the entire pool the upper layer sliced
-      ## away.
-      logInfo("loop_driver", "batch-uap: IR pipeline — using " & $preComputedIrResults.len & " pre-computed results (parallel path)")
-      let irResults = preComputedIrResults
-      for irResult in irResults:
-        if irResult.funcName.len > 0:
-          if irResult.funcName in irResultMap:
-            logWarn("loop_driver", "Duplicate IR result key (skipping): " & irResult.funcName)
-          else:
-            irResultMap[irResult.funcName] = irResult
-      let irBatch = irResults.toCertificateBatch()
-      for cert in irBatch.certificates:
-        if cert.status == psSkip:
-          logInfo("loop_driver", "IR pipeline skip: " & cert.functionName &
-            " status=psSkip provenance=" & cert.provenance &
-            " (expected — type not BMC-representable or loop bound unresolved)")
-        elif cert.status != psPass:
-          logError("loop_driver", "IR pipeline FAIL: " & cert.functionName &
-            " status=" & $cert.status & " provenance=" & cert.provenance)
-      logInfo("loop_driver", "batch-uap: IR pipeline completed — " & irBatch.formatSummary())
-    else:
-      var targetEntries = selectProofCandidates(requests.len, kernelTotal, targetVkd)
-      prepareIrEntryBindings(targetEntries)
-      logInfo("loop_driver", "batch-uap: IR pipeline — processing " & $targetEntries.len &
-        "/" & $runtimeAxiomRegistry.len & " registry entries (limit=" & $requests.len &
-        ", sharedCacheKeys=" & $sharedIrMemoCache.len & ")")
-      # Seed the CAS-keyed memo cache with the same-run shared results so IR
-      # already computed earlier in THIS run (identical inlined funcDef) is
-      # reused instead of recomputed. Same-run deterministic-derivation memo
-      # only — not persistent, not cross-invocation, not a truth authority.
-      var irMemoCache = sharedIrMemoCache
-      let irResults = runIrPipelinesFor(targetEntries, irMemoCache)
-      let irBatch = irResults.toCertificateBatch()
-      for cert in irBatch.certificates:
-        if cert.status == psSkip:
-          logInfo("loop_driver", "IR pipeline skip: " & cert.functionName &
-            " status=psSkip provenance=" & cert.provenance &
-            " (expected — type not BMC-representable or loop bound unresolved)")
-        elif cert.status != psPass:
-          logError("loop_driver", "IR pipeline FAIL: " & cert.functionName &
-            " status=" & $cert.status & " provenance=" & cert.provenance)
-      logInfo("loop_driver", "batch-uap: IR pipeline completed — " & irBatch.formatSummary())
-      ## IR pipeline failures are folded into the promotion classification as
-      ## psFail/persist-eligible failures rather than swallowed by a log-only
-      ## stub. The symbolic status is already produced by toProofCertificate
-      ## (r.success == false → psFail/psError); this records the failed kernels
-      ## explicitly so they surface in the state mesh, never as an unobserved
-      ## "Integrity Breach" log line.
-      for idx in 0 ..< targetEntries.len:
-        if idx < irResults.len:
-          let irResult = irResults[idx]
-          if not irResult.success:
-            irPipelineFailures.add(targetEntries[idx].entry.name)
-            logError("loop_driver", "IR pipeline FAILED for kernel: " & targetEntries[idx].entry.name &
-              " — recorded as verification failure (status=" & $irResult.verification.status & ")")
-      for idx in 0 ..< targetEntries.len:
-        if idx < irResults.len and irResults[idx].success:
-          let mapKey = targetEntries[idx].entry.name
-          if mapKey in irResultMap:
-            logWarn("loop_driver", "Duplicate IR result key (skipping): " & mapKey)
-          else:
-            irResultMap[mapKey] = irResults[idx]
-  else:
-    logInfo("loop_driver", "batch-uap: using LEGACY path (--legacy-uap)")
-
-  # ── P6: OGR/PAR runtime counter aggregation ────────────────
-  # Walk irResultMap once to compute additive counters.
-  # These are recorded in report.executionStats for JSON output.
-  var ogrGeneratedCount = 0
-  var ogrAttemptedCount = 0
-  var ogrTargetsWithObligations = 0
-  var ogrEligibleTargets = irResultMap.len
-  for irResult in irResultMap.values:
-    if irResult.obligationVerdict.kind == ogrGenerated:
-      inc ogrTargetsWithObligations
-      ogrGeneratedCount += irResult.obligationVerdict.obligationCount
-
-  var promoVerifiedCount = 0
-  var promoNoObligationCount = 0
-  var promoUnverifiableCount = 0
-  var promoFailedCount = 0
-  var nodePromoStatus = orchestrationVerified
-  ## IR pipeline failures are verification failures in the state mesh: fold them
-  ## into the failed classification and the aggregate node status so a swallowed
-  ## IR failure can never present as orchestrationVerified. This is the single
-  ## place IR-level failures enter the deterministic outcome state.
-  for failedKernel in irPipelineFailures:
-    inc promoFailedCount
-    nodePromoStatus = orchestrationProofFailed
-
-  var state = initialState
-  var report = OrchestrationReport()
-  # workunit_fingerprint_cas_contract §2.5 Phase 1b (#697): pre-frontier vault hydration rows are
-  # primed observations (the same mechanism the certificate-hydration pre-pass
-  # uses). They carry the REUSED basis the accounting reducer must see and are
-  # excluded from the depth node limit by the primedReportCount snapshot below.
-  # Fresh mode never primes them (no prior result may satisfy a unit), and a row
-  # without a complete verified reuse basis recorded under this run's context is
-  # never primeable (fail-closed; no speculative reuse).
-  if not fresh:
-    for row in preHydratedRows:
-      if not hasVerifiedReuseBasis(row):
-        continue
-      if row.reuseRecord.executionBundleFingerprint !=
-          reuseContext.executionBundleFingerprint or
-          row.reuseRecord.executionConfigDigest != reuseContext.executionConfigDigest or
-          row.reuseRecord.toolchainIdentity != reuseContext.toolchainIdentity or
-          row.reuseRecord.validatedAtEpoch != reuseContext.currentEpoch:
-        continue
-      report.nodeReports.add(row)
-      inc report.executionStats.cacheHitCount
-  var persistFailures: seq[string] = @[]  ## R8: promotable-cert promotion failures (persist FAIL accumulator)
-  ## IR pipeline failures are verification failures of their own kernel units,
-  ## NOT persist failures: R8's persist leg covers a VERIFIED node whose
-  ## certificate write/canonical promotion failed — an IR-failed kernel produced
-  ## no verified node and no promotable certificate, so there is nothing whose
-  ## persistence failed. Folding them here reclassified unrelated units'
-  ## verification failures onto the persist axis (persistFailed=true, exit 2
-  ## INTERNAL_ERROR) and contaminated every other claim's run outcome. They stay
-  ## surfaced on the verification axis: promoFailedCount/promotionClassifications
-  ## above, the IR batch summary, ERROR logs, and report.irPipelineFailures
-  ## (wired by the engine from BatchUapReport.irPipelineFailures).
-  var collectedRefactorTasks: seq[RefactorTask]
-  var budget = initProofBudget()
-  var uapResults = initTable[string, UniversalPipelineResult]()
-  let blockThreshold = computeRelaxedThreshold(stallCount)
-
-  # Transitive source cache for deterministic dependency-aware memoization.
-  # Seed with the request table; dependency sources are read on demand and
-  # cached across all nodes in this batch.
-  var tfSourceCache = initTable[string, string]()
-  for r in requests:
-    tfSourceCache[sorterNodeIdString(r.nodeId)] = computeStableSourceFingerprint(r.sourceCode)
-  var tfMemo = initTable[string, string]()
-
-  # Circuit Breaker: Leanstral supply chain collapse detection
-  # Bounded step function: deterministic thresholds by batch size
-  let circuitBreakerThreshold = if requests.len <= 4: 2
-                                 elif requests.len <= 20: 5
-                                 else: 10
-  var leanstralFailureStreak = 0
-  var circuitBroken = false
-
-  # AGENT-D: Deterministic scheduler timing instrumentation
-  var timingLog = initTimingLog()
-
-  # Load I/O axiom table once at pipeline initialization
-  let ioAxiomTable = loadIoAxiomTable()
-
-  # Phase 2: AXIOM_PROVE_WORKERS env var controls parallelism (default 1)
-  var workerCount = 1
-  let workersEnv = getEnv("AXIOM_PROVE_WORKERS", "1")
-  let parsedWorkers = safeParseInt(workersEnv)
-  if parsedWorkers.isErr():
-    workerCount = 1
-  else:
-    workerCount = parsedWorkers.get()
-  if workerCount < 1:
-    workerCount = 1
-  # Size the Z3 pool to the actual parallelism before the depth loop: each
-  # worker thread leases a distinct z3 process per query (z3_pool lease), so
-  # a pool smaller than the thread count would serialize every thread onto
-  # one z3 pipe.
-  z3EnsurePersistentPool(workerCount)
-
-
-  # Step 1: Incremental verification — skip already-proven nodes
-  if fresh:
-    ## Fresh mode: no earlier proof result may satisfy a candidate. The global
-    ## memo is process-scoped (clear it), and vault fingerprint priming is
-    ## skipped entirely — no stored vault record is hydrated into the cache.
-    summaryCache.clear()
-    logInfo("loop_driver", "[fresh] global summary cache cleared; vault fingerprint priming skipped — stored results cannot satisfy a unit")
-  else:
-    logInfo("loop_driver", "priming fingerprint cache (" & $requests.len & " nodes)...")
-    ## R7 determinism: the "ready" line carries no wall-clock timing; priming
-    ## duration is captured in executionStats/JSON only.
-    primeTransitiveFingerprintCache(state, report, requests, vaultDir, nil)
-    logInfo("loop_driver", "fingerprint cache ready")
-
-  # Step 2: Build work plan from topological sort
-  let plan = buildSorterPlan(state)
-
-  # Step 2b: Content-Addressed Certificate Hydration Pre-Pass
-  # Delegated to certificate_hydration_runner to keep this module under the
-  # 500-line limit.
-  runCertificateHydrationPrePass(state, plan, requests, report, progressSink, fresh, certDir, sourceRoot, workUnitIdentities, reuseContext)
-
-  # Step 3: Process by dependency depth (topological order)
-  let effectiveNodeLimit = requests.len
-  ## D1 fix: snapshot primed count so depth-loop limit counts only NEW reports.
-  ## primeTransitiveFingerprintCache + runCertificateHydrationPrePass add reports
-  ## to report.nodeReports before this loop; those must not count toward the limit.
-  let primedReportCount = report.nodeReports.len
-  logInfo("loop_driver", "verifying " & $effectiveNodeLimit & " nodes (primed=" & $primedReportCount & ")...")
-
-  # W3-D: Build immutable depth plan via loop_topology
-  let depthPlan = buildDepthPlan(plan.workItems, primedReportCount, effectiveNodeLimit)
-
-  # Build request lookup table for O(1) access across all depths
-  let requestMap = buildRequestMap(requests)
+  let irSelection = populateIrPipeline(requests, preComputedIrResults,
+    preComputedIrProvided, sharedIrMemoCache, skipIrPipeline, kernelTotal, targetVkd)
+  var run = initBatchRunState(initialState, requests, stallCount, fresh,
+    reuseContext, preHydratedRows, irSelection.irResultMap,
+    irSelection.irPipelineFailures)
+  let cfg = BatchRunConfig(
+    vaultDir: vaultDir,
+    topologyAnalysis: topologyAnalysis,
+    maxRounds: maxRounds,
+    progressSink: progressSink,
+    workUnitIdentities: workUnitIdentities,
+    reuseContext: reuseContext,
+    onWritten: onWritten,
+    fresh: fresh,
+    certDir: certDir,
+    sourceRoot: sourceRoot,
+    totalRequests: requests.len)
 
   ## Fuel counter: deterministic, CPU-independent termination bound.
   ## Complements wall-clock timeout with a step-count guarantee.
+  let planRes = primeAndPlan(run, requests, vaultDir, progressSink, fresh,
+    certDir, sourceRoot, workUnitIdentities, reuseContext)
   var remainingFuel = DefaultOrchestratorFuel
-
-  for depth in 0 .. depthPlan.maxDepth:
-    ## Deterministic termination via loop_topology predicate
-    let newReportCount = report.nodeReports.len - depthPlan.primedReportCount
-    if not shouldContinueDepth(newReportCount, depthPlan.effectiveNodeLimit, remainingFuel):
-      break
-    # AGENT-D: Deterministic scheduler — sort depth items for deterministic parallel dispatch.
-    # Sort by nodeId string to guarantee identical processing order regardless of
-    # topological insertion order within the same dependency depth level.
-    let depthItems = depthPlan.depthToItems.getOrDefault(depth, @[]).sorted(
-      proc(a, b: SorterWorkItem): int =
-        cmp(sorterNodeIdString(a.nodeId), sorterNodeIdString(b.nodeId)))
-    var depthFailed = false
-    let depthStartMs = getMonoTime().ticks div 1_000_000
-    var depthSolverMs = 0'i64
-    var maxNodeMs = 0'i64
-
-    if workerCount > 1 and depthItems.len > 1:
-      logInfo("loop_driver", "deterministic-scheduler: depth=" & $depth &
-        " items=" & $depthItems.len & " workers=" & $workerCount)
-
-      # Phase 2: Parallel execution via createThread + Channel (deterministic order)
-      let parallelStartMs = getMonoTime().ticks
-      block parallelExec:
-        var parallelResult = false
-        try:
-          # P3b mirror input: nodes whose scoped IR evidence carries generated
-          # obligations must not be terminated by the contract-blind
-          # type-directed stage in the parallel path either — the same gate
-          # the sequential path applies at its stage-1 early exits.
-          # VS-1 parity inputs are derived from the SAME claim-scoped lookup
-          # the sequential path consumes (scopedIrResultForNode): the
-          # P4 confirmed-disproof nodes (disprovedNodes — the carve-out set,
-          # derived deterministically in string-sorted order) and the
-          # per-node obligation counts the parallel aggregation needs to
-          # mirror the sequential P6 attempt accounting.
-          var obligationBearingNodes = initHashSet[string]()
-          var obligationAttemptCounts = initTable[string, int]()
-          var disprovedNodeStrs: seq[string] = @[]
-          for item in depthItems:
-            let itemNodeStr = sorterNodeIdString(item.nodeId)
-            let itemIR = scopedIrResultForNode(irResultMap, itemNodeStr)
-            if itemIR.funcName.len > 0:
-              if itemIR.obligationVerdict.kind == ogrGenerated:
-                obligationBearingNodes.incl itemNodeStr
-                obligationAttemptCounts[itemNodeStr] =
-                  itemIR.obligationVerdict.obligationCount
-              if itemIR.verification.status == vsDisproved:
-                disprovedNodeStrs.add(itemNodeStr)
-          disprovedNodeStrs.sort()  # deterministic string-sorted derivation
-          var disprovedNodes = initHashSet[string]()
-          for ds in disprovedNodeStrs:
-            disprovedNodes.incl(ds)
-          parallelResult = runParallelDepthBatchUap(
-            state, report, uapResults, depthItems, obligationBearingNodes, disprovedNodes, obligationAttemptCounts, requests, vaultDir, topologyAnalysis, maxRounds, budget, ogrAttemptedCount, leanstralFailureStreak, circuitBroken, circuitBreakerThreshold, tfSourceCache, tfMemo, ioAxiomTable.len, blockThreshold, workerCount, progressSink, collectedRefactorTasks, workUnitIdentities, reuseContext, onWritten)
-        except CatchableError as e:
-          raise (ref CatchableError)(msg: e.msg)
-        depthFailed = not parallelResult
-      let parallelElapsedMs = float(getMonoTime().ticks - parallelStartMs) / 1_000_000
-      timingLog.recordEntry("depth-" & $depth & "-parallel", parallelElapsedMs)
-    else:
-      # Sequential execution via typestate pipeline
-      # Build HashSet via loop_topology for O(1) "already verified" lookups
-      var verifiedIds = computeVerifiedIds(report.nodeReports)
-      for item in depthItems:
-        let nodeIdStr = sorterNodeIdString(item.nodeId)
-
-
-        # Check if already verified by cache — O(1) lookup
-        if string(item.nodeId) in verifiedIds:
-          inc report.executionStats.cacheHitCount
-          continue
-
-        # Node limit: count only NEW reports (total - primed).
-        if effectiveNodeLimit > 0 and (report.nodeReports.len - primedReportCount) >= effectiveNodeLimit:
-          break
-
-        # Find matching request
-        let (matchingReq, found) = findMatchingRequest(item.nodeId, requestMap)
-        if not found:
-          continue
-
-        # Parse node ID parts
-        let parts = parseNodeIdParts(nodeIdStr)
-
-        # Compute transitive fingerprint once
-        let nodeTf = computeTransitiveFingerprintWithCaches(
-          state, nodeIdStr, tfSourceCache, tfMemo, engineSalt="")
-
-        # ── Typestate pipeline: Stage 1 (Cache Check) ──────────
-        var unverified = UnverifiedInput(
-          item: item, nodeIdStr: nodeIdStr,
-          matchingReq: matchingReq, parts: parts, nodeTf: nodeTf)
-        var cached = stage1CacheCheck(move(unverified), vaultDir, topologyAnalysis, blockThreshold, maxRounds, state, summaryCache, budget, ioAxiomTable.len, irResultMap,
-          expectedIdentity = (if workUnitIdentities.hasKey(nodeIdStr): some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)),
-          reuseContext = reuseContext)
-
-        # ── P6: obligation attempt accounting ──────────────
-        # A node counts as attempted when its generated obligations are
-        # dispatched toward a proof-resolution path IN THIS RUN: type-directed
-        # arithmetic proofs, stage-2 CHC/lean attempts, and replay of a
-        # persisted verdict (cache-hit) all resolve obligations with
-        # evidence. Nodes terminated by the shared admission rule as PRE-SIEVED
-        # are excluded — they are classified unverifiable without dispatching
-        # their obligations. Placing the count before all early exits keeps
-        # OGR/PAR stable regardless of cache warmth (deterministic metrics,
-        # not just deterministic logs).
-        # Attribution is decided once and shared: the P6 attempt accounting
-        # and the stage-1 termination gate below both key off the SAME
-        # decision stage1CacheCheck recorded on the payload (VS-1 shared
-        # rule), and the parallel aggregation mirrors exactly this predicate.
-        let attemptIR = scopedIrResultForNode(irResultMap, nodeIdStr)
-        let preSieveDecision = cached.preSieveDecision
-
-        # A carved-out node reaches the disproof terminal, so its generated
-        # obligations ARE attempted: the P6 accounting counts them (the
-        # `not cached.blocked` guard predates the carve-out and silently
-        # dropped them).
-        if preSieveAttemptsObligations(preSieveDecision):
-          if attemptIR.funcName.len > 0 and
-              attemptIR.obligationVerdict.kind == ogrGenerated:
-            ogrAttemptedCount += attemptIR.obligationVerdict.obligationCount
-
-        # Handle stage 1 early exits
-        if cached.verified and cached.cacheHit:
-          # Summary cache hit — only reachable with a full identity + concrete
-          # certificate artifact (stage1CacheCheck fails closed otherwise).
-          uapResults[nodeIdStr] = buildCachedResult(nodeTf,
-            cached.summary, nodeIdStr)
-          inc report.executionStats.cacheHitCount
-          inc report.executionStats.solverInvocationCount
-          let reuseReport = cachedReuseReport(item.nodeId, nodeTf, cached.summary, workUnitIdentities, reuseContext)
-          if reuseReport.isSome:
-            report.nodeReports.add(reuseReport.get())
-          if progressSink != nil:
-            progressSink(nodeIdStr, "CACHE-HIT")
-          continue
-
-        if cached.verified and not (attemptIR.funcName.len > 0 and
-            attemptIR.obligationVerdict.kind == ogrGenerated):
-          # Type-directed proof succeeded — arithmetic proof, not z3/lean tier.
-          # P3b: No Lean kernel acceptance evidence → fail-closed.
-          # This is a candidate proof, not orchestrationVerified.
-          # A type-directed result alone never terminates an obligation-
-          # bearing node: the stage-1a self-equivalence query is contract-
-          # blind (the declared post is not part of the query), so its
-          # verdict cannot adjudicate a declared contract. Obligation-bearing
-          # nodes fall through to stage-2Budget, which adjudicates from the
-          # IR obligation evidence and never reads this cached.verified.
-          report.nodeReports.add(OrchestrationNodeReport(
-            nodeId: item.nodeId,
-            status: orchestrationProofFailed,
-            evidenceLogJson: "TYPE-DIRECTED (candidate only, no kernel acceptance): arithmetic proof",
-            assuranceTier: "unknown",
-            tierResolution: "unavailable"
-          ))
-          report.executionStats.solverInvocationCount += 1
-          if progressSink != nil:
-            progressSink(nodeIdStr, "TYPE-DIRECTED-CANDIDATE")
-          logInfo("loop_driver", "  [" & $report.nodeReports.len &
-            "/" & $requests.len & "] " & nodeIdStr & " — candidate (no kernel acceptance)")
-          continue
-
-        if preSieveDecision == psndPreSieved:
-          # Shared-rule terminal: fatal pre-sieve block (or UAP request build
-          # failure) with no scoped disproof — VS-1 keeps this gate and the
-          # P6 accounting above keyed to the ONE recorded decision, and the
-          # parallel worker applies the identical rule at its stage-5.
-          report.nodeReports.add(OrchestrationNodeReport(
-            nodeId: item.nodeId,
-            status: orchestrationPreSievedUnverifiable,
-            evidenceLogJson: "PRE-SIEVED",
-            assuranceTier: "unknown",
-            tierResolution: "unavailable"
-          ))
-          # S3: Collect refactoring triggers from PRE-SIEVED nodes
-          if cached.hasRefactorTrigger:
-            collectedRefactorTasks.add(cached.refactorTrigger)
-          if progressSink != nil:
-            progressSink(nodeIdStr, "PRE-SIEVED")
-          logInfo("loop_driver", "  [" & $report.nodeReports.len &
-            "/" & $requests.len & "] " & nodeIdStr & " — pre-sieved")
-          continue
-
-        # ── Typestate pipeline: Stage 2 (Budget & Proof) ─────
-        if progressSink != nil:
-          progressSink(nodeIdStr, "verifying")
-        logStage(skSwat, nodeIdStr, "verifying", status=ssStarted)
-        inc report.executionStats.solverInvocationCount
-
-        var budgeted = stage2Budget(move(cached), budget, matchingReq, irResultMap)
-
-        # Accumulate solver timing for depth stats
-        depthSolverMs += budgeted.solverMs
-        if budgeted.solverMs > maxNodeMs:
-          maxNodeMs = budgeted.solverMs
-
-        if budgeted.timedOut:
-          report.nodeReports.add(OrchestrationNodeReport(
-            nodeId: item.nodeId,
-            status: orchestrationTimedOut,
-            evidenceLogJson: "node timeout during UAP",
-            assuranceTier: "unknown",
-            tierResolution: "unavailable"
-          ))
-          logInfo("loop_driver", "  [" & $report.nodeReports.len &
-            "/" & $requests.len & "] " & nodeIdStr & " — timed out")
-          continue
-
-        if not budgeted.verified:
-          # UAP failed, skipped by theory, or obligation terminal.
-          # P3: osrObligationTerminal maps to orchestrationNotVerifiable
-          # (terminal but preserves reproduction detail in evidenceLogJson).
-          let status = if budgeted.skipReason == osrBmcSkipped:
-              orchestrationSkippedByTheory
-            elif budgeted.skipReason == osrObligationTerminal:
-              orchestrationNotVerifiable
-            else:
-              orchestrationProofFailed
-          logStage(skSwat, nodeIdStr,
-            if status == orchestrationSkippedByTheory:
-              "Skipped by theory (BMC incompatible)"
-            elif status == orchestrationNotVerifiable:
-              "Obligation terminal — not verifiable"
-            else:
-              "UAP failed",
-            status = ssFailed)
-          report.nodeReports.add(OrchestrationNodeReport(
-            nodeId: item.nodeId,
-            status: status,
-            evidenceLogJson: if status == orchestrationSkippedByTheory:
-                "UAP skipped by theory (BMC incompatible)"
-              elif status == orchestrationNotVerifiable:
-                if budgeted.skipDetail.len > 0: budgeted.skipDetail else: $budgeted.skipReason
-              else:
-                "UAP failed",
-            assuranceTier: "unknown",
-            tierResolution: "unavailable"
-          ))
-          logError("loop_driver", "  [" & $report.nodeReports.len &
-            "/" & $requests.len & "] " & nodeIdStr &
-            (if status == orchestrationSkippedByTheory:
-                " — skipped by theory"
-              elif status == orchestrationNotVerifiable:
-                if budgeted.skipDetail.len > 0: " — obligation terminal: " & budgeted.skipDetail
-                else: " — obligation terminal"
-              else:
-                " — failed"))
-          continue
-
-        # ── Typestate pipeline: Stage 3 (Proven Output) ──────
-        let proven = stage3Proof(move(budgeted), vaultDir)
-
-        if proven.verified:
-          # UAP success: store result and update circuit breaker
-          uapResults[nodeIdStr] = proven.uapOutput
-          # Soft-truth inductive nodes must never inherit the default
-          # Verified label if certificate persistence fails; the promotion
-          # classification below may still refine this provisional status.
-          if proven.report.status == orchestrationInductiveValid:
-            nodePromoStatus = orchestrationInductiveValid
-
-          # Circuit Breaker: track verification success/failure
-          if proven.summary.provenLayer in {
-              plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge, plkUnknown}:
-            leanstralFailureStreak = 0
-          else:
-            inc leanstralFailureStreak
-          if leanstralFailureStreak >= circuitBreakerThreshold:
-            logStage(skReport, "",
-              "CIRCUIT BREAKER: Leanstral 0/" &
-              $circuitBreakerThreshold &
-              " success — upstream supply chain collapse",
-              status=ssSkipped)
-            circuitBroken = true
-            break
-
-          # Write certificate from main thread (I/O safety, single-threaded vault writes)
-          var summaryForStore = proven.summary
-          if proven.certInput.status in {orchestrationVerified, orchestrationInductiveValid}:
-            let certDir = vaultDir
-            var certLogLines: seq[string] = @[]
-            let irHash = sha256Hex(proven.certInput.modulePath & proven.certInput.functionName & proven.certInput.sourceCode)
-            let wroteOk = writeCertificateFromUapResult(
-              certDir,
-              proven.certInput.modulePath,
-              proven.certInput.functionName,
-              proven.certInput.sourceCode,
-              proven.certInput.kernelVerified,
-              proven.certInput.smtlib2,
-              proven.certInput.solverStatus,
-              certLogLines,
-              proven.certInput.vacuityProven,
-              irHash = irHash,
-              leanProposition = proven.certInput.leanProposition,
-              negativeTestResult = false,
-              obligationVerdict = proven.certInput.obligationVerdict,
-              evidence = proven.certInput.evidence,
-              counterExample = proven.certInput.counterExample,
-              onWritten = onWritten,
-              workUnitIdentity = (if workUnitIdentities.hasKey(nodeIdStr): some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity))
-            )
-            let writtenCertPath = certDir / (irHash & ".json")
-            summaryForStore = summaryWithCertificateArtifact(summaryForStore, writtenCertPath, wroteOk, workUnitIdentities, nodeIdStr)
-            if not wroteOk:
-              # R8 persist leg: the verified node produced NO durable certificate
-              # artifact (journalled cert write failed). This is a persist FAIL --
-              # the old best-effort `discard` is forbidden; the in-memory verdict
-              # alone does not constitute persistence.
-              persistFailures.add(nodeIdStr & ": certificate write failed for " & certDir / (irHash & ".json"))
-              logError("loop_driver", "PERSIST FAIL: " & nodeIdStr &
-                " — verified but certificate not written to " & certDir &
-                (if certLogLines.len > 0: " (writer: " & certLogLines.join("; ") & ")" else: ""))
-            else:
-              # R8 persist leg: a promotable v3 cert written in this run MUST be
-              # promoted to the runtime canonical vault (data/trusted/certificates/).
-              # Promotion failure on a promotion-eligible cert is a persist FAIL
-              # surfaced in the batch report → prove report/exit — never silently
-              # swallowed. A genuinely unverifiable node (no promotable cert)
-              # stays a verification failure, NOT a persist failure.
-              let candidatePath = writtenCertPath
-              var certStatus = ""
-              var certNode: JsonNode = nil
-              try:
-                let content = readFile(candidatePath)
-                certNode = parseJson(content)
-                if certNode.kind == JObject:
-                  certStatus = certNode{"status"}.getStr("")
-              except CatchableError:
-                certStatus = ""
-                certNode = nil
-              if certNode.isNil or certNode.kind != JObject:
-                # Malformed: written but unreadable or not a JSON object → FAIL
-                # (fail-closed — structurally malformed candidates are a
-                # genuine persistence failure, not a classification issue).
-                persistFailures.add(nodeIdStr & ": certificate written but unreadable at " & candidatePath & " — canonical promotion not attempted")
-                logError("loop_driver", "PERSIST FAIL: " & nodeIdStr &
-                  " — certificate written but unreadable at " & candidatePath)
-                inc promoFailedCount
-                nodePromoStatus = orchestrationProofFailed
-              elif certStatus == "certNoObligation":
-                # Explicitly classified as noObligation — not a failure.
-                # certNoObligation means the symbol has no verification
-                # obligation; it is in the kernel scope but has no evidence
-                # to promote. Promotion eligibility ≠ kernel scope membership.
-                logInfo("loop_driver", "node " & nodeIdStr &
-                  " — certNoObligation; no obligation, not a persist failure")
-                inc promoNoObligationCount
-                nodePromoStatus = orchestrationNoObligation
-              elif not hasSemanticEvidence(certNode):
-                # No semantic evidence (no Z3 passed, no Lean verified) --
-                # unverifiable/unsupported. NOT a persist failure — the
-                # symbol has nothing to prove, but that is not a structural
-                # failure of the pipeline.
-                logInfo("loop_driver", "node " & nodeIdStr &
-                  " — no semantic evidence; unverifiable/unsupported; cert retained, not a persist failure")
-                inc promoUnverifiableCount
-                nodePromoStatus = orchestrationNotVerifiable
-              elif certStatus == "certZ3Candidate" and
-                  attemptIR.provenance == vpInductiveLoop:
-                # Canonical CHC/Spacer inductive evidence: the Z3-only
-                # candidate certificate is retained but NOT promoted. The node
-                # keeps its honest soft-truth label instead of being flattened
-                # to not_verifiable; canonical VKD admission (certGreen-gated)
-                # stays closed.
-                logInfo("loop_driver", "node " & nodeIdStr &
-                  " - certZ3Candidate (CHC inductive) retained as soft truth; not promoted")
-                inc promoUnverifiableCount
-                nodePromoStatus = orchestrationInductiveValid
-              elif isPromotionAllowedStatus(certStatus):
-                # Evidence-ready and status promotion-eligible → promote.
-                let promoRes = promoteToCanonical(candidatePath, candidateRoot = certDir)
-                if promoRes.isErr:
-                  persistFailures.add(nodeIdStr & ": canonical promotion failed for " & candidatePath & ": " & promoRes.error)
-                  logError("loop_driver", "PERSIST FAIL: " & nodeIdStr & " — " & promoRes.error)
-                  inc promoFailedCount
-                  nodePromoStatus = orchestrationProofFailed
-                else:
-                  logInfo("loop_driver", "node " & nodeIdStr &
-                    " — promoted to canonical")
-                  inc promoVerifiedCount
-                  nodePromoStatus = orchestrationVerified
-              else:
-                # Has evidence but status not promotion-eligible → transient
-                # cert retained. Not a failure — the cert exists but its
-                # status doesn't permit promotion (e.g. certZ3Candidate).
-                # certNotCurrent / certStale are retained as legacy; they
-                # are not promoted and not a failure — they simply lack
-                # a current evidence path.
-                logWarn("loop_driver", "node " & nodeIdStr &
-                  " — cert status " & certStatus & " not promotion-eligible; transient cert retained (not a persist failure)")
-                inc promoUnverifiableCount
-                nodePromoStatus = orchestrationNotVerifiable
-
-          storeSummary(summaryCache, summaryForStore)
-          # P4: Apply the promotion classification to the node report
-          # so the status label is honest about the promotion outcome
-          # (verified/failed/noObligation/unverifiable), not just the
-          # UAP pipeline result. Promotion eligibility ≠ kernel scope
-          # membership — a symbol being in scope does not mean it has
-          # evidence to promote.
-          var finalReport = proven.report
-          finalReport.status = nodePromoStatus
-          report.nodeReports.add(finalReport)
-          # P3b/R3: the stage-3 log label MUST mirror the actual node status, not a
-          # blanket "verified". A Z3-only candidate is NOT a lean-kernel VERIFIED.
-          # oracleVerificationVerified is the only final VERIFIED.
-          let finalStatus = finalReport.status
-          logInfo("loop_driver", "  [" & $report.nodeReports.len &
-            "/" & $requests.len & "] " & nodeIdStr &
-            (if finalStatus == orchestrationVerified: " — verified"
-             else: " — " & $finalStatus))
-          
-          # PBT adapter hook for non-kernel (empirical) functions
-          var entryIsKernel = false
-          if registryLookup.hasKey(parts.functionName):
-            entryIsKernel = registryLookup[parts.functionName].isKernel
-          if not entryIsKernel and registryLookup.hasKey(parts.functionName):
-            let repoRoot = parentDir(parentDir(vaultDir))
-            try:
-              executePbtAndWriteCert(registryLookup[parts.functionName], repoRoot)
-            except CatchableError as e:
-              raise (ref CatchableError)(msg: e.msg)
-        else:
-          logStage(skSwat, nodeIdStr, "final report build failed",
-            status=ssFailed)
-          report.nodeReports.add(OrchestrationNodeReport(
-            nodeId: item.nodeId,
-            status: orchestrationProofFailed,
-            evidenceLogJson: "final report build failed"
-          ))
-
-    let depthEndMs = getMonoTime().ticks div 1_000_000
-    # AGENT-D: Record depth-level timing
-    if workerCount <= 1 or depthItems.len <= 1:
-      timingLog.recordEntry("depth-" & $depth & "-sequential",
-        float(depthEndMs - depthStartMs))
-    addDepthExecutionStat(
-      report,
-      dependencyDepth = depth,
-      startedAtMs = depthStartMs,
-      endedAtMs = depthEndMs,
-      solverElapsedMs = depthSolverMs,
-      maxSolverElapsedMs = maxNodeMs,
-      activeNodeCount = depthItems.len,
-      workerCount = (if workerCount > 1: workerCount else: 1),
-      resourceSnapshot = ResourceSnapshot(availableMemoryBytes: 0, cpuLoadRatio: 0.0, recommendedLimit: 0)
-    )
-    ## Decrement fuel after processing each depth level
-    remainingFuel -= FuelPerDepthLevel
-    if depthFailed or circuitBroken:
-      break
+  runDepthLoop(run, cfg, planRes.depthPlan, requests, planRes.requestMap,
+    planRes.effectiveNodeLimit, planRes.primedReportCount, remainingFuel)
 
   # AGENT-D: Record total wall time and log timing report.
   # R7 determinism: the full timing report (depth-*, Pipeline total) is
-  # profiling output with wall-clock values — emitted only when AXIOM_PROFILE
+  # profiling output with wall-clock values -- emitted only when AXIOM_PROFILE
   # is set, so default runs produce byte-identical logs. Wall-clock totals
   # remain in executionStats (JSON runtimeMeta).
-  report.executionStats.totalWallTimeMs = int64(timingLog.pipelineElapsedMs())
+  run.report.executionStats.totalWallTimeMs = int64(run.timingLog.pipelineElapsedMs())
   if existsEnv("AXIOM_PROFILE"):
-    logInfo("loop_driver", "batch-uap: " & timingLog.formatTimingReport())
+    logInfo("loop_driver", "batch-uap: " & run.timingLog.formatTimingReport())
 
   # Verification-Gate (post-execution): verify UAP produced results
-  let verifiedCount = uapResults.len
+  let verifiedCount = run.uapResults.len
   if requests.len == 0:
-    logInfo("loop_driver", "Verification-Gate: 0 UAP requests — UAP execution skipped")
+    logInfo("loop_driver", "Verification-Gate: 0 UAP requests \u{2014} UAP execution skipped")
   elif verifiedCount > 0:
     logInfo("loop_driver", "Verification-Gate: " & $verifiedCount & " entries processed by UAP pipeline")
   else:
     logWarn("loop_driver", "Verification-Gate: UAP produced 0 results (requests=" & $requests.len & ")")
 
-  # ── P6: Wire OGR/PAR counters into execution stats ─────────
+  # -- P6: Wire OGR/PAR counters into execution stats --
   # B3: The canonical obligation metrics file (data/metrics/obligation_metrics.json)
   # is NO LONGER written on the prove path. The counters below are preserved on
   # report.executionStats (and serialized into the canonical report document by
   # wf_render), so the canonical verification result is lossless. Persistence of
   # the derived obligation metrics is delegated to the internal MEAS materializer,
-  # which consumes a completed report snapshot — prove itself performs no tracked
+  # which consumes a completed report snapshot -- prove itself performs no tracked
   # repository mutation (STATE/R6: zero uncontrolled tracked writes).
-  report.executionStats.obligationGeneratedCount = ogrGeneratedCount
-  report.executionStats.obligationAttemptedCount = ogrAttemptedCount
-  report.executionStats.targetsWithObligations = ogrTargetsWithObligations
-  report.executionStats.eligibleTargets = ogrEligibleTargets
+  run.report.executionStats.obligationGeneratedCount = run.ogrGeneratedCount
+  run.report.executionStats.obligationAttemptedCount = run.ogrAttemptedCount
+  run.report.executionStats.targetsWithObligations = run.ogrTargetsWithObligations
+  run.report.executionStats.eligibleTargets = run.ogrEligibleTargets
 
   BatchUapReport(
-    orchestrationReport: report,
-    uapResults: uapResults,
-    budget: budget,
-    refactorTasks: collectedRefactorTasks,
-    persistFailures: persistFailures,
-    irPipelineFailures: irPipelineFailures,
+    orchestrationReport: run.report,
+    uapResults: run.uapResults,
+    budget: run.budget,
+    refactorTasks: run.collectedRefactorTasks,
+    persistFailures: run.persistFailures,
+    irPipelineFailures: run.irPipelineFailures,
     promotionClassifications: PromotionClassificationCounts(
-      verified: promoVerifiedCount,
-      noObligation: promoNoObligationCount,
-      unverifiable: promoUnverifiableCount,
-      failed: promoFailedCount
+      verified: run.promoVerifiedCount,
+      noObligation: run.promoNoObligationCount,
+      unverifiable: run.promoUnverifiableCount,
+      failed: run.promoFailedCount
     )
   )
