@@ -74,7 +74,7 @@
     "src/cli/capability_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8a3d6613d6192fcafb23d963a57b90ee3ba6160a"
+      "sha": "3e5c3963c554efc95fd066def16d17ac709374a7"
     },
     "src/cli/cert_cli.nim": {
       "mode": "100644",
