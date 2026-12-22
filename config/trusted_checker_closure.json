@@ -1919,7 +1919,7 @@
     "src/core/trusted/append_store.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "118d2fa73c255e884c44f9f59ba1dadfe5d5e3fb"
+      "sha": "0ef125288a3ef11c4a7f65c1c69d1e7b2387d457"
     },
     "src/core/trusted/architecture_invariants.nim": {
       "mode": "100644",
@@ -2309,7 +2309,7 @@
     "src/core/trusted/trust_commit.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "77181133893fcfd7c1693b86aacfb51a1b88f491"
+      "sha": "62caca9fe2c70d0ecdce72928ca50655d5e4c583"
     },
     "src/core/trusted/type_manifest_registry.nim": {
       "mode": "100644",

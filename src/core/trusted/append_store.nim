@@ -63,6 +63,12 @@ func storeDir*(baseDir: string; kind: AppendStoreKind): string =
   of skClaims: baseDir & "/claims"
   of skSolver: baseDir & "/solver"
 
+func journalDir*(baseDir: string): string =
+  baseDir / "data" / "trusted" / "journal"
+
+func commitPath*(baseDir: string; commitId: string): string =
+  journalDir(baseDir) / (commitId & ".json")
+
 proc appendRecord*(path: string; line: string): bool {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Append one record atomically and durably. A rename-committed final file is
   ## the commit point; a crash before rename leaves only `.tmp` (ignored on the
