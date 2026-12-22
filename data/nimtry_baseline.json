@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T09:09:54+09:00",
-  "total_violations": 66,
-  "unique_identities": 62,
+  "created": "2026-12-22T13:18:21+09:00",
+  "total_violations": 65,
+  "unique_identities": 61,
   "by_severity": {
-    "warning": 51,
+    "warning": 50,
     "error": 15
   },
   "violations": [
@@ -358,24 +358,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/trusted/smt_sort.nim has 32 exported functions (layer core max 20)"
-    },
-    {
-      "id": "d83ac09a7f28c7c3fda686ddcddc6b83d6c01cf7a89c8bbc2e1609d7a98964ef",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/trusted/trust_commit.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 22.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/trusted/trust_commit.nim has 22 exported functions (layer core max 20)"
     },
     {
       "id": "34a7e5cc021ff749709a65f2f28b5a1ca01be0becdb8e79e7895da737d9204c3",

@@ -15,6 +15,7 @@ import core/utils/repo_root
 import core/json/json_utils
 import infrastructure/cas_index
 import core/trusted/append_store
+export journalDir, commitPath
 import core/trusted/scope_identity
 
 ## Trust Commit — the single authoritative state-transition record (I2/I3).
@@ -85,12 +86,9 @@ type
 ## for audit/revalidation, and are non-authoritative to trust readers.
 const TrustCommitProvenanceQualified* = "axiom.trust-commit.provenance.v1"
 
-## Journal file layout.
-func journalDir*(baseDir: string): string =
-  baseDir / "data" / "trusted" / "journal"
-
-func commitPath*(baseDir: string; commitId: CommitId): string =
-  journalDir(baseDir) / (commitId & ".json")
+# Journal path helpers live in append_store (the durable append primitive
+# module) and are re-exported above so existing trust_commit callers keep the
+# same API.
 
 # ---------------------------------------------------------------------------
 # Identity
