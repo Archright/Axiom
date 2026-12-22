@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T16:08:32+09:00",
-  "total_violations": 62,
-  "unique_identities": 58,
+  "created": "2026-12-22T16:48:13+09:00",
+  "total_violations": 61,
+  "unique_identities": 57,
   "by_severity": {
-    "warning": 47,
+    "warning": 46,
     "error": 15
   },
   "violations": [
@@ -268,24 +268,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/cli/upstream_report_cli.nim has 67 exported functions (layer cli max 40)"
-    },
-    {
-      "id": "d7613af85a7240ebcf0856f18b5e41e766f448bf40a07359fc8ca9f182d38c76",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/gate/gate_memo.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 37.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/gate/gate_memo.nim has 37 exported functions (layer core max 20)"
     },
     {
       "id": "c745099daaac3a7aa89838c00fb6db9a1ae0afdb953f5f90af2c34932b37724e",

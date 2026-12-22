@@ -869,7 +869,7 @@
     "src/core/gate/file_hash_cache.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "67015f9a6e407223c9156f58a54b1bb906b23617"
+      "sha": "1f13c0d4c368b76d819705ae3bd0306b339af501"
     },
     "src/core/gate/gate_cas.nim": {
       "mode": "100644",
@@ -894,7 +894,7 @@
     "src/core/gate/gate_memo.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ea49badea5e4e9d977c09d5c838b53d6591b0d44"
+      "sha": "5193fb116155e6a424c1419fdf0dd0059ec6adad"
     },
     "src/core/gate/gate_resolver.nim": {
       "mode": "100644",
@@ -2384,7 +2384,7 @@
     "src/core/types/gate_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c9651b10856834941cdec7dc0af44beae83e0053"
+      "sha": "45324139aa84ac67d457b0ca9575140a3d83daa9"
     },
     "src/core/types/global_symbol_graph_types.nim": {
       "mode": "100644",

@@ -27079,6 +27079,20 @@
     {
       "hasAxiomHint": true,
       "ignorable": false,
+      "leanType": "List string",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "auditHashCompleteness",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/core/gate/file_hash_cache.nim",
       "name": "cachePath",
@@ -27109,7 +27123,91 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/core/gate/file_hash_cache.nim",
+      "name": "computeBuildEnvHash",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "computeCodeHash",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "computeCompositeLockHash",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "computeCompositeLockHash",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "computeEnvVarHash",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/gate/file_hash_cache.nim",
       "name": "computeFileHash",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "computeMerkleRoot",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -27134,10 +27232,70 @@
     },
     {
       "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "computeMerkleRootFromPaths",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "computeToolchainSalt",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "ensureBuildEnvPartsComputed",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": true,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/core/gate/file_hash_cache.nim",
       "name": "flushCache",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "flushFileHashCache",
       "negativeConstraints": [
         "result does not exist in this function's scope",
         "SMT: (>= result 0) is a SORT ERROR — result has no type",
@@ -27172,6 +27330,22 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/core/gate/file_hash_cache.nim",
+      "name": "initFileHashCache",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": true,
@@ -28020,118 +28194,6 @@
     {
       "hasAxiomHint": true,
       "ignorable": false,
-      "leanType": "List string",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "auditHashCompleteness",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[string]",
-      "smtSort": "(Seq string)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "casFilename",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "casPath",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "casSubdir",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "MemoOutcome",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "classifyMemoOutcome",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "MemoOutcome",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "MemoOutcome",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "classifyStructuredMemoOutcome",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "MemoOutcome",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "HashDiffReport",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "compareCompositeComponents",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "HashDiffReport",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "computeBuildEnvHash",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
       "leanType": "CasAddress",
       "module": "src/core/gate/gate_memo.nim",
       "name": "computeCasAddress",
@@ -28146,104 +28208,6 @@
     {
       "hasAxiomHint": true,
       "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "computeCodeHash",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "computeCompositeLockHash",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "computeCompositeLockHash",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "computeEnvVarHash",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "computeMerkleRoot",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "computeMerkleRootFromPaths",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "computeToolchainSalt",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
       "leanType": "Int",
       "module": "src/core/gate/gate_memo.nim",
       "name": "currentCacheEpoch",
@@ -28251,38 +28215,6 @@
       "returnType": "int",
       "smtSort": "Int",
       "typeCategory": "numeric"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "ensureBuildEnvPartsComputed",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "flushFileHashCache",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
     },
     {
       "hasAxiomHint": true,
@@ -28302,41 +28234,10 @@
     },
     {
       "hasAxiomHint": true,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "initFileHashCache",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": true,
       "ignorable": false,
       "leanType": "Bool",
       "module": "src/core/gate/gate_memo.nim",
       "name": "isLockStale",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "isValid",
       "negativeConstraints": [
         "result >= 0 is invalid — Bool is not numeric",
         "Use '(= result true) or (= result false)' instead"
@@ -28497,21 +28398,6 @@
       "typeCategory": "void"
     },
     {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "receiptConfirmsPass",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
       "hasAxiomHint": true,
       "ignorable": true,
       "leanType": "Unit",
@@ -28526,20 +28412,6 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": true,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/gate/gate_memo.nim",
-      "name": "renderMemoFindings",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
     },
     {
       "hasAxiomHint": true,
@@ -74716,6 +74588,134 @@
       "returnType": "int",
       "smtSort": "Int",
       "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/types/gate_types.nim",
+      "name": "casFilename",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/types/gate_types.nim",
+      "name": "casPath",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/types/gate_types.nim",
+      "name": "casSubdir",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "MemoOutcome",
+      "module": "src/core/types/gate_types.nim",
+      "name": "classifyMemoOutcome",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "MemoOutcome",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "MemoOutcome",
+      "module": "src/core/types/gate_types.nim",
+      "name": "classifyStructuredMemoOutcome",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "MemoOutcome",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "HashDiffReport",
+      "module": "src/core/types/gate_types.nim",
+      "name": "compareCompositeComponents",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "HashDiffReport",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/types/gate_types.nim",
+      "name": "isValid",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/types/gate_types.nim",
+      "name": "receiptConfirmsPass",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": true,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/types/gate_types.nim",
+      "name": "renderMemoFindings",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
