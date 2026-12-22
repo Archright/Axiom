@@ -1860,3 +1860,21 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A33 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A32 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-22. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A34 (2026-12-22)
+
+**Scope**: finite amendment of A2 (i) for the precompile interpreted/disabled AOT exclusion rotation. This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: `src/cli/precompile_gates.nim` is a trusted-closure member. The manifest carries `execution_mode: "interpreted"` on 18 gates and the generated `GateEnablement` projection disables 3 gates (`golden-master-gate`, `static-analyzer`, `unstaged-guard`); the tool still passed all 55 gates to closure-manifest generation, fingerprinting, and AOT compilation. Filtering to enabled AOT gates requires a ROTATION delta whose only non-closure companion is the precompile feature test that pins the predicate and the topology projection. The closure member itself, `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), `src/generated/type_registry_metadata.json` (A6), and `tests/cli/test_merge_cli.nim` (A2 companion) are already admitted.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following path:
+
+   - `tests/gateway/precompile_gates_feature_test.nim` (asserts the enabled-AOT predicate, the interpreted/disabled exclusions, and the 55 -> 34 target count contract).
+
+2. **Scope bound**: this authorizes one exact string in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A34 suite in `tests/cli/test_merge_cli.nim` exercises the measured precompile delta and rejects same-directory, exact-prefix, and sibling companions with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A34 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A33 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-22. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points, plus the measured PR #1480 merge_group `ROT_ALLOWLIST` verdict (run `51136464185`, one path blocked). This approval covers this finite registration only and is not manual-merge authorization.
