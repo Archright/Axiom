@@ -347,7 +347,7 @@ func capsuleModelBindingBodyEnc(modelBinding: JsonNode): string {.raises: [].} =
     capF("adoptionRecordDigest", capsuleStrField(modelBinding, "adoptionRecordDigest"))
   ])
 
-func capsuleDomainDigest*(tag: string; payload: string): string {.raises: [].} =
+func capsuleDomainDigest(tag: string; payload: string): string {.raises: [].} =
   if tag.len == 0 or tag.find('\0') >= 0: return ""
   "sha256:" & sha256Hex(CapsuleDigestDomain & "\x00" & tag & "\x00" & payload)
 
@@ -642,7 +642,7 @@ func capsuleModelBindingMixProblem(manifestMb, claims: JsonNode): string {.raise
     return "capsule mixes claims with different modelBindingDigest values"
   ""
 
-func capsuleSignatureMessage*(capsuleDigest: string): string {.raises: [].} =
+func capsuleSignatureMessage(capsuleDigest: string): string {.raises: [].} =
   ## Contract section 5.5 domain-separated message:
   ## UTF8("axiom.evidence-capsule.v1") || 0x00 || UTF8(capsuleDigest).
   CapsuleDigestDomain & "\x00" & capsuleDigest
@@ -2334,6 +2334,123 @@ func leanObservationEnvelope*(o: LeanObservation; leanSource: string;
   if observationEnvelopeProblem(result).len > 0:
     return nil
 
+# --- Solver query observation envelope producer ---
+# Pure data-model projection from an existing fresh Z3Observation into the
+# producer-side axiom.observation.v1 solver_query envelope (contract sections
+# 3 and 4). No process execution, gate, verdict, CLI surface, or authority is
+# added.
+
+const SolverQueryRawAnswers = ["sat", "unsat", "unknown", "error"]
+
+func solverObservationEnvelope*(o: Z3Observation; smtlib2Query: string;
+    claim, toolchain: JsonNode; queryForm, rawSolverAnswer: string;
+    evidenceRef: string = ""): JsonNode {.raises: [].} =
+  ## Project a fresh Z3Observation into a sealed producer-side
+  ## axiom.observation.v1 solver_query envelope (observation envelope contract
+  ## sections 3 and 4). The queryForm ("query-error" or "check-sat") and
+  ## rawSolverAnswer ("sat", "unsat", "unknown", "error") are measured facts
+  ## supplied by the caller; the answer is never interpreted into a global
+  ## polarity here. The checker input digest binds the exact smtlib2 query
+  ## bytes and must equal the observation queryDigest; the toolchain array
+  ## must contain the z3 entry whose binarySha256 equals the measured
+  ## observation binaryDigest. Observed runs require a non-empty query digest
+  ## and output digest; unobserved runs carry a closed unavailableReason and
+  ## never claim a decision. Returns nil on any inadmissible input or when the
+  ## assembled envelope would fail observationEnvelopeProblem. No verdict,
+  ## gate, or authority is added.
+  if o.observed and smtlib2Query.len == 0:
+    return nil
+  if smtlib2Query.len == 0 and o.queryDigest.len == 0:
+    return nil
+  if o.queryDigest.len > 0:
+    if not capsuleIsLowerHex64(o.queryDigest):
+      return nil
+    if smtlib2Query.len > 0 and sha256Hex(smtlib2Query) != o.queryDigest:
+      return nil
+  if obsClaimProblem(claim).len > 0:
+    return nil
+  if evidenceRef.len > 0 and capsulePathProblem(evidenceRef).len > 0:
+    return nil
+  if queryForm notin ["query-error", "check-sat"]:
+    return nil
+  if rawSolverAnswer notin SolverQueryRawAnswers:
+    return nil
+  if o.binaryDigest.len > 0 and not capsuleIsLowerHex64(o.binaryDigest):
+    return nil
+  if o.outputDigest.len > 0 and not capsuleIsLowerHex64(o.outputDigest):
+    return nil
+  if o.observed and o.binaryDigest.len == 0:
+    return nil
+  if o.observed and (o.queryDigest.len == 0 or o.outputDigest.len == 0):
+    return nil
+  if obsToolchainProblem(toolchain).len > 0:
+    return nil
+  var z3Entry: JsonNode = nil
+  for entry in toolchain.items:
+    if safeStr(entry, "name") == "z3":
+      z3Entry = entry
+  if z3Entry.isNil:
+    return nil
+  if o.binaryDigest.len > 0 and
+      safeStr(z3Entry, "binarySha256") != "sha256:" & o.binaryDigest:
+    return nil
+  if o.observed:
+    if rawSolverAnswer == "error":
+      return nil
+  else:
+    if rawSolverAnswer notin ["unknown", "error"]:
+      return nil
+  let unavailableReason =
+    if o.observed:
+      ""
+    elif o.verdict == krTimeout:
+      "timeout"
+    elif o.verdict == krMissingInput:
+      "input-missing"
+    elif o.verdict == krInternalError:
+      "internal-error"
+    elif o.verdict == krZ3Error or o.verdict == krZ3Mismatch:
+      "checker-unavailable"
+    else:
+      "internal-error"
+  let queryDigest = if o.queryDigest.len > 0: "sha256:" & o.queryDigest else: ""
+  let outputDigest = if o.outputDigest.len > 0: "sha256:" & o.outputDigest else: ""
+  var inputJson = %*{
+    "inputKind": "smtlib2_query",
+    "checkerInputDigest": (if queryDigest.len > 0: queryDigest
+                           else: "sha256:" & sha256Hex(smtlib2Query))
+  }
+  if evidenceRef.len > 0:
+    inputJson["evidenceRef"] = %evidenceRef
+  result = %*{
+    "schemaVersion": ObservationEnvelopeSchema,
+    "observationDigest": "",
+    "kind": "solver_query",
+    "producer": {
+      "name": "axiom-z3-query",
+      "capability": "solver-query",
+      "mode": "fresh-process"
+    },
+    "claim": claim,
+    "input": inputJson,
+    "toolchain": toolchain,
+    "checker": {"name": "z3", "mode": "solver"},
+    "outcome": {
+      "observed": o.observed,
+      "queryForm": queryForm,
+      "rawSolverAnswer": rawSolverAnswer,
+      "queryDigest": queryDigest
+    },
+    "outputDigest": outputDigest,
+    "skippedChecks": [],
+    "unavailableReason": unavailableReason,
+    "nonClaims": ["observation-is-not-assessment",
+                  "producer-identity-is-not-authority"]
+  }
+  result["observationDigest"] = %observationEnvelopeDigest(result)
+  if observationEnvelopeProblem(result).len > 0:
+    return nil
+
 # --- Provenance authenticity axis projection from an external anchor ---
 # Implements the pure consumer-side anchor comparison leg of the evidence
 # capsule contract sections 2.3, 5.1, and 5.2 and the observation envelope
@@ -2569,6 +2686,66 @@ func provenanceAnchorAxisObservation*(manifest, resolvedAnchor: JsonNode;
       return capsuleAxisEvidence("FAIL", ["mint-workflow-mismatch"])
   capsuleAxisEvidence("PASS",
     ["anchor-verified", "mint-jobs-success", "merge-identity-bound"])
+
+# --- Provenance anchor resolver request/result descriptions ---
+# Pure data-model descriptions and a result classifier for the caller-side
+# external anchor resolution. No network call, file read, credential access,
+# gate, verdict, or authority is added.
+
+const ProvenanceAnchorResolverEndpoints* = [
+  "github.run",
+  "github.run.attempt",
+  "github.referencedWorkflows",
+  "github.artifact",
+  "github.job.mintPrepare",
+  "github.job.mintPublish",
+  "git.mergeIdentity"]
+
+type ProvenanceAnchorResolverContract* = object
+  schemaVersion*: string
+  resolvedAnchorSchema*: string
+  requiredEndpoints*: seq[string]
+  callerSideOnly*: bool
+  acceptsOffline*: bool
+  maxAttempts*: int
+
+const ProvenanceAnchorResolverContractV1* = ProvenanceAnchorResolverContract(
+  schemaVersion: "axiom.anchor-resolver-contract.v1",
+  resolvedAnchorSchema: "axiom.external-anchor.v1",
+  requiredEndpoints: @ProvenanceAnchorResolverEndpoints,
+  callerSideOnly: true,
+  acceptsOffline: false,
+  maxAttempts: 2)
+
+func provenanceAnchorResolutionProblem*(contract: ProvenanceAnchorResolverContract;
+    resolvedAnchor: JsonNode): string {.raises: [].} =
+  ## Classify caller-supplied anchor resolution output against the resolver
+  ## contract. Returns "" only when the contract declares the expected schema,
+  ## caller-side-only resolution, no offline acceptance, the full required
+  ## endpoint set, and a valid resolved anchor. A missing anchor is
+  ## "anchor-unavailable" (offline or unavailable resolution stays UNKNOWN in
+  ## provenanceAnchorAxisObservation); an invalid record is
+  ## "anchor-invalid: <provenanceAnchorProblem>"; a malformed contract is
+  ## "resolver-contract-invalid". The classifier decides nothing about
+  ## authenticity; provenanceAnchorAxisObservation remains the only axis
+  ## projection. The contract value describes the endpoints a caller (a GitHub
+  ## API client or pinned policy store) must resolve for an
+  ## axiom.external-anchor.v1 record; this module performs no network call and
+  ## adds no gate, verdict, or authority.
+  if contract.schemaVersion != "axiom.anchor-resolver-contract.v1" or
+      contract.resolvedAnchorSchema != "axiom.external-anchor.v1" or
+      not contract.callerSideOnly or contract.acceptsOffline or
+      contract.maxAttempts < 1 or contract.maxAttempts > 2:
+    return "resolver-contract-invalid"
+  for endpoint in ProvenanceAnchorResolverEndpoints:
+    if endpoint notin contract.requiredEndpoints:
+      return "resolver-contract-invalid"
+  if resolvedAnchor.isNil:
+    return "anchor-unavailable"
+  let anchorProblem = provenanceAnchorProblem(resolvedAnchor)
+  if anchorProblem.len > 0:
+    return "anchor-invalid: " & anchorProblem
+  ""
 
 proc capsuleCertificateSetBindingProblem(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,

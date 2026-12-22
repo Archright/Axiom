@@ -319,7 +319,7 @@ proc computeMerkleRoot*(files: seq[string]): string {.axiomEffect: IOEffect, tag
   else:
     for f in files.sorted():
       if fileExists(f):
-        hashes.add(hash_kernel.sha256Hex("\x00" & readFile(f)))
+        hashes.add(hash_kernel.sha256Hex("\x00" & safeReadFile(f)))
   if hashes.len == 0:
     return ""
   if hashes.len == 1:
@@ -349,10 +349,10 @@ proc ensureBuildEnvPartsComputed(repoRoot: string) {.axiomEffect: IOEffect, tags
   # Code-related: config files, compiler identity, platform
   let configNimsPath = repoRoot / "config.nims"
   if fileExists(configNimsPath):
-    parts.add(("code", hash_kernel.sha256Hex(readFile(configNimsPath))))
+    parts.add(("code", hash_kernel.sha256Hex(safeReadFile(configNimsPath))))
   let nimblePath = repoRoot / "axiom.nimble"
   if fileExists(nimblePath):
-    parts.add(("code", hash_kernel.sha256Hex(readFile(nimblePath))))
+    parts.add(("code", hash_kernel.sha256Hex(safeReadFile(nimblePath))))
   # REMOVED: architecture_debt.json - project-level data file that changes
   # frequently but does not affect gate execution logic. Including it in
   # buildEnvHash caused unnecessary global cache invalidation (58 gates).
@@ -367,12 +367,13 @@ proc ensureBuildEnvPartsComputed(repoRoot: string) {.axiomEffect: IOEffect, tags
   # via config.nims hash above, making dumpConfig redundant for cache invalidation.
   let nimExe = findExe("nim")
   if nimExe.len > 0:
-    let nimVersionOutput = execProcess(nimExe & " --version 2>&1 | head -1")
+    let nimVersionOutput = execCmdEx(nimExe & " --version 2>&1 | head -1",
+      options = {poStdErrToStdOut, poUsePath, poEvalCommand}).output
     parts.add(("code", hash_kernel.sha256Hex(nimVersionOutput.strip())))
     # Nim stdlib hash (stdlib updates change runtime behavior)
     let libPath = nimExe.parentDir() / "lib" / "system.nim"
     if fileExists(libPath):
-      parts.add(("code", hash_kernel.sha256Hex(readFile(libPath))))
+      parts.add(("code", hash_kernel.sha256Hex(safeReadFile(libPath))))
     else:
       parts.add(("code", hash_kernel.sha256Hex("no-lib")))
   else:
@@ -425,7 +426,8 @@ proc computeToolchainSalt*(): string {.axiomEffect: IOEffect, tags: [AxiomIOEffe
   let schemaVer = "v3"
   let nimExe = findExe("nim")
   let nimVer = if nimExe.len > 0:
-    execProcess(nimExe & " --version 2>&1 | head -1").strip()
+    execCmdEx(nimExe & " --version 2>&1 | head -1",
+      options = {poStdErrToStdOut, poUsePath, poEvalCommand}).output.strip()
   else:
     "no-nim"
   cachedToolchainSalt = hash_kernel.sha256Hex(schemaVer & nimVer)
@@ -463,7 +465,7 @@ proc computeCompositeLockHash*(inputFiles: seq[string]; gateSourcePath: string;
   let inputHash = computeMerkleRoot(inputFiles)
   var gateHash = ""
   if fileExists(gateSourcePath):
-    gateHash = hash_kernel.sha256Hex(readFile(gateSourcePath))
+    gateHash = hash_kernel.sha256Hex(safeReadFile(gateSourcePath))
   let rootHash = hash_kernel.sha256Hex(repoRoot)
   let buildEnvHash = computeBuildEnvHash(repoRoot)
   let toolchainSalt = computeToolchainSalt()

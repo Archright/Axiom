@@ -1266,3 +1266,94 @@ otherwise, so an incomplete observation cannot pass `proofValidity`), and
 observation output digest. The function recomputes `observationDigest` and
 validates with `observationEnvelopeProblem`, returning nil on any
 inadmissible observation, toolchain, claim, or input.
+
+
+### 12.15 Solver observation envelope producer
+
+`src/verification/cert_export.nim` implements `solverObservationEnvelope(o,
+smtlib2Query, claim, toolchain, queryForm, rawSolverAnswer, evidenceRef = "")`,
+the pure data-model projection from an existing fresh `Z3Observation` into the
+producer-side `axiom.observation.v1` `solver_query` envelope of
+`docs/spec/observation_envelope_contract.md` sections 3 and 4. It runs no
+process and adds no gate, verdict, CLI surface, or authority.
+
+The projector requires the exact smtlib2 query bytes whose sha256 equals
+`o.queryDigest` (a digest without query bytes is rejected), a structurally
+valid claim triple, an optional capsule-relative `evidenceRef`, a `queryForm`
+of `query-error` or `check-sat`, a `rawSolverAnswer` of `sat`, `unsat`,
+`unknown`, or `error` (observed `error` is rejected; unobserved runs accept
+only `unknown` or `error`), a valid toolchain array carrying the `z3` entry
+whose `binarySha256` equals `"sha256:"` plus the measured `o.binaryDigest`,
+and, for observed runs, non-empty 64-hex `queryDigest`, `outputDigest`, and
+`binaryDigest`. The raw answer is a recorded measured fact and is never
+interpreted into a global polarity; assessments must read it through the
+query form.
+
+The envelope uses producer `axiom-z3-query` with capability `solver-query` and
+mode `fresh-process`, `checker` `z3` in `solver` mode, `input.inputKind =
+smtlib2_query` with `checkerInputDigest` equal to the query digest, observed
+`outputDigest` equal to `"sha256:"` plus `o.outputDigest`, and a closed
+`unavailableReason` for unobserved runs (`timeout` for `krTimeout`,
+`input-missing` for `krMissingInput`, `checker-unavailable` for
+`krZ3Error`/`krZ3Mismatch`, `internal-error` otherwise). The function
+recomputes `observationDigest` and validates with `observationEnvelopeProblem`,
+returning nil on any inadmissible input.
+
+
+### 12.16 Provenance anchor resolver contract
+
+`src/verification/cert_export.nim` implements
+`ProvenanceAnchorResolverContractV1` (an exported const of type
+`ProvenanceAnchorResolverContract`), `ProvenanceAnchorResolverEndpoints`, and
+`provenanceAnchorResolutionProblem(contract, resolvedAnchor)`, the pure
+description and result classifier for the caller-side resolution that produces
+an `axiom.external-anchor.v1` record for `provenanceAnchorAxisObservation`
+(evidence capsule contract sections 2.3, 5.1, and 5.2; ADR-0094). The
+module performs no network call, file read, or credential access and adds no
+gate, verdict, or authority.
+
+The contract fixes a schema tag `axiom.anchor-resolver-contract.v1`, the
+resolved anchor schema `axiom.external-anchor.v1`, the seven required endpoints
+(`github.run`, `github.run.attempt`, `github.referencedWorkflows`,
+`github.artifact`, `github.job.mintPrepare`, `github.job.mintPublish`,
+`git.mergeIdentity`), caller-side-only resolution, no offline acceptance, and a
+maximum of two attempts. The classifier returns `resolver-contract-invalid`
+when any contract row is violated, `anchor-unavailable` when no resolved
+anchor was supplied, `anchor-invalid: <reason>` when
+`provenanceAnchorProblem` rejects the record, and the empty string only for a
+valid contract plus valid anchor. The classifier decides nothing about
+authenticity; `provenanceAnchorAxisObservation` remains the only axis
+projection, and an offline consumer stays `UNKNOWN`.
+
+
+### 12.17 Provenance anchor resolver
+
+`src/verification/admission_artifact.nim` implements
+`resolveProvenanceAnchor(fetch, repo, runId, runAttempt, artifactId)`, the
+injected-transport resolver that produces the `axiom.external-anchor.v1`
+record consumed by `provenanceAnchorProblem` and
+`provenanceAnchorAxisObservation` (evidence capsule contract sections 2.3,
+5.1, and 5.2; ADR-0094, ADR-0100). The transport is the injectable
+`JsonFetcher` from `verification/ledger_side_ref` (`liveFetcher(token)` is the
+live GitHub REST client; tests inject fakes). The module reads no credentials
+itself and adds no gate, verdict, or authority.
+
+Resolution performs five external reads through the fetcher: the repository
+endpoint (`id`, `full_name`), the run attempt endpoint (`path`, `head_sha`,
+`referenced_workflows`), the paginated attempt job list (the unique
+`mint-prepare / prepare` and `mint-publish / publish` wrapper conclusions,
+with `mint-prepare`/`mint-publish` accepted as alternate names; zero matches
+become `missing`, more than one match fails closed as ambiguous, and an empty
+conclusion becomes `incomplete`), the paginated run artifact list (the entry
+with the requested artifact id, its `sha256:` digest and `expired` flag), and
+the git commit object behind `run.head_sha` (`tree` and the two-parent
+merge-queue shape `G^1`, `G^2`). `referenced_workflows[].path` must carry a
+matching `@<sha>` suffix and a `.github/workflows/` segment, normalized to the
+repository-relative `.github/workflows/<file>` path; the record lists the
+seven-endpoint contract in `ProvenanceAnchorResolverContractV1`. Pagination
+stops at `total_count` and fails closed when the bound of 20 pages or the
+declared total is not met. Every missing, ambiguous, or malformed external
+fact returns an error; a successful result is a structurally valid anchor
+record whose `jobs` conclusions are still evaluated by
+`provenanceAnchorAxisObservation` (an expired artifact resolves but projects
+`UNKNOWN`, and a failed mint job projects `FAIL`).
