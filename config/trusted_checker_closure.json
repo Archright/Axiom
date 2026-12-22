@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e4bd35f842cf0b6dd0b2b611e32ec66297145d82"
+      "sha": "c2067a5afd0a07f29f3d811006172f9483663a93"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "211064d5caa96d1b97847067b3a2465d1cbf1125"
+      "sha": "b7ea7618251d2e7a42aaa1f06a6e9fa073c04eeb"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -1984,7 +1984,7 @@
     "src/core/trusted/axiom_pragmas_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "242992cc80526f657890c27c7e5783b49dbbcde6"
+      "sha": "6776bc8833faad3c602069142e3a5abdeb5f586e"
     },
     "src/core/trusted/axiom_pragmas_vm_helpers.nim": {
       "mode": "100644",
@@ -2319,7 +2319,7 @@
     "src/core/trusted/verification_model_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ad18cde6e3cebaa3cd4373e7bf8f7955c897f35f"
+      "sha": "9377aec45171a90d61fd68e9465fb0606b1f2467"
     },
     "src/core/trusted/verification_result_types.nim": {
       "mode": "100644",
@@ -3419,7 +3419,7 @@
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c32ac76be3b4b1d8a5ed4fddef7cfe15622d7118"
+      "sha": "e7f71fee1f8295847d47bf985e5941a326e5ae94"
     },
     "src/verification/admissibility.nim": {
       "mode": "100644",
@@ -3499,7 +3499,7 @@
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "64f5b532a60ae0f687026a8abc06596dc203a59e"
+      "sha": "d843ead459c8fd3ea0835e75de5128b8a965e118"
     },
     "src/verification/batch_uap/loop_driver.nim": {
       "mode": "100644",
@@ -3584,7 +3584,7 @@
     "src/verification/cert_writer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b5796f9bbe3c1cd50514c8f5a68f5588dd6ebe57"
+      "sha": "32b7ced03bf559a2c1b653691a50a23aa535ccd7"
     },
     "src/verification/certificate_eligibility.nim": {
       "mode": "100644",
@@ -3789,7 +3789,7 @@
     "src/verification/lean_lsp_proof_search.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0a2d7208922b854cd01ad4e44c8805b54447412b"
+      "sha": "c8a73988af8565b10176ffbf7e3df8d580506789"
     },
     "src/verification/lean_lsp_protocol.nim": {
       "mode": "100644",
