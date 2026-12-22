@@ -314,7 +314,7 @@
     "src/cli/upstream_report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9762de56823182bea26f94deea46b962344d33d6"
+      "sha": "bd083f1fa0e2873e37f037b53ff78ec173339642"
     },
     "src/cli/vacuity_classifier.nim": {
       "mode": "100644",
