@@ -737,6 +737,74 @@ func capsuleManifestProblem*(manifest: JsonNode): string {.raises: [], axiomDeci
     return "capsuleDigest does not recompute from the manifest body"
   ""
 
+# --- Evidence capsule manifest emission builder (contract sections 3.2, 4, 8) ---
+# Pure, deterministic data-model assembly of the portable evidence capsule
+# manifest. Library code only: no filesystem write, no capsule writer or
+# verifier change, no verdict, gate, CLI surface, or authority is added
+# (docs/spec/evidence_capsule_contract.md section 1.2; ADR-0106).
+
+func capsuleCertEntryId(entry: JsonNode): string {.raises: [].} =
+  if entry.isNil or entry.kind != JObject: return ""
+  let value = entry.getOrDefault("identityDigest")
+  if value.isNil or value.kind != JString: return ""
+  value.getStr("")
+
+func capsuleCertEntryCmp(a, b: tuple[id: string, entry: JsonNode]): int {.raises: [].} =
+  cmp(a.id, b.id)
+
+func capsuleManifestFrom*(subject, claims, certificateSet, inventory,
+    policyScope, toolchainIdentity, replayInputs, modelBinding,
+    nonClaims: JsonNode): JsonNode {.raises: [].} =
+  ## Assemble a complete `axiom.evidence-capsule.v1` manifest from its parts.
+  ## `certificateSet` is normalized to the contract order (ascending by the
+  ## raw bytes of `identityDigest`) before `certificateSetDigest` is
+  ## recomputed; duplicate identity digests are rejected, never deduplicated.
+  ## `inventory` is NOT reordered: the caller must supply entries already
+  ## strictly sorted by unique path, and an unsorted or duplicate inventory
+  ## fails closed. `signature` is always emitted as null. Returns nil when any
+  ## part is nil, the certificate set is malformed, or the assembled manifest
+  ## fails `capsuleManifestProblem` (which also recomputes `capsuleDigest`).
+  if subject.isNil or claims.isNil or certificateSet.isNil or inventory.isNil or
+      policyScope.isNil or toolchainIdentity.isNil or replayInputs.isNil or
+      modelBinding.isNil or nonClaims.isNil:
+    return nil
+  if subject.kind != JObject or certificateSet.kind != JArray:
+    return nil
+  var keyed: seq[tuple[id: string, entry: JsonNode]] = @[]
+  for entry in certificateSet.items:
+    keyed.add((id: capsuleCertEntryId(entry), entry: entry))
+  keyed.sort(capsuleCertEntryCmp)
+  var sortedSet = newJArray()
+  for item in keyed:
+    sortedSet.add(item.entry)
+  let setDigest = capsuleCertificateSetDigest(sortedSet)
+  if setDigest.len == 0:
+    return nil
+  result = newJObject()
+  result["schemaVersion"] = %CapsuleSchema
+  result["subject"] = subject
+  result["claims"] = claims
+  result["certificateSet"] = sortedSet
+  result["certificateSetDigest"] = %setDigest
+  result["inventory"] = inventory
+  result["policyScope"] = policyScope
+  result["toolchainIdentity"] = toolchainIdentity
+  result["replayInputs"] = replayInputs
+  if modelBinding.kind == JNull:
+    result["modelBinding"] = newJNull()
+  else:
+    result["modelBinding"] = modelBinding
+  result["nonClaims"] = nonClaims
+  let manifestDigest = capsuleDigestOfManifest(result)
+  if manifestDigest.len == 0:
+    result = nil
+    return
+  result["capsuleDigest"] = %manifestDigest
+  result["signature"] = newJNull()
+  if capsuleManifestProblem(result).len > 0:
+    result = nil
+    return
+
 # --- Evidence capsule per-claim axis assessment (contract sections 4.1-4.3) ---
 # Pure projection only: no verdict, gate, CLI surface, or authority is added.
 # The caller supplies verifier-recomputed per-axis observations; this helper
@@ -2962,7 +3030,7 @@ func isLowerHex64(s: string): bool {.raises: [].} =
     if c notin {'0'..'9', 'a'..'f'}: return false
   true
 
-func certCasKey*(node: JsonNode): string {.raises: [].} =
+func certCasKey(node: JsonNode): string {.raises: [].} =
   ## The certificate's own content-address key: `irHash` for UAP/IR certs,
   ## `subjectId` for subject-continuity certs.
   if node.isNil or node.kind != JObject: return ""

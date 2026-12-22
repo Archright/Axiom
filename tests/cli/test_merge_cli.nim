@@ -4417,3 +4417,73 @@ suite "adjudicateRotation -- Amendment A33 rotation companions (#984 v1.9 f64 is
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A34 rotation companions (#1174 capsule emission + #1175 capability disclosure)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/verification/cert_export.nim",
+    "100644 blob b02\tsrc/cli/capability_cli.nim",
+    "100644 blob b03\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/verification/cert_export.nim",
+    "100644 blob a02\tsrc/cli/capability_cli.nim",
+    "100644 blob a03\tsrc/cli/merge_cli.nim")
+  let a34Companions = @[
+    "tests/unit/test_cert_export.nim",
+    "tests/unit/test_lane_dispatch_equipped.nim"]
+  let a34Delta = @[
+    "config/trusted_checker_closure.json",
+    "src/cli/merge_cli.nim",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "tests/cli/test_merge_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "docs/spec/cert_lifecycle_contracts.md",
+    "docs/spec/byo_agent_proposition_contract.md",
+    "tests/unit/test_cert_writer_v3.nim"] & a34Companions
+
+  test "the measured A34 capsule + capability delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a34Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A34 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "tests/unit/test_cert_export_v2.nim",
+      "tests/unit/test_lane_dispatch_equipped_v2.nim",
+      "tests/unit/test_cert_export.nim.bak",
+      "tests/unit/cert_export.nim",
+      "docs/spec/cert_lifecycle_contracts_v2.md"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a34Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A34 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a34Companions & @["tests/unit/test_cert_export_v2.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A34 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a34Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1

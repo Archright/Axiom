@@ -1060,7 +1060,22 @@ const
     "tests/fixtures/rust/axiom_f64_probe/axiom.specs.json",
     "tests/fixtures/rust/axiom_f64_probe/axiom_f64_probe.llbc",
     "tests/fixtures/rust/axiom_f64_probe/src/lib.rs",
-    "tests/unit/test_rust_f64_is_finite.nim"]
+    "tests/unit/test_rust_f64_is_finite.nim",
+    # Amendment A34 (2026-12-23, #1174 capsule manifest emission + #1175
+    # capability disclosure): the rotation subjects edit two trusted-closure
+    # members -- src/verification/cert_export.nim (capsule manifest emission
+    # builder) and src/cli/capability_cli.nim (lane family / adapter /
+    # subject instance disclosure). Already allowed: those closure keys, the
+    # closure pin and this closure document, docs/adr/** (RotationAdrGlob),
+    # the A6 generated type registry, docs/spec/cert_lifecycle_contracts.md
+    # and docs/spec/byo_agent_proposition_contract.md (A-allowlist), and
+    # tests/unit/test_cert_writer_v3.nim (A-allowlist). The two paths below
+    # are the exact remaining test-suite companions for those two slices.
+    # Enumeration only -- no globs (A4 rule); non-member production src/
+    # remains outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A34.
+    "tests/unit/test_cert_export.nim",
+    "tests/unit/test_lane_dispatch_equipped.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
