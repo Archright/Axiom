@@ -1177,3 +1177,32 @@ The function recomputes `observationDigest` and validates the result with
 toolchain, or invalid claim/input returns nil. The record feeds
 `disprovedReplayObservationProblem` as the explicit replay-unsupported leg:
 it records that replay was not available and never confirms a disproof.
+
+
+### 12.12 Replay witness observation builder
+
+`src/verification/cert_export.nim` implements
+`replayWitnessObservation(claim, input, toolchain, witnessPayload)`, the pure
+producer-side projector of an observed replay-agreed
+`axiom.observation.v1` record from an existing
+`axiom.proposition-disproved.v1` witness payload
+(`docs/spec/observation_envelope_contract.md` sections 3.1, 3.2, and 7.3). It
+performs no replay and adds no gate, verdict, CLI surface, or authority.
+
+The projector accepts only a valid claim and input object, a single-entry
+toolchain whose entry name becomes the `fresh`-mode checker name, a non-empty
+witness payload passing `propositionDisprovedPayloadProblem`, and payload
+lines with a 64-hex `replay.envDigest`, non-empty `replay.stubStatus` and
+`replay.assumptionStatus`, and a 64-hex `replay.outputDigest`. It emits a
+sealed observed `replay_witness` envelope with
+`outcome.replayResult = agreed`, `outcome.witnessDigest` equal to `sha256:`
+plus the SHA-256 of the payload lines joined by newline,
+`outcome.replayEnvDigest`, `outcome.stubStatus`, and
+`outcome.assumptionStatus` copied from the payload lines, `outputDigest` from
+`replay.outputDigest`, empty `unsupportedReason` and `skippedChecks`,
+`unavailableReason` empty, and `nonClaims` `observation-is-not-assessment`
+plus `producer-identity-is-not-authority`. The function recomputes
+`observationDigest` and validates the result with
+`observationEnvelopeProblem`; an inadmissible payload or malformed part
+returns nil. The emitted record feeds `replayWitnessBindingProblem` and
+`disprovedReplayObservationProblem` as the observed replay-agreed leg.

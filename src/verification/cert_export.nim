@@ -2051,6 +2051,79 @@ func replayUnsupportedObservation*(claim, input, toolchain: JsonNode;
   if observationEnvelopeProblem(result).len > 0:
     return nil
 
+func replayWitnessObservation*(claim, input, toolchain: JsonNode;
+    witnessPayload: seq[string]): JsonNode {.raises: [].} =
+  ## Build a sealed observed replay_witness observation envelope from a replay
+  ## witness payload (observation envelope contract sections 3.1, 3.2, and 7.3;
+  ## witness schema axiom.proposition-disproved.v1). The payload must pass the
+  ## shared witness validator; the envelope binds its digest, replay
+  ## environment digest, stub and assumption status, and output digest. Returns
+  ## nil when the payload or parts are inadmissible. This projects an existing
+  ## replay-agreed record into the observation wire; it performs no replay and
+  ## adds no verdict, gate, or authority.
+  if claim.isNil or claim.kind != JObject:
+    return nil
+  if input.isNil or input.kind != JObject:
+    return nil
+  if toolchain.isNil or toolchain.kind != JArray or toolchain.len != 1:
+    return nil
+  if toolchain[0].isNil or toolchain[0].kind != JObject:
+    return nil
+  let checkerName = safeStr(toolchain[0], "name")
+  if checkerName.len == 0:
+    return nil
+  if witnessPayload.len == 0:
+    return nil
+  if propositionDisprovedPayloadProblem(witnessPayload).len > 0:
+    return nil
+  let envLine = replayWitnessLineValue(witnessPayload, "replay.envDigest")
+  if not envLine.found or envLine.duplicate or
+      not capsuleIsLowerHex64(envLine.value):
+    return nil
+  let stubLine = replayWitnessLineValue(witnessPayload, "replay.stubStatus")
+  let assumptionLine = replayWitnessLineValue(
+    witnessPayload, "replay.assumptionStatus")
+  if not stubLine.found or stubLine.duplicate or stubLine.value.len == 0:
+    return nil
+  if not assumptionLine.found or assumptionLine.duplicate or
+      assumptionLine.value.len == 0:
+    return nil
+  let outputLine = replayWitnessLineValue(witnessPayload, "replay.outputDigest")
+  if not outputLine.found or outputLine.duplicate or
+      not capsuleIsLowerHex64(outputLine.value):
+    return nil
+  result = %*{
+    "schemaVersion": ObservationEnvelopeSchema,
+    "observationDigest": "",
+    "kind": "replay_witness",
+    "producer": {
+      "name": "axiom-replay-adapter",
+      "capability": "replay-witness",
+      "mode": "fresh-process"
+    },
+    "claim": claim,
+    "input": input,
+    "toolchain": toolchain,
+    "checker": {"name": checkerName, "mode": "fresh"},
+    "outcome": {
+      "observed": true,
+      "replayResult": "agreed",
+      "witnessDigest": "sha256:" & sha256Hex(witnessPayload.join("\n")),
+      "replayEnvDigest": "sha256:" & envLine.value,
+      "stubStatus": stubLine.value,
+      "assumptionStatus": assumptionLine.value,
+      "unsupportedReason": ""
+    },
+    "outputDigest": "sha256:" & outputLine.value,
+    "skippedChecks": [],
+    "unavailableReason": "",
+    "nonClaims": ["observation-is-not-assessment",
+                  "producer-identity-is-not-authority"]
+  }
+  result["observationDigest"] = %observationEnvelopeDigest(result)
+  if observationEnvelopeProblem(result).len > 0:
+    return nil
+
 # --- Provenance authenticity axis projection from an external anchor ---
 # Implements the pure consumer-side anchor comparison leg of the evidence
 # capsule contract sections 2.3, 5.1, and 5.2 and the observation envelope
