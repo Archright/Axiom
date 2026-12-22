@@ -61,4 +61,91 @@ func mapIrTypeToChcSort*(ty: IRType; useIntSort: bool): ChcSortKind {.raises: []
   of irtList:
     cskArrayInt
 
+
+# ---- Typed SMT expressions (moved from smt_sort.nim) ----
+
+type
+  BoolSort* = object
+    ## Phantom type: SMT Bool sort
+
+  Bv64Sort* = object
+    ## Phantom type: SMT (_ BitVec 64) sort
+
+  SmtExpr*[T] = object
+    ## Compile-time sort-tracked SMT expression wrapper.
+    ## T is a phantom type parameter - the compiler enforces sort consistency.
+    raw*: string
+
+# -- Constructors ---------------------------------------------
+
+func boolLit*(val: bool): SmtExpr[BoolSort] {.inline.} =
+  ## Create a boolean literal.
+  SmtExpr[BoolSort](raw: if val: "true" else: "false")
+
+func smtAnd*(a, b: SmtExpr[BoolSort]): SmtExpr[BoolSort] {.inline.} =
+  ## (and Bool Bool) -> Bool
+  SmtExpr[BoolSort](raw: "(and " & a.raw & " " & b.raw & ")")
+
+func smtOr*(a, b: SmtExpr[BoolSort]): SmtExpr[BoolSort] {.inline.} =
+  ## (or Bool Bool) -> Bool
+  SmtExpr[BoolSort](raw: "(or " & a.raw & " " & b.raw & ")")
+
+func smtNot*(a: SmtExpr[BoolSort]): SmtExpr[BoolSort] {.inline.} =
+  ## (not Bool) -> Bool
+  SmtExpr[BoolSort](raw: "(not " & a.raw & ")")
+
+func smtImplies*(a, b: SmtExpr[BoolSort]): SmtExpr[BoolSort] {.inline.} =
+  ## (=> Bool Bool) -> Bool
+  SmtExpr[BoolSort](raw: "(=> " & a.raw & " " & b.raw & ")")
+
+func smtConjunction*(exprs: openArray[SmtExpr[BoolSort]]): SmtExpr[BoolSort] =
+  ## Build (and e1 e2 ... en) from an array. Returns boolLit(true) if empty.
+  if exprs.len == 0:
+    return boolLit(true)
+  if exprs.len == 1:
+    return exprs[0]
+  var parts: seq[string] = @[]
+  for e in exprs:
+    parts.add(e.raw)
+  SmtExpr[BoolSort](raw: "(and " & parts.join(" ") & ")")
+
+func smtDisjunction*(exprs: openArray[SmtExpr[BoolSort]]): SmtExpr[BoolSort] =
+  ## Build (or e1 e2 ... en) from an array. Returns boolLit(false) if empty.
+  if exprs.len == 0:
+    return boolLit(false)
+  if exprs.len == 1:
+    return exprs[0]
+  var parts: seq[string] = @[]
+  for e in exprs:
+    parts.add(e.raw)
+  SmtExpr[BoolSort](raw: "(or " & parts.join(" ") & ")")
+
+# -- Comparison operators: Bv64 -> Bool ------------------------
+
+func smtBvEq*(a, b: SmtExpr[Bv64Sort]): SmtExpr[BoolSort] {.inline.} =
+  ## (= Bv64 Bv64) -> Bool
+  SmtExpr[BoolSort](raw: "(= " & a.raw & " " & b.raw & ")")
+
+func smtBvDistinct*(a, b: SmtExpr[Bv64Sort]): SmtExpr[BoolSort] {.inline.} =
+  ## (distinct Bv64 Bv64) -> Bool
+  SmtExpr[BoolSort](raw: "(distinct " & a.raw & " " & b.raw & ")")
+
+func smtBvLt*(a, b: SmtExpr[Bv64Sort]): SmtExpr[BoolSort] {.inline.} =
+  ## (bvslt Bv64 Bv64) -> Bool - signed less-than
+  SmtExpr[BoolSort](raw: "(bvslt " & a.raw & " " & b.raw & ")")
+
+func smtBvLe*(a, b: SmtExpr[Bv64Sort]): SmtExpr[BoolSort] {.inline.} =
+  ## (bvsle Bv64 Bv64) -> Bool - signed less-or-equal
+  SmtExpr[BoolSort](raw: "(bvsle " & a.raw & " " & b.raw & ")")
+
+func smtBvGt*(a, b: SmtExpr[Bv64Sort]): SmtExpr[BoolSort] {.inline.} =
+  ## (bvsgt Bv64 Bv64) -> Bool - signed greater-than
+  SmtExpr[BoolSort](raw: "(bvsgt " & a.raw & " " & b.raw & ")")
+
+func smtBvGe*(a, b: SmtExpr[Bv64Sort]): SmtExpr[BoolSort] {.inline.} =
+  ## (bvsge Bv64 Bv64) -> Bool - signed greater-or-equal
+  SmtExpr[BoolSort](raw: "(bvsge " & a.raw & " " & b.raw & ")")
+
+# -- Bitvector arithmetic: Bv64 -> Bv64 ------------------------
+
 {.pop.}
