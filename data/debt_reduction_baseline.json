@@ -2,8 +2,8 @@
   "metrics": {
     "forwarding_stubs": 8,
     "isMainModule_in_core": 0,
-    "nimtry_violation_count": 65,
-    "nimtry_active_violations": 65,
+    "nimtry_violation_count": 64,
+    "nimtry_active_violations": 64,
     "stale_generated_pbt_files": 0
   }
 }

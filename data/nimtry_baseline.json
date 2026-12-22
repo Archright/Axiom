@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T13:18:21+09:00",
-  "total_violations": 65,
-  "unique_identities": 61,
+  "created": "2026-12-22T13:47:50+09:00",
+  "total_violations": 64,
+  "unique_identities": 60,
   "by_severity": {
-    "warning": 50,
+    "warning": 49,
     "error": 15
   },
   "violations": [
@@ -340,24 +340,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/core/trusted/axiom_ir_helpers.nim has 41 exported functions (layer core max 20)"
-    },
-    {
-      "id": "5a4774fa20c6eec0c19ee63b6236998e9e527cc704be21165ae36e067546d325",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/core/trusted/smt_sort.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 32.0,
-        "threshold": 20.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/core/trusted/smt_sort.nim has 32 exported functions (layer core max 20)"
     },
     {
       "id": "34a7e5cc021ff749709a65f2f28b5a1ca01be0becdb8e79e7895da737d9204c3",

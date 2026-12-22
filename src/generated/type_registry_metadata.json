@@ -68038,6 +68038,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "boolLit",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/core/trusted/private/ir_state_sort.nim",
       "name": "buildStateRelation",
@@ -68074,6 +68088,174 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "ResolvedSort",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtAnd",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtBvDistinct",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtBvEq",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtBvGe",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtBvGt",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtBvLe",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtBvLt",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtConjunction",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtDisjunction",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtImplies",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtNot",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SmtExpr[BoolSort]",
+      "module": "src/core/trusted/private/ir_state_sort.nim",
+      "name": "smtOr",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SmtExpr[BoolSort]",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -70599,20 +70781,6 @@
       "ignorable": false,
       "leanType": "SmtExpr[BoolSort]",
       "module": "src/core/trusted/smt_sort.nim",
-      "name": "boolLit",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
       "name": "boolVar",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
@@ -70695,20 +70863,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtAnd",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/core/trusted/smt_sort.nim",
       "name": "smtAndRaw",
@@ -70765,76 +70919,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtBvDistinct",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtBvEq",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtBvGe",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtBvGt",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtBvLe",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "SmtExpr[Bv64Sort]",
       "module": "src/core/trusted/smt_sort.nim",
       "name": "smtBvLshr",
@@ -70843,20 +70927,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "SmtExpr[Bv64Sort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtBvLt",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -70941,76 +71011,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "SmtExpr[Bv64Sort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtConjunction",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtDisjunction",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtImplies",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtNot",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SmtExpr[BoolSort]",
-      "module": "src/core/trusted/smt_sort.nim",
-      "name": "smtOr",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SmtExpr[BoolSort]",
       "smtSort": "Int",
       "typeCategory": "object"
     },
