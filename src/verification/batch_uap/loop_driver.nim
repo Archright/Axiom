@@ -4,8 +4,16 @@ axiomLayer "infrastructure"
 from core/types/asi_types import computeRelaxedThreshold
 import core/[axiom_pragmas, contracts/universal_pipeline_contract, function_verification_summary, orchestration/pipeline_dispatch, orchestrator/orchestrator_types, orchestrator/orchestrator_vault, parsers/safe_parsers, pipeline_core_types, proof/proof_budget, proof/source_fingerprint, results, sorter/sorter_core, sync/sync_utils_resource, topology/topology_engine, trusted/stdlib_shield, trusted/verification_result_types, types/refactor_task_types, types/solver_types, utils/constants, crypto/hash_kernel]
 import std/[algorithm, json, math, monotimes, options, os, sets, strutils, tables]
-import verification/[batch_uap/certificate_hydration_runner, obligation/lean_kernel_boundary, batch_uap/ir_pipeline_runner, batch_uap/loop_depth_scheduler, batch_uap/loop_topology, batch_uap/private/request_builder, batch_uap/private/types, batch_uap/stages, certificate_hydration, cert_promotion, certificate_eligibility, cert_writer, io_axiom_builder, pipeline_state_types, solver/z3_pool, unified_trajectory, universal_pipeline, batch_uap/instrumentation, batch_uap/pbt_adapter, obligation/obligation_ir, obligation/obligation_types, obligation/lean_evidence, obligation/kernel_acceptance_authority, lean_lsp_compiler]
+import verification/[obligation/lean_kernel_boundary, batch_uap/ir_pipeline_runner, batch_uap/private/request_builder, certificate_hydration, cert_promotion, certificate_eligibility, cert_writer, pipeline_state_types, solver/z3_pool, unified_trajectory, universal_pipeline, obligation/obligation_ir, obligation/obligation_types, obligation/lean_evidence, obligation/kernel_acceptance_authority, lean_lsp_compiler]
 import infrastructure/[logging_facade, process_utils]
+import verification/batch_uap/certificate_hydration_runner
+import verification/batch_uap/instrumentation
+import verification/batch_uap/loop_depth_scheduler
+import verification/batch_uap/loop_topology
+import verification/batch_uap/pbt_adapter
+import verification/io_axiom_builder
+import verification/batch_uap/stages
+import verification/batch_uap/private/types
 import sieve/sieve_refactor_bridge
 import checksums/sha2
 import engine/proof_aggregator

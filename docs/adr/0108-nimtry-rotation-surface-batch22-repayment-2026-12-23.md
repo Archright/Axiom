@@ -26,10 +26,13 @@ identities (with 39 warnings and 15 errors). Two identities are resolved, and no
 new or worsened finding is introduced:
 
 1. The separate import lines in `src/verification/batch_uap/loop_driver.nim` are
-   consolidated into bracket imports with the same module set. The nimtry
-   import fact count for the module drops from 60 to 9, below the gate layer
-   ceiling of 40. The quality gate resolves every module in the bracket imports
-   to the same layer edge as before.
+   consolidated into bracket imports and standalone imports with the same module
+   set. The nimtry import fact count for the module drops from 60 to 17, below
+   the gate layer ceiling of 40. The quality gate resolves every module in the
+   bracket and standalone imports to the same layer edge as before. The six
+   local modules that anchor the batch-uap dependency subtree and the two
+   stages/types modules stay as standalone imports so the closure deriver
+   follows them without relying on bracket-import parsing.
 2. The 662 effective-SLOC `runBatchUapOrchestration` body is split into private
    phase helpers in the same module: `populateIrPipeline`,
    `initBatchRunState`, `primeAndPlan`, `runSequentialStage1`,
