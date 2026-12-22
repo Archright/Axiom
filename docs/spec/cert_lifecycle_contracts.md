@@ -1018,3 +1018,31 @@ unobserved, non-fresh, skipped, or indistinct evidence returns UNKNOWN and can
 never satisfy reproducibility; `PASS` never implies `proofValidity`. The
 helper is a pure library function and adds no CLI surface, verdict, gate, or
 authority.
+
+
+### 12.7 Capsule projection from assessment records
+
+`src/verification/cert_export.nim` projects a valid consumer-side
+`axiom.assessment.v1` record into the existing capsule claim output wire
+(`docs/spec/observation_envelope_contract.md` section 5.4, itself matching the
+`capsuleClaimAssessment` shape). The existing `axiom.observation.v1` and
+`axiom.assessment.v1` data models, certificate payloads, and the capsule
+manifest wire are unchanged.
+
+`capsuleObservedAxesFromAssessment(assessment)` returns an object containing
+only the `proofValidity`, `reproducibility`, and `provenanceAuthenticity`
+axis objects present in a structurally valid assessment
+(`assessmentRecordProblem` empty); an invalid record returns an empty object
+so every required axis fails closed to `UNKNOWN`.
+
+`capsuleClaimAssessmentFromAssessment(claim, assessment, manifestBinding = nil,
+observations = nil)` returns the existing `capsuleClaimAssessment` wire shape.
+It projects the assessment's axes into `observedAxes` only when the
+assessment is structurally valid, the assessment claim's `propositionDigest`
+equals the claim proposition digest, and (when a non-nil `observations` array
+is supplied) `assessmentObservationBindingsProblem(assessment, observations)`
+is empty. Any failure projects empty `observedAxes`, leaving required axes
+`UNKNOWN`; otherwise the existing `capsuleClaimAssessment` helper recomputes
+the claim-kind axis floor, `modelBinding` resolution, and projected claim
+status. The helpers add no axis computation, producer adapter, CLI surface,
+verdict, gate, or authority.

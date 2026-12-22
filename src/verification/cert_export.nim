@@ -1722,6 +1722,56 @@ func reproducibilityAxisObservation*(first, second: JsonNode;
   else:
     capsuleAxisEvidence("FAIL", ["deterministic-divergence"])
 
+# --- Capsule projection from axiom.assessment.v1 (contract section 5.4) ---
+# Pure projection into the existing capsule claim output wire. No gate,
+# verdict, CLI surface, or authority is added.
+
+func capsuleObservedAxesFromAssessment*(assessment: JsonNode): JsonNode {.raises: [].} =
+  ## Project a structurally valid axiom.assessment.v1 record into the
+  ## observedAxes shape consumed by capsuleClaimAssessment. Invalid records
+  ## project to an empty object so every required axis stays UNKNOWN.
+  result = newJObject()
+  if assessmentRecordProblem(assessment).len > 0:
+    return
+  let axes = assessment.getOrDefault("axes")
+  if axes.isNil or axes.kind != JObject:
+    return
+  for key in CapsuleRequiredAxisOrder:
+    let axis = axes.getOrDefault(key)
+    if not axis.isNil and axis.kind == JObject:
+      result[key] = axis
+
+func capsuleClaimAssessmentFromAssessment*(claim, assessment: JsonNode;
+    manifestBinding: JsonNode = nil;
+    observations: JsonNode = nil): JsonNode {.raises: [].} =
+  ## Project an axiom.assessment.v1 record into the existing capsule claim
+  ## output shape (contract section 5.4). Invalid assessments, malformed
+  ## claims, a mismatched claim proposition digest, or (when observations are
+  ## supplied) any supporting-observation binding failure project empty
+  ## observedAxes so required axes fail closed to UNKNOWN. The existing
+  ## capsuleClaimAssessment helper recomputes the required-axis floor, model
+  ## binding checks, and projected status; this helper adds no authority.
+  if claim.isNil or claim.kind != JObject:
+    return capsuleClaimAssessment(claim, newJObject(), manifestBinding)
+  if assessmentRecordProblem(assessment).len > 0:
+    return capsuleClaimAssessment(claim, newJObject(), manifestBinding)
+  if not observations.isNil and
+      assessmentObservationBindingsProblem(assessment, observations).len > 0:
+    return capsuleClaimAssessment(claim, newJObject(), manifestBinding)
+  let claimProp = claim.getOrDefault("proposition")
+  let claimDigest =
+    if not claimProp.isNil and claimProp.kind == JObject and
+        capsuleHasDigest(claimProp, "digest"):
+      claimProp.getOrDefault("digest").getStr("")
+    else:
+      ""
+  let assessmentDigest = safeStr(assessment.getOrDefault("claim"), "propositionDigest")
+  if claimDigest.len == 0 or assessmentDigest.len == 0 or
+      claimDigest != assessmentDigest:
+    return capsuleClaimAssessment(claim, newJObject(), manifestBinding)
+  capsuleClaimAssessment(claim, capsuleObservedAxesFromAssessment(assessment),
+    manifestBinding)
+
 proc capsuleCertificateSetBindingProblem*(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
