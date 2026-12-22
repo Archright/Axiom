@@ -1324,3 +1324,36 @@ anchor was supplied, `anchor-invalid: <reason>` when
 valid contract plus valid anchor. The classifier decides nothing about
 authenticity; `provenanceAnchorAxisObservation` remains the only axis
 projection, and an offline consumer stays `UNKNOWN`.
+
+
+### 12.17 Provenance anchor resolver
+
+`src/verification/admission_artifact.nim` implements
+`resolveProvenanceAnchor(fetch, repo, runId, runAttempt, artifactId)`, the
+injected-transport resolver that produces the `axiom.external-anchor.v1`
+record consumed by `provenanceAnchorProblem` and
+`provenanceAnchorAxisObservation` (evidence capsule contract sections 2.3,
+5.1, and 5.2; ADR-0094, ADR-0100). The transport is the injectable
+`JsonFetcher` from `verification/ledger_side_ref` (`liveFetcher(token)` is the
+live GitHub REST client; tests inject fakes). The module reads no credentials
+itself and adds no gate, verdict, or authority.
+
+Resolution performs five external reads through the fetcher: the repository
+endpoint (`id`, `full_name`), the run attempt endpoint (`path`, `head_sha`,
+`referenced_workflows`), the paginated attempt job list (the unique
+`mint-prepare / prepare` and `mint-publish / publish` wrapper conclusions,
+with `mint-prepare`/`mint-publish` accepted as alternate names; zero matches
+become `missing`, more than one match fails closed as ambiguous, and an empty
+conclusion becomes `incomplete`), the paginated run artifact list (the entry
+with the requested artifact id, its `sha256:` digest and `expired` flag), and
+the git commit object behind `run.head_sha` (`tree` and the two-parent
+merge-queue shape `G^1`, `G^2`). `referenced_workflows[].path` must carry a
+matching `@<sha>` suffix and a `.github/workflows/` segment, normalized to the
+repository-relative `.github/workflows/<file>` path; the record lists the
+seven-endpoint contract in `ProvenanceAnchorResolverContractV1`. Pagination
+stops at `total_count` and fails closed when the bound of 20 pages or the
+declared total is not met. Every missing, ambiguous, or malformed external
+fact returns an error; a successful result is a structurally valid anchor
+record whose `jobs` conclusions are still evaluated by
+`provenanceAnchorAxisObservation` (an expired artifact resolves but projects
+`UNKNOWN`, and a failed mint job projects `FAIL`).

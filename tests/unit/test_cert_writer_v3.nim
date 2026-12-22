@@ -1,4 +1,4 @@
-import std/[json, os, options, strutils, unittest]
+import std/[json, os, options, strutils, tables, unittest]
 import ../../src/verification/cert_writer
 import ../../src/core/trusted/fingerprint_generator
 import ../../src/core/trusted/trust_commit
@@ -14,6 +14,9 @@ import ../../src/verification/certificate_verifier
 import ../../src/verification/cert_export
 import ../../src/verification/counterexample_replay
 import ../../src/verification/kernel_reexecution
+import ../../src/core/results
+import ../../src/verification/admission_artifact
+import ../../src/verification/ledger_side_ref
 import ../../src/infrastructure/certificate_attestation
 
 suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
@@ -3345,3 +3348,246 @@ suite "Provenance anchor resolver contract":
     check provenanceAnchorResolutionProblem(missingEndpoint, anchor) ==
       "resolver-contract-invalid"
     check provenanceAnchorResolutionProblem(contract, anchor) == ""
+
+
+
+suite "Provenance anchor resolver":
+  proc resSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc resManifest(): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.evidence-capsule.v1",
+      "subject": {
+        "repository": "acme/subject",
+        "commit": repeat('a', 40),
+        "tree": repeat('b', 40),
+        "sourceSetDigest": resSha('c')
+      },
+      "claims": [{
+        "kind": "direct_proof",
+        "proposition": {"digest": resSha('d')},
+        "modelBinding": nil,
+        "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+        "evidenceRefs": ["obs/axioms.txt"]
+      }],
+      "certificateSet": [{
+        "identityDigest": resSha('e'),
+        "bodySha256": resSha('f')
+      }],
+      "inventory": [{
+        "path": "obs/axioms.txt",
+        "role": "observation",
+        "size": 12,
+        "sha256": resSha('9')
+      }],
+      "policyScope": {"policySha256": resSha('6'), "scopeSha256": resSha('7')},
+      "toolchainIdentity": [{
+        "name": "lean",
+        "version": "4.33.0",
+        "binarySha256": resSha('8'),
+        "publicSource": "https://example.invalid/lean"
+      }],
+      "replayInputs": {
+        "commands": ["leanchecker Module"],
+        "environment": {"workers": 1, "seed": 0},
+        "inputCorpusDigest": resSha('a'),
+        "expectedOutputDigest": resSha('b')
+      },
+      "modelBinding": nil,
+      "nonClaims": ["whole-repository correctness"],
+      "signature": nil
+    }
+    result["certificateSetDigest"] = %capsuleCertificateSetDigest(result["certificateSet"])
+    result["capsuleDigest"] = %capsuleDigestOfManifest(result)
+
+  proc resRoutes(): Table[string, JsonNode] =
+    result = initTable[string, JsonNode]()
+    let base = "https://api.github.com/repos/acme/subject"
+    result[base] = %*{"id": 123456, "full_name": "acme/subject"}
+    result[base & "/actions/runs/50962103096/attempts/1"] = %*{
+      "id": 50962103096,
+      "run_attempt": 1,
+      "path": ".github/workflows/admission-gate-v2.yml",
+      "head_sha": repeat('a', 40),
+      "referenced_workflows": [
+        {"path": "acme/subject/.github/workflows/certificate-mint.yml@" &
+                 repeat('c', 40),
+         "sha": repeat('c', 40)},
+        {"path": "acme/subject/.github/workflows/admission-check.yml@" &
+                 repeat('f', 40),
+         "sha": repeat('f', 40)}
+      ]
+    }
+    result[base & "/actions/runs/50962103096/attempts/1/jobs?per_page=100&page=1"] = %*{
+      "total_count": 4,
+      "jobs": [
+        {"name": "mint-prepare / prepare", "conclusion": "success"},
+        {"name": "mint-prepare / publish", "conclusion": "skipped"},
+        {"name": "mint-publish / publish", "conclusion": "success"},
+        {"name": "mint-publish / prepare", "conclusion": "skipped"}
+      ]
+    }
+    result[base & "/actions/runs/50962103096/artifacts?per_page=100&page=1"] = %*{
+      "total_count": 2,
+      "artifacts": [
+        {"id": 17507495758, "digest": resSha('d'), "expired": false},
+        {"id": 42, "digest": resSha('1'), "expired": true}
+      ]
+    }
+    result[base & "/git/commits/" & repeat('a', 40)] = %*{
+      "sha": repeat('a', 40),
+      "tree": {"sha": repeat('b', 40)},
+      "parents": [{"sha": repeat('e', 40)}, {"sha": repeat('f', 40)}]
+    }
+
+  proc fakeFetch(routes: Table[string, JsonNode]): JsonFetcher =
+    var table = routes
+    result = proc(url: string): Result[JsonNode, string]
+        {.raises: [CatchableError, OSError, Exception].} =
+      if table.hasKey(url):
+        ok(table[url].copy())
+      else:
+        err("unexpected fake URL: " & url)
+
+  proc resolve(routes: Table[string, JsonNode]): Result[JsonNode, string] =
+    resolveProvenanceAnchor(fakeFetch(routes), "acme/subject",
+      50962103096, 1, 17507495758)
+
+  test "resolved anchor validates and projects provenanceAuthenticity PASS":
+    let routes = resRoutes()
+    let anchorRes = resolve(routes)
+    check anchorRes.isOk
+    let anchor = anchorRes.get
+    check provenanceAnchorProblem(anchor) == ""
+    check anchor["schemaVersion"].getStr() == "axiom.external-anchor.v1"
+    check anchor["repository"]["id"].getInt() == 123456
+    check anchor["repository"]["fullName"].getStr() == "acme/subject"
+    check anchor["run"]["id"].getInt() == 50962103096
+    check anchor["run"]["attempt"].getInt() == 1
+    check anchor["run"]["headSha"].getStr() == repeat('a', 40)
+    check anchor["run"]["referencedWorkflows"].len == 2
+    check anchor["run"]["referencedWorkflows"][0]["path"].getStr() ==
+      ".github/workflows/certificate-mint.yml"
+    check anchor["run"]["referencedWorkflows"][0]["sha"].getStr() == repeat('c', 40)
+    check anchor["artifact"]["id"].getInt() == 17507495758
+    check anchor["artifact"]["digest"].getStr() == resSha('d')
+    check anchor["artifact"]["expired"].getBool() == false
+    check anchor["mergeIdentity"]["sha"].getStr() == repeat('a', 40)
+    check anchor["mergeIdentity"]["parent1"].getStr() == repeat('e', 40)
+    check anchor["mergeIdentity"]["parent2"].getStr() == repeat('f', 40)
+    check anchor["mergeIdentity"]["tree"].getStr() == repeat('b', 40)
+    check anchor["jobs"]["mintPrepare"].getStr() == "success"
+    check anchor["jobs"]["mintPublish"].getStr() == "success"
+    let manifest = resManifest()
+    let axis = provenanceAnchorAxisObservation(manifest, anchor)
+    check axis["status"].getStr() == "PASS"
+    check axis["evidence"].len == 3
+    check axis["evidence"][0].getStr() == "anchor-verified"
+
+  test "expired and failed mint jobs resolve but project UNKNOWN and FAIL":
+    var expiredRoutes = resRoutes()
+    let artifactsKey = "https://api.github.com/repos/acme/subject/actions/runs/50962103096/artifacts?per_page=100&page=1"
+    var expiredArtifacts = expiredRoutes[artifactsKey].copy()
+    expiredArtifacts["artifacts"][0]["expired"] = %true
+    expiredRoutes[artifactsKey] = expiredArtifacts
+    let expiredAnchor = resolve(expiredRoutes)
+    check expiredAnchor.isOk
+    check provenanceAnchorProblem(expiredAnchor.get) == ""
+    let expiredAxis = provenanceAnchorAxisObservation(resManifest(), expiredAnchor.get)
+    check expiredAxis["status"].getStr() == "UNKNOWN"
+    check expiredAxis["evidence"][0].getStr() == "anchor-retention-expired"
+    var failedRoutes = resRoutes()
+    let jobsKey = "https://api.github.com/repos/acme/subject/actions/runs/50962103096/attempts/1/jobs?per_page=100&page=1"
+    var failedJobs = failedRoutes[jobsKey].copy()
+    failedJobs["jobs"][2]["conclusion"] = %"failure"
+    failedRoutes[jobsKey] = failedJobs
+    let failedAnchor = resolve(failedRoutes)
+    check failedAnchor.isOk
+    let failedAxis = provenanceAnchorAxisObservation(resManifest(), failedAnchor.get)
+    check failedAxis["status"].getStr() == "FAIL"
+    check failedAxis["evidence"][0].getStr() == "mint-job-not-success"
+
+  test "missing or ambiguous mint jobs and missing artifact fail closed":
+    var missingJobRoutes = resRoutes()
+    let jobsKey = "https://api.github.com/repos/acme/subject/actions/runs/50962103096/attempts/1/jobs?per_page=100&page=1"
+    missingJobRoutes[jobsKey] = %*{"total_count": 1,
+      "jobs": [{"name": "attest", "conclusion": "success"}]}
+    let missingJob = resolve(missingJobRoutes)
+    check missingJob.isOk
+    check missingJob.get["jobs"]["mintPrepare"].getStr() == "missing"
+    let missingJobAxis = provenanceAnchorAxisObservation(
+      resManifest(), missingJob.get)
+    check missingJobAxis["status"].getStr() == "FAIL"
+    var ambiguousRoutes = resRoutes()
+    ambiguousRoutes[jobsKey] = %*{"total_count": 2, "jobs": [
+      {"name": "mint-prepare / prepare", "conclusion": "success"},
+      {"name": "mint-prepare", "conclusion": "success"}]}
+    let ambiguous = resolve(ambiguousRoutes)
+    check ambiguous.isErr
+    check ambiguous.error.contains("ambiguous mint job")
+    var noArtifactRoutes = resRoutes()
+    let artifactsKey = "https://api.github.com/repos/acme/subject/actions/runs/50962103096/artifacts?per_page=100&page=1"
+    noArtifactRoutes[artifactsKey] = %*{"total_count": 1, "artifacts": [
+      {"id": 42, "digest": resSha('1'), "expired": false}]}
+    let noArtifact = resolve(noArtifactRoutes)
+    check noArtifact.isErr
+    check noArtifact.error.contains("not found on run")
+
+  test "incomplete pagination, bad workflow paths, and non-merge commits fail closed":
+    var incompleteRoutes = resRoutes()
+    let jobsKey = "https://api.github.com/repos/acme/subject/actions/runs/50962103096/attempts/1/jobs?per_page=100&page=1"
+    incompleteRoutes[jobsKey] = %*{"total_count": 3, "jobs": [
+      {"name": "mint-prepare / prepare", "conclusion": "success"},
+      {"name": "mint-publish / publish", "conclusion": "success"}]}
+    incompleteRoutes["https://api.github.com/repos/acme/subject/actions/runs/50962103096/attempts/1/jobs?per_page=100&page=2"] = %*{
+      "total_count": 3, "jobs": []}
+    let incomplete = resolve(incompleteRoutes)
+    check incomplete.isErr
+    check incomplete.error.contains("pagination incomplete")
+    var badWorkflowRoutes = resRoutes()
+    badWorkflowRoutes["https://api.github.com/repos/acme/subject/actions/runs/50962103096/attempts/1"] = %*{
+      "id": 50962103096, "run_attempt": 1,
+      "path": ".github/workflows/admission-gate-v2.yml",
+      "head_sha": repeat('a', 40),
+      "referenced_workflows": [{
+        "path": "acme/subject/.github/workflows/certificate-mint.yml@" &
+                repeat('f', 40),
+        "sha": repeat('c', 40)}]
+    }
+    let badWorkflow = resolve(badWorkflowRoutes)
+    check badWorkflow.isErr
+    check badWorkflow.error.contains("@sha suffix disagrees")
+    var noMarkerRoutes = resRoutes()
+    noMarkerRoutes["https://api.github.com/repos/acme/subject/actions/runs/50962103096/attempts/1"] = %*{
+      "id": 50962103096, "run_attempt": 1,
+      "path": ".github/workflows/admission-gate-v2.yml",
+      "head_sha": repeat('a', 40),
+      "referenced_workflows": [{
+        "path": "custom/workflow.yml", "sha": repeat('c', 40)}]
+    }
+    let noMarker = resolve(noMarkerRoutes)
+    check noMarker.isErr
+    check noMarker.error.contains("no .github/workflows/ segment")
+    var singleParentRoutes = resRoutes()
+    singleParentRoutes["https://api.github.com/repos/acme/subject/git/commits/" & repeat('a', 40)] = %*{
+      "sha": repeat('a', 40),
+      "tree": {"sha": repeat('b', 40)},
+      "parents": [{"sha": repeat('e', 40)}]
+    }
+    let singleParent = resolve(singleParentRoutes)
+    check singleParent.isErr
+    check singleParent.error.contains("two-parent")
+
+  test "malformed requests and transport errors fail closed":
+    let routes = resRoutes()
+    check resolveProvenanceAnchor(fakeFetch(routes), "", 1, 1, 1).isErr
+    check resolveProvenanceAnchor(fakeFetch(routes), "noslash", 1, 1, 1).isErr
+    check resolveProvenanceAnchor(fakeFetch(routes), "acme/subject", 0, 1, 1).isErr
+    check resolveProvenanceAnchor(fakeFetch(routes), "acme/subject", 1, 0, 1).isErr
+    check resolveProvenanceAnchor(fakeFetch(routes), "acme/subject", 1, 1, 0).isErr
+    var emptyRoutes = initTable[string, JsonNode]()
+    let transportErr = resolveProvenanceAnchor(fakeFetch(emptyRoutes),
+      "acme/subject", 50962103096, 1, 17507495758)
+    check transportErr.isErr
+    check transportErr.error.contains("unexpected fake URL")
