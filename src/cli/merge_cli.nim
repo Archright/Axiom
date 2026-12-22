@@ -1075,7 +1075,18 @@ const
     # remains outside (A2 (i)).
     # Authority: ADR-0025 Amendment A34.
     "tests/unit/test_cert_export.nim",
-    "tests/unit/test_lane_dispatch_equipped.nim"]
+    "tests/unit/test_lane_dispatch_equipped.nim",
+    # Amendment A35 (2026-12-22, precompile interpreted/disabled AOT exclusion):
+    # the rotation subject edits the trusted-closure member
+    # `src/cli/precompile_gates.nim` so manifest entries with
+    # `execution_mode: interpreted` and GateEnablement-disabled gates stop
+    # entering AOT precompilation. Already admitted: the closure member, the
+    # closure pin and this closure document, `docs/adr/**` (RotationAdrGlob),
+    # the A6 generated type registry, and `tests/cli/test_merge_cli.nim` (A2
+    # companion). The single remaining companion is the precompile feature
+    # test that pins the predicate and topology projection. Enumeration only --
+    # no globs (A4 rule). Authority: ADR-0025 Amendment A35.
+    "tests/gateway/precompile_gates_feature_test.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

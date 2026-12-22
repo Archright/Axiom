@@ -7,12 +7,13 @@ import core/trusted/axiom_pragmas_lite
 import core/macros/best_effort
 import core/parsers/safe_parsers
 import core/results
-import std/[json, os, osproc, options, strutils, times]
+import std/[json, os, osproc, options, strutils, tables, times]
 from core/gate/closure_manifest import genDependProfile, ManifestDirRel
 from core/gate/gate_cas import computeCasKey, resolveCasBinaryPathWithHash, computeTransitiveSourceHash, writeCasBinarySidecar
 from core/gate/gate_memo import computeBuildEnvHash
 from core/gate/gate_resolver import resolveGateSourcePath
 import core/utils/repo_root as rr
+import gate/topology_spec
 import infrastructure/provenance_probe
 import generated/build_env
 # axiomIoBoundary
@@ -426,6 +427,15 @@ proc loadGatesFromManifest(repoRoot: string): seq[PrecompileTarget] {.axiomEffec
 
   gates
 
+func isAotPrecompileTarget*(executionMode: string; enabled: bool): bool =
+  ## AOT precompilation applies only to gates that are both enabled and
+  ## explicitly AOT. `interpreted` and any unknown mode are skipped (fail-safe:
+  ## an unrecognised mode is never treated as AOT). `enabled` comes from the
+  ## generated `GateEnablement` projection in `gate/topology_spec`.
+  if not enabled:
+    return false
+  executionMode.toLowerAscii() == "aot"
+
 proc ensureClosureManifests(repoRoot: string; gates: seq[PrecompileTarget])
     {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var targetLines: seq[string] = @[]
@@ -489,7 +499,13 @@ proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]
 
   let gates = loadGatesFromManifest(repoRoot)
   let totalGates = gates.len
-  logInfo("precompile_gates", "[precompile] Loaded " & $totalGates & " gates from manifest")
+  var aotGates: seq[PrecompileTarget]
+  for gate in gates:
+    let enabled = GateEnablement.getOrDefault(gate.gateId, true)
+    if isAotPrecompileTarget(gate.executionMode, enabled):
+      aotGates.add(gate)
+  logInfo("precompile_gates", "[precompile] Loaded " & $totalGates & " gates from manifest (" &
+    $aotGates.len & " AOT-enabled candidates, " & $(totalGates - aotGates.len) & " skipped)")
 
   var currentFingerprint = buildCurrentFingerprint(repoRoot)
 
@@ -509,9 +525,9 @@ proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]
   # stamps — VS-T hard constraint). Generation failure = build failure
   # (quit 1): a gate without a valid manifest gets no CAS key and fails
   # closed at read time; it is never silently excluded (§0.9).
-  ensureClosureManifests(repoRoot, gates)
+  ensureClosureManifests(repoRoot, aotGates)
 
-  for gate in gates:
+  for gate in aotGates:
     if gate.entry.len == 0:
       continue
     let executionMode = toLowerAscii(gate.executionMode)
