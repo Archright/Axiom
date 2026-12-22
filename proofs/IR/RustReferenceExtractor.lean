@@ -30,7 +30,8 @@
     rvalues     Use (0x21), BinaryOp (0x22, form 1=Eq, 2=Lt, 3=And, 4=Or),
                 AddChecked (0x23), Expr (0x24 — recursive tree: Operand
                 0x25, BinaryOp 0x26, Ite 0x27), IsFinite (0x28 - one operand;
-                the v1.9 f64::is_finite lowering)
+                the v1.9 f64::is_finite lowering), IsNan (0x29 - one operand;
+                the v1.10 f64::is_nan lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -123,6 +124,7 @@ inductive RRvalue where
   | addChecked (lhs : ROperand) (rhs : ROperand)
   | expr (e : RExpr)
   | isFinite (op : ROperand)
+  | isNan (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -381,6 +383,11 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.isFinite op, off1)
         | none => none
+    -- 0x29 IsNan (v1.10, issue #984): one operand (the f64 place)
+    | 0x29 =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.isNan op, off1)
+        | none => none
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -593,6 +600,22 @@ private def f64IsFinitePredicate (x : IRExpr) : IRExpr :=
   let negFinite := IRExpr.binOp BinOp.and_ (IRExpr.unaryOp UnaryOp.not_ signClear) negBelow
   IRExpr.binOp BinOp.or_ posFinite negFinite
 
+/-- IEEE-754 binary64 NaN (v1.10, issue #984) over the width-64 bit-pattern
+    token: true iff exponent bits 52..62 are all ones AND fraction bits 51..0
+    are non-zero (sign bit irrelevant). Over the unsigned token domain
+    [0, 2^64-1] the NaN patterns are exactly
+    (`not (x < 0x7FF0000000000001)` and `x < 0x8000000000000000`) or
+    `not (x < 0xFFF0000000000001)`, using unsigned less-than (BinOp.ltU).
+    Mirrors the Nim leg's rustF64IsNanPredicate byte-for-byte. -/
+private def f64IsNanPredicate (x : IRExpr) : IRExpr :=
+  let posBelowSign := IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)
+  let posAboveLo := IRExpr.unaryOp UnaryOp.not_
+    (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9218868437227405313))
+  let posNan := IRExpr.binOp BinOp.and_ posBelowSign posAboveLo
+  let negNan := IRExpr.unaryOp UnaryOp.not_
+    (IRExpr.binOp BinOp.ltU x (IRExpr.lit 18442240474082181121))
+  IRExpr.binOp BinOp.or_ posNan negNan
+
 /-- Rvalue → IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).
     BinaryOp(And/Or) → binOp on the Prop forms of both operands, result bool.
@@ -642,6 +665,12 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (oe, ot) =>
         if ot != RType.f64T then none
         else some (f64IsFinitePredicate oe, RType.boolT)
+  | .isNan op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (f64IsNanPredicate oe, RType.boolT)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/

@@ -1,16 +1,18 @@
-## Issue #984 - v1.9 f64 `is_finite` capability slice tests.
+## Issue #984 - v1.9 f64 `is_finite` and v1.10 f64 `is_nan` capability slices.
 ##
-## Contract under test (end-to-end, the smallest honest IEEE-754 slice):
-##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite)
-##     -> canonical rrvIsFinite -> rust_ast_wire 0x28
+## Contract under test (end-to-end, the smallest honest IEEE-754 slices):
+##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite or
+##     core::f64::<impl f64>::is_nan)
+##     -> canonical rrvIsFinite / rrvIsNan -> rust_ast_wire 0x28 / 0x29
 ##     -> INV-4 dual derivation (Nim rustCanonicalToIr + Lean
 ##        RustReferenceExtractor) -> identical IR bytes (eaAgree)
 ##     -> closed-template Lean obligation renderer + SMT lowering
-##     -> spec grammar `is_finite(<f64 term>)`.
+##     -> spec grammar `is_finite(<f64 term>)` / `is_nan(<f64 term>)`.
 ##
 ## IEEE-754 binary64 semantics: a bit pattern is finite iff exponent bits
-## 52..62 are NOT all ones; the sign bit and the fraction are irrelevant.
-## The predicate lowers to unsigned comparisons over the width-64 token
+## 52..62 are NOT all ones, and NaN iff exponent bits 52..62 ARE all ones and
+## fraction bits 51..0 are non-zero (the sign bit is irrelevant in both).
+## The predicates lower to unsigned comparisons over the width-64 token
 ## domain [0, 2^64-1] (linear integer arithmetic only, so the rendered
 ## obligation stays inside the closed omega template family).
 ##
@@ -77,7 +79,35 @@ const
   BitsQNaN = 0x7FF8000000000000'u64             # quiet NaN
   BitsSNaN = 0x7FF0000000000001'u64             # signaling NaN
   BitsNegQNaN = 0xFFF8000000000000'u64          # negative quiet NaN
+  BitsNegSNaN = 0xFFF0000000000001'u64          # negative signaling NaN
   BitsMaxPattern = 0xFFFFFFFFFFFFFFFF'u64       # all ones (NaN)
+  BitsPosInfEdge = 0x7FF0000000000001'u64       # lowest sign-0 NaN pattern
+  BitsNegInfEdge = 0xFFF0000000000001'u64       # lowest sign-1 NaN pattern
+
+# (name, bit pattern, expected is_nan)
+const NanCases = [
+  ("quiet NaN (+)", BitsQNaN, true),
+  ("quiet NaN (-)", BitsNegQNaN, true),
+  ("signaling NaN (+)", BitsSNaN, true),
+  ("signaling NaN (-)", BitsNegSNaN, true),
+  ("all-ones pattern", BitsMaxPattern, true),
+  ("sign-0 max NaN", 0x7FFFFFFFFFFFFFFF'u64, true),
+  ("transition +inf -> NaN", BitsPosInfEdge, true),
+  ("transition -inf -> NaN", BitsNegInfEdge, true)
+]
+
+const NotNanCases = [
+  ("+0.0", BitsPosZero, false),
+  ("-0.0", BitsNegZero, false),
+  ("smallest subnormal", BitsSubnormalMin, false),
+  ("largest subnormal", BitsSubnormalMax, false),
+  ("1.0", BitsOne, false),
+  ("max finite (+)", BitsMaxFinite, false),
+  ("max finite (-)", BitsMaxFiniteNeg, false),
+  ("smallest negative normal", 0x8010000000000000'u64, false),
+  ("+infinity", BitsPosInf, false),
+  ("-infinity", BitsNegInf, false)
+]
 
 # (name, bit pattern, expected is_finite)
 const FiniteCases = [
@@ -115,6 +145,22 @@ func expectedFinitePredicate(x: IRExpr): IRExpr {.raises: [].} =
   IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posFinite,
          binRhs: negFinite)
 
+# The exact NaN lowering the lane produces (mirrors rustF64IsNanPredicate):
+# NaN iff exponent bits 52..62 are all ones and the fraction is non-zero.
+func expectedNanPredicate(x: IRExpr): IRExpr {.raises: [].} =
+  let boolT = irTypeBool()
+  func ltU(a, b: IRExpr): IRExpr {.raises: [].} =
+    IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: a, binRhs: b)
+  func notB(a: IRExpr): IRExpr {.raises: [].} =
+    IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot, unaryArg: a)
+  let posBelowSign = ltU(x, irLitU64(0x8000000000000000'u64))
+  let posAboveLo = notB(ltU(x, irLit(cast[int64](0x7FF0000000000001'u64))))
+  let posNan = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: posBelowSign, binRhs: posAboveLo)
+  let negNan = notB(ltU(x, irLitU64(0xFFF0000000000001'u64)))
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posNan,
+         binRhs: negNan)
+
 proc z3Query(patternBits: uint64; expected: bool): string =
   ## One SMT query: x = <pattern> implies the lowered predicate equals the
   ## expected boolean. The caller checks that z3 reports `unsat` for the
@@ -131,6 +177,21 @@ proc z3Query(patternBits: uint64; expected: bool): string =
   result.add("(assert (= x " & hex & "))\n")
   # Negated claim: the predicate DISAGREES with the expected value.
   result.add("(assert (not (= (is_finite_f x) " & want & ")))\n")
+  result.add("(check-sat)\n")
+
+proc z3QueryNan(patternBits: uint64; expected: bool): string =
+  ## Same negated-claim SMT query for the NaN predicate.
+  let bv = irTypeBitVec64()
+  let pred = rustF64IsNanPredicate(irVar("x", bv))
+  let hex = "#x" & toHex(cast[int64](patternBits), 16)
+  let want = if expected: "#x0000000000000001" else: "#x0000000000000000"
+  result = "(set-logic QF_BV)\n"
+  result.add("(declare-fun x () (_ BitVec 64))\n")
+  result.add("(define-fun is_nan_f ((x (_ BitVec 64))) (_ BitVec 64)\n")
+  result.add("  (ite " & irExprToSmt(pred) &
+    " #x0000000000000001 #x0000000000000000))\n")
+  result.add("(assert (= x " & hex & "))\n")
+  result.add("(assert (not (= (is_nan_f x) " & want & ")))\n")
   result.add("(check-sat)\n")
 
 proc runZ3(script: string): string =
@@ -188,6 +249,47 @@ suite "issue #984 v1.9 - the IEEE-754 is_finite predicate lowering":
     # 0.0 IS finite: asserting that it is NOT finite must be SAT.
     let badInf = z3Query(BitsPosZero, false)
     check runZ3(badInf) == "sat"
+
+# ---------------------------------------------------------------------------
+# Suite 1b: the v1.10 NaN predicate lowering (pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.10 - the IEEE-754 is_nan predicate lowering":
+
+  test "the predicate is the exact exponent+fraction test over the token domain":
+    let bv = irTypeBitVec64()
+    let x = irVar("x", bv)
+    let pred = rustF64IsNanPredicate(x)
+    check pred.kind == irBinOp
+    check pred.binOp == boOr
+    check pred.typ != nil and pred.typ.kind == irtBool
+    let smt = irExprToSmt(pred)
+    check smt == "(or (and (bvult x #x8000000000000000) (not (bvult x " &
+      "#x7FF0000000000001))) (not (bvult x #xFFF0000000000001)))"
+    # The lowering must be IDENTICAL to the reference shape used by the
+    # Lean extractor (byte agreement is what INV-4 measures).
+    check canonicalizePredicate(pred) ==
+      canonicalizePredicate(expectedNanPredicate(x))
+
+  test "SMT semantics: NaN patterns are NaN; Inf/finite are not (real z3)":
+    if not z3Present:
+      skip()
+    for (name, bits, expected) in NanCases:
+      let outp = runZ3(z3QueryNan(bits, expected))
+      check outp == "unsat"
+    for (name, bits, expected) in NotNanCases:
+      let outp = runZ3(z3QueryNan(bits, expected))
+      check outp == "unsat"
+
+  test "SMT negative control: a WRONG expected value is SAT (not vacuous)":
+    if not z3Present:
+      skip()
+    # +inf is NOT NaN: asserting that it IS NaN must be SAT.
+    check runZ3(z3QueryNan(BitsPosInf, true)) == "sat"
+    # quiet NaN IS NaN: asserting that it is NOT NaN must be SAT.
+    check runZ3(z3QueryNan(BitsQNaN, false)) == "sat"
+    # +0.0 is NOT NaN: asserting that it IS NaN must be SAT.
+    check runZ3(z3QueryNan(BitsPosZero, true)) == "sat"
 
 # ---------------------------------------------------------------------------
 # Suite 2: spec grammar - `is_finite(...)` admitted only on f64
@@ -251,8 +353,6 @@ suite "issue #984 v1.9 - spec grammar is_finite(<f64 term>)":
     check not parseClosedSpecPost("result <= x", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     check not parseClosedSpecPost("result == 0", envF, f).ok
-    check not parseClosedSpecPost("is_nan(x)", envF,
-      rustBoolType()).ok
     check not parseClosedSpecPost("is_infinite(x)", envF,
       rustBoolType()).ok
     # bitwise identity equality is UNCHANGED by this slice
@@ -260,6 +360,67 @@ suite "issue #984 v1.9 - spec grammar is_finite(<f64 term>)":
     check parseClosedSpecPost("result != x", envF, f).ok
     check not parseClosedSpecPost("result == x", envF,
       rustU64Type()).ok
+
+# ---------------------------------------------------------------------------
+# Suite 2b: spec grammar - `is_nan(...)` (v1.10) admitted only on f64
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.10 - spec grammar is_nan(<f64 term>)":
+
+  let f = rustF64Type()
+  let envF = @[(name: "x", ty: f)]
+
+  test "is_nan(x) parses to the exact predicate on an f64 operand":
+    let r = parseClosedSpecPost("is_nan(x)", envF, rustBoolType())
+    check r.ok
+    check r.isProp
+    check r.sort.kind == rtyBool
+    check canonicalizePredicate(r.expr) ==
+      canonicalizePredicate(rustF64IsNanPredicate(irVar("x",
+        irTypeBitVec64())))
+
+  test "is_nan composes with ==, !=, !, &&, || and parentheses":
+    check parseClosedSpecPost("result == is_nan(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("result != is_nan(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("!is_nan(x)", envF, rustBoolType()).ok
+    check parseClosedSpecPost("is_nan(x) && result", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_nan(x) || is_nan(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("(is_nan(x))", envF, rustBoolType()).ok
+    check parseClosedSpecPost("is_nan( (x) )", envF, rustBoolType()).ok
+    # `is_nan` and `is_finite` compose with each other (disjoint predicates)
+    check parseClosedSpecPost("is_nan(x) || is_finite(x)", envF,
+      rustBoolType()).ok
+
+  test "is_nan on a non-f64 operand fails closed":
+    let envU64 = @[(name: "x", ty: rustU64Type())]
+    let envBool = @[(name: "x", ty: rustBoolType())]
+    check not parseClosedSpecPost("is_nan(x)", envU64, rustBoolType()).ok
+    check not parseClosedSpecPost("is_nan(x)", envBool, rustBoolType()).ok
+    check not parseClosedSpecPost("is_nan(1)", envF, rustBoolType()).ok
+    check not parseClosedSpecPost("is_nan(true)", envF, rustBoolType()).ok
+    # `result` typed f64 IS a valid is_nan operand (the postcondition's
+    # result place carries the subject's f64 return type).
+    check parseClosedSpecPost("is_nan(result)", envF, f).ok
+    # but with a non-f64 result type it fails closed
+    check not parseClosedSpecPost("is_nan(result)", envF,
+      rustBoolType()).ok
+    # unknown identifier / malformed call shapes
+    check not parseClosedSpecPost("is_nan(y)", envF, rustBoolType()).ok
+    check not parseClosedSpecPost("is_nan(x", envF, rustBoolType()).ok
+    check not parseClosedSpecPost("is_nan()", envF, rustBoolType()).ok
+
+  test "still-unsupported float predicate is_infinite stays fail-closed":
+    check not parseClosedSpecPost("is_infinite(x)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("result < x", envF, f).ok
+    check not parseClosedSpecPost("result + x == x", envF, f).ok
+    # bitwise identity equality is UNCHANGED by this slice
+    check parseClosedSpecPost("result == x", envF, f).ok
+    check parseClosedSpecPost("result != x", envF, f).ok
 
 # ---------------------------------------------------------------------------
 # Suite 3: canonical-level is_finite rvalue (pure, always runs)
@@ -366,6 +527,104 @@ suite "issue #984 v1.9 - canonical rrvIsFinite + wire codec":
     check validateRustCanonical(cConst) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
+# Suite 3b: canonical-level is_nan rvalue (v1.10, pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.10 - canonical rrvIsNan + wire codec":
+
+  proc mkCanonical(rv: RustRvalue): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvIsNan round-trips through the wire (tag 0x29, additive)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsNan,
+      nanOperand: RustOperand(kind: ropCopy, place: "x")))
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvIsNan
+    check dec.canonical.body[0].rvalue.nanOperand.place == "x"
+    # re-encode must be byte-stable
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x29 tag byte is present and an unknown tag fails closed":
+    let c = mkCanonical(RustRvalue(kind: rrvIsNan,
+      nanOperand: RustOperand(kind: ropCopy, place: "x")))
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    var buf = w.bytes
+    var flipped = false
+    for i in 0 ..< buf.len:
+      if buf[i] == 0x29'u8 and (i mod 8) == 0:
+        buf[i] = 0x7F'u8
+        flipped = true
+        break
+    check flipped
+    let dec = deserializeCanonicalWire(buf)
+    check not dec.ok
+    check dec.error == rweUnsupportedKind
+
+  test "rrvIsNan derivation yields the exact predicate (Nim leg)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsNan,
+      nanOperand: RustOperand(kind: ropCopy, place: "x")))
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check der.body.kind == irIf
+    check canonicalizePredicate(der.body.ifCond) ==
+      canonicalizePredicate(rustF64IsNanPredicate(irVar("x",
+        irTypeBitVec64())))
+
+  test "is_nan on a non-f64 operand is refused by the derivation":
+    let c = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustU64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvIsNan,
+            nanOperand: RustOperand(kind: ropCopy, place: "x"))),
+        RustStmt(kind: rskReturn)
+      ])
+    let der = rustCanonicalToIr(c)
+    check not der.ok
+    check der.error.contains("is_nan on non-f64 operand")
+    # A constant operand is not an f64 place: fail closed at canonical
+    # validation before either IR leg.
+    let cConst = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvIsNan,
+            nanOperand: RustOperand(kind: ropConstant,
+              value: 0, ty: rustU64Type()))),
+        RustStmt(kind: rskReturn)
+      ])
+    check validateRustCanonical(cConst) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
 # Suite 4: the closed-template renderer for an is_finite subject
 # ---------------------------------------------------------------------------
 
@@ -408,6 +667,51 @@ suite "issue #984 v1.9 - closed-template Lean obligation rendering":
       @[(name: "x", ty: rustF64Type())], rustBoolType())
     check post.ok
     let r = renderRustObligationLean(c, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+
+# ---------------------------------------------------------------------------
+# Suite 4a: the closed-template renderer for an is_nan subject (v1.10)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.10 - closed-template Lean obligation rendering (is_nan)":
+
+  let cNan = RustCanonical(
+    modulePath: "synth",
+    sourceIdentity: "src/lib.rs:1:0-1:1",
+    funcName: "is_nan_f",
+    returnPlace: "_0",
+    failureMode: rfmNoneObserved,
+    params: @[RustParam(name: "x", ty: rustF64Type())],
+    retType: rustBoolType(),
+    body: @[
+      RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvIsNan,
+          nanOperand: RustOperand(kind: ropCopy, place: "x"))),
+      RustStmt(kind: rskReturn)
+    ])
+
+  test "renders the closed template family with the exact NaN predicate":
+    let post = parseClosedSpecPost("result == is_nan(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cNan, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+    check r.leanSource.contains("def is_nan_f : Int \u2192 Int :=")
+    check r.leanSource.contains(
+      "(if (((x < 9223372036854775808) \u2227 \u00AC (x < 9218868437227405313)) " &
+      "\u2228 \u00AC (x < 18442240474082181121)) then 1 else 0)")
+    check r.leanSource.contains(
+      "\u2200 (x : Int), ((0 \u2264 x) \u2227 (x \u2264 18446744073709551615)) \u2192")
+    check r.leanSource.endsWith("  unfold is_nan_f\n  omega\n")
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+
+  test "the is_nan predicate itself is a rendered spec postcondition":
+    let post = parseClosedSpecPost("is_nan(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cNan, "0".repeat(64), post.expr)
     check r.ok
     check rustTemplateInFamily(r.leanSource)
 
@@ -472,8 +776,77 @@ if fixturePresent:
         let dec = deserializeCanonicalWire(w.bytes)
         check dec.ok
 
-    test "is_nan_f: the is_nan intrinsic Call still fails closed":
+    test "is_nan_f: the intrinsic Call lowers to rrvIsNan":
       let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::is_nan_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 1
+        check r.canonical.retType.kind == rtyBool
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawNan = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvIsNan:
+            sawNan = true
+            check s.rvalue.nanOperand.kind in {ropCopy, ropMove}
+        check sawNan
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "is_nan_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_nan_f")
+      check r.ok
+      let verdict = runRustExtractionAgreement(r.canonical,
+        projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
+
+    test "is_nan_f obligation renders and the differential agrees":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_nan_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_nan(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check rustTemplateInFamily(rend.leanSource)
+      check rend.leanSource.contains("def is_nan_f : Int \u2192 Int :=")
+
+    test "a mutated callee name (is_infinite) stays fail-closed":
+      # Fail-closed control for the Call admission: renaming the measured
+      # opaque callee to an unmeasured intrinsic must return the historical
+      # pre-v1.9 reason text byte-for-byte.
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      var fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[3].hasKey("Ident") and
+            nm[3]["Ident"][0].getStr() == "is_nan":
+          fds[i]["item_meta"]["name"] = %*[
+            {"Ident": ["core", 0]},
+            {"Ident": ["f64", 0]},
+            nm[2].copy(),
+            {"Ident": ["is_infinite", 0]}]
+          mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::is_nan_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
       check r.reason ==
@@ -554,6 +927,43 @@ if fixturePresent and lakePresent and leanProjectBuilt:
         "axiom_f64_probe::is_finite_f")
       check r.ok
       let post = parseClosedSpecPost("result == true",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "the rendered is_nan_f obligation is accepted by the Lean kernel":
+      # The honest spec for `is_nan_f(x)`: result == is_nan(x). The body
+      # lowers to ite(is_nan(x), 1, 0) and the spec's RHS lowers to the SAME
+      # ite, so after `unfold` the goal is reflexivity - omega closes it.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_nan_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_nan(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: the false NaN spec 'result == false' is NOT proved":
+      # `result == false` is false for every NaN pattern (is_nan(x) = true),
+      # so this semantic negative control must be REFUSED by the kernel.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_nan_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == false",
         @[(name: "x", ty: r.canonical.params[0].ty)],
         r.canonical.retType)
       check post.ok

@@ -176,6 +176,45 @@ func rustF64IsFinitePredicate*(x: IRExpr): IRExpr {.raises: [].} =
   IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posFinite,
          binRhs: negFinite)
 
+# IEEE-754 binary64 NaN (v1.10, issue #984) over the width-64 bit-pattern
+# token. The rtyFloat domain is [0, 2^64-1]: a pattern is NaN iff the exponent
+# bits are all ones AND the fraction is non-zero; the sign bit is irrelevant.
+# Over that domain the NaN patterns are exactly
+#     0x7FF0000000000001 <= x < 0x8000000000000000      (sign 0)
+#     or 0xFFF0000000000001 <= x                        (sign 1; x <= 2^64-1)
+# stated with UNSIGNED less-than (boLtU -> bvult in SMT, Int `<` in the Lean
+# token model where 0 <= x < 2^64 makes it exact). The lower bounds are
+# `not (x < lo)` with lo above the infinity pattern (0x7FF0000000000000 /
+# 0xFFF0000000000000), so +-infinity stays excluded. Linear integer arithmetic
+# only, so the rendered obligation stays inside the closed omega template
+# family.
+const
+  RustF64PosNanLo = 0x7FF0000000000001'u64
+    ## lowest sign-0 NaN pattern (smallest signaling NaN); < 2^63, so the
+    ## signed-domain IR literal carries it exactly.
+  RustF64NegNanLo = 0xFFF0000000000001'u64
+    ## lowest sign-1 NaN pattern.
+
+func rustF64IsNanPredicate*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 NaN predicate over the bit-pattern token `x`:
+  ## TRUE iff exponent bits 52..62 are all ones AND fraction bits 51..0 are
+  ## non-zero (the sign bit is irrelevant). Comparison nodes carry typ Bool
+  ## explicitly, so the SMT encoder reads the and/or operands as Bool and
+  ## emits and/or, never bvand/bvor.
+  let boolT = irTypeBool()
+  let posBelowSign = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+    binLhs: x, binRhs: irLitU64(RustF64SignBit))
+  let posAboveLo = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: irLit(cast[int64](RustF64PosNanLo))))
+  let posNan = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: posBelowSign, binRhs: posAboveLo)
+  let negNan = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: irLitU64(RustF64NegNanLo)))
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posNan,
+         binRhs: negNan)
+
 func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Operand → IR. Copy and Move are reads of the same value: memory
   ## discipline (borrow/drop order) has NO IR image — both legs decode them
@@ -278,6 +317,9 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
   ##   IsFinite     -> rustF64IsFinitePredicate(operand); result bool (v1.9,
   ##                  issue #984: the measured f64::is_finite intrinsic call;
   ##                  operand MUST be an rtyFloat place)
+  ##   IsNan        -> rustF64IsNanPredicate(operand); result bool (v1.10,
+  ##                  issue #984: the measured f64::is_nan intrinsic call;
+  ##                  operand MUST be an rtyFloat place)
   ##   AddChecked   → irBinOp(boAdd, l, r); result = lhs type. The checked
   ##                  operation form is preserved by the canonical/wire tag;
   ##                  its overflow→Panic edge is the tool-layer failureMode
@@ -319,6 +361,13 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
       return (false, nil, rustBoolType(), "is_finite on non-f64 operand " &
               $o.ty.kind & " outside the closed grammar")
     (true, rustF64IsFinitePredicate(o.expr), rustBoolType(), "")
+  of rrvIsNan:
+    let o = operandExpr(env, rv.nanOperand)
+    if not o.ok: return o
+    if o.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), "is_nan on non-f64 operand " &
+              $o.ty.kind & " outside the closed grammar")
+    (true, rustF64IsNanPredicate(o.expr), rustBoolType(), "")
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).
