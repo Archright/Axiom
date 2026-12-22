@@ -111448,6 +111448,141 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "collectChainedDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "collectGoldenFixturesDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[JudgmentClosure, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "collectJudgmentClosure",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JudgmentClosure, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[JudgmentClosureBundle, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "collectJudgmentClosureBundle",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JudgmentClosureBundle, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[JudgmentClosure, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "collectJudgmentClosureFor",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JudgmentClosure, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "collectRecipeDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "collectTestSourceClosure",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "collectToolchainBundleDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "compilerPinsDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "ExecutionConfigDigest",
       "module": "src/verification/accounting/execution_context.nim",
       "name": "computeExecutionConfigDigest",
@@ -111472,6 +111607,36 @@
       "returnType": "WorkUnitFingerprint",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[TestedTreeClosure, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "deriveSubjectTreeClosure",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[TestedTreeClosure, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "fileDigestHexOrErr",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -111501,6 +111666,35 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "judgmentRecordingPathsExist",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "judgmentWitnessPaths",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "WorkUnitIdentity",
       "module": "src/verification/accounting/execution_context.nim",
       "name": "makeWorkUnitIdentity",
@@ -111511,6 +111705,64 @@
       "returnType": "WorkUnitIdentity",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "array[4, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "subjectCompletenessKeys",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "array[4, string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "subjectFixturePaths",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "subjectFixturesDigest",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/verification/accounting/execution_context.nim",
+      "name": "subjectSourceClosure",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -128485,52 +128737,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "JudgmentAcceptFacts",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "aggregateAcceptFacts",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "JudgmentAcceptFacts",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "allJudgmentSubjects",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "allJudgmentSubjectsJson",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Result[string, string]",
       "module": "src/verification/judgment_cas.nim",
       "name": "appendExecutionRecord",
@@ -128561,152 +128767,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "closureComponentDigest",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List JudgmentClosureComponent",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "closureComponentsOf",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[JudgmentClosureComponent]",
-      "smtSort": "(Seq JudgmentClosureComponent)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "JudgmentClosureDiagnostics",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "closureDiagnosticsOf",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "JudgmentClosureDiagnostics",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "closureWire",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "collectChainedDigest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "collectGoldenFixturesDigest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[JudgmentClosure, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "collectJudgmentClosure",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[JudgmentClosure, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[JudgmentClosureBundle, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "collectJudgmentClosureBundle",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[JudgmentClosureBundle, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[JudgmentClosure, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "collectJudgmentClosureFor",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[JudgmentClosure, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "collectRecipeDigest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Result[JudgmentReuseIdentity, string]",
       "module": "src/verification/judgment_cas.nim",
       "name": "collectReuseIdentity",
@@ -128716,51 +128776,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "Result[JudgmentReuseIdentity, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "collectTestSourceClosure",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "collectToolchainBundleDigest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "compilerPinsDigest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
       "smtSort": "Int",
       "typeCategory": "result"
     },
@@ -128811,91 +128826,6 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/verification/judgment_cas.nim",
-      "name": "deriveJudgmentKey",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[TestedTreeClosure, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "deriveSubjectTreeClosure",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[TestedTreeClosure, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "envSnapshotDigest",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "envSnapshotDigestFromParts",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "array[6, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "envSnapshotParts",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "array[6, string]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "exactFieldSet",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
       "name": "executionRecordId",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -128932,21 +128862,6 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "fileDigestHexOrErr",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -129008,20 +128923,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "judgmentEvidenceWire",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/judgment_cas.nim",
       "name": "judgmentLandingVenueMarker",
@@ -129047,21 +128948,6 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "judgmentRecordingPathsExist",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -129122,118 +129008,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "List string",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "judgmentWitnessPaths",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[string]",
-      "smtSort": "(Seq string)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "needHex",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "needHexIn",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "needStr",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "needStr",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "needStr",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "needStr",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "needStrIn",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Result[JudgmentExecutionVerdict, string]",
       "module": "src/verification/judgment_cas.nim",
       "name": "parseExecutionVerdict",
@@ -129258,21 +129032,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[JudgmentSubject, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "parseJudgmentSubject",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[JudgmentSubject, string]",
       "smtSort": "Int",
       "typeCategory": "result"
     },
@@ -129407,192 +129166,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "array[4, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectCompletenessKeys",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "array[4, string]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectDecisionPathEnv",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectEvidencePathEnv",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List string",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectFixturePaths",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[string]",
-      "smtSort": "(Seq string)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectFixturesDigest",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectName",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectPayloadSchema",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectRecordPathEnv",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectSourceClosure",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "subjectTestSourcePath",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[int, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "validateD2GoldenPayloadNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[int, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[int, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "validateD2PersistPayloadNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[int, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "validateJudgmentClosure",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/verification/judgment_cas.nim",
       "name": "validateJudgmentExecutionRecord",
@@ -129607,21 +129180,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Result[JudgmentMeasuredEvidence, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "validateJudgmentPayloadNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[JudgmentMeasuredEvidence, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/verification/judgment_cas.nim",
       "name": "validateJudgmentWitnessNode",
@@ -129632,36 +129190,6 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[int, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "validateProofIntegrityPayloadNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[int, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[JudgmentMeasuredEvidence, string]",
-      "module": "src/verification/judgment_cas.nim",
-      "name": "validateS1aJudgmentPayloadNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[JudgmentMeasuredEvidence, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -149685,9 +149213,125 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "JudgmentAcceptFacts",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "aggregateAcceptFacts",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JudgmentAcceptFacts",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "allJudgmentSubjects",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "allJudgmentSubjectsJson",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/verification/semantic_set_derivation.nim",
       "name": "classifyPath",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "closureComponentDigest",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List JudgmentClosureComponent",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "closureComponentsOf",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[JudgmentClosureComponent]",
+      "smtSort": "(Seq JudgmentClosureComponent)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JudgmentClosureDiagnostics",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "closureDiagnosticsOf",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JudgmentClosureDiagnostics",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "closureWire",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "deriveJudgmentKey",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -149717,6 +149361,62 @@
       "leanType": "String",
       "module": "src/verification/semantic_set_derivation.nim",
       "name": "elementRecord",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "envSnapshotDigest",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "envSnapshotDigestFromParts",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "array[6, string]",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "envSnapshotParts",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "array[6, string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "exactFieldSet",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -149773,6 +149473,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "judgmentEvidenceWire",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[seq[TreeElement], string]",
       "module": "src/verification/semantic_set_derivation.nim",
       "name": "listTreeUniverse",
@@ -149790,6 +149504,104 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/verification/semantic_set_derivation.nim",
+      "name": "needHex",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "needHexIn",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "needStr",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "needStr",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "needStr",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "needStr",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "needStrIn",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
       "name": "normativeGround",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -149798,6 +149610,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[JudgmentSubject, string]",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "parseJudgmentSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JudgmentSubject, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -149860,6 +149687,120 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "subjectDecisionPathEnv",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "subjectEvidencePathEnv",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "subjectName",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "subjectPayloadSchema",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "subjectRecordPathEnv",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "subjectTestSourcePath",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[int, string]",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "validateD2GoldenPayloadNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[int, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[int, string]",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "validateD2PersistPayloadNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[int, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/semantic_set_derivation.nim",
@@ -149873,6 +149814,65 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "validateJudgmentClosure",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[JudgmentMeasuredEvidence, string]",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "validateJudgmentPayloadNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JudgmentMeasuredEvidence, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[int, string]",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "validateProofIntegrityPayloadNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[int, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[JudgmentMeasuredEvidence, string]",
+      "module": "src/verification/semantic_set_derivation.nim",
+      "name": "validateS1aJudgmentPayloadNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JudgmentMeasuredEvidence, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,

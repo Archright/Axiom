@@ -3414,7 +3414,7 @@
     "src/verification/accounting/execution_context.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0d2d435fb0fb04a43946623f5d944be69771981e"
+      "sha": "dc9e04372c575e989b0d369ba49ce4e1b88ab3f8"
     },
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
@@ -3739,7 +3739,7 @@
     "src/verification/judgment_cas.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "66f7c0c0499b3c274b45af6fd617bdbca2be3f56"
+      "sha": "a7ab302adfe1e1d768bc55d2afd3ac6b1909ec9b"
     },
     "src/verification/kernel_reexecution.nim": {
       "mode": "100644",
@@ -4219,7 +4219,7 @@
     "src/verification/semantic_set_derivation.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6dce633587d2add89a85fe7f5a40b45fc3206a6f"
+      "sha": "ba3fda7eb2c540979539ef1359ea4af4541e8c4d"
     },
     "src/verification/solver/fixedpoint_engine.nim": {
       "mode": "100644",
