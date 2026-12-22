@@ -6,6 +6,9 @@ import checksums/sha2
 import core/trusted/axiom_pragmas
 import core/trusted/stdlib_shield  # safeMoveFile: Exception isolation for stdlib moveFile quirk
 import core/types/results
+import core/crypto/hash_kernel
+import std/osproc
+import std/strutils
 import std/[os, json, tables, times, algorithm]
 type
   FileCacheEntry* = object
@@ -256,5 +259,261 @@ proc flushCache*(cache: var VfsCache; repoRoot: string) {.axiomEffect: IOEffect,
     discard  # Best-effort atomic rename  # axiom:best-effort(ioboundary catch)
   cache.dirty = false
 
-{.pop.}
+# ---------------------------------------------------------------------------
+# Build environment hash and Merkle root cache (moved from gate_memo.nim)
+# ---------------------------------------------------------------------------
+# =============================================================================
+# Split Build Environment Hash Cache
+# =============================================================================
+# The build environment hash is split into code-related and env-var components
+# for selective cache invalidation. computeBuildEnvHash combines both in the
+# original interleaved order for backward compatibility (identical output).
+#
+# Previously computeBuildEnvHash() called execProcess("nim dumpConfig") on EVERY
+# invocation - O(N) subprocess spawns across N gate cache checks. Now: compute
+# once at first call, cache in thread-local storage for the process lifetime.
+# Uses runtime hashing (not staticExec) to avoid host-dependency staleness:
+# the hash reflects the ACTUAL runtime environment, not the compile-time host.
+# =============================================================================
+type
+  BuildEnvPart = tuple[category: string, hash: string]
+var cachedBuildEnvParts {.threadvar.}: seq[BuildEnvPart]
+var buildEnvPartsCacheValid {.threadvar.}: bool
+var cachedCodeHash {.threadvar.}: string
+var codeHashCacheValid {.threadvar.}: bool
+var cachedEnvVarHash {.threadvar.}: string
+var envVarCacheValid {.threadvar.}: bool
+var cachedBuildEnvHash {.threadvar.}: string
+var buildEnvCacheValid {.threadvar.}: bool
+var cachedToolchainSalt {.threadvar.}: string
+var toolchainSaltValid {.threadvar.}: bool
 
+# =============================================================================
+# Optional File Hash Cache (initialized at orchestrator startup)
+# =============================================================================
+var globalFileHashCache {.threadvar.}: FileHashCache
+var fileHashCacheInitialized {.threadvar.}: bool
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc initFileHashCache*(repoRoot: string) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Initialize the global file hash cache from persistent storage.
+  ## Call once at orchestrator startup. If not called, computeMerkleRoot
+  ## falls back to direct readFile (backward-compatible).
+  globalFileHashCache = loadFileHashCache(repoRoot)
+  fileHashCacheInitialized = true
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc flushFileHashCache*(repoRoot: string) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Persist the file hash cache to disk. Call after gate batch completes.
+  if fileHashCacheInitialized:
+    globalFileHashCache.save(repoRoot)
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc computeMerkleRoot*(files: seq[string]): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Compute a simple Merkle root over file contents using SHA-256.
+  ## Files are sorted to ensure deterministic ordering.
+  ## Uses FileHashCache when initialized (mtime-based dedup); falls back to readFile.
+  var hashes: seq[string] = @[]
+  if fileHashCacheInitialized:
+    for f in files.sorted():
+      let hash = globalFileHashCache.getOrComputeHash(f)
+      if hash.len > 0:
+        hashes.add(hash)
+  else:
+    for f in files.sorted():
+      if fileExists(f):
+        hashes.add(hash_kernel.sha256Hex("\x00" & readFile(f)))
+  if hashes.len == 0:
+    return ""
+  if hashes.len == 1:
+    return hashes[0]
+  while hashes.len > 1:
+    var next: seq[string] = @[]
+    var i = 0
+    while i < hashes.len:
+      if i + 1 < hashes.len:
+        next.add(hash_kernel.sha256Hex("\x01" & hashes[i] & hashes[i + 1]))
+      else:
+        next.add(hashes[i])
+      i += 2
+    hashes = next
+  hashes[0]
+
+# ---------------------------------------------------------------------------
+# Internal: compute all hash parts in original interleaved order (cached)
+# ---------------------------------------------------------------------------
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc ensureBuildEnvPartsComputed(repoRoot: string) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Compute all build environment hash parts in the original interleaved order.
+  ## Results are tagged by category ("code" or "env") and cached for sub-function use.
+  if buildEnvPartsCacheValid:
+    return
+  var parts: seq[BuildEnvPart] = @[]
+  # Code-related: config files, compiler identity, platform
+  let configNimsPath = repoRoot / "config.nims"
+  if fileExists(configNimsPath):
+    parts.add(("code", hash_kernel.sha256Hex(readFile(configNimsPath))))
+  let nimblePath = repoRoot / "axiom.nimble"
+  if fileExists(nimblePath):
+    parts.add(("code", hash_kernel.sha256Hex(readFile(nimblePath))))
+  # REMOVED: architecture_debt.json - project-level data file that changes
+  # frequently but does not affect gate execution logic. Including it in
+  # buildEnvHash caused unnecessary global cache invalidation (58 gates).
+  parts.add(("code", hash_kernel.sha256Hex(NimVersion)))
+  parts.add(("code", hash_kernel.sha256Hex(hostOS)))
+  parts.add(("code", hash_kernel.sha256Hex(hostCPU)))
+  # Phase 4 CAS hardening: OS identity (replaces compile-time gorge("uname -r"))
+  parts.add(("code", hash_kernel.sha256Hex(hostOS & "-" & hostCPU)))
+  # env vars removed from buildEnvHash: precompile/hook environment differences caused CAS key mismatch (timeout fix 2026-07)
+  # Phase 5 hermetic: nim --version captures compiler identity (replaces dumpConfig subprocess).
+  # dumpConfig was O(N) per gate; nim --version is ~10ms once. Compile flags are captured
+  # via config.nims hash above, making dumpConfig redundant for cache invalidation.
+  let nimExe = findExe("nim")
+  if nimExe.len > 0:
+    let nimVersionOutput = execProcess(nimExe & " --version 2>&1 | head -1")
+    parts.add(("code", hash_kernel.sha256Hex(nimVersionOutput.strip())))
+    # Nim stdlib hash (stdlib updates change runtime behavior)
+    let libPath = nimExe.parentDir() / "lib" / "system.nim"
+    if fileExists(libPath):
+      parts.add(("code", hash_kernel.sha256Hex(readFile(libPath))))
+    else:
+      parts.add(("code", hash_kernel.sha256Hex("no-lib")))
+  else:
+    parts.add(("code", hash_kernel.sha256Hex("no-nim")))
+  cachedBuildEnvParts = parts
+  buildEnvPartsCacheValid = true
+
+# ---------------------------------------------------------------------------
+# Public: split hash functions
+# ---------------------------------------------------------------------------
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc computeCodeHash*(repoRoot: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Compute SHA-256 of code-related build environment parts only.
+  ## Includes: config.nims, axiom.nimble, NimVersion, hostOS, hostCPU,
+  ## nim --version, system.nim. Cached at runtime.
+  if codeHashCacheValid:
+    return cachedCodeHash
+  ensureBuildEnvPartsComputed(repoRoot)
+  var parts: seq[string] = @[]
+  for p in cachedBuildEnvParts:
+    if p.category == "code":
+      parts.add(p.hash)
+  cachedCodeHash = hash_kernel.sha256Hex(parts.join(""))
+  codeHashCacheValid = true
+  cachedCodeHash
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc computeEnvVarHash*(): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Compute SHA-256 of environment variable parts only.
+  ## Includes: AXIOM_JOBS, AXIOM_TIMEOUT_SLA, AXIOM_GATE_BOND. Cached at runtime.
+  if envVarCacheValid:
+    return cachedEnvVarHash
+  ensureBuildEnvPartsComputed("")
+  var parts: seq[string] = @[]
+  for p in cachedBuildEnvParts:
+    if p.category == "env":
+      parts.add(p.hash)
+  cachedEnvVarHash = hash_kernel.sha256Hex(parts.join(""))
+  envVarCacheValid = true
+  cachedEnvVarHash
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc computeToolchainSalt*(): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Compute a toolchain salt for cache layout versioning.
+  ## Includes schema version to force cache invalidation on layout changes.
+  ## Cached at runtime - first call computes, subsequent calls return cached result.
+  if toolchainSaltValid:
+    return cachedToolchainSalt
+  # DEBT#471: memo key layout changed - the composite now carries a restored
+  # gateHash slot plus a scan-scope/staged scope slot. Bumping the schema
+  # version invalidates every pre-closure entry in one deterministic step.
+  let schemaVer = "v3"
+  let nimExe = findExe("nim")
+  let nimVer = if nimExe.len > 0:
+    execProcess(nimExe & " --version 2>&1 | head -1").strip()
+  else:
+    "no-nim"
+  cachedToolchainSalt = hash_kernel.sha256Hex(schemaVer & nimVer)
+  toolchainSaltValid = true
+  cachedToolchainSalt
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc computeBuildEnvHash*(repoRoot: string): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Compute SHA-256 of build environment. Cached at runtime - first call computes,
+  ## subsequent calls return cached result (zero overhead).
+  ## Backward compatible: identical output to pre-split version.
+  ## Internally delegates to ensureBuildEnvPartsComputed and combines code + env parts.
+  if buildEnvCacheValid:
+    return cachedBuildEnvHash
+  ensureBuildEnvPartsComputed(repoRoot)
+  # Original interleaved order for backward compatibility
+  var parts: seq[string] = @[]
+  for p in cachedBuildEnvParts:
+    parts.add(p.hash)
+  cachedBuildEnvHash = hash_kernel.sha256Hex(parts.join(""))
+  buildEnvCacheValid = true
+  cachedBuildEnvHash
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc computeCompositeLockHash*(inputFiles: seq[string]; gateSourcePath: string;
+                              repoRoot: string; subtreeRoot: string = "";
+                              binaryHash: string = "";
+                              envHash: string = "";
+                              transitiveHash: string = ""): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Compute a composite lock hash: Merkle(inputFiles) + SHA-256(gate source) + SHA-256(repoRoot) + SHA-256(build env) + subtreeRoot + binaryHash + transitiveHash.
+  ## Changing any of the target files, gate validator, repo root, build environment, compiled binary, or transitive dependencies invalidates the cache.
+  ## This prevents cross-worktree and cross-toolchain cache pollution.
+  ## subtreeRoot is a Merkle subtree root for per-gate files, replacing dirtyHash.
+  ## binaryHash is the SHA-256 of the CAS-compiled gate binary (unified CAS+Memo key).
+  ## envHash is the hash of external state dependencies (context-aware cache key).
+  ## transitiveHash is the Merkle root of the gate's full transitive dependency tree.
+  let inputHash = computeMerkleRoot(inputFiles)
+  var gateHash = ""
+  if fileExists(gateSourcePath):
+    gateHash = hash_kernel.sha256Hex(readFile(gateSourcePath))
+  let rootHash = hash_kernel.sha256Hex(repoRoot)
+  let buildEnvHash = computeBuildEnvHash(repoRoot)
+  let toolchainSalt = computeToolchainSalt()
+  hash_kernel.sha256Hex(inputHash & "|" & gateHash & "|" & rootHash & "|" & buildEnvHash & "|" & subtreeRoot & "|" & binaryHash & "|" & envHash & "|" & toolchainSalt & "|" & transitiveHash)
+
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc computeCompositeLockHash*(precomputedInputHash: string; gateHash: string;
+                              repoRoot: string; subtreeRoot: string = "";
+                              binaryHash: string = "";
+                              envHash: string = "";
+                              transitiveHash: string = "";
+                              scopeHash: string = ""): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Overload accepting a pre-computed input hash (e.g. from computeSliceHash)
+  ## and a PRE-RESOLVED gateHash digest - the producing gate's identity (the
+  ## transitive import-closure Merkle root from resolveGateHash).
+  ## DEBT#471: this slot previously re-read a file from a path parameter, so
+  ## callers that passed an already-computed digest silently collapsed the
+  ## gateHash component to "" - the producing gate never entered its own memo
+  ## key. The digest is now consumed verbatim, restoring the gateHash slot.
+  ## scopeHash (DEBT#471 key closure) binds the scan-scope/staged axes: two
+  ## evaluations that observe the same (possibly empty) changed-set under
+  ## different scan scopes must not share a key.
+  let rootHash = hash_kernel.sha256Hex(repoRoot)
+  let buildEnvHash = computeBuildEnvHash(repoRoot)
+  let toolchainSalt = computeToolchainSalt()
+  hash_kernel.sha256Hex(precomputedInputHash & "|" & gateHash & "|" & rootHash & "|" & buildEnvHash & "|" & subtreeRoot & "|" & binaryHash & "|" & envHash & "|" & toolchainSalt & "|" & transitiveHash & "|" & scopeHash)
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc auditHashCompleteness*(repoRoot: string): seq[string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Verify that all known external inputs are covered by computeCompositeLockHash.
+  ## Returns list of missing components (empty = complete).
+  result = @[]
+  let buildEnv = computeBuildEnvHash(repoRoot)
+  if buildEnv.len == 0:
+    result.add("buildEnvHash is empty")
+  let toolchainSalt = computeToolchainSalt()
+  if toolchainSalt.len == 0:
+    result.add("toolchainSalt is empty")
+
+# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
+proc computeMerkleRootFromPaths*(paths: seq[string]): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Recursively collect files from the given paths (files or directories),
+  ## sort them, and compute a Merkle root.
+  var files: seq[string] = @[]
+  for p in paths:
+    if fileExists(p):
+      files.add(p)
+    elif dirExists(p):
+      for f in walkDirRec(p):
+        if fileExists(f):
+          files.add(f)
+  computeMerkleRoot(files)
+
+{.pop.}
