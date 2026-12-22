@@ -3107,7 +3107,7 @@ proc capsuleEmitDirectory*(capsuleRoot: string; manifest: JsonNode;
         removeDir(capsuleRoot)
         if rootExisted:
           createDir(capsuleRoot)
-      except CatchableError:
+      except CatchableError: # axiom:best-effort(cleanup of the failed capsule tree)
         discard
       return verifyProblem
   except CatchableError as e:
@@ -3115,7 +3115,7 @@ proc capsuleEmitDirectory*(capsuleRoot: string; manifest: JsonNode;
       removeDir(capsuleRoot)
       if rootExisted:
         createDir(capsuleRoot)
-    except CatchableError:
+    except CatchableError: # axiom:best-effort(cleanup of the failed capsule tree)
       discard
     return "capsule emission failed: " & e.msg
   ""
