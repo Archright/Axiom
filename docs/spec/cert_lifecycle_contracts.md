@@ -985,3 +985,36 @@ reason; consumers fail closed by projecting the affected axis to `UNKNOWN`
 and never use a non-empty result as positive evidence. The functions are pure
 data-model checks: they add no CLI surface, verdict, gate, producer adapter,
 or authority and do not compute axis observations.
+
+
+### 12.6 Observation reproducibility projection and axis
+
+`src/verification/cert_export.nim` implements the pure reproducibility
+comparison helpers from `docs/spec/observation_envelope_contract.md` sections
+5.2 and 6: `observationReproducibilityProjection`,
+`observationReproducibilityDigest`, and `reproducibilityAxisObservation`.
+Existing certificate and capsule wires are unchanged.
+
+`observationReproducibilityProjection(envelope)` validates the envelope with
+`observationEnvelopeProblem` and returns the identity-bearing projection
+object containing `schemaVersion`, `kind`, `claim`, `input`, `toolchain`,
+`checker`, `outcome`, and `skippedChecks`; it excludes `observationDigest`,
+`producer`, `outputDigest`, `unavailableReason`, and `nonClaims` (plus
+wall-clock timestamps, run IDs, hostnames, and producer-local paths, which
+are not identity-bearing envelope fields). Invalid envelopes return nil.
+`observationReproducibilityDigest(envelope)` returns the sha256 of the
+canonical JSON of that projection, or the empty string when the envelope is
+invalid.
+
+`reproducibilityAxisObservation(first, second, firstRef, secondRef)` derives
+the reproducibility axis observation shape `{status, evidence}`. It returns
+PASS with evidence `fresh-runs-equal` only when both envelopes are valid and
+observed, both producer modes are `fresh-process`, neither carries
+`skippedChecks`, both evidence references are non-empty and distinct, both
+observations bind the same claim triple, and their reproducibility projection
+digests are equal. A deterministic projection divergence with matching claim
+returns FAIL with evidence `deterministic-divergence`. Missing, invalid,
+unobserved, non-fresh, skipped, or indistinct evidence returns UNKNOWN and can
+never satisfy reproducibility; `PASS` never implies `proofValidity`. The
+helper is a pure library function and adds no CLI surface, verdict, gate, or
+authority.
