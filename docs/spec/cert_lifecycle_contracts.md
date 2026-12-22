@@ -1484,23 +1484,24 @@ ceiling of 40.
 the replay path uses that source verbatim instead of the single-call
 `renderRustReplayHarness` wrapper and folds its digest into the harness
 directory seed; an empty value preserves every existing single-call replay
-byte-for-byte. `rustCallSequenceHarnessSource(subjectSourceAbsPath, steps,
-paramBool)` is the pure renderer: an `include!` splice of the subject source,
-ordered `let` bindings with collision-free replay-local names, the final
-observed value echoed between the shared replay markers, and boolean call-site
-rendering driven by the per-step `paramBool` flags. `normalizeRustCallSequenceSteps`
-validates the sequence and normalizes `0`/`1` boolean literals to
-`false`/`true`, so the harness and the witness payload carry the same
-canonical values; anything not replayable returns an empty sequence and the
-caller fails closed.
+byte-for-byte. The pure `rustCallSequenceHarnessSource` renderer takes the
+subject source path, the steps, and optional per-step boolean flags, and
+returns an `include!` splice of the subject source, ordered `let` bindings
+with collision-free replay-local names, the final observed value echoed
+between the shared replay markers, and boolean call-site rendering driven by
+the per-step flags. The `normalizeRustCallSequenceSteps` helper validates the
+sequence and normalizes `0`/`1` boolean literals to `false`/`true`, so the
+harness and the witness payload carry the same canonical values; anything not
+replayable returns an empty sequence and the caller fails closed.
 
-`replayConfirmedRustCallSequence(subjectRepoRoot, sourcePath, steps,
-postconditions, pinnedChannel = "", paramBool = @[])` replays the sequence
-through `runRustCounterexampleReplay`, so subject git/tree binding, the
-measured Rust toolchain identity, the pinned compile profile,
-worktree-stability predicate v2, and the record/environment/output digests are
-the existing ones. The final observed value is bound to `result` and the
-supplied postconditions are evaluated concretely. Agreement returns the shared
+The `replayConfirmedRustCallSequence` adapter takes the subject repository
+root, the subject source path, the steps, the postconditions, an optional
+pinned channel, and per-step boolean flags, and replays the sequence through
+`runRustCounterexampleReplay`, so subject git/tree binding, the measured Rust
+toolchain identity, the pinned compile profile, worktree-stability predicate
+v2, and the record/environment/output digests are the existing ones. The final
+observed value is bound to `result` and the supplied postconditions are
+evaluated concretely. Agreement returns the shared
 `axiom.proposition-disproved.v1` payload with `witness.adapter=rust-replay-v1`
 extended with `witness.targets`, `witness.callSequence.<n>`,
 `witness.observedVar`, and `input.<step>.<param>` lines plus the Rust replay

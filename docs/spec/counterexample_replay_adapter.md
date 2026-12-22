@@ -193,15 +193,16 @@ No hand-written per-case Nim repro is required.
 ### 5.2 Rust call-sequence adapter binding
 
 The same `CallSequenceStep` model binds to the Rust replay partition through
-`replayConfirmedRustCallSequence(subjectRepoRoot, sourcePath, steps,
-postconditions, pinnedChannel = "", paramBool = @[])` and the pure
-`rustCallSequenceHarnessSource(subjectSourceAbsPath, steps, paramBool)`
-renderer in `src/verification/rust_replay_adapter.nim` (ADR-0105). The
+the pure `rustCallSequenceHarnessSource` renderer and the
+`replayConfirmedRustCallSequence` adapter in
+`src/verification/rust_replay_adapter.nim` (ADR-0105). The adapter takes the
+subject repository root, the subject source path, the steps, the
+postconditions, an optional pinned channel, and per-step boolean flags. The
 synthesized harness splices the subject source with `include!`, emits ordered
 `let` bindings with collision-free local names, and echoes the final value
 between the shared replay markers; boolean call-site rendering follows the
-per-step `paramBool` flags, which normalize `0`/`1` literals to `false`/`true`
-in both the harness and the witness payload. The adapter reuses
+per-step boolean flags, which normalize `0`/`1` literals to `false`/`true` in
+both the harness and the witness payload. The adapter reuses
 `runRustCounterexampleReplay`, so the measured Rust toolchain identity and the
 pinned compile profile are the existing ones. Agreement emits the shared
 `axiom.proposition-disproved.v1` payload with `witness.adapter=rust-replay-v1`
