@@ -229,7 +229,7 @@
     "src/cli/precompile_gates.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8aae312892ba481e48bafa9683fc050188231757"
+      "sha": "66f427912842390c31d8707f27a00acf4c7ab248"
     },
     "src/cli/proof_gate.nim": {
       "mode": "100644",
