@@ -93,10 +93,10 @@ and no new or worsened finding is introduced:
 - `make nimtry-baseline-check`: OK (78 violations, 74 identities, version 3).
 - `./bin/nimtry src/`: PASS (78 violations, 74 identities, 15 errors,
   63 warnings).
-- `./bin/quality_gate_runner --full-tree`: PASS (562 violations, all at or
+- `./bin/quality_gate_runner --full-tree`: PASS (561 violations, all at or
   below frozen baseline).
-- `./bin/decision_binding_checker`: PASS (the ratchet measured 249 files and
-  643 reasons, which is below the permitted limit of 252 files and 673 reasons).
+- `./bin/decision_binding_checker`: PASS (the ratchet measured 250 files and
+  645 reasons, which is below the permitted limit of 252 files and 673 reasons).
 - `./bin/hermetic_build`: PASS (all hermetic pre-build checks passed;
   type registry metadata unchanged and idempotent).
 - `make check-arch`: PASS (no architecture violations).
