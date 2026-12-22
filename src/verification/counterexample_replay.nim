@@ -240,7 +240,7 @@ func importStatementTokens*(source: string): seq[string] {.raises: [].} =
     elif t == "import" or t == "from" or t == "export":
       inList = true  # bare keyword — the token list continues on the next lines
 
-func tokenNamesPackage*(tok, name: string): bool {.raises: [].} =
+func tokenNamesPackage(tok, name: string): bool {.raises: [].} =
   ## `stew` / `stew/enums` / `stew/[enums, objects]` — the token begins with
   ## the package name at a token boundary (splitting already guarantees the
   ## left boundary; `toml_serialization/lexer` can never match
@@ -743,6 +743,225 @@ func witnessTextValue(payload: seq[string]; key: string;
   else: return v.value
   ""
 
+func isWitnessIdentifier(s: string): bool {.raises: [].} =
+  ## Witness call-sequence identifiers: ASCII letter/underscore start, then
+  ## ASCII alnum/underscore; the boolean keywords are literals, never names.
+  if s.len == 0 or s in ["true", "false", "nil"]:
+    return false
+  if s[0] notin {'A'..'Z', 'a'..'z', '_'}:
+    return false
+  for c in s:
+    if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+      return false
+  true
+
+func isWitnessLiteral(s: string): bool {.raises: [].} =
+  ## Call-sequence argument literals: true/false or an optionally negative
+  ## decimal integer (the same decimal literal form the adapters emit).
+  if s == "true" or s == "false":
+    return true
+  var start = 0
+  if s.len > 0 and s[0] == '-':
+    start = 1
+  if start >= s.len:
+    return false
+  for i in start ..< s.len:
+    if s[i] notin {'0'..'9'}:
+      return false
+  true
+
+func parseWitnessCallText(text: string; resultVar, symbol: var string;
+    params, args: var seq[string]): string {.raises: [].} =
+  ## Parse one call-sequence step `<var> = <symbol>(<param>=<value>, ...)`.
+  ## Returns "" only for the canonical shaping; the caller checks literal or
+  ## earlier-variable argument binding.
+  resultVar = ""
+  symbol = ""
+  params = @[]
+  args = @[]
+  let sep = text.find(" = ")
+  if sep <= 0:
+    return "call sequence step must be <var> = <symbol>(<args>)"
+  let v = text[0 ..< sep]
+  if not isWitnessIdentifier(v):
+    return "call sequence step variable is not an identifier"
+  let rest = text[sep + 3 .. ^1]
+  if rest.len < 3 or not rest.endsWith(")"):
+    return "call sequence step call is malformed"
+  let paren = rest.find('(')
+  if paren <= 0:
+    return "call sequence step call is malformed"
+  let sym = rest[0 ..< paren]
+  if not isWitnessIdentifier(sym):
+    return "call sequence step symbol is not an identifier"
+  let argText = rest[paren + 1 .. ^2]
+  var ps: seq[string] = @[]
+  var avals: seq[string] = @[]
+  if argText.len > 0:
+    for part in argText.split(", "):
+      let eq = part.find('=')
+      if eq <= 0 or eq == part.len - 1:
+        return "call sequence argument must be <param>=<value>"
+      let pn = part[0 ..< eq]
+      let vv = part[eq + 1 .. ^1]
+      if not isWitnessIdentifier(pn):
+        return "call sequence parameter name is not an identifier"
+      if pn in ps:
+        return "call sequence parameter is duplicated in a step"
+      if '=' in vv or vv.len == 0:
+        return "call sequence argument value is malformed"
+      ps.add(pn)
+      avals.add(vv)
+  resultVar = v
+  symbol = sym
+  params = ps
+  args = avals
+  ""
+
+func callSequenceTargetsProblem(payload: seq[string]; symbols: seq[string];
+    lastSymbol: string): string {.raises: [].} =
+  ## Bind witness.targets and witness.target to the distinct step targets
+  ## (first-use order) and the final observed root target.
+  let targetsLine = witnessPayloadValue(payload, "witness.targets")
+  if not targetsLine.found or targetsLine.duplicate:
+    return "call sequence witness witness.targets is missing or duplicated"
+  if targetsLine.value.len == 0 or ' ' in targetsLine.value:
+    return "call sequence witness witness.targets is malformed"
+  let targetParts = targetsLine.value.split(',')
+  if targetParts.len != symbols.len:
+    return "call sequence witness witness.targets must list the distinct step targets in first-use order"
+  var modulePath = ""
+  for i, t in targetParts:
+    let sep = t.find("::")
+    if sep <= 0 or sep + 2 >= t.len:
+      return "call sequence witness witness.targets entry must be <module>::<symbol>"
+    let modPart = t[0 ..< sep]
+    let symPart = t[sep + 2 .. ^1]
+    if modPart.len == 0 or not isWitnessIdentifier(symPart):
+      return "call sequence witness witness.targets entry is malformed"
+    if modulePath.len == 0:
+      modulePath = modPart
+    elif modPart != modulePath:
+      return "call sequence witness witness.targets entries must share one module"
+    if symPart != symbols[i]:
+      return "call sequence witness witness.targets must list the distinct step targets in first-use order"
+  let expectedTarget = modulePath & "::" & lastSymbol
+  let targetLine = witnessPayloadValue(payload, "witness.target")
+  if targetLine.value != expectedTarget:
+    return "call sequence witness witness.target must equal the final observed target"
+  ""
+
+func callSequenceInputsProblem(payload: seq[string]; stepVars: seq[string];
+    stepParams, stepArgs: seq[seq[string]]): string {.raises: [].} =
+  ## Require the exact set of input.<step>.<param>=<literal> lines for the
+  ## literal arguments; variable-referencing arguments take no input line.
+  var expected: seq[string] = @[]
+  for i in 0 ..< stepVars.len:
+    for j, pn in stepParams[i]:
+      let a = stepArgs[i][j]
+      if isWitnessLiteral(a):
+        expected.add("input." & stepVars[i] & "." & pn & "=" & a)
+  var actual: seq[string] = @[]
+  for line in payload:
+    if not line.startsWith("input."):
+      continue
+    let eq = line.find('=')
+    if eq <= "input.".len:
+      return "call sequence witness input line is malformed"
+    let name = line["input.".len ..< eq]
+    let dot = name.find('.')
+    if dot <= 0 or dot == name.len - 1:
+      return "call sequence witness input lines must be input.<step>.<param>=<literal>"
+    actual.add(line)
+  if actual.len != expected.len:
+    return "call sequence witness input lines must match the literal arguments exactly"
+  for a in actual:
+    if a notin expected:
+      return "call sequence witness input line does not match a literal argument"
+  for e in expected:
+    if e notin actual:
+      return "call sequence witness literal argument lacks its input line"
+  ""
+
+func witnessCallSequenceProblem(payload: seq[string]): string {.raises: [].} =
+  ## Validate the optional cross-function call-sequence witness extension
+  ## (witness.targets, witness.callSequence.<n>, witness.observedVar, and
+  ## input.<step>.<param> lines). An absent extension passes, preserving
+  ## every single-call witness byte-for-byte; any extension line requires the
+  ## complete, canonical, fail-closed shape.
+  var stepTexts: seq[string] = @[]
+  var sawSeqPrefix = false
+  for line in payload:
+    if not line.startsWith("witness.callSequence"):
+      continue
+    sawSeqPrefix = true
+    let eq = line.find('=')
+    if eq <= 0:
+      return "call sequence witness callSequence line is malformed"
+    let key = line[0 ..< eq]
+    if not key.startsWith("witness.callSequence."):
+      return "call sequence witness callSequence lines must be indexed from 0"
+    let idxText = key["witness.callSequence.".len .. ^1]
+    if idxText.len == 0 or idxText.len > 6:
+      return "call sequence witness callSequence index is malformed"
+    var idx = 0
+    for c in idxText:
+      if c notin {'0'..'9'}:
+        return "call sequence witness callSequence index is malformed"
+      idx = idx * 10 + (ord(c) - ord('0'))
+    if idx != stepTexts.len:
+      return "call sequence witness callSequence indices must be contiguous from 0"
+    stepTexts.add(line[eq + 1 .. ^1])
+  let observedLine = witnessPayloadValue(payload, "witness.observedVar")
+  let targetsLine = witnessPayloadValue(payload, "witness.targets")
+  if not sawSeqPrefix and not observedLine.found and not targetsLine.found:
+    return ""
+  if stepTexts.len < 2:
+    return "call sequence witness requires at least two steps"
+  if not observedLine.found or observedLine.duplicate:
+    return "call sequence witness witness.observedVar is missing or duplicated"
+  var vars: seq[string] = @[]
+  var symbols: seq[string] = @[]
+  var stepVars: seq[string] = @[]
+  var stepParams: seq[seq[string]] = @[]
+  var stepArgs: seq[seq[string]] = @[]
+  var lastSymbol = ""
+  for text in stepTexts:
+    var v = ""
+    var sym = ""
+    var ps: seq[string] = @[]
+    var avals: seq[string] = @[]
+    let problem = parseWitnessCallText(text, v, sym, ps, avals)
+    if problem.len > 0:
+      return "call sequence witness: " & problem
+    if v in vars:
+      return "call sequence witness step variable is duplicated"
+    for a in avals:
+      if not isWitnessLiteral(a) and a notin vars:
+        return "call sequence witness argument references an unknown or forward variable"
+    vars.add(v)
+    if sym notin symbols:
+      symbols.add(sym)
+    lastSymbol = sym
+    stepVars.add(v)
+    stepParams.add(ps)
+    stepArgs.add(avals)
+  if symbols.len < 2:
+    return "call sequence witness requires at least two distinct target symbols"
+  if observedLine.value != stepVars[^1]:
+    return "call sequence witness witness.observedVar must equal the final step variable"
+  let targetsProblem = callSequenceTargetsProblem(payload, symbols, lastSymbol)
+  if targetsProblem.len > 0:
+    return targetsProblem
+  var lastParts: seq[string] = @[]
+  for j, pn in stepParams[^1]:
+    lastParts.add(pn & "=" & stepArgs[^1][j])
+  let expectedCall = lastSymbol & "(" & lastParts.join(", ") & ")"
+  let callLine = witnessPayloadValue(payload, "witness.call")
+  if callLine.value != expectedCall:
+    return "call sequence witness witness.call must equal the final step call"
+  callSequenceInputsProblem(payload, stepVars, stepParams, stepArgs)
+
 func witnessEnvelopeProblem(payload: seq[string]): string {.raises: [].} =
   let schema = witnessPayloadValue(payload, "witness.schema")
   if not schema.found: return "witness.schema is missing (strict witness schema required)"
@@ -891,6 +1110,8 @@ func propositionDisprovedPayloadProblem*(payload: seq[string]): string {.raises:
   if payload.len == 0: return "witness payload is empty"
   let envProblem = witnessEnvelopeProblem(payload)
   if envProblem.len > 0: return envProblem
+  let seqProblem = witnessCallSequenceProblem(payload)
+  if seqProblem.len > 0: return seqProblem
   let coreProblem = witnessReplayCoreProblem(payload)
   if coreProblem.len > 0: return coreProblem
   let adapter = witnessPayloadValue(payload, "witness.adapter").value
@@ -1147,7 +1368,7 @@ proc storePackageCandidates*(store, name: string): seq[(string, string, string)]
   except CatchableError:
     discard  # axiom:best-effort(unreadable store root yields no candidates — the missing-package diagnostic downstream is the fail-closed record, never a silent pass)
 
-proc pkgRootProvidesModule*(root, name: string): bool {.
+proc pkgRootProvidesModule(root, name: string): bool {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## The root actually provides the package's top module (`<name>/` dir or
   ## `<name>.nim`) — guards against cache/checkout dirs that carry the name
@@ -1838,5 +2059,166 @@ proc replayConfirmedDisproof*(subjectRepoRoot: string; sourcePath: string;
                    inputLiteralsPayload(paramNames, replayInputs) &
                    @["propertyViolated=" & propertySmt] &
                    replayRecordPayload(replay)
+
+
+# ---------------------------------------------------------------------------
+# Ticket-shaped cross-function call-sequence witness adapter (ADR-0103)
+# ---------------------------------------------------------------------------
+
+type
+  CallSequenceStep* = object
+    ## One call step of a language-neutral cross-function witness:
+    ## `resultVar = symbol(param=value, ...)`. Each argument value is either
+    ## a literal (decimal integer or true/false) or the result variable of an
+    ## earlier step; the final step's result variable is the observed output.
+    resultVar*: string
+    symbol*: string
+    paramNames*: seq[string]
+    argValues*: seq[string]
+
+func renderCallSequenceCall(step: CallSequenceStep): string {.raises: [].} =
+  ## Canonical call text `symbol(param=value, ...)`; "" when malformed.
+  if not isWitnessIdentifier(step.symbol):
+    return ""
+  if step.paramNames.len != step.argValues.len:
+    return ""
+  var parts: seq[string] = @[]
+  for i in 0 ..< step.paramNames.len:
+    if not isWitnessIdentifier(step.paramNames[i]) or step.argValues[i].len == 0:
+      return ""
+    parts.add(step.paramNames[i] & "=" & step.argValues[i])
+  step.symbol & "(" & parts.join(", ") & ")"
+
+func callSequenceHarnessSource*(moduleName: string;
+    steps: seq[CallSequenceStep]): string {.raises: [].} =
+  ## Pure renderer of the replay harness for a ticket-shaped cross-function
+  ## call sequence: `include <module>`, the ordered `let` steps (each result
+  ## variable mapped to a collision-free replay-local name), the final value
+  ## echoed between the deterministic replay markers. Returns "" when the
+  ## sequence is not replayable (non-identifier names, duplicate variables or
+  ## parameters, unknown or forward variable references, fewer than two steps,
+  ## or fewer than two distinct targets). No hand-written per-case Nim repro
+  ## is required: the harness is synthesized from the witness data model.
+  if not isWitnessIdentifier(moduleName):
+    return ""
+  if steps.len < 2:
+    return ""
+  var seenVars: seq[string] = @[]
+  var symbols: seq[string] = @[]
+  for step in steps:
+    if not isWitnessIdentifier(step.resultVar) or step.resultVar in seenVars:
+      return ""
+    if not isWitnessIdentifier(step.symbol):
+      return ""
+    if step.symbol notin symbols:
+      symbols.add(step.symbol)
+    if step.paramNames.len != step.argValues.len:
+      return ""
+    var stepParams: seq[string] = @[]
+    for i, pn in step.paramNames:
+      if not isWitnessIdentifier(pn) or pn in stepParams:
+        return ""
+      stepParams.add(pn)
+      let v = step.argValues[i]
+      if not isWitnessLiteral(v) and (not isWitnessIdentifier(v) or v notin seenVars):
+        return ""
+    seenVars.add(step.resultVar)
+  if symbols.len < 2:
+    return ""
+  var lines: seq[string] = @[
+    "include " & moduleName,
+    "echo \"" & ReplayBeginMarker & "\""
+  ]
+  for i, step in steps:
+    var parts: seq[string] = @[]
+    for j, pn in step.paramNames:
+      let v = step.argValues[j]
+      var rendered = v
+      if not isWitnessLiteral(v):
+        var mapped = ""
+        for k in 0 ..< i:
+          if steps[k].resultVar == v:
+            mapped = "axReplayStep" & $k
+            break
+        if mapped.len == 0:
+          return ""
+        rendered = mapped
+      parts.add(pn & "=" & rendered)
+    lines.add("let axReplayStep" & $i & " = " & step.symbol & "(" &
+      parts.join(", ") & ")")
+  lines.add("echo $axReplayStep" & $(steps.len - 1))
+  lines.add("echo \"" & ReplayEndMarker & "\"")
+  lines.join("\n") & "\n"
+
+proc replayConfirmedCallSequence*(subjectRepoRoot, sourcePath: string;
+    steps: seq[CallSequenceStep]; postconditions: seq[IRExpr]):
+    tuple[agreed: bool; payload: seq[string]; diagnostics: string] {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Replay a ticket-shaped cross-function call sequence against the real
+  ## subject through the synthesized harness (no hand-written Nim repro).
+  ## Observer-only: agreement returns the axiom.proposition-disproved.v1
+  ## payload extended with the call-sequence lines (witness.targets,
+  ## witness.callSequence.<n>, witness.observedVar, input.<step>.<param>);
+  ## any non-agree outcome returns agreed=false + diagnostics and the caller
+  ## decides fail-closed. The final step's observed value is bound to `result`
+  ## and the supplied postconditions are evaluated concretely on it.
+  result.agreed = false
+  let modulePath = ceReplayModulePath(subjectRepoRoot, sourcePath)
+  let moduleName = if modulePath.len > 0: splitFile(modulePath).name else: ""
+  let harness = callSequenceHarnessSource(moduleName, steps)
+  if harness.len == 0:
+    result.diagnostics = "rvUnavailable:call sequence witness is not replayable"
+    return
+  if postconditions.len == 0:
+    result.diagnostics = "rvUnavailable:property not concretely evaluable (outside certified subset)"
+    return
+  let cfg = ReplayConfig(
+    subjectRepoRoot: subjectRepoRoot,
+    subjectModulePath: modulePath,
+    funcName: steps[^1].symbol,
+    paramNames: @[],
+    inputLiterals: @[],
+    postconditions: postconditions,
+    harnessSource: harness)
+  let replay = runCounterexampleReplay(cfg)
+  if replay.verdict != rvAgree:
+    result.diagnostics = $replay.verdict & ":" & replay.diagnostics
+    return
+  var propertySmt = ""
+  for pc in postconditions:
+    if pc == nil:
+      continue
+    let pcSmt = irExprToSmt(pc)
+    propertySmt = if propertySmt.len == 0: pcSmt
+                  else: "(and " & propertySmt & " " & pcSmt & ")"
+  if propertySmt.len == 0:
+    result.diagnostics = "rvUnavailable:property not concretely evaluable (outside certified subset)"
+    return
+  result.agreed = true
+  let moduleRel = witnessModulePath(subjectRepoRoot, sourcePath)
+  var targets: seq[string] = @[]
+  var seqLines: seq[string] = @[]
+  var inputLines: seq[string] = @[]
+  for i, step in steps:
+    let target = moduleRel & "::" & step.symbol
+    if target notin targets:
+      targets.add(target)
+    seqLines.add("witness.callSequence." & $i & "=" & step.resultVar & " = " &
+      renderCallSequenceCall(step))
+    for j, pn in step.paramNames:
+      let v = step.argValues[j]
+      if isWitnessLiteral(v):
+        inputLines.add("input." & step.resultVar & "." & pn & "=" & v)
+  let lastStep = steps[^1]
+  result.payload = witnessEnvelopePayload(WitnessAdapterNim, subjectRepoRoot,
+      sourcePath, lastStep.symbol, @[], @[], "none",
+      callOverride = renderCallSequenceCall(lastStep)) &
+    @["witness.targets=" & targets.join(",")] &
+    seqLines &
+    @["witness.observedVar=" & lastStep.resultVar] &
+    inputLines &
+    @["propertyViolated=" & propertySmt] &
+    replayRecordPayload(replay)
 
 {.pop.}

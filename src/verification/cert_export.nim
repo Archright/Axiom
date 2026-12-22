@@ -2215,7 +2215,8 @@ func replayUnsupportedReason(diagnostics: string): string {.raises: [].} =
     return "model-incomplete"
   if "d2-agent replay needs exactly one value parameter" in diagnostics or
       "d2-agent claim shape is not" in diagnostics or
-      "harness compile failed" in diagnostics:
+      "harness compile failed" in diagnostics or
+      "call sequence witness is not replayable" in diagnostics:
     return "unsupported-call-shape"
   if "input literal unparsable" in diagnostics or
       "observed result unparsable" in diagnostics or

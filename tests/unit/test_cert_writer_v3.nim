@@ -2910,6 +2910,44 @@ suite "Replay witness observation builder":
       check disprovedReplayObservationProblem(envelope, @[]) == ""
       check replayWitnessBindingProblem(envelope, @[]).contains("not observed")
 
+  proc witnessObsCallSeqPayload(): seq[string] =
+    result = @[]
+    for line in witnessObsPayload():
+      if line.startsWith("witness.target="):
+        result.add("witness.target=src/subject_mod.nim::f")
+      elif line.startsWith("witness.call="):
+        result.add("witness.call=f(x=r0)")
+      elif line.startsWith("witness.fixture="):
+        result.add(line)
+        result.add("witness.targets=src/subject_mod.nim::g,src/subject_mod.nim::f")
+        result.add("witness.callSequence.0=r0 = g(x=3)")
+        result.add("witness.callSequence.1=r1 = f(x=r0)")
+        result.add("witness.observedVar=r1")
+      elif line.startsWith("input."):
+        result.add("input.r0.x=3")
+      else:
+        result.add(line)
+
+  test "call-sequence witness payload projects into a bound replay_witness envelope":
+    let payload = witnessObsCallSeqPayload()
+    check propositionDisprovedPayloadProblem(payload) == ""
+    let envelope = replayWitnessObservation(witnessObsClaim(),
+      witnessObsInput(), witnessObsToolchain(), payload)
+    check not envelope.isNil
+    check observationEnvelopeProblem(envelope) == ""
+    check replayWitnessBindingProblem(envelope, payload) == ""
+    check disprovedReplayObservationProblem(envelope, payload) == ""
+    var badPayload = payload
+    badPayload.add("input.r1.x=3")
+    check replayWitnessObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), badPayload).isNil
+    let unsupported = replayLaneObservation(witnessObsClaim(),
+      witnessObsInput(), witnessObsToolchain(), false, @[],
+      "rvUnavailable:call sequence witness is not replayable")
+    check not unsupported.isNil
+    check unsupported["outcome"]["unsupportedReason"].getStr() ==
+      "unsupported-call-shape"
+
   test "lane disagreed, unclassified, and inconsistent attempts fail closed":
     let claim = witnessObsClaim()
     let inp = witnessObsInput()
