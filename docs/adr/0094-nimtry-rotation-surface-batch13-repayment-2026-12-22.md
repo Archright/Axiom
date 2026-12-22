@@ -65,7 +65,7 @@ and no new or worsened finding is introduced:
 - `./bin/quality_gate_runner --full-tree`: PASS (561 violations, all at or
   below frozen baseline).
 - `./bin/decision_binding_checker`: PASS (the ratchet measured 250 files and
-  645 reasons, which is below the permitted limit of 252 files and 673 reasons).
+  646 reasons, which is below the permitted limit of 252 files and 673 reasons).
 - `./bin/hermetic_build`: PASS (all hermetic pre-build checks passed; the
   type registry metadata was regenerated and then remained unchanged on the
   idempotent rerun).
