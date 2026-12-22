@@ -1206,3 +1206,26 @@ plus `producer-identity-is-not-authority`. The function recomputes
 `observationEnvelopeProblem`; an inadmissible payload or malformed part
 returns nil. The emitted record feeds `replayWitnessBindingProblem` and
 `disprovedReplayObservationProblem` as the observed replay-agreed leg.
+
+
+### 12.13 Assessment record builder from axis observations
+
+`src/verification/cert_export.nim` implements
+`assessmentRecordFromAxes(claim, supportingObservations, observedAxes)`, the
+pure consumer-side constructor for the `axiom.assessment.v1` record of
+`docs/spec/observation_envelope_contract.md` section 5.1. It computes no axis
+observation itself and adds no gate, verdict, CLI surface, or authority.
+
+The builder requires a structurally valid claim triple and a
+`supportingObservations` object containing each of the three closed axes
+(`proofValidity`, `reproducibility`, `provenanceAuthenticity`) mapped to an
+array of sha256 observation digests; any missing axis, unknown axis, non-array
+value, or non-digest entry returns nil. Each axis is projected with
+`capsuleAxisObservation` semantics: a missing, malformed, non-closed-status,
+or empty-evidence PASS/FAIL observation becomes `UNKNOWN` with empty evidence;
+otherwise the supplied status and evidence are copied. The top-level `status`
+is `FAIL` when any axis is `FAIL`, `PASS` only when all three axes are `PASS`,
+and `UNKNOWN` otherwise. The result is re-validated with
+`assessmentRecordProblem` and nil is returned if it would be structurally
+invalid. Claim-to-observation digest binding remains the separate
+`assessmentObservationBindingsProblem` step.

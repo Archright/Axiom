@@ -1651,6 +1651,75 @@ func assessmentObservationBindingsProblem*(assessment, observations: JsonNode): 
         return "supportingObservations." & axis & " observation does not bind the assessment claim"
   ""
 
+# --- Assessment record builder from axis observations ---
+# Pure consumer-side constructor for axiom.assessment.v1 over validated axis
+# observations and supporting observation digests. No gate, verdict, CLI
+# surface, or authority is added.
+
+func assessmentRecordFromAxes*(claim, supportingObservations,
+    observedAxes: JsonNode): JsonNode {.raises: [].} =
+  ## Build a structurally valid axiom.assessment.v1 record
+  ## (observation_envelope_contract.md section 5.1) from a claim triple,
+  ## supporting observation digest lists, and verifier-recomputed axis
+  ## observations. Returns nil when the claim or supportingObservations object
+  ## is malformed. Each of the three closed axes is emitted with
+  ## capsuleAxisObservation semantics: a missing, malformed, or non-positive
+  ## axis observation projects to UNKNOWN with empty evidence; otherwise the
+  ## supplied status and evidence are copied. The projected status is FAIL when
+  ## any axis is FAIL, PASS only when all three axes are PASS, and UNKNOWN
+  ## otherwise. The result is re-validated with assessmentRecordProblem and nil
+  ## is returned if it would be structurally invalid. This helper computes no
+  ## axis observation itself and adds no verdict or authority.
+  if assessClaimProblem(claim).len > 0:
+    return nil
+  if supportingObservations.isNil or
+      supportingObservations.kind != JObject:
+    return nil
+  for key, _ in supportingObservations.pairs:
+    if key notin CapsuleRequiredAxisOrder:
+      return nil
+  var supporting = newJObject()
+  for axis in CapsuleRequiredAxisOrder:
+    if not supportingObservations.hasKey(axis):
+      return nil
+    let list = supportingObservations.getOrDefault(axis)
+    if list.isNil or list.kind != JArray:
+      return nil
+    for item in list.items:
+      if item.isNil or item.kind != JString or
+          not isCapsuleDigest(item.getStr("")):
+        return nil
+    supporting[axis] = list
+  var axes = newJObject()
+  var anyFail = false
+  var allPass = true
+  var axisCount = 0
+  for axis in CapsuleRequiredAxisOrder:
+    let obs = capsuleAxisObservation(observedAxes, axis)
+    axes[axis] = obs
+    axisCount.inc
+    let st = safeStr(obs, "status")
+    if st == "FAIL": anyFail = true
+    if st != "PASS": allPass = false
+  var overall = "UNKNOWN"
+  if anyFail:
+    overall = "FAIL"
+  elif allPass and axisCount > 0:
+    overall = "PASS"
+  result = %*{
+    "schemaVersion": AssessmentSchema,
+    "claim": {
+      "specIdentity": safeStr(claim, "specIdentity"),
+      "propositionDigest": safeStr(claim, "propositionDigest"),
+      "subjectBindingDigest": safeStr(claim, "subjectBindingDigest")
+    },
+    "supportingObservations": supporting,
+    "axes": axes,
+    "status": overall
+  }
+  if assessmentRecordProblem(result).len > 0:
+    return nil
+
 # --- Observation reproducibility comparison (contract sections 5.2 and 6) ---
 # Pure projection and axis helper over validated axiom.observation.v1 records.
 # No gate, verdict, CLI surface, or authority is added.

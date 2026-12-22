@@ -2831,3 +2831,105 @@ suite "Replay witness observation builder":
     let rebuilt = replayWitnessObservation(witnessObsClaim(), changedInput,
       witnessObsToolchain(), payload)
     check rebuilt.isNil
+
+
+
+suite "Assessment record builder from axis observations":
+  proc assessBuildSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc assessBuildClaim(): JsonNode =
+    %*{
+      "specIdentity": "claim-law-v1",
+      "propositionDigest": assessBuildSha('1'),
+      "subjectBindingDigest": assessBuildSha('2')
+    }
+
+  proc assessBuildSupporting(): JsonNode =
+    %*{
+      "proofValidity": [assessBuildSha('3')],
+      "reproducibility": [assessBuildSha('4'), assessBuildSha('5')],
+      "provenanceAuthenticity": [assessBuildSha('6')]
+    }
+
+  proc assessBuildObserved(): JsonNode =
+    %*{
+      "proofValidity": {"status": "PASS",
+        "evidence": ["kernel-accept", "leanchecker-plain", "axioms-observation"]},
+      "reproducibility": {"status": "PASS", "evidence": ["fresh-runs-equal"]},
+      "provenanceAuthenticity": {"status": "PASS",
+        "evidence": ["anchor-verified", "mint-jobs-success", "merge-identity-bound"]}
+    }
+
+  test "all-PASS axes build a valid PASS assessment record":
+    let record = assessmentRecordFromAxes(assessBuildClaim(),
+      assessBuildSupporting(), assessBuildObserved())
+    check not record.isNil
+    check assessmentRecordProblem(record) == ""
+    check record["schemaVersion"].getStr() == "axiom.assessment.v1"
+    check record["status"].getStr() == "PASS"
+    check record["claim"]["specIdentity"].getStr() == "claim-law-v1"
+    check record["axes"]["proofValidity"]["status"].getStr() == "PASS"
+    check record["supportingObservations"]["reproducibility"].len == 2
+    check assessmentObservationBindingsProblem(record,
+      %*[{"observationDigest": assessBuildSha('3')}]).len > 0
+
+  test "missing and malformed axis observations fail closed to UNKNOWN":
+    var observed = assessBuildObserved()
+    observed.delete("proofValidity")
+    let missing = assessmentRecordFromAxes(assessBuildClaim(),
+      assessBuildSupporting(), observed)
+    check not missing.isNil
+    check missing["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
+    check missing["axes"]["proofValidity"]["evidence"].len == 0
+    check missing["status"].getStr() == "UNKNOWN"
+    var blankEvidence = assessBuildObserved()
+    blankEvidence["reproducibility"] = %*{"status": "PASS", "evidence": []}
+    let blank = assessmentRecordFromAxes(assessBuildClaim(),
+      assessBuildSupporting(), blankEvidence)
+    check not blank.isNil
+    check blank["axes"]["reproducibility"]["status"].getStr() == "UNKNOWN"
+    check blank["status"].getStr() == "UNKNOWN"
+    var badStatus = assessBuildObserved()
+    badStatus["provenanceAuthenticity"] = %*{"status": "MAYBE",
+      "evidence": ["x"]}
+    let bad = assessmentRecordFromAxes(assessBuildClaim(),
+      assessBuildSupporting(), badStatus)
+    check not bad.isNil
+    check bad["axes"]["provenanceAuthenticity"]["status"].getStr() == "UNKNOWN"
+    check bad["status"].getStr() == "UNKNOWN"
+
+  test "FAIL axes project FAIL and malformed inputs return nil":
+    var observed = assessBuildObserved()
+    observed["provenanceAuthenticity"] = %*{"status": "FAIL",
+      "evidence": ["repository-mismatch"]}
+    let failed = assessmentRecordFromAxes(assessBuildClaim(),
+      assessBuildSupporting(), observed)
+    check not failed.isNil
+    check failed["status"].getStr() == "FAIL"
+    check failed["axes"]["provenanceAuthenticity"]["status"].getStr() == "FAIL"
+    check assessmentRecordProblem(failed) == ""
+    check assessmentRecordFromAxes(nil, assessBuildSupporting(),
+      assessBuildObserved()).isNil
+    var badClaim = assessBuildClaim()
+    badClaim["propositionDigest"] = %"sha256:abc"
+    check assessmentRecordFromAxes(badClaim, assessBuildSupporting(),
+      assessBuildObserved()).isNil
+    check assessmentRecordFromAxes(assessBuildClaim(), nil,
+      assessBuildObserved()).isNil
+    var extraAxis = assessBuildSupporting()
+    extraAxis["unknownAxis"] = %*[assessBuildSha('7')]
+    check assessmentRecordFromAxes(assessBuildClaim(), extraAxis,
+      assessBuildObserved()).isNil
+    var badDigest = assessBuildSupporting()
+    badDigest["proofValidity"] = %*["sha256:abc"]
+    check assessmentRecordFromAxes(assessBuildClaim(), badDigest,
+      assessBuildObserved()).isNil
+    var missingAxis = assessBuildSupporting()
+    missingAxis.delete("provenanceAuthenticity")
+    check assessmentRecordFromAxes(assessBuildClaim(), missingAxis,
+      assessBuildObserved()).isNil
+    var notArray = assessBuildSupporting()
+    notArray["reproducibility"] = %"not-array"
+    check assessmentRecordFromAxes(assessBuildClaim(), notArray,
+      assessBuildObserved()).isNil
