@@ -1,5 +1,6 @@
 ## Lane dispatch equipped disclosure — `ax capability` authority unit tests
-## (byo_agent_proposition_contract.md §11 A13; BYOA 5.1 review defect fix).
+## (byo_agent_proposition_contract.md section 11 A13; BYOA 5.1 review defect fix;
+## ADR-0107 family/adapter/instance separation).
 ##
 ## Measured here (the committed config/spec catalog is the fixture — the
 ## engine is the SSOT, the CLI only projects):
@@ -14,10 +15,15 @@
 ##   3. The divergence set between capabilityAdapterFor and
 ##      laneDispatchEquipped is EMPTY — every entry's verdicts agree
 ##      (equipped ⇔ adapter present).
+##   4. The disclosure separates three concepts as distinct keys per entry:
+##      laneFamily (reusable family), adapterEquipped (dispatch truth, with
+##      legacy status mirroring it), and subjectInstance (subject-bound
+##      identity projected read-only from the entry and entry.raw).
 
-import std/[options, unittest]
+import std/[json, options, unittest]
 import ../../src/core/results
 import ../../src/cli/axiom_engine
+import ../../src/cli/capability_cli
 import ../../src/cli/external_subject_registry
 
 proc committedCatalog(): ExternalSubjectRegistry =
@@ -25,6 +31,15 @@ proc committedCatalog(): ExternalSubjectRegistry =
   if regRes.isErr:
     raise newException(ValueError, "committed catalog unavailable: " & regRes.error)
   regRes.get()
+
+proc disclosure(): JsonNode =
+  capabilityDisclosureJson(committedCatalog().entries)
+
+proc entryFor(entries: seq[RegistryEntry]; specId: string): RegistryEntry =
+  for entry in entries:
+    if entry.specId == specId:
+      return entry
+  raise newException(ValueError, "registry entry not found: " & specId)
 
 suite "lane dispatch equipped disclosure — flipped adapters are dispatch truth":
   test "committed catalog: 7 EQUIPPED + SPEC-LIBP2P-VARINT-RT sole NOT_EQUIPPED":
@@ -60,3 +75,128 @@ suite "lane dispatch equipped disclosure — flipped adapters are dispatch truth
       if laneDispatchEquipped(entry) != capabilityAdapterFor(entry).isSome:
         diverged.add(entry.specRelPath)
     check diverged.len == 0
+
+suite "capability disclosure - lane family, adapter equipped, subject instance":
+  test "every entry carries the three separated concepts as distinct keys":
+    let doc = disclosure()
+    let caps = doc["capabilities"]
+    check caps.len == committedCatalog().entries.len
+    for item in caps:
+      check item.hasKey("laneFamily")
+      check item.hasKey("adapterEquipped")
+      check item.hasKey("subjectInstance")
+      check item.hasKey("status")
+      check item.hasKey("laneClass")
+      check item.hasKey("specRelPath")
+      check item.hasKey("specId")
+      check item["adapterEquipped"].kind == JBool
+      check item["laneFamily"].kind == JString
+      check item["subjectInstance"].kind == JObject
+      let instance = item["subjectInstance"]
+      for key in ["specRelPath", "specId", "ruleId", "precedence", "presence",
+                  "repository", "commit", "module", "symbols", "sourceLines",
+                  "blobSha256"]:
+        check instance.hasKey(key)
+
+  test "adapterEquipped agrees with laneDispatchEquipped and legacy status":
+    let reg = committedCatalog()
+    let doc = disclosure()
+    let caps = doc["capabilities"]
+    for i, entry in reg.entries:
+      let item = caps[i]
+      let equipped = laneDispatchEquipped(entry)
+      check item["adapterEquipped"].getBool() == equipped
+      check item["status"].getStr() ==
+        (if equipped: "EQUIPPED" else: "NOT_EQUIPPED")
+      check item["adapterEquipped"].getBool() ==
+        (item["status"].getStr() == "EQUIPPED")
+
+  test "laneFamily agrees with capability and legacy laneClass":
+    let reg = committedCatalog()
+    let doc = disclosure()
+    let caps = doc["capabilities"]
+    for i, entry in reg.entries:
+      let item = caps[i]
+      check item["laneFamily"].getStr() == $entry.capability
+      check item["laneFamily"].getStr() == item["laneClass"].getStr()
+      check item["specId"].getStr() == entry.specId
+      check item["specRelPath"].getStr() == entry.specRelPath
+      check item["laneClass"].getStr() == $entry.capability
+
+  test "subjectInstance identity matches the registry entry":
+    let reg = committedCatalog()
+    let doc = disclosure()
+    let caps = doc["capabilities"]
+    for i, entry in reg.entries:
+      let instance = caps[i]["subjectInstance"]
+      check instance["specRelPath"].getStr() == entry.specRelPath
+      check instance["specId"].getStr() == entry.specId
+      check instance["ruleId"].getStr() == entry.ruleId
+      check instance["precedence"].getInt() == entry.precedence
+      check instance["presence"].getStr() == $entry.presence
+
+  test "subjectInstance declared fields are projected from entry.raw only":
+    let entries = committedCatalog().entries
+    let doc = disclosure()
+    for i, entry in entries:
+      let instance = doc["capabilities"][i]["subjectInstance"]
+      let subjectNode = entry.raw{"subject"}
+      if subjectNode.isNil:
+        for field in ["repository", "commit", "module", "symbols",
+                      "sourceLines", "blobSha256"]:
+          check instance[field].kind == JNull
+      else:
+        check instance["repository"].getStr() ==
+          subjectNode{"repository"}.getStr()
+        if subjectNode.hasKey("commit"):
+          check instance["commit"].getStr() == subjectNode["commit"].getStr()
+        else:
+          check instance["commit"].kind == JNull
+        check instance["module"].getStr() == subjectNode{"module"}.getStr()
+        check instance["symbols"] == subjectNode["symbols"]
+        check instance["sourceLines"].getStr() ==
+          subjectNode{"sourceLines"}.getStr()
+        if subjectNode.hasKey("blobSha256"):
+          check instance["blobSha256"].getStr() ==
+            subjectNode["blobSha256"].getStr()
+        else:
+          check instance["blobSha256"].kind == JNull
+
+  test "absent subject block projects as nulls, never invented values":
+    let entries = committedCatalog().entries
+    let entry = entryFor(entries, "JRPC-ERRCLASS")
+    let doc = capabilityDisclosureJson(@[entry])
+    let instance = doc["capabilities"][0]["subjectInstance"]
+    check instance["repository"].kind == JNull
+    check instance["commit"].kind == JNull
+    check instance["module"].kind == JNull
+    check instance["symbols"].kind == JNull
+    check instance["sourceLines"].kind == JNull
+    check instance["blobSha256"].kind == JNull
+    check instance["specId"].getStr() == "JRPC-ERRCLASS"
+    check instance["precedence"].getInt() == 70
+    check instance["presence"].getStr() == "optional"
+
+  test "laneFamilies groups specRelPath values by laneFamily":
+    let doc = disclosure()
+    let families = doc["laneFamilies"]
+    check families.kind == JObject
+    for item in doc["capabilities"]:
+      let family = item["laneFamily"].getStr()
+      check families.hasKey(family)
+      var found = false
+      for member in families[family]:
+        if member.getStr() == item["specRelPath"].getStr():
+          found = true
+      check found
+
+  test "ordering and determinism across two calls are identical":
+    let first = disclosure()
+    let second = disclosure()
+    check $first == $second
+    let reg = committedCatalog()
+    let caps = first["capabilities"]
+    for i, entry in reg.entries:
+      check caps[i]["specRelPath"].getStr() == entry.specRelPath
+      check caps[i]["specId"].getStr() == entry.specId
+    check first["axiomVersion"].kind == JString

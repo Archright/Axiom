@@ -167,7 +167,15 @@ BYO 흐름의 workflow는 두 Job으로 분리되며, 권한은 최소로 쪼개
 | A10 | claim-form 명제 (`logic`+`expression`) | 수용되나 v1 검증 없음 — `INCAPABLE{UNSUPPORTED_LOGIC}`, 이슈 미생성, 레인에 선택되지 않음(§3·§13) |
 | A11 | INCAPABLE 명제의 upstream 보고 | **없다** — INCAPABLE은 보고 대상이 아니며, reportable 유닛이 없으면 보고 0건; rollup은 state·Summary 투영 전용이다(§3·§4 — receipt SSOT 무변경) |
 | A12 | 재현성 | 동일 결과의 4요소 — proposals 문서 sha256(워크플로가 `proposals.sha256`으로 고정) · subject commit · axiom commit · `canonicalRunDigest`(report 정본 키) |
-| A13 | `ax capability [--json]` | capability-disclosure 표면 — authority는 커밋된 카탈로그(config/spec) + 엔진 dispatch 진실(`laneDispatchEquipped`: **flipped adapter 경로 또는 legacy chain arm 경로 — 둘 다 dispatch 진실이며 엔진이 SSOT**), 출력은 그 projection; subject·`AXIOM_STATE_DIR` 없이 질의 가능하며 capability를 결정하지 않고 공개만 한다 |
+| A13 | `ax capability [--json]` | capability-disclosure surface. Authority is the committed catalog (config/spec) plus the engine dispatch truth (`laneDispatchEquipped`: flipped adapter path or legacy chain arm path, both are dispatch truth and the engine is the SSOT); the output is that projection. Queryable without a subject and without `AXIOM_STATE_DIR`; it never decides a capability, it only discloses one. Each entry separates three concepts as distinct machine-readable fields: `laneFamily` (reusable lane family discriminator derived from `entry.capability`, same closed spelling as `laneClass`), `adapterEquipped` (boolean adapter/dispatch truth from `laneDispatchEquipped`, mirrored by legacy `status` and `laneClass`), and `subjectInstance` (subject-bound instance identity: `specRelPath`, `specId`, `ruleId`, `precedence`, `presence`, plus the declared `subject` fields from `entry.raw`; absent fields are JSON null and are never invented). Top-level `laneFamilies` groups `specRelPath` values by family; per-entry fields and registry order stay authoritative |
+
+Note (A13, ADR-0107): the additive disclosure fields separate the reusable lane
+family, the adapter/equipped status, and the subject-bound instance identity, so
+no consumer has to conflate them. The command stays a pure projection of the
+committed catalog and the engine dispatch truth. Fail-closed behavior is
+unchanged: an unknown argument returns `INVALID_INPUT`, and an unavailable
+catalog returns `INTERNAL_ERROR`. No subject, no `AXIOM_STATE_DIR`, no
+authority, and no capability decision are involved.
 
 ## 12. References — GitHub 공식 문서
 
