@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T08:04:12+09:00",
-  "total_violations": 67,
-  "unique_identities": 63,
+  "created": "2026-12-22T09:09:54+09:00",
+  "total_violations": 66,
+  "unique_identities": 62,
   "by_severity": {
-    "warning": 52,
+    "warning": 51,
     "error": 15
   },
   "violations": [
@@ -250,24 +250,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 111 imports (layer cli max 40)"
-    },
-    {
-      "id": "b776a36b63a0cac859315770fd85b10345082b7be24f72ab9628b396a5e66135",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/upstream_report_cli.nim",
-      "subject": "function:runUpstreamReport@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 604.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/upstream_report_cli.nim:1476 function runUpstreamReport spans 604 effective SLOC (max 150)"
     },
     {
       "id": "72da85d12ac9788e84b48d635d30a7b5a212ed9077edff5f4d373974e6df19d4",
@@ -573,7 +555,7 @@
         "unit": "SLOC",
         "occurrences": 1
       },
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:569 function runIrPipelineCore spans 839 effective SLOC (max 150)"
+      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:610 function runIrPipelineCore spans 839 effective SLOC (max 150)"
     },
     {
       "id": "2d6f10a2284b0dc14c202a5b455968febb69944cac6dc46f6df9e7e24d43a899",
