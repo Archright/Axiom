@@ -366,4 +366,258 @@ proc appendAdmissionArtifact*(transport: LedgerTransport; repo, artifactPath: st
     return err("admission_artifact.appendAdmissionArtifact: " & updated.error)
   ok(updated.get)
 
+
+# ---------------------------------------------------------------------------
+# Provenance anchor resolver (evidence capsule contract sections 2.3, 5.1,
+# and 5.2; ADR-0094, ADR-0100, ADR-0101). Transport is the injectable
+# JsonFetcher from verification/ledger_side_ref (liveFetcher(token) for the
+# GitHub REST API; tests inject fakes). This module never reads credentials
+# itself and adds no gate, verdict, or authority; the resolved record is
+# validated by provenanceAnchorProblem and consumed only by
+# provenanceAnchorAxisObservation.
+# ---------------------------------------------------------------------------
+
+const
+  ProvenanceAnchorResolverMaxPages = 20
+  ProvenanceMintPrepareJobNames = @["mint-prepare / prepare", "mint-prepare"]
+  ProvenanceMintPublishJobNames = @["mint-publish / publish", "mint-publish"]
+
+func anchorJsonInt(node: JsonNode; key: string): int64 {.raises: [].} =
+  ## Read a JSON integer field; -1 when absent or not a JSON integer.
+  if node.isNil or node.kind != JObject or not node.hasKey(key):
+    return -1
+  let value = node.getOrDefault(key)
+  if value.isNil or value.kind != JInt:
+    return -1
+  value.getBiggestInt()
+
+func anchorJsonStr(node: JsonNode; key: string): string {.raises: [].} =
+  ## Read a JSON string field; "" when absent or not a JSON string.
+  if node.isNil or node.kind != JObject or not node.hasKey(key):
+    return ""
+  let value = node.getOrDefault(key)
+  if value.isNil or value.kind != JString:
+    return ""
+  value.getStr("")
+
+func anchorWorkflowPath(raw: string): string {.raises: [].} =
+  ## Normalize a run.referenced_workflows[].path value
+  ## ("<owner>/<repo>/.github/workflows/<file>@<sha>") to the repository-
+  ## relative ".github/workflows/<file>" path used by the anchor record.
+  ## Returns "" when no ".github/workflows/" segment is present.
+  var path = raw
+  let at = path.rfind('@')
+  if at >= 0:
+    path = path[0 ..< at]
+  let marker = ".github/workflows/"
+  let idx = path.find(marker)
+  if idx < 0:
+    return ""
+  path[idx .. ^1]
+
+proc anchorFetchPages(fetch: JsonFetcher; baseUrl: string;
+    listKey: string): Result[seq[JsonNode], string]
+    {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+      tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Fetch every page of a GitHub list endpoint. Stops when the accumulated
+  ## item count reaches total_count or a page returns no items. Exceeding
+  ## ProvenanceAnchorResolverMaxPages or an incomplete total fails closed.
+  var items: seq[JsonNode] = @[]
+  var total = -1
+  var page = 1
+  while page <= ProvenanceAnchorResolverMaxPages:
+    let sep = if '?' in baseUrl: "&" else: "?"
+    let url = baseUrl & sep & "per_page=100&page=" & $page
+    let response = try:
+      fetch(url)
+    except CatchableError as e:
+      return err("anchor resolver GET failed for " & url & ": " & e.msg)
+    if response.isErr:
+      return err(response.error)
+    let root = response.get
+    if root.isNil or root.kind != JObject:
+      return err("anchor resolver response is not a JSON object for " & url)
+    let count = anchorJsonInt(root, "total_count")
+    if count >= 0:
+      total = int(count)
+    let batch = root.getOrDefault(listKey)
+    if batch.isNil or batch.kind != JArray:
+      return err("anchor resolver response missing " & listKey & " for " & url)
+    if batch.len == 0:
+      break
+    for item in batch.items:
+      items.add(item)
+    if total >= 0 and items.len >= total:
+      break
+    inc page
+  if total < 0 and page > ProvenanceAnchorResolverMaxPages:
+    return err("anchor resolver pagination exceeded " &
+      $ProvenanceAnchorResolverMaxPages & " pages for " & baseUrl)
+  if total >= 0 and items.len < total:
+    return err("anchor resolver pagination incomplete for " & baseUrl &
+      ": got " & $items.len & " of " & $total & " " & listKey)
+  ok(items)
+
+proc anchorJobConclusion(fetch: JsonFetcher; repo: string; runId: int64;
+    attempt: int; names: seq[string]): Result[string, string]
+    {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+      tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Resolve one mint wrapper job conclusion from the attempt's paginated job
+  ## list. Returns "missing" when no job carries an accepted name and
+  ## "incomplete" when the matched job has no conclusion; more than one
+  ## matching job is ambiguous and fails closed.
+  let url = GitHubApiBase & "/repos/" & repo & "/actions/runs/" & $runId &
+    "/attempts/" & $attempt & "/jobs"
+  let jobsRes = anchorFetchPages(fetch, url, "jobs")
+  if jobsRes.isErr:
+    return err(jobsRes.error)
+  var matched = 0
+  var conclusion = ""
+  for job in jobsRes.get:
+    let name = anchorJsonStr(job, "name")
+    if name in names:
+      matched.inc
+      conclusion = anchorJsonStr(job, "conclusion")
+  if matched == 0:
+    return ok("missing")
+  if matched > 1:
+    return err("anchor resolver: ambiguous mint job for " & names[0])
+  if conclusion.len == 0:
+    conclusion = "incomplete"
+  ok(conclusion)
+
+proc resolveProvenanceAnchor*(fetch: JsonFetcher; repo: string;
+    runId: int64; runAttempt: int; artifactId: int64): Result[JsonNode, string]
+    {.raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+      tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Resolve the external GitHub anchor (axiom.external-anchor.v1) for one
+  ## admission run attempt and one artifact id through the injectable JSON
+  ## fetcher (evidence capsule contract sections 2.3, 5.1, and 5.2; ADR-0094,
+  ## ADR-0100). Reads the repository numeric id and full name, the run
+  ## attempt object (path, head_sha, referenced_workflows), paginated attempt
+  ## jobs (mint-prepare/prepare and mint-publish/publish conclusions),
+  ## paginated run artifacts (the matching artifact id, its sha256 digest and
+  ## expired flag), and the git commit object behind run.head_sha (two-parent
+  ## merge identity G^1, G^2, tree(G)). Every missing, ambiguous, or malformed
+  ## external fact fails closed with err; a successful result carries the
+  ## exact record shape accepted by provenanceAnchorProblem and consumed by
+  ## provenanceAnchorAxisObservation. No network client, credential access,
+  ## gate, verdict, or authority is added here.
+  if repo.len == 0 or '/' notin repo:
+    return err("anchor resolver: repo must be <owner>/<name>")
+  if runId <= 0 or runAttempt <= 0 or artifactId <= 0:
+    return err("anchor resolver: runId, runAttempt, and artifactId must be positive")
+  let base = GitHubApiBase & "/repos/" & repo
+  let repoRes = try:
+    fetch(base)
+  except CatchableError as e:
+    return err("anchor resolver GET repository failed: " & e.msg)
+  if repoRes.isErr:
+    return err(repoRes.error)
+  let repoNode = repoRes.get
+  let repositoryId = anchorJsonInt(repoNode, "id")
+  let repositoryName = anchorJsonStr(repoNode, "full_name")
+  if repositoryId <= 0 or repositoryName.len == 0:
+    return err("anchor resolver: repository response missing id or full_name")
+  let runUrl = base & "/actions/runs/" & $runId & "/attempts/" & $runAttempt
+  let runRes = try:
+    fetch(runUrl)
+  except CatchableError as e:
+    return err("anchor resolver GET run attempt failed: " & e.msg)
+  if runRes.isErr:
+    return err(runRes.error)
+  let runNode = runRes.get
+  let runPath = anchorJsonStr(runNode, "path")
+  let headSha = anchorJsonStr(runNode, "head_sha")
+  if runPath.len == 0 or headSha.len != 40:
+    return err("anchor resolver: run attempt response missing path or head_sha")
+  if anchorJsonInt(runNode, "id") != runId or
+      anchorJsonInt(runNode, "run_attempt") != int64(runAttempt):
+    return err("anchor resolver: run attempt response identity mismatch")
+  let rawWorkflows = runNode.getOrDefault("referenced_workflows")
+  if rawWorkflows.isNil or rawWorkflows.kind != JArray:
+    return err("anchor resolver: run attempt response missing referenced_workflows")
+  var workflows = newJArray()
+  for wf in rawWorkflows.items:
+    let wfPath = anchorJsonStr(wf, "path")
+    let wfSha = anchorJsonStr(wf, "sha")
+    if wfPath.len == 0 or wfSha.len != 40:
+      return err("anchor resolver: referenced_workflows entry has invalid path or sha")
+    let at = wfPath.rfind('@')
+    if at >= 0 and wfPath[at + 1 .. ^1] != wfSha:
+      return err("anchor resolver: referenced_workflows @sha suffix disagrees with sha field")
+    let normalized = anchorWorkflowPath(wfPath)
+    if normalized.len == 0:
+      return err("anchor resolver: referenced_workflows path has no .github/workflows/ segment")
+    workflows.add(%*{"path": normalized, "sha": wfSha})
+  let mintPrepare = anchorJobConclusion(fetch, repo, runId, runAttempt,
+    ProvenanceMintPrepareJobNames)
+  if mintPrepare.isErr:
+    return err(mintPrepare.error)
+  let mintPublish = anchorJobConclusion(fetch, repo, runId, runAttempt,
+    ProvenanceMintPublishJobNames)
+  if mintPublish.isErr:
+    return err(mintPublish.error)
+  let artifactsUrl = base & "/actions/runs/" & $runId & "/artifacts"
+  let artifactsRes = anchorFetchPages(fetch, artifactsUrl, "artifacts")
+  if artifactsRes.isErr:
+    return err(artifactsRes.error)
+  var artifactMatch: JsonNode = nil
+  for art in artifactsRes.get:
+    if anchorJsonInt(art, "id") == artifactId:
+      artifactMatch = art
+      break
+  if artifactMatch.isNil:
+    return err("anchor resolver: artifact " & $artifactId & " not found on run " & $runId)
+  let artifactDigest = anchorJsonStr(artifactMatch, "digest")
+  if not artifactDigest.startsWith("sha256:"):
+    return err("anchor resolver: artifact digest is not a sha256 digest")
+  let expiredNode = artifactMatch.getOrDefault("expired")
+  if expiredNode.isNil or expiredNode.kind != JBool:
+    return err("anchor resolver: artifact expired field missing or not boolean")
+  let commitUrl = base & "/git/commits/" & headSha
+  let commitRes = try:
+    fetch(commitUrl)
+  except CatchableError as e:
+    return err("anchor resolver GET commit failed: " & e.msg)
+  if commitRes.isErr:
+    return err(commitRes.error)
+  let commitNode = commitRes.get
+  if anchorJsonStr(commitNode, "sha") != headSha:
+    return err("anchor resolver: commit response sha does not equal run head_sha")
+  let tree = anchorJsonStr(commitNode.getOrDefault("tree"), "sha")
+  let parents = commitNode.getOrDefault("parents")
+  if tree.len != 40:
+    return err("anchor resolver: commit tree sha is not 40-hex")
+  if parents.isNil or parents.kind != JArray or parents.len != 2:
+    return err("anchor resolver: commit is not a two-parent merge-queue candidate")
+  let parent1 = anchorJsonStr(parents[0], "sha")
+  let parent2 = anchorJsonStr(parents[1], "sha")
+  if parent1.len != 40 or parent2.len != 40:
+    return err("anchor resolver: commit parents are not 40-hex")
+  let anchor = %*{
+    "schemaVersion": "axiom.external-anchor.v1",
+    "repository": {"id": repositoryId, "fullName": repositoryName},
+    "run": {
+      "id": runId,
+      "attempt": runAttempt,
+      "path": runPath,
+      "headSha": headSha,
+      "referencedWorkflows": workflows
+    },
+    "artifact": {
+      "id": artifactId,
+      "digest": artifactDigest,
+      "expired": expiredNode.getBool()
+    },
+    "mergeIdentity": {
+      "sha": headSha,
+      "parent1": parent1,
+      "parent2": parent2,
+      "tree": tree
+    },
+    "jobs": {"mintPrepare": mintPrepare.get, "mintPublish": mintPublish.get}
+  }
+  ok(anchor)
+
 {.pop.}
