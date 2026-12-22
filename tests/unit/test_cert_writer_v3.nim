@@ -12,6 +12,7 @@ import ../../src/verification/canonical_json
 import ../../src/verification/certificate_identity
 import ../../src/verification/certificate_verifier
 import ../../src/verification/cert_export
+import ../../src/verification/counterexample_replay
 import ../../src/verification/kernel_reexecution
 import ../../src/infrastructure/certificate_attestation
 
@@ -2191,3 +2192,197 @@ suite "Proof validity axis projection from observation envelope":
     let checkerBinaryAxis = proofValidityAxisObservation(envelope, checkerBinary)
     check checkerBinaryAxis["status"].getStr() == "FAIL"
     check checkerBinaryAxis["evidence"][0].getStr() == "checker-digest-mismatch"
+
+
+
+suite "Replay witness observation binding and replay-unsupported recording":
+  proc replayBindSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc validReplayPayload(): seq[string] =
+    let moduleSha = sha256Hex("module")
+    let inputsSha = sha256Hex("subject-inputs")
+    let footSha = sha256Hex("repo-footprint")
+    let commandDigest = sha256Hex("nim c -r harness.nim")
+    let outputDigest = sha256Hex("AXIOM_REPLAY_BEGIN\n4\nAXIOM_REPLAY_END")
+    let envDigest = sha256Hex(join([
+      "nimVersion", "2.2.10",
+      "nimHash", "nim-hash",
+      "stdlibHash", "stdlib-hash",
+      "hostPlatform", "linux-x86_64",
+      "commandDigest", commandDigest
+    ], "\n"))
+    @[
+      "witness.schema=axiom.proposition-disproved.v1",
+      "witness.adapter=nim-replay-v1",
+      "witness.target=src/subject_mod.nim::f",
+      "witness.call=f(x=3)",
+      "witness.fixture=none",
+      "input.x=3",
+      "propertyViolated=(>= result 4)",
+      "replay.verdict=rvAgree",
+      "replay.exitCode=0",
+      "replay.subjectGitRef=" & repeat('a', 40),
+      "replay.treeMerkle=" & repeat('b', 40),
+      "replay.moduleSha256=" & moduleSha,
+      "replay.moduleSha256AfterRun=" & moduleSha,
+      "replay.worktreeStable=true",
+      "replay.subjectInputsPre=" & inputsSha,
+      "replay.subjectInputsPost=" & inputsSha,
+      "replay.repoFootprintPre=" & footSha,
+      "replay.repoFootprintPost=" & footSha,
+      "replay.nimVersion=2.2.10",
+      "replay.nimHash=nim-hash",
+      "replay.stdlibHash=stdlib-hash",
+      "replay.hostPlatform=linux-x86_64",
+      "replay.commandDigest=" & commandDigest,
+      "replay.outputDigest=" & outputDigest,
+      "replay.envDigest=" & envDigest,
+      "replay.stubStatus=none",
+      "replay.assumptionStatus=none"
+    ]
+
+  proc replayBindEnvelope(payload: seq[string]): JsonNode =
+    var envDigest = ""
+    for line in payload:
+      if line.startsWith("replay.envDigest="):
+        envDigest = line["replay.envDigest=".len .. ^1]
+    result = %*{
+      "schemaVersion": "axiom.observation.v1",
+      "observationDigest": "",
+      "kind": "replay_witness",
+      "producer": {
+        "name": "axiom-replay-adapter",
+        "capability": "replay-witness",
+        "mode": "fresh-process"
+      },
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": replayBindSha('1'),
+        "subjectBindingDigest": replayBindSha('2')
+      },
+      "input": {
+        "inputKind": "replay_fixture",
+        "checkerInputDigest": replayBindSha('3')
+      },
+      "toolchain": [
+        {"name": "nim-replay", "version": "nim-replay-v1",
+         "binarySha256": replayBindSha('9'),
+         "publicSource": "https://example.invalid/replay"}
+      ],
+      "checker": {"name": "nim-replay", "mode": "fresh"},
+      "outcome": {
+        "observed": true,
+        "replayResult": "agreed",
+        "witnessDigest": "sha256:" & sha256Hex(payload.join("\n")),
+        "replayEnvDigest": "sha256:" & envDigest,
+        "stubStatus": "none",
+        "assumptionStatus": "none",
+        "unsupportedReason": ""
+      },
+      "outputDigest": replayBindSha('c'),
+      "skippedChecks": [],
+      "unavailableReason": "",
+      "nonClaims": ["observation-is-not-assessment"]
+    }
+    result["observationDigest"] = %observationEnvelopeDigest(result)
+
+  proc resealReplayBind(envelope: JsonNode): JsonNode =
+    envelope["observationDigest"] = %observationEnvelopeDigest(envelope)
+    envelope
+
+  test "observed replay-agreed envelope binds the witness payload":
+    let payload = validReplayPayload()
+    let envelope = replayBindEnvelope(payload)
+    check propositionDisprovedPayloadProblem(payload) == ""
+    check observationEnvelopeProblem(envelope) == ""
+    check replayWitnessBindingProblem(envelope, payload) == ""
+    check disprovedReplayObservationProblem(envelope, payload) == ""
+    check replayWitnessBindingProblem(envelope, @[]) == "replay witness payload is missing"
+    check disprovedReplayObservationProblem(envelope, @[]) == "replay witness payload is missing"
+
+  test "envelope digest, environment, stub, assumption, and payload tamper are rejected":
+    let payload = validReplayPayload()
+    var e = replayBindEnvelope(payload)
+    e["outcome"]["witnessDigest"] = %replayBindSha('e')
+    discard resealReplayBind(e)
+    check observationEnvelopeProblem(e) == ""
+    check replayWitnessBindingProblem(e, payload).contains("witnessDigest")
+    e = replayBindEnvelope(payload)
+    e["outcome"]["replayEnvDigest"] = %replayBindSha('f')
+    discard resealReplayBind(e)
+    check replayWitnessBindingProblem(e, payload).contains("replayEnvDigest")
+    e = replayBindEnvelope(payload)
+    e["outcome"]["stubStatus"] = %"injected"
+    discard resealReplayBind(e)
+    check replayWitnessBindingProblem(e, payload).contains("stubStatus")
+    e = replayBindEnvelope(payload)
+    e["outcome"]["assumptionStatus"] = %"added"
+    discard resealReplayBind(e)
+    check replayWitnessBindingProblem(e, payload).contains("assumptionStatus")
+    var extended = payload
+    extended.add("note=extra")
+    check propositionDisprovedPayloadProblem(extended) == ""
+    check replayWitnessBindingProblem(replayBindEnvelope(payload),
+      extended).contains("witnessDigest")
+    var badPayload = payload
+    for i, line in badPayload:
+      if line.startsWith("replay.verdict="):
+        badPayload[i] = "replay.verdict=rvDisagree"
+    check replayWitnessBindingProblem(replayBindEnvelope(payload),
+      badPayload).contains("invalid")
+
+  test "disagreed, invalid, and non-replay observations fail closed":
+    let payload = validReplayPayload()
+    var e = replayBindEnvelope(payload)
+    e["outcome"]["replayResult"] = %"disagreed"
+    discard resealReplayBind(e)
+    check observationEnvelopeProblem(e) == ""
+    check replayWitnessBindingProblem(e, payload) == "replay observation did not agree"
+    check disprovedReplayObservationProblem(e, payload) == "replay observation did not agree"
+    check replayWitnessBindingProblem(nil, payload) == "replay observation is invalid"
+    check disprovedReplayObservationProblem(nil, payload).len > 0
+    check replayWitnessBindingProblem(%*{"kind": "replay_witness"},
+      payload) == "replay observation is invalid"
+
+  test "explicit replay-unsupported records require closed reason and matching skip marker":
+    let payload = validReplayPayload()
+    var v = replayBindEnvelope(payload)
+    v["outcome"]["observed"] = %false
+    v["outcome"]["replayResult"] = %"unavailable"
+    v["outcome"]["unsupportedReason"] = %"no-adapter"
+    v["outcome"]["witnessDigest"] = %""
+    v["outcome"]["replayEnvDigest"] = %""
+    v["outputDigest"] = %""
+    v["unavailableReason"] = %"unsupported-kind"
+    v["skippedChecks"] = %*["replay:no-adapter"]
+    discard resealReplayBind(v)
+    check observationEnvelopeProblem(v) == ""
+    check disprovedReplayObservationProblem(v, @[]) == ""
+    check disprovedReplayObservationProblem(v, @[]) == ""
+    check replayWitnessBindingProblem(v, payload) == "replay observation is not observed"
+    var modelIncomplete = v.copy()
+    modelIncomplete["outcome"]["unsupportedReason"] = %"model-incomplete"
+    modelIncomplete["skippedChecks"] = %*["replay:model-incomplete"]
+    discard resealReplayBind(modelIncomplete)
+    check disprovedReplayObservationProblem(modelIncomplete, @[]) == ""
+    var noMarker = v.copy()
+    noMarker["skippedChecks"] = %*[]
+    discard resealReplayBind(noMarker)
+    check observationEnvelopeProblem(noMarker) == ""
+    check disprovedReplayObservationProblem(noMarker, @[]).contains(
+      "skippedChecks replay:<reason>")
+    check disprovedReplayObservationProblem(noMarker, @[]) != ""
+    var claimed = v.copy()
+    claimed["outcome"]["witnessDigest"] = %replayBindSha('a')
+    discard resealReplayBind(claimed)
+    check observationEnvelopeProblem(claimed) == ""
+    check disprovedReplayObservationProblem(claimed, @[]).contains(
+      "must not claim witness")
+    check disprovedReplayObservationProblem(claimed, @[]) != ""
+    var badReason = v.copy()
+    badReason["outcome"]["unsupportedReason"] = %"bogus"
+    badReason["skippedChecks"] = %*["replay:bogus"]
+    discard resealReplayBind(badReason)
+    check observationEnvelopeProblem(badReason).contains("unsupportedReason")
+    check disprovedReplayObservationProblem(badReason, @[]).len > 0

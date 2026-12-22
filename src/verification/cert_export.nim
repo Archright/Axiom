@@ -33,6 +33,7 @@ import core/types/verification_tier
 import verification/canonical_json
 import verification/certificate_identity
 import verification/certificate_verifier
+import verification/counterexample_replay
 import verification/kernel_reexecution
 from infrastructure/certificate_attestation import AxiomAttestationAlgorithm, verifyAttestationMessage
 
@@ -1871,6 +1872,127 @@ func proofValidityAxisObservation*(envelope, manifest: JsonNode;
     return capsuleAxisEvidence("FAIL", ["checker-digest-mismatch"])
   capsuleAxisEvidence("PASS",
     ["kernel-accept", "leanchecker-plain", "axioms-observation"])
+
+# --- Replay witness observation binding and replay-unsupported recording ---
+# Implements the replay_witness negative-evidence binding legs of
+# observation_envelope_contract.md sections 3.2, 7.2, and 7.3. Pure data-model
+# validation only: no gate, verdict, CLI surface, or authority is added.
+
+const ReplayUnsupportedTokens = [
+  "no-adapter", "unsupported-call-shape", "unsupported-type",
+  "unsupported-toolchain", "fixture-missing", "subject-unavailable",
+  "model-incomplete"]
+
+type ReplayWitnessLineValue = object
+  found, duplicate: bool
+  value: string
+
+func replayWitnessLineValue(payload: seq[string]; key: string): ReplayWitnessLineValue {.raises: [].} =
+  ## Exact-key extraction from `key=value` witness payload lines; duplicates
+  ## are reported instead of silently taking one.
+  for line in payload:
+    let eq = line.find('=')
+    if eq <= 0:
+      continue
+    if line[0 ..< eq] == key:
+      if result.found:
+        result.duplicate = true
+      else:
+        result.found = true
+        result.value = line[eq + 1 .. ^1]
+
+func replayWitnessBindingProblem*(envelope: JsonNode;
+    witnessPayload: seq[string]): string {.raises: [].} =
+  ## Bind an observed replay_witness observation envelope to the referenced
+  ## axiom.proposition-disproved.v1 witness payload (contract sections 3.2,
+  ## 5.2, and 7.3). Returns "" only when the envelope is a structurally valid
+  ## replay_witness record whose observed replay result is agreed, the payload
+  ## passes the shared witness validator, and outcome.witnessDigest,
+  ## outcome.replayEnvDigest, outcome.stubStatus, and outcome.assumptionStatus
+  ## bind the payload bytes. No verdict or authority is added.
+  if envelope.isNil or observationEnvelopeProblem(envelope).len > 0:
+    return "replay observation is invalid"
+  if safeStr(envelope, "kind") != "replay_witness":
+    return "replay observation kind must be replay_witness"
+  let outcome = envelope.getOrDefault("outcome")
+  if not outcome.getOrDefault("observed").getBool(false):
+    return "replay observation is not observed"
+  if safeStr(outcome, "replayResult") != "agreed":
+    return "replay observation did not agree"
+  if witnessPayload.len == 0:
+    return "replay witness payload is missing"
+  let payloadProblem = propositionDisprovedPayloadProblem(witnessPayload)
+  if payloadProblem.len > 0:
+    return "replay witness payload is invalid: " & payloadProblem
+  let expectedWitnessDigest = "sha256:" & sha256Hex(witnessPayload.join("\n"))
+  if safeStr(outcome, "witnessDigest") != expectedWitnessDigest:
+    return "outcome.witnessDigest does not bind the replay witness payload"
+  let envLine = replayWitnessLineValue(witnessPayload, "replay.envDigest")
+  if not envLine.found or envLine.duplicate or
+      not capsuleIsLowerHex64(envLine.value):
+    return "replay witness env digest line is missing or malformed"
+  if safeStr(outcome, "replayEnvDigest") != "sha256:" & envLine.value:
+    return "outcome.replayEnvDigest does not bind the replay environment"
+  for pair in [("replay.stubStatus", "stubStatus"),
+               ("replay.assumptionStatus", "assumptionStatus")]:
+    let line = replayWitnessLineValue(witnessPayload, pair[0])
+    if not line.found or line.duplicate or line.value.len == 0:
+      return "replay witness " & pair[0] & " line is missing or malformed"
+    if safeStr(outcome, pair[1]) != line.value:
+      return "outcome." & pair[1] & " does not bind the replay witness payload"
+  ""
+
+func replayUnsupportedRecordingProblem(envelope: JsonNode): string {.raises: [].} =
+  ## Validate an explicit replay-unsupported observation (contract sections
+  ## 3.2, 7.2, and 7.3). Returns "" only when the envelope is a structurally
+  ## valid unobserved replay_witness record whose replayResult is unavailable,
+  ## unsupportedReason is one of the closed tokens, skippedChecks carries the
+  ## matching replay:<reason> marker, and witnessDigest/replayEnvDigest are
+  ## empty. This records an unavailable replay; it never confirms DISPROVED.
+  let envProblem = observationEnvelopeProblem(envelope)
+  if envProblem.len > 0:
+    return "replay observation is invalid: " & envProblem
+  if safeStr(envelope, "kind") != "replay_witness":
+    return "replay observation kind must be replay_witness"
+  let outcome = envelope.getOrDefault("outcome")
+  if outcome.getOrDefault("observed").getBool(false):
+    return "replay-unsupported record must be unobserved"
+  if safeStr(outcome, "replayResult") != "unavailable":
+    return "replay-unsupported record must record replayResult unavailable"
+  let reason = safeStr(outcome, "unsupportedReason")
+  if reason.len == 0 or reason notin ReplayUnsupportedTokens:
+    return "replay-unsupported record must carry a closed unsupportedReason"
+  if safeStr(outcome, "witnessDigest").len > 0 or
+      safeStr(outcome, "replayEnvDigest").len > 0:
+    return "replay-unsupported record must not claim witness or environment digests"
+  var foundMarker = false
+  for item in envelope.getOrDefault("skippedChecks").items:
+    if item.isNil or item.kind != JString:
+      continue
+    if item.getStr("") == "replay:" & reason:
+      foundMarker = true
+  if not foundMarker:
+    return "replay-unsupported record must carry skippedChecks replay:<reason>"
+  ""
+
+func disprovedReplayObservationProblem*(envelope: JsonNode;
+    witnessPayload: seq[string] = @[]): string {.raises: [].} =
+  ## Structural negative-result evidence rule (contract section 7.3). A
+  ## DISPROVED/clDisproved result must carry either an observed replay-agreed
+  ## replay_witness observation bound to its replayable witness payload (empty
+  ## return from this helper) or an explicit replay-unsupported observation
+  ## with a closed reason and matching replay skip marker (also empty). Missing,
+  ## invalid, disagreed, or silent records return a non-empty reason and are
+  ## never confirmation. An empty return for an unobserved record records
+  ## replay-unsupported only; it confirms nothing.
+  if envelope.isNil or observationEnvelopeProblem(envelope).len > 0:
+    return "disproved result requires a valid replay_witness observation"
+  if safeStr(envelope, "kind") != "replay_witness":
+    return "disproved result requires a replay_witness observation"
+  let outcome = envelope.getOrDefault("outcome")
+  if outcome.getOrDefault("observed").getBool(false):
+    return replayWitnessBindingProblem(envelope, witnessPayload)
+  replayUnsupportedRecordingProblem(envelope)
 
 proc capsuleCertificateSetBindingProblem*(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
