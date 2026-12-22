@@ -680,7 +680,6 @@ suite "Evidence capsule manifest digest wire":
       "signature": signed.value.signature
     }
     check capsuleManifestProblem(signedManifest) == ""
-    check capsuleSignatureProblem(signedManifest) == ""
     var tamperedSig = signedManifest.copy()
     var badHex = signed.value.signature
     if badHex[0] == '0': badHex[0] = '1' else: badHex[0] = '0'
@@ -689,7 +688,7 @@ suite "Evidence capsule manifest digest wire":
       "publicKeyId": signed.value.publicKeyId,
       "signature": badHex
     }
-    check capsuleSignatureProblem(tamperedSig).contains("invalid")
+    check capsuleManifestProblem(tamperedSig).contains("invalid")
     check capsuleManifestProblem(tamperedSig).contains("signature")
     var wrongAlg = signedManifest.copy()
     wrongAlg["signature"] = %*{
@@ -697,7 +696,7 @@ suite "Evidence capsule manifest digest wire":
       "publicKeyId": signed.value.publicKeyId,
       "signature": signed.value.signature
     }
-    check capsuleSignatureProblem(wrongAlg).contains("algorithm")
+    check capsuleManifestProblem(wrongAlg).contains("algorithm")
     let emptySig = manifest
     check capsuleManifestProblem(emptySig) == ""
 
@@ -826,6 +825,144 @@ suite "Evidence capsule manifest digest wire":
       writeFile(root / "manifest.json", $manifest)
       check capsuleDirectoryProblem(root).contains(
         "does not match any inventory file")
+    finally:
+      removeDir(root)
+
+  proc directProofEmissionManifest(): JsonNode =
+    result = directProofManifest()
+    result["certificateSet"] = %*[]
+    result["certificateSetDigest"] = %capsuleCertificateSetDigest(%*[])
+
+  test "directory emission writes a deterministic verified capsule":
+    let parent = getTempDir() / "ax_capsule_emit_parent_" & $getCurrentProcessId()
+    let rootMissing = parent / "missing"
+    let rootEmpty = getTempDir() / "ax_capsule_emit_empty_" & $getCurrentProcessId()
+    removeDir(parent)
+    removeDir(rootEmpty)
+    try:
+      createDir(rootEmpty)
+      let base = directProofEmissionManifest()
+      let files = @[
+        (path: "obs/axioms.txt", role: "observation",
+         content: "0123456789ab")]
+      check capsuleEmitDirectory(rootMissing, base, files) == ""
+      check capsuleDirectoryProblem(rootMissing) == ""
+      check capsuleEmitDirectory(rootEmpty, base, files) == ""
+      check capsuleDirectoryProblem(rootEmpty) == ""
+      let textMissing = readFile(rootMissing / "manifest.json")
+      let textEmpty = readFile(rootEmpty / "manifest.json")
+      check textMissing == textEmpty
+      check readFile(rootMissing / "obs" / "axioms.txt") == "0123456789ab"
+      let emitted = parseJson(textMissing)
+      check capsuleManifestProblem(emitted) == ""
+      check emitted["inventory"].len == 1
+      check emitted["inventory"][0]["path"].getStr() == "obs/axioms.txt"
+      check emitted["inventory"][0]["role"].getStr() == "observation"
+      check emitted["inventory"][0]["size"].getInt() == 12
+      check emitted["inventory"][0]["sha256"].getStr() ==
+        "sha256:" & hash_kernel.sha256Hex("0123456789ab")
+      check emitted["inventory"][0]["sha256"].getStr() != capsuleSha('9')
+      check emitted["signature"].kind == JNull
+      check emitted["capsuleDigest"].getStr() == capsuleDigestOfManifest(emitted)
+    finally:
+      removeDir(parent)
+      removeDir(rootEmpty)
+
+  test "directory emission rejects unsafe targets and malformed inputs before writing":
+    let root = getTempDir() / "ax_capsule_emit_neg_" & $getCurrentProcessId()
+    removeDir(root)
+    try:
+      let base = directProofEmissionManifest()
+      let good = @[
+        (path: "obs/axioms.txt", role: "observation",
+         content: "0123456789ab")]
+      createDir(root)
+      writeFile(root / "keep.txt", "keep")
+      check capsuleEmitDirectory(root, base, good).contains("not empty")
+      check readFile(root / "keep.txt") == "keep"
+      check not fileExists(root / "manifest.json")
+      removeDir(root)
+
+      check capsuleEmitDirectory(root, base, @[
+        (path: "../x", role: "observation", content: "x")]).contains(
+          "path invalid")
+      check not dirExists(root)
+
+      check capsuleEmitDirectory(root, base, @[
+        (path: "manifest.json", role: "manifest", content: "{}")]).contains(
+          "manifest.json")
+      check not dirExists(root)
+
+      check capsuleEmitDirectory(root, base, @[
+        (path: "obs/axioms.txt", role: "", content: "x")]).contains("role")
+      check not dirExists(root)
+
+      check capsuleEmitDirectory(root, base, @[
+        (path: "obs/axioms.txt", role: "observation", content: "x"),
+        (path: "aaa/first.txt", role: "observation", content: "y")]).contains(
+          "sorted")
+      check not dirExists(root)
+
+      check capsuleEmitDirectory(root, base, @[
+        (path: "obs/axioms.txt", role: "observation", content: "x"),
+        (path: "obs/axioms.txt", role: "observation", content: "y")]).contains(
+          "duplicate")
+      check not dirExists(root)
+
+      check capsuleEmitDirectory(root, base, @[
+        (path: "obs", role: "observation", content: "x"),
+        (path: "obs/axioms.txt", role: "observation", content: "y")]).contains(
+          "prefix")
+      check not dirExists(root)
+
+      check capsuleEmitDirectory(root, base, @[
+        (path: "other.txt", role: "observation", content: "x")]).contains(
+          "evidenceRefs")
+      check not dirExists(root)
+
+      check capsuleEmitDirectory(root, base, good) == ""
+      check capsuleDirectoryProblem(root) == ""
+      writeFile(root / "obs" / "axioms.txt", "0123456789ac")
+      check capsuleDirectoryProblem(root).contains("sha256")
+    finally:
+      removeDir(root)
+
+  test "directory emission seals a certificateSet-bound capsule":
+    let root = getTempDir() / "ax_capsule_emit_cert_" & $getCurrentProcessId()
+    removeDir(root)
+    try:
+      var cert = %*{
+        "schemaVersion": "axiom.certificate.v3",
+        "modulePath": "m", "functionName": "f",
+        "sourceHash": repeat('a', 64), "irHash": "irhash",
+        "leanProposition": "theorem t : True := trivial",
+        "solverStatus": "unsat", "status": "certZ3Candidate",
+        "winningStrategy": "lean", "inputHash": repeat('b', 64),
+        "solverInputDigest": repeat('c', 64),
+        "solverResultDigest": repeat('d', 64), "evidenceId": ""
+      }
+      cert["identityDigest"] = %v3IdentityFromJson(cert)
+      let certText = $cert
+      let certSha = "sha256:" & hash_kernel.sha256Hex(certText)
+      var manifest = directProofManifest()
+      manifest["certificateSet"] = %*[{
+        "bodySha256": certSha,
+        "identityDigest": "sha256:" & cert["identityDigest"].getStr
+      }]
+      manifest["certificateSetDigest"] = %capsuleCertificateSetDigest(
+        manifest["certificateSet"])
+      manifest["capsuleDigest"] = %capsuleSha('0')
+      let files = @[
+        (path: "certs/cert.json", role: "certificate", content: certText),
+        (path: "obs/axioms.txt", role: "observation", content: "0123456789ab")]
+      check capsuleEmitDirectory(root, manifest, files) == ""
+      check capsuleDirectoryProblem(root) == ""
+      let emitted = parseJson(readFile(root / "manifest.json"))
+      check capsuleManifestProblem(emitted) == ""
+      check emitted["certificateSet"].len == 1
+      check emitted["certificateSetDigest"].getStr() ==
+        capsuleCertificateSetDigest(emitted["certificateSet"])
+      check emitted["capsuleDigest"].getStr() == capsuleDigestOfManifest(emitted)
     finally:
       removeDir(root)
 

@@ -1532,3 +1532,20 @@ inputs produce byte-identical canonical JSON and the same digests. To stay
 within the verification layer exported-function ceiling of 40, the
 internal-only `certCasKey` helper was unexported and its single test caller now
 uses a local test-side mirror.
+
+`capsuleEmitDirectory(capsuleRoot, manifest, files)` (ADR-0106) emits one
+capsule directory from caller-supplied file contents. The target root must be
+absent or an existing empty directory; a non-empty root, symlink, or
+non-directory is rejected without modification. Paths are validated with
+`capsulePathProblem`, files must be strictly sorted by unique path and free of
+directory-prefix conflicts, and the caller's manifest inventory is ignored:
+the inventory is rebuilt from the supplied bytes with byte length and
+`sha256:` digests, `capsuleDigest` is recomputed, `signature` is reset to null,
+and the rebuilt manifest must pass `capsuleManifestProblem` before any write.
+After writing the files and `manifest.json`, the directory is verified with
+`capsuleDirectoryProblem`; if verification fails, the emitted directory tree
+is removed (an existing empty root is restored empty) and the problem string
+is returned, so no partial capsule is left behind. To stay within the
+verification layer exported-function ceiling of 40, the internal-only
+`capsuleSignatureProblem` helper was unexported and the signature negative
+tests now exercise it through `capsuleManifestProblem`.
