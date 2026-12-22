@@ -1779,3 +1779,184 @@ suite "Observation reproducibility projection and axis":
     let missingAxis = reproducibilityAxisObservation(first, nil, "obs/a.json", "obs/b.json")
     check missingAxis["status"].getStr() == "UNKNOWN"
     check missingAxis["evidence"][0].getStr() == "observation-missing"
+
+
+suite "Capsule projection from assessment records":
+  proc projSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc projObservation(tag: string): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.observation.v1",
+      "observationDigest": "",
+      "kind": "lean_kernel",
+      "producer": {
+        "name": "axiom-kernel-reexecution",
+        "capability": "lean-kernel-replay",
+        "mode": "fresh-process"
+      },
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": projSha('1'),
+        "subjectBindingDigest": projSha('2')
+      },
+      "input": {
+        "inputKind": "lean_source",
+        "checkerInputDigest": projSha('3'),
+        "evidenceRef": "lean/Theorem.lean"
+      },
+      "toolchain": [
+        {"name": "lean", "version": "4.33.0", "binarySha256": projSha('5'),
+         "publicSource": "https://example.invalid/lean"},
+        {"name": "leanchecker", "version": "4.33.0", "binarySha256": projSha('6'),
+         "publicSource": "https://example.invalid/leanchecker"}
+      ],
+      "checker": {"name": "leanchecker", "mode": "plain"},
+      "outcome": {
+        "observed": true,
+        "kernelAccepted": true,
+        "theoremName": "Theorem.t",
+        "propositionDigest": projSha('1'),
+        "axiomSet": ["Quot.sound", "propext"],
+        "checkerReplay": true
+      },
+      "outputDigest": projSha('7'),
+      "skippedChecks": [],
+      "unavailableReason": "",
+      "nonClaims": [tag]
+    }
+    result["observationDigest"] = %observationEnvelopeDigest(result)
+
+  proc projAssessment(firstObservationDigest: string): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.assessment.v1",
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": projSha('1'),
+        "subjectBindingDigest": projSha('2')
+      },
+      "supportingObservations": {
+        "proofValidity": [firstObservationDigest],
+        "reproducibility": [],
+        "provenanceAuthenticity": []
+      },
+      "axes": {
+        "proofValidity": {
+          "status": "PASS",
+          "evidence": ["kernel-accept", "leanchecker-plain", "axioms-observation"]
+        },
+        "reproducibility": {"status": "PASS", "evidence": ["fresh-runs-equal"]},
+        "provenanceAuthenticity": {"status": "UNKNOWN", "evidence": ["anchor-missing"]}
+      },
+      "status": "UNKNOWN"
+    }
+
+  proc directClaim(propositionDigest = projSha('1')): JsonNode =
+    %*{
+      "kind": "direct_proof",
+      "proposition": {"digest": propositionDigest},
+      "modelBinding": nil,
+      "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+      "evidenceRefs": ["obs/run.json"]
+    }
+
+  test "assessment projects into capsule observedAxes and claim assessment":
+    let observation = projObservation("run-a")
+    let assessment = projAssessment(observation["observationDigest"].getStr)
+    let observedAxes = capsuleObservedAxesFromAssessment(assessment)
+    check observedAxes.len == 3
+    for key in CapsuleRequiredAxisOrder:
+      check observedAxes.hasKey(key)
+    let projected = capsuleClaimAssessment(directClaim(), observedAxes)
+    check projected["status"].getStr() == "UNKNOWN"
+    check projected["axes"]["proofValidity"]["status"].getStr() == "PASS"
+    check projected["axes"]["reproducibility"]["status"].getStr() == "PASS"
+    check projected["axes"]["provenanceAuthenticity"]["status"].getStr() == "UNKNOWN"
+    var observations = newJArray()
+    observations.add(observation)
+    let viaObservations = capsuleClaimAssessmentFromAssessment(
+      directClaim(), assessment, nil, observations)
+    check viaObservations["status"].getStr() == "UNKNOWN"
+    check viaObservations["axes"]["proofValidity"]["status"].getStr() == "PASS"
+    let withoutObservations = capsuleClaimAssessmentFromAssessment(
+      directClaim(), assessment)
+    check withoutObservations["axes"]["proofValidity"]["status"].getStr() == "PASS"
+
+  test "invalid assessment or mismatched claim digest projects UNKNOWN axes":
+    let observation = projObservation("run-a")
+    let assessment = projAssessment(observation["observationDigest"].getStr)
+    var badAssessment = assessment.copy()
+    badAssessment["axes"]["proofValidity"]["status"] = %"pass"
+    check capsuleObservedAxesFromAssessment(badAssessment).len == 0
+    let fromBad = capsuleClaimAssessmentFromAssessment(directClaim(), badAssessment)
+    check fromBad["status"].getStr() == "UNKNOWN"
+    for axis in CapsuleRequiredAxisOrder:
+      check fromBad["axes"][axis]["status"].getStr() == "UNKNOWN"
+    check capsuleObservedAxesFromAssessment(%*[]).len == 0
+    let mismatch = capsuleClaimAssessmentFromAssessment(
+      directClaim(projSha('9')), assessment)
+    check mismatch["status"].getStr() == "UNKNOWN"
+    check mismatch["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
+    var badClaim = directClaim()
+    badClaim.delete("proposition")
+    let missingProp = capsuleClaimAssessmentFromAssessment(badClaim, assessment)
+    check missingProp["status"].getStr() == "UNKNOWN"
+    check missingProp["axes"].len == 0
+    var observations = newJArray()
+    observations.add(observation)
+    var unbound = assessment.copy()
+    unbound["supportingObservations"]["proofValidity"] = %*[projSha('e')]
+    let unboundResult = capsuleClaimAssessmentFromAssessment(
+      directClaim(), unbound, nil, observations)
+    check unboundResult["status"].getStr() == "UNKNOWN"
+    check unboundResult["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
+    let badClaimShape = capsuleClaimAssessmentFromAssessment(%*"claim", assessment)
+    check badClaimShape["status"].getStr() == "UNKNOWN"
+
+  test "adopted_model assessment projection keeps modelBinding resolution and floors":
+    var fullBinding = %*{
+      "proposalDigest": projSha('1'),
+      "propositionDigest": projSha('2'),
+      "adoptedModelDigest": projSha('3'),
+      "specSubsetDigest": projSha('4'),
+      "adoptionRecordDigest": projSha('5')
+    }
+    fullBinding["modelBindingDigest"] = %capsuleModelBindingDigest(fullBinding)
+    let claim = %*{
+      "kind": "adopted_model",
+      "proposition": {"digest": projSha('2')},
+      "modelBinding": {"modelBindingDigest": fullBinding["modelBindingDigest"].getStr},
+      "requiredAxes": ["reproducibility", "provenanceAuthenticity"],
+      "evidenceRefs": ["obs/run.json"]
+    }
+    let observation = projObservation("run-a")
+    let assessment = %*{
+      "schemaVersion": "axiom.assessment.v1",
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": projSha('2'),
+        "subjectBindingDigest": projSha('2')
+      },
+      "supportingObservations": {
+        "reproducibility": [observation["observationDigest"].getStr],
+        "provenanceAuthenticity": []
+      },
+      "axes": {
+        "reproducibility": {"status": "PASS", "evidence": ["fresh-runs-equal"]},
+        "provenanceAuthenticity": {"status": "PASS", "evidence": ["anchor-verified"]}
+      },
+      "status": "PASS"
+    }
+    let projected = capsuleClaimAssessmentFromAssessment(
+      claim, assessment, fullBinding)
+    check projected["status"].getStr() == "PASS"
+    check projected["axes"].len == 2
+    check not projected["axes"].hasKey("proofValidity")
+    let unresolved = capsuleClaimAssessmentFromAssessment(claim, assessment)
+    check unresolved["status"].getStr() == "UNKNOWN"
+    let directWithModel = capsuleClaimAssessmentFromAssessment(
+      %*{"kind": "direct_proof", "proposition": {"digest": projSha('2')},
+         "modelBinding": {"modelBindingDigest": projSha('9')},
+         "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"]},
+      assessment)
+    check directWithModel["status"].getStr() == "FAIL"

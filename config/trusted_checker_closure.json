@@ -3564,7 +3564,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1abee7a3edd3ac13551a3b101ba75ee692a6a843"
+      "sha": "6b8006c1efa7c358a23401d30658829c2ea25000"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
