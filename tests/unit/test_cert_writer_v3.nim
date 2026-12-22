@@ -2386,3 +2386,301 @@ suite "Replay witness observation binding and replay-unsupported recording":
     discard resealReplayBind(badReason)
     check observationEnvelopeProblem(badReason).contains("unsupportedReason")
     check disprovedReplayObservationProblem(badReason, @[]).len > 0
+
+
+
+suite "Provenance authenticity axis projection from an external anchor":
+  proc anchorSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc anchorManifest(): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.evidence-capsule.v1",
+      "subject": {
+        "repository": "acme/subject",
+        "commit": repeat('a', 40),
+        "tree": repeat('b', 40),
+        "sourceSetDigest": anchorSha('c')
+      },
+      "claims": [{
+        "kind": "direct_proof",
+        "proposition": {"digest": anchorSha('d')},
+        "modelBinding": nil,
+        "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+        "evidenceRefs": ["obs/axioms.txt"]
+      }],
+      "certificateSet": [{
+        "identityDigest": anchorSha('e'),
+        "bodySha256": anchorSha('f')
+      }],
+      "inventory": [{
+        "path": "obs/axioms.txt",
+        "role": "observation",
+        "size": 12,
+        "sha256": anchorSha('9')
+      }],
+      "policyScope": {"policySha256": anchorSha('6'), "scopeSha256": anchorSha('7')},
+      "toolchainIdentity": [{
+        "name": "lean",
+        "version": "4.33.0",
+        "binarySha256": anchorSha('8'),
+        "publicSource": "https://example.invalid/lean"
+      }],
+      "replayInputs": {
+        "commands": ["leanchecker Module"],
+        "environment": {"workers": 1, "seed": 0},
+        "inputCorpusDigest": anchorSha('a'),
+        "expectedOutputDigest": anchorSha('b')
+      },
+      "modelBinding": nil,
+      "nonClaims": ["whole-repository correctness"],
+      "signature": nil
+    }
+
+  proc sealedAnchorManifest(): JsonNode =
+    result = anchorManifest()
+    result["certificateSetDigest"] = %capsuleCertificateSetDigest(result["certificateSet"])
+    result["capsuleDigest"] = %capsuleDigestOfManifest(result)
+
+  proc resolvedAnchor(): JsonNode =
+    %*{
+      "schemaVersion": "axiom.external-anchor.v1",
+      "repository": {"id": 123456, "fullName": "acme/subject"},
+      "run": {
+        "id": 50962103096,
+        "attempt": 1,
+        "path": ".github/workflows/axiom-operational-slice.yml",
+        "headSha": repeat('a', 40),
+        "referencedWorkflows": [{
+          "path": ".github/workflows/certificate-mint.yml",
+          "sha": repeat('c', 40)
+        }]
+      },
+      "artifact": {
+        "id": 17507495758,
+        "digest": anchorSha('d'),
+        "expired": false
+      },
+      "mergeIdentity": {
+        "sha": repeat('a', 40),
+        "parent1": repeat('e', 40),
+        "parent2": repeat('f', 40),
+        "tree": repeat('b', 40)
+      },
+      "jobs": {"mintPrepare": "success", "mintPublish": "success"}
+    }
+
+  proc anchorClaim(anchor: JsonNode): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.external-anchor.v1",
+      "repository": anchor["repository"].copy(),
+      "run": anchor["run"].copy(),
+      "artifact": {"id": anchor["artifact"]["id"].getInt,
+                   "digest": anchor["artifact"]["digest"].getStr,
+                   "expired": false},
+      "mergeIdentity": anchor["mergeIdentity"].copy(),
+      "jobs": anchor["jobs"].copy()
+    }
+
+  test "externally resolved anchor projects provenanceAuthenticity PASS":
+    let manifest = sealedAnchorManifest()
+    let anchor = resolvedAnchor()
+    check capsuleManifestProblem(manifest) == ""
+    check provenanceAnchorProblem(anchor) == ""
+    let axis = provenanceAnchorAxisObservation(manifest, anchor)
+    check axis == %*{"status": "PASS",
+      "evidence": ["anchor-verified", "mint-jobs-success", "merge-identity-bound"]}
+    let withClaim = provenanceAnchorAxisObservation(manifest, anchor, anchorClaim(anchor))
+    check withClaim["status"].getStr() == "PASS"
+    let workflowPin = %*{"path": ".github/workflows/certificate-mint.yml",
+      "sha": repeat('c', 40)}
+    let withPin = provenanceAnchorAxisObservation(
+      manifest, anchor, anchorClaim(anchor), workflowPin)
+    check withPin["status"].getStr() == "PASS"
+
+  test "missing, invalid, or expired external anchor evidence is UNKNOWN":
+    let manifest = sealedAnchorManifest()
+    check provenanceAnchorAxisObservation(manifest, nil) ==
+      %*{"status": "UNKNOWN", "evidence": ["anchor-missing"]}
+    var malformed = resolvedAnchor()
+    malformed["run"]["headSha"] = %"not-an-oid"
+    let invalidAxis = provenanceAnchorAxisObservation(manifest, malformed)
+    check invalidAxis["status"].getStr() == "UNKNOWN"
+    check invalidAxis["evidence"][0].getStr() == "anchor-invalid"
+    check provenanceAnchorProblem(nil).len > 0
+    check provenanceAnchorProblem(%*{}) ==
+      "anchor must contain exactly schemaVersion, repository, run, artifact, mergeIdentity, jobs"
+    var badSchema = resolvedAnchor()
+    badSchema["schemaVersion"] = %"axiom.external-anchor.v0"
+    check provenanceAnchorProblem(badSchema).contains("schemaVersion")
+    var badRepo = resolvedAnchor()
+    badRepo["repository"]["id"] = %0
+    check provenanceAnchorProblem(badRepo).contains("repository.id")
+    var badArtifact = resolvedAnchor()
+    badArtifact["artifact"]["digest"] = %"abc"
+    check provenanceAnchorProblem(badArtifact).contains("artifact.digest")
+    var badTree = resolvedAnchor()
+    badTree["mergeIdentity"]["tree"] = %repeat('b', 39)
+    check provenanceAnchorProblem(badTree).contains("mergeIdentity.tree")
+    var badJobs = resolvedAnchor()
+    badJobs["jobs"]["mintPublish"] = %""
+    check provenanceAnchorProblem(badJobs).contains("jobs.mintPublish")
+    var expired = resolvedAnchor()
+    expired["artifact"]["expired"] = %true
+    let expiredAxis = provenanceAnchorAxisObservation(manifest, expired)
+    check expiredAxis["status"].getStr() == "UNKNOWN"
+    check expiredAxis["evidence"][0].getStr() == "anchor-retention-expired"
+
+  test "valid anchor contradicting manifest, jobs, workflow, or claim is FAIL":
+    let manifest = sealedAnchorManifest()
+    var failedJob = resolvedAnchor()
+    failedJob["jobs"]["mintPrepare"] = %"failure"
+    let jobAxis = provenanceAnchorAxisObservation(manifest, failedJob)
+    check jobAxis["status"].getStr() == "FAIL"
+    check jobAxis["evidence"][0].getStr() == "mint-job-not-success"
+    var otherRepo = resolvedAnchor()
+    otherRepo["repository"]["fullName"] = %"acme/other"
+    let repoAxis = provenanceAnchorAxisObservation(manifest, otherRepo)
+    check repoAxis["status"].getStr() == "FAIL"
+    check repoAxis["evidence"][0].getStr() == "repository-mismatch"
+    var wrongCommit = sealedAnchorManifest()
+    wrongCommit["subject"]["commit"] = %repeat('d', 40)
+    wrongCommit["capsuleDigest"] = %capsuleDigestOfManifest(wrongCommit)
+    let commitAxis = provenanceAnchorAxisObservation(wrongCommit, resolvedAnchor())
+    check commitAxis["status"].getStr() == "FAIL"
+    check commitAxis["evidence"][0].getStr() == "subject-commit-mismatch"
+    var wrongTree = sealedAnchorManifest()
+    wrongTree["subject"]["tree"] = %repeat('d', 40)
+    wrongTree["capsuleDigest"] = %capsuleDigestOfManifest(wrongTree)
+    let treeAxis = provenanceAnchorAxisObservation(wrongTree, resolvedAnchor())
+    check treeAxis["status"].getStr() == "FAIL"
+    check treeAxis["evidence"][0].getStr() == "subject-tree-mismatch"
+    var badMerge = resolvedAnchor()
+    badMerge["mergeIdentity"]["sha"] = %repeat('d', 40)
+    let mergeAxis = provenanceAnchorAxisObservation(manifest, badMerge)
+    check mergeAxis["status"].getStr() == "FAIL"
+    check mergeAxis["evidence"][0].getStr() == "merge-identity-mismatch"
+    var otherWorkflow = resolvedAnchor()
+    otherWorkflow["run"]["referencedWorkflows"][0]["sha"] = %repeat('d', 40)
+    let workflowAxis = provenanceAnchorAxisObservation(manifest, otherWorkflow,
+      nil, %*{"path": ".github/workflows/certificate-mint.yml",
+              "sha": repeat('c', 40)})
+    check workflowAxis["status"].getStr() == "FAIL"
+    check workflowAxis["evidence"][0].getStr() == "mint-workflow-mismatch"
+    let malformedPinAxis = provenanceAnchorAxisObservation(manifest, resolvedAnchor(),
+      nil, %*{"path": ".github/workflows/certificate-mint.yml", "sha": "bad"})
+    check malformedPinAxis["status"].getStr() == "FAIL"
+    check malformedPinAxis["evidence"][0].getStr() == "mint-workflow-pin-malformed"
+    var containingMint = resolvedAnchor()
+    containingMint["run"]["referencedWorkflows"] = %*[
+      {"path": ".github/workflows/certificate-mint.yml", "sha": repeat('c', 40)},
+      {"path": ".github/workflows/admission-check.yml", "sha": repeat('d', 40)}
+    ]
+    let supersetPin = provenanceAnchorAxisObservation(manifest, containingMint,
+      anchorClaim(containingMint),
+      %*{"path": ".github/workflows/certificate-mint.yml", "sha": repeat('c', 40)})
+    check supersetPin["status"].getStr() == "PASS"
+    var badClaim = anchorClaim(resolvedAnchor())
+    badClaim["artifact"]["digest"] = %anchorSha('9')
+    let claimAxis = provenanceAnchorAxisObservation(manifest, resolvedAnchor(), badClaim)
+    check claimAxis["status"].getStr() == "FAIL"
+    check claimAxis["evidence"][0].getStr() == "artifact-digest-mismatch"
+    var malformedClaim = anchorClaim(resolvedAnchor())
+    malformedClaim.delete("jobs")
+    let malformedClaimAxis = provenanceAnchorAxisObservation(
+      manifest, resolvedAnchor(), malformedClaim)
+    check malformedClaimAxis["status"].getStr() == "FAIL"
+    check malformedClaimAxis["evidence"][0].getStr() == "anchor-claim-malformed"
+    var brokenManifest = sealedAnchorManifest()
+    brokenManifest["subject"]["repository"] = %"acme/other"
+    let manifestAxis = provenanceAnchorAxisObservation(brokenManifest, resolvedAnchor())
+    check manifestAxis["status"].getStr() == "FAIL"
+    check manifestAxis["evidence"][0].getStr() == "manifest-invalid"
+
+
+
+suite "Replay-unsupported observation builder":
+  proc unsupSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc unsupClaim(): JsonNode =
+    %*{
+      "specIdentity": "claim-law-v1",
+      "propositionDigest": unsupSha('1'),
+      "subjectBindingDigest": unsupSha('2')
+    }
+
+  proc unsupInput(): JsonNode =
+    %*{
+      "inputKind": "replay_fixture",
+      "checkerInputDigest": unsupSha('3')
+    }
+
+  proc unsupToolchain(): JsonNode =
+    %*[{
+      "name": "nim-replay",
+      "version": "nim-replay-v1",
+      "binarySha256": unsupSha('9'),
+      "publicSource": "https://example.invalid/replay"
+    }]
+
+  test "closed replay reasons build valid unobserved replay_witness records":
+    for reason in ["no-adapter", "unsupported-call-shape", "unsupported-type",
+        "unsupported-toolchain", "fixture-missing", "subject-unavailable",
+        "model-incomplete"]:
+      let envelope = replayUnsupportedObservation(
+        unsupClaim(), unsupInput(), unsupToolchain(), reason)
+      check not envelope.isNil
+      check observationEnvelopeProblem(envelope) == ""
+      check envelope["observationDigest"].getStr() == observationEnvelopeDigest(envelope)
+      check envelope["outcome"]["observed"].getBool() == false
+      check envelope["outcome"]["replayResult"].getStr() == "unavailable"
+      check envelope["outcome"]["unsupportedReason"].getStr() == reason
+      check envelope["skippedChecks"][0].getStr() == "replay:" & reason
+      check envelope["unavailableReason"].getStr() == "unsupported-kind"
+      check envelope["outputDigest"].getStr() == ""
+      check disprovedReplayObservationProblem(envelope, @[]) == ""
+      check replayWitnessBindingProblem(envelope, @[]).contains("not observed")
+
+  test "open reasons and malformed parts fail closed":
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      unsupToolchain(), "bogus").isNil
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      unsupToolchain(), "").isNil
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(), nil,
+      "no-adapter").isNil
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(), %*[],
+      "no-adapter").isNil
+    var twoToolchain = unsupToolchain()
+    twoToolchain.add(twoToolchain[0].copy())
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      twoToolchain, "no-adapter").isNil
+    var badToolchain = unsupToolchain()
+    badToolchain[0]["name"] = %""
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      badToolchain, "no-adapter").isNil
+    check replayUnsupportedObservation(nil, unsupInput(), unsupToolchain(),
+      "no-adapter").isNil
+    var badInput = unsupInput()
+    badInput["checkerInputDigest"] = %"sha256:abc"
+    check replayUnsupportedObservation(unsupClaim(), badInput,
+      unsupToolchain(), "no-adapter").isNil
+    check replayUnsupportedObservation(unsupClaim(), unsupInput(),
+      unsupToolchain(), "no-adapter") != nil
+
+  test "built record rejects tampered skip marker and claim binding":
+    var envelope = replayUnsupportedObservation(
+      unsupClaim(), unsupInput(), unsupToolchain(), "model-incomplete")
+    check not envelope.isNil
+    var tampered = envelope.copy()
+    tampered["skippedChecks"] = %*["replay:no-adapter"]
+    tampered["observationDigest"] = %observationEnvelopeDigest(tampered)
+    check observationEnvelopeProblem(tampered).len > 0
+    check disprovedReplayObservationProblem(tampered, @[]).len > 0
+    var claimed = envelope.copy()
+    claimed["outcome"]["witnessDigest"] = %unsupSha('a')
+    claimed["observationDigest"] = %observationEnvelopeDigest(claimed)
+    check observationEnvelopeProblem(claimed) == ""
+    check disprovedReplayObservationProblem(claimed, @[]).contains(
+      "must not claim witness")
+    check envelope["nonClaims"].len == 2

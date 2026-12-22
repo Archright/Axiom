@@ -1994,6 +1994,299 @@ func disprovedReplayObservationProblem*(envelope: JsonNode;
     return replayWitnessBindingProblem(envelope, witnessPayload)
   replayUnsupportedRecordingProblem(envelope)
 
+func replayUnsupportedObservation*(claim, input, toolchain: JsonNode;
+    unsupportedReason: string): JsonNode {.raises: [].} =
+  ## Build a sealed unobserved replay_witness observation envelope recording
+  ## that replay was unavailable for a closed reason (observation envelope
+  ## contract sections 3.1, 3.2, 7.2, and 7.3). The envelope binds the supplied
+  ## claim, input, and single-entry toolchain (the entry name becomes the
+  ## fresh-mode checker name), carries the closed unsupportedReason, the
+  ## matching replay:<reason> skippedChecks marker, an empty outputDigest, and
+  ## the fixed unsupported-kind unavailableReason. Returns nil when the reason
+  ## is not a closed replay token or when the parts do not form a structurally
+  ## valid envelope. This records replay-unsupported only; it confirms nothing
+  ## and adds no verdict, gate, or authority.
+  if unsupportedReason notin ReplayUnsupportedTokens:
+    return nil
+  if claim.isNil or claim.kind != JObject:
+    return nil
+  if input.isNil or input.kind != JObject:
+    return nil
+  if toolchain.isNil or toolchain.kind != JArray or toolchain.len != 1:
+    return nil
+  if toolchain[0].isNil or toolchain[0].kind != JObject:
+    return nil
+  let checkerName = safeStr(toolchain[0], "name")
+  if checkerName.len == 0:
+    return nil
+  result = %*{
+    "schemaVersion": ObservationEnvelopeSchema,
+    "observationDigest": "",
+    "kind": "replay_witness",
+    "producer": {
+      "name": "axiom-replay-adapter",
+      "capability": "replay-witness",
+      "mode": "fresh-process"
+    },
+    "claim": claim,
+    "input": input,
+    "toolchain": toolchain,
+    "checker": {"name": checkerName, "mode": "fresh"},
+    "outcome": {
+      "observed": false,
+      "replayResult": "unavailable",
+      "witnessDigest": "",
+      "replayEnvDigest": "",
+      "stubStatus": "none",
+      "assumptionStatus": "none",
+      "unsupportedReason": unsupportedReason
+    },
+    "outputDigest": "",
+    "skippedChecks": ["replay:" & unsupportedReason],
+    "unavailableReason": "unsupported-kind",
+    "nonClaims": ["observation-is-not-assessment",
+                  "producer-identity-is-not-authority"]
+  }
+  result["observationDigest"] = %observationEnvelopeDigest(result)
+  if observationEnvelopeProblem(result).len > 0:
+    return nil
+
+# --- Provenance authenticity axis projection from an external anchor ---
+# Implements the pure consumer-side anchor comparison leg of the evidence
+# capsule contract sections 2.3, 5.1, and 5.2 and the observation envelope
+# contract section 5.2. The caller resolves the anchor externally (GitHub API
+# or a pinned policy); these helpers only validate the record shape, compare
+# the capsule's anchor claim and repository/subject binding, and project the
+# provenanceAuthenticity axis observation. No network call, gate, verdict, or
+# authority is added.
+
+const
+  ProvenanceAnchorSchema* = "axiom.external-anchor.v1"
+
+func provAnchorNonEmptyStr(node: JsonNode; key: string): bool {.raises: [].} =
+  if node.isNil or node.kind != JObject or not node.hasKey(key):
+    return false
+  let value = node.getOrDefault(key)
+  not value.isNil and value.kind == JString and value.getStr("").len > 0
+
+func provAnchorPositiveInt(node: JsonNode; key: string): bool {.raises: [].} =
+  if node.isNil or node.kind != JObject or not node.hasKey(key):
+    return false
+  let value = node.getOrDefault(key)
+  not value.isNil and value.kind == JInt and value.getBiggestInt() > 0
+
+func provAnchorLowerHex(s: string; n: int): bool {.raises: [].} =
+  if s.len != n:
+    return false
+  for c in s:
+    if c notin {'0'..'9', 'a'..'f'}:
+      return false
+  true
+
+func provAnchorOid(node: JsonNode; key: string): bool {.raises: [].} =
+  if node.isNil or node.kind != JObject or not node.hasKey(key):
+    return false
+  let value = node.getOrDefault(key)
+  not value.isNil and value.kind == JString and
+    provAnchorLowerHex(value.getStr(""), 40)
+
+func provAnchorArtifactDigest(node: JsonNode): bool {.raises: [].} =
+  if node.isNil or node.kind != JObject or not node.hasKey("digest"):
+    return false
+  let value = node.getOrDefault("digest")
+  if value.isNil or value.kind != JString:
+    return false
+  let raw = value.getStr("")
+  if raw.startsWith("sha256:"):
+    return isCapsuleDigest(raw) and capsuleIsLowerHex64(raw["sha256:".len .. ^1])
+  capsuleIsLowerHex64(raw)
+
+func provenanceAnchorProblem*(anchor: JsonNode): string {.raises: [].} =
+  ## Structural validator for an externally resolved anchor record
+  ## (contract sections 2.3 and 5.1): exact fields repository{id, fullName},
+  ## run{id, attempt, path, headSha, referencedWorkflows[]}, artifact{id,
+  ## digest, expired}, mergeIdentity{sha, parent1, parent2, tree}, and
+  ## jobs{mintPrepare, mintPublish}. The record is caller-supplied external
+  ## evidence; this validator adds no authority.
+  if anchor.isNil or anchor.kind != JObject:
+    return "anchor is not a JSON object"
+  if not obsExactKeys(anchor, ["schemaVersion", "repository", "run", "artifact",
+      "mergeIdentity", "jobs"]):
+    return "anchor must contain exactly schemaVersion, repository, run, artifact, mergeIdentity, jobs"
+  if safeStr(anchor, "schemaVersion") != ProvenanceAnchorSchema:
+    return "anchor.schemaVersion must be " & ProvenanceAnchorSchema
+  let repository = anchor.getOrDefault("repository")
+  if not obsExactKeys(repository, ["id", "fullName"]):
+    return "anchor.repository must contain exactly id, fullName"
+  if not provAnchorPositiveInt(repository, "id"):
+    return "anchor.repository.id must be a positive integer"
+  if not provAnchorNonEmptyStr(repository, "fullName"):
+    return "anchor.repository.fullName must be a non-empty string"
+  let run = anchor.getOrDefault("run")
+  if not obsExactKeys(run, ["id", "attempt", "path", "headSha",
+      "referencedWorkflows"]):
+    return "anchor.run must contain exactly id, attempt, path, headSha, referencedWorkflows"
+  for key in ["id", "attempt"]:
+    if not provAnchorPositiveInt(run, key):
+      return "anchor.run." & key & " must be a positive integer"
+  if not provAnchorNonEmptyStr(run, "path"):
+    return "anchor.run.path must be a non-empty string"
+  if not provAnchorOid(run, "headSha"):
+    return "anchor.run.headSha must be 40 lowercase hex"
+  let workflows = run.getOrDefault("referencedWorkflows")
+  if workflows.isNil or workflows.kind != JArray:
+    return "anchor.run.referencedWorkflows must be an array"
+  for i in 0 ..< workflows.len:
+    let wf = workflows[i]
+    if not obsExactKeys(wf, ["path", "sha"]):
+      return "anchor.run.referencedWorkflows[" & $i & "] must contain exactly path, sha"
+    if not provAnchorNonEmptyStr(wf, "path") or not provAnchorOid(wf, "sha"):
+      return "anchor.run.referencedWorkflows[" & $i & "] has invalid path or sha"
+  let artifact = anchor.getOrDefault("artifact")
+  if not obsExactKeys(artifact, ["id", "digest", "expired"]):
+    return "anchor.artifact must contain exactly id, digest, expired"
+  if not provAnchorPositiveInt(artifact, "id"):
+    return "anchor.artifact.id must be a positive integer"
+  if not provAnchorArtifactDigest(artifact):
+    return "anchor.artifact.digest must be a sha256 digest"
+  let expired = artifact.getOrDefault("expired")
+  if expired.isNil or expired.kind != JBool:
+    return "anchor.artifact.expired must be a boolean"
+  let mergeIdentity = anchor.getOrDefault("mergeIdentity")
+  if not obsExactKeys(mergeIdentity, ["sha", "parent1", "parent2", "tree"]):
+    return "anchor.mergeIdentity must contain exactly sha, parent1, parent2, tree"
+  for key in ["sha", "parent1", "parent2"]:
+    if not provAnchorOid(mergeIdentity, key):
+      return "anchor.mergeIdentity." & key & " must be 40 lowercase hex"
+  let tree = mergeIdentity.getOrDefault("tree")
+  if tree.isNil or tree.kind != JString or not provAnchorLowerHex(tree.getStr(""), 40):
+    return "anchor.mergeIdentity.tree must be 40 lowercase hex"
+  let jobs = anchor.getOrDefault("jobs")
+  if not obsExactKeys(jobs, ["mintPrepare", "mintPublish"]):
+    return "anchor.jobs must contain exactly mintPrepare, mintPublish"
+  for key in ["mintPrepare", "mintPublish"]:
+    if not provAnchorNonEmptyStr(jobs, key):
+      return "anchor.jobs." & key & " must be a non-empty string"
+  ""
+
+func provAnchorIntEq(a, b: JsonNode; key: string): bool {.raises: [].} =
+  if a.isNil or a.kind != JObject or b.isNil or b.kind != JObject:
+    return false
+  let va = a.getOrDefault(key)
+  let vb = b.getOrDefault(key)
+  not va.isNil and va.kind == JInt and not vb.isNil and vb.kind == JInt and
+    va.getBiggestInt() == vb.getBiggestInt()
+
+func provenanceAnchorFieldDifference(claim, resolved: JsonNode): string {.raises: [].} =
+  ## Compare an anchorRef claim against the externally resolved anchor. Returns
+  ## the first differing identity field, or "" when every identity-bearing
+  ## field agrees (repository id/fullName, run id/attempt/path/headSha and the
+  ## referencedWorkflows path+sha set, artifact id/digest, and mint job
+  ## conclusions). mergeIdentity and artifact.expired are resolved-only facts.
+  let repoA = claim.getOrDefault("repository")
+  let repoB = resolved.getOrDefault("repository")
+  if safeStr(repoA, "fullName") != safeStr(repoB, "fullName") or
+      not provAnchorIntEq(repoA, repoB, "id"):
+    return "repository-mismatch"
+  let runA = claim.getOrDefault("run")
+  let runB = resolved.getOrDefault("run")
+  for key in ["id", "attempt"]:
+    if not provAnchorIntEq(runA, runB, key):
+      return "run-" & key & "-mismatch"
+  for key in ["path", "headSha"]:
+    if safeStr(runA, key) != safeStr(runB, key):
+      return "run-" & key & "-mismatch"
+  let wfA = runA.getOrDefault("referencedWorkflows")
+  let wfB = runB.getOrDefault("referencedWorkflows")
+  if wfA.isNil or wfB.isNil or wfA.kind != JArray or wfB.kind != JArray:
+    return "referenced-workflows-mismatch"
+  var setA: seq[string] = @[]
+  var setB: seq[string] = @[]
+  for wf in wfA.items:
+    setA.add(safeStr(wf, "path") & "@" & safeStr(wf, "sha"))
+  for wf in wfB.items:
+    setB.add(safeStr(wf, "path") & "@" & safeStr(wf, "sha"))
+  setA.sort()
+  setB.sort()
+  if setA != setB:
+    return "referenced-workflows-mismatch"
+  let artA = claim.getOrDefault("artifact")
+  let artB = resolved.getOrDefault("artifact")
+  if not provAnchorIntEq(artA, artB, "id"):
+    return "artifact-id-mismatch"
+  if safeStr(artA, "digest") != safeStr(artB, "digest"):
+    return "artifact-digest-mismatch"
+  let jobsA = claim.getOrDefault("jobs")
+  let jobsB = resolved.getOrDefault("jobs")
+  for key in ["mintPrepare", "mintPublish"]:
+    if safeStr(jobsA, key) != safeStr(jobsB, key):
+      return "mint-job-mismatch"
+  ""
+
+func provenanceAnchorAxisObservation*(manifest, resolvedAnchor: JsonNode;
+    anchorClaim: JsonNode = nil;
+    expectedMintWorkflow: JsonNode = nil): JsonNode {.raises: [].} =
+  ## Project the provenanceAuthenticity axis observation shape {status,
+  ## evidence} from an externally resolved anchor (contract sections 2.3,
+  ## 5.1, and 5.2). PASS requires a structurally valid manifest and anchor, a
+  ## non-expired artifact, successful mint-prepare and mint-publish job
+  ## conclusions, a merge identity whose sha equals run.headSha and whose tree
+  ## equals manifest.subject.tree, a matching repository fullName and
+  ## manifest.subject.commit == run.headSha, an expected mint workflow
+  ## {path, sha} present in referencedWorkflows when supplied, and (when
+  ## anchorClaim is supplied) equality of every identity-bearing anchor field.
+  ## Missing or structurally invalid resolved anchor evidence is UNKNOWN; a
+  ## valid anchor that contradicts the manifest, claim, workflow, jobs, or
+  ## merge relation is FAIL. A signature never yields PASS, and this helper
+  ## performs no network resolution.
+  if resolvedAnchor.isNil:
+    return capsuleAxisEvidence("UNKNOWN", ["anchor-missing"])
+  let anchorProblem = provenanceAnchorProblem(resolvedAnchor)
+  if anchorProblem.len > 0:
+    return capsuleAxisEvidence("UNKNOWN", ["anchor-invalid"])
+  let manifestProblem = capsuleManifestProblem(manifest)
+  if manifestProblem.len > 0:
+    return capsuleAxisEvidence("FAIL", ["manifest-invalid"])
+  let artifact = resolvedAnchor.getOrDefault("artifact")
+  if artifact.getOrDefault("expired").getBool(false):
+    return capsuleAxisEvidence("UNKNOWN", ["anchor-retention-expired"])
+  if not anchorClaim.isNil:
+    if provenanceAnchorProblem(anchorClaim).len > 0:
+      return capsuleAxisEvidence("FAIL", ["anchor-claim-malformed"])
+    let difference = provenanceAnchorFieldDifference(anchorClaim, resolvedAnchor)
+    if difference.len > 0:
+      return capsuleAxisEvidence("FAIL", [difference])
+  let jobs = resolvedAnchor.getOrDefault("jobs")
+  if safeStr(jobs, "mintPrepare") != "success" or
+      safeStr(jobs, "mintPublish") != "success":
+    return capsuleAxisEvidence("FAIL", ["mint-job-not-success"])
+  let run = resolvedAnchor.getOrDefault("run")
+  let subject = manifest.getOrDefault("subject")
+  if safeStr(resolvedAnchor.getOrDefault("repository"), "fullName") !=
+      safeStr(subject, "repository"):
+    return capsuleAxisEvidence("FAIL", ["repository-mismatch"])
+  if safeStr(subject, "commit") != safeStr(run, "headSha"):
+    return capsuleAxisEvidence("FAIL", ["subject-commit-mismatch"])
+  let mergeIdentity = resolvedAnchor.getOrDefault("mergeIdentity")
+  if safeStr(mergeIdentity, "sha") != safeStr(run, "headSha"):
+    return capsuleAxisEvidence("FAIL", ["merge-identity-mismatch"])
+  if safeStr(mergeIdentity, "tree") != safeStr(subject, "tree"):
+    return capsuleAxisEvidence("FAIL", ["subject-tree-mismatch"])
+  if not expectedMintWorkflow.isNil:
+    let wantPath = safeStr(expectedMintWorkflow, "path")
+    let wantSha = safeStr(expectedMintWorkflow, "sha")
+    if wantPath.len == 0 or not provAnchorLowerHex(wantSha, 40):
+      return capsuleAxisEvidence("FAIL", ["mint-workflow-pin-malformed"])
+    var found = false
+    for wf in run.getOrDefault("referencedWorkflows").items:
+      if safeStr(wf, "path") == wantPath and safeStr(wf, "sha") == wantSha:
+        found = true
+        break
+    if not found:
+      return capsuleAxisEvidence("FAIL", ["mint-workflow-mismatch"])
+  capsuleAxisEvidence("PASS",
+    ["anchor-verified", "mint-jobs-success", "merge-identity-bound"])
+
 proc capsuleCertificateSetBindingProblem*(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -2131,7 +2424,7 @@ proc capsuleDirectoryProblem*(capsuleRoot: string): string {.
 
 # ─── identity / projection helpers ──────────────────────────────────────
 
-func isLowerHex64*(s: string): bool {.raises: [].} =
+func isLowerHex64(s: string): bool {.raises: [].} =
   if s.len != 64: return false
   for c in s:
     if c notin {'0'..'9', 'a'..'f'}: return false
@@ -2145,13 +2438,13 @@ func certCasKey*(node: JsonNode): string {.raises: [].} =
   if ir.len > 0: return ir
   safeStr(node, "subjectId")
 
-func leanEvidencePresent*(node: JsonNode): bool {.raises: [].} =
+func leanEvidencePresent(node: JsonNode): bool {.raises: [].} =
   ## Lean-dependent claim: either an embedded source or a proposition exists.
   ## Z3-only certificates carry neither (contract §2.4 not-applicable).
   if node.isNil or node.kind != JObject: return false
   safeStr(node, "leanSource").len > 0 or safeStr(node, "leanProposition").len > 0
 
-func axiomObservationStatus*(node: JsonNode): string {.raises: [].} =
+func axiomObservationStatus(node: JsonNode): string {.raises: [].} =
   ## observed := mint-time `#print axioms` observation is recorded
   ## (`axiomsUsed` key exists — an empty array is kernel-pure, still observed).
   ## not-observed := Lean-dependent claim without an observation record.
@@ -2162,7 +2455,7 @@ func axiomObservationStatus*(node: JsonNode): string {.raises: [].} =
     return "observed"
   "not-observed"
 
-func axiomObservationNames*(node: JsonNode): seq[string] {.raises: [].} =
+func axiomObservationNames(node: JsonNode): seq[string] {.raises: [].} =
   if node.isNil or node.kind != JObject: return @[]
   let arr = node.getOrDefault("axiomsUsed")
   if arr.isNil or arr.kind != JArray: return @[]
@@ -2180,7 +2473,7 @@ func theoremIdentityOf*(node: JsonNode): string {.raises: [].} =
   if source.len == 0: return ""
   leanObservationTarget(source).target
 
-func recomputedStatusOf*(node: JsonNode): string {.raises: [].} =
+func recomputedStatusOf(node: JsonNode): string {.raises: [].} =
   ## The single tier authority: existing engine projection, not a reimplementation.
   tierToStatusString(tierFromEvidence(certificateEvidenceFromJson(node)))
 
