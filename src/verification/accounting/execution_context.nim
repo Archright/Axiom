@@ -36,9 +36,12 @@ import core/crypto/hash_kernel
 import core/types/results
 import core/trusted/env_access
 import generated/build_env
+import core/deterministic_cas_key
+import core/trusted/semantic_profile
 import verification/accounting/run_accounting
 import verification/attestation_orchestrator
 import verification/obligation/canonical_verification
+import verification/obligation/golden_fixture_ir
 import verification/obligation/identity
 import verification/obligation/lean_kernel_boundary
 import verification/obligation/measured_digests
@@ -398,5 +401,330 @@ proc captureWorkUnitIdentity*(
   if runCtx.isErr:
     return err(runCtx.error)
   captureWorkUnitIdentityForEntry(runCtx.get(), entryPath)
+
+# ---------------------------------------------------------------------------
+# I/O boundary - fail-closed closure collection
+# ---------------------------------------------------------------------------
+
+proc fileDigestHexOrErr(path: string): Result[string, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## sha256 over the raw bytes of ONE file - missing/unreadable/empty -> err
+  ## (fail-closed). Empty digests are never substituted for missing data.
+  if not fileExists(path):
+    return err("judgment_cas: file not found (fail-closed): " & path)
+  let bytes =
+    try: readFile(path)
+    except CatchableError as e:
+      return err("judgment_cas: file unreadable (fail-closed): " & path & ": " & e.msg)
+  if bytes.len == 0:
+    return err("judgment_cas: file is empty (fail-closed): " & path)
+  ok(sha256Hex(bytes))
+
+proc collectChainedDigest*(paths: openArray[string]): Result[string, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision.} =
+  ## Chained content digest over a FIXED path set in the given order
+  ## (`<rel>:<bytes>\n` per member), fail-closed per member - the
+  ## evidence_cas.collectChainedFileDigest pattern.
+  var content = ""
+  for rel in paths:
+    if not fileExists(rel):
+      return err("judgment_cas: chained digest input missing (fail-closed): " & rel)
+    let bytes =
+      try: readFile(rel)
+      except CatchableError as e:
+        return err("judgment_cas: chained digest input unreadable (fail-closed): " & rel & ": " & e.msg)
+    content.add(rel & ":" & bytes & "\n")
+  ok(sha256Hex(content))
+
+proc judgmentRecordingPathsExist*(): bool {.raises: [].} =
+  fileExists(S1aTestSourcePath)
+
+func subjectFixturePaths*(s: JudgmentSubject): seq[string] {.raises: [].} =
+  ## The subject's fixture set - closure component (3)'s input.
+  # case-converted: s
+  if s == jsS1aGolden:
+    for p in GoldenFixturePaths: result.add(p)
+  elif s == jsProofIntegrity:
+    for p in ProofIntegrityFixturePaths: result.add(p)
+  elif s == jsD2Golden:
+    for p in D2GoldenFixturePaths: result.add(p)
+  elif s == jsD2Persist:
+    for p in D2PersistFixturePaths: result.add(p)
+
+proc deriveSubjectTreeClosure*(s: JudgmentSubject; treeOid: string): Result[TestedTreeClosure, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision.} =
+  ## (1) + (3) from the TESTED TREE - the subject's test-source closure and its
+  ## fixture set, derived from the tree's git objects (verification/
+  ## tested_tree_closure.nim). Workdir-independent: the plan stage and the
+  ## attest stage derive the SAME closure from the SAME tree.
+  let derived =
+    try: deriveTestedTreeClosure(".", treeOid, @[subjectTestSourcePath(s)],
+        subjectFixturePaths(s))
+    except CatchableError as e:
+      return err("judgment_cas: tested-tree closure derivation raised (fail-closed): " & e.msg)
+  if derived.isErr:
+    return err(derived.error)
+  if derived.get.nonReusable.len > 0:
+    return err("judgment_cas: the tested-tree closure is not reusable \u{2014} " &
+      derived.get.nonReusable.join(" \u{00b7} ") &
+      " (fail-closed: an unresolved/unpinned dependency never grants a REUSED)")
+  ok(derived.get)
+
+proc collectTestSourceClosure*(treeOid: string): Result[string, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision.} =
+  ## Closure component (1) - the s1a test source + its transitive import
+  ## closure, derived from the TESTED TREE (v5: the v4 walk was a
+  ## workdir-relative ONE-HOP measure - package-style imports never resolved,
+  ## so the closure was 19 files with depth >= 2 = 0). Fail-closed.
+  let derived = deriveSubjectTreeClosure(jsS1aGolden, treeOid)
+  if derived.isErr:
+    return err(derived.error)
+  let h = derived.get.sourceDigest
+  if h.len != 64:
+    return err("judgment_cas: the tested-tree closure digest of " &
+      S1aTestSourcePath & " is not a 64-hex digest (fail-closed): '" & h & "'")
+  ok(h)
+
+proc collectGoldenFixturesDigest*(treeOid: string): Result[string, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision.} =
+  ## Closure component (3) - the 3 golden fixture files' digest, derived from
+  ## the TESTED TREE's blob OIDs (v5; the v4 member was a workdir content
+  ## digest).
+  let derived = deriveSubjectTreeClosure(jsS1aGolden, treeOid)
+  if derived.isErr:
+    return err(derived.error)
+  let h = derived.get.fixturesDigest
+  if h.len != 64:
+    return err("judgment_cas: the tested-tree fixture digest is not a 64-hex " &
+      "digest (fail-closed): '" & h & "'")
+  ok(h)
+
+func subjectCompletenessKeys*(s: JudgmentSubject): array[4, string] {.
+    raises: [].} =
+  ## The closure's narrowing-only 4-key slot, per subject. s1a keeps the
+  ## re-derived golden CompletenessEvidence keys (the landed wire). The
+  ## extension subjects pin their EVIDENCE-SCHEMA ERA (schema | canonical
+  ## member set | verdict vocabulary | fixture root set): a schema revision
+  ## moves the key, so a record of the old era can never re-verify as the
+  ## new one. Narrowing-only: they can turn a REUSED into an EXECUTED, and
+  ## a stale-era record is never resurrected, never the reverse.
+  # case-converted: s
+  if s == jsS1aGolden:
+    goldenCompletenessKeys()
+  else:
+    var members = ""
+    if s == jsProofIntegrity:
+      for i, name in CanonicalProofIntegrityCheckpoints:
+        members.add(name & "=" & CanonicalProofIntegrityVerdicts[i] & ";")
+    elif s == jsD2Golden:
+      members = "receipt{executableDigest,inputIdentity,artifactIdentity," &
+        "toolchainFingerprint};chain{artifact,execution,kaa,decision,result};"
+    elif s == jsD2Persist:
+      for name in CanonicalD2PersistLoopCheckpoints:
+        members.add(name & "=true;")
+    elif s == jsS1aGolden:
+      discard
+    var fixtures = ""
+    if s == jsProofIntegrity:
+      for p in ProofIntegrityFixturePaths: fixtures.add(p & ";")
+    elif s == jsD2Golden:
+      for p in D2GoldenFixturePaths: fixtures.add(p & ";")
+    elif s == jsD2Persist:
+      for p in D2PersistFixturePaths: fixtures.add(p & ";")
+    elif s == jsS1aGolden:
+      discard
+    let prefix = "axiom.judgment.cas.subject." & subjectName(s)
+    [sha256Hex(prefix & "|schema|" & subjectPayloadSchema(s)),
+     sha256Hex(prefix & "|members|" & members),
+     sha256Hex(prefix & "|verdict|" &
+        (if s == jsProofIntegrity: JudgmentVerdictPredicatePassAll
+         elif s == jsD2Golden: JudgmentVerdictAcceptAll
+         elif s == jsD2Persist: JudgmentVerdictPersistLoopVerified
+         else: JudgmentVerdictAcceptAll)),
+     sha256Hex(prefix & "|fixtures|" & fixtures)]
+
+proc subjectSourceClosure*(s: JudgmentSubject; treeOid: string): Result[string, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision.} =
+  ## Closure component (1) for a subject - the subject's own test source +
+  ## its transitive import closure, derived from the TESTED TREE (fail-closed).
+  let derived = deriveSubjectTreeClosure(s, treeOid)
+  if derived.isErr:
+    return err(derived.error)
+  let h = derived.get.sourceDigest
+  if h.len != 64:
+    return err("judgment_cas: the tested-tree closure digest of " &
+      subjectTestSourcePath(s) & " is not a 64-hex digest (fail-closed): '" & h & "'")
+  ok(h)
+
+proc subjectFixturesDigest*(s: JudgmentSubject; treeOid: string): Result[string, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision.} =
+  ## Closure component (3) for a subject - the fixture set's digest from the
+  ## TESTED TREE's blob OIDs (an empty set is a valid, deterministic member).
+  let derived = deriveSubjectTreeClosure(s, treeOid)
+  if derived.isErr:
+    return err(derived.error)
+  let h = derived.get.fixturesDigest
+  if h.len != 64:
+    return err("judgment_cas: the tested-tree fixture digest for " &
+      subjectName(s) & " is not a 64-hex digest (fail-closed): '" & h & "'")
+  ok(h)
+
+proc collectRecipeDigest*(): Result[string, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision.} =
+  ## Closure component (6) - chained digest over the build-recipe set.
+  collectChainedDigest(JudgmentRecipePaths)
+
+func compilerPinsDigest*(): Result[string, string] {.raises: [], axiomDecision.} =
+  ## Closure component (7) - NimVersion | SemanticProfileV1Hash | the Z3 pin,
+  ## all compile-time constants of the executing binary. The Z3 pin is
+  ## fail-closed (an identity that cannot name its Z3 pin is never derived),
+  ## mirroring evidence_cas.collectZ3Pin.
+  if BuildEnvZ3Version.len == 0:
+    return err("judgment_cas: Z3 pin unavailable in build metadata (fail-closed)")
+  ok(sha256Hex(
+    "nim=" & $NimVersion &
+    "|semanticProfile=" & SemanticProfileV1Hash &
+    "|z3=" & BuildEnvZ3Version))
+
+proc collectToolchainBundleDigest*(): Result[string, string] {.
+  raises: [CatchableError], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision.} =
+  ## Closure component (3) - the measured toolchain bundle digest, resolved
+  ## through the SAME resolution the kernel check uses (QUIRK(DEBT#427): an
+  ## elan shim may point elsewhere - both sides of a comparison must resolve
+  ## the same binary).
+  let leanCmd = getEnv("AXIOM_LEAN_CMD", "")
+  let resolvedCmd = if leanCmd.len > 0: leanCmd else: "lake env lean"
+  let leanPath = resolveLeanBinaryPath()
+  if leanPath.len == 0:
+    return err("judgment_cas: cannot resolve lean executable (fail-closed)")
+  let lakePath = findExe("lake")
+  if lakePath.len == 0:
+    return err("judgment_cas: cannot resolve lake executable (fail-closed)")
+  ok(computeBundleDigest(leanPath, lakePath, bundleDigestTimeoutMs, resolvedCmd))
+
+func judgmentWitnessPaths*(s: JudgmentSubject): seq[string] {.raises: [].} =
+  ## The subject's known-input witness set W (contract sec.4.1 inclusion-witness):
+  ## the recipe members, the subject's own test source + fixtures, and the
+  ## declared computed staticRead targets (the k12 compile-input face -
+  ## semantic_set_derivation.ComputedStaticReadTargets). The derivation
+  ## authority refuses the whole closure when any member is absent from the
+  ## tested tree or excluded by the no-effect table (W subset S and W intersect N = empty).
+  result = @[]
+  for p in JudgmentRecipePaths:
+    result.add(p)
+  result.add(subjectTestSourcePath(s))
+  # case-converted: s
+  if s == jsS1aGolden:
+    for p in GoldenFixturePaths: result.add(p)
+  elif s == jsProofIntegrity:
+    for p in ProofIntegrityFixturePaths: result.add(p)
+  elif s in {jsD2Golden, jsD2Persist}:
+    discard
+  for t in ComputedStaticReadTargets:
+    result.add(t)
+
+type
+  JudgmentClosureBundle* = object
+    ## The closure + the dependency audit trail. The plan stage records the
+    ## notes in its decision file - every (b)/(c)/(d) dependency hit is
+    ## recorded, never silently skipped.
+    closure*: JudgmentClosure
+    notes*: seq[string]
+    diagnostics*: JudgmentClosureDiagnostics
+      ## The same collection's per-component projection. A BY-PRODUCT of the
+      ## values the closure was built with (no member is re-measured), for
+      ## naming a diverging component at the armed attest.
+
+proc collectJudgmentClosureBundle*(s: JudgmentSubject;
+    probeTreeOid: string): Result[JudgmentClosureBundle, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## The 9-component closure for ONE subject, plus the dependency audit
+  ## trail. (1) (the subject's test-source closure) and (3) (its fixture set)
+  ## are derived from the TESTED TREE's git objects (v5 - workdir-
+  ## independent: the plan and the attest derive the same closure from the
+  ## same tree); (5) is the SEMANTIC SET digest of the probe tree, derived by
+  ## the single derivation authority; (4)(6)(7)(8)(9) stay executor/process-measured
+  ## (unchanged). The probe OID never enters the key (b-probe-tree p2) and no
+  ## base-tree OID does either (v1.0.4 p2 - no tree OID anywhere in the
+  ## wire). An unresolvable probe, a witness violation, an unparsable source
+  ## or a non-reusable dependency is an err (fail-closed -> EXECUTED, p4).
+  let sem =
+    try: deriveSemanticSet(".", probeTreeOid, judgmentWitnessPaths(s))
+    except CatchableError as e:
+      return err("judgment_cas: semantic set derivation raised (fail-closed): " & e.msg)
+  if sem.isErr: return err(sem.error)
+  let treeClosure = deriveSubjectTreeClosure(s, probeTreeOid)
+  if treeClosure.isErr: return err(treeClosure.error)
+  var c = JudgmentClosure(
+    testSourceClosure: treeClosure.get.sourceDigest,
+    goldenFixtures: treeClosure.get.fixturesDigest,
+    toolchainBundle: "",
+    semanticSetDigest: sem.get.semanticDigest,
+    envSnapshot: "",
+    recipe: "",
+    compilerPins: "",
+    executionConfig: "",
+    completenessKeys: subjectCompletenessKeys(s),
+    schemaVersion: $VERIFICATION_SCHEMA_VERSION,
+    pinIdentity: treeClosure.get.pinIdentity)
+  let bundle = collectToolchainBundleDigest()
+  if bundle.isErr: return err(bundle.error)
+  c.toolchainBundle = bundle.get
+  let recipe = collectRecipeDigest()
+  if recipe.isErr: return err(recipe.error)
+  c.recipe = recipe.get
+  let pins = compilerPinsDigest()
+  if pins.isErr: return err(pins.error)
+  c.compilerPins = pins.get
+  c.executionConfig = executionContractDigest(
+    canonicalExecutionContractForRun(getCurrentDir()))
+  let envParts = envSnapshotParts(
+    getEnv("PATH", ""), getEnv("TMPDIR", ""), getEnv("AXIOM_LEAN_CMD", ""),
+    getEnv("AXIOM_IRCHECK_CMD", ""), getEnv("AXIOM_STATE_DIR", ""),
+    getCurrentDir())
+  c.envSnapshot = envSnapshotDigestFromParts(envParts)
+  let problem = validateJudgmentClosure(c)
+  if problem.len > 0:
+    return err(problem)
+  var diagnostics = closureDiagnosticsOf(c)
+  for i in 0 ..< envParts.len:
+    diagnostics.envPartDigests[i] = sha256Hex(envParts[i])
+  ok(JudgmentClosureBundle(closure: c, notes: treeClosure.get.notes,
+    diagnostics: diagnostics))
+
+proc collectJudgmentClosure*(probeTreeOid: string): Result[JudgmentClosure, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect], axiomDecision.} =
+  ## The s1a closure (the landed subject) - the bundle's closure.
+  let bundle = collectJudgmentClosureBundle(jsS1aGolden, probeTreeOid)
+  if bundle.isErr: return err(bundle.error)
+  ok(bundle.get.closure)
+
+proc collectJudgmentClosureFor*(s: JudgmentSubject;
+    probeTreeOid: string): Result[JudgmentClosure, string] {.
+  raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+  tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## The same 9-component machine, per subject: the subject's own test-source
+  ## transitive closure ((1)+(2)), its own fixture set ((3)), and its own
+  ## narrowing-only completeness keys. Component (5) is the SHARED semantic
+  ## set digest of the probe tree (the subject's witness set still spans its
+  ## own known inputs). Every other component ((4) toolchain bundle, (6) env
+  ## snapshot, (7) recipe, (8) compiler pins, (9) execution config) is SHARED
+  ## machinery - the same measured values the s1a closure carries. The probe
+  ## OID never enters the key (b-probe-tree p2) and no base-tree OID does
+  ## either (v1.0.4 p2 - no tree OID anywhere in the wire).
+  let bundle = collectJudgmentClosureBundle(s, probeTreeOid)
+  if bundle.isErr: return err(bundle.error)
+  ok(bundle.get.closure)
 
 {.pop.}
