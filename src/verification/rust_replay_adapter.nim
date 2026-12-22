@@ -110,6 +110,12 @@ type
                                 ## Non-empty → the MEASURED active channel
                                 ## must name the pin, else fail-closed.
     rustcExe*: string = ""      ## explicit rustc path; "" → findExe("rustc")
+    harnessSource*: string = "" ## call-sequence binding: non-empty -> this IS
+                                ## the replay harness source (the ticket-shaped
+                                ## call-sequence renderer output); the plain
+                                ## renderRustReplayHarness wrapper is skipped.
+                                ## Empty -> the single-call adapter behavior,
+                                ## byte-identical for every existing caller.
 
   RustToolchainFingerprint* = object
     ## Measured Rust toolchain identity — the GateEnvLock mirror
@@ -807,7 +813,9 @@ proc synthesizeAndRunRustHarness(cfg: RustReplayConfig; record: var RustReplayRe
       return ("", "measured toolchain channel '" & toolchain.channel &
                    "' does not satisfy the declared pin '" & cfg.pinnedChannel & "'", RustBuildInvocation())
   let bindingSeed = cfg.funcName & "|" & cfg.subjectModulePath & "|" &
-                    cfg.inputLiterals.join(",") & "|" & record.subjectGitRef
+                    cfg.inputLiterals.join(",") & "|" & record.subjectGitRef &
+                    (if cfg.harnessSource.len > 0:
+                       "|" & sha256Hex(cfg.harnessSource) else: "")
   let harnessDir = rustStateTmpBase() / sha256Hex(bindingSeed)[0 ..< 16]
   try:
     createDir(harnessDir)
@@ -815,10 +823,11 @@ proc synthesizeAndRunRustHarness(cfg: RustReplayConfig; record: var RustReplayRe
     return ("", "cannot create harness dir: " & harnessDir, RustBuildInvocation())
   record.harnessDir = harnessDir
   let harnessPath = harnessDir / "replay_harness.rs"
-  let harness = renderRustReplayHarness(cfg.subjectModulePath,
-                                         cfg.funcName,
-                                         cfg.inputLiterals,
-                                         cfg.paramBool)
+  let harness = if cfg.harnessSource.len > 0: cfg.harnessSource
+                else: renderRustReplayHarness(cfg.subjectModulePath,
+                                              cfg.funcName,
+                                              cfg.inputLiterals,
+                                              cfg.paramBool)
   if harness.len == 0:
     return ("", "cannot render harness: a parameter literal is outside the " &
             "Rust literal subset (bool parameters accept 0/1/true/false only)",
@@ -1013,5 +1022,185 @@ proc replayConfirmedRustDisproof*(subjectRepoRoot: string; sourcePath: string;
                    inputLiteralsPayload(paramNames, replayInputs) &
                    @["propertyViolated=" & propertySmt] &
                    rustReplayRecordPayload(replay)
+
+# ---------------------------------------------------------------------------
+# Ticket-shaped cross-function call-sequence witness adapter (ADR-0105)
+# ---------------------------------------------------------------------------
+
+func normalizeRustCallSequenceSteps(steps: seq[CallSequenceStep];
+    paramBool: seq[seq[bool]]): seq[CallSequenceStep] {.raises: [].} =
+  ## Validate a language-neutral call sequence for the Rust replay partition
+  ## and normalize boolean call-site literals (0/1 -> false/true) so the
+  ## synthesized harness and the witness payload carry the same canonical
+  ## values. Returns an empty seq when the sequence is not replayable: fewer
+  ## than two steps or two distinct target symbols, non-identifier names,
+  ## duplicate variables or per-step parameters, forward or unknown variable
+  ## references, or a mismatched per-step bool flag list.
+  var normalized: seq[CallSequenceStep] = @[]
+  if steps.len < 2:
+    return
+  if paramBool.len > 0 and paramBool.len != steps.len:
+    return
+  var seenVars: seq[string] = @[]
+  var symbols: seq[string] = @[]
+  for i, step in steps:
+    if not isWitnessIdentifier(step.resultVar) or step.resultVar in seenVars:
+      return
+    if not isWitnessIdentifier(step.symbol):
+      return
+    if step.symbol notin symbols:
+      symbols.add(step.symbol)
+    if step.paramNames.len != step.argValues.len:
+      return
+    let boolFlags: seq[bool] = if paramBool.len > 0: paramBool[i] else: @[]
+    if boolFlags.len > step.paramNames.len:
+      return
+    var stepParams: seq[string] = @[]
+    var normArgs: seq[string] = @[]
+    for j, pn in step.paramNames:
+      if not isWitnessIdentifier(pn) or pn in stepParams:
+        return
+      stepParams.add(pn)
+      let v = step.argValues[j]
+      if isWitnessLiteral(v):
+        let isBool = j < boolFlags.len and boolFlags[j]
+        let rendered = if isBool: rustHarnessLiteral(v, true) else: v
+        if rendered.len == 0:
+          return
+        normArgs.add(rendered)
+      elif isWitnessIdentifier(v) and v in seenVars:
+        normArgs.add(v)
+      else:
+        return
+    seenVars.add(step.resultVar)
+    normalized.add(CallSequenceStep(resultVar: step.resultVar,
+      symbol: step.symbol, paramNames: step.paramNames, argValues: normArgs))
+  if symbols.len < 2:
+    return
+  result = normalized
+
+func rustCallSequenceHarnessSource*(subjectSourceAbsPath: string;
+    steps: seq[CallSequenceStep];
+    paramBool: seq[seq[bool]] = @[]): string {.raises: [].} =
+  ## Pure renderer of the Rust replay harness for a ticket-shaped
+  ## cross-function call sequence (the language-neutral CallSequenceStep
+  ## model of ADR-0103): an `include!` splice of the subject source file, the
+  ## ordered `let` bindings with collision-free replay-local names, and the
+  ## final observed value echoed between the shared replay markers. Boolean
+  ## call-site rendering follows the single-call adapter's `paramBool`
+  ## flags. Returns "" when the sequence is not replayable; the caller fails
+  ## closed and never emits a source that cannot compile.
+  if subjectSourceAbsPath.len == 0:
+    return ""
+  let normalized = normalizeRustCallSequenceSteps(steps, paramBool)
+  if normalized.len == 0:
+    return ""
+  var lines: seq[string] = @[
+    "include!(" & rustStringLiteral(subjectSourceAbsPath) & ");",
+    "fn main() {",
+    "    println!(" & rustStringLiteral(ReplayBeginMarker) & ");"
+  ]
+  for i, step in normalized:
+    var args: seq[string] = @[]
+    for j, pn in step.paramNames:
+      let v = step.argValues[j]
+      if isWitnessLiteral(v):
+        args.add(v)
+      else:
+        var mapped = ""
+        for k in 0 ..< i:
+          if normalized[k].resultVar == v:
+            mapped = "axReplayStep" & $k
+            break
+        if mapped.len == 0:
+          return ""
+        args.add(mapped)
+    lines.add("    let axReplayStep" & $i & " = " & step.symbol & "(" &
+      args.join(", ") & ");")
+  lines.add("    println!(\"{}\", axReplayStep" & $(steps.len - 1) & ");")
+  lines.add("    println!(" & rustStringLiteral(ReplayEndMarker) & ");")
+  lines.add("}")
+  lines.join("\n") & "\n"
+
+proc replayConfirmedRustCallSequence*(subjectRepoRoot, sourcePath: string;
+    steps: seq[CallSequenceStep]; postconditions: seq[IRExpr];
+    pinnedChannel: string = "";
+    paramBool: seq[seq[bool]] = @[]):
+    tuple[agreed: bool; payload: seq[string]; diagnostics: string] {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Replay a ticket-shaped cross-function call sequence against the real
+  ## Rust subject through the synthesized harness (no hand-written per-case
+  ## repro). Observer-only: agreement returns the shared
+  ## axiom.proposition-disproved.v1 payload extended with the call-sequence
+  ## lines (witness.targets, witness.callSequence.<n>, witness.observedVar,
+  ## input.<step>.<param>) and the measured Rust replay record; any non-agree
+  ## outcome returns agreed=false + diagnostics and the caller decides
+  ## fail-closed. The final step's observed value is bound to `result` and the
+  ## supplied postconditions are evaluated concretely on it. A malformed or
+  ## non-replayable sequence returns the diagnostic
+  ## `rvUnavailable:call sequence witness is not replayable`, which the
+  ## replay lane observation producer classifies as `unsupported-call-shape`.
+  result.agreed = false
+  let normalized = normalizeRustCallSequenceSteps(steps, paramBool)
+  if normalized.len == 0:
+    result.diagnostics = "rvUnavailable:call sequence witness is not replayable"
+    return
+  let sourceAbs = rustSubjectModulePath(subjectRepoRoot, sourcePath)
+  let harness = rustCallSequenceHarnessSource(sourceAbs, normalized)
+  if harness.len == 0:
+    result.diagnostics = "rvUnavailable:call sequence witness is not replayable"
+    return
+  if postconditions.len == 0:
+    result.diagnostics = "rvUnavailable:property not concretely evaluable (outside certified subset)"
+    return
+  let cfg = RustReplayConfig(
+    subjectRepoRoot: subjectRepoRoot,
+    subjectModulePath: sourceAbs,
+    funcName: normalized[^1].symbol,
+    paramNames: @[],
+    inputLiterals: @[],
+    postconditions: postconditions,
+    pinnedChannel: pinnedChannel,
+    harnessSource: harness)
+  let replay = runRustCounterexampleReplay(cfg)
+  if replay.verdict != rvAgree:
+    result.diagnostics = $replay.verdict & ":" & replay.diagnostics
+    return
+  var propertySmt = ""
+  for pc in postconditions:
+    if pc == nil:
+      continue
+    let pcSmt = irExprToSmt(pc)
+    propertySmt = if propertySmt.len == 0: pcSmt
+                  else: "(and " & propertySmt & " " & pcSmt & ")"
+  if propertySmt.len == 0:
+    result.diagnostics = "rvUnavailable:property not concretely evaluable (outside certified subset)"
+    return
+  result.agreed = true
+  let moduleRel = witnessModulePath(subjectRepoRoot, sourcePath)
+  var targets: seq[string] = @[]
+  var seqLines: seq[string] = @[]
+  var inputLines: seq[string] = @[]
+  for i, step in normalized:
+    let target = moduleRel & "::" & step.symbol
+    if target notin targets:
+      targets.add(target)
+    seqLines.add("witness.callSequence." & $i & "=" & step.resultVar & " = " &
+      renderCallSequenceCall(step))
+    for j, pn in step.paramNames:
+      let v = step.argValues[j]
+      if isWitnessLiteral(v):
+        inputLines.add("input." & step.resultVar & "." & pn & "=" & v)
+  let lastStep = normalized[^1]
+  result.payload = witnessEnvelopePayload(WitnessAdapterRust, subjectRepoRoot,
+      sourcePath, lastStep.symbol, @[], @[], "none",
+      callOverride = renderCallSequenceCall(lastStep)) &
+    @["witness.targets=" & targets.join(",")] &
+    seqLines &
+    @["witness.observedVar=" & lastStep.resultVar] &
+    inputLines &
+    @["propertyViolated=" & propertySmt] &
+    rustReplayRecordPayload(replay)
 
 {.pop.}
