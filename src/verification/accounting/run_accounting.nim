@@ -779,17 +779,10 @@ func runAccountingFromJson*(node: JsonNode): RunAccounting {.raises: [].} =
 # Reducer
 # ---------------------------------------------------------------------------
 
-func reduceRunAccounting*(
-  waves: seq[JsonNode];
-  eligibility: JsonNode;
-  reuseContext: ReuseVerificationContext
-): RunAccounting {.raises: [].} =
-  ## Component-wise, per-unit-keyed merge across waves. All joins are
-  ## associative · commutative · idempotent ⇒ wave ordering cannot affect the
-  ## result (permutation-invariant, byte-identical JSON).
-  var derivations: seq[string] = @[]
+func collectRunUnitIds(waves: seq[JsonNode]; eligibility: JsonNode):
+    tuple[unitIds: seq[string]; unitSet: Table[string, bool]] {.raises: [].} =
 
-  # Collect the unit universe: eligibility keys ∪ per-wave nodeReport nodeIds.
+  # Collect the unit universe: eligibility keys ? per-wave nodeReport nodeIds.
   var unitSet: Table[string, bool] = initTable[string, bool]()
   if not eligibility.isNil and eligibility.kind == JObject:
     for key in eligibility.keys:
@@ -800,9 +793,91 @@ func reduceRunAccounting*(
       if uid.len > 0:
         unitSet[uid] = true
 
-  var unitIds: seq[string] = @[]
-  for uid in unitSet.keys: unitIds.add(uid)
-  unitIds.sort()
+  result.unitSet = unitSet
+  for uid in unitSet.keys: result.unitIds.add(uid)
+  result.unitIds.sort()
+
+func assembleRunAccountingUnits(unitIds: seq[string];
+    decision: Table[string, RequirementDecision];
+    outcome: Table[string, VerificationOutcome];
+    consistency: Table[string, Consistency];
+    evidence: Table[string, ExecutionEvidence];
+    source: Table[string, SatisfactionSource]): seq[UnitAccounting] {.raises: [].} =
+  # Assemble per-unit rows (sorted by unitId -> deterministic).
+  for uid in unitIds:
+    result.add(UnitAccounting(
+      unitId: uid,
+      requirementDecision: decision.getOrDefault(uid, rdUnresolved),
+      verificationOutcome: outcome.getOrDefault(uid, voPending),
+      consistency: consistency.getOrDefault(uid, csConsistent),
+      executionEvidence: evidence.getOrDefault(uid, eeNotAttempted),
+      satisfactionSource: source.getOrDefault(uid, ssNone)
+    ))
+
+func accumulateRunAccountingCounts(result: var RunAccounting;
+    units: seq[UnitAccounting];
+    invocationWitness, hasRuntimeVerdict: Table[string, bool]) {.raises: [].} =
+  # Canonical counts.
+  # VerificationOutcome totals are over REQUIRED units only ("defined only for
+  # REQUIRED units" - the row value for non-REQUIRED units is telemetry-only).
+  result.units = units
+  for u in units:
+    case u.requirementDecision
+    of rdRequired: inc result.requiredCount
+    of rdNotRequired: inc result.notRequiredCount
+    of rdUnresolved: inc result.unresolvedDecisionCount
+    if u.requirementDecision == rdRequired:
+      case u.verificationOutcome
+      of voSatisfied: inc result.satisfiedCount
+      of voUnsatisfied: inc result.unsatisfiedCount
+      of voPending: inc result.pendingCount
+    if u.consistency == csContested: inc result.contestedCount
+    case u.satisfactionSource
+    of ssFresh: inc result.satisfiedByFresh
+    of ssReused: inc result.satisfiedByReused
+    of ssPreSieved: inc result.preSievedCount
+    of ssNone: discard
+    case u.executionEvidence
+    of eeAttempted: inc result.attemptedCount
+    of eeNotAttempted: inc result.notAttemptedCount
+    if invocationWitness.getOrDefault(u.unitId, false): inc result.freshExecutionCount
+    if hasRuntimeVerdict.getOrDefault(u.unitId, false): inc result.executedCount
+
+func appendRunAccountingInvariantAnomalies(result: var RunAccounting;
+    unitCount: int) {.raises: [].} =
+  # Invariant checks (fail-closed; violations surface as anomalies).
+  if result.requiredCount != result.satisfiedCount + result.unsatisfiedCount + result.pendingCount:
+    result.anomalies.add("invariant violation: VerificationOutcome total != requiredCount")
+  if result.satisfiedCount != result.satisfiedByFresh + result.satisfiedByReused:
+    result.anomalies.add("invariant violation: satisfiedCount != satisfiedByFresh + satisfiedByReused")
+  if result.attemptedCount + result.notAttemptedCount != unitCount:
+    result.anomalies.add("invariant violation: ExecutionEvidence total != unit count")
+  if result.freshExecutionCount > result.attemptedCount:
+    result.anomalies.add("invariant violation: freshExecutionCount > attemptedCount")
+  if result.contestedCount > result.requiredCount:
+    result.anomalies.add("invariant violation: contestedCount > requiredCount")
+  if result.unsatisfiedCount != result.proofFailedCount + result.timeoutUnsatCount:
+    result.anomalies.add("invariant violation: unsatisfiedCount != proofFailedCount + timeoutUnsatCount")
+  if result.satisfiedByReused > result.reuseEligibleRowCount:
+    result.anomalies.add("invariant violation: satisfiedByReused > reuseEligibleRowCount")
+
+func dedupeSortedAnomalies(anomalies: seq[string]): seq[string] {.raises: [].} =
+  for a in anomalies:
+    if result.len == 0 or result[^1] != a:
+      result.add(a)
+
+func reduceRunAccounting*(
+  waves: seq[JsonNode];
+  eligibility: JsonNode;
+  reuseContext: ReuseVerificationContext
+): RunAccounting {.raises: [].} =
+  ## Component-wise, per-unit-keyed merge across waves. All joins are
+  ## associative * commutative * idempotent => wave ordering cannot affect the
+  ## result (permutation-invariant, byte-identical JSON).
+  var derivations: seq[string] = @[]
+  let universe = collectRunUnitIds(waves, eligibility)
+  let unitIds = universe.unitIds
+  let unitSet = universe.unitSet
 
   # Per-unit merged state.
   var decision: Table[string, RequirementDecision] = initTable[string, RequirementDecision]()
@@ -913,43 +988,9 @@ func reduceRunAccounting*(
     elif decision.getOrDefault(uid, rdUnresolved) == rdNotRequired:
       source[uid] = ssPreSieved
 
-  # Assemble per-unit rows (sorted by unitId → deterministic).
-  var units: seq[UnitAccounting] = @[]
-  for uid in unitIds:
-    units.add(UnitAccounting(
-      unitId: uid,
-      requirementDecision: decision.getOrDefault(uid, rdUnresolved),
-      verificationOutcome: outcome.getOrDefault(uid, voPending),
-      consistency: consistency.getOrDefault(uid, csConsistent),
-      executionEvidence: evidence.getOrDefault(uid, eeNotAttempted),
-      satisfactionSource: source.getOrDefault(uid, ssNone)
-    ))
-
-  # Canonical counts.
-  # VerificationOutcome totals are over REQUIRED units only ("defined only for
-  # REQUIRED units" — the row value for non-REQUIRED units is telemetry-only).
-  result.units = units
-  for u in units:
-    case u.requirementDecision
-    of rdRequired: inc result.requiredCount
-    of rdNotRequired: inc result.notRequiredCount
-    of rdUnresolved: inc result.unresolvedDecisionCount
-    if u.requirementDecision == rdRequired:
-      case u.verificationOutcome
-      of voSatisfied: inc result.satisfiedCount
-      of voUnsatisfied: inc result.unsatisfiedCount
-      of voPending: inc result.pendingCount
-    if u.consistency == csContested: inc result.contestedCount
-    case u.satisfactionSource
-    of ssFresh: inc result.satisfiedByFresh
-    of ssReused: inc result.satisfiedByReused
-    of ssPreSieved: inc result.preSievedCount
-    of ssNone: discard
-    case u.executionEvidence
-    of eeAttempted: inc result.attemptedCount
-    of eeNotAttempted: inc result.notAttemptedCount
-    if invocationWitness.getOrDefault(u.unitId, false): inc result.freshExecutionCount
-    if hasRuntimeVerdict.getOrDefault(u.unitId, false): inc result.executedCount
+  let units = assembleRunAccountingUnits(
+    unitIds, decision, outcome, consistency, evidence, source)
+  accumulateRunAccountingCounts(result, units, invocationWitness, hasRuntimeVerdict)
 
   # Plan 1 — raw FAIL/INCONCLUSIVE split over REQUIRED units: the
   # timeout→UNSATISFIED aggregation stays the raw fact (never rewritten);
@@ -978,29 +1019,11 @@ func reduceRunAccounting*(
       result.anomalies.add("REUSED basis not established for unit " & uid &
         " (" & reasons.join("; ") & ")")
 
-  # Invariant checks (fail-closed; violations surface as anomalies).
-  if result.requiredCount != result.satisfiedCount + result.unsatisfiedCount + result.pendingCount:
-    result.anomalies.add("invariant violation: VerificationOutcome total != requiredCount")
-  if result.satisfiedCount != result.satisfiedByFresh + result.satisfiedByReused:
-    result.anomalies.add("invariant violation: satisfiedCount != satisfiedByFresh + satisfiedByReused")
-  if result.attemptedCount + result.notAttemptedCount != units.len:
-    result.anomalies.add("invariant violation: ExecutionEvidence total != unit count")
-  if result.freshExecutionCount > result.attemptedCount:
-    result.anomalies.add("invariant violation: freshExecutionCount > attemptedCount")
-  if result.contestedCount > result.requiredCount:
-    result.anomalies.add("invariant violation: contestedCount > requiredCount")
-  if result.unsatisfiedCount != result.proofFailedCount + result.timeoutUnsatCount:
-    result.anomalies.add("invariant violation: unsatisfiedCount != proofFailedCount + timeoutUnsatCount")
-  if result.satisfiedByReused > result.reuseEligibleRowCount:
-    result.anomalies.add("invariant violation: satisfiedByReused > reuseEligibleRowCount")
+  appendRunAccountingInvariantAnomalies(result, units.len)
 
   result.anomalies.sort()
   # Dedupe consecutive duplicates after sort.
-  var uniqueAnomalies: seq[string] = @[]
-  for a in result.anomalies:
-    if uniqueAnomalies.len == 0 or uniqueAnomalies[^1] != a:
-      uniqueAnomalies.add(a)
-  result.anomalies = uniqueAnomalies
+  result.anomalies = dedupeSortedAnomalies(result.anomalies)
 
   # runOutcome — RAW completeness projections only (INV-X1 inversion: the
   # verdict/basis fields are decided EXCLUSIVELY by

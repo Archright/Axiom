@@ -4651,6 +4651,155 @@ proc synthesizeNimLibp2pBytesviewSliceCandidate*(examinedFn, modulePath: string;
       " source=" & modulePath)
   ok(defectRecord.censusEligible)
 
+func retypeSidecarVar(e: IRExpr; targetName: string; paramTy: IRType): IRExpr {.raises: [].} =
+  case e.kind
+  of irLit: e
+  of irVar:
+    (if e.varName == targetName: irVar(e.varName, paramTy) else: e)
+  of irBinOp:
+    irBinOp(e.binOp, retypeSidecarVar(e.binLhs, targetName, paramTy), retypeSidecarVar(e.binRhs, targetName, paramTy))
+  else: nil
+
+func resolveSidecarValueParam(fd: IRFuncDef; domain: SidecarDomain):
+    tuple[ok: bool; err: string; target: string; paramTy: IRType] {.raises: [].} =
+  result.ok = true
+  if fd.isRecursive:
+    result.ok = false
+    result.err = "sidecar scope: recursive subject body"
+    return
+  if fd.recordedBindings.len > 0:
+    result.ok = false
+    result.err = "sidecar scope: subject body carries let-bindings outside the " &
+      "pure-expression scope of this sidecar"
+    return
+  let names = collectFreeNames(fd.body, initHashSet[string]())
+  var referenced: seq[string]
+  for name in names:
+    for p in fd.params:
+      if p.name == name and name notin referenced:
+        referenced.add(name)
+  if referenced.len != 1:
+    result.ok = false
+    result.err = "sidecar scope: subject body must reference exactly one value parameter"
+    return
+  result.target = referenced[0]
+  if result.target != domain.valueParam:
+    result.ok = false
+    result.err = "sidecar binding: the subject's value parameter is '" &
+      result.target & "' but the sidecar's propositions declare '" &
+      domain.valueParam & "' — the adoption does not bind this signature"
+    return
+  result.paramTy = irTypeBitVec64()
+  for p in fd.params:
+    if p.name == result.target: result.paramTy = p.ty
+
+proc synthesizeSidecarCarrier(fd: IRFuncDef; target: string; paramTy: IRType;
+    prop: SidecarProposition; domain: SidecarDomain; modulePath,
+    subjectRepoRoot, sourceContent: string):
+    tuple[ok: bool; err: string; record: CandidateCensusRecord;
+          irEntry: ExternalIrEntry] {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result.ok = true
+  let carrierName = sidecarCarrierName(domain, prop.kind)
+  let preIr = retypeSidecarVar(prop.pre, target, paramTy)
+  let postIr = retypeSidecarVar(prop.post, target, paramTy)
+  if preIr.isNil or postIr.isNil:
+    result.ok = false
+    result.err = "sidecar " & prop.kind & " proposition IR is outside the " &
+      "closed grammar's node set (internal parse invariant broken)"
+    return
+  var composite = fd
+  composite.name = carrierName
+  composite.body = fd.body
+  # Carrier params = the MODEL's variables: exactly the one value parameter
+  # the body references. The original signature's remaining formals (the
+  # typedesc discriminator) are not value parameters - the solver cannot
+  # bind them, and the replay's exact-input gate requires every formal to
+  # carry a model binding, so a formal that stayed would demote every
+  # replay fail-closed (measured 2026-10-19: `model does not bind parameter
+  # 'btype'`). The dropped formal is not lost: the ORIGINAL signature stays
+  # pinned by the adoption's subject blob, and the typedesc formal renders
+  # in the replay call as the MEASURED carrier token
+  # (`decodedLength(Base36Types, <lit>)` - measureClaimCarrierParseBound
+  # Components). The d2 carriers carry exactly their one model variable on
+  # the same principle.
+  composite.params = @[IRFuncParam(name: target, ty: paramTy)]
+  composite.preConditions = @[preIr]
+  # THE ADOPTED PROPOSITION (docs/spec/nim_stew_base36_sidecar_contract.md):
+  # <pre> -> <post[result := body]>. The result slot receives a beta-spliced
+  # clone of the ORIGINAL subject body - exactly one splice, fail-closed -
+  # so the proposition's free variables are exactly the subject's value
+  # parameter (the C_out composite's result-splice pattern).
+  var rSplices = 0
+  let claim = substituteParamUse(postIr, "result", fd.body, rSplices)
+  if rSplices != 1:
+    result.ok = false
+    result.err = "β-splice: the " & prop.kind &
+      " proposition's result slot did not splice exactly once (" &
+      $rSplices & ")"
+    return
+  # Fail-closed free-variable guard: the spliced proposition must reference
+  # nothing beyond the subject's value parameter.
+  var claimFree = initHashSet[string]()
+  claimFree.incl(target)
+  let unbound = collectFreeNames(claim, claimFree)
+  if unbound.len > 0:
+    result.ok = false
+    result.err = "sidecar " & prop.kind &
+      " proposition references unbound name(s): " & unbound.join(", ")
+    return
+  composite.postConditions = @[claim]
+  # The carried region IS the original body (materialized whole under the
+  # pure-expression scope guard above); the proposition region is the
+  # spliced body itself. The renderers and the solver re-decide the
+  # completeness bits downstream, fail-closed - the carrier does not widen
+  # the subject's own loss record (the C_out carrier's discipline).
+  composite.translationLossFree = true
+  composite.bindingUniverseComplete = fd.bindingUniverseComplete
+  composite.propositionRegionLossFree = true
+  composite.lossOutsideBindingRegions = fd.lossOutsideBindingRegions
+  # WP4-j.4 pattern: the completeness evidence artifact is keyed by the
+  # same digest scheme the runner cache hashes (serializeIRFuncDef of the
+  # delivered funcDef), so the pipeline's evidence lookup finds this
+  # carrier the same way it finds materialized singles.
+  let irDigest = computeDeterministicCasKey(serializeIRFuncDef(composite))
+  let completenessEvidence = CompletenessEvidence(
+    translationLossFree: composite.translationLossFree,
+    bindingUniverseComplete: composite.bindingUniverseComplete,
+    opaqueExpansionStatus: "none",
+    sourceBindingCount: composite.params.len,
+    irBindingCount: collectLetNames(composite.body).len + composite.params.len)
+  saveEvidenceArtifact(irDigest, completenessEvidence)
+  # Phase 1A dual-write: authenticated strict sibling at the same anchor
+  # (fail-closed - an unmeasured capture keeps the legacy-only generation).
+  discard saveCompletenessEvidenceDual(irDigest, composite,
+    measureCompletenessSourceCapture(subjectRepoRoot, modulePath,
+      sourceContent), completenessEvidence)
+  let symRef = SubjectSymbolRef(relativeModulePath: modulePath,
+    functionName: carrierName)
+  var entry = synthesizeExternalEntry(symRef, composite,
+    sourceContent)
+  # The sidecar DECLARES an obligation (pre AND post are present): the
+  # no-obligation scope contract treats expectedObligation=true with zero
+  # derived obligations as a scope mismatch (fail), never a silent no-op.
+  entry.expectedObligation = true
+  let record = classifyCandidateForCensus(entry, composite)
+  # sec 2.1a single-origin claim-carrier measurement: ONE EA leg for the
+  # overlay's original subject symbol plus the deterministic result-splice
+  # derivation digest, plus the measured typedesc carrier token the S6
+  # replay needs (`<symbol>(<carrier>, <valueLit>)`). The materializer's
+  # own parseBound is measured FOR the subject symbol, which the seal
+  # would reject under carrier-name correspondence - the carrier carries
+  # its own single-origin measurement instead.
+  let parseBound = measureClaimCarrierParseBoundComponents(
+    sourceContent, domain.symbol,
+    SidecarGrammarV1 & "|rule=" & domain.ruleId & "|kind=" & prop.kind)
+  let irEntry = ExternalIrEntry(entry: entry, funcDef: composite,
+    parseBound: parseBound)
+  result.record = record
+  result.irEntry = irEntry
+  result.ok = true
+
 proc synthesizeNimSidecarCandidates*(examinedFn, modulePath: string;
     resolver: ModuleContentResolver; domain: SidecarDomain;
     census: ExternalCandidateCensus; subjectRepoRoot: string = ""): Result[bool, string] {.
@@ -4689,148 +4838,28 @@ proc synthesizeNimSidecarCandidates*(examinedFn, modulePath: string;
     return err("sidecar symbol '" & domain.symbol & "' materialization: " &
       $mat.outcome)
   let fd = mat.entry.funcDef
-  if fd.isRecursive:
-    return err("sidecar scope: recursive subject body")
-  if fd.recordedBindings.len > 0:
-    return err("sidecar scope: subject body carries let-bindings outside the " &
-      "pure-expression scope of this sidecar")
-  # The value parameter the body actually references — the propositions bind
-  # the subject's real parameter, never an invented name, and never a second
-  # one.
-  func referencedParam(f: IRFuncDef): Option[string] {.raises: [].} =
-    let names = collectFreeNames(f.body, initHashSet[string]())
-    var referenced: seq[string]
-    for name in names:
-      for p in f.params:
-        if p.name == name and name notin referenced:
-          referenced.add(name)
-    if referenced.len == 1: some(referenced[0]) else: none(string)
-  let target = referencedParam(fd)
-  if target.isNone:
-    return err("sidecar scope: subject body must reference exactly one value parameter")
-  if target.get != domain.valueParam:
-    return err("sidecar binding: the subject's value parameter is '" &
-      target.get & "' but the sidecar's propositions declare '" &
-      domain.valueParam & "' — the adoption does not bind this signature")
-  var paramTy = irTypeBitVec64()
-  for p in fd.params:
-    if p.name == target.get: paramTy = p.ty
-  # The closed grammar types every ident BV64 (its only type); retype the
-  # value-param leaves to the subject's REAL parameter type before the
-  # propositions enter a funcDef. Total over the grammar's node set; any
-  # other node kind is outside what the parser can produce and yields nil
-  # (checked fail-closed below).
-  func retypeSidecarVar(e: IRExpr): IRExpr {.raises: [].} =
-    case e.kind
-    of irLit: e
-    of irVar:
-      (if e.varName == target.get: irVar(e.varName, paramTy) else: e)
-    of irBinOp:
-      irBinOp(e.binOp, retypeSidecarVar(e.binLhs), retypeSidecarVar(e.binRhs))
-    else: nil
+  let targetRes = resolveSidecarValueParam(fd, domain)
+  if not targetRes.ok:
+    return err(targetRes.err)
+  let target = targetRes.target
+  let paramTy = targetRes.paramTy
   var defectRecord: CandidateCensusRecord
   var controlRecord: CandidateCensusRecord
   var defectIrEntry = ExternalIrEntry(entry: RuntimeAxiomEntry(),
     funcDef: IRFuncDef(), parseBound: SubjectParseBoundComponents())
   var controlIrEntry = defectIrEntry
   for prop in domain.propositions:
-    let carrierName = sidecarCarrierName(domain, prop.kind)
-    let preIr = retypeSidecarVar(prop.pre)
-    let postIr = retypeSidecarVar(prop.post)
-    if preIr.isNil or postIr.isNil:
-      return err("sidecar " & prop.kind & " proposition IR is outside the " &
-        "closed grammar's node set (internal parse invariant broken)")
-    var composite = fd
-    composite.name = carrierName
-    composite.body = fd.body
-    # Carrier params = the MODEL's variables: exactly the one value parameter
-    # the body references. The original signature's remaining formals (the
-    # typedesc discriminator) are not value parameters — the solver cannot
-    # bind them, and the replay's exact-input gate requires every formal to
-    # carry a model binding, so a formal that stayed would demote every
-    # replay fail-closed (measured 2026-10-19: `model does not bind parameter
-    # 'btype'`). The dropped formal is not lost: the ORIGINAL signature stays
-    # pinned by the adoption's subject blob, and the typedesc formal renders
-    # in the replay call as the MEASURED carrier token
-    # (`decodedLength(Base36Types, <lit>)` — measureClaimCarrierParseBound
-    # Components). The d2 carriers carry exactly their one model variable on
-    # the same principle.
-    composite.params = @[IRFuncParam(name: target.get, ty: paramTy)]
-    composite.preConditions = @[preIr]
-    # THE ADOPTED PROPOSITION (docs/spec/nim_stew_base36_sidecar_contract.md):
-    # <pre> -> <post[result := body]>. The result slot receives a β-spliced
-    # clone of the ORIGINAL subject body — exactly one splice, fail-closed —
-    # so the proposition's free variables are exactly the subject's value
-    # parameter (the C_out composite's result-splice pattern).
-    var rSplices = 0
-    let claim = substituteParamUse(postIr, "result", fd.body, rSplices)
-    if rSplices != 1:
-      return err("β-splice: the " & prop.kind &
-        " proposition's result slot did not splice exactly once (" &
-        $rSplices & ")")
-    # Fail-closed free-variable guard: the spliced proposition must reference
-    # nothing beyond the subject's value parameter.
-    var claimFree = initHashSet[string]()
-    claimFree.incl(target.get)
-    let unbound = collectFreeNames(claim, claimFree)
-    if unbound.len > 0:
-      return err("sidecar " & prop.kind &
-        " proposition references unbound name(s): " & unbound.join(", "))
-    composite.postConditions = @[claim]
-    # The carried region IS the original body (materialized whole under the
-    # pure-expression scope guard above); the proposition region is the
-    # spliced body itself. The renderers and the solver re-decide the
-    # completeness bits downstream, fail-closed — the carrier does not widen
-    # the subject's own loss record (the C_out carrier's discipline).
-    composite.translationLossFree = true
-    composite.bindingUniverseComplete = fd.bindingUniverseComplete
-    composite.propositionRegionLossFree = true
-    composite.lossOutsideBindingRegions = fd.lossOutsideBindingRegions
-    # WP4-j.4 pattern: the completeness evidence artifact is keyed by the
-    # same digest scheme the runner cache hashes (serializeIRFuncDef of the
-    # delivered funcDef), so the pipeline's evidence lookup finds this
-    # carrier the same way it finds materialized singles.
-    let irDigest = computeDeterministicCasKey(serializeIRFuncDef(composite))
-    let completenessEvidence = CompletenessEvidence(
-      translationLossFree: composite.translationLossFree,
-      bindingUniverseComplete: composite.bindingUniverseComplete,
-      opaqueExpansionStatus: "none",
-      sourceBindingCount: composite.params.len,
-      irBindingCount: collectLetNames(composite.body).len + composite.params.len)
-    saveEvidenceArtifact(irDigest, completenessEvidence)
-    # Phase 1A dual-write: authenticated strict sibling at the same anchor
-    # (fail-closed — an unmeasured capture keeps the legacy-only generation).
-    discard saveCompletenessEvidenceDual(irDigest, composite,
-      measureCompletenessSourceCapture(subjectRepoRoot, modulePath,
-        mat.entry.entry.sourceContent), completenessEvidence)
-    let symRef = SubjectSymbolRef(relativeModulePath: modulePath,
-      functionName: carrierName)
-    var entry = synthesizeExternalEntry(symRef, composite,
-      mat.entry.entry.sourceContent)
-    # The sidecar DECLARES an obligation (pre AND post are present): the
-    # no-obligation scope contract treats expectedObligation=true with zero
-    # derived obligations as a scope mismatch (fail), never a silent no-op.
-    entry.expectedObligation = true
-    let record = classifyCandidateForCensus(entry, composite)
-    census.records.add(record)
-    # §2.1a single-origin claim-carrier measurement: ONE EA leg for the
-    # overlay's original subject symbol plus the deterministic result-splice
-    # derivation digest, plus the measured typedesc carrier token the S6
-    # replay needs (`<symbol>(<carrier>, <valueLit>)`). The materializer's
-    # own parseBound is measured FOR the subject symbol, which the seal
-    # would reject under carrier-name correspondence — the carrier carries
-    # its own single-origin measurement instead.
-    let parseBound = measureClaimCarrierParseBoundComponents(
-      mat.entry.entry.sourceContent, domain.symbol,
-      SidecarGrammarV1 & "|rule=" & domain.ruleId & "|kind=" & prop.kind)
-    let irEntry = ExternalIrEntry(entry: entry, funcDef: composite,
-      parseBound: parseBound)
+    let built = synthesizeSidecarCarrier(fd, target, paramTy, prop, domain,
+      modulePath, subjectRepoRoot, mat.entry.entry.sourceContent)
+    if not built.ok:
+      return err(built.err)
+    census.records.add(built.record)
     if prop.kind == "defect":
-      defectRecord = record
-      defectIrEntry = irEntry
+      defectRecord = built.record
+      defectIrEntry = built.irEntry
     else:
-      controlRecord = record
-      controlIrEntry = irEntry
+      controlRecord = built.record
+      controlIrEntry = built.irEntry
   if defectRecord.censusEligible:
     # The eligible DEFECT entry is WAVE-FACING: the pipeline attributes
     # results to the node's bare function name, so RuntimeAxiomEntry.name is

@@ -218,174 +218,189 @@ proc hydrateProofStateFromTrustCommitJournal*(repoRoot: string): tuple[state: Js
       commits.add((id: id, commit: commit.value))
   hydrateFromCommits(commits)
 
-proc hydrateProofStateFromCertificateVault*(certDir: string; repoRoot: string = ""): tuple[state: JsonNode; certificates: seq[FunctionCertificate]] {.raises: [].} =
-  ## Reconstruct the full proof state by scanning the certificate vault.
-  ## This is the canonical SSOT path; the transient ax_proof_state.json is only a
-  ## fast-path cache (kept for denominator fallback, never for ASI values).
-  ##
-  ## [DEEP VERIFICATION v0.7.0] Certificate file existence is necessary
-  ## but NOT sufficient. A certificate must contain actual proof artifacts:
-  ##   1. smtlib2 query exists AND matching .z3out file contains "unsat"
-  ##   2. leanCompilerVerified == true
-  ##   3. fingerprint matches current source (anti-tamper)
-  ##
-  ## [WS-P2-A Set-Membership] A certificate is classified as kernel iff
-  ## `<modulePath>::<functionName>` is a member of `data/verification_scope.lock`
-  ## `kernel_symbols` — never by the cert `kernel` field (per-file scan). repoRoot
-  ## is derived from certDir (two parent levels, canonical `.axiom/vault` layout)
-  ## unless passed explicitly by callers using the legacy stable vault.
-  var entries = newJArray()
-  var journalState = %*{
-    "summary": {
-      "verified": 0,
-      "unverifiable": 0,
-      "counterExamples": 0,
-      "vacuousContradictions": 0,
-      "timedOut": 0,
-      "pseudoVerified": 0,
-      "certifiedExempt": 0,
-      "unattempted": 0,
-      "z3Candidates": 0
-    },
-    "entries": newJArray(),
-    "certificates": @[]
-  }
-  var journalCertificates: seq[FunctionCertificate] = @[]
-  var journalPaths = initHashSet[string]()
-  var journalSymbols = initHashSet[string]()
-  var verifiedCount = 0
-  var unverifiableCount = 0
-  var pendingCount = 0
-  var redCount = 0
-  var otherCount = 0
-  var kernelVerifiedCount = 0
-  var kernelRedCount = 0
-  var vacuousCertCount = 0
-  var timedOutCertCount = 0
-  var pseudoVerifiedCount = 0
-  var z3CandidateCount = 0
-  var certificates: seq[FunctionCertificate] = @[]
-  var countedKernelSymbols = initHashSet[string]()
+type VaultHydrationScan = object
+  entries: JsonNode
+  certificates: seq[FunctionCertificate]
+  gradedTotal: float
+  countedKernelSymbols: HashSet[string]
+  verifiedCount: int
+  unverifiableCount: int
+  pendingCount: int
+  redCount: int
+  otherCount: int
+  kernelVerifiedCount: int
+  kernelRedCount: int
+  vacuousCertCount: int
+  timedOutCertCount: int
+  pseudoVerifiedCount: int
+  z3CandidateCount: int
 
-  # [WS-P2-A] Load the kernel scope ONCE per hydration. repoRoot defaults to two
-  # parent levels of certDir (canonical layout: <repoRoot>/.axiom/vault) and is
-  # overridden explicitly by callers using the legacy stable vault
-  # (<repoRoot>/src/verification/certificates). Fail-closed: unreadable/missing
-  # scope yields an empty kernel set (degraded mode -> legacy `kernel` field).
-  let effectiveRepoRoot =
-    if repoRoot.len > 0: repoRoot
-    else: certDir.parentDir.parentDir
-  var journalHydratedState = %*{}
-  var journalHydratedCertificates: seq[FunctionCertificate] = @[]
-  try:
-    (journalHydratedState, journalHydratedCertificates) = hydrateProofStateFromTrustCommitJournal(effectiveRepoRoot)
-  except CatchableError as e:
-    logError("proof_state_builder", "journal hydration failed; using empty journal state: " & e.msg)
-  journalState = journalHydratedState
-  journalCertificates = journalHydratedCertificates
-  for cert in journalCertificates:
-    journalPaths.incl(string(cert.certificatePath))
-    journalSymbols.incl(string(cert.modulePath) & "::" & cert.functionName)
-  let kernelScope = block:
-    try:
-      loadKernelScope(effectiveRepoRoot / "data" / "verification_scope.lock")
-    except CatchableError:
-      KernelScopeInfo(kernelSymbols: @[], kernelTotal: 0)
+proc isDeepVerified(cert: JsonNode; certPath: string): bool {.raises: [].} =
+  ## Deep verification: certificate must contain actual proof artifacts.
+  ## Soundness Gatekeeper. The Lean half of this gate CONSUMES the canonical
+  ## evidence contract (DECISION-0630 via certificateEvidenceFromJson):
+  ## leanVerified = solverMeta.leanCompilerVerified and kernel - a naked flag
+  ## is never sufficient. On top of that P0 conjunction, the legacy
+  ## soundness discriminator still applies:
+  ##   a) vacuityProven = true (legacy UAP path with negative mutation test), OR
+  ##   b) verificationTier present (IR pipeline with built-in soundness checks)
+  ## Z3-only evidence is candidate-only and does NOT qualify as deep
+  ## verified - it never promotes to verified/deep-verified.
+  let vacuityProven = cert{"solverMeta"}{"vacuityProven"}.getBool(false)
+  let verificationTier = cert.getOrDefault("verificationTier").getStr("")
 
-  proc isDeepVerified(cert: JsonNode; certPath: string): bool {.raises: [].} =
-    ## Deep verification: certificate must contain actual proof artifacts.
-    ## Soundness Gatekeeper. The Lean half of this gate CONSUMES the canonical
-    ## evidence contract (DECISION-0630 via certificateEvidenceFromJson):
-    ## leanVerified = solverMeta.leanCompilerVerified ∧ kernel — a naked flag
-    ## is never sufficient. On top of that P0 conjunction, the legacy
-    ## soundness discriminator still applies:
-    ##   a) vacuityProven = true (legacy UAP path with negative mutation test), OR
-    ##   b) verificationTier present (IR pipeline with built-in soundness checks)
-    ## Z3-only evidence is candidate-only and does NOT qualify as deep
-    ## verified — it never promotes to verified/deep-verified.
-    let vacuityProven = cert{"solverMeta"}{"vacuityProven"}.getBool(false)
-    let verificationTier = cert.getOrDefault("verificationTier").getStr("")
+  # Condition 1: P0 Lean evidence (flag and kernel) with soundness assurance.
+  # kernel is the KAA-bound receipt; a flag without it is exactly the
+  # KAA-less shape the writer demotes to certZ3Candidate - fail-closed here.
+  let ev = certificateEvidenceFromJson(cert)
+  let leanSound = ev.leanVerified and (vacuityProven or verificationTier.len > 0)
 
-    # Condition 1: P0 Lean evidence (flag ∧ kernel) with soundness assurance.
-    # kernel is the KAA-bound receipt; a flag without it is exactly the
-    # KAA-less shape the writer demotes to certZ3Candidate — fail-closed here.
-    let ev = certificateEvidenceFromJson(cert)
-    let leanSound = ev.leanVerified and (vacuityProven or verificationTier.len > 0)
+  if not leanSound:
+    return false
 
-    if not leanSound:
-      return false
-
-    # Condition 2: Source integrity — fingerprint matches current source
-    # Skip for IR pipeline verified certificates (verificationTier present) —
-    # the IR pipeline has its own soundness checks, fingerprint is redundant.
-    let modulePath = cert.getOrDefault("modulePath").getStr("")
-    let certFingerprint = cert.getOrDefault("fingerprint").getStr("")
-    if verificationTier.len == 0 and modulePath.len > 0 and certFingerprint.len > 0:
-      let sourcePath = modulePath
-      if fileExists(sourcePath):
-        let currentFingerprint = try: computeSourceFingerprint(readFileSafe(sourcePath)) except CatchableError: ""
-        if certFingerprint != currentFingerprint:
-          return false
-
-    true
-
-  proc calculateGradedScore(cert: JsonNode; certPath: string): float {.raises: [].} =
-    ## Tiered grading per approved plan:
-    ##   0.3 — SMT query exists and Z3 returned unsat
-    ##   +0.3 — Lean source compiles (leanCompilerVerified)
-    ##   +0.4 — Source fingerprint matches current source
-    let smtlib2 = cert.getOrDefault("smtlib2").getStr("")
-    let z3outPath = cert.getOrDefault("z3outPath").getStr("")
-    if smtlib2.len == 0:
-      return 0.0
-    let actualZ3out = if z3outPath.len > 0: z3outPath
-                      else: certPath.changeFileExt("z3out")
-    if not fileExists(actualZ3out):
-      return 0.0
-    let z3result = try: readFileSafe(actualZ3out).strip() except CatchableError: ""
-    if z3result != "unsat":
-      return 0.0
-    result += 0.3
-    let leanVerified = cert{"solverMeta"}{"leanCompilerVerified"}.getBool(false)
-    if not leanVerified:
-      return result
-    result += 0.3
-    let certFingerprint = cert.getOrDefault("fingerprint").getStr("")
-    let modulePath = cert.getOrDefault("modulePath").getStr("")
-    if modulePath.len > 0 and certFingerprint.len > 0 and fileExists(modulePath):
-      let currentFingerprint = try: computeSourceFingerprint(readFileSafe(modulePath)) except CatchableError: ""
-      if certFingerprint == currentFingerprint:
-        result += 0.4
-
-  proc isCertifiedExempt(cert: JsonNode): bool {.raises: [].} =
-    ## Strict exempt validation per architecture_policy.lock [generated_modules].
-    let modulePath = cert.getOrDefault("modulePath").getStr("")
-    let functionName {.used.} = cert.getOrDefault("functionName").getStr("")
-    let certFingerprint = cert.getOrDefault("fingerprint").getStr("")
-
-    # Load policy for whitelist check
-    let policyRes = loadArchitecturePolicy()
-    if not policyRes.ok:
-      return false
-    let policy = policyRes.policy
-
-    # 1. Must be in architecture_policy.lock [generated_modules] whitelist
-    let (isWhitelisted, expectedFp) = isGeneratedModuleWhitelisted(policy, modulePath)
-    if not isWhitelisted:
-      return false
-
-    # 2. Fingerprint must match current generated source
-    if expectedFp.len > 0 and certFingerprint.len > 0:
-      if certFingerprint != expectedFp:
+  # Condition 2: Source integrity - fingerprint matches current source
+  # Skip for IR pipeline verified certificates (verificationTier present) -
+  # the IR pipeline has its own soundness checks, fingerprint is redundant.
+  let modulePath = cert.getOrDefault("modulePath").getStr("")
+  let certFingerprint = cert.getOrDefault("fingerprint").getStr("")
+  if verificationTier.len == 0 and modulePath.len > 0 and certFingerprint.len > 0:
+    let sourcePath = modulePath
+    if fileExists(sourcePath):
+      let currentFingerprint = try: computeSourceFingerprint(readFileSafe(sourcePath)) except CatchableError: ""
+      if certFingerprint != currentFingerprint:
         return false
-    elif expectedFp.len > 0:
-      # Policy expects fingerprint but certificate has none
+
+  true
+
+proc calculateGradedScore(cert: JsonNode; certPath: string): float {.raises: [].} =
+  ## Tiered grading per approved plan:
+  ##   0.3 - SMT query exists and Z3 returned unsat
+  ##   +0.3 - Lean source compiles (leanCompilerVerified)
+  ##   +0.4 - Source fingerprint matches current source
+  let smtlib2 = cert.getOrDefault("smtlib2").getStr("")
+  let z3outPath = cert.getOrDefault("z3outPath").getStr("")
+  if smtlib2.len == 0:
+    return 0.0
+  let actualZ3out = if z3outPath.len > 0: z3outPath
+                    else: certPath.changeFileExt("z3out")
+  if not fileExists(actualZ3out):
+    return 0.0
+  let z3result = try: readFileSafe(actualZ3out).strip() except CatchableError: ""
+  if z3result != "unsat":
+    return 0.0
+  result += 0.3
+  let leanVerified = cert{"solverMeta"}{"leanCompilerVerified"}.getBool(false)
+  if not leanVerified:
+    return result
+  result += 0.3
+  let certFingerprint = cert.getOrDefault("fingerprint").getStr("")
+  let modulePath = cert.getOrDefault("modulePath").getStr("")
+  if modulePath.len > 0 and certFingerprint.len > 0 and fileExists(modulePath):
+    let currentFingerprint = try: computeSourceFingerprint(readFileSafe(modulePath)) except CatchableError: ""
+    if certFingerprint == currentFingerprint:
+      result += 0.4
+
+proc isCertifiedExempt(cert: JsonNode): bool {.raises: [].} =
+  ## Strict exempt validation per architecture_policy.lock [generated_modules].
+  let modulePath = cert.getOrDefault("modulePath").getStr("")
+  let functionName {.used.} = cert.getOrDefault("functionName").getStr("")
+  let certFingerprint = cert.getOrDefault("fingerprint").getStr("")
+
+  # Load policy for whitelist check
+  let policyRes = loadArchitecturePolicy()
+  if not policyRes.ok:
+    return false
+  let policy = policyRes.policy
+
+  # 1. Must be in architecture_policy.lock [generated_modules] whitelist
+  let (isWhitelisted, expectedFp) = isGeneratedModuleWhitelisted(policy, modulePath)
+  if not isWhitelisted:
+    return false
+
+  # 2. Fingerprint must match current generated source
+  if expectedFp.len > 0 and certFingerprint.len > 0:
+    if certFingerprint != expectedFp:
       return false
+  elif expectedFp.len > 0:
+    # Policy expects fingerprint but certificate has none
+    return false
 
-    true
+  true
 
-  var gradedTotal = 0.0
+proc classifyVaultCertificate(cert: JsonNode; path, status: string): tuple[
+    entryStatus: string; certStatus: CertificateStatus;
+    verifiedCount, unverifiableCount, redCount, vacuousCertCount,
+    timedOutCertCount, otherCount, pseudoVerifiedCount, z3CandidateCount,
+    pendingCount: int] {.raises: [].} =
+  result.entryStatus = status
+  result.certStatus = certPending
 
+  case status
+  of "certGreen", "verified", "certLeanVerified", "certDualVerified", "certVerifiedAxiom":
+    if isDeepVerified(cert, path):
+      result.entryStatus = "verified"
+      result.certStatus = certVerifiedAxiom
+      result.verifiedCount += 1
+    else:
+      result.entryStatus = "unverifiable"
+      result.certStatus = certPending
+      result.unverifiableCount += 1
+  of "certified_exempt":
+    if isCertifiedExempt(cert):
+      result.entryStatus = "certifiedExempt"
+      result.certStatus = certVerifiedAxiom
+      result.otherCount += 1
+    else:
+      result.entryStatus = "unverifiable"
+      result.certStatus = certPending
+      result.unverifiableCount += 1
+  of "unverifiable":
+    result.entryStatus = "unverifiable"
+    result.certStatus = certPending
+    result.unverifiableCount += 1
+  of "certRed", "red", "failed":
+    let reason = cert.getOrDefault("reason").getStr("").toLowerAscii()
+    if reason.contains("vacuous"):
+      result.entryStatus = "vacuous_contradiction"
+      result.vacuousCertCount += 1
+    elif reason.contains("timeout"):
+      result.entryStatus = "timed_out"
+      result.timedOutCertCount += 1
+    else:
+      result.entryStatus = "counter_example"
+    result.certStatus = certRed
+    result.redCount += 1
+  of "certPseudoVerified":
+    result.entryStatus = "pseudo_verified"
+    result.certStatus = certPseudoVerified
+    result.pseudoVerifiedCount += 1
+  of "certYellow", "yellow", "bounded":
+    result.entryStatus = "partially_verified"
+    result.certStatus = certYellow
+  of "certNoObligation", "no_obligation":
+    result.entryStatus = "no_obligation"
+    result.certStatus = certNoObligation
+    result.otherCount += 1
+  of "certZ3Candidate":
+    # DECISION-0630: explicit candidate bucket - previously swallowed
+    # into result.otherCount (misreported as certifiedExempt).
+    result.entryStatus = "z3_candidate"
+    result.certStatus = certZ3Candidate
+    result.z3CandidateCount += 1
+  of "pending":
+    result.entryStatus = "unattempted"
+    result.certStatus = certPending
+    result.pendingCount += 1
+  else:
+    result.otherCount += 1
+
+proc scanCertificateVaultDir(certDir: string;
+    journalPaths, journalSymbols: HashSet[string];
+    kernelScope: KernelScopeInfo): VaultHydrationScan {.raises: [].} =
+  result.entries = newJArray()
+  result.certificates = @[]
+  result.gradedTotal = 0.0
+  result.countedKernelSymbols = initHashSet[string]()
   if dirExists(certDir):
     try:
       for path in walkFiles(certDir / "*.json"):
@@ -410,73 +425,23 @@ proc hydrateProofStateFromCertificateVault*(certDir: string; repoRoot: string = 
         let nodeId = modulePath & "::" & functionName
         let label = splitFile(modulePath).name & ".nim::" & functionName
 
-        # [DEEP VERIFICATION] Determine effective status
-        var entryStatus = status
-        var certStatus = certPending
-
-        case status
-        of "certGreen", "verified", "certLeanVerified", "certDualVerified", "certVerifiedAxiom":
-          if isDeepVerified(cert, path):
-            entryStatus = "verified"
-            certStatus = certVerifiedAxiom
-            inc verifiedCount
-          else:
-            entryStatus = "unverifiable"
-            certStatus = certPending
-            inc unverifiableCount
-        of "certified_exempt":
-          if isCertifiedExempt(cert):
-            entryStatus = "certifiedExempt"
-            certStatus = certVerifiedAxiom
-            inc otherCount
-          else:
-            entryStatus = "unverifiable"
-            certStatus = certPending
-            inc unverifiableCount
-        of "unverifiable":
-          entryStatus = "unverifiable"
-          certStatus = certPending
-          inc unverifiableCount
-        of "certRed", "red", "failed":
-          let reason = cert.getOrDefault("reason").getStr("").toLowerAscii()
-          if reason.contains("vacuous"):
-            entryStatus = "vacuous_contradiction"
-            inc vacuousCertCount
-          elif reason.contains("timeout"):
-            entryStatus = "timed_out"
-            inc timedOutCertCount
-          else:
-            entryStatus = "counter_example"
-          certStatus = certRed
-          inc redCount
-        of "certPseudoVerified":
-          entryStatus = "pseudo_verified"
-          certStatus = certPseudoVerified
-          inc pseudoVerifiedCount
-        of "certYellow", "yellow", "bounded":
-          entryStatus = "partially_verified"
-          certStatus = certYellow
-        of "certNoObligation", "no_obligation":
-          entryStatus = "no_obligation"
-          certStatus = certNoObligation
-          inc otherCount
-        of "certZ3Candidate":
-          # DECISION-0630: explicit candidate bucket — previously swallowed
-          # into otherCount (misreported as certifiedExempt).
-          entryStatus = "z3_candidate"
-          certStatus = certZ3Candidate
-          inc z3CandidateCount
-        of "pending":
-          entryStatus = "unattempted"
-          certStatus = certPending
-          inc pendingCount
-        else:
-          inc otherCount
+        let cls = classifyVaultCertificate(cert, path, status)
+        let entryStatus = cls.entryStatus
+        let certStatus = cls.certStatus
+        result.verifiedCount += cls.verifiedCount
+        result.unverifiableCount += cls.unverifiableCount
+        result.redCount += cls.redCount
+        result.vacuousCertCount += cls.vacuousCertCount
+        result.timedOutCertCount += cls.timedOutCertCount
+        result.otherCount += cls.otherCount
+        result.pseudoVerifiedCount += cls.pseudoVerifiedCount
+        result.z3CandidateCount += cls.z3CandidateCount
+        result.pendingCount += cls.pendingCount
 
         # [WS-P2-A] Set-Membership kernel detection: a cert is kernel iff its
         # modulePath::functionName is a member of verification_scope.lock
         # kernel_symbols. The legacy `kernel` field is honored only when the scope
-        # is unavailable (degraded mode) — never as a per-file scan override.
+        # is unavailable (degraded mode) - never as a per-file scan override.
         # Counts are deduplicated per symbol (nodeId) so duplicate certs for the
         # same kernel symbol cannot inflate the numerator (SSOT convergence).
         let isKernel =
@@ -487,13 +452,13 @@ proc hydrateProofStateFromCertificateVault*(certDir: string; repoRoot: string = 
         if isKernel:
           case entryStatus
           of "verified":
-            if nodeId notin countedKernelSymbols:
-              countedKernelSymbols.incl(nodeId)
-              inc kernelVerifiedCount
+            if nodeId notin result.countedKernelSymbols:
+              result.countedKernelSymbols.incl(nodeId)
+              inc result.kernelVerifiedCount
           of "counter_example":
-            if nodeId notin countedKernelSymbols:
-              countedKernelSymbols.incl(nodeId)
-              inc kernelRedCount
+            if nodeId notin result.countedKernelSymbols:
+              result.countedKernelSymbols.incl(nodeId)
+              inc result.kernelRedCount
           else:
             discard
 
@@ -526,10 +491,10 @@ proc hydrateProofStateFromCertificateVault*(certDir: string; repoRoot: string = 
         if not transitionLog.isNil and transitionLog.kind == JArray:
           entry["transitionLog"] = transitionLog
 
-        entries.add(entry)
+        result.entries.add(entry)
 
         let rawInfoGain = cert.getOrDefault("informationGain").getFloat(0.0)
-        certificates.add(FunctionCertificate(
+        result.certificates.add(FunctionCertificate(
           certificatePath: FilePath(path),
           functionName: functionName,
           modulePath: FilePath(modulePath),
@@ -540,9 +505,85 @@ proc hydrateProofStateFromCertificateVault*(certDir: string; repoRoot: string = 
           informationGain: initAsiRatio(rawInfoGain).get(defaultAsiRatio())
         ))
 
-        gradedTotal += calculateGradedScore(cert, path)
+        result.gradedTotal += calculateGradedScore(cert, path)
     except CatchableError as e:
       logError("proof_state_builder", "hydrateProofStateFromCertificateVault scan failed for dir " & certDir & ": " & e.msg)
+
+proc hydrateProofStateFromCertificateVault*(certDir: string; repoRoot: string = ""): tuple[state: JsonNode; certificates: seq[FunctionCertificate]] {.raises: [].} =
+  ## Reconstruct the full proof state by scanning the certificate vault.
+  ## This is the canonical SSOT path; the transient ax_proof_state.json is only a
+  ## fast-path cache (kept for denominator fallback, never for ASI values).
+  ##
+  ## [DEEP VERIFICATION v0.7.0] Certificate file existence is necessary
+  ## but NOT sufficient. A certificate must contain actual proof artifacts:
+  ##   1. smtlib2 query exists AND matching .z3out file contains "unsat"
+  ##   2. leanCompilerVerified == true
+  ##   3. fingerprint matches current source (anti-tamper)
+  ##
+  ## [WS-P2-A Set-Membership] A certificate is classified as kernel iff
+  ## `<modulePath>::<functionName>` is a member of `data/verification_scope.lock`
+  ## `kernel_symbols` - never by the cert `kernel` field (per-file scan). repoRoot
+  ## is derived from certDir (two parent levels, canonical `.axiom/vault` layout)
+  ## unless passed explicitly by callers using the legacy stable vault.
+  var journalState = %*{
+    "summary": {
+      "verified": 0,
+      "unverifiable": 0,
+      "counterExamples": 0,
+      "vacuousContradictions": 0,
+      "timedOut": 0,
+      "pseudoVerified": 0,
+      "certifiedExempt": 0,
+      "unattempted": 0,
+      "z3Candidates": 0
+    },
+    "entries": newJArray(),
+    "certificates": @[]
+  }
+  var journalCertificates: seq[FunctionCertificate] = @[]
+  var journalPaths = initHashSet[string]()
+  var journalSymbols = initHashSet[string]()
+
+  # [WS-P2-A] Load the kernel scope ONCE per hydration. repoRoot defaults to two
+  # parent levels of certDir (canonical layout: <repoRoot>/.axiom/vault) and is
+  # overridden explicitly by callers using the legacy stable vault
+  # (<repoRoot>/src/verification/certificates). Fail-closed: unreadable/missing
+  # scope yields an empty kernel set (degraded mode -> legacy `kernel` field).
+  let effectiveRepoRoot =
+    if repoRoot.len > 0: repoRoot
+    else: certDir.parentDir.parentDir
+  var journalHydratedState = %*{}
+  var journalHydratedCertificates: seq[FunctionCertificate] = @[]
+  try:
+    (journalHydratedState, journalHydratedCertificates) = hydrateProofStateFromTrustCommitJournal(effectiveRepoRoot)
+  except CatchableError as e:
+    logError("proof_state_builder", "journal hydration failed; using empty journal state: " & e.msg)
+  journalState = journalHydratedState
+  journalCertificates = journalHydratedCertificates
+  for cert in journalCertificates:
+    journalPaths.incl(string(cert.certificatePath))
+    journalSymbols.incl(string(cert.modulePath) & "::" & cert.functionName)
+  let kernelScope = block:
+    try:
+      loadKernelScope(effectiveRepoRoot / "data" / "verification_scope.lock")
+    except CatchableError:
+      KernelScopeInfo(kernelSymbols: @[], kernelTotal: 0)
+
+  let scanState = scanCertificateVaultDir(certDir, journalPaths, journalSymbols, kernelScope)
+  var entries = scanState.entries
+  var certificates: seq[FunctionCertificate] = scanState.certificates
+  var gradedTotal = scanState.gradedTotal
+  var verifiedCount = scanState.verifiedCount
+  var unverifiableCount = scanState.unverifiableCount
+  var pendingCount = scanState.pendingCount
+  var redCount = scanState.redCount
+  var otherCount = scanState.otherCount
+  var kernelVerifiedCount = scanState.kernelVerifiedCount
+  var kernelRedCount = scanState.kernelRedCount
+  var vacuousCertCount = scanState.vacuousCertCount
+  var timedOutCertCount = scanState.timedOutCertCount
+  var pseudoVerifiedCount = scanState.pseudoVerifiedCount
+  var z3CandidateCount = scanState.z3CandidateCount
 
   var journalSummary = journalState.getOrDefault("summary")
   if journalSummary.isNil or journalSummary.kind != JObject:

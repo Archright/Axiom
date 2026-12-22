@@ -1932,6 +1932,88 @@ func trustSurfaceOutcome(F: AdmissionFacts): Option[MergeAdmissionOutcome] {.rai
       reasonCode: "TRUST_SURFACE_MODIFIED"))
   none(MergeAdmissionOutcome)
 
+func layerAdmissibilityOutcome(F: AdmissionFacts):
+    tuple[denied: bool; outcome: MergeAdmissionOutcome] {.raises: [].} =
+  result.denied = false
+  if F.layerAdmissibility.isSome:
+    let L = F.layerAdmissibility.get
+    if L.status == lasUnknown:
+      result.denied = true
+      result.outcome = MergeAdmissionOutcome(
+        result: mergeAborted,
+        reason: "RL-14.4 (M-41) layer admissibility UNKNOWN: " & L.note &
+          " — the PR introduces no provably-approved forbidden-layer import set (fail-closed)",
+        reasonCode: "LAYER_ADMISSIBILITY_UNKNOWN")
+      return
+    if L.status == lasFail:
+      if L.violations.len == 0:
+        result.denied = true
+        result.outcome = MergeAdmissionOutcome(
+          result: mergeAborted,
+          reason: "RL-14.4 (M-41) layer admissibility FAIL with no cited violation — inconsistent fact (fail-closed)",
+          reasonCode: "LAYER_ADMISSIBILITY_UNKNOWN")
+        return
+      let cited = firstLayerViolation(L)
+      # case-converted: cited.verdict
+      if cited.verdict == livRejected:
+        result.denied = true
+        result.outcome = MergeAdmissionOutcome(
+          result: mergeAborted,
+          reason: "RL-14.4 (M-41) layer violation: " & cited.file & ":" & $cited.line &
+            " imports '" & cited.target & "' -> '" & cited.normalizedTarget &
+            "' — forbidden layer from domain, no approved (source, target) pair covers it" &
+            " — merge blocked (" & $L.violations.len & " violation(s); full list in layerAdmissibility.violations)",
+          reasonCode: "LAYER_FORBIDDEN_IMPORT")
+        return
+      elif cited.verdict == livUnparsed:
+        result.denied = true
+        result.outcome = MergeAdmissionOutcome(
+          result: mergeAborted,
+          reason: "RL-14.4 (M-41) unparseable import: " & cited.file & ":" & $cited.line &
+            " '" & cited.target & "' resolves to no canonical target (normalization contract rule 10)" &
+            " — merge blocked, fail-closed (" & $L.violations.len &
+            " violation(s); full list in layerAdmissibility.violations)",
+          reasonCode: "LAYER_IMPORT_UNPARSED")
+        return
+
+func candidateBindingOutcome(V: VerificationRecord):
+    tuple[denied: bool; outcome: MergeAdmissionOutcome] {.raises: [].} =
+  result.denied = false
+  if V.candidate.isSome:
+    let C = V.candidate.get
+    if not C.bindingVerified:
+      let treeHint = if C.candidateTreeDigest.len >= 8:
+        C.candidateTreeDigest[0 .. 7]
+      else:
+        C.candidateTreeDigest
+      result.denied = true
+      result.outcome = MergeAdmissionOutcome(
+        result: mergeAborted,
+        reason: "candidate " & treeHint & " run↔identity binding not verified — fail-closed",
+        reasonCode: "BINDING_MISMATCH")
+      return
+
+func rotationQualificationOutcome(F: AdmissionFacts):
+    tuple[denied: bool; outcome: MergeAdmissionOutcome] {.raises: [].} =
+  result.denied = false
+  if F.rotation.isNone:
+    result.denied = true
+    result.outcome = MergeAdmissionOutcome(
+      result: mergeAborted,
+      reason: "rotation qualification UNSPECIFIED — closure inputs absent (derived-closure " &
+        "artifact not supplied), the closure adjudication did not run — " &
+        "informational absence never reads as clean (missing ≠ valid empty, fail-closed)",
+      reasonCode: "ROT_UNSPECIFIED")
+    return
+  if F.rotation.get.qualification == rqNone:
+    let rot = F.rotation.get
+    result.denied = true
+    result.outcome = MergeAdmissionOutcome(
+      result: mergeAborted,
+      reason: rot.reason,
+      reasonCode: rot.reasonCode)
+    return
+
 func MergeAdmissible*(V: VerificationRecord; mainSha: string): MergeAdmissionOutcome {.raises: [].} =
   # Pass −1 — admission facts must be PRESENT. None = never collected = deny.
   if V.admission.isNone:
@@ -2022,53 +2104,16 @@ func MergeAdmissible*(V: VerificationRecord; mainSha: string): MergeAdmissionOut
   # fail-closed; None (a legacy record predating M-41) skips — the single
   # production collection path always binds the fact and binds UNKNOWN, never
   # None, on collection failure.
-  if F.layerAdmissibility.isSome:
-    let L = F.layerAdmissibility.get
-    if L.status == lasUnknown:
-      return MergeAdmissionOutcome(
-        result: mergeAborted,
-        reason: "RL-14.4 (M-41) layer admissibility UNKNOWN: " & L.note &
-          " — the PR introduces no provably-approved forbidden-layer import set (fail-closed)",
-        reasonCode: "LAYER_ADMISSIBILITY_UNKNOWN")
-    if L.status == lasFail:
-      if L.violations.len == 0:
-        return MergeAdmissionOutcome(
-          result: mergeAborted,
-          reason: "RL-14.4 (M-41) layer admissibility FAIL with no cited violation — inconsistent fact (fail-closed)",
-          reasonCode: "LAYER_ADMISSIBILITY_UNKNOWN")
-      let cited = firstLayerViolation(L)
-      # case-converted: cited.verdict
-      if cited.verdict == livRejected:
-        return MergeAdmissionOutcome(
-          result: mergeAborted,
-          reason: "RL-14.4 (M-41) layer violation: " & cited.file & ":" & $cited.line &
-            " imports '" & cited.target & "' -> '" & cited.normalizedTarget &
-            "' — forbidden layer from domain, no approved (source, target) pair covers it" &
-            " — merge blocked (" & $L.violations.len & " violation(s); full list in layerAdmissibility.violations)",
-          reasonCode: "LAYER_FORBIDDEN_IMPORT")
-      elif cited.verdict == livUnparsed:
-        return MergeAdmissionOutcome(
-          result: mergeAborted,
-          reason: "RL-14.4 (M-41) unparseable import: " & cited.file & ":" & $cited.line &
-            " '" & cited.target & "' resolves to no canonical target (normalization contract rule 10)" &
-            " — merge blocked, fail-closed (" & $L.violations.len &
-            " violation(s); full list in layerAdmissibility.violations)",
-          reasonCode: "LAYER_IMPORT_UNPARSED")
+  let layerCheck = layerAdmissibilityOutcome(F)
+  if layerCheck.denied:
+    return layerCheck.outcome
 
   # Pass 2.95 — candidate binding (ADR-0020 §2b): when the subject is a
   # speculative candidate, the run↔identity binding must have been verified at
   # the I/O boundary; an unbound candidate never admits (missing ≠ valid empty).
-  if V.candidate.isSome:
-    let C = V.candidate.get
-    if not C.bindingVerified:
-      let treeHint = if C.candidateTreeDigest.len >= 8:
-        C.candidateTreeDigest[0 .. 7]
-      else:
-        C.candidateTreeDigest
-      return MergeAdmissionOutcome(
-        result: mergeAborted,
-        reason: "candidate " & treeHint & " run↔identity binding not verified — fail-closed",
-        reasonCode: "BINDING_MISMATCH")
+  let candidateCheck = candidateBindingOutcome(V)
+  if candidateCheck.denied:
+    return candidateCheck.outcome
 
   # Pass 2.96 — certificate continuity (certification-continuity Phase 5,
   # contract §5 INV-1): when a subject-continuity certificate is bound to this
@@ -2190,19 +2235,9 @@ func MergeAdmissible*(V: VerificationRecord; mainSha: string): MergeAdmissionOut
   # loss fails closed here rather than admitting unevaluated. The pure
   # adjudication itself is computed at the I/O boundary (file/env reads there,
   # never in the predicate).
-  if F.rotation.isNone:
-    return MergeAdmissionOutcome(
-      result: mergeAborted,
-      reason: "rotation qualification UNSPECIFIED — closure inputs absent (derived-closure " &
-        "artifact not supplied), the closure adjudication did not run — " &
-        "informational absence never reads as clean (missing ≠ valid empty, fail-closed)",
-      reasonCode: "ROT_UNSPECIFIED")
-  if F.rotation.get.qualification == rqNone:
-    let rot = F.rotation.get
-    return MergeAdmissionOutcome(
-      result: mergeAborted,
-      reason: rot.reason,
-      reasonCode: rot.reasonCode)
+  let rotationCheck = rotationQualificationOutcome(F)
+  if rotationCheck.denied:
+    return rotationCheck.outcome
 
   # Final GO — all product passes cleared, base freshness included (Pass 0).
   # The base binding is provenance identity; landing-path freshness
