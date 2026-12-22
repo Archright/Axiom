@@ -232,6 +232,147 @@ proc writeParallelCertificate(
     result.path = vaultDir / (ci.irHash & ".json")
     reclassifyCertNoObligation(res.nodeReport, vaultDir, ci.irHash)
 
+func applyParallelPreSieveStage(
+    item: SorterWorkItem; matchingReq: OrchestrationProofRequest;
+    parts: NodeIdParts; nodeIdStr: string; sieveResult: PreSieveStageResult;
+    ctx: ptr ParallelNodeContext; res: var ParallelNodeResult): bool =
+  let isDisproved = nodeIdStr in ctx[].disprovedNodes
+  let preSieveDecision = decidePreSieveNode(
+    sieveResult.sieveVerdict, ctx.blockThreshold, isDisproved, isDisproved)
+  # case-converted: preSieveDecision
+  if preSieveDecision == psndPreSieved:
+    res.nodeReport = OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: orchestrationPreSievedUnverifiable,
+      evidenceLogJson: $(%*{
+        "status": "PRE-SIEVED",
+        "blocked": sieveResult.sieveVerdict.blocked,
+        "score": sieveResult.sieveVerdict.probabilityScore,
+        "reason": sieveResult.sieveVerdict.reason,
+        "appliedRules": sieveResult.sieveVerdict.appliedRules.len,
+        "derivation": derivationToJson(sieveResult.sieveVerdict.derivation),
+        "ioAxiomCount": ctx.ioAxiomCount
+      })
+    )
+    # S3: Capture refactoring trigger for PRE-SIEVED nodes
+    res.refactorTrigger = sieveVerdictToRefactorTask(
+      item.nodeId, parts.modulePath, parts.functionName,
+      matchingReq.sourceCode, sieveResult.sieveVerdict)
+    res.hasRefactorTrigger = true
+    return true
+  elif preSieveDecision == psndDisproofTerminal:
+    ## P4 disproof carve-out - parallel mirror of the sequential stage-2
+    ## vsDisproved terminal: a fatal structural block must not swallow a
+    ## P4-promoted, replay-confirmed disproof of an adopted claim (the
+    ## vsDisproved terminal is the only path that marks a node failed, so a
+    ## PRE-SIEVED report here would make the disproof invisible to the exit
+    ## rule). The report mirrors the sequential mapping of that terminal
+    ## (verified=false, osrNone -> orchestrationProofFailed, "UAP failed");
+    ## no cert, no uapResult, no summary, no refactor trigger - the carved-out
+    ## node is a verification failure, not a PRE-SIEVED one. Fail-closed:
+    ## only vsDisproved carves out; demotions keep the pre-sieve verdict.
+    res.nodeReport = OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: orchestrationProofFailed,
+      evidenceLogJson: "UAP failed"
+    )
+    return true
+  elif preSieveDecision == psndProceed:
+    ## VS-1: claim-scoped IR disproof terminal for ADMITTED (non-blocked)
+    ## nodes - consumed BEFORE budget/spacer/UAP. `isDisproved` is the SAME
+    ## claim-scoped status == vsDisproved membership the decision above
+    ## consumed, so an admitted node whose claim is REFUTED terminates here
+    ## exactly as the sequential path terminates it at its stage-2 vsDisproved
+    ## check (loop_driver: verified=false, osrNone -> orchestrationProofFailed,
+    ## "UAP failed"). Without this terminal a refuted claim fell through to
+    ## the solver region and could return orchestrationVerified with a
+    ## certificate while the sequential lane failed the same node. No cert,
+    ## no uapResult, no summary; the P6 attempt accounting stays keyed to the
+    ## merged decision - this node's generated obligations ARE attempted,
+    ## exactly as the sequential driver counts them before its early exits.
+    if isDisproved:
+      res.nodeReport = OrchestrationNodeReport(
+        nodeId: item.nodeId,
+        status: orchestrationProofFailed,
+        evidenceLogJson: "UAP failed"
+      )
+      return true
+  false
+
+func applyParallelSpacerBypass(
+    item: SorterWorkItem; uapReq: UniversalPipelineRequest;
+    spacerResult: SpacerBypassResult; res: var ParallelNodeResult) =
+  res.uapResult = spacerResult.output
+  res.hasUapResult = true
+  res.breakerWeight = 0
+  # P3b: Spacer/CHC is a proof producer. Only a Lean kernel-accepted result
+  # is orchestrationVerified; Z3/CHC-only evidence is a candidate, not
+  # kernel-verified. Spacer never invokes the Lean kernel, so this is
+  # always candidate.
+  res.nodeReport = OrchestrationNodeReport(
+    nodeId: item.nodeId,
+    status: orchestrationInductiveValid,
+    assuranceTier: "z3-verified",
+    tierResolution: "resolved",
+    evidenceLogJson: "spacer_bypass: " & spacerResult.invariantSource
+  )
+  res.summary = spacerResult.summary
+  res.hasSummary = true
+  res.certInput = FinalReportCertInput(
+    status: orchestrationInductiveValid,
+    modulePath: uapReq.modulePath,
+    functionName: uapReq.functionName,
+    sourceCode: uapReq.sourceCode,
+    kernelVerified: false,
+    smtlib2: "",
+    solverStatus: spacerResult.output.smtTrack.solverStatus,
+    vacuityProven: false,
+    irHash: sha256Hex(uapReq.modulePath & uapReq.functionName & uapReq.sourceCode),
+    leanProposition: ""
+  )
+  res.hasCertInput = true
+
+func applyParallelUapOutcome(
+    item: SorterWorkItem; uapReq: UniversalPipelineRequest;
+    nodeTf: string; uapOutcome: pipeline_state_types.VerificationOutcome;
+    res: var ParallelNodeResult) =
+  if uapOutcome.exitKind == pekSuccess:
+    let uapOutput = uapOutcome.result
+    # Circuit breaker weight
+    if uapOutput.provenLayer in {plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge, plkUnknown}:
+      res.breakerWeight = 0
+    else:
+      res.breakerWeight = 1
+    res.uapResult = uapOutput
+    res.hasUapResult = true
+
+    # Build summary
+    res.summary = FunctionVerificationSummary(
+      functionName: uapReq.functionName,
+      modulePath: uapReq.modulePath,
+      preConditions: uapReq.preConditions,
+      postConditions: uapReq.postConditions,
+      invariant: uapOutput.activeInvariant,
+      provenLayer: uapOutput.provenLayer,
+      checksum: nodeTf,
+      complexityClass: buapClassifySourceComplexity(uapReq.sourceCode, uapReq.functionName),
+      vacuityProven: uapOutput.leanTrack.vacuityProven,
+      vkdFixed4: ""
+    )
+    res.hasSummary = true
+
+    # Stage 9: Build final report
+    let reportResult = buildFinalNodeReport(item.nodeId, uapReq, uapOutput)
+    res.nodeReport = reportResult.report
+    res.certInput = reportResult.certInput
+    res.hasCertInput = true
+  elif uapOutcome.exitKind == pekFailure:
+    res.nodeReport = OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: orchestrationProofFailed,
+      evidenceLogJson: uapOutcome.failureMessage
+    )
+
 proc processOneNodeParallelBody(
   item: SorterWorkItem;
   nodeTf: string;
@@ -317,67 +458,9 @@ proc processOneNodeParallelBody(
   # carve-out. `disprovedNodes` membership is the claim-scoped
   # status == vsDisproved verdict (funcName presence implied by derivation),
   # so the worker needs no IR payloads beyond this set.
-  let isDisproved = nodeIdStr in ctx[].disprovedNodes
-  let preSieveDecision = decidePreSieveNode(
-    sieveResult.sieveVerdict, ctx.blockThreshold, isDisproved, isDisproved)
-  # case-converted: preSieveDecision
-  if preSieveDecision == psndPreSieved:
-    res.nodeReport = OrchestrationNodeReport(
-      nodeId: item.nodeId,
-      status: orchestrationPreSievedUnverifiable,
-      evidenceLogJson: $(%*{
-        "status": "PRE-SIEVED",
-        "blocked": sieveResult.sieveVerdict.blocked,
-        "score": sieveResult.sieveVerdict.probabilityScore,
-        "reason": sieveResult.sieveVerdict.reason,
-        "appliedRules": sieveResult.sieveVerdict.appliedRules.len,
-        "derivation": derivationToJson(sieveResult.sieveVerdict.derivation),
-        "ioAxiomCount": ctx.ioAxiomCount
-      })
-    )
-    # S3: Capture refactoring trigger for PRE-SIEVED nodes
-    res.refactorTrigger = sieveVerdictToRefactorTask(
-      item.nodeId, parts.modulePath, parts.functionName,
-      matchingReq.sourceCode, sieveResult.sieveVerdict)
-    res.hasRefactorTrigger = true
+  if applyParallelPreSieveStage(item, matchingReq, parts, nodeIdStr,
+      sieveResult, ctx, res):
     return
-  elif preSieveDecision == psndDisproofTerminal:
-    ## P4 disproof carve-out — parallel mirror of the sequential stage-2
-    ## vsDisproved terminal: a fatal structural block must not swallow a
-    ## P4-promoted, replay-confirmed disproof of an adopted claim (the
-    ## vsDisproved terminal is the only path that marks a node failed, so a
-    ## PRE-SIEVED report here would make the disproof invisible to the exit
-    ## rule). The report mirrors the sequential mapping of that terminal
-    ## (verified=false, osrNone → orchestrationProofFailed, "UAP failed");
-    ## no cert, no uapResult, no summary, no refactor trigger — the carved-out
-    ## node is a verification failure, not a PRE-SIEVED one. Fail-closed:
-    ## only vsDisproved carves out; demotions keep the pre-sieve verdict.
-    res.nodeReport = OrchestrationNodeReport(
-      nodeId: item.nodeId,
-      status: orchestrationProofFailed,
-      evidenceLogJson: "UAP failed"
-    )
-    return
-  elif preSieveDecision == psndProceed:
-    ## VS-1: claim-scoped IR disproof terminal for ADMITTED (non-blocked)
-    ## nodes — consumed BEFORE budget/spacer/UAP. `isDisproved` is the SAME
-    ## claim-scoped status == vsDisproved membership the decision above
-    ## consumed, so an admitted node whose claim is REFUTED terminates here
-    ## exactly as the sequential path terminates it at its stage-2 vsDisproved
-    ## check (loop_driver: verified=false, osrNone → orchestrationProofFailed,
-    ## "UAP failed"). Without this terminal a refuted claim fell through to
-    ## the solver region and could return orchestrationVerified with a
-    ## certificate while the sequential lane failed the same node. No cert,
-    ## no uapResult, no summary; the P6 attempt accounting stays keyed to the
-    ## merged decision — this node's generated obligations ARE attempted,
-    ## exactly as the sequential driver counts them before its early exits.
-    if isDisproved:
-      res.nodeReport = OrchestrationNodeReport(
-        nodeId: item.nodeId,
-        status: orchestrationProofFailed,
-        evidenceLogJson: "UAP failed"
-      )
-      return
     # else: fall through to obligation synthesis + execution (stages 6-9)
 
   # Stage 6: Build UAP request with dependency pre-conditions
@@ -435,36 +518,8 @@ proc processOneNodeParallelBody(
   # Stage 8: Spacer CHC bypass
   let spacerResult = trySpacerBypass(uapReq, matchingReq, nodeIdStr, nodeTf)
   if spacerResult.bypassed:
-    res.uapResult = spacerResult.output
-    res.hasUapResult = true
-    res.breakerWeight = 0
-    # P3b: Spacer/CHC is a proof producer. Only a Lean kernel-accepted result
-    # is orchestrationVerified; Z3/CHC-only evidence is a candidate, not
-    # kernel-verified. Spacer never invokes the Lean kernel, so this is
-    # always candidate.
-    res.nodeReport = OrchestrationNodeReport(
-      nodeId: item.nodeId,
-      status: orchestrationInductiveValid,
-      assuranceTier: "z3-verified",
-      tierResolution: "resolved",
-      evidenceLogJson: "spacer_bypass: " & spacerResult.invariantSource
-    )
-    res.summary = spacerResult.summary
-    res.hasSummary = true
+    applyParallelSpacerBypass(item, uapReq, spacerResult, res)
     res.solverMs = (getMonoTime().ticks - nodeStartMono) div 1_000_000
-    res.certInput = FinalReportCertInput(
-      status: orchestrationInductiveValid,
-      modulePath: uapReq.modulePath,
-      functionName: uapReq.functionName,
-      sourceCode: uapReq.sourceCode,
-      kernelVerified: false,
-      smtlib2: "",
-      solverStatus: spacerResult.output.smtTrack.solverStatus,
-      vacuityProven: false,
-      irHash: sha256Hex(uapReq.modulePath & uapReq.functionName & uapReq.sourceCode),
-      leanProposition: ""
-    )
-    res.hasCertInput = true
     return
 
   # Run UAP pipeline
@@ -478,42 +533,8 @@ proc processOneNodeParallelBody(
     )
     return
   # case-converted: uapOutcome.exitKind
-  if uapOutcome.exitKind == pekSuccess:
-    let uapOutput = uapOutcome.result
-    # Circuit breaker weight
-    if uapOutput.provenLayer in {plkL1Bmc, plkL2Cegar, plkL2Pdr, plkL3Scribe, plkL4Judge, plkUnknown}:
-      res.breakerWeight = 0
-    else:
-      res.breakerWeight = 1
-    res.uapResult = uapOutput
-    res.hasUapResult = true
+  applyParallelUapOutcome(item, uapReq, nodeTf, uapOutcome, res)
 
-    # Build summary
-    res.summary = FunctionVerificationSummary(
-      functionName: uapReq.functionName,
-      modulePath: uapReq.modulePath,
-      preConditions: uapReq.preConditions,
-      postConditions: uapReq.postConditions,
-      invariant: uapOutput.activeInvariant,
-      provenLayer: uapOutput.provenLayer,
-      checksum: nodeTf,
-      complexityClass: buapClassifySourceComplexity(uapReq.sourceCode, uapReq.functionName),
-      vacuityProven: uapOutput.leanTrack.vacuityProven,
-      vkdFixed4: ""
-    )
-    res.hasSummary = true
-
-    # Stage 9: Build final report
-    let reportResult = buildFinalNodeReport(item.nodeId, uapReq, uapOutput)
-    res.nodeReport = reportResult.report
-    res.certInput = reportResult.certInput
-    res.hasCertInput = true
-  elif uapOutcome.exitKind == pekFailure:
-    res.nodeReport = OrchestrationNodeReport(
-      nodeId: item.nodeId,
-      status: orchestrationProofFailed,
-      evidenceLogJson: uapOutcome.failureMessage
-    )
 
 ## Worker proc for the depth-level parallel scheduler.  Runs on a dedicated
 ## thread via createThread.  Each worker processes its strided slice of
@@ -573,37 +594,10 @@ proc reclassifyCertNoObligation*(
 ## depth level concurrently via createThread workers + a shared Channel.
 ## Results are merged deterministically (sorted by node order) into the shared
 ## report.  Falls back to a sequential loop when workerCount <= 1.
-proc runParallelDepthBatchUap*(
-  state: var SorterState;
-  report: var OrchestrationReport;
-  uapResults: var Table[string, UniversalPipelineResult];
-  depthItems: seq[SorterWorkItem];
-  obligationBearingNodes: HashSet[string];
-  disprovedNodes: HashSet[string];              ## VS-1: P4 confirmed-disproof nodes
-  obligationAttemptCounts: Table[string, int];  ## VS-1: per-node ogrGenerated counts
-  requests: seq[OrchestrationProofRequest];
-  vaultDir: string;
-  topologyAnalysis: TopologyAnalysis;
-  maxRounds: int;
-  budget: var ProofBudget;
-  ogrAttemptedCount: var int;                   ## VS-1: P6 attempt-accounting mirror
-  leanstralFailureStreak: var int;
-  circuitBroken: var bool;
-  circuitBreakerThreshold: int;
-  tfSourceCache: var Table[string, string];
-  tfMemo: var Table[string, string];
-  ioAxiomCount: int;
-  blockThreshold: float;                        ## VS-1: relaxed pre-sieve threshold
-  workerCount: int;
-  progressSink: BatchUapProgressSink;
-  collectedRefactorTasks: var seq[RefactorTask];
-  workUnitIdentities: Table[string, WorkUnitIdentity];
-  reuseContext: ReuseVerificationContext;
-  onWritten: CertificateWriteObserver = nil
-): bool {.raises: [CatchableError].} =  ## returns true to continue, false if depth failed
-  # Build request lookup table for O(1) access
-  let requestMap = buildRequestMap(requests)
-
+func filterParallelDepthPendingItems(
+    report: var OrchestrationReport; depthItems: seq[SorterWorkItem];
+    requests: seq[OrchestrationProofRequest];
+    requestMap: Table[SorterNodeId, OrchestrationProofRequest]): seq[SorterWorkItem] {.raises: [].} =
   # Filter items: skip already-verified, check budget, find requests
   # Build HashSet once for O(1) "already verified" lookups (was O(N²))
   var verifiedIds: HashSet[string]
@@ -629,17 +623,19 @@ proc runParallelDepthBatchUap*(
     pendingItems.add(item)
 
   if pendingItems.len == 0:
-    return true  # nothing to do
+    return @[]
 
-  # W3-F: Pre-compute transitive fingerprints sequentially (index-aligned).
-  # Fingerprints are computed once on the main thread — the shared state, Table,
-  # and string caches are NOT handed to workers. Only the flat fingerprint array
-  # plus the read-only context are shared across threads under --mm:arc --threads:on.
-  var nodeTfSeq = newSeq[string](pendingItems.len)
-  for idx in 0..<pendingItems.len:
-    nodeTfSeq[idx] = computeTransitiveFingerprintWithCaches(
-      state, sorterNodeIdString(pendingItems[idx].nodeId), tfSourceCache, tfMemo, engineSalt="")
+  pendingItems
 
+proc buildParallelNodeContext(
+    state: var SorterState; requests: seq[OrchestrationProofRequest];
+    requestMap: Table[SorterNodeId, OrchestrationProofRequest];
+    vaultDir: string; topologyAnalysis: TopologyAnalysis; maxRounds: int;
+    tfSourceCache: var Table[string, string]; ioAxiomCount: int;
+    workUnitIdentities: Table[string, WorkUnitIdentity];
+    reuseContext: ReuseVerificationContext;
+    obligationBearingNodes, disprovedNodes: HashSet[string];
+    blockThreshold: float): ParallelNodeContext =
   # Create local context for sequential processing
   var ctx = ParallelNodeContext()
   ctx.state = state
@@ -664,10 +660,12 @@ proc runParallelDepthBatchUap*(
   ctx.obligationBearingNodes = obligationBearingNodes
   ctx.disprovedNodes = disprovedNodes
   ctx.blockThreshold = blockThreshold
+  ctx
 
-  # ── Compute per-node results (parallel or sequential fallback) ────────
+proc executeParallelDepthNodes(
+    pendingItems: seq[SorterWorkItem]; nodeTfSeq: seq[string];
+    ctx: ptr ParallelNodeContext; workerCount: int): seq[ParallelNodeResult] =
   var results = newSeq[ParallelNodeResult](pendingItems.len)
-
   if workerCount > 1 and pendingItems.len > 1:
     # Parallel path: createThread + shared Channel acting as a reorder buffer.
     # The Channel is allocated on the shared heap and passed to workers by ptr,
@@ -694,7 +692,7 @@ proc runParallelDepthBatchUap*(
         workerCount: workerCount,
         items: addr pendingItems,
         nodeTfs: addr nodeTfSeq,
-        ctx: addr ctx,
+        ctx: ctx,
         resChan: channelPtr
       )
       createThread(threads[slot], depthWorker, workerArgs[slot])
@@ -713,15 +711,26 @@ proc runParallelDepthBatchUap*(
       let nodeTf = nodeTfSeq[idx]
       {.cast(raises: []).}:
         try:
-          processOneNodeParallelBody(item, nodeTf, addr ctx, results[idx])
+          processOneNodeParallelBody(item, nodeTf, ctx, results[idx])
         except CatchableError:
           results[idx].nodeReport = OrchestrationNodeReport(
             nodeId: item.nodeId,
             status: orchestrationProofFailed,
             evidenceLogJson: "sequential worker exception: " & getCurrentExceptionMsg()
           )
+  results
 
-  # ── Main-thread merge (deterministic order; cert writes + report merge) ──
+proc mergeParallelDepthResults(
+    pendingItems: seq[SorterWorkItem]; results: var seq[ParallelNodeResult];
+    vaultDir: string; workUnitIdentities: Table[string, WorkUnitIdentity];
+    onWritten: CertificateWriteObserver; progressSink: BatchUapProgressSink;
+    obligationAttemptCounts: Table[string, int];
+    report: var OrchestrationReport;
+    uapResults: var Table[string, UniversalPipelineResult];
+    budget: var ProofBudget; ogrAttemptedCount: var int;
+    leanstralFailureStreak: var int; circuitBroken: var bool;
+    circuitBreakerThreshold: int;
+    collectedRefactorTasks: var seq[RefactorTask]) =
   for idx in 0..<pendingItems.len:
     let item = pendingItems[idx]
 
@@ -820,4 +829,52 @@ proc runParallelDepthBatchUap*(
     if circuitBroken:
       break
 
+
+proc runParallelDepthBatchUap*(
+  state: var SorterState;
+  report: var OrchestrationReport;
+  uapResults: var Table[string, UniversalPipelineResult];
+  depthItems: seq[SorterWorkItem];
+  obligationBearingNodes: HashSet[string];
+  disprovedNodes: HashSet[string];              ## VS-1: P4 confirmed-disproof nodes
+  obligationAttemptCounts: Table[string, int];  ## VS-1: per-node ogrGenerated counts
+  requests: seq[OrchestrationProofRequest];
+  vaultDir: string;
+  topologyAnalysis: TopologyAnalysis;
+  maxRounds: int;
+  budget: var ProofBudget;
+  ogrAttemptedCount: var int;                   ## VS-1: P6 attempt-accounting mirror
+  leanstralFailureStreak: var int;
+  circuitBroken: var bool;
+  circuitBreakerThreshold: int;
+  tfSourceCache: var Table[string, string];
+  tfMemo: var Table[string, string];
+  ioAxiomCount: int;
+  blockThreshold: float;                        ## VS-1: relaxed pre-sieve threshold
+  workerCount: int;
+  progressSink: BatchUapProgressSink;
+  collectedRefactorTasks: var seq[RefactorTask];
+  workUnitIdentities: Table[string, WorkUnitIdentity];
+  reuseContext: ReuseVerificationContext;
+  onWritten: CertificateWriteObserver = nil
+): bool {.raises: [CatchableError].} =  ## returns true to continue, false if depth failed
+  # Build request lookup table for O(1) access
+  let requestMap = buildRequestMap(requests)
+  var pendingItems = filterParallelDepthPendingItems(
+    report, depthItems, requests, requestMap)
+  if pendingItems.len == 0:
+    return true  # nothing to do
+  var nodeTfSeq = newSeq[string](pendingItems.len)
+  for idx in 0..<pendingItems.len:
+    nodeTfSeq[idx] = computeTransitiveFingerprintWithCaches(
+      state, sorterNodeIdString(pendingItems[idx].nodeId), tfSourceCache, tfMemo, engineSalt="")
+  var ctx = buildParallelNodeContext(state, requests, requestMap, vaultDir,
+    topologyAnalysis, maxRounds, tfSourceCache, ioAxiomCount,
+    workUnitIdentities, reuseContext, obligationBearingNodes, disprovedNodes,
+    blockThreshold)
+  var results = executeParallelDepthNodes(pendingItems, nodeTfSeq, addr ctx, workerCount)
+  mergeParallelDepthResults(pendingItems, results, vaultDir, workUnitIdentities,
+    onWritten, progressSink, obligationAttemptCounts, report, uapResults,
+    budget, ogrAttemptedCount, leanstralFailureStreak, circuitBroken,
+    circuitBreakerThreshold, collectedRefactorTasks)
   true  # continue to next depth

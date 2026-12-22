@@ -866,6 +866,43 @@ func dedupeSortedAnomalies(anomalies: seq[string]): seq[string] {.raises: [].} =
     if result.len == 0 or result[^1] != a:
       result.add(a)
 
+func runAccountingDerivations(): seq[string] {.raises: [].} =
+  result.add("RequirementDecision is derived from the eligibility/OGR basis only " &
+    "(canonical OGR authority — backends do not decide obligation existence); " &
+    "units without a basis are UNRESOLVED, never NOT_REQUIRED")
+  result.add("VerificationOutcome is defined only for REQUIRED units; " &
+    "runtime status verified → SATISFIED, inductive_valid solver candidate → PENDING (attempted/unverified), " &
+    "failed/timeout → UNSATISFIED, no_obligation/not_verifiable/pre_sieved/blocked/skipped/vacuous/absent → PENDING; " &
+    "cacheHit=true rows are SATISFIED (REUSED) only when the replay record passes the " &
+    "5-condition re-verification (subject fingerprint, execution-bundle fingerprint, " &
+    "execution-config digest, artifact content digest, toolchain identity) against the " &
+    "current context — otherwise fail-closed PENDING (Plan 1, REUSED basis)")
+  result.add("Consistency: CONTESTED iff canonical OGR REQUIRED ∧ runtime no_obligation " &
+    "report (deterministic mapping); other runtime verdicts default to CONSISTENT")
+  result.add("ExecutionEvidence ATTEMPTED iff the unit has a per-wave fresh-invocation " &
+    "verdict record; cache-hit rows carry no fresh invocation → NOT_ATTEMPTED (DEBT#459); " &
+    "units never processed by the runtime are NOT_ATTEMPTED")
+  result.add("SatisfactionSource: SATISFIED + invocation witness → FRESH; " &
+    "SATISFIED + verified reuse (5-condition basis) → REUSED; NOT_REQUIRED (no obligation) → " &
+    "PRE_SIEVED; else NONE")
+  result.add("proofFailedCount = distinct REQUIRED units merged UNSATISFIED with a " &
+    "genuine proof-attempt failure (status=failed); timeoutUnsatCount = distinct REQUIRED " &
+    "units merged UNSATISFIED with only timeout rows — the timeout→UNSATISFIED aggregation " &
+    "is preserved as the raw fact; the split lets VDA separate FAIL (proof-level) from " &
+    "INCONCLUSIVE (timeout) without rewriting timeout semantics")
+  result.add("freshExecutionCount = |FreshExecutionObservedSet| = distinct units with " &
+    "evidenceSource=terminal_verdict_proxy (a runtime verdict proxying a genuine solver/proof " &
+    "invocation; cache hits excluded). Evidence hierarchy: dispatch-only < terminal-verdict-proxy " &
+    "< solver-observed < invocation-witness; invocation-witness emission is an X2 entry condition. " &
+    "It is NOT obligationAttemptedCount (obligation-WEIGHTED — loop_driver.nim:934 adds the node's " &
+    "whole obligationCount — and never incremented on the parallel path) — DEBT#458")
+  result.add("executedCount = units with a runtime verdict record; cache-hit rows are " &
+    "verdict records with NOT_ATTEMPTED evidence, so executedCount = attemptedCount + " &
+    "cache-hit-reused rows (DEBT#459)")
+  result.add("RunVerdict/basis (INV-X1 inversion): run_accounting preserves raw state — " &
+    "planComplete/executionComplete/verificationComplete are RAW projections; the run-level " &
+    "verdict/basis are decided EXCLUSIVELY by verification_decision_authority.evaluateRunOutcome.")
+
 func reduceRunAccounting*(
   waves: seq[JsonNode];
   eligibility: JsonNode;
@@ -874,7 +911,6 @@ func reduceRunAccounting*(
   ## Component-wise, per-unit-keyed merge across waves. All joins are
   ## associative * commutative * idempotent => wave ordering cannot affect the
   ## result (permutation-invariant, byte-identical JSON).
-  var derivations: seq[string] = @[]
   let universe = collectRunUnitIds(waves, eligibility)
   let unitIds = universe.unitIds
   let unitSet = universe.unitSet
@@ -1035,42 +1071,7 @@ func reduceRunAccounting*(
   result.runOutcome = projectRawCompleteness(result)
 
   # Derivations (documented in the artifact under "derivations").
-  derivations.add("RequirementDecision is derived from the eligibility/OGR basis only " &
-    "(canonical OGR authority — backends do not decide obligation existence); " &
-    "units without a basis are UNRESOLVED, never NOT_REQUIRED")
-  derivations.add("VerificationOutcome is defined only for REQUIRED units; " &
-    "runtime status verified → SATISFIED, inductive_valid solver candidate → PENDING (attempted/unverified), " &
-    "failed/timeout → UNSATISFIED, no_obligation/not_verifiable/pre_sieved/blocked/skipped/vacuous/absent → PENDING; " &
-    "cacheHit=true rows are SATISFIED (REUSED) only when the replay record passes the " &
-    "5-condition re-verification (subject fingerprint, execution-bundle fingerprint, " &
-    "execution-config digest, artifact content digest, toolchain identity) against the " &
-    "current context — otherwise fail-closed PENDING (Plan 1, REUSED basis)")
-  derivations.add("Consistency: CONTESTED iff canonical OGR REQUIRED ∧ runtime no_obligation " &
-    "report (deterministic mapping); other runtime verdicts default to CONSISTENT")
-  derivations.add("ExecutionEvidence ATTEMPTED iff the unit has a per-wave fresh-invocation " &
-    "verdict record; cache-hit rows carry no fresh invocation → NOT_ATTEMPTED (DEBT#459); " &
-    "units never processed by the runtime are NOT_ATTEMPTED")
-  derivations.add("SatisfactionSource: SATISFIED + invocation witness → FRESH; " &
-    "SATISFIED + verified reuse (5-condition basis) → REUSED; NOT_REQUIRED (no obligation) → " &
-    "PRE_SIEVED; else NONE")
-  derivations.add("proofFailedCount = distinct REQUIRED units merged UNSATISFIED with a " &
-    "genuine proof-attempt failure (status=failed); timeoutUnsatCount = distinct REQUIRED " &
-    "units merged UNSATISFIED with only timeout rows — the timeout→UNSATISFIED aggregation " &
-    "is preserved as the raw fact; the split lets VDA separate FAIL (proof-level) from " &
-    "INCONCLUSIVE (timeout) without rewriting timeout semantics")
-  derivations.add("freshExecutionCount = |FreshExecutionObservedSet| = distinct units with " &
-    "evidenceSource=terminal_verdict_proxy (a runtime verdict proxying a genuine solver/proof " &
-    "invocation; cache hits excluded). Evidence hierarchy: dispatch-only < terminal-verdict-proxy " &
-    "< solver-observed < invocation-witness; invocation-witness emission is an X2 entry condition. " &
-    "It is NOT obligationAttemptedCount (obligation-WEIGHTED — loop_driver.nim:934 adds the node's " &
-    "whole obligationCount — and never incremented on the parallel path) — DEBT#458")
-  derivations.add("executedCount = units with a runtime verdict record; cache-hit rows are " &
-    "verdict records with NOT_ATTEMPTED evidence, so executedCount = attemptedCount + " &
-    "cache-hit-reused rows (DEBT#459)")
-  derivations.add("RunVerdict/basis (INV-X1 inversion): run_accounting preserves raw state — " &
-    "planComplete/executionComplete/verificationComplete are RAW projections; the run-level " &
-    "verdict/basis are decided EXCLUSIVELY by verification_decision_authority.evaluateRunOutcome.")
-  result.derivations = derivations
+  result.derivations = runAccountingDerivations()
 
 func reduceRunAccounting*(
   waves: seq[JsonNode];

@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-22T05:15:36+09:00",
-  "total_violations": 78,
-  "unique_identities": 74,
+  "created": "2026-12-22T06:06:43+09:00",
+  "total_violations": 73,
+  "unique_identities": 69,
   "by_severity": {
-    "warning": 63,
+    "warning": 58,
     "error": 15
   },
   "violations": [
@@ -630,24 +630,6 @@
       "detail": "[soc-surface-area] src/gate/runners/unified_gate_runner.nim:349 function scanForbiddenTokens spans 198 effective SLOC (max 150)"
     },
     {
-      "id": "68e8fb8dc37ad380bb63c6053f269f36cafb941e8f753fa54282d7c2d168067c",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/accounting/run_accounting.nim",
-      "subject": "function:reduceRunAccounting@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 162.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/accounting/run_accounting.nim:869 function reduceRunAccounting spans 162 effective SLOC (max 150)"
-    },
-    {
       "id": "6eb171533711ac3f541d1a9164792f89fde4a3590e1192386c4b95754e381217",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -682,42 +664,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim has 62 imports (layer verification max 40)"
-    },
-    {
-      "id": "5e5bc73e6c91aaee80c1abfba3741f5e726ac2173fe854c343eab03d452ca767",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/batch_uap/loop_depth_scheduler.nim",
-      "subject": "function:processOneNodeParallelBody@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 238.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:235 function processOneNodeParallelBody spans 238 effective SLOC (max 150)"
-    },
-    {
-      "id": "a91debb20110c8b32f48d2b36d28af134dd8abde5dba3b19f05fd7be51bb5876",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/batch_uap/loop_depth_scheduler.nim",
-      "subject": "function:runParallelDepthBatchUap@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 229.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/batch_uap/loop_depth_scheduler.nim:576 function runParallelDepthBatchUap spans 229 effective SLOC (max 150)"
     },
     {
       "id": "00fe4be2096b4cc38acbb54146bda1e258760954120370b153acbf94e22e0c68",
@@ -756,24 +702,6 @@
       "detail": "[soc-surface-area] src/verification/batch_uap/loop_driver.nim has 60 imports (layer verification max 40)"
     },
     {
-      "id": "9d2a355a380621203d6c7c6d8d4e3c2aadfa1ff1255d237af7bcfdb089a9e9eb",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/cert_writer.nim",
-      "subject": "function:writeCertificateFromUapResult@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 332.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/cert_writer.nim:280 function writeCertificateFromUapResult spans 332 effective SLOC (max 150)"
-    },
-    {
       "id": "cfddc32fdbf0c41591700a9448dbb56788426e4051ce5c9440e0209f5a81391a",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -790,24 +718,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/verification/judgment_cas.nim has 74 exported functions (layer verification max 40)"
-    },
-    {
-      "id": "82f863fe578682e21edb0e2c9e47079b03a2c705c055f74f3256338c01cadce3",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/lean_lsp_proof_search.nim",
-      "subject": "function:runDynamicProofSearch@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 215.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/lean_lsp_proof_search.nim:24 function runDynamicProofSearch spans 215 effective SLOC (max 150)"
     },
     {
       "id": "86295f1fde551b65d17da739d11d9cbb36496866f19afc4b31e307263f0abccc",
