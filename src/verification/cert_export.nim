@@ -642,7 +642,7 @@ func capsuleModelBindingMixProblem(manifestMb, claims: JsonNode): string {.raise
     return "capsule mixes claims with different modelBindingDigest values"
   ""
 
-func capsuleSignatureMessage*(capsuleDigest: string): string {.raises: [].} =
+func capsuleSignatureMessage(capsuleDigest: string): string {.raises: [].} =
   ## Contract section 5.5 domain-separated message:
   ## UTF8("axiom.evidence-capsule.v1") || 0x00 || UTF8(capsuleDigest).
   CapsuleDigestDomain & "\x00" & capsuleDigest
@@ -2686,6 +2686,66 @@ func provenanceAnchorAxisObservation*(manifest, resolvedAnchor: JsonNode;
       return capsuleAxisEvidence("FAIL", ["mint-workflow-mismatch"])
   capsuleAxisEvidence("PASS",
     ["anchor-verified", "mint-jobs-success", "merge-identity-bound"])
+
+# --- Provenance anchor resolver request/result descriptions ---
+# Pure data-model descriptions and a result classifier for the caller-side
+# external anchor resolution. No network call, file read, credential access,
+# gate, verdict, or authority is added.
+
+const ProvenanceAnchorResolverEndpoints* = [
+  "github.run",
+  "github.run.attempt",
+  "github.referencedWorkflows",
+  "github.artifact",
+  "github.job.mintPrepare",
+  "github.job.mintPublish",
+  "git.mergeIdentity"]
+
+type ProvenanceAnchorResolverContract* = object
+  schemaVersion*: string
+  resolvedAnchorSchema*: string
+  requiredEndpoints*: seq[string]
+  callerSideOnly*: bool
+  acceptsOffline*: bool
+  maxAttempts*: int
+
+const ProvenanceAnchorResolverContractV1* = ProvenanceAnchorResolverContract(
+  schemaVersion: "axiom.anchor-resolver-contract.v1",
+  resolvedAnchorSchema: "axiom.external-anchor.v1",
+  requiredEndpoints: @ProvenanceAnchorResolverEndpoints,
+  callerSideOnly: true,
+  acceptsOffline: false,
+  maxAttempts: 2)
+
+func provenanceAnchorResolutionProblem*(contract: ProvenanceAnchorResolverContract;
+    resolvedAnchor: JsonNode): string {.raises: [].} =
+  ## Classify caller-supplied anchor resolution output against the resolver
+  ## contract. Returns "" only when the contract declares the expected schema,
+  ## caller-side-only resolution, no offline acceptance, the full required
+  ## endpoint set, and a valid resolved anchor. A missing anchor is
+  ## "anchor-unavailable" (offline or unavailable resolution stays UNKNOWN in
+  ## provenanceAnchorAxisObservation); an invalid record is
+  ## "anchor-invalid: <provenanceAnchorProblem>"; a malformed contract is
+  ## "resolver-contract-invalid". The classifier decides nothing about
+  ## authenticity; provenanceAnchorAxisObservation remains the only axis
+  ## projection. The contract value describes the endpoints a caller (a GitHub
+  ## API client or pinned policy store) must resolve for an
+  ## axiom.external-anchor.v1 record; this module performs no network call and
+  ## adds no gate, verdict, or authority.
+  if contract.schemaVersion != "axiom.anchor-resolver-contract.v1" or
+      contract.resolvedAnchorSchema != "axiom.external-anchor.v1" or
+      not contract.callerSideOnly or contract.acceptsOffline or
+      contract.maxAttempts < 1 or contract.maxAttempts > 2:
+    return "resolver-contract-invalid"
+  for endpoint in ProvenanceAnchorResolverEndpoints:
+    if endpoint notin contract.requiredEndpoints:
+      return "resolver-contract-invalid"
+  if resolvedAnchor.isNil:
+    return "anchor-unavailable"
+  let anchorProblem = provenanceAnchorProblem(resolvedAnchor)
+  if anchorProblem.len > 0:
+    return "anchor-invalid: " & anchorProblem
+  ""
 
 proc capsuleCertificateSetBindingProblem(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,

@@ -1298,3 +1298,29 @@ smtlib2_query` with `checkerInputDigest` equal to the query digest, observed
 `krZ3Error`/`krZ3Mismatch`, `internal-error` otherwise). The function
 recomputes `observationDigest` and validates with `observationEnvelopeProblem`,
 returning nil on any inadmissible input.
+
+
+### 12.16 Provenance anchor resolver contract
+
+`src/verification/cert_export.nim` implements
+`ProvenanceAnchorResolverContractV1` (an exported const of type
+`ProvenanceAnchorResolverContract`), `ProvenanceAnchorResolverEndpoints`, and
+`provenanceAnchorResolutionProblem(contract, resolvedAnchor)`, the pure
+description and result classifier for the caller-side resolution that produces
+an `axiom.external-anchor.v1` record for `provenanceAnchorAxisObservation`
+(evidence capsule contract sections 2.3, 5.1, and 5.2; ADR-0094). The
+module performs no network call, file read, or credential access and adds no
+gate, verdict, or authority.
+
+The contract fixes a schema tag `axiom.anchor-resolver-contract.v1`, the
+resolved anchor schema `axiom.external-anchor.v1`, the seven required endpoints
+(`github.run`, `github.run.attempt`, `github.referencedWorkflows`,
+`github.artifact`, `github.job.mintPrepare`, `github.job.mintPublish`,
+`git.mergeIdentity`), caller-side-only resolution, no offline acceptance, and a
+maximum of two attempts. The classifier returns `resolver-contract-invalid`
+when any contract row is violated, `anchor-unavailable` when no resolved
+anchor was supplied, `anchor-invalid: <reason>` when
+`provenanceAnchorProblem` rejects the record, and the empty string only for a
+valid contract plus valid anchor. The classifier decides nothing about
+authenticity; `provenanceAnchorAxisObservation` remains the only axis
+projection, and an offline consumer stays `UNKNOWN`.

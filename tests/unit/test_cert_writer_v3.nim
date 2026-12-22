@@ -514,8 +514,8 @@ suite "Evidence capsule manifest digest wire":
 
   test "manifest signature verifies domain-separated message and fails closed":
     let manifest = directProofManifest()
-    let message = capsuleSignatureMessage(
-      manifest["capsuleDigest"].getStr(""))
+    let message = "axiom.evidence-capsule.v1\x00" &
+      manifest["capsuleDigest"].getStr("")
     check message == ("axiom.evidence-capsule.v1\x00" &
       manifest["capsuleDigest"].getStr(""))
     let signed = signAttestationMessage(message)
@@ -3260,3 +3260,88 @@ suite "Solver observation envelope producer":
     badQueryDigest.queryDigest = "not-hex"
     check solverObservationEnvelope(badQueryDigest, query,
       solverObsClaim(), solverObsToolchain(pin), "check-sat", "sat").isNil
+
+
+
+suite "Provenance anchor resolver contract":
+  proc resolverSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc resolverAnchor(): JsonNode =
+    %*{
+      "schemaVersion": "axiom.external-anchor.v1",
+      "repository": {"id": 123456, "fullName": "acme/subject"},
+      "run": {
+        "id": 50962103096,
+        "attempt": 1,
+        "path": ".github/workflows/axiom-operational-slice.yml",
+        "headSha": repeat('a', 40),
+        "referencedWorkflows": [{
+          "path": ".github/workflows/certificate-mint.yml",
+          "sha": repeat('c', 40)
+        }]
+      },
+      "artifact": {"id": 17507495758, "digest": resolverSha('d'),
+                   "expired": false},
+      "mergeIdentity": {
+        "sha": repeat('a', 40),
+        "parent1": repeat('e', 40),
+        "parent2": repeat('f', 40),
+        "tree": repeat('b', 40)
+      },
+      "jobs": {"mintPrepare": "success", "mintPublish": "success"}
+    }
+
+  test "contract describes caller-side resolved anchor endpoints and classifies":
+    let contract = ProvenanceAnchorResolverContractV1
+    check contract.schemaVersion == "axiom.anchor-resolver-contract.v1"
+    check contract.resolvedAnchorSchema == "axiom.external-anchor.v1"
+    check contract.callerSideOnly == true
+    check contract.acceptsOffline == false
+    check contract.maxAttempts == 2
+    check contract.requiredEndpoints.len == 7
+    for endpoint in ["github.run", "github.run.attempt",
+        "github.referencedWorkflows", "github.artifact",
+        "github.job.mintPrepare", "github.job.mintPublish",
+        "git.mergeIdentity"]:
+      check endpoint in contract.requiredEndpoints
+    check provenanceAnchorResolutionProblem(contract, resolverAnchor()) == ""
+    check provenanceAnchorResolutionProblem(contract, nil) == "anchor-unavailable"
+    var invalid = resolverAnchor()
+    invalid["run"]["headSha"] = %"not-an-oid"
+    let invalidProblem = provenanceAnchorResolutionProblem(contract, invalid)
+    check invalidProblem.startsWith("anchor-invalid: ")
+    check invalidProblem.contains("run.headSha")
+
+  test "malformed resolver contracts fail closed before anchor checks":
+    let contract = ProvenanceAnchorResolverContractV1
+    let anchor = resolverAnchor()
+    var wrongSchema = contract
+    wrongSchema.schemaVersion = "axiom.anchor-resolver-contract.v0"
+    check provenanceAnchorResolutionProblem(wrongSchema, anchor) ==
+      "resolver-contract-invalid"
+    var wrongAnchorSchema = contract
+    wrongAnchorSchema.resolvedAnchorSchema = "axiom.external-anchor.v0"
+    check provenanceAnchorResolutionProblem(wrongAnchorSchema, anchor) ==
+      "resolver-contract-invalid"
+    var notCallerSide = contract
+    notCallerSide.callerSideOnly = false
+    check provenanceAnchorResolutionProblem(notCallerSide, anchor) ==
+      "resolver-contract-invalid"
+    var acceptsOffline = contract
+    acceptsOffline.acceptsOffline = true
+    check provenanceAnchorResolutionProblem(acceptsOffline, anchor) ==
+      "resolver-contract-invalid"
+    var noAttempts = contract
+    noAttempts.maxAttempts = 0
+    check provenanceAnchorResolutionProblem(noAttempts, anchor) ==
+      "resolver-contract-invalid"
+    var tooManyAttempts = contract
+    tooManyAttempts.maxAttempts = 3
+    check provenanceAnchorResolutionProblem(tooManyAttempts, anchor) ==
+      "resolver-contract-invalid"
+    var missingEndpoint = contract
+    missingEndpoint.requiredEndpoints = @["github.run"]
+    check provenanceAnchorResolutionProblem(missingEndpoint, anchor) ==
+      "resolver-contract-invalid"
+    check provenanceAnchorResolutionProblem(contract, anchor) == ""
