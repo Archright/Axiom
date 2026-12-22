@@ -2933,3 +2933,190 @@ suite "Assessment record builder from axis observations":
     notArray["reproducibility"] = %"not-array"
     check assessmentRecordFromAxes(assessBuildClaim(), notArray,
       assessBuildObserved()).isNil
+
+
+
+suite "Lean observation envelope producer":
+  proc leanObsSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc leanObsSource(): string =
+    "theorem Theorem.t : True := trivial\n"
+
+  proc leanObsClaim(prop: string): JsonNode =
+    %*{
+      "specIdentity": "claim-law-v1",
+      "propositionDigest": prop,
+      "subjectBindingDigest": leanObsSha('2')
+    }
+
+  proc leanObsToolchain(checkerSha: string): JsonNode =
+    %*[
+      {"name": "lean", "version": "4.33.0", "binarySha256": leanObsSha('5'),
+       "publicSource": "https://example.invalid/lean"},
+      {"name": "leanchecker", "version": "4.33.0", "binarySha256": checkerSha,
+       "publicSource": "https://example.invalid/leanchecker"}
+    ]
+
+  proc leanObsManifest(checkerSha: string): JsonNode =
+    %*{
+      "toolchainIdentity": [
+        {"name": "lean", "version": "4.33.0", "binarySha256": leanObsSha('5'),
+         "publicSource": "https://example.invalid/lean"},
+        {"name": "leanchecker", "version": "4.33.0", "binarySha256": checkerSha,
+         "publicSource": "https://example.invalid/leanchecker"}
+      ]
+    }
+
+  proc freshLeanObservation(src: string; observed: bool = true;
+      theoremName: string = "Theorem.t";
+      axiomSet: seq[string] = @["Quot.sound", "propext"];
+      verdict: KernelVerdict = krPassed;
+      skipped: seq[string] = @[]): LeanObservation =
+    LeanObservation(
+      observed: observed,
+      theoremName: (if observed: theoremName else: ""),
+      axiomSet: (if observed: axiomSet else: @[]),
+      verdict: verdict,
+      leanSourceDigest: sha256Hex(src),
+      outputDigest: (if observed: repeat('d', 64) else: ""),
+      toolchainIdentity: "lean:Lean 4.33.0;checker:sha256:" & repeat('a', 64),
+      skippedChecks: skipped)
+
+  test "fresh passing Lean observation projects a valid envelope and PASS axis":
+    let src = leanObsSource()
+    let prop = leanObsSha('1')
+    let checkerPinned = "sha256:" & repeat('a', 64)
+    let observation = freshLeanObservation(src)
+    let envelope = leanObservationEnvelope(observation, src,
+      leanObsClaim(prop), leanObsToolchain(checkerPinned),
+      propositionDigest = prop, evidenceRef = "lean/Theorem.lean")
+    check not envelope.isNil
+    check observationEnvelopeProblem(envelope) == ""
+    check envelope["observationDigest"].getStr() ==
+      observationEnvelopeDigest(envelope)
+    check envelope["kind"].getStr() == "lean_kernel"
+    check envelope["producer"]["mode"].getStr() == "fresh-process"
+    check envelope["input"]["checkerInputDigest"].getStr() ==
+      "sha256:" & sha256Hex(src)
+    check envelope["input"].hasKey("probeInputDigest")
+    check envelope["input"]["probeInputDigest"].getStr() !=
+      envelope["input"]["checkerInputDigest"].getStr()
+    check envelope["input"]["evidenceRef"].getStr() == "lean/Theorem.lean"
+    check envelope["checker"]["mode"].getStr() == "plain"
+    check envelope["outcome"]["observed"].getBool() == true
+    check envelope["outcome"]["kernelAccepted"].getBool() == true
+    check envelope["outcome"]["checkerReplay"].getBool() == true
+    check envelope["outcome"]["theoremName"].getStr() == "Theorem.t"
+    check envelope["outcome"]["propositionDigest"].getStr() == prop
+    check envelope["outcome"]["axiomSet"] == %*["Quot.sound", "propext"]
+    check envelope["outputDigest"].getStr() == "sha256:" & repeat('d', 64)
+    let axis = proofValidityAxisObservation(envelope,
+      leanObsManifest(checkerPinned), "Theorem.t")
+    check axis["status"].getStr() == "PASS"
+
+  test "explicit print target omits probe digest and incomplete proposition is UNKNOWN":
+    let src = "theorem Theorem.t : True := trivial\n#print axioms Theorem.t\n"
+    let observation = freshLeanObservation(src)
+    let envelope = leanObservationEnvelope(observation, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain("sha256:" & repeat('a', 64)))
+    check not envelope.isNil
+    check observationEnvelopeProblem(envelope) == ""
+    check not envelope["input"].hasKey("probeInputDigest")
+    check envelope["outcome"]["propositionDigest"].getStr() == ""
+    let axis = proofValidityAxisObservation(envelope,
+      leanObsManifest("sha256:" & repeat('a', 64)))
+    check axis["status"].getStr() == "UNKNOWN"
+    check axis["evidence"][0].getStr() == "proposition-digest-missing"
+
+  test "unobserved Lean observation projects a valid fail-closed envelope":
+    let src = leanObsSource()
+    let observation = freshLeanObservation(src, observed = false,
+      verdict = krMissingInput, skipped = @["lean-target:ambiguous"])
+    let envelope = leanObservationEnvelope(observation, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain("sha256:" & repeat('a', 64)))
+    check not envelope.isNil
+    check observationEnvelopeProblem(envelope) == ""
+    check envelope["outcome"]["observed"].getBool() == false
+    check envelope["outcome"]["kernelAccepted"].getBool() == false
+    check envelope["outcome"]["checkerReplay"].getBool() == false
+    check envelope["outcome"]["theoremName"].getStr() == ""
+    check envelope["outcome"]["axiomSet"].len == 0
+    check envelope["unavailableReason"].getStr() == "unsupported-kind"
+    check envelope["skippedChecks"][0].getStr() == "lean-target:ambiguous"
+    var earlyReject = freshLeanObservation(src, observed = false,
+      verdict = krMissingInput, skipped = @["lean-target:ambiguous"])
+    earlyReject.toolchainIdentity = ""
+    let earlyEnv = leanObservationEnvelope(earlyReject, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain("sha256:" & repeat('a', 64)))
+    check not earlyEnv.isNil
+    check observationEnvelopeProblem(earlyEnv) == ""
+    check earlyEnv["outcome"]["observed"].getBool() == false
+    let timeoutObs = freshLeanObservation(src, observed = false,
+      verdict = krTimeout)
+    let timeoutEnv = leanObservationEnvelope(timeoutObs, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain("sha256:" & repeat('a', 64)))
+    check not timeoutEnv.isNil
+    check timeoutEnv["unavailableReason"].getStr() == "timeout"
+    let axis = proofValidityAxisObservation(envelope,
+      leanObsManifest("sha256:" & repeat('a', 64)))
+    check axis["status"].getStr() == "UNKNOWN"
+
+  test "inadmissible observations, toolchains, claims, and inputs return nil":
+    let src = leanObsSource()
+    let pin = "sha256:" & repeat('a', 64)
+    let observation = freshLeanObservation(src)
+    var badObservation = observation
+    badObservation.leanSourceDigest = sha256Hex("other source")
+    check leanObservationEnvelope(badObservation, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil
+    check leanObservationEnvelope(observation, "",
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil
+    check leanObservationEnvelope(observation, src,
+      nil, leanObsToolchain(pin)).isNil
+    var badClaim = leanObsClaim(leanObsSha('1'))
+    badClaim["propositionDigest"] = %"sha256:abc"
+    check leanObservationEnvelope(observation, src,
+      badClaim, leanObsToolchain(pin)).isNil
+    check leanObservationEnvelope(observation, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin),
+      propositionDigest = "sha256:abc").isNil
+    check leanObservationEnvelope(observation, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin),
+      evidenceRef = "../escape").isNil
+    var onlyLean = leanObsToolchain(pin)
+    onlyLean = %*[onlyLean[0]]
+    check leanObservationEnvelope(observation, src,
+      leanObsClaim(leanObsSha('1')), onlyLean).isNil
+    let wrongChecker = "sha256:" & repeat('b', 64)
+    check leanObservationEnvelope(observation, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(wrongChecker)).isNil
+    var badIdentity = observation
+    badIdentity.toolchainIdentity = "lean:Lean 4.32.0;checker:sha256:" &
+      repeat('a', 64)
+    check leanObservationEnvelope(badIdentity, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil
+    var badVersion = observation
+    badVersion.toolchainIdentity = "checker:none"
+    check leanObservationEnvelope(badVersion, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil
+    var emptyObservedIdentity = observation
+    emptyObservedIdentity.toolchainIdentity = ""
+    check leanObservationEnvelope(emptyObservedIdentity, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil
+    var unsorted = observation
+    unsorted.axiomSet = @["propext", "Quot.sound"]
+    check leanObservationEnvelope(unsorted, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil
+    var wrongOutput = observation
+    wrongOutput.outputDigest = "not-hex"
+    check leanObservationEnvelope(wrongOutput, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil
+    var fakeObserved = observation
+    fakeObserved.theoremName = ""
+    check leanObservationEnvelope(fakeObserved, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil
+    var unobservedClaims = observation
+    unobservedClaims.observed = false
+    check leanObservationEnvelope(unobservedClaims, src,
+      leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil

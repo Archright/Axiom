@@ -2193,6 +2193,147 @@ func replayWitnessObservation*(claim, input, toolchain: JsonNode;
   if observationEnvelopeProblem(result).len > 0:
     return nil
 
+# --- Lean observation envelope producer ---
+# Pure data-model projection from an existing fresh LeanObservation into the
+# producer-side axiom.observation.v1 lean_kernel envelope (contract sections 3
+# and 4). No process execution, gate, verdict, CLI surface, or authority is
+# added.
+
+func leanObservationEnvelope*(o: LeanObservation; leanSource: string;
+    claim, toolchain: JsonNode; propositionDigest: string = "";
+    evidenceRef: string = ""): JsonNode {.raises: [].} =
+  ## Project a fresh LeanObservation into a sealed producer-side
+  ## axiom.observation.v1 lean_kernel envelope (observation envelope contract
+  ## sections 3 and 4). The caller supplies the claim triple object and the
+  ## measured toolchain array (exact entries {name, version, binarySha256,
+  ## publicSource}); the measured checker SHA-256 and Lean version recorded in
+  ## the observation's toolchainIdentity must agree with those entries. The
+  ## optional propositionDigest is the measured digest of the exact
+  ## proposition/type text bound to the declared theorem; empty records an
+  ## incomplete observation that consumers cannot use for proofValidity PASS.
+  ## The optional evidenceRef is a capsule-relative inventory path. Returns
+  ## nil when the source digest, toolchain, claim, proposition digest, or
+  ## evidence path is inadmissible, or when the assembled envelope would fail
+  ## observationEnvelopeProblem. No verdict or authority is added.
+  if leanSource.len == 0:
+    return nil
+  if not capsuleIsLowerHex64(o.leanSourceDigest) or
+      o.leanSourceDigest != sha256Hex(leanSource):
+    return nil
+  if obsClaimProblem(claim).len > 0:
+    return nil
+  if propositionDigest.len > 0 and not isCapsuleDigest(propositionDigest):
+    return nil
+  if evidenceRef.len > 0 and capsulePathProblem(evidenceRef).len > 0:
+    return nil
+  if obsToolchainProblem(toolchain).len > 0:
+    return nil
+  var leanEntry: JsonNode = nil
+  var checkerEntry: JsonNode = nil
+  for entry in toolchain.items:
+    if safeStr(entry, "name") == "lean":
+      leanEntry = entry
+    elif safeStr(entry, "name") == "leanchecker":
+      checkerEntry = entry
+  if leanEntry.isNil or checkerEntry.isNil:
+    return nil
+  if o.observed or o.toolchainIdentity.len > 0:
+    let observedToolchain =
+      parseCapsuleLeanToolchainIdentity(o.toolchainIdentity)
+    if not observedToolchain.valid:
+      return nil
+    if not capsuleContainsVersionToken(observedToolchain.leanVersion,
+        safeStr(leanEntry, "version")):
+      return nil
+    if observedToolchain.checkerSha256.len > 0 and
+        safeStr(checkerEntry, "binarySha256") !=
+          "sha256:" & observedToolchain.checkerSha256:
+      return nil
+  for skipped in o.skippedChecks:
+    if skipped.len == 0:
+      return nil
+  if o.observed:
+    if o.theoremName.len == 0:
+      return nil
+    if o.axiomSet != normalizeAxiomSet(o.axiomSet):
+      return nil
+    if not capsuleIsLowerHex64(o.outputDigest):
+      return nil
+  else:
+    if o.theoremName.len > 0 or o.axiomSet.len > 0:
+      return nil
+    if o.outputDigest.len > 0 and not capsuleIsLowerHex64(o.outputDigest):
+      return nil
+  let unavailableReason =
+    if o.observed:
+      ""
+    elif o.verdict == krTimeout:
+      "timeout"
+    elif o.verdict == krMissingInput:
+      (if o.skippedChecks.len > 0: "unsupported-kind" else: "input-missing")
+    elif o.verdict == krInternalError:
+      "internal-error"
+    elif o.verdict == krCompileError:
+      "unsupported-kind"
+    else:
+      "internal-error"
+  let checkerReplay = o.observed and o.verdict == krPassed and
+    leanCheckerUnavailableMarker notin o.skippedChecks
+  var axiomSetJson = newJArray()
+  if o.observed:
+    for name in o.axiomSet:
+      axiomSetJson.add(%name)
+  var skippedJson = newJArray()
+  for skipped in o.skippedChecks:
+    skippedJson.add(%skipped)
+  var inputJson = %*{
+    "inputKind": "lean_source",
+    "checkerInputDigest": "sha256:" & o.leanSourceDigest
+  }
+  if evidenceRef.len > 0:
+    inputJson["evidenceRef"] = %evidenceRef
+  if o.observed and explicitAxiomPrintTarget(leanSource).len == 0:
+    let probeSource = leanSource & "\n#print axioms " & o.theoremName & "\n"
+    let probeDigest = "sha256:" & sha256Hex(probeSource)
+    if probeDigest != "sha256:" & o.leanSourceDigest:
+      inputJson["probeInputDigest"] = %probeDigest
+  let outcomePropDigest =
+    if o.observed: propositionDigest else: ""
+  let outputDigest =
+    if o.observed: "sha256:" & o.outputDigest
+    elif o.outputDigest.len > 0: "sha256:" & o.outputDigest
+    else: ""
+  result = %*{
+    "schemaVersion": ObservationEnvelopeSchema,
+    "observationDigest": "",
+    "kind": "lean_kernel",
+    "producer": {
+      "name": "axiom-kernel-reexecution",
+      "capability": "lean-kernel-replay",
+      "mode": "fresh-process"
+    },
+    "claim": claim,
+    "input": inputJson,
+    "toolchain": toolchain,
+    "checker": {"name": "leanchecker", "mode": "plain"},
+    "outcome": {
+      "observed": o.observed,
+      "kernelAccepted": o.observed,
+      "theoremName": (if o.observed: o.theoremName else: ""),
+      "propositionDigest": outcomePropDigest,
+      "axiomSet": axiomSetJson,
+      "checkerReplay": checkerReplay
+    },
+    "outputDigest": outputDigest,
+    "skippedChecks": skippedJson,
+    "unavailableReason": unavailableReason,
+    "nonClaims": ["observation-is-not-assessment",
+                  "producer-identity-is-not-authority"]
+  }
+  result["observationDigest"] = %observationEnvelopeDigest(result)
+  if observationEnvelopeProblem(result).len > 0:
+    return nil
+
 # --- Provenance authenticity axis projection from an external anchor ---
 # Implements the pure consumer-side anchor comparison leg of the evidence
 # capsule contract sections 2.3, 5.1, and 5.2 and the observation envelope
@@ -2429,7 +2570,7 @@ func provenanceAnchorAxisObservation*(manifest, resolvedAnchor: JsonNode;
   capsuleAxisEvidence("PASS",
     ["anchor-verified", "mint-jobs-success", "merge-identity-bound"])
 
-proc capsuleCertificateSetBindingProblem*(capsuleRoot: string; manifest: JsonNode): string {.
+proc capsuleCertificateSetBindingProblem(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Bind each manifest `certificateSet` entry to an on-disk inventory file.
