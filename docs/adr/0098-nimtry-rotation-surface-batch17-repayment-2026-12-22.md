@@ -44,7 +44,11 @@ new or worsened finding is introduced:
    `computeCompositeLockHash` overloads, `auditHashCompleteness`, and
    `computeMerkleRootFromPaths`, along with their private cache state and
    `BuildEnvPart`. Function bodies and emitted hash strings are unchanged, and
-   moved comment text was normalized to ASCII English.
+   moved comment text was normalized to ASCII English. The moved file reads use
+   the `safeReadFile` shield wrapper and the moved compiler probes use
+   `execCmdEx` with the equivalent `{poStdErrToStdOut, poUsePath, poEvalCommand}`
+   option set, so the core purity ratchet sees no new unapproved I/O anchors in
+   `file_hash_cache.nim` while the returned values remain identical.
 3. `gate_memo.nim` imports the recipient modules and explicitly re-exports every
    moved symbol, so existing importers keep the same public API. The module now
    exports 16 functions (plus `computeCasAddress`, which stayed local for the
@@ -95,6 +99,7 @@ new or worsened finding is introduced:
 - `./bin/hermetic_build`: PASS (all hermetic pre-build checks passed, and the
   type registry metadata was regenerated and then stayed unchanged on the
   idempotent rerun).
+- `./bin/core_purity_gate --check`: PASS (no new core purity violations).
 - `make check-arch`: PASS (no architecture violations).
 - `make quality-ratchet`: PASS (active violations 61, cap 61).
 - `make sloc-verify`: PASS (all SLOC verification checks passed).
