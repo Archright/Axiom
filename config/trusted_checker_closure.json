@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3407bced79c91e2742a4a2efd9f8e99c952381fb"
+      "sha": "a1a526d1cb18c2c3e35b50ed1b6625040969e923"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -229,7 +229,7 @@
     "src/cli/precompile_gates.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "66f427912842390c31d8707f27a00acf4c7ab248"
+      "sha": "8aae312892ba481e48bafa9683fc050188231757"
     },
     "src/cli/proof_gate.nim": {
       "mode": "100644",
@@ -3564,7 +3564,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1969c1c5f9e18e58e8e5591fa9129ff5596e202f"
+      "sha": "a99f4a8065b30153f8abb8d2e4186bc65f97ee9d"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",

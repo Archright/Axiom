@@ -46,8 +46,16 @@ proc manifestEntry(modulePath, functionName, status: string;
     "irHash": irHash
   }
 
+proc bodyCasKey(body: JsonNode): string =
+  if body.isNil or body.kind != JObject: return ""
+  for key in ["irHash", "subjectId"]:
+    let value = body.getOrDefault(key)
+    if not value.isNil and value.kind == JString and value.getStr("").len > 0:
+      return value.getStr("")
+  ""
+
 proc writeBody(dir: string; body: JsonNode): string =
-  result = certCasKey(body) & ".json"
+  result = bodyCasKey(body) & ".json"
   writeFile(dir / result, $body)
 
 proc writeRuntimeManifest(dir: string; entries: seq[JsonNode]) =

@@ -1861,7 +1861,27 @@ configuration; the prior text is unchanged.
 
 **Approval record (slot)**: Amendment A33 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A32 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-22. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
 
-## Amendment A34 (2026-12-22)
+
+## Amendment A34 (2026-12-23)
+
+**Scope**: finite amendment of A2 (i) for two follow-up slices: the #1174 portable evidence-capsule manifest emission builder (`src/verification/cert_export.nim`) and the #1175 capability disclosure separation (`src/cli/capability_cli.nim`). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: both slices edit trusted-closure members (`cert_export.nim`, `capability_cli.nim`) and their existing native test suites. Everything else those slices touch is already allowed: the closure pin and closure document, `docs/adr/**` (`RotationAdrGlob`), the A6 generated type registry, `docs/spec/cert_lifecycle_contracts.md`, `docs/spec/byo_agent_proposition_contract.md`, `tests/unit/test_cert_writer_v3.nim`, and `src/cli/merge_cli.nim` (closure member). The two paths below are the exact remaining test-suite companions: the capsule export suite and the capability disclosure suite.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following two paths:
+
+   - `tests/unit/test_cert_export.nim` (capsule export suite; the slice unexports one internal-only helper and mirrors its single test caller locally).
+   - `tests/unit/test_lane_dispatch_equipped.nim` (capability disclosure suite; the slice asserts the separated family, adapter, and subject-instance fields).
+
+2. **Scope bound**: this authorizes two exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A34 suite in `tests/cli/test_merge_cli.nim` exercises the measured capsule + capability delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A34 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A33 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-23. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A35 (2026-12-23)
 
 **Scope**: finite amendment of A2 (i) for the precompile interpreted/disabled AOT exclusion rotation. This decision is binding and append-only; the prior text is unchanged.
 
@@ -1873,8 +1893,8 @@ configuration; the prior text is unchanged.
 
 2. **Scope bound**: this authorizes one exact string in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
 
-3. **Verification**: the A34 suite in `tests/cli/test_merge_cli.nim` exercises the measured precompile delta and rejects same-directory, exact-prefix, and sibling companions with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+3. **Verification**: the A35 suite in `tests/cli/test_merge_cli.nim` exercises the measured precompile delta and rejects same-directory, exact-prefix, and sibling companions with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
 
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
-**Approval record (slot)**: Amendment A34 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A33 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-22. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points, plus the measured PR #1480 merge_group `ROT_ALLOWLIST` verdict (run `51136464185`, one path blocked). This approval covers this finite registration only and is not manual-merge authorization.
+**Approval record (slot)**: Amendment A35 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A34 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-23. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points, plus the measured PR #1480 merge_group `ROT_ALLOWLIST` verdict (run `51136464185`, one path blocked). This approval covers this finite registration only and is not manual-merge authorization.
