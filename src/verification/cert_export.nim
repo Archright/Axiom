@@ -1650,6 +1650,228 @@ func assessmentObservationBindingsProblem*(assessment, observations: JsonNode): 
         return "supportingObservations." & axis & " observation does not bind the assessment claim"
   ""
 
+# --- Observation reproducibility comparison (contract sections 5.2 and 6) ---
+# Pure projection and axis helper over validated axiom.observation.v1 records.
+# No gate, verdict, CLI surface, or authority is added.
+
+func observationClaimTripleEqual(a, b: JsonNode): bool {.raises: [].} =
+  let ca = a.getOrDefault("claim")
+  let cb = b.getOrDefault("claim")
+  safeStr(ca, "specIdentity") == safeStr(cb, "specIdentity") and
+    safeStr(ca, "propositionDigest") == safeStr(cb, "propositionDigest") and
+    safeStr(ca, "subjectBindingDigest") == safeStr(cb, "subjectBindingDigest")
+
+func observationReproducibilityProjection*(envelope: JsonNode): JsonNode {.raises: [].} =
+  ## Identity-bearing projection for reproducibility comparison (contract
+  ## section 6): schemaVersion, kind, claim, input, toolchain, checker, raw
+  ## kind-specific outcome, and skippedChecks. Excludes observationDigest,
+  ## producer, outputDigest, unavailableReason, nonClaims, timestamps, run IDs,
+  ## hostnames, and producer-local paths. Invalid envelopes return nil.
+  if observationEnvelopeProblem(envelope).len > 0:
+    return nil
+  result = newJObject()
+  for key in ["schemaVersion", "kind", "claim", "input", "toolchain", "checker",
+      "outcome", "skippedChecks"]:
+    result[key] = envelope.getOrDefault(key)
+
+func observationReproducibilityDigest*(envelope: JsonNode): string {.raises: [].} =
+  ## Canonical digest of the reproducibility projection; empty for an invalid
+  ## envelope. Equality of this digest means the identity-bearing projections
+  ## are equal.
+  let projection = observationReproducibilityProjection(envelope)
+  if projection.isNil:
+    return ""
+  "sha256:" & sha256Hex(canonicalJsonString(projection))
+
+func reproducibilityAxisObservation*(first, second: JsonNode;
+    firstRef, secondRef: string): JsonNode {.raises: [].} =
+  ## Derive the reproducibility axis observation from two axiom.observation.v1
+  ## records (contract sections 5.2 and 6). PASS requires two distinct
+  ## fresh-process observed runs of the same claim with equal identity-bearing
+  ## projection. Deterministic divergence is FAIL. Missing, invalid,
+  ## unobserved, non-fresh, skipped, or indistinct evidence is UNKNOWN and can
+  ## never satisfy reproducibility; PASS never implies proofValidity.
+  if first.isNil or second.isNil:
+    return capsuleAxisEvidence("UNKNOWN", ["observation-missing"])
+  if observationEnvelopeProblem(first).len > 0 or
+      observationEnvelopeProblem(second).len > 0:
+    return capsuleAxisEvidence("UNKNOWN", ["observation-invalid"])
+  let firstOutcome = first.getOrDefault("outcome")
+  let secondOutcome = second.getOrDefault("outcome")
+  if not firstOutcome.getOrDefault("observed").getBool(false) or
+      not secondOutcome.getOrDefault("observed").getBool(false):
+    return capsuleAxisEvidence("UNKNOWN", ["observation-unobserved"])
+  if safeStr(first.getOrDefault("producer"), "mode") != "fresh-process" or
+      safeStr(second.getOrDefault("producer"), "mode") != "fresh-process":
+    return capsuleAxisEvidence("UNKNOWN", ["fresh-process-required"])
+  let firstSkipped = first.getOrDefault("skippedChecks")
+  let secondSkipped = second.getOrDefault("skippedChecks")
+  if firstSkipped.isNil or secondSkipped.isNil or
+      firstSkipped.len > 0 or secondSkipped.len > 0:
+    return capsuleAxisEvidence("UNKNOWN", ["mandatory-check-skipped"])
+  if firstRef.len == 0 or secondRef.len == 0 or firstRef == secondRef:
+    return capsuleAxisEvidence("UNKNOWN", ["observation-refs-not-distinct"])
+  if not observationClaimTripleEqual(first, second):
+    return capsuleAxisEvidence("UNKNOWN", ["claim-mismatch"])
+  let firstProjection = observationReproducibilityDigest(first)
+  let secondProjection = observationReproducibilityDigest(second)
+  if firstProjection.len == 0 or secondProjection.len == 0:
+    return capsuleAxisEvidence("UNKNOWN", ["observation-invalid"])
+  if firstProjection == secondProjection:
+    capsuleAxisEvidence("PASS", ["fresh-runs-equal"])
+  else:
+    capsuleAxisEvidence("FAIL", ["deterministic-divergence"])
+
+# --- Capsule projection from axiom.assessment.v1 (contract section 5.4) ---
+# Pure projection into the existing capsule claim output wire. No gate,
+# verdict, CLI surface, or authority is added.
+
+func capsuleObservedAxesFromAssessment*(assessment: JsonNode): JsonNode {.raises: [].} =
+  ## Project a structurally valid axiom.assessment.v1 record into the
+  ## observedAxes shape consumed by capsuleClaimAssessment. Invalid records
+  ## project to an empty object so every required axis stays UNKNOWN.
+  result = newJObject()
+  if assessmentRecordProblem(assessment).len > 0:
+    return
+  let axes = assessment.getOrDefault("axes")
+  if axes.isNil or axes.kind != JObject:
+    return
+  for key in CapsuleRequiredAxisOrder:
+    let axis = axes.getOrDefault(key)
+    if not axis.isNil and axis.kind == JObject:
+      result[key] = axis
+
+func capsuleClaimAssessmentFromAssessment*(claim, assessment: JsonNode;
+    manifestBinding: JsonNode = nil;
+    observations: JsonNode = nil): JsonNode {.raises: [].} =
+  ## Project an axiom.assessment.v1 record into the existing capsule claim
+  ## output shape (contract section 5.4). Invalid assessments, malformed
+  ## claims, a mismatched claim proposition digest, or (when observations are
+  ## supplied) any supporting-observation binding failure project empty
+  ## observedAxes so required axes fail closed to UNKNOWN. The existing
+  ## capsuleClaimAssessment helper recomputes the required-axis floor, model
+  ## binding checks, and projected status; this helper adds no authority.
+  if claim.isNil or claim.kind != JObject:
+    return capsuleClaimAssessment(claim, newJObject(), manifestBinding)
+  if assessmentRecordProblem(assessment).len > 0:
+    return capsuleClaimAssessment(claim, newJObject(), manifestBinding)
+  if not observations.isNil and
+      assessmentObservationBindingsProblem(assessment, observations).len > 0:
+    return capsuleClaimAssessment(claim, newJObject(), manifestBinding)
+  let claimProp = claim.getOrDefault("proposition")
+  let claimDigest =
+    if not claimProp.isNil and claimProp.kind == JObject and
+        capsuleHasDigest(claimProp, "digest"):
+      claimProp.getOrDefault("digest").getStr("")
+    else:
+      ""
+  let assessmentDigest = safeStr(assessment.getOrDefault("claim"), "propositionDigest")
+  if claimDigest.len == 0 or assessmentDigest.len == 0 or
+      claimDigest != assessmentDigest:
+    return capsuleClaimAssessment(claim, newJObject(), manifestBinding)
+  capsuleClaimAssessment(claim, capsuleObservedAxesFromAssessment(assessment),
+    manifestBinding)
+
+# --- Proof validity axis projection from Lean observation envelope ---
+# Implements the lean_kernel leg of observation_envelope_contract.md sections 4
+# and 5.2. Pure data-model projection: no producer, CLI, gate, or authority is
+# added.
+
+const LeanProofAllowlist = ["propext", "Classical.choice", "Quot.sound"]
+
+func obsToolchainEntry(envelope: JsonNode; name: string): JsonNode {.raises: [].} =
+  let toolchain = envelope.getOrDefault("toolchain")
+  if toolchain.isNil or toolchain.kind != JArray:
+    return nil
+  for entry in toolchain.items:
+    if not entry.isNil and entry.kind == JObject and
+        safeStr(entry, "name") == name:
+      return entry
+  nil
+
+func proofValidityAxisObservation*(envelope, manifest: JsonNode;
+    expectedTheoremName: string = ""): JsonNode {.raises: [].} =
+  ## Project one axiom.observation.v1 envelope into the proofValidity axis
+  ## observation shape {status, evidence} (contract sections 4 and 5.2). PASS
+  ## requires a valid observed plain-mode lean_kernel observation with
+  ## kernelAcceptance, checkerReplay, matching claim/outcome proposition
+  ## digests, a resolved theorem target, allowlisted axioms, and matching
+  ## manifest lean/leanchecker version and binary SHA-256 pins. Hazard/target
+  ## rejections, kernel rejection, checker replay failure, proposition or
+  ## target mismatch, disallowed axioms, and pin mismatches are FAIL; missing,
+  ## unobserved, checker-unavailable, incomplete, fresh-only, or missing-pin
+  ## evidence is UNKNOWN. Solver and replay observations never receive
+  ## proofValidity PASS.
+  if envelope.isNil or observationEnvelopeProblem(envelope).len > 0:
+    return capsuleAxisEvidence("UNKNOWN", ["observation-invalid"])
+  if safeStr(envelope, "kind") != "lean_kernel":
+    return capsuleAxisEvidence("UNKNOWN", ["not-lean-kernel"])
+  let outcome = envelope.getOrDefault("outcome")
+  if not outcome.getOrDefault("observed").getBool(false):
+    return capsuleAxisEvidence("UNKNOWN", ["observation-unobserved"])
+  var checkerUnavailable = false
+  for item in envelope.getOrDefault("skippedChecks").items:
+    let s = item.getStr("")
+    if s.startsWith("lean-hazard:"):
+      return capsuleAxisEvidence("FAIL", ["lean-hazard-rejected"])
+    if s.startsWith("lean-target:"):
+      return capsuleAxisEvidence("FAIL", ["theorem-target-rejected"])
+    if s == "leanchecker:unavailable":
+      checkerUnavailable = true
+  if checkerUnavailable:
+    return capsuleAxisEvidence("UNKNOWN", ["leanchecker-unavailable"])
+  if not outcome.getOrDefault("kernelAccepted").getBool(false):
+    return capsuleAxisEvidence("FAIL", ["kernel-rejected"])
+  if not outcome.getOrDefault("checkerReplay").getBool(false):
+    return capsuleAxisEvidence("FAIL", ["checker-replay-failed"])
+  if safeStr(envelope.getOrDefault("checker"), "mode") != "plain":
+    return capsuleAxisEvidence("UNKNOWN", ["plain-checker-replay-missing"])
+  let claim = envelope.getOrDefault("claim")
+  let claimProp = safeStr(claim, "propositionDigest")
+  let outcomeProp = safeStr(outcome, "propositionDigest")
+  if outcomeProp.len == 0:
+    return capsuleAxisEvidence("UNKNOWN", ["proposition-digest-missing"])
+  if outcomeProp != claimProp:
+    return capsuleAxisEvidence("FAIL", ["proposition-digest-mismatch"])
+  let theoremName = safeStr(outcome, "theoremName")
+  if theoremName.len == 0:
+    return capsuleAxisEvidence("UNKNOWN", ["theorem-target-missing"])
+  if expectedTheoremName.len > 0 and theoremName != expectedTheoremName:
+    return capsuleAxisEvidence("FAIL", ["theorem-target-mismatch"])
+  for item in outcome.getOrDefault("axiomSet").items:
+    if item.getStr("") notin LeanProofAllowlist:
+      return capsuleAxisEvidence("FAIL", ["axiom-not-allowlisted"])
+  if manifest.isNil or manifest.kind != JObject:
+    return capsuleAxisEvidence("UNKNOWN", ["toolchain-pin-missing"])
+  let toolchainIdentity = manifest.getOrDefault("toolchainIdentity")
+  if toolchainIdentity.isNil or toolchainIdentity.kind != JArray:
+    return capsuleAxisEvidence("UNKNOWN", ["toolchain-pin-missing"])
+  let leanPin = capsuleToolchainPinEntry(manifest, "lean")
+  if leanPin.state == "missing":
+    return capsuleAxisEvidence("UNKNOWN", ["toolchain-pin-missing"])
+  if leanPin.state != "ok" or not capsuleHasDigest(leanPin.entry, "binarySha256"):
+    return capsuleAxisEvidence("FAIL", ["toolchain-pin-malformed"])
+  let checkerPin = capsuleToolchainPinEntry(manifest, "leanchecker")
+  if checkerPin.state == "missing":
+    return capsuleAxisEvidence("UNKNOWN", ["toolchain-pin-missing"])
+  if checkerPin.state != "ok" or
+      not capsuleHasDigest(checkerPin.entry, "binarySha256"):
+    return capsuleAxisEvidence("FAIL", ["toolchain-pin-malformed"])
+  let leanEntry = obsToolchainEntry(envelope, "lean")
+  let checkerEntry = obsToolchainEntry(envelope, "leanchecker")
+  if leanEntry.isNil or checkerEntry.isNil:
+    return capsuleAxisEvidence("FAIL", ["observation-invalid"])
+  if safeStr(leanEntry, "version") != safeStr(leanPin.entry, "version"):
+    return capsuleAxisEvidence("FAIL", ["lean-version-mismatch"])
+  if safeStr(leanEntry, "binarySha256") != safeStr(leanPin.entry, "binarySha256"):
+    return capsuleAxisEvidence("FAIL", ["lean-binary-mismatch"])
+  if safeStr(checkerEntry, "version") != safeStr(checkerPin.entry, "version"):
+    return capsuleAxisEvidence("FAIL", ["checker-version-mismatch"])
+  if safeStr(checkerEntry, "binarySha256") != safeStr(checkerPin.entry, "binarySha256"):
+    return capsuleAxisEvidence("FAIL", ["checker-digest-mismatch"])
+  capsuleAxisEvidence("PASS",
+    ["kernel-accept", "leanchecker-plain", "axioms-observation"])
+
 proc capsuleCertificateSetBindingProblem*(capsuleRoot: string; manifest: JsonNode): string {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
