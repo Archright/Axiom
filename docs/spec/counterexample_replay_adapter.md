@@ -155,3 +155,37 @@ The negative-certificate gate in `cert_writer.nim` refuses a `clDisproved`
 claim unless its `counterExample` payload passes this validator. Schema
 validation remains an Authority-0 observation gate: it does not create a
 verdict or replace replay agreement.
+
+
+### 5.1 Ticket-shaped cross-function call-sequence extension
+
+A ticket-shaped cross-function witness extends the same payload with an
+optional call sequence. The extension is present only when at least one of
+`witness.targets`, `witness.observedVar`, or `witness.callSequence.<n>` is
+present, and then the full shape is required:
+
+```
+witness.targets=<module>::<symbol0>,<module>::<symbol1>,...
+witness.callSequence.0=<var0> = <symbol0>(<param>=<literal>, ...)
+witness.callSequence.1=<var1> = <symbol1>(<param>=<var0>, ...)
+witness.observedVar=<varN>
+witness.call=<symbolN>(<param>=<varM>, ...)
+input.<var0>.<param>=<literal>
+```
+
+Indices are contiguous from `0`; each step has identifier variable and
+parameter names with unique variables and per-step parameters; an argument is
+either a decimal/boolean literal or a variable defined by an earlier step;
+`witness.targets` lists the distinct step symbols in first-use order within
+one module; `witness.target` equals the final step target; `witness.call`
+equals the final step call; `witness.observedVar` equals the final step
+variable; and `input.<step>.<param>=<literal>` lines match the literal
+arguments exactly. At least two steps and two distinct target symbols are
+required. `propositionDisprovedPayloadProblem` enforces these rules; an
+absent extension is unchanged.
+
+`callSequenceHarnessSource` renders the replay harness from the steps (an
+`include <module>` splice, ordered `let` bindings with collision-free local
+names, and the final value echoed between the replay markers), and
+`replayConfirmedCallSequence` drives it through `runCounterexampleReplay`.
+No hand-written per-case Nim repro is required.

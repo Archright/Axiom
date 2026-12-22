@@ -1412,3 +1412,59 @@ To stay within the verification layer exported-function ceiling of 40, the
 test-only `capsuleObservedAxesFromLean` helper was unexported when
 `replayLaneObservation` was added; the section 12.3 projection remains
 available through `capsuleLeanProofValidityObservation`.
+
+
+### 12.19 Ticket-shaped cross-function call-sequence witness
+
+`src/verification/counterexample_replay.nim` extends the language-neutral
+`axiom.proposition-disproved.v1` witness with an optional, canonical
+cross-function call sequence (ADR-0103). The extension is carried by three
+witness lines and one input-line namespace:
+
+- `witness.targets` lists the distinct step target symbols in first-use order,
+  each as `<module>::<symbol>`, sharing one module path;
+- `witness.callSequence.<index>` lines are contiguous from index `0`, each
+  `variable = symbol(param=value, ...)` with identifier variable and parameter
+  names, unique variables and parameters, and argument values that are either
+  decimal/boolean literals or result variables of an earlier step;
+- `witness.observedVar` equals the final step variable, and `witness.call`
+  equals the final step call text;
+- `input.<step>.<param>=<literal>` lines match the literal arguments exactly,
+  one line per literal argument and none for variable-referencing arguments.
+
+`propositionDisprovedPayloadProblem` validates the extension in a
+fail-closed way. An absent extension passes unchanged, so every existing
+single-call witness stays byte-identical. Any extension line requires the
+complete shape: at least two steps and at least two distinct target symbols,
+contiguous indices, no forward or unknown variable references, and the exact
+target, observed-variable, final-call, and input-line agreement. Truncated,
+reordered, or tampered sequences return a non-empty reason and are refused by
+the negative-certificate writer and independent verification.
+
+`replayConfirmedCallSequence(subjectRepoRoot, sourcePath, steps, postconditions)`
+is the ticket-shaped replay adapter. It renders the harness with
+`callSequenceHarnessSource(moduleName, steps)` (pure, deterministic): an
+`include <module>` splice, one ordered `let` per step with collision-free
+replay-local names mapped from the step variables, and the final observed
+value echoed between the existing `AXIOM_REPLAY_BEGIN` and `AXIOM_REPLAY_END`
+markers. No hand-written per-case Nim repro is added to the proof path. The
+adapter reuses `runCounterexampleReplay`, so subject git/tree binding, the
+GateEnvLock toolchain triple, worktree-stability predicate v2, and the
+record/environment/output digests are the existing ones; the final observed
+value is bound to `result` and the supplied postconditions are evaluated
+concretely. Agreement returns a witness payload that carries the existing
+envelope, the `witness.targets`, `witness.callSequence.<n>`, and
+`witness.observedVar` lines, and the `input.<step>.<param>` lines. Any
+non-agreement returns `agreed = false` with diagnostics and never produces a
+payload; a malformed or non-replayable sequence returns the diagnostic
+`rvUnavailable:call sequence witness is not replayable`, which
+`replayLaneObservation` classifies as `unsupported-call-shape`. Authority
+stays 0: the adapter observes and never promotes a verdict, and a replay
+cannot turn a failed observation into a proof.
+
+The adapter is language-neutral in its witness shape; `replayConfirmedCallSequence`
+is the Nim replay path, and the Rust lane binding remains a follow-up slice.
+To stay within the verification layer exported-function ceiling of 40, the
+internal-only helpers `tokenNamesPackage` and `pkgRootProvidesModule` were
+unexported when `callSequenceHarnessSource` and `replayConfirmedCallSequence`
+were added.
