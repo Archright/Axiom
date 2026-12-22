@@ -2684,3 +2684,150 @@ suite "Replay-unsupported observation builder":
     check disprovedReplayObservationProblem(claimed, @[]).contains(
       "must not claim witness")
     check envelope["nonClaims"].len == 2
+
+
+
+suite "Replay witness observation builder":
+  proc witnessObsSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc witnessObsPayload(): seq[string] =
+    let moduleSha = sha256Hex("module")
+    let inputsSha = sha256Hex("subject-inputs")
+    let footSha = sha256Hex("repo-footprint")
+    let commandDigest = sha256Hex("nim c -r harness.nim")
+    let outputDigest = sha256Hex("AXIOM_REPLAY_BEGIN\n4\nAXIOM_REPLAY_END")
+    let envDigest = sha256Hex(join([
+      "nimVersion", "2.2.10",
+      "nimHash", "nim-hash",
+      "stdlibHash", "stdlib-hash",
+      "hostPlatform", "linux-x86_64",
+      "commandDigest", commandDigest
+    ], "\n"))
+    @[
+      "witness.schema=axiom.proposition-disproved.v1",
+      "witness.adapter=nim-replay-v1",
+      "witness.target=src/subject_mod.nim::f",
+      "witness.call=f(x=3)",
+      "witness.fixture=none",
+      "input.x=3",
+      "propertyViolated=(>= result 4)",
+      "replay.verdict=rvAgree",
+      "replay.exitCode=0",
+      "replay.subjectGitRef=" & repeat('a', 40),
+      "replay.treeMerkle=" & repeat('b', 40),
+      "replay.moduleSha256=" & moduleSha,
+      "replay.moduleSha256AfterRun=" & moduleSha,
+      "replay.worktreeStable=true",
+      "replay.subjectInputsPre=" & inputsSha,
+      "replay.subjectInputsPost=" & inputsSha,
+      "replay.repoFootprintPre=" & footSha,
+      "replay.repoFootprintPost=" & footSha,
+      "replay.nimVersion=2.2.10",
+      "replay.nimHash=nim-hash",
+      "replay.stdlibHash=stdlib-hash",
+      "replay.hostPlatform=linux-x86_64",
+      "replay.commandDigest=" & commandDigest,
+      "replay.outputDigest=" & outputDigest,
+      "replay.envDigest=" & envDigest,
+      "replay.stubStatus=none",
+      "replay.assumptionStatus=none"
+    ]
+
+  proc witnessObsClaim(): JsonNode =
+    %*{
+      "specIdentity": "claim-law-v1",
+      "propositionDigest": witnessObsSha('1'),
+      "subjectBindingDigest": witnessObsSha('2')
+    }
+
+  proc witnessObsInput(): JsonNode =
+    %*{
+      "inputKind": "replay_fixture",
+      "checkerInputDigest": witnessObsSha('3')
+    }
+
+  proc witnessObsToolchain(): JsonNode =
+    %*[{
+      "name": "nim-replay",
+      "version": "nim-replay-v1",
+      "binarySha256": witnessObsSha('9'),
+      "publicSource": "https://example.invalid/replay"
+    }]
+
+  test "valid replay payload builds a bound observed replay_witness envelope":
+    let payload = witnessObsPayload()
+    let envelope = replayWitnessObservation(
+      witnessObsClaim(), witnessObsInput(), witnessObsToolchain(), payload)
+    check not envelope.isNil
+    check observationEnvelopeProblem(envelope) == ""
+    check envelope["observationDigest"].getStr() == observationEnvelopeDigest(envelope)
+    check envelope["outcome"]["observed"].getBool() == true
+    check envelope["outcome"]["replayResult"].getStr() == "agreed"
+    check envelope["outcome"]["witnessDigest"].getStr() ==
+      "sha256:" & sha256Hex(payload.join("\n"))
+    check envelope["outcome"]["stubStatus"].getStr() == "none"
+    check envelope["outcome"]["assumptionStatus"].getStr() == "none"
+    check replayWitnessBindingProblem(envelope, payload) == ""
+    check disprovedReplayObservationProblem(envelope, payload) == ""
+    check envelope["nonClaims"].len == 2
+
+  test "invalid payloads and malformed parts fail closed":
+    let payload = witnessObsPayload()
+    check replayWitnessObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), @[]).isNil
+    var badPayload = payload
+    badPayload[0] = "witness.schema=axiom.proposition-disproved.v0"
+    check replayWitnessObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), badPayload).isNil
+    var noVerdict = payload
+    for i, line in noVerdict:
+      if line.startsWith("replay.verdict="):
+        noVerdict[i] = "replay.verdict=rvDisagree"
+    check replayWitnessObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), noVerdict).isNil
+    var badEnv = payload
+    for i, line in badEnv:
+      if line.startsWith("replay.envDigest="):
+        badEnv[i] = "replay.envDigest=not-a-digest"
+    check replayWitnessObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), badEnv).isNil
+    var badOutput = payload
+    for i, line in badOutput:
+      if line.startsWith("replay.outputDigest="):
+        badOutput[i] = "replay.outputDigest=abc"
+    check replayWitnessObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), badOutput).isNil
+    check replayWitnessObservation(nil, witnessObsInput(),
+      witnessObsToolchain(), payload).isNil
+    check replayWitnessObservation(witnessObsClaim(), nil,
+      witnessObsToolchain(), payload).isNil
+    check replayWitnessObservation(witnessObsClaim(), witnessObsInput(),
+      nil, payload).isNil
+    var twoToolchain = witnessObsToolchain()
+    twoToolchain.add(twoToolchain[0].copy())
+    check replayWitnessObservation(witnessObsClaim(), witnessObsInput(),
+      twoToolchain, payload).isNil
+    var badClaim = witnessObsClaim()
+    badClaim["propositionDigest"] = %"sha256:abc"
+    check replayWitnessObservation(badClaim, witnessObsInput(),
+      witnessObsToolchain(), payload).isNil
+
+  test "built observed record rejects tampered binding and envelope digest":
+    let payload = witnessObsPayload()
+    var envelope = replayWitnessObservation(
+      witnessObsClaim(), witnessObsInput(), witnessObsToolchain(), payload)
+    check not envelope.isNil
+    var tampered = envelope.copy()
+    tampered["outcome"]["witnessDigest"] = %witnessObsSha('e')
+    tampered["observationDigest"] = %observationEnvelopeDigest(tampered)
+    check observationEnvelopeProblem(tampered) == ""
+    check replayWitnessBindingProblem(tampered, payload).contains("witnessDigest")
+    var staleDigest = envelope.copy()
+    staleDigest["outcome"]["stubStatus"] = %"injected"
+    check observationEnvelopeProblem(staleDigest).contains("observationDigest")
+    var changedInput = witnessObsInput()
+    changedInput["inputKind"] = %"smtlib2_query"
+    let rebuilt = replayWitnessObservation(witnessObsClaim(), changedInput,
+      witnessObsToolchain(), payload)
+    check rebuilt.isNil
