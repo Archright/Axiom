@@ -48576,6 +48576,216 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irAnd",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irBvNeg",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irBvNot",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irCast",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irDiv",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irEq",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRFuncDef",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irFuncDef",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRFuncDef",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irGe",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irGt",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irLe",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irLt",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irNot",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irOr",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irRem",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/solver/expr_serialize.nim",
+      "name": "irRemU",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/core/solver/expr_serialize.nim",
       "name": "namedAssert",
@@ -60446,20 +60656,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "autoCoerceToBool",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/core/trusted/axiom_ir_helpers.nim",
       "name": "binOpSmt",
@@ -60527,356 +60723,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irAdd",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irAnd",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irBinOp",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irBvNeg",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irBvNot",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irCall",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irCall",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irCase",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irCast",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irDiv",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irEq",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irFloatLit",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRFuncDef",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irFuncDef",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRFuncDef",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irGe",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irGt",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irIf",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irLe",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irLet",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irLit",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irLitU64",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irLoop",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irLt",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irMul",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irNot",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irOr",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/core/trusted/axiom_ir_helpers.nim",
       "name": "irPretty",
@@ -60891,62 +60737,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irRecCall",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irRem",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irRemU",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irSub",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/core/trusted/axiom_ir_helpers.nim",
       "name": "irTypeName",
@@ -60957,34 +60747,6 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irUnaryOp",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/core/trusted/axiom_ir_helpers.nim",
-      "name": "irVar",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -66420,6 +66182,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "autoCoerceToBool",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "List (string, string)",
       "module": "src/core/trusted/ir_tree_ops.nim",
       "name": "buildSubstMap",
@@ -66444,6 +66220,230 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irAdd",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irBinOp",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irCall",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irCall",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irCase",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irFloatLit",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irIf",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irLet",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irLit",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irLitU64",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irLoop",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irMul",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irRecCall",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irSub",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irUnaryOp",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ir_tree_ops.nim",
+      "name": "irVar",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,

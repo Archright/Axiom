@@ -1599,7 +1599,7 @@
     "src/core/solver/expr_serialize.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "805bfbab59d876a0e490b3f3021c3c4c97552e15"
+      "sha": "bb0c349986049a6320aa2c2a934043a0ae78f852"
     },
     "src/core/solver/induction.nim": {
       "mode": "100644",
@@ -1954,7 +1954,7 @@
     "src/core/trusted/axiom_ir_helpers.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a159d956939eeffedafc687ffdb676dd6fa7a6c2"
+      "sha": "bd9b887f3726f5f47c1ef73ed038ff52397a99db"
     },
     "src/core/trusted/axiom_ir_types.nim": {
       "mode": "100644",
@@ -2124,7 +2124,7 @@
     "src/core/trusted/ir_tree_ops.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5809c35c12859bf283a1da61855f5621f8769be2"
+      "sha": "1d231aad60d031e11d7244aa7962f83dfdee41de"
     },
     "src/core/trusted/layer_declaration.nim": {
       "mode": "100644",

@@ -8,6 +8,18 @@ axiomLayer "domain"
 
 import core/trusted/axiom_ir
 export axiom_ir
+import core/trusted/ir_tree_ops
+import core/solver/expr_serialize
+export ir_tree_ops.irLit, ir_tree_ops.irLitU64, ir_tree_ops.irFloatLit
+export ir_tree_ops.irVar, ir_tree_ops.irLet, ir_tree_ops.irIf, ir_tree_ops.irBinOp
+export ir_tree_ops.irUnaryOp, ir_tree_ops.irCall, ir_tree_ops.irRecCall
+export ir_tree_ops.irCase, ir_tree_ops.irLoop, ir_tree_ops.irAdd, ir_tree_ops.irSub
+export ir_tree_ops.irMul
+export expr_serialize.irDiv, expr_serialize.irRem, expr_serialize.irRemU
+export expr_serialize.irLt, expr_serialize.irLe, expr_serialize.irGt, expr_serialize.irGe
+export expr_serialize.irEq, expr_serialize.irAnd, expr_serialize.irOr
+export expr_serialize.irNot, expr_serialize.irBvNot, expr_serialize.irBvNeg
+export expr_serialize.irCast, expr_serialize.irFuncDef
 
 # ---------------------------------------------------------------------------
 # Audit trail (opt-in: compile with -d:axiomAudit to enable)
@@ -16,179 +28,6 @@ export axiom_ir
 when defined(axiomAudit):
   var smartCastCount {.global.}: int = 0
   func getSmartCastCount*(): int = smartCastCount
-
-# ---------------------------------------------------------------------------
-# Expression constructors
-# ---------------------------------------------------------------------------
-
-func irLit*(v: int64): IRExpr {.inline.} =
-  ## Integer literal.
-  IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: v)
-
-func irLitU64*(v: uint64): IRExpr {.inline.} =
-  ## u64-domain integer literal — the ONLY carrier for [2^63, 2^64−1];
-  ## a value ≥ 2^63 is never reinterpreted into `litVal`.
-  doAssert v >= 0x8000000000000000'u64
-  IRExpr(typ: irTypeBitVec64(), kind: irLit, litVal: 0, litU64: v)
-
-func irFloatLit*(v: float64): IRExpr {.inline.} =
-  ## Float literal (fixed-point scaled to int64 during SMT encoding).
-  IRExpr(typ: irTypeBitVec64(), kind: irFloatLit, floatVal: v)
-
-func irVar*(name: string, ty: IRType): IRExpr {.inline.} =
-  ## Variable reference.
-  IRExpr(typ: ty, kind: irVar, varName: name, varType: ty)
-
-func irLet*(name: string, val, body: IRExpr; isCompileTime: bool = false): IRExpr {.inline.} =
-  ## Let-binding: `let name = val in body`.
-  let bodyTyp = if body != nil and body.typ != nil: body.typ
-                else: irTypeBitVec64()
-  IRExpr(typ: bodyTyp, kind: irLet, letName: name, letVal: val, letBody: body, isCompileTime: isCompileTime)
-
-func irIf*(cond, thenExpr, elseExpr: IRExpr): IRExpr {.inline.} =
-  ## If-then-else.
-  let thenTyp = if thenExpr != nil and thenExpr.typ != nil: thenExpr.typ
-                else: irTypeBitVec64()
-  IRExpr(typ: thenTyp, kind: irIf, ifCond: cond, ifThen: thenExpr, ifElse: elseExpr)
-
-func irBinOp*(op: BinOpKind, lhs, rhs: IRExpr): IRExpr =
-  ## Smart Constructor: enforces type rules at construction time.
-  ## boAnd/boOr require Bool operands — BV64 operands are auto-wrapped
-  ## in irCall("opCastToBool", ...) to produce well-typed IR trees.
-  const boolBinOps = {boAnd, boOr}
-  const cmpBinOps = {boEq, boLt, boLe, boGt, boGe}
-
-  let exprTyp =
-    if op in cmpBinOps: irTypeBool()
-    elif op in boolBinOps: irTypeBool()
-    elif lhs != nil and lhs.typ != nil: lhs.typ
-    else: irTypeBitVec64()
-
-  func autoCoerceToBool(e: IRExpr): IRExpr =
-    if e != nil and e.typ != nil and e.typ.kind == irtBitVec64:
-      IRExpr(typ: irTypeBool(), kind: irCall, callName: "opCastToBool", callArgs: @[e])
-    else: e
-
-  let safeLhs = if op in boolBinOps: autoCoerceToBool(lhs) else: lhs
-  let safeRhs = if op in boolBinOps: autoCoerceToBool(rhs) else: rhs
-
-  IRExpr(typ: exprTyp, kind: irBinOp, binOp: op, binLhs: safeLhs, binRhs: safeRhs)
-
-func irUnaryOp*(op: UnaryOpKind, arg: IRExpr): IRExpr {.inline.} =
-  ## Unary operation.
-  let exprTyp = if op == uoNot: irTypeBool()
-                elif arg != nil and arg.typ != nil: arg.typ
-                else: irTypeBitVec64()
-  IRExpr(typ: exprTyp, kind: irUnaryOp, unaryOp: op, unaryArg: arg)
-
-func irCall*(name: string, args: seq[IRExpr]): IRExpr {.inline.} =
-  ## Named function call.
-  IRExpr(typ: nil, kind: irCall, callName: name, callArgs: args)
-
-func irCall*(name: string, args: seq[IRExpr], retTyp: IRType): IRExpr {.inline.} =
-  ## Typed irCall constructor — sets the return type explicitly.
-  ## Use for builtin functions where the return type is known.
-  IRExpr(typ: retTyp, kind: irCall, callName: name, callArgs: args)
-
-func irRecCall*(args: seq[IRExpr]): IRExpr {.inline.} =
-  ## Self-recursive call.
-  IRExpr(typ: irTypeBitVec64(), kind: irRecCall, recArgs: args)
-
-func irCase*(scrutinee: IRExpr, branches: seq[CaseBranch],
-             default: IRExpr = nil): IRExpr {.inline.} =
-  ## Case / pattern match.
-  var branchTyp = irTypeBitVec64()
-  if branches.len > 0 and branches[0].body != nil and branches[0].body.typ != nil:
-    branchTyp = branches[0].body.typ
-  elif default != nil and default.typ != nil:
-    branchTyp = default.typ
-  IRExpr(typ: branchTyp, kind: irCase, caseScrutinee: scrutinee,
-         caseBranches: branches, caseDefault: default)
-
-func irLoop*(loopKind: LoopKind, loopVars: seq[string],
-             loopInits: seq[IRExpr], loopCond: IRExpr,
-             loopStep: IRExpr = nil, loopBody: IRExpr,
-             loopInvariants: seq[IRExpr] = @[],
-             loopVariant: IRExpr = nil): IRExpr {.inline.} =
-  ## Loop with state-passing frame.
-  IRExpr(typ: irTypeBitVec64(), kind: irLoop, loopKind: loopKind, loopVars: loopVars,
-         loopInits: loopInits, loopCond: loopCond, loopStep: loopStep,
-         loopBody: loopBody, loopInvariants: loopInvariants,
-         loopVariant: loopVariant)
-
-# ---------------------------------------------------------------------------
-# Shortcut constructors (common patterns)
-# ---------------------------------------------------------------------------
-
-func irAdd*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boAdd, a, b)
-
-func irSub*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boSub, a, b)
-
-func irMul*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boMul, a, b)
-
-func irDiv*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boDiv, a, b)
-
-func irRem*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boRem, a, b)
-
-func irRemU*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boRemU, a, b)
-
-func irLt*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boLt, a, b)
-
-func irLe*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boLe, a, b)
-
-func irGt*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boGt, a, b)
-
-func irGe*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boGe, a, b)
-
-func irEq*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boEq, a, b)
-
-func irAnd*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boAnd, a, b)
-
-func irOr*(a, b: IRExpr): IRExpr {.inline.} =
-  irBinOp(boOr, a, b)
-
-func irNot*(a: IRExpr): IRExpr {.inline.} =
-  irUnaryOp(uoNot, a)
-
-func irBvNot*(a: IRExpr): IRExpr {.inline.} =
-  irUnaryOp(uoBvNot, a)
-
-func irBvNeg*(a: IRExpr): IRExpr {.inline.} =
-  irUnaryOp(uoBvNeg, a)
-
-func irCast*(expr: IRExpr, toSort: IRType): IRExpr {.inline.} =
-  ## Explicit type coercion (e.g. BV64→Bool).
-  ## Returns expr unchanged if toSort matches expr.typ.
-  if expr == nil or expr.typ == nil: return expr
-  if expr.typ.kind == toSort.kind: return expr
-  IRExpr(typ: toSort, kind: irCast,
-         castExpr: expr, castFrom: expr.typ, castTo: toSort)
-
-# ---------------------------------------------------------------------------
-# Function definition constructor
-# ---------------------------------------------------------------------------
-
-func irFuncDef*(name: string, params: seq[(string, IRType)],
-                ret: IRType, body: IRExpr,
-                isRec: bool = false): IRFuncDef {.inline.} =
-  ## Construct a function definition.
-  var ps: seq[IRFuncParam]
-  for (n, t) in params:
-    ps.add(IRFuncParam(name: n, ty: t))
-  IRFuncDef(name: name, params: ps, retType: ret,
-            body: body, isRecursive: isRec)
 
 # ---------------------------------------------------------------------------
 # Type name helper
