@@ -59,6 +59,7 @@ silently.
 `axiom.specs.json` is the subject-owned spec sidecar (what the CLI lane
 reads): `post` + `conditions` per fully-qualified subject function. The
 `is_finite_f` entry uses the v1.9 `is_finite(...)` spec predicate over the
-f64 bit-pattern token; the negative-control entry (`is_nan_f`) declares a
-spec the producer refuses at the body `Call` (the `is_nan` intrinsic is
-still outside the closed grammar).
+f64 bit-pattern token; the `is_nan_f` entry uses the v1.10 `is_nan(...)`
+spec predicate (`result == is_nan(x)`) and is admitted by the v1.10 slice.
+The remaining measured function `is_finite_then_id` is the fail-closed
+negative control (a float-literal `Switch` still fails closed on `0.0`).

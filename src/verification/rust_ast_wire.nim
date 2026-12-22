@@ -24,7 +24,9 @@ axiomLayer "infrastructure"
 ##               4=Or), AddChecked (0x23), Expr (0x24 — the Switch collapse's
 ##               recursive expression tree), IsFinite (0x28 - one operand,
 ##               the v1.9 f64::is_finite lowering; additive tag, older
-##               readers fail closed on it)
+##               readers fail closed on it), IsNan (0x29 - one operand, the
+##               v1.10 f64::is_nan lowering; additive tag, older readers
+##               fail closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -74,6 +76,9 @@ axiomLayer "infrastructure"
 ##               1=unsigned u64) · type
 ##   isFinite   := 0x28 + operand (v1.9, issue #984 - the measured
 ##               f64::is_finite intrinsic call; additive, older readers fail
+##               closed on the unknown tag)
+##   isNan      := 0x29 + operand (v1.10, issue #984 - the measured
+##               f64::is_nan intrinsic call; additive, older readers fail
 ##               closed on the unknown tag)
 
 import core/trusted/rust_canonical
@@ -128,6 +133,12 @@ const
   ## ered to ONE operand (payload = operand, same shape as rwUse). Additive
   ## on wire version 3: every existing tag encoding is byte-identical and
   ## older readers reject the unknown tag with rweUnsupportedKind.
+  rwIsNan* = 0x29'u8
+  ## v1.10 (issue #984): the measured `f64::is_nan` intrinsic call lowered
+  ## to ONE operand (payload = operand, same shape as rwUse/rwIsFinite).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -348,6 +359,9 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvIsFinite:
     writeTagAligned(buf, rwIsFinite)
     serializeOperandWire(buf, rv.finiteOperand)
+  of rrvIsNan:
+    writeTagAligned(buf, rwIsNan)
+    serializeOperandWire(buf, rv.nanOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -647,6 +661,12 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     if not deserializeOperandWire(r, operand, err, outKind):
       return false
     outRv = RustRvalue(kind: rrvIsFinite, finiteOperand: operand)
+    true
+  of uint64(rwIsNan):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvIsNan, nanOperand: operand)
     true
   else:
     err = rweUnsupportedKind

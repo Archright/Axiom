@@ -37,8 +37,9 @@ axiomLayer "domain"
 ##   rejected (fail-closed)       Switch, SwitchInt, Goto, Cast, Len,
 ##                                Discriminant — and every other LLBC node
 ##                                (v1.9 admits exactly ONE Call shape: the
-##                                measured f64::is_finite intrinsic; see
-##                                docs/spec/rust_certified_subset.md)
+##                                measured f64::is_finite intrinsic; v1.10
+##                                adds the measured f64::is_nan intrinsic;
+##                                see docs/spec/rust_certified_subset.md)
 ##                                kind (llbc_quirks Q2: `is_zero` lowers to
 ##                                `Switch`, so it is OUT OF SCOPE →
 ##                                rceUnsupportedGrammar → fail-closed
@@ -58,6 +59,9 @@ axiomLayer "domain"
 ##                                                 measured probe)
 ##   AddChecked       RustRvalueKind.rrvAddChecked
 ##   Call (v1.9)      RustRvalueKind.rrvIsFinite  (the measured f64::is_finite
+##                                                 intrinsic call; one f64
+##                                                 operand, bool result)
+##   Call (v1.10)     RustRvalueKind.rrvIsNan     (the measured f64::is_nan
 ##                                                 intrinsic call; one f64
 ##                                                 operand, bool result)
 ##   Copy             RustOperandKind.ropCopy
@@ -171,6 +175,13 @@ type
                      ## `finiteOperand` is an rtyFloat place; result bool.
                      ## Semantics: exponent bits 52..62 are not all ones
                      ## (rustF64IsFinitePredicate, rust_extraction_agreement)
+    rrvIsNan         ## v1.10 (issue #984) IEEE-754 binary64 NaN test: the
+                     ## measured `f64::is_nan(x)` intrinsic call (LLBC Call to
+                     ## the opaque core::f64::<impl f64>::is_nan).
+                     ## `nanOperand` is an rtyFloat place; result bool.
+                     ## Semantics: exponent bits 52..62 all ones AND fraction
+                     ## bits 51..0 non-zero (rustF64IsNanPredicate,
+                     ## rust_extraction_agreement)
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -204,6 +215,8 @@ type
       expr*: RustExpr
     of rrvIsFinite:
       finiteOperand*: RustOperand
+    of rrvIsNan:
+      nanOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -357,7 +370,10 @@ func rustF64Type*(): RustType {.inline.} =
   ## or float-literal semantics. v1.9 adds the IEEE-754 finiteness predicate
   ## `is_finite` (exponent bits 52..62 not all ones): admitted in the closed
   ## spec grammar and as the `rrvIsFinite` rvalue lowered from the measured
-  ## `f64::is_finite` intrinsic call. NaN/Inf predicates other than
+  ## `f64::is_finite` intrinsic call. v1.10 adds the IEEE-754 NaN predicate
+  ## `is_nan` (exponent bits 52..62 all ones and a non-zero fraction):
+  ## admitted in the closed spec grammar and as the `rrvIsNan` rvalue lowered
+  ## from the measured `f64::is_nan` intrinsic call. Inf predicates other than
   ## `is_finite` remain fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
@@ -423,6 +439,11 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## (the kind of the place is enforced by both IR derivations).
     if rv.finiteOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.finiteOperand)
+  of rrvIsNan:
+    ## v1.10: the operand is an f64 place only; constants are rejected here
+    ## (the kind of the place is enforced by both IR derivations).
+    if rv.nanOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.nanOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid
