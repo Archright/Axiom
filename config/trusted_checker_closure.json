@@ -454,7 +454,7 @@
     "src/core/ast_kernel.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4543efef420a47c3547bfcaffd7bd587ae1dbb6a"
+      "sha": "1a87cb81da4c4edab659221186130e227d86d794"
     },
     "src/core/audit/burn_down_queue.nim": {
       "mode": "100644",
@@ -1314,7 +1314,7 @@
     "src/core/parser_utils.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "99ac83bdcdab45e9f8a7e440984844e491e3086e"
+      "sha": "e455399e19672ec7d9b2e5dffd1f68777719e17a"
     },
     "src/core/parsers/expression_parser.nim": {
       "mode": "100644",
@@ -1324,7 +1324,7 @@
     "src/core/parsers/pnode_nav.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3131598bbf4349a5ce9911d925991a4cfde0894e"
+      "sha": "010c59d5563acbfa360b08bf71a7ad69ec75c1d9"
     },
     "src/core/parsers/pred.nim": {
       "mode": "100644",

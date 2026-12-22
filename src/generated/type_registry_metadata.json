@@ -16726,6 +16726,35 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Option PNode",
+      "module": "src/core/ast_kernel.nim",
+      "name": "assignmentLhsP",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[PNode]",
+      "smtSort": "(Option PNode)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "FunctionNodeIndex",
+      "module": "src/core/ast_kernel.nim",
+      "name": "buildFunctionNodeIndexP",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "FunctionNodeIndex",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/core/ast_kernel.nim",
       "name": "canonicalProjectVal",
@@ -16754,6 +16783,76 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "List PNode",
+      "module": "src/core/ast_kernel.nim",
+      "name": "collectAssertConditionsP",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[PNode]",
+      "smtSort": "(Seq PNode)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/core/ast_kernel.nim",
+      "name": "collectCallIdentifiersP",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/core/ast_kernel.nim",
+      "name": "collectDotExpressionsP",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List PNode",
+      "module": "src/core/ast_kernel.nim",
+      "name": "collectIfConditionsP",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[PNode]",
+      "smtSort": "(Seq PNode)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "HashSet[string]",
+      "module": "src/core/ast_kernel.nim",
+      "name": "collectLocalVariablesP",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "HashSet[string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[string, string]",
       "module": "src/core/ast_kernel.nim",
       "name": "computeCanonicalAstHash",
@@ -16765,6 +16864,20 @@
       "returnType": "Result[string, string]",
       "smtSort": "Int",
       "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/ast_kernel.nim",
+      "name": "declarationNameP",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
@@ -16805,6 +16918,79 @@
       "returnType": "seq[(int, int)]",
       "smtSort": "(Seq (int, int))",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List FunctionDef",
+      "module": "src/core/ast_kernel.nim",
+      "name": "extractFunctionDefsFromAstP",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[FunctionDef]",
+      "smtSort": "(Seq FunctionDef)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option PNode",
+      "module": "src/core/ast_kernel.nim",
+      "name": "findFunctionNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[PNode]",
+      "smtSort": "(Option PNode)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option PNode",
+      "module": "src/core/ast_kernel.nim",
+      "name": "findFunctionNodeP",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[PNode]",
+      "smtSort": "(Option PNode)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option PNode",
+      "module": "src/core/ast_kernel.nim",
+      "name": "findIndexedFunctionNodeP",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[PNode]",
+      "smtSort": "(Option PNode)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Table[string, PNode]",
+      "module": "src/core/ast_kernel.nim",
+      "name": "indexFunctionNodesP",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Table is not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Table[string, PNode]",
+      "smtSort": "Int",
+      "typeCategory": "table"
     },
     {
       "hasAxiomHint": false,
@@ -40640,6 +40826,49 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List PNode",
+      "module": "src/core/parser_utils.nim",
+      "name": "childElements",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[PNode]",
+      "smtSort": "(Seq PNode)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option PNode",
+      "module": "src/core/parser_utils.nim",
+      "name": "findFirstNodeP",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[PNode]",
+      "smtSort": "(Option PNode)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List PNode",
+      "module": "src/core/parser_utils.nim",
+      "name": "findNodesP",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[PNode]",
+      "smtSort": "(Seq PNode)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/core/parser_utils.nim",
@@ -40657,6 +40886,35 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/parser_utils.nim",
+      "name": "innerText",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/parser_utils.nim",
+      "name": "isPNodeElement",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Int",
       "module": "src/core/parser_utils.nim",
       "name": "lineInfoToByteOffset",
@@ -40664,6 +40922,20 @@
       "returnType": "int",
       "smtSort": "Int",
       "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List int",
+      "module": "src/core/parser_utils.nim",
+      "name": "lineStartOffsets",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[int]",
+      "smtSort": "(Seq int)",
+      "typeCategory": "seq"
     },
     {
       "hasAxiomHint": false,
@@ -40678,6 +40950,48 @@
       "returnType": "PNode",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/parser_utils.nim",
+      "name": "nodeText",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/parser_utils.nim",
+      "name": "pNodeTag",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/parser_utils.nim",
+      "name": "pNodeText",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
@@ -40751,6 +41065,21 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option string",
+      "module": "src/core/parser_utils.nim",
+      "name": "sourceSlice",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[string]",
+      "smtSort": "(Option string)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,
@@ -40960,49 +41289,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Option PNode",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "assignmentLhsP",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[PNode]",
-      "smtSort": "(Option PNode)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "FunctionNodeIndex",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "buildFunctionNodeIndexP",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "FunctionNodeIndex",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List PNode",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "childElements",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[PNode]",
-      "smtSort": "(Seq PNode)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "tuple[hasConcrete: bool; hasAbstract: bool]",
       "module": "src/core/parsers/pnode_nav.nim",
       "name": "classifyModuleAstP",
@@ -41011,76 +41297,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "tuple[hasConcrete: bool; hasAbstract: bool]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List PNode",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "collectAssertConditionsP",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[PNode]",
-      "smtSort": "(Seq PNode)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List string",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "collectCallIdentifiersP",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[string]",
-      "smtSort": "(Seq string)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List string",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "collectDotExpressionsP",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[string]",
-      "smtSort": "(Seq string)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List PNode",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "collectIfConditionsP",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[PNode]",
-      "smtSort": "(Seq PNode)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "HashSet[string]",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "collectLocalVariablesP",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "HashSet[string]",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -41101,20 +41317,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "declarationNameP",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "List tuple[varName, expr: string]",
       "module": "src/core/parsers/pnode_nav.nim",
       "name": "extractAssignmentsP",
@@ -41124,20 +41326,6 @@
       "resultConstraintTemplate": "(>= (seq.len result) 0)",
       "returnType": "seq[tuple[varName, expr: string]]",
       "smtSort": "(Seq tuple[varName, expr: string])",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List FunctionDef",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "extractFunctionDefsFromAstP",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[FunctionDef]",
-      "smtSort": "(Seq FunctionDef)",
       "typeCategory": "seq"
     },
     {
@@ -41158,66 +41346,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Option PNode",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "findFirstNodeP",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[PNode]",
-      "smtSort": "(Option PNode)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option PNode",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "findFunctionNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[PNode]",
-      "smtSort": "(Option PNode)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option PNode",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "findFunctionNodeP",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[PNode]",
-      "smtSort": "(Option PNode)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option PNode",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "findIndexedFunctionNodeP",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[PNode]",
-      "smtSort": "(Option PNode)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "List PNode",
       "module": "src/core/parsers/pnode_nav.nim",
       "name": "findNodes",
@@ -41235,20 +41363,6 @@
       "leanType": "List PNode",
       "module": "src/core/parsers/pnode_nav.nim",
       "name": "findNodes",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[PNode]",
-      "smtSort": "(Seq PNode)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List PNode",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "findNodesP",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
       ],
@@ -41365,63 +41479,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Table[string, PNode]",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "indexFunctionNodesP",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Table is not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Table[string, PNode]",
-      "smtSort": "Int",
-      "typeCategory": "table"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "innerText",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "isPNodeElement",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List int",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "lineStartOffsets",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[int]",
-      "smtSort": "(Seq int)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "PNode",
       "module": "src/core/parsers/pnode_nav.nim",
       "name": "newFloat64Lit",
@@ -41502,63 +41559,6 @@
       "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
       "returnType": "Option[PNode]",
       "smtSort": "(Option PNode)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "nodeText",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "pNodeTag",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "pNodeText",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option string",
-      "module": "src/core/parsers/pnode_nav.nim",
-      "name": "sourceSlice",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[string]",
-      "smtSort": "(Option string)",
       "typeCategory": "option"
     },
     {
