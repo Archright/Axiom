@@ -1960,3 +1960,234 @@ suite "Capsule projection from assessment records":
          "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"]},
       assessment)
     check directWithModel["status"].getStr() == "FAIL"
+
+
+suite "Proof validity axis projection from observation envelope":
+  proc proofSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc proofPins(): JsonNode =
+    %*{
+      "toolchainIdentity": [
+        {"name": "lean", "version": "4.33.0", "binarySha256": proofSha('5'),
+         "publicSource": "https://example.invalid/lean"},
+        {"name": "leanchecker", "version": "4.33.0", "binarySha256": proofSha('6'),
+         "publicSource": "https://example.invalid/leanchecker"}
+      ]
+    }
+
+  proc proofEnvelope(tag: string): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.observation.v1",
+      "observationDigest": "",
+      "kind": "lean_kernel",
+      "producer": {
+        "name": "axiom-kernel-reexecution",
+        "capability": "lean-kernel-replay",
+        "mode": "fresh-process"
+      },
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": proofSha('1'),
+        "subjectBindingDigest": proofSha('2')
+      },
+      "input": {
+        "inputKind": "lean_source",
+        "checkerInputDigest": proofSha('3'),
+        "evidenceRef": "lean/Theorem.lean"
+      },
+      "toolchain": [
+        {"name": "lean", "version": "4.33.0", "binarySha256": proofSha('5'),
+         "publicSource": "https://example.invalid/lean"},
+        {"name": "leanchecker", "version": "4.33.0", "binarySha256": proofSha('6'),
+         "publicSource": "https://example.invalid/leanchecker"}
+      ],
+      "checker": {"name": "leanchecker", "mode": "plain"},
+      "outcome": {
+        "observed": true,
+        "kernelAccepted": true,
+        "theoremName": "Theorem.t",
+        "propositionDigest": proofSha('1'),
+        "axiomSet": ["Quot.sound", "propext"],
+        "checkerReplay": true
+      },
+      "outputDigest": proofSha('7'),
+      "skippedChecks": [],
+      "unavailableReason": "",
+      "nonClaims": [tag]
+    }
+    result["observationDigest"] = %observationEnvelopeDigest(result)
+
+  proc solverProofEnvelope(): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.observation.v1",
+      "observationDigest": "",
+      "kind": "solver_query",
+      "producer": {
+        "name": "axiom-solver-query",
+        "capability": "solver-query",
+        "mode": "fresh-process"
+      },
+      "claim": {
+        "specIdentity": "claim-law-v1",
+        "propositionDigest": proofSha('1'),
+        "subjectBindingDigest": proofSha('2')
+      },
+      "input": {
+        "inputKind": "smtlib2_query",
+        "checkerInputDigest": proofSha('3')
+      },
+      "toolchain": [
+        {"name": "z3", "version": "4.13.3", "binarySha256": proofSha('6'),
+         "publicSource": "https://example.invalid/z3"}
+      ],
+      "checker": {"name": "z3", "mode": "solver"},
+      "outcome": {
+        "observed": true,
+        "queryForm": "query-error",
+        "rawSolverAnswer": "unsat",
+        "queryDigest": proofSha('3')
+      },
+      "outputDigest": proofSha('8'),
+      "skippedChecks": [],
+      "unavailableReason": "",
+      "nonClaims": ["observation-is-not-assessment"]
+    }
+    result["observationDigest"] = %observationEnvelopeDigest(result)
+
+  proc resealProof(envelope: JsonNode): JsonNode =
+    envelope["observationDigest"] = %observationEnvelopeDigest(envelope)
+    envelope
+
+  test "valid lean envelope projects proofValidity PASS with pins and target":
+    let envelope = proofEnvelope("run-a")
+    let pins = proofPins()
+    let axis = proofValidityAxisObservation(envelope, pins)
+    check axis == %*{"status": "PASS",
+      "evidence": ["kernel-accept", "leanchecker-plain", "axioms-observation"]}
+    check proofValidityAxisObservation(envelope, pins, "Theorem.t")["status"].getStr() == "PASS"
+    let mismatch = proofValidityAxisObservation(envelope, pins, "Theorem.other")
+    check mismatch["status"].getStr() == "FAIL"
+    check mismatch["evidence"][0].getStr() == "theorem-target-mismatch"
+
+  test "invalid, non-lean, unobserved, and skipped evidence fail closed":
+    let pins = proofPins()
+    check proofValidityAxisObservation(nil, pins)["evidence"][0].getStr() == "observation-invalid"
+    var invalid = proofEnvelope("run-a")
+    invalid["producer"]["mode"] = %"stale"
+    check proofValidityAxisObservation(invalid, pins)["evidence"][0].getStr() == "observation-invalid"
+    let solver = proofValidityAxisObservation(solverProofEnvelope(), pins)
+    check solver["status"].getStr() == "UNKNOWN"
+    check solver["evidence"][0].getStr() == "not-lean-kernel"
+    var unobserved = proofEnvelope("run-a")
+    unobserved["outcome"]["observed"] = %false
+    unobserved["outcome"]["checkerReplay"] = %false
+    unobserved["unavailableReason"] = %"timeout"
+    unobserved["outputDigest"] = %""
+    discard resealProof(unobserved)
+    let unobservedAxis = proofValidityAxisObservation(unobserved, pins)
+    check unobservedAxis["status"].getStr() == "UNKNOWN"
+    check unobservedAxis["evidence"][0].getStr() == "observation-unobserved"
+    var hazard = proofEnvelope("run-a")
+    hazard["skippedChecks"] = %*["lean-hazard:run_cmd"]
+    discard resealProof(hazard)
+    let hazardAxis = proofValidityAxisObservation(hazard, pins)
+    check hazardAxis["status"].getStr() == "FAIL"
+    check hazardAxis["evidence"][0].getStr() == "lean-hazard-rejected"
+    var targetSkip = proofEnvelope("run-a")
+    targetSkip["skippedChecks"] = %*["lean-target:ambiguous"]
+    discard resealProof(targetSkip)
+    let targetAxis = proofValidityAxisObservation(targetSkip, pins)
+    check targetAxis["status"].getStr() == "FAIL"
+    check targetAxis["evidence"][0].getStr() == "theorem-target-rejected"
+    var checkerSkip = proofEnvelope("run-a")
+    checkerSkip["skippedChecks"] = %*["leanchecker:unavailable"]
+    discard resealProof(checkerSkip)
+    let checkerSkipAxis = proofValidityAxisObservation(checkerSkip, pins)
+    check checkerSkipAxis["status"].getStr() == "UNKNOWN"
+    check checkerSkipAxis["evidence"][0].getStr() == "leanchecker-unavailable"
+
+  test "outcome semantics separate kernel failure, replay, digest, target, and axioms":
+    let pins = proofPins()
+    var e = proofEnvelope("run-a")
+    e["outcome"]["kernelAccepted"] = %false
+    discard resealProof(e)
+    check proofValidityAxisObservation(e, pins)["evidence"][0].getStr() == "kernel-rejected"
+    e = proofEnvelope("run-a")
+    e["outcome"]["checkerReplay"] = %false
+    discard resealProof(e)
+    let replayAxis = proofValidityAxisObservation(e, pins)
+    check replayAxis["status"].getStr() == "FAIL"
+    check replayAxis["evidence"][0].getStr() == "checker-replay-failed"
+    e = proofEnvelope("run-a")
+    e["checker"]["mode"] = %"fresh"
+    discard resealProof(e)
+    let freshAxis = proofValidityAxisObservation(e, pins)
+    check freshAxis["status"].getStr() == "UNKNOWN"
+    check freshAxis["evidence"][0].getStr() == "plain-checker-replay-missing"
+    e = proofEnvelope("run-a")
+    e["outcome"]["propositionDigest"] = %""
+    discard resealProof(e)
+    let missingDigest = proofValidityAxisObservation(e, pins)
+    check missingDigest["status"].getStr() == "UNKNOWN"
+    check missingDigest["evidence"][0].getStr() == "proposition-digest-missing"
+    e = proofEnvelope("run-a")
+    e["outcome"]["propositionDigest"] = %proofSha('9')
+    discard resealProof(e)
+    let mismatchDigest = proofValidityAxisObservation(e, pins)
+    check mismatchDigest["status"].getStr() == "FAIL"
+    check mismatchDigest["evidence"][0].getStr() == "proposition-digest-mismatch"
+    e = proofEnvelope("run-a")
+    e["outcome"]["theoremName"] = %""
+    discard resealProof(e)
+    let missingTarget = proofValidityAxisObservation(e, pins)
+    check missingTarget["status"].getStr() == "UNKNOWN"
+    check missingTarget["evidence"][0].getStr() == "theorem-target-missing"
+    e = proofEnvelope("run-a")
+    e["outcome"]["axiomSet"] = %*["Lean.ofReduceBool"]
+    discard resealProof(e)
+    let axiomAxis = proofValidityAxisObservation(e, pins)
+    check axiomAxis["status"].getStr() == "FAIL"
+    check axiomAxis["evidence"][0].getStr() == "axiom-not-allowlisted"
+
+  test "manifest lean and leanchecker pins fail closed on missing, malformed, and mismatch":
+    let envelope = proofEnvelope("run-a")
+    let missingManifest = proofValidityAxisObservation(envelope, nil)
+    check missingManifest["status"].getStr() == "UNKNOWN"
+    check missingManifest["evidence"][0].getStr() == "toolchain-pin-missing"
+    check proofValidityAxisObservation(envelope, %*{})["evidence"][0].getStr() == "toolchain-pin-missing"
+    var onlyLean = proofPins()
+    onlyLean["toolchainIdentity"] = %*[onlyLean["toolchainIdentity"][0]]
+    let missingCheckerPin = proofValidityAxisObservation(envelope, onlyLean)
+    check missingCheckerPin["status"].getStr() == "UNKNOWN"
+    check missingCheckerPin["evidence"][0].getStr() == "toolchain-pin-missing"
+    var duplicate = proofPins()
+    duplicate["toolchainIdentity"].add(duplicate["toolchainIdentity"][0])
+    let dupAxis = proofValidityAxisObservation(envelope, duplicate)
+    check dupAxis["status"].getStr() == "FAIL"
+    check dupAxis["evidence"][0].getStr() == "toolchain-pin-malformed"
+    var badPin = proofPins()
+    badPin["toolchainIdentity"][0]["binarySha256"] = %"bad"
+    let badPinAxis = proofValidityAxisObservation(envelope, badPin)
+    check badPinAxis["status"].getStr() == "FAIL"
+    check badPinAxis["evidence"][0].getStr() == "toolchain-pin-malformed"
+    var leanVersion = proofPins()
+    leanVersion["toolchainIdentity"][0]["version"] = %"4.34.0"
+    let leanVersionAxis = proofValidityAxisObservation(envelope, leanVersion)
+    check leanVersionAxis["status"].getStr() == "FAIL"
+    check leanVersionAxis["evidence"][0].getStr() == "lean-version-mismatch"
+    var leanBinary = proofPins()
+    leanBinary["toolchainIdentity"][0]["binarySha256"] = %proofSha('8')
+    let leanBinaryAxis = proofValidityAxisObservation(envelope, leanBinary)
+    check leanBinaryAxis["status"].getStr() == "FAIL"
+    check leanBinaryAxis["evidence"][0].getStr() == "lean-binary-mismatch"
+    var checkerVersion = proofPins()
+    checkerVersion["toolchainIdentity"][1]["version"] = %"4.34.0"
+    let checkerVersionAxis = proofValidityAxisObservation(envelope, checkerVersion)
+    check checkerVersionAxis["status"].getStr() == "FAIL"
+    check checkerVersionAxis["evidence"][0].getStr() == "checker-version-mismatch"
+    var checkerBinary = proofPins()
+    checkerBinary["toolchainIdentity"][1]["binarySha256"] = %proofSha('8')
+    let checkerBinaryAxis = proofValidityAxisObservation(envelope, checkerBinary)
+    check checkerBinaryAxis["status"].getStr() == "FAIL"
+    check checkerBinaryAxis["evidence"][0].getStr() == "checker-digest-mismatch"
