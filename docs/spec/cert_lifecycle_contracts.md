@@ -1116,3 +1116,93 @@ replay-agreed witness bound to its payload or an explicit
 replay-unsupported record. Disagreed, silent, invalid, or mismatched
 observations return a non-empty reason. An empty return for an unobserved
 record records replay-unsupported only and confirms nothing.
+
+
+### 12.10 Provenance authenticity axis projection from an external anchor
+
+`src/verification/cert_export.nim` implements the pure consumer-side
+`provenanceAuthenticity` axis projection for #1174 (evidence capsule contract
+sections 2.3, 5.1, and 5.2; observation envelope contract section 5.2). The
+caller resolves the anchor externally (GitHub API or pinned policy) and passes
+the record in; these helpers perform no network call and add no gate, verdict,
+CLI surface, or authority.
+
+The validator `provenanceAnchorProblem(anchor)` validates the externally
+resolved anchor record whose schema is `axiom.external-anchor.v1`. The exact
+fields are repository with id and fullName, run with id, attempt, path,
+headSha, and referencedWorkflows entries of path and sha, artifact with id,
+digest, and expired, mergeIdentity with sha, parent1, parent2, and tree, and
+jobs with mintPrepare and mintPublish. Positive integer ids, 40-hex lowercase
+OIDs, sha256 artifact digests, and non-empty strings are required.
+
+`provenanceAnchorAxisObservation(manifest, resolvedAnchor, anchorClaim = nil,
+expectedMintWorkflow = nil)` returns the axis shape `{status, evidence}`. A passing
+result (`anchor-verified`, `mint-jobs-success`, `merge-identity-bound`) requires a
+structurally valid manifest and anchor, a non-expired artifact, `success` for
+both mint jobs, `repository.fullName == manifest.subject.repository`,
+`manifest.subject.commit == run.headSha`, `mergeIdentity.sha == run.headSha`,
+`mergeIdentity.tree == manifest.subject.tree`, the optional expected mint
+workflow `{path, sha}` present in `referencedWorkflows`, and (when supplied)
+`anchorClaim` structurally valid and equal to the resolved anchor on every
+identity-bearing field (repository id/fullName, run id/attempt/path/headSha,
+referenced-workflow path+sha set, artifact id/digest, mint job conclusions).
+Missing or structurally invalid resolved anchor evidence, or an expired
+artifact, is `UNKNOWN`; a valid anchor contradicting the manifest, jobs,
+workflow pin, merge relation, or claim is `FAIL`. The helper never yields PASS
+from a signature and never resolves the anchor itself.
+
+
+### 12.11 Replay-unsupported observation builder
+
+`src/verification/cert_export.nim` implements
+`replayUnsupportedObservation(claim, input, toolchain, unsupportedReason)`,
+the pure producer-side builder for an explicit replay-unsupported
+`axiom.observation.v1` record (`docs/spec/observation_envelope_contract.md`
+sections 3.1, 3.2, 7.2, and 7.3). It adds no replay execution, gate, verdict,
+CLI surface, or authority.
+
+The builder accepts only a closed
+`unsupportedReason` token (`no-adapter`, `unsupported-call-shape`,
+`unsupported-type`, `unsupported-toolchain`, `fixture-missing`,
+`subject-unavailable`, `model-incomplete`) and a single-entry toolchain whose
+entry name becomes the `fresh`-mode checker name. It emits a sealed unobserved
+`replay_witness` envelope binding the supplied claim and input, with
+`outcome.observed = false`, `outcome.replayResult = unavailable`, the closed
+reason and matching `replay:<reason>` `skippedChecks` marker, empty
+`witnessDigest`, `replayEnvDigest`, and `outputDigest`, fixed
+`unavailableReason = unsupported-kind`, and `nonClaims`
+`observation-is-not-assessment` plus `producer-identity-is-not-authority`.
+The function recomputes `observationDigest` and validates the result with
+`observationEnvelopeProblem`; an open reason, multi-entry or malformed
+toolchain, or invalid claim/input returns nil. The record feeds
+`disprovedReplayObservationProblem` as the explicit replay-unsupported leg:
+it records that replay was not available and never confirms a disproof.
+
+
+### 12.12 Replay witness observation builder
+
+`src/verification/cert_export.nim` implements
+`replayWitnessObservation(claim, input, toolchain, witnessPayload)`, the pure
+producer-side projector of an observed replay-agreed
+`axiom.observation.v1` record from an existing
+`axiom.proposition-disproved.v1` witness payload
+(`docs/spec/observation_envelope_contract.md` sections 3.1, 3.2, and 7.3). It
+performs no replay and adds no gate, verdict, CLI surface, or authority.
+
+The projector accepts only a valid claim and input object, a single-entry
+toolchain whose entry name becomes the `fresh`-mode checker name, a non-empty
+witness payload passing `propositionDisprovedPayloadProblem`, and payload
+lines with a 64-hex `replay.envDigest`, non-empty `replay.stubStatus` and
+`replay.assumptionStatus`, and a 64-hex `replay.outputDigest`. It emits a
+sealed observed `replay_witness` envelope with
+`outcome.replayResult = agreed`, `outcome.witnessDigest` equal to `sha256:`
+plus the SHA-256 of the payload lines joined by newline,
+`outcome.replayEnvDigest`, `outcome.stubStatus`, and
+`outcome.assumptionStatus` copied from the payload lines, `outputDigest` from
+`replay.outputDigest`, empty `unsupportedReason` and `skippedChecks`,
+`unavailableReason` empty, and `nonClaims` `observation-is-not-assessment`
+plus `producer-identity-is-not-authority`. The function recomputes
+`observationDigest` and validates the result with
+`observationEnvelopeProblem`; an inadmissible payload or malformed part
+returns nil. The emitted record feeds `replayWitnessBindingProblem` and
+`disprovedReplayObservationProblem` as the observed replay-agreed leg.
