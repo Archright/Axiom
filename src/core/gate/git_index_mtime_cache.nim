@@ -17,6 +17,9 @@ axiomLayer "domain"
 
 import core/io/io_utils
 import core/trusted/env_types
+import core/interfaces/git_ops_hub
+import core/interfaces/io_executor
+import core/types/results
 import std/json
 import std/os
 import std/times
@@ -115,5 +118,83 @@ proc isCacheValid*(repoRoot: string): bool =
   if not fileExists(cached.vfsCachePath):
     return false  # VFS cache was deleted
   return true
+
+# ---------------------------------------------------------------------------
+# MockGitOps - Returns pre-configured results for testing
+# ---------------------------------------------------------------------------
+
+func newMockGitOps*(): MockGitOps {.raises: [].} =
+  MockGitOps(
+    mergeResult: Result[MergeResult, GitError](ok: true, value: MergeResult(stdout: "", exitCode: 0)),
+    rebaseResult: Result[MergeResult, GitError](ok: true, value: MergeResult(stdout: "", exitCode: 0)),
+    updateRefResult: Result[void, GitError](ok: true),
+    worktreeAddResult: Result[void, GitError](ok: true),
+    worktreeRemoveResult: Result[void, GitError](ok: true),
+    isDirtyResult: Result[bool, GitError](ok: true, value: false),
+    currentBranchResult: Result[string, GitError](ok: true, value: "main"),
+    revParseResult: Result[string, GitError](ok: true, value: ""),
+    statusResult: Result[string, GitError](ok: true, value: ""),
+    listFilesResult: Result[seq[string], GitError](ok: true, value: @[])
+  )
+
+func merge*(g: var MockGitOps, strategy: MergeStrategy,
+            branch: string): Result[MergeResult, GitError] {.raises: [].} =
+  var args: seq[string]
+  # case-converted: strategy
+  if strategy == msFastForward: args = @["merge", "--ff-only", branch]
+  elif strategy == msMergeCommit: args = @["merge", "--no-ff", branch]
+  elif strategy == msRebase: args = @["rebase", branch]
+  elif strategy == msSquash: args = @["merge", "--squash", branch]
+  g.commands.add(ProcessCommand(program: "git", args: args))
+  g.mergeResult
+
+func rebaseOnto*(g: var MockGitOps, upstream: string,
+                 branch: string): Result[MergeResult, GitError]
+    {.raises: [].} =
+  g.commands.add(ProcessCommand(program: "git",
+    args: @["rebase", "--onto", upstream, branch]))
+  g.rebaseResult
+
+func updateRef*(g: var MockGitOps, refname: string,
+                newTarget: string): Result[void, GitError] {.raises: [].} =
+  g.commands.add(ProcessCommand(program: "git",
+    args: @["update-ref", refname, newTarget]))
+  g.updateRefResult
+
+func worktreeAdd*(g: var MockGitOps, path: string,
+                  branch: string): Result[void, GitError] {.raises: [].} =
+  g.commands.add(ProcessCommand(program: "git",
+    args: @["worktree", "add", path, branch]))
+  g.worktreeAddResult
+
+func worktreeRemove*(g: var MockGitOps,
+                     path: string): Result[void, GitError] {.raises: [].} =
+  g.commands.add(ProcessCommand(program: "git",
+    args: @["worktree", "remove", path, "--force"]))
+  g.worktreeRemoveResult
+
+func isDirty*(g: var MockGitOps): Result[bool, GitError] {.raises: [].} =
+  g.commands.add(ProcessCommand(program: "git", args: @["diff", "--quiet"]))
+  g.isDirtyResult
+
+func currentBranch*(g: var MockGitOps): Result[string, GitError]
+    {.raises: [].} =
+  g.commands.add(ProcessCommand(program: "git",
+    args: @["branch", "--show-current"]))
+  g.currentBranchResult
+
+func revParse*(g: var MockGitOps,
+               refname: string): Result[string, GitError] {.raises: [].} =
+  g.commands.add(ProcessCommand(program: "git", args: @["rev-parse", refname]))
+  g.revParseResult
+
+func status*(g: var MockGitOps): Result[string, GitError] {.raises: [].} =
+  g.commands.add(ProcessCommand(program: "git", args: @["status", "--porcelain"]))
+  g.statusResult
+
+func listFiles*(g: var MockGitOps): Result[seq[string], GitError]
+    {.raises: [].} =
+  g.commands.add(ProcessCommand(program: "git", args: @["ls-files"]))
+  g.listFilesResult
 
 {.pop.}

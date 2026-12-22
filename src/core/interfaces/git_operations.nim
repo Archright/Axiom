@@ -18,12 +18,26 @@ axiomLayer "domain"
 {.push raises: [].}
 # axiomIoBoundary
 
-import std/os
 import std/osproc
 import std/strutils
 import std/strtabs
 import core/types/results
+import core/interfaces/git_ops_hub
 import core/interfaces/io_executor
+import core/gate/git_snapshot
+import core/gate/git_index_mtime_cache
+
+export git_ops_hub.MergeStrategy, git_ops_hub.MergeResult, git_ops_hub.GitExitCode, git_ops_hub.GitError
+export git_ops_hub.GitOperations, git_ops_hub.LiveGitOps, git_ops_hub.DryRunGitOps, git_ops_hub.MockGitOps
+export git_ops_hub.findRealGit
+export git_snapshot.newDryRunGitOps
+export git_snapshot.merge, git_snapshot.rebaseOnto, git_snapshot.updateRef
+export git_snapshot.worktreeAdd, git_snapshot.worktreeRemove, git_snapshot.isDirty
+export git_snapshot.currentBranch, git_snapshot.revParse, git_snapshot.status, git_snapshot.listFiles
+export git_index_mtime_cache.newMockGitOps
+export git_index_mtime_cache.merge, git_index_mtime_cache.rebaseOnto, git_index_mtime_cache.updateRef
+export git_index_mtime_cache.worktreeAdd, git_index_mtime_cache.worktreeRemove, git_index_mtime_cache.isDirty
+export git_index_mtime_cache.currentBranch, git_index_mtime_cache.revParse, git_index_mtime_cache.status, git_index_mtime_cache.listFiles
 
 # ---------------------------------------------------------------------------
 # SSOT: runGit / runGitEx — canonical git subprocess invocation
@@ -54,116 +68,13 @@ proc runGit*(cmd: string; workingDir: string = "";
   ## Preserves execCmdEx semantics exactly.
   execCmdEx("git " & cmd, workingDir = workingDir, env = env, options = options)
 
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-proc findRealGit*(): string {.raises: [CatchableError].} =
-  ## Locates the real git binary, avoiding the git_wrapper symlink.
-  ## Priority:
-  ##   1. /usr/bin/git.real — container bind-mount convention
-  ##   2. /usr/bin/git      — standard location (verified not-self)
-  ##   3. PATH lookup        — fallback via findExe, excluding self
-  ##
-  ## This is the SSOT. Modules under gate/ may import and re-export
-  ## for backward compatibility.
-  let selfPath = getAppFilename()
-  if fileExists("/usr/bin/git.real"):
-    return "/usr/bin/git.real"
-  if fileExists("/usr/bin/git"):
-    try:
-      let resolvedSelf = expandFilename(selfPath)
-      let resolvedGit = expandFilename("/usr/bin/git")
-      if resolvedSelf != resolvedGit:
-        return "/usr/bin/git"
-    except CatchableError:
-      return "/usr/bin/git"
-  let pathResult = findExe("git")
-  if pathResult.len > 0:
-    try:
-      let resolvedSelf = expandFilename(selfPath)
-      let resolvedFound = expandFilename(pathResult)
-      if resolvedSelf != resolvedFound:
-        return pathResult
-    except CatchableError:
-      if pathResult != selfPath:
-        return pathResult
-  return "git"
-
 # ---------------------------------------------------------------------------
-# Types
+# Helpers
 # ---------------------------------------------------------------------------
-
-type
-  MergeStrategy* = enum
-    ## How to integrate a branch.
-    msFastForward     ## --ff-only: fast-forward if possible, fail otherwise
-    msMergeCommit     ## --no-ff: always create a merge commit
-    msRebase          ## rebase onto target branch
-    msSquash          ## --squash: stage changes without committing
-
-  MergeResult* = object
-    ## Outcome of a merge/rebase operation.
-    stdout*: string
-    stderr*: string
-    exitCode*: int
-
-  GitExitCode* = distinct int
-    ## Distinct int for git exit codes — prevents accidental comparison
-    ## with generic integers.
-
-  GitError* = object
-    ## Typed git failure. Every field is populated when possible.
-    exitCode*: GitExitCode
-    stderr*: string
-    command*: string       ## The git command that failed
-    context*: string       ## Human-readable context (e.g. "merge", "rebase")
-
-  GitOperations* = concept g
-    ## Compile-time interface for git operations.
-    ## Every method returns Result — no exceptions, no implicit failures.
-    g.merge(MergeStrategy, string) is Result[MergeResult, GitError]
-    g.rebaseOnto(string, string) is Result[MergeResult, GitError]
-    g.updateRef(string, string) is Result[void, GitError]
-    g.worktreeAdd(string, string) is Result[void, GitError]
-    g.worktreeRemove(string) is Result[void, GitError]
-    g.isDirty() is Result[bool, GitError]
-    g.currentBranch() is Result[string, GitError]
-    g.revParse(string) is Result[string, GitError]
-    g.status() is Result[string, GitError]
-    g.listFiles() is Result[seq[string], GitError]
-
-  LiveGitOps*[E: IoExecutor] = object
-    ## Concrete git operations that delegate I/O to an injected executor.
-    ## Generic over E: any type satisfying the IoExecutor concept.
-    executor*: E
-    workDir*: string
-
-  DryRunGitOps* = object
-    ## Preview-mode git operations. Records what would be executed.
-    ## Every operation returns a sensible success default.
-    log*: seq[ProcessCommand]
-    workDir*: string
-
-  MockGitOps* = object
-    ## Test double for git operations. Returns pre-configured results
-    ## and records all commands for assertion.
-    commands*: seq[ProcessCommand]
-    mergeResult*: Result[MergeResult, GitError]
-    rebaseResult*: Result[MergeResult, GitError]
-    updateRefResult*: Result[void, GitError]
-    worktreeAddResult*: Result[void, GitError]
-    worktreeRemoveResult*: Result[void, GitError]
-    isDirtyResult*: Result[bool, GitError]
-    currentBranchResult*: Result[string, GitError]
-    revParseResult*: Result[string, GitError]
-    statusResult*: Result[string, GitError]
-    listFilesResult*: Result[seq[string], GitError]
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func `==`*(a, b: GitExitCode): bool {.inline, raises: [].} =
   int(a) == int(b)
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
 func `$`*(code: GitExitCode): string {.inline, raises: [].} =
@@ -326,166 +237,5 @@ func status*[E: IoExecutor](g: LiveGitOps[E]): Result[string, GitError] =
 func listFiles*[E: IoExecutor](g: LiveGitOps[E]):
     Result[seq[string], GitError] =
   g.execGitFiles(@["ls-files"], "list-files")
-
-# ---------------------------------------------------------------------------
-# DryRunGitOps — Logs commands without executing, always returns success
-# ---------------------------------------------------------------------------
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func newDryRunGitOps*(workDir: string = ""): DryRunGitOps {.raises: [].} =
-  DryRunGitOps(workDir: workDir)
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func merge*(g: var DryRunGitOps, strategy: MergeStrategy,
-            branch: string): Result[MergeResult, GitError] {.raises: [].} =
-  var args: seq[string]
-  # case-converted: strategy
-  if strategy == msFastForward: args = @["merge", "--ff-only", branch]
-  elif strategy == msMergeCommit: args = @["merge", "--no-ff", branch]
-  elif strategy == msRebase: args = @["rebase", branch]
-  elif strategy == msSquash: args = @["merge", "--squash", branch]
-  g.log.add(gitProcessCmd(args, g.workDir))
-  ok(MergeResult(stdout: "", exitCode: 0))
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func rebaseOnto*(g: var DryRunGitOps, upstream: string,
-                 branch: string): Result[MergeResult, GitError]
-    {.raises: [].} =
-  g.log.add(gitProcessCmd(@["rebase", "--onto", upstream, branch], g.workDir))
-  ok(MergeResult(stdout: "", exitCode: 0))
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func updateRef*(g: var DryRunGitOps, refname: string,
-                newTarget: string): Result[void, GitError] {.raises: [].} =
-  let args = @["update-ref", refname, newTarget]
-  g.log.add(gitProcessCmd(args, g.workDir))
-  Result[void, GitError](ok: true)
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func worktreeAdd*(g: var DryRunGitOps, path: string,
-                  branch: string): Result[void, GitError] {.raises: [].} =
-  let args = @["worktree", "add", path, branch]
-  g.log.add(gitProcessCmd(args, g.workDir))
-  Result[void, GitError](ok: true)
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func worktreeRemove*(g: var DryRunGitOps,
-                     path: string): Result[void, GitError] {.raises: [].} =
-  let args = @["worktree", "remove", path, "--force"]
-  g.log.add(gitProcessCmd(args, g.workDir))
-  Result[void, GitError](ok: true)
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func isDirty*(g: var DryRunGitOps): Result[bool, GitError] {.raises: [].} =
-  g.log.add(gitProcessCmd(@["diff", "--quiet"], g.workDir))
-  ok(false)
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func currentBranch*(g: var DryRunGitOps): Result[string, GitError]
-    {.raises: [].} =
-  g.log.add(gitProcessCmd(@["branch", "--show-current"], g.workDir))
-  ok("main")
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func revParse*(g: var DryRunGitOps,
-               refname: string): Result[string, GitError] {.raises: [].} =
-  g.log.add(gitProcessCmd(@["rev-parse", refname], g.workDir))
-  ok("")
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func status*(g: var DryRunGitOps): Result[string, GitError] {.raises: [].} =
-  g.log.add(gitProcessCmd(@["status", "--porcelain"], g.workDir))
-  ok("")
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func listFiles*(g: var DryRunGitOps): Result[seq[string], GitError]
-    {.raises: [].} =
-  g.log.add(gitProcessCmd(@["ls-files"], g.workDir))
-  var empty: seq[string]
-  ok(empty)
-
-# ---------------------------------------------------------------------------
-# MockGitOps — Returns pre-configured results for testing
-# ---------------------------------------------------------------------------
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func newMockGitOps*(): MockGitOps {.raises: [].} =
-  MockGitOps(
-    mergeResult: Result[MergeResult, GitError](ok: true, value: MergeResult(stdout: "", exitCode: 0)),
-    rebaseResult: Result[MergeResult, GitError](ok: true, value: MergeResult(stdout: "", exitCode: 0)),
-    updateRefResult: Result[void, GitError](ok: true),
-    worktreeAddResult: Result[void, GitError](ok: true),
-    worktreeRemoveResult: Result[void, GitError](ok: true),
-    isDirtyResult: Result[bool, GitError](ok: true, value: false),
-    currentBranchResult: Result[string, GitError](ok: true, value: "main"),
-    revParseResult: Result[string, GitError](ok: true, value: ""),
-    statusResult: Result[string, GitError](ok: true, value: ""),
-    listFilesResult: Result[seq[string], GitError](ok: true, value: @[])
-  )
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func merge*(g: var MockGitOps, strategy: MergeStrategy,
-            branch: string): Result[MergeResult, GitError] {.raises: [].} =
-  var args: seq[string]
-  # case-converted: strategy
-  if strategy == msFastForward: args = @["merge", "--ff-only", branch]
-  elif strategy == msMergeCommit: args = @["merge", "--no-ff", branch]
-  elif strategy == msRebase: args = @["rebase", branch]
-  elif strategy == msSquash: args = @["merge", "--squash", branch]
-  g.commands.add(gitProcessCmd(args))
-  g.mergeResult
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func rebaseOnto*(g: var MockGitOps, upstream: string,
-                 branch: string): Result[MergeResult, GitError]
-    {.raises: [].} =
-  g.commands.add(gitProcessCmd(@["rebase", "--onto", upstream, branch]))
-  g.rebaseResult
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func updateRef*(g: var MockGitOps, refname: string,
-                newTarget: string): Result[void, GitError] {.raises: [].} =
-  g.commands.add(gitProcessCmd(@["update-ref", refname, newTarget]))
-  g.updateRefResult
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func worktreeAdd*(g: var MockGitOps, path: string,
-                  branch: string): Result[void, GitError] {.raises: [].} =
-  g.commands.add(gitProcessCmd(@["worktree", "add", path, branch]))
-  g.worktreeAddResult
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func worktreeRemove*(g: var MockGitOps,
-                     path: string): Result[void, GitError] {.raises: [].} =
-  g.commands.add(gitProcessCmd(@["worktree", "remove", path, "--force"]))
-  g.worktreeRemoveResult
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func isDirty*(g: var MockGitOps): Result[bool, GitError] {.raises: [].} =
-  g.commands.add(gitProcessCmd(@["diff", "--quiet"]))
-  g.isDirtyResult
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func currentBranch*(g: var MockGitOps): Result[string, GitError]
-    {.raises: [].} =
-  g.commands.add(gitProcessCmd(@["branch", "--show-current"]))
-  g.currentBranchResult
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func revParse*(g: var MockGitOps,
-               refname: string): Result[string, GitError] {.raises: [].} =
-  g.commands.add(gitProcessCmd(@["rev-parse", refname]))
-  g.revParseResult
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func status*(g: var MockGitOps): Result[string, GitError] {.raises: [].} =
-  g.commands.add(gitProcessCmd(@["status", "--porcelain"]))
-  g.statusResult
-
-# @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func listFiles*(g: var MockGitOps): Result[seq[string], GitError]
-    {.raises: [].} =
-  g.commands.add(gitProcessCmd(@["ls-files"]))
-  g.listFilesResult
 
 {.pop.}
