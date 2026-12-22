@@ -999,7 +999,7 @@ func capsuleLeanProofValidityObservation*(o: LeanObservation; leanSource: string
   capsuleAxisEvidence("PASS",
     ["kernel-accept", "leanchecker-plain", "axioms-observation"])
 
-func capsuleObservedAxesFromLean*(o: LeanObservation; leanSource: string;
+func capsuleObservedAxesFromLean(o: LeanObservation; leanSource: string;
     manifest: JsonNode): JsonNode {.raises: [].} =
   ## Build the verifier-recomputed `observedAxes` subset for a fresh Lean
   ## observation: only the `proofValidity` axis is produced here. The
@@ -2192,6 +2192,77 @@ func replayWitnessObservation*(claim, input, toolchain: JsonNode;
   result["observationDigest"] = %observationEnvelopeDigest(result)
   if observationEnvelopeProblem(result).len > 0:
     return nil
+
+# --- Replay lane observation producer ---
+# Pure language-neutral bridge from a replay lane attempt result to the
+# replay_witness observation envelope (observation envelope contract sections
+# 3.1, 3.2, and 7.3; ADR-0102). No replay execution, gate, verdict, CLI
+# surface, or authority is added.
+
+func replayUnsupportedReason(diagnostics: string): string {.raises: [].} =
+  ## Deterministically classify a replay lane diagnostic string into the
+  ## closed replay-unsupported taxonomy of observation envelope contract
+  ## section 7.3. Returns "" for an empty diagnostic, a disagreed replay
+  ## (rvDisagree), or any diagnostic outside the closed mapping, so an
+  ## unrecognized failure is never mislabeled as unsupported.
+  if diagnostics.len == 0:
+    return ""
+  if diagnostics.startsWith("rvDisagree:"):
+    return ""
+  if "model does not bind" in diagnostics or
+      "has no model binding" in diagnostics or
+      "input/param arity mismatch" in diagnostics:
+    return "model-incomplete"
+  if "d2-agent replay needs exactly one value parameter" in diagnostics or
+      "d2-agent claim shape is not" in diagnostics or
+      "harness compile failed" in diagnostics:
+    return "unsupported-call-shape"
+  if "input literal unparsable" in diagnostics or
+      "observed result unparsable" in diagnostics or
+      "property not concretely evaluable" in diagnostics or
+      "cannot render harness" in diagnostics:
+    return "unsupported-type"
+  if "not found on PATH" in diagnostics or
+      "not found (pinned Rust toolchain required)" in diagnostics or
+      "declared toolchain pin" in diagnostics or
+      "measured toolchain channel" in diagnostics:
+    return "unsupported-toolchain"
+  if "harness output missing" in diagnostics or
+      "subject dep resolution failed" in diagnostics or
+      "entry is not a directory" in diagnostics:
+    return "fixture-missing"
+  if "subject module not found" in diagnostics or
+      "subject module unreadable" in diagnostics or
+      "subject source not found" in diagnostics or
+      "subject source unreadable" in diagnostics or
+      "subject repo root not discoverable" in diagnostics or
+      "subject git identity unavailable" in diagnostics or
+      "subject tree drifted during replay" in diagnostics or
+      "replay build invocation mismatch" in diagnostics:
+    return "subject-unavailable"
+  ""
+
+func replayLaneObservation*(claim, input, toolchain: JsonNode; agreed: bool;
+    witnessPayload: seq[string]; diagnostics: string): JsonNode {.raises: [].} =
+  ## Build the producer-side replay_witness observation envelope for one
+  ## replay lane attempt result. An agreed attempt must carry no diagnostics
+  ## and is projected through replayWitnessObservation (the payload-bound
+  ## observed replay-agreed record). A non-agreed attempt must carry no
+  ## witness payload; its diagnostics are classified into the closed
+  ## replay-unsupported taxonomy and the explicit unobserved record is built
+  ## through replayUnsupportedObservation. Disagreed attempts, empty or
+  ## unclassified diagnostics, and inconsistent attempt inputs return nil
+  ## (fail-closed); no verdict, gate, or authority is added.
+  if agreed:
+    if diagnostics.len > 0:
+      return nil
+    return replayWitnessObservation(claim, input, toolchain, witnessPayload)
+  if witnessPayload.len > 0:
+    return nil
+  let reason = replayUnsupportedReason(diagnostics)
+  if reason.len == 0:
+    return nil
+  replayUnsupportedObservation(claim, input, toolchain, reason)
 
 # --- Lean observation envelope producer ---
 # Pure data-model projection from an existing fresh LeanObservation into the
