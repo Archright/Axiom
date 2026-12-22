@@ -2184,7 +2184,7 @@
     "src/core/trusted/private/ir_state_sort.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b1a488acb57166c74937137fa843ff3245a152b4"
+      "sha": "6654c9e99eb56fd7e7c24c8cdfc64c4d71e64024"
     },
     "src/core/trusted/private/ir_to_smt_chunk1.nim": {
       "mode": "100644",
@@ -2274,7 +2274,7 @@
     "src/core/trusted/smt_sort.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "59c37c7c537c9f9d2e9f36daf687cbc61ab6aa97"
+      "sha": "d60d3475b28b8b6cc92c6ceda4a6dc320d9229b1"
     },
     "src/core/trusted/solver_invocation.nim": {
       "mode": "100644",
