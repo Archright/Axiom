@@ -1018,3 +1018,61 @@ unobserved, non-fresh, skipped, or indistinct evidence returns UNKNOWN and can
 never satisfy reproducibility; `PASS` never implies `proofValidity`. The
 helper is a pure library function and adds no CLI surface, verdict, gate, or
 authority.
+
+
+### 12.7 Capsule projection from assessment records
+
+`src/verification/cert_export.nim` projects a valid consumer-side
+`axiom.assessment.v1` record into the existing capsule claim output wire
+(`docs/spec/observation_envelope_contract.md` section 5.4, itself matching the
+`capsuleClaimAssessment` shape). The existing `axiom.observation.v1` and
+`axiom.assessment.v1` data models, certificate payloads, and the capsule
+manifest wire are unchanged.
+
+`capsuleObservedAxesFromAssessment(assessment)` returns an object containing
+only the `proofValidity`, `reproducibility`, and `provenanceAuthenticity`
+axis objects present in a structurally valid assessment
+(`assessmentRecordProblem` empty); an invalid record returns an empty object
+so every required axis fails closed to `UNKNOWN`.
+
+`capsuleClaimAssessmentFromAssessment(claim, assessment, manifestBinding = nil,
+observations = nil)` returns the existing `capsuleClaimAssessment` wire shape.
+It projects the assessment's axes into `observedAxes` only when the
+assessment is structurally valid, the assessment claim's `propositionDigest`
+equals the claim proposition digest, and (when a non-nil `observations` array
+is supplied) `assessmentObservationBindingsProblem(assessment, observations)`
+is empty. Any failure projects empty `observedAxes`, leaving required axes
+`UNKNOWN`; otherwise the existing `capsuleClaimAssessment` helper recomputes
+the claim-kind axis floor, `modelBinding` resolution, and projected claim
+status. The helpers add no axis computation, producer adapter, CLI surface,
+verdict, gate, or authority.
+
+
+### 12.8 Proof validity axis projection from Lean observation envelopes
+
+`src/verification/cert_export.nim` implements
+`proofValidityAxisObservation(envelope, manifest, expectedTheoremName = "")`,
+the pure `lean_kernel` leg of the observation envelope contract sections 4 and
+5.2. It returns the axis observation shape `{status, evidence}` and changes no
+existing wire or adds authority.
+
+The helper requires a structurally valid `axiom.observation.v1` envelope with
+`kind = "lean_kernel"`, `outcome.observed = true`, no `lean-hazard:` or
+`lean-target:` skip markers, no `leanchecker:unavailable` skip marker,
+`outcome.kernelAccepted = true`, `outcome.checkerReplay = true`,
+`checker.mode = "plain"`, equal non-empty `claim.propositionDigest` and
+`outcome.propositionDigest`, a non-empty `outcome.theoremName` matching the
+optional `expectedTheoremName`, and an `outcome.axiomSet` whose every member
+is in `{propext, Classical.choice, Quot.sound}`. The capsule manifest must
+carry exactly one `lean` and one `leanchecker` toolchain identity entry with
+valid sha256 binary digests; the envelope's measured toolchain entries must
+match their version and binary digest pins. `PASS` carries evidence
+`kernel-accept`, `leanchecker-plain`, and `axioms-observation`.
+
+Hazard and target rejections, kernel rejection, checker replay failure,
+proposition or theorem target mismatch, disallowed axioms (including
+`sorryAx`), and pin mismatches project `FAIL`. Invalid, non-lean, unobserved,
+checker-unavailable, missing-digest, missing-target, fresh-only checker mode,
+or missing-pin evidence projects `UNKNOWN`. Solver and replay observations
+never receive `proofValidity = PASS`, and `PASS` here never implies
+`reproducibility` or `provenanceAuthenticity`.
