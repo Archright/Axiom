@@ -42,563 +42,76 @@ from core/pure/json_parse import pureParseJson
 import core/utils/decision_algebra
 import core/utils/repo_root
 import verification/report_engine
+export report_engine.bugVerdictDisplaySchemaVersionV3
+export report_engine.upstreamReceiptSchemaVersionV1
+export report_engine.upstreamReceiptSchemaVersion
+export report_engine.upstreamResultSchemaVersion
+export report_engine.ledgerDirRelative
+export report_engine.defaultIssueSections
+export report_engine.blocked403, report_engine.blocked403RateLimited
+export report_engine.blocked429, report_engine.blocked404, report_engine.blocked410
+export report_engine.blockedGhAuth, report_engine.blockedDupCheck
+export report_engine.blockedRepoResolution
+export report_engine.blockedEvidenceMissing, report_engine.blockedEvidenceEmpty
+export report_engine.blockedLegacyAmbiguous
+export report_engine.failedConfirmed, report_engine.failedRemoteUnverifiable
+export report_engine.failedReadyPersist, report_engine.failedLegacyPersist
+export report_engine.reconciliationLedgerUnverifiable
+export report_engine.UpstreamReportStatus, report_engine.GhOutcomeKind
+export report_engine.GhResult, report_engine.GhAdapter, report_engine.Clock
+export report_engine.UpstreamAttempt, report_engine.UpstreamReceipt
+export report_engine.FindingEvidence, report_engine.FindingIdentity
+export report_engine.ReportableUnit, report_engine.OverlayFacts
+export report_engine.UpstreamRunConfig, report_engine.UpstreamUnitOutcome
+export report_engine.UpstreamCliFlags
+export report_engine.shellQuote, report_engine.excerptOf, report_engine.allIn
+export report_engine.jsonSeqOfStrings, report_engine.extractOwnerRepo
+export report_engine.safeSpecRelPath, report_engine.extractInputBindings
+export report_engine.normalizeEvidenceCounterexample
+export report_engine.bindingKey, report_engine.bindingValue
+export report_engine.isReportableUnit, report_engine.parseFindingEvidence
+export report_engine.parseReportableUnit, report_engine.selectDisplayBlock
+export report_engine.selectReportableUnits, report_engine.clauseCallName
+export report_engine.clauseVarName, report_engine.evalLinearRhs
+export report_engine.evalClauseValue, report_engine.pinnedByte
+export report_engine.defectLawClause
+export report_engine.canonicalSpecIrDigest
+export report_engine.receiptToJson, report_engine.receiptFromJson
+export report_engine.liveGhAdapter, report_engine.systemClock
+export report_engine.loadSpecOverlay, report_engine.loadReceipt
+export report_engine.saveReceiptAtomic, report_engine.loadLegacyReceipts
 
 # ---------------------------------------------------------------------------
 # Contract constants
 # ---------------------------------------------------------------------------
 
 const
-  bugVerdictDisplaySchemaVersionV3* = "bug-verdict-display-v3"
-    ## Consumption-side closed spelling (docs/spec/upstream_reporting_contract.md).
-    ## The producer lives in the display projection; this module only reads v3
-    ## and fails closed on anything else.
-  upstreamReceiptSchemaVersionV1* = "upstream-report-receipt-v1"
-    ## Legacy receipt schema (§10) — read-only migration source; never written.
-  upstreamReceiptSchemaVersion* = "upstream-report-receipt-v2"
-  upstreamResultSchemaVersion* = "upstream-report-cli-result-v2"
-  ledgerDirRelative* = "data/upstream_reports"
-  defaultIssueSections* = @["Problem", "Impact", "To reproduce", "Expected behavior"]
-  blocked403* = "403-permission-or-interaction-limit"
-  blocked403RateLimited* = "403-rate-limit-transient-restriction"
-    ## Honest 403 spelling when the gh output carries rate-limit tokens:
-    ## GitHub's official REST docs state a primary/secondary rate limit
-    ## answers 403 or 429 (docs.github.com/en/rest/using-the-rest-api/
-    ## rate-limits-for-the-rest-api) — a rate-limited 403 is a transient
-    ## restriction, not a permission denial.
   blocked403RateLimitedDetail* = "blocked: http 403 — rate limited (transient " &
     "restriction; condition change: rate-limit window reset; retry only as a " &
     "new user-directed submission attempt; no auto-retry)"
-  blocked429* = "429-rate-limit-transient-restriction"
-    ## §8: 429 = rate limited (primary/secondary) — the status code is itself
-    ## the throttle signal, so it is a transient restriction with or without
-    ## rate-limit tokens in the gh output, never a permission denial and never
-    ## confirmed non-creation.
   blocked429Detail* = "blocked: http 429 — rate limited (transient restriction; " &
     "condition change: rate-limit window reset; retry only as a new " &
     "user-directed submission attempt; no auto-retry)"
-  blocked404* = "404-target-unresolvable"
-  blocked410* = "410-issues-disabled"
-  blockedGhAuth* = "gh-auth"
-  blockedDupCheck* = "duplicate-check-unavailable"
-  blockedRepoResolution* = "repo-resolution-unresolved"
-  blockedEvidenceMissing* = "finding-evidence-missing"
-    ## §11: the common four evidence elements are a reporting precondition —
-    ## a reportable-attribution unit without a findingEvidence block never
-    ## reaches READY (its counterexample is honestly recorded as empty).
-  blockedEvidenceEmpty* = "counterexample-empty"
-    ## findingEvidence present but its counterexample lines carry no
-    ## `input.<key>=<value>` bindings — same §11 precondition, same gate.
-  blockedLegacyAmbiguous* = "legacy-receipt-identity-ambiguous"
-    ## §6: more than one legacy receipt matches the identity triple — the
-    ## migration is fail-closed BLOCKED until a human removes the ambiguity
-    ## source; it re-derives every run (the original v1 files stay immutable).
-  failedConfirmed* = "submission-failed-confirmed-non-creation"
-  failedRemoteUnverifiable* = "remote-state-unverifiable"
-  failedReadyPersist* = "ready-receipt-persist-failed"
-  failedLegacyPersist* = "legacy-migration-receipt-persist-failed"
-  reconciliationLedgerUnverifiable* = "ledger-submission-unverifiable"
-
-# ---------------------------------------------------------------------------
-# Types
-# ---------------------------------------------------------------------------
-
-type
-  UpstreamReportStatus* = enum
-    ursReady = "READY"
-    ursSubmitted = "SUBMITTED"
-    ursDuplicate = "DUPLICATE"
-    ursBlocked = "BLOCKED"
-    ursFailed = "FAILED"
-    ursReconciliationRequired = "RECONCILIATION_REQUIRED"
-
-  GhOutcomeKind* = enum
-    gokOk
-    gokGhMissing
-    gokAuth
-    gokHttp403
-    gokHttp404
-    gokHttp410
-    gokHttp429      ## §8: rate limited (primary/secondary) — transient
-                    ## restriction (BLOCKED), never confirmed non-creation
-    gokRejected     ## other 4xx — client rejected, confirmed non-creation
-    gokTimeout      ## timeout / deadline tokens — creation state unknown
-    gokAmbiguous    ## anything else non-zero — creation state unknown
-
-  GhResult* = object
-    exitCode*: int
-    output*: string   ## merged stdout+stderr (execCmdEx semantics)
-
-  GhAdapter* = proc (command: string): GhResult
-    ## The injected `gh` boundary. Production wires `liveGhAdapter`; tests
-    ## inject a scripted mock (no network in tests).
-
-  Clock* = proc (): string
-
-  UpstreamAttempt* = object
-    ts*: string
-    phase*: string
-    outcome*: string
-    candidateUrl*: string  ## tentative issue URL from an ambiguous create —
-                           ## the NEXT run's direct `gh issue view` recovery input
-
-  UpstreamReceipt* = object
-    schemaVersion*: string
-    findingKey*: string
-      ## §4: SHA-256 of the canonical identity triple — the ledger filename
-      ## and the issue-body anchor; counterexample-independent (v2).
-    evidenceDigest*: string
-      ## §4: SHA-256 of the evidence projection — changes as evidence is
-      ## reinforced; findingKey stays invariant.
-    legacyFingerprints*: seq[string]
-      ## §4/§6: the v1 reportFingerprint value(s) inherited at migration —
-      ## the re-linking record for issues created before v2.
-    status*: UpstreamReportStatus
-    propositionVerdict*: string
-    requirementSourceStatus*: string
-    bugAttribution*: string
-    requestedRepository*: string
-    resolvedRepository*: string
-    commit*: string
-    module*: string
-    symbol*: string
-    blobSha256*: string
-    specId*: string
-    ruleId*: string
-    ruleVersion*: string
-    specRelPath*: string
-    canonicalSpecIrDigest*: string
-    normalized*: seq[string]
-    rawQuartet*: seq[string]
-    issueNumber*: int
-    issueUrl*: string
-    blockedReason*: string
-    attempts*: seq[UpstreamAttempt]
-    submittedAt*: string
-
-  FindingEvidence* = object
-    ## The state document's canonical evidence block for one unit
-    ## (root key "findingEvidence", keyed by targetSymbol) — the reporter
-    ## consumes THIS as the canonical counterexample/subject-pin evidence;
-    ## display-unit reverse parsing is no longer an evidence source.
-    claimOutcome*: string
-    rowStatus*: string
-    machineVerdict*: string
-    machineEstablished*: bool
-    counterExampleRaw*: seq[string]
-    quartetPayloadDigest*: string
-    subjectCommit*: string
-    subjectBlob*: string
-
-  FindingIdentity* = object
-    ## The per-unit v2 identity the whole pipeline keys on: the findingKey
-    ## (ledger filename + body anchor), the evidenceDigest (evidence
-    ## integrity projection), and the legacy v1 fingerprints (migration
-    ## record — folded in from the matched legacy receipt / prior v2 receipt).
-    findingKey*: string
-    evidenceDigest*: string
-    legacyFingerprints*: seq[string]
-
-  ReportableUnit* = object
-    targetSymbol*: string
-    bugAttribution*: string
-    propositionVerdict*: string
-    requirementSourceStatus*: string
-    uncertaintyKinds*: seq[string]
-    machineStates*: seq[string]
-    groundsRefs*: seq[string]
-    ruleJudgment*: string
-    groundsValidation*: string
-    displayInputDigest*: string
-    evidenceMissing*: bool
-      ## true when the state document carries no findingEvidence block for
-      ## this unit — the counterexample is then honestly empty and the §11
-      ## gate blocks READY (never a blind report).
-    claimOutcome*: string
-    rowStatus*: string
-    machineVerdict*: string
-    machineEstablished*: bool
-    subjectCommit*: string
-    subjectBlob*: string
-    specId*: string
-    specRelPath*: string
-    normalized*: seq[string]
-      ## the findingEvidence counterExample lines normalized into the
-      ## key-sorted, deduped `input.<key>=<value>` binding list
-    rawQuartet*: seq[string]
-      ## the findingEvidence counterExample lines, in document order
-    quartetPayloadDigest*: string
-
-  OverlayFacts* = object
-    ## Deterministic projection of the committed spec overlay — the law
-    ## content stays DATA here (the reporter hardcodes no proposition content).
-    requestedRepository*: string
-    commit*: string
-    moduleName*: string
-    symbol*: string
-    blobSha256*: string
-    specId*: string
-    ruleId*: string
-    ruleVersion*: string
-    clauses*: seq[string]
-    carrierNames*: seq[string]
-    defectCarrier*: string
-    lawClause*: string
-    actualClause*: string
-
-  UpstreamRunConfig* = object
-    stateFilePath*: string
-    repoRoot*: string
-    ledgerDir*: string
-    dryRun*: bool
-    emitJson*: bool
-
-  UpstreamUnitOutcome* = object
-    targetSymbol*: string
-    findingKey*: string
-    status*: UpstreamReportStatus
-    blockedReason*: string
-    detail*: string
-    issueNumber*: int
-    issueUrl*: string
-    requestedRepository*: string
-    resolvedRepository*: string
-
-  UpstreamCliFlags* = object
-    stateFilePath*: string
-    dryRun*: bool
-    emitJson*: bool
 
 # ---------------------------------------------------------------------------
 # Pure: small string/JSON helpers
 # ---------------------------------------------------------------------------
 
-func shellQuote*(s: string): string {.raises: [].} =
-  ## POSIX single-quote shell quoting (execCmdEx evaluates through the shell).
-  "'" & s.replace("'", "'\\''") & "'"
-
-func excerptOf*(s: string; maxLen: int = 200): string {.raises: [].} =
-  ## Single-line bounded excerpt — receipts never embed full gh payloads.
-  let flat = s.replace("\r", " ").replace("\n", " ").strip()
-  if flat.len <= maxLen:
-    flat
-  else:
-    flat[0 ..< maxLen] & "..."
-
-func allIn*(s: string; cs: set[char]): bool {.raises: [].} =
-  for c in s:
-    if c notin cs:
-      return false
-  true
-
-func jsonSeqOfStrings*(n: JsonNode): seq[string] {.raises: [].} =
-  result = @[]
-  if not n.isNil and n.kind == JArray:
-    for v in n.items:
-      if v.kind == JString:
-        result.add(v.getStr())
-
 # ---------------------------------------------------------------------------
 # Pure: repository descriptor -> owner/repo
 # ---------------------------------------------------------------------------
-
-func extractOwnerRepo*(repositoryDescriptor: string): string {.raises: [].} =
-  ## First `owner/repo` token in the overlay's descriptive repository string
-  ## (e.g. "status-im/nim-libp2p (local READ-ONLY clone /home/x; origin
-  ## iftech/nim-libp2p fork of status-im/nim-libp2p)" -> "status-im/nim-libp2p").
-  ## The token charset is restricted so the extracted value is always
-  ## shell-safe and unambiguous (multi-slash path tokens are rejected).
-  const ownerChars = {'A'..'Z', 'a'..'z', '0'..'9', '_', '.', '-'}
-  for tok in repositoryDescriptor.split({' ', '\t', '(', ')', ';', ','}):
-    let slash = tok.find('/')
-    if slash <= 0 or slash == tok.len - 1:
-      continue
-    if allIn(tok, ownerChars + {'/'}):
-      return tok
-  ""
-
-func safeSpecRelPath*(rel: string): bool {.raises: [].} =
-  ## The overlay path must stay inside config/spec (no traversal, no escapes).
-  if rel.len == 0 or rel.startsWith("/") or rel.contains("\\"):
-    return false
-  for part in rel.split('/'):
-    if part == "..":
-      return false
-  true
 
 # ---------------------------------------------------------------------------
 # Pure: counterexample normalization (findingEvidence consumption)
 # ---------------------------------------------------------------------------
 
-func extractInputBindings*(line: string): seq[string] {.raises: [].} =
-  ## `input.<key>=<value>` tokens from one counterexample/quartet line.
-  const stopChars = {' ', '\t', '\n', '\r', ',', '"', ')', ']', ';', '\''}
-  const keyChars = {'A'..'Z', 'a'..'z', '0'..'9', '_', '.', '-'}
-  result = @[]
-  var i = 0
-  while true:
-    let p = line.find("input.", i)
-    if p < 0:
-      return
-    var j = p + "input.".len
-    var key = ""
-    while j < line.len and line[j] in keyChars:
-      key.add(line[j])
-      inc j
-    if key.len > 0 and j < line.len and line[j] == '=':
-      var k = j + 1
-      var value = ""
-      while k < line.len and line[k] notin stopChars:
-        value.add(line[k])
-        inc k
-      if value.len > 0:
-        result.add(key & "=" & value)
-        i = k
-        continue
-    i = p + "input.".len
-
-func normalizeEvidenceCounterexample*(lines: seq[string]): tuple[
-    normalized: seq[string]; raw: seq[string]] {.raises: [].} =
-  ## The findingEvidence `counterExample` lines -> the key-sorted, deduped
-  ## `input.<key>=<value>` binding list (the evidenceDigest/receipt's
-  ## counterexample input) plus the raw source lines in document order (the
-  ## receipt's rawQuartet). Lines without bindings are dropped from
-  ## `normalized` but kept in `raw` — never silently rewritten.
-  for line in lines:
-    let bindings = extractInputBindings(line)
-    if bindings.len > 0:
-      result.raw.add(line)
-      for b in bindings:
-        if b notin result.normalized:
-          result.normalized.add(b)
-  result.normalized.sort(cmp)
-
-func bindingKey*(binding: string): string {.raises: [].} =
-  let eq = binding.find('=')
-  if eq > 0:
-    binding[0 ..< eq]
-  else:
-    ""
-
-func bindingValue*(binding: string): string {.raises: [].} =
-  let eq = binding.find('=')
-  if eq > 0:
-    binding[eq + 1 ..< binding.len]
-  else:
-    ""
-
 # ---------------------------------------------------------------------------
 # Pure: state / display parsing (fail-closed)
 # ---------------------------------------------------------------------------
 
-func isReportableUnit*(bugAttribution, propositionVerdict: string): bool {.raises: [].} =
-  ## UNKNOWN / NOT_DISPROVED units are never reported upstream (contract).
-  (bugAttribution == "BUG_FOUND" or bugAttribution == "BUG_SUSPECTED") and
-    propositionVerdict == "DISPROVED"
-
-func parseFindingEvidence*(node: JsonNode): Result[FindingEvidence, string] {.raises: [].} =
-  ## One unit's canonical evidence entry: `stateJson.findingEvidence[<targetSymbol>]`
-  ## with the fixed producer interface (claimOutcome, rowStatus, machineVerdict,
-  ## machineEstablished, counterExample, quartetPayloadDigest, subjectCommit,
-  ## subjectBlob). Shape violations fail closed — the evidence block is the
-  ## reporting precondition (§11), never guessed around.
-  if node.isNil or node.kind != JObject:
-    return err("findingEvidence entry is not a JSON object")
-  let cxNode = node{"counterExample"}
-  if not cxNode.isNil and cxNode.kind != JArray:
-    return err("findingEvidence.counterExample is not an array")
-  let meNode = node{"machineEstablished"}
-  if not meNode.isNil and meNode.kind != JBool:
-    return err("findingEvidence.machineEstablished is not a boolean")
-  ok(FindingEvidence(
-    claimOutcome: node{"claimOutcome"}.getStr(""),
-    rowStatus: node{"rowStatus"}.getStr(""),
-    machineVerdict: node{"machineVerdict"}.getStr(""),
-    machineEstablished: (if meNode.isNil: false else: meNode.getBool()),
-    counterExampleRaw: jsonSeqOfStrings(cxNode),
-    quartetPayloadDigest: node{"quartetPayloadDigest"}.getStr(""),
-    subjectCommit: node{"subjectCommit"}.getStr(""),
-    subjectBlob: node{"subjectBlob"}.getStr("")))
-
-func parseReportableUnit*(unitNode: JsonNode): ReportableUnit {.raises: [].} =
-  ## The display unit's attribution/proposition fields. The counterexample and
-  ## the subject pin are NOT read here — they arrive only through the state
-  ## document's findingEvidence block (merged in selectReportableUnits).
-  ReportableUnit(
-    targetSymbol: unitNode{"targetSymbol"}.getStr(""),
-    bugAttribution: unitNode{"bugAttribution"}.getStr(""),
-    propositionVerdict: unitNode{"propositionVerdict"}.getStr(""),
-    requirementSourceStatus: unitNode{"requirementSourceStatus"}.getStr(""),
-    uncertaintyKinds: jsonSeqOfStrings(unitNode{"uncertaintyKinds"}),
-    machineStates: jsonSeqOfStrings(unitNode{"machineStates"}),
-    groundsRefs: jsonSeqOfStrings(unitNode{"groundsRefs"}),
-    ruleJudgment: unitNode{"ruleJudgment"}.getStr(""),
-    groundsValidation: unitNode{"groundsValidation"}.getStr(""),
-    displayInputDigest: unitNode{"displayInputDigest"}.getStr(""),
-    specId: unitNode{"adoptedSpecRef"}{"specId"}.getStr(""),
-    specRelPath: unitNode{"adoptedSpecRef"}{"specRelPath"}.getStr(""))
-
-func selectDisplayBlock*(stateJson: JsonNode): Result[JsonNode, string] {.raises: [].} =
-  ## The persisted display block: `reportJson.display` (the writer's
-  ## placement), with the root-level `display` accepted as the same
-  ## contract's historical placement. Neither -> fail-closed error.
-  if stateJson.isNil or stateJson.kind != JObject:
-    return err("proof state is not a JSON object")
-  let nested = stateJson{"reportJson"}{"display"}
-  if not nested.isNil and nested.kind == JObject:
-    return ok(nested)
-  let flat = stateJson{"display"}
-  if not flat.isNil and flat.kind == JObject:
-    return ok(flat)
-  err("missing reportJson.display block (fail-closed)")
-
-func selectReportableUnits*(stateJson: JsonNode): Result[seq[ReportableUnit], string] {.raises: [].} =
-  ## The full fail-closed input gate: display presence, display schema
-  ## identity, the reportability conjunction, and the findingEvidence
-  ## consumption. The counterexample, the quartet payload digest and the
-  ## subject pin come ONLY from the state root's findingEvidence block keyed
-  ## by targetSymbol — a reportable unit without that block keeps an honestly
-  ## empty counterexample (evidenceMissing) and is gated before READY by the
-  ## orchestrator (§11: the common four evidence elements are a reporting
-  ## precondition). A malformed evidence block fails closed.
-  let displayRes = selectDisplayBlock(stateJson)
-  if displayRes.isErr:
-    return err(displayRes.error)
-  let display = displayRes.get()
-  let version = display{"schemaVersion"}.getStr("")
-  if version != bugVerdictDisplaySchemaVersionV3:
-    return err("display schemaVersion '" & version & "' != contract '" &
-      bugVerdictDisplaySchemaVersionV3 & "' (fail-closed)")
-  let unitsNode = display{"units"}
-  if unitsNode.isNil or unitsNode.kind != JArray:
-    return err("display.units is missing or not an array (fail-closed)")
-  var reportable: seq[ReportableUnit] = @[]
-  for unitNode in unitsNode.items:
-    if unitNode.isNil or unitNode.kind != JObject:
-      continue
-    var unit = parseReportableUnit(unitNode)
-    if isReportableUnit(unit.bugAttribution, unit.propositionVerdict):
-      let evNode = stateJson{"findingEvidence"}{unit.targetSymbol}
-      if evNode.isNil:
-        unit.evidenceMissing = true
-      else:
-        let evidenceRes = parseFindingEvidence(evNode)
-        if evidenceRes.isErr:
-          return err("findingEvidence for '" & unit.targetSymbol & "': " &
-            evidenceRes.error)
-        let evidence = evidenceRes.get()
-        unit.claimOutcome = evidence.claimOutcome
-        unit.rowStatus = evidence.rowStatus
-        unit.machineVerdict = evidence.machineVerdict
-        unit.machineEstablished = evidence.machineEstablished
-        unit.subjectCommit = evidence.subjectCommit
-        unit.subjectBlob = evidence.subjectBlob
-        unit.quartetPayloadDigest = evidence.quartetPayloadDigest
-        let (norm, raw) = normalizeEvidenceCounterexample(evidence.counterExampleRaw)
-        unit.normalized = norm
-        unit.rawQuartet = raw
-      reportable.add(unit)
-  if reportable.len == 0:
-    return err("no reportable finding (fail-closed: UNKNOWN/NOT_DISPROVED " &
-      "units are never reported upstream)")
-  ok(reportable)
-
 # ---------------------------------------------------------------------------
 # Pure: overlay facts + clause algebra (the law content stays overlay DATA)
 # ---------------------------------------------------------------------------
-
-func clauseCallName*(clause: string): string {.raises: [].} =
-  ## The identifier immediately before the clause's first '(' — e.g.
-  ## "bvSliceLenActual(e) == (e - 1)" -> "bvSliceLenActual"; "" when the
-  ## clause is not a named call form.
-  let open = clause.find('(')
-  if open <= 0:
-    return ""
-  var start = open
-  while start > 0 and clause[start - 1] in {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
-    dec start
-  if start == open:
-    return ""
-  clause[start ..< open]
-
-func clauseVarName*(clause: string): string {.raises: [].} =
-  let open = clause.find('(')
-  if open < 0:
-    return ""
-  let close = clause.find(')', open + 1)
-  if close < 0:
-    return ""
-  clause[open + 1 ..< close].strip()
-
-func evalLinearRhs*(rhs: string; varName: string; value: int): Option[int] {.raises: [].} =
-  ## Evaluates the single-variable linear forms the overlay IR uses:
-  ## "<v>", "<v> - K", "<v> + K" (optionally parenthesized). Anything else
-  ## evaluates to none — never guessed.
-  let s = rhs.strip()
-  let inner =
-    if s.startsWith("(") and s.endsWith(")"):
-      s[1 ..< s.len - 1].strip()
-    else:
-      s
-  if inner == varName:
-    return some(value)
-  for op in [" - ", " + "]:
-    let prefix = varName & op
-    if inner.startsWith(prefix):
-      let tail = inner[prefix.len ..< inner.len].strip()
-      let k = strictParseInt(tail)
-      if k.isErr():
-        return none(int)
-      if op == " - ":
-        return some(value - k.get())
-      return some(value + k.get())
-  none(int)
-
-func evalClauseValue*(clause: string; varName: string; value: int): Option[int] {.raises: [].} =
-  ## "bvSliceLenActual(e) == (e - 1)" at e=4 -> some(3).
-  let sep = "=="
-  let p = clause.find(sep)
-  if p < 0:
-    return none(int)
-  evalLinearRhs(clause[p + sep.len ..< clause.len], varName, value)
-
-func pinnedByte*(grounding: string): string {.raises: [].} =
-  ## "b pinned at 1" -> "1" (first integer after the marker; "" when absent).
-  const marker = "pinned at "
-  let p = grounding.find(marker)
-  if p < 0:
-    return ""
-  var i = p + marker.len
-  var digits = ""
-  while i < grounding.len and grounding[i] in {'0'..'9'}:
-    digits.add(grounding[i])
-    inc i
-  digits
-
-func defectLawClause*(clauses: seq[string]; carrierNames: seq[string];
-    pinnedB: string): string {.raises: [].} =
-  ## The adopted law for the defect carrier: a non-carrier named clause. When
-  ## the carrier grounding pins a byte value, the law whose name ends with
-  ## that value is selected (the overlay family's Law<b> convention);
-  ## otherwise the unique law clause; otherwise "" (never guessed).
-  var laws: seq[string] = @[]
-  for clause in clauses:
-    let name = clauseCallName(clause)
-    if name.len == 0:
-      continue
-    var isCarrier = false
-    for cn in carrierNames:
-      if cn == name:
-        isCarrier = true
-        break
-    if not isCarrier:
-      laws.add(clause)
-  if laws.len == 1:
-    return laws[0]
-  if pinnedB.len > 0:
-    for clause in laws:
-      if clauseCallName(clause).endsWith(pinnedB):
-        return clause
-  ""
 
 func extractOverlayFacts*(overlay: JsonNode; unit: ReportableUnit): OverlayFacts {.raises: [].} =
   var facts = OverlayFacts()
@@ -649,11 +162,6 @@ func extractOverlayFacts*(overlay: JsonNode; unit: ReportableUnit): OverlayFacts
 # ---------------------------------------------------------------------------
 # Pure: identity — findingKey, evidenceDigest, legacy v1 fingerprint
 # ---------------------------------------------------------------------------
-
-func canonicalSpecIrDigest*(clauses: seq[string]): string {.raises: [].} =
-  ## sha256 over the canonicalSpecIR clause array joined canonically
-  ## (docs/spec/upstream_reporting_contract.md). Clause order is semantic.
-  sha256Hex(clauses.join("\n"))
 
 func composeFindingKey*(resolvedRepository, targetSymbol: string;
     specId, ruleId, ruleVersion, specIrDigest: string): string {.raises: [].} =
@@ -1094,131 +602,6 @@ func composeIssueBody*(facts: OverlayFacts; unit: ReportableUnit;
 # Pure: receipt projection (the ledger SSOT record)
 # ---------------------------------------------------------------------------
 
-func receiptToJson*(r: UpstreamReceipt): JsonNode {.raises: [].} =
-  var attempts = newJArray()
-  for a in r.attempts:
-    attempts.add(%*{
-      "ts": a.ts,
-      "phase": a.phase,
-      "outcome": a.outcome,
-      "candidateUrl": a.candidateUrl})
-  var issue: JsonNode = newJNull()
-  if r.issueNumber > 0:
-    issue = %*{"number": r.issueNumber, "url": r.issueUrl}
-  var blocked: JsonNode = newJNull()
-  if r.blockedReason.len > 0:
-    blocked = %r.blockedReason
-  var submittedAt: JsonNode = newJNull()
-  if r.submittedAt.len > 0:
-    submittedAt = %r.submittedAt
-  %*{
-    "schemaVersion": r.schemaVersion,
-    "findingKey": r.findingKey,
-    "evidenceDigest": r.evidenceDigest,
-    "legacyFingerprints": r.legacyFingerprints,
-    "status": $r.status,
-    "verdict": {
-      "propositionVerdict": r.propositionVerdict,
-      "requirementSourceStatus": r.requirementSourceStatus,
-      "bugAttribution": r.bugAttribution},
-    "subject": {
-      "requestedRepository": r.requestedRepository,
-      "resolvedRepository": r.resolvedRepository,
-      "commit": r.commit,
-      "module": r.module,
-      "symbol": r.symbol,
-      "blobSha256": r.blobSha256},
-    "proposition": {
-      "specId": r.specId,
-      "ruleId": r.ruleId,
-      "ruleVersion": r.ruleVersion,
-      "specRelPath": r.specRelPath,
-      "canonicalSpecIRDigest": r.canonicalSpecIrDigest},
-    "counterexample": {
-      "normalized": r.normalized,
-      "rawQuartet": r.rawQuartet},
-    "issue": issue,
-    "blockedReason": blocked,
-    "attempts": attempts,
-    "submittedAt": submittedAt}
-
-func receiptFromJson*(n: JsonNode): Result[UpstreamReceipt, string] {.raises: [].} =
-  ## Accepts the v2 authoritative receipt and the v1 schema (§10: a v1
-  ## receipt is a read-only migration source). A v1 payload's
-  ## `reportFingerprint` maps into `legacyFingerprints` (§6 re-linking
-  ## record); anything else fails closed.
-  if n.isNil or n.kind != JObject:
-    return err("receipt is not a JSON object")
-  let schemaVersion = n{"schemaVersion"}.getStr("")
-  if schemaVersion != upstreamReceiptSchemaVersion and
-      schemaVersion != upstreamReceiptSchemaVersionV1:
-    return err("receipt schemaVersion '" & schemaVersion &
-      "' is neither '" & upstreamReceiptSchemaVersion & "' nor '" &
-      upstreamReceiptSchemaVersionV1 & "'")
-  var legacyFingerprints: seq[string] = @[]
-  if schemaVersion == upstreamReceiptSchemaVersionV1:
-    let v1Fingerprint = n{"reportFingerprint"}.getStr("")
-    if v1Fingerprint.len > 0:
-      legacyFingerprints.add(v1Fingerprint)
-  else:
-    legacyFingerprints = jsonSeqOfStrings(n{"legacyFingerprints"})
-  let statusStr = n{"status"}.getStr("")
-  var status: UpstreamReportStatus
-  try:
-    status = parseEnum[UpstreamReportStatus](statusStr)
-  except CatchableError:
-    return err("unknown receipt status: " & statusStr)
-  var attempts: seq[UpstreamAttempt] = @[]
-  let attemptsNode = n{"attempts"}
-  if not attemptsNode.isNil and attemptsNode.kind == JArray:
-    for a in attemptsNode.items:
-      attempts.add(UpstreamAttempt(
-        ts: a{"ts"}.getStr(""),
-        phase: a{"phase"}.getStr(""),
-        outcome: a{"outcome"}.getStr(""),
-        candidateUrl: a{"candidateUrl"}.getStr("")))
-  var issueNumber = 0
-  var issueUrl = ""
-  let issue = n{"issue"}
-  if not issue.isNil and issue.kind == JObject:
-    issueNumber = issue{"number"}.getInt(0)
-    issueUrl = issue{"url"}.getStr("")
-  var blockedReason = ""
-  let blocked = n{"blockedReason"}
-  if not blocked.isNil and blocked.kind == JString:
-    blockedReason = blocked.getStr("")
-  var submittedAt = ""
-  let submittedNode = n{"submittedAt"}
-  if not submittedNode.isNil and submittedNode.kind == JString:
-    submittedAt = submittedNode.getStr("")
-  ok(UpstreamReceipt(
-    schemaVersion: schemaVersion,
-    findingKey: n{"findingKey"}.getStr(""),
-    evidenceDigest: n{"evidenceDigest"}.getStr(""),
-    legacyFingerprints: legacyFingerprints,
-    status: status,
-    propositionVerdict: n{"verdict"}{"propositionVerdict"}.getStr(""),
-    requirementSourceStatus: n{"verdict"}{"requirementSourceStatus"}.getStr(""),
-    bugAttribution: n{"verdict"}{"bugAttribution"}.getStr(""),
-    requestedRepository: n{"subject"}{"requestedRepository"}.getStr(""),
-    resolvedRepository: n{"subject"}{"resolvedRepository"}.getStr(""),
-    commit: n{"subject"}{"commit"}.getStr(""),
-    module: n{"subject"}{"module"}.getStr(""),
-    symbol: n{"subject"}{"symbol"}.getStr(""),
-    blobSha256: n{"subject"}{"blobSha256"}.getStr(""),
-    specId: n{"proposition"}{"specId"}.getStr(""),
-    ruleId: n{"proposition"}{"ruleId"}.getStr(""),
-    ruleVersion: n{"proposition"}{"ruleVersion"}.getStr(""),
-    specRelPath: n{"proposition"}{"specRelPath"}.getStr(""),
-    canonicalSpecIrDigest: n{"proposition"}{"canonicalSpecIRDigest"}.getStr(""),
-    normalized: jsonSeqOfStrings(n{"counterexample"}{"normalized"}),
-    rawQuartet: jsonSeqOfStrings(n{"counterexample"}{"rawQuartet"}),
-    issueNumber: issueNumber,
-    issueUrl: issueUrl,
-    blockedReason: blockedReason,
-    attempts: attempts,
-    submittedAt: submittedAt))
-
 func baseReceipt*(unit: ReportableUnit; facts: OverlayFacts;
     identity: FindingIdentity; requested, resolved, specIrDigest: string):
     UpstreamReceipt {.raises: [].} =
@@ -1363,112 +746,9 @@ func ghCreateCmd*(resolved: string; title: string; bodyFile: string): string {.r
 # IO: adapters, clock, overlay, ledger
 # ---------------------------------------------------------------------------
 
-proc liveGhAdapter*(command: string): GhResult {.axiomEffect: IOEffect,
-    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## One-shot gh execution, fail-closed semantics exactly like
-  ## tools/merge_ruleset_drift_monitor.nim: merged stdout+stderr, exit code
-  ## judged by the caller. An exec-environment failure (gh missing through
-  ## the shell, fork failure) surfaces as exit 127.
-  var output = ""
-  var code = 127
-  try:
-    (output, code) = execCmdEx(command,
-      options = {poStdErrToStdOut, poUsePath, poEvalCommand})
-  except CatchableError:
-    output = "gh exec failure: " & command
-    code = 127
-  GhResult(exitCode: code, output: output)
-
-proc systemClock*(): string {.raises: [].} =
-  try:
-    now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")
-  except CatchableError:
-    "1970-01-01T00:00:00Z"
-
-proc loadSpecOverlay*(repoRoot: string; specRelPath: string): Result[JsonNode, string] {.axiomEffect: IOEffect,
-    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Resolve the adopted overlay document named by the display's
-  ## `adoptedSpecRef.specRelPath`. Registry overlays name a basename under
-  ## config/spec (historical form); adoption claim overlays name their
-  ## repo-relative config/claims path (external_replay_claim_contract §9/§10).
-  ## Traversal is rejected; the claims form is restricted to the canonical
-  ## config/claims root.
-  if not safeSpecRelPath(specRelPath):
-    return err("unsafe spec overlay path (fail-closed): " & specRelPath)
-  let path =
-    if specRelPath.startsWith("config/claims/"):
-      joinPath(repoRoot, specRelPath)
-    else:
-      joinPath(joinPath(repoRoot, "config"), joinPath("spec", specRelPath))
-  if not fileExists(path):
-    return err("spec overlay not found (fail-closed): " & path)
-  try:
-    ok(parseFile(path))
-  except CatchableError as e:
-    err("spec overlay unparsable (fail-closed): " & e.msg)
-
 func ledgerReceiptPath*(ledgerDir: string; findingKey: string): string {.raises: [].} =
   ## §10: the authoritative receipt location — data/upstream_reports/<findingKey>.json.
   joinPath(ledgerDir, findingKey & ".json")
-
-proc loadReceipt*(path: string): Result[Option[UpstreamReceipt], string] {.axiomEffect: IOEffect,
-    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## None when absent; fail-closed error when present but unreadable (the
-  ## single-writer dedup contract must never degrade into a blind create).
-  if not fileExists(path):
-    return ok(none(UpstreamReceipt))
-  try:
-    let parsed = parseFile(path)
-    let receipt = receiptFromJson(parsed)
-    if receipt.isErr:
-      return err("ledger receipt unreadable (fail-closed): " & receipt.error)
-    ok(some(receipt.get()))
-  except CatchableError as e:
-    err("ledger receipt unreadable (fail-closed): " & e.msg)
-
-proc saveReceiptAtomic*(receipt: UpstreamReceipt; path: string): Result[void, string] {.axiomEffect: IOEffect,
-    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Atomic single-writer receipt persistence: tmp + rename (the
-  ## vault_manifest.nim / selection_state.nim pattern).
-  let tmpPath = path & ".tmp"
-  try:
-    createDir(path.parentDir())
-    writeFile(tmpPath, receiptToJson(receipt).pretty() & "\n")
-    safeMoveFile(tmpPath, path)
-    Result[void, string](ok: true)
-  except CatchableError as e:
-    try:
-      if fileExists(tmpPath):
-        removeFile(tmpPath)
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-    err("receipt write failed: " & e.msg)
-
-proc loadLegacyReceipts*(ledgerDir: string; excludePath: string):
-    Result[seq[tuple[path: string; receipt: UpstreamReceipt]], string] {.
-    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## §6 legacy lookup candidates: every readable receipt file in the ledger
-  ## directory except the authoritative `<findingKey>.json` itself, sorted
-  ## by path (deterministic scan order). An unreadable entry is a hard
-  ## error (fail-closed) — a corrupt legacy receipt could carry the matching
-  ## identity, and skipping it silently would license a duplicate create.
-  var found: seq[tuple[path: string; receipt: UpstreamReceipt]] = @[]
-  if not dirExists(ledgerDir):
-    return ok(found)
-  try:
-    for kind, path in walkDir(ledgerDir):
-      if kind != pcFile or path == excludePath or not path.endsWith(".json"):
-        continue
-      let loaded = loadReceipt(path)
-      if loaded.isErr:
-        return err(extractFilename(path) & ": " & loaded.error)
-      if loaded.get().isSome:
-        found.add((path, loaded.get().get()))
-  except CatchableError as e:
-    return err("legacy receipt scan failed: " & e.msg)
-  found.sort(proc (a, b: tuple[path: string; receipt: UpstreamReceipt]): int =
-    cmp(a.path, b.path))
-  ok(found)
 
 # ---------------------------------------------------------------------------
 # Orchestrator
