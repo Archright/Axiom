@@ -905,10 +905,13 @@ Lean version mismatch, and checker digest mismatch project `FAIL`. Unobserved
 runs, timeout, missing input, internal error, an unavailable checker, a
 missing checker digest, and missing toolchain pins project `UNKNOWN`. The
 helper is a pure library projection and adds no CLI surface, verdict, gate, or
-authority. `capsuleObservedAxesFromLean(observation, leanSource, manifest)`
-returns the `{"proofValidity": ...}` observedAxes subset for
-`capsuleClaimAssessment`; the reproducibility and provenance axes remain
-separate observations from their own producers.
+authority. The helper `capsuleObservedAxesFromLean(observation, leanSource,
+manifest)` returned the `{"proofValidity": ...}` observedAxes subset for
+`capsuleClaimAssessment`; it was unexported when the module reached the
+exported-function ceiling (section 12.18), so callers now project the
+`proofValidity` axis with `capsuleLeanProofValidityObservation` directly. The
+reproducibility and provenance axes remain separate observations from their
+own producers.
 
 
 ### 12.4 Observation envelope canonical digest and validator
@@ -1357,3 +1360,55 @@ fact returns an error; a successful result is a structurally valid anchor
 record whose `jobs` conclusions are still evaluated by
 `provenanceAnchorAxisObservation` (an expired artifact resolves but projects
 `UNKNOWN`, and a failed mint job projects `FAIL`).
+
+
+### 12.18 Replay lane observation producer
+
+`src/verification/cert_export.nim` implements
+`replayLaneObservation(claim, input, toolchain, agreed, witnessPayload,
+diagnostics)`, the pure language-neutral bridge from a replay lane attempt
+result to the `axiom.observation.v1` `replay_witness` envelope
+(`docs/spec/observation_envelope_contract.md` sections 3.1, 3.2, and 7.3;
+ADR-0102). It performs no replay and adds no gate, verdict, CLI surface, or
+authority.
+
+An agreed attempt must carry empty diagnostics and is projected through
+`replayWitnessObservation`, which requires a valid witness payload and emits
+the observed replay-agreed record. A non-agreed attempt must carry an empty
+witness payload; its diagnostics are classified into the closed
+replay-unsupported taxonomy by a deterministic substring mapping and the
+explicit unobserved record is built through `replayUnsupportedObservation`.
+The closed mapping assigns diagnostics as follows:
+
+- A diagnostic that names an unbound model parameter, a request for exactly
+  one value parameter, or a missing composite model binding classifies as
+  `model-incomplete`.
+- A diagnostic that names a d2-agent value-parameter count, a d2-agent claim
+  shape, or a harness compile failure classifies as `unsupported-call-shape`.
+- A diagnostic that names an unparsable input literal, an unparsable observed
+  result, a property outside the certified subset, or a harness render failure
+  classifies as `unsupported-type`.
+- A diagnostic that names a missing toolchain on PATH, a missing pinned Rust
+  toolchain, a declared toolchain pin, or a measured toolchain channel
+  classifies as `unsupported-toolchain`.
+- A diagnostic that names missing harness output, a failed subject
+  dependency resolution, or a non-directory replay dependency override
+  classifies as `fixture-missing`.
+- A diagnostic that names a missing or unreadable subject source, an
+  undiscoverable subject repository root, unavailable subject git identity,
+  subject tree drift during replay, or a replay build invocation mismatch
+  classifies as `subject-unavailable`.
+
+A disagreed replay (`rvDisagree:`), an empty diagnostic string, and any
+diagnostic outside the closed mapping return nil, so a contradicted model is
+never mislabeled as unsupported and an unrecognized failure produces no
+record. Inconsistent attempts (agreement with diagnostics, or a non-empty
+payload on a non-agreed attempt) also return nil. The projected record is
+validated by `observationEnvelopeProblem` and accepted by
+`disprovedReplayObservationProblem` as either the observed replay-agreed leg
+or the explicit replay-unsupported leg.
+
+To stay within the verification layer exported-function ceiling of 40, the
+test-only `capsuleObservedAxesFromLean` helper was unexported when
+`replayLaneObservation` was added; the section 12.3 projection remains
+available through `capsuleLeanProofValidityObservation`.

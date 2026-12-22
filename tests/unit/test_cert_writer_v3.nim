@@ -899,7 +899,9 @@ suite "Evidence capsule manifest digest wire":
     check axis["evidence"][0].getStr() == "kernel-accept"
     check axis["evidence"][1].getStr() == "leanchecker-plain"
     check axis["evidence"][2].getStr() == "axioms-observation"
-    let axes = capsuleObservedAxesFromLean(good, src, pinned)
+    var axes = newJObject()
+    axes["proofValidity"] = capsuleLeanProofValidityObservation(
+      good, src, pinned)
     let observed = capsuleClaimAssessment(directProofManifest()["claims"][0], axes)
     check observed["axes"]["proofValidity"]["status"].getStr() == "PASS"
     check observed["status"].getStr() == "UNKNOWN"
@@ -2834,6 +2836,104 @@ suite "Replay witness observation builder":
     let rebuilt = replayWitnessObservation(witnessObsClaim(), changedInput,
       witnessObsToolchain(), payload)
     check rebuilt.isNil
+
+  test "lane agreed attempt projects the witnessed envelope":
+    let payload = witnessObsPayload()
+    let envelope = replayLaneObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), true, payload, "")
+    check not envelope.isNil
+    check observationEnvelopeProblem(envelope) == ""
+    check envelope["outcome"]["observed"].getBool() == true
+    check envelope["outcome"]["replayResult"].getStr() == "agreed"
+    check replayWitnessBindingProblem(envelope, payload) == ""
+    check disprovedReplayObservationProblem(envelope, payload) == ""
+    check replayLaneObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), true, payload,
+      "rvUnavailable:anything").isNil
+    check replayLaneObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), true, @[], "").isNil
+    var badPayload = payload
+    badPayload[0] = "witness.schema=axiom.proposition-disproved.v0"
+    check replayLaneObservation(witnessObsClaim(), witnessObsInput(),
+      witnessObsToolchain(), true, badPayload, "").isNil
+
+  test "lane unavailable diagnostics classify into closed replay reasons":
+    let cases = [
+      ("rvUnavailable:model does not bind parameter 'x' (exact-input required)",
+       "model-incomplete"),
+      ("rvUnavailable:d2-agent model does not bind 'x' (exact-input required)",
+       "model-incomplete"),
+      ("rvUnavailable:input/param arity mismatch", "model-incomplete"),
+      ("rvUnavailable:d2-agent replay needs exactly one value parameter",
+       "unsupported-call-shape"),
+      ("rvUnavailable:d2-agent claim shape is not '<carrier body> == <forbid>'",
+       "unsupported-call-shape"),
+      ("rvUnavailable:harness compile failed (exit 1)",
+       "unsupported-call-shape"),
+      ("rvUnavailable:input literal unparsable: 1.5", "unsupported-type"),
+      ("rvUnavailable:observed result unparsable: abc", "unsupported-type"),
+      ("rvUnavailable:property not concretely evaluable (outside certified subset)",
+       "unsupported-type"),
+      ("rvUnavailable:cannot render harness: a parameter literal is outside the Rust literal subset",
+       "unsupported-type"),
+      ("rvUnavailable:nim not found on PATH (GateEnvLock toolchain required)",
+       "unsupported-toolchain"),
+      ("rvUnavailable:rustc not found (pinned Rust toolchain required)",
+       "unsupported-toolchain"),
+      ("rvUnavailable:measured toolchain channel 'stable' does not satisfy the declared pin 'nightly'",
+       "unsupported-toolchain"),
+      ("rvUnavailable:harness output missing AXIOM_REPLAY_BEGIN/AXIOM_REPLAY_END value",
+       "fixture-missing"),
+      ("rvUnavailable:subject dep resolution failed: stew not found in nimble store (searched: /x)",
+       "fixture-missing"),
+      ("rvUnavailable:AXIOM_REPLAY_DEP_PATHS entry is not a directory: /missing",
+       "fixture-missing"),
+      ("rvUnavailable:subject module not found: /tmp/subject_mod.nim",
+       "subject-unavailable"),
+      ("rvUnavailable:subject source unreadable", "subject-unavailable"),
+      ("rvUnavailable:subject tree drifted during replay (hash/porcelain mismatch)",
+       "subject-unavailable"),
+      ("rvUnavailable:replay build invocation mismatch: recorded compileCommand != executed cmdLine",
+       "subject-unavailable")]
+    for pair in cases:
+      let envelope = replayLaneObservation(witnessObsClaim(), witnessObsInput(),
+        witnessObsToolchain(), false, @[], pair[0])
+      check not envelope.isNil
+      check observationEnvelopeProblem(envelope) == ""
+      check envelope["outcome"]["observed"].getBool() == false
+      check envelope["outcome"]["replayResult"].getStr() == "unavailable"
+      check envelope["outcome"]["unsupportedReason"].getStr() == pair[1]
+      check envelope["skippedChecks"][0].getStr() == "replay:" & pair[1]
+      check envelope["unavailableReason"].getStr() == "unsupported-kind"
+      check envelope["outcome"]["witnessDigest"].getStr() == ""
+      check envelope["outcome"]["replayEnvDigest"].getStr() == ""
+      check disprovedReplayObservationProblem(envelope, @[]) == ""
+      check replayWitnessBindingProblem(envelope, @[]).contains("not observed")
+
+  test "lane disagreed, unclassified, and inconsistent attempts fail closed":
+    let claim = witnessObsClaim()
+    let inp = witnessObsInput()
+    let tc = witnessObsToolchain()
+    check replayLaneObservation(claim, inp, tc, false, @[],
+      "rvDisagree:property holds on observed result").isNil
+    check replayLaneObservation(claim, inp, tc, false, @[], "").isNil
+    check replayLaneObservation(claim, inp, tc, false, @[],
+      "rvUnavailable:harness nonzero exit 1").isNil
+    check replayLaneObservation(claim, inp, tc, false, @[],
+      "rvUnavailable:harness panicked (exit 101): boom").isNil
+    check replayLaneObservation(claim, inp, tc, false, @[],
+      "rvUnavailable:cannot write harness: disk full").isNil
+    check replayLaneObservation(claim, inp, tc, false, @[],
+      "unclassified text").isNil
+    check replayLaneObservation(claim, inp, tc, false,
+      witnessObsPayload(),
+      "rvUnavailable:subject source unreadable").isNil
+    check replayLaneObservation(claim, inp, tc, true, witnessObsPayload(),
+      "rvUnavailable:subject source unreadable").isNil
+    check replayLaneObservation(nil, inp, tc, false, @[],
+      "rvUnavailable:subject source unreadable").isNil
+    check replayLaneObservation(claim, inp, tc, false, @[],
+      "rvUnavailable:subject source unreadable") != nil
 
 
 
