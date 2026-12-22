@@ -3564,7 +3564,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c4d436bdfe7ad06cf3edbbe5ed760f020cccde1c"
+      "sha": "1969c1c5f9e18e58e8e5591fa9129ff5596e202f"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "af3d99fd214fa6fb49ec77599d537655b6d3dd0e"
+      "sha": "42741bd06e091cbd0452921a569ef11cfd3c29b8"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
