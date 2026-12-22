@@ -1150,3 +1150,30 @@ Missing or structurally invalid resolved anchor evidence, or an expired
 artifact, is `UNKNOWN`; a valid anchor contradicting the manifest, jobs,
 workflow pin, merge relation, or claim is `FAIL`. The helper never yields PASS
 from a signature and never resolves the anchor itself.
+
+
+### 12.11 Replay-unsupported observation builder
+
+`src/verification/cert_export.nim` implements
+`replayUnsupportedObservation(claim, input, toolchain, unsupportedReason)`,
+the pure producer-side builder for an explicit replay-unsupported
+`axiom.observation.v1` record (`docs/spec/observation_envelope_contract.md`
+sections 3.1, 3.2, 7.2, and 7.3). It adds no replay execution, gate, verdict,
+CLI surface, or authority.
+
+The builder accepts only a closed
+`unsupportedReason` token (`no-adapter`, `unsupported-call-shape`,
+`unsupported-type`, `unsupported-toolchain`, `fixture-missing`,
+`subject-unavailable`, `model-incomplete`) and a single-entry toolchain whose
+entry name becomes the `fresh`-mode checker name. It emits a sealed unobserved
+`replay_witness` envelope binding the supplied claim and input, with
+`outcome.observed = false`, `outcome.replayResult = unavailable`, the closed
+reason and matching `replay:<reason>` `skippedChecks` marker, empty
+`witnessDigest`, `replayEnvDigest`, and `outputDigest`, fixed
+`unavailableReason = unsupported-kind`, and `nonClaims`
+`observation-is-not-assessment` plus `producer-identity-is-not-authority`.
+The function recomputes `observationDigest` and validates the result with
+`observationEnvelopeProblem`; an open reason, multi-entry or malformed
+toolchain, or invalid claim/input returns nil. The record feeds
+`disprovedReplayObservationProblem` as the explicit replay-unsupported leg:
+it records that replay was not available and never confirms a disproof.
