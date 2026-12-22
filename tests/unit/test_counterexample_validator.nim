@@ -1,4 +1,4 @@
-import std/[unittest, options, tables, strutils, os, tempfiles, sequtils]
+import std/[unittest, options, tables, strutils, os, osproc, tempfiles, sequtils]
 import core/crypto/hash_kernel
 import core/trusted/verification_model_types
 import core/trusted/axiom_ir_helpers
@@ -576,3 +576,219 @@ suite "Proposition-disproved witness schema":
       if line.startsWith("replay.compileProfile="):
         tampered[i] = "replay.compileProfile=-C overflow-checks=off"
     check propositionDisprovedPayloadProblem(tampered).contains("envDigest")
+
+
+# --- Call-sequence witness extension and ticket-shaped adapter ---
+
+proc csSha(ch: char): string = repeat(ch, 64)
+
+proc ticketSignSteps(): seq[CallSequenceStep] =
+  @[
+    CallSequenceStep(resultVar: "r0", symbol: "ticketSign",
+      paramNames: @["serviceId", "waitFor"], argValues: @["7", "1"]),
+    CallSequenceStep(resultVar: "r1", symbol: "ticketSign",
+      paramNames: @["serviceId", "waitFor"],
+      argValues: @["7", "4294967297"]),
+    CallSequenceStep(resultVar: "r2", symbol: "ticketAccept",
+      paramNames: @["sigA", "sigB"], argValues: @["r0", "r1"])
+  ]
+
+proc validCallSequenceWitnessPayload(): seq[string] =
+  let moduleSha = sha256Hex("module")
+  let inputsSha = sha256Hex("subject-inputs")
+  let footSha = sha256Hex("repo-footprint")
+  let commandDigest = sha256Hex("nim c -r harness.nim")
+  let outputDigest = sha256Hex("AXIOM_REPLAY_BEGIN\n1\nAXIOM_REPLAY_END")
+  let envDigest = sha256Hex(join([
+    "nimVersion", "2.2.10",
+    "nimHash", "nim-hash",
+    "stdlibHash", "stdlib-hash",
+    "hostPlatform", "linux-x86_64",
+    "commandDigest", commandDigest
+  ], "\n"))
+  @[
+    "witness.schema=axiom.proposition-disproved.v1",
+    "witness.adapter=nim-replay-v1",
+    "witness.target=src/ticket_mod.nim::ticketAccept",
+    "witness.call=ticketAccept(sigA=r0, sigB=r1)",
+    "witness.fixture=none",
+    "witness.targets=src/ticket_mod.nim::ticketSign,src/ticket_mod.nim::ticketAccept",
+    "witness.callSequence.0=r0 = ticketSign(serviceId=7, waitFor=1)",
+    "witness.callSequence.1=r1 = ticketSign(serviceId=7, waitFor=4294967297)",
+    "witness.callSequence.2=r2 = ticketAccept(sigA=r0, sigB=r1)",
+    "witness.observedVar=r2",
+    "input.r0.serviceId=7",
+    "input.r0.waitFor=1",
+    "input.r1.serviceId=7",
+    "input.r1.waitFor=4294967297",
+    "propertyViolated=(= result 0)",
+    "replay.verdict=rvAgree",
+    "replay.exitCode=0",
+    "replay.subjectGitRef=" & repeat('a', 40),
+    "replay.treeMerkle=" & repeat('b', 40),
+    "replay.moduleSha256=" & moduleSha,
+    "replay.moduleSha256AfterRun=" & moduleSha,
+    "replay.worktreeStable=true",
+    "replay.subjectInputsPre=" & inputsSha,
+    "replay.subjectInputsPost=" & inputsSha,
+    "replay.repoFootprintPre=" & footSha,
+    "replay.repoFootprintPost=" & footSha,
+    "replay.nimVersion=2.2.10",
+    "replay.nimHash=nim-hash",
+    "replay.stdlibHash=stdlib-hash",
+    "replay.hostPlatform=linux-x86_64",
+    "replay.commandDigest=" & commandDigest,
+    "replay.outputDigest=" & outputDigest,
+    "replay.envDigest=" & envDigest,
+    "replay.stubStatus=none",
+    "replay.assumptionStatus=none"
+  ]
+
+proc writeTicketSubject(dirName: string): string =
+  let root = getTempDir() / dirName
+  removeDir(root)
+  createDir(root)
+  writeFile(root / "ticket_mod.nim",
+    "func ticketSign*(serviceId: int64; waitFor: int64): int64 =\n" &
+    "  (serviceId shl 32) or (waitFor and 0xffffffff'i64)\n\n" &
+    "func ticketAccept*(sigA: int64; sigB: int64): int =\n" &
+    "  if sigA == sigB: 1 else: 0\n")
+  discard execCmdEx("git -C \"" & root & "\" init -q",
+                    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root & "\" add -A",
+                    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root &
+    "\" -c user.name=ax -c user.email=ax@test commit -q -m init",
+    options = {poStdErrToStdOut, poUsePath})
+  root
+
+suite "Call-sequence witness extension and ticket-shaped adapter":
+  test "valid call-sequence witness validates; partial or tampered extensions fail closed":
+    let payload = validCallSequenceWitnessPayload()
+    check propositionDisprovedPayloadProblem(payload) == ""
+    check propositionDisprovedPayloadProblem(
+      payload.filterIt(not it.startsWith("witness.targets="))).contains("targets")
+    var swapped = payload
+    for i, line in swapped:
+      if line.startsWith("witness.targets="):
+        swapped[i] = "witness.targets=src/ticket_mod.nim::ticketAccept,src/ticket_mod.nim::ticketSign"
+    check propositionDisprovedPayloadProblem(swapped).contains("first-use")
+    var wrongCall = payload
+    for i, line in wrongCall:
+      if line.startsWith("witness.call="):
+        wrongCall[i] = "witness.call=ticketAccept(sigA=r1, sigB=r0)"
+    check propositionDisprovedPayloadProblem(wrongCall).contains("final step call")
+    var wrongObserved = payload
+    for i, line in wrongObserved:
+      if line.startsWith("witness.observedVar="):
+        wrongObserved[i] = "witness.observedVar=r1"
+    check propositionDisprovedPayloadProblem(wrongObserved).contains("observedVar")
+    var forwardRef = payload
+    for i, line in forwardRef:
+      if line.startsWith("witness.callSequence.0="):
+        forwardRef[i] = "witness.callSequence.0=r0 = ticketSign(serviceId=r1, waitFor=1)"
+    check propositionDisprovedPayloadProblem(forwardRef).contains("forward variable")
+    var dupVar = payload
+    for i, line in dupVar:
+      if line.startsWith("witness.callSequence.1="):
+        dupVar[i] = "witness.callSequence.1=r0 = ticketSign(serviceId=7, waitFor=2)"
+    check propositionDisprovedPayloadProblem(dupVar).contains("duplicated")
+    var missingInput = payload
+    missingInput = missingInput.filterIt(not it.startsWith("input.r1.waitFor="))
+    check propositionDisprovedPayloadProblem(missingInput).contains("input lines")
+    var extraInput = payload
+    extraInput.add("input.r2.sigA=1")
+    check propositionDisprovedPayloadProblem(extraInput).contains("input line")
+    var oneTarget = payload
+    for i, line in oneTarget:
+      if line.startsWith("witness.targets="):
+        oneTarget[i] = "witness.targets=src/ticket_mod.nim::ticketAccept"
+    check propositionDisprovedPayloadProblem(oneTarget).contains("distinct step targets")
+    var targetsOnly = payload.filterIt(not it.startsWith("witness.callSequence."))
+    check propositionDisprovedPayloadProblem(targetsOnly).contains("at least two steps")
+    var badIndex = payload
+    for i, line in badIndex:
+      if line.startsWith("witness.callSequence.2="):
+        badIndex[i] = "witness.callSequence.4=" & line["witness.callSequence.2=".len .. ^1]
+    check propositionDisprovedPayloadProblem(badIndex).contains("contiguous")
+
+  test "call sequence harness source renders a deterministic include/let/echo harness":
+    let steps = ticketSignSteps()
+    let harness = callSequenceHarnessSource("ticket_mod", steps)
+    check harness.len > 0
+    check harness == callSequenceHarnessSource("ticket_mod", steps)
+    check harness.contains("include ticket_mod\n")
+    check harness.contains("echo \"AXIOM_REPLAY_BEGIN\"\n")
+    check harness.contains("let axReplayStep0 = ticketSign(serviceId=7, waitFor=1)\n")
+    check harness.contains("let axReplayStep1 = ticketSign(serviceId=7, waitFor=4294967297)\n")
+    check harness.contains("let axReplayStep2 = ticketAccept(sigA=axReplayStep0, sigB=axReplayStep1)\n")
+    check harness.contains("echo $axReplayStep2\n")
+    check harness.contains("echo \"AXIOM_REPLAY_END\"\n")
+    check callSequenceHarnessSource("bad-name", steps) == ""
+    check callSequenceHarnessSource("ticket_mod", steps[0 .. 0]) == ""
+    let sameSymbol = @[
+      CallSequenceStep(resultVar: "r0", symbol: "ticketSign",
+        paramNames: @["serviceId", "waitFor"], argValues: @["7", "1"]),
+      CallSequenceStep(resultVar: "r1", symbol: "ticketSign",
+        paramNames: @["serviceId", "waitFor"], argValues: @["7", "2"])]
+    check callSequenceHarnessSource("ticket_mod", sameSymbol) == ""
+    var forward = steps
+    forward[0] = CallSequenceStep(resultVar: "r0", symbol: "ticketSign",
+      paramNames: @["serviceId", "waitFor"], argValues: @["r1", "1"])
+    check callSequenceHarnessSource("ticket_mod", forward) == ""
+    var badParam = steps
+    badParam[0] = CallSequenceStep(resultVar: "r0", symbol: "ticketSign",
+      paramNames: @["serviceId", "serviceId"], argValues: @["7", "1"])
+    check callSequenceHarnessSource("ticket_mod", badParam) == ""
+
+  test "ticket-shaped cross-function sequence replays on the pinned Nim toolchain":
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_ce_ticket_state")
+    let root = writeTicketSubject("ax_ce_ticket_violated")
+    let post = irEq(irVar("result", bv64), irLit(0))
+    let replay = replayConfirmedCallSequence(root, "ticket_mod.nim",
+      ticketSignSteps(), @[post])
+    check replay.agreed
+    check replay.diagnostics.len == 0
+    check replay.payload.anyIt(it ==
+      "witness.schema=axiom.proposition-disproved.v1")
+    check replay.payload.anyIt(it ==
+      "witness.target=src/ticket_mod.nim::ticketAccept" or
+      it == "witness.target=ticket_mod.nim::ticketAccept")
+    check replay.payload.anyIt(it.startsWith("witness.targets="))
+    check replay.payload.anyIt(it ==
+      "witness.callSequence.0=r0 = ticketSign(serviceId=7, waitFor=1)")
+    check replay.payload.anyIt(it ==
+      "witness.callSequence.2=r2 = ticketAccept(sigA=r0, sigB=r1)")
+    check replay.payload.anyIt(it == "witness.observedVar=r2")
+    check replay.payload.anyIt(it == "input.r1.waitFor=4294967297")
+    check replay.payload.anyIt(it.startsWith("propertyViolated="))
+    check replay.payload.anyIt(it == "replay.verdict=rvAgree")
+    # The measured Nim toolchain triple feeds replay.envDigest; a symlinked
+    # nim shim cannot resolve <nim>/lib/system.nim and leaves stdlibHash empty,
+    # which is the only admissible environment-specific validator diagnostic.
+    let witnessProblem = propositionDisprovedPayloadProblem(replay.payload)
+    check witnessProblem == "" or witnessProblem == "replay.stdlibHash is empty"
+
+  test "known-good control and non-replayable sequences fail closed":
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_ce_ticket_state")
+    let root = writeTicketSubject("ax_ce_ticket_control")
+    let post = irEq(irVar("result", bv64), irLit(0))
+    let controlSteps = @[
+      CallSequenceStep(resultVar: "r0", symbol: "ticketSign",
+        paramNames: @["serviceId", "waitFor"], argValues: @["1", "1"]),
+      CallSequenceStep(resultVar: "r1", symbol: "ticketSign",
+        paramNames: @["serviceId", "waitFor"], argValues: @["2", "1"]),
+      CallSequenceStep(resultVar: "r2", symbol: "ticketAccept",
+        paramNames: @["sigA", "sigB"], argValues: @["r0", "r1"])
+    ]
+    let control = replayConfirmedCallSequence(root, "ticket_mod.nim",
+      controlSteps, @[post])
+    check not control.agreed
+    check control.payload.len == 0
+    check control.diagnostics.startsWith("rvDisagree")
+    let malformed = replayConfirmedCallSequence(root, "ticket_mod.nim",
+      ticketSignSteps()[0 .. 0], @[post])
+    check not malformed.agreed
+    check malformed.payload.len == 0
+    check malformed.diagnostics ==
+      "rvUnavailable:call sequence witness is not replayable"
