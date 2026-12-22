@@ -1229,3 +1229,40 @@ and `UNKNOWN` otherwise. The result is re-validated with
 `assessmentRecordProblem` and nil is returned if it would be structurally
 invalid. Claim-to-observation digest binding remains the separate
 `assessmentObservationBindingsProblem` step.
+
+
+### 12.14 Lean observation envelope producer
+
+`src/verification/cert_export.nim` implements
+`leanObservationEnvelope(observation, leanSource, claim, toolchain,
+propositionDigest = "", evidenceRef = "")`, the pure data-model projection from
+an existing fresh `LeanObservation` into the producer-side
+`axiom.observation.v1` `lean_kernel` envelope of
+`docs/spec/observation_envelope_contract.md` sections 3 and 4. It runs no
+process and adds no gate, verdict, CLI surface, or authority.
+
+The projector requires a non-empty source whose sha256 equals
+`observation.leanSourceDigest`, a structurally valid claim triple, an optional
+sha256 `propositionDigest`, an optional capsule-relative `evidenceRef`, a
+valid non-empty toolchain array of exact entries carrying `lean` and
+`leanchecker`, and a parsed `toolchainIdentity` whose Lean version token
+matches the `lean` entry and whose checker SHA-256 (when present) matches the
+`leanchecker` `binarySha256` pin. Observed runs require a theorem name, a
+sorted deduplicated axiom set, and a 64-hex output digest; unobserved runs
+must not claim a theorem or axioms and carry a closed `unavailableReason`
+(`timeout` for `krTimeout`, `input-missing` for `krMissingInput` without
+skipped checks, `unsupported-kind` for source rejection, `internal-error`
+otherwise).
+
+The envelope uses producer `axiom-kernel-reexecution` with capability
+`lean-kernel-replay` and mode `fresh-process`, `checker` `leanchecker` in
+`plain` mode, `checkerReplay` true only for an observed `krPassed` run without
+the `leanchecker:unavailable` marker, `kernelAccepted` equal to `observed`,
+`outcome.propositionDigest` equal to the supplied digest when observed (empty
+otherwise, so an incomplete observation cannot pass `proofValidity`), and
+`input.probeInputDigest` set to the sha256 of the source plus the appended
+`#print axioms <theoremName>` probe line only when the source has no explicit
+`#print axioms` target. Observed `outputDigest` is `sha256:` plus the
+observation output digest. The function recomputes `observationDigest` and
+validates with `observationEnvelopeProblem`, returning nil on any
+inadmissible observation, toolchain, claim, or input.
