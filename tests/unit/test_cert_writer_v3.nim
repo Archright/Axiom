@@ -441,6 +441,156 @@ suite "Evidence capsule manifest digest wire":
     check capsuleDigestOfManifest(bound) ==
       "sha256:aa327dd15796d8fc269f07e4cd7f8247cfc3f46842e512655281fb2c4dcf3a0e"
 
+  proc emitFixture(manifest: JsonNode;
+      certificateSet: JsonNode = nil): JsonNode =
+    let entries = if certificateSet.isNil: manifest["certificateSet"]
+                  else: certificateSet
+    capsuleManifestFrom(manifest["subject"], manifest["claims"], entries,
+      manifest["inventory"], manifest["policyScope"],
+      manifest["toolchainIdentity"], manifest["replayInputs"],
+      manifest["modelBinding"], manifest["nonClaims"])
+
+  test "manifest emission builder seals a complete valid deterministic manifest":
+    let fixture = directProofManifest()
+    let emitted = emitFixture(fixture)
+    check not emitted.isNil
+    check capsuleManifestProblem(emitted) == ""
+    check emitted["capsuleDigest"].getStr() == capsuleDigestOfManifest(emitted)
+    check emitted["capsuleDigest"].getStr() == fixture["capsuleDigest"].getStr()
+    check emitted["schemaVersion"].getStr() == "axiom.evidence-capsule.v1"
+    check emitted["signature"].kind == JNull
+    check emitted["certificateSetDigest"].getStr() ==
+      capsuleCertificateSetDigest(emitted["certificateSet"])
+    let emittedAgain = emitFixture(fixture)
+    check not emittedAgain.isNil
+    check canonical_json.canonicalJsonString(emitted) ==
+      canonical_json.canonicalJsonString(emittedAgain)
+    check $emitted == $emittedAgain
+    let bound = adoptedModelManifest()
+    let emittedBound = emitFixture(bound)
+    check not emittedBound.isNil
+    check capsuleManifestProblem(emittedBound) == ""
+    check emittedBound["capsuleDigest"].getStr() ==
+      bound["capsuleDigest"].getStr()
+    check emittedBound["modelBinding"]["modelBindingDigest"].getStr() ==
+      capsuleModelBindingDigest(bound["modelBinding"])
+
+  test "manifest emission sorts certificateSet by identityDigest and rejects duplicates":
+    let fixture = directProofManifest()
+    let unsortedSet = %*[
+      {"identityDigest": capsuleSha('e'), "bodySha256": capsuleSha('f')},
+      {"identityDigest": capsuleSha('1'), "bodySha256": capsuleSha('2')}
+    ]
+    let emitted = emitFixture(fixture, unsortedSet)
+    check not emitted.isNil
+    check capsuleManifestProblem(emitted) == ""
+    check emitted["certificateSet"].len == 2
+    check emitted["certificateSet"][0]["identityDigest"].getStr() ==
+      capsuleSha('1')
+    check emitted["certificateSet"][1]["identityDigest"].getStr() ==
+      capsuleSha('e')
+    check emitted["certificateSetDigest"].getStr() ==
+      capsuleCertificateSetDigest(emitted["certificateSet"])
+    check emitted["capsuleDigest"].getStr() ==
+      capsuleDigestOfManifest(emitted)
+    let preSortedSet = %*[
+      {"identityDigest": capsuleSha('1'), "bodySha256": capsuleSha('2')},
+      {"identityDigest": capsuleSha('e'), "bodySha256": capsuleSha('f')}
+    ]
+    let preSorted = emitFixture(fixture, preSortedSet)
+    check not preSorted.isNil
+    check $emitted == $preSorted
+    let dupSet = %*[
+      {"identityDigest": capsuleSha('1'), "bodySha256": capsuleSha('2')},
+      {"identityDigest": capsuleSha('1'), "bodySha256": capsuleSha('3')}
+    ]
+    check emitFixture(fixture, dupSet).isNil
+
+  test "manifest emission fails closed on unsorted inventory and tampered parts":
+    let fixture = directProofManifest()
+    var twoInventory = fixture.copy()
+    twoInventory["inventory"] = %*[
+      {"path": "obs/axioms.txt", "role": "observation", "size": 12,
+       "sha256": capsuleSha('9')},
+      {"path": "aaa/earlier.txt", "role": "observation", "size": 3,
+       "sha256": capsuleSha('4')}
+    ]
+    check emitFixture(twoInventory).isNil
+    var sortedInventory = twoInventory.copy()
+    sortedInventory["inventory"] = %*[
+      {"path": "aaa/earlier.txt", "role": "observation", "size": 3,
+       "sha256": capsuleSha('4')},
+      {"path": "obs/axioms.txt", "role": "observation", "size": 12,
+       "sha256": capsuleSha('9')}
+    ]
+    let sortedEmitted = emitFixture(sortedInventory)
+    check not sortedEmitted.isNil
+    check capsuleManifestProblem(sortedEmitted) == ""
+    var badClaim = fixture.copy()
+    badClaim["claims"][0]["evidenceRefs"] = %*["../secret"]
+    check emitFixture(badClaim).isNil
+    var badAxes = fixture.copy()
+    badAxes["claims"][0]["requiredAxes"] = %*["proofValidity"]
+    check emitFixture(badAxes).isNil
+    let emitted = emitFixture(fixture)
+    check not emitted.isNil
+    var sizeTampered = emitted.copy()
+    sizeTampered["inventory"][0]["size"] = %13
+    check capsuleManifestProblem(sizeTampered).contains("capsuleDigest")
+    var claimTampered = emitted.copy()
+    claimTampered["claims"][0]["proposition"]["digest"] = %capsuleSha('0')
+    check capsuleManifestProblem(claimTampered).contains("capsuleDigest")
+    var refTampered = emitted.copy()
+    refTampered["claims"][0]["evidenceRefs"] = %*["../secret"]
+    check capsuleManifestProblem(refTampered).contains("evidenceRefs")
+    var setTampered = emitted.copy()
+    setTampered["certificateSet"][0]["bodySha256"] = %capsuleSha('0')
+    check capsuleManifestProblem(setTampered).contains("certificateSetDigest")
+    var digestTampered = emitted.copy()
+    digestTampered["capsuleDigest"] = %capsuleSha('0')
+    check capsuleManifestProblem(digestTampered).contains("capsuleDigest")
+
+  test "manifest emission rejects nil, wrong-kind, and reference-only modelBinding inputs":
+    let fixture = directProofManifest()
+    check capsuleManifestFrom(nil, fixture["claims"],
+      fixture["certificateSet"], fixture["inventory"],
+      fixture["policyScope"], fixture["toolchainIdentity"],
+      fixture["replayInputs"], fixture["modelBinding"],
+      fixture["nonClaims"]).isNil
+    check capsuleManifestFrom(fixture["subject"], fixture["claims"],
+      fixture["certificateSet"], fixture["inventory"],
+      fixture["policyScope"], fixture["toolchainIdentity"],
+      fixture["replayInputs"], nil, fixture["nonClaims"]).isNil
+    check capsuleManifestFrom(fixture["subject"], %*{},
+      fixture["certificateSet"], fixture["inventory"],
+      fixture["policyScope"], fixture["toolchainIdentity"],
+      fixture["replayInputs"], fixture["modelBinding"],
+      fixture["nonClaims"]).isNil
+    check capsuleManifestFrom(fixture["subject"], fixture["claims"],
+      %*"not-an-array", fixture["inventory"],
+      fixture["policyScope"], fixture["toolchainIdentity"],
+      fixture["replayInputs"], fixture["modelBinding"],
+      fixture["nonClaims"]).isNil
+    check capsuleManifestFrom(fixture["subject"], fixture["claims"],
+      %*[{"identityDigest": capsuleSha('e')}], fixture["inventory"],
+      fixture["policyScope"], fixture["toolchainIdentity"],
+      fixture["replayInputs"], fixture["modelBinding"],
+      fixture["nonClaims"]).isNil
+    check capsuleManifestFrom(fixture["subject"], fixture["claims"],
+      fixture["certificateSet"], fixture["inventory"],
+      fixture["policyScope"], fixture["toolchainIdentity"],
+      fixture["replayInputs"], %*{"modelBindingDigest": capsuleSha('9')},
+      fixture["nonClaims"]).isNil
+    check capsuleManifestFrom(fixture["subject"], fixture["claims"],
+      fixture["certificateSet"], fixture["inventory"],
+      fixture["policyScope"], fixture["toolchainIdentity"],
+      fixture["replayInputs"], fixture["modelBinding"],
+      %*[1]).isNil
+    check capsuleManifestFrom(fixture["subject"], fixture["claims"],
+      fixture["certificateSet"], fixture["inventory"],
+      fixture["policyScope"], %*[], fixture["replayInputs"],
+      fixture["modelBinding"], fixture["nonClaims"]).isNil
+
   test "tampering inventory, digest, axes, refs, and model binding is rejected":
     let manifest = directProofManifest()
     var sizeTampered = manifest.copy()

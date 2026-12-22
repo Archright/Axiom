@@ -1510,3 +1510,25 @@ produces a payload; a malformed or non-replayable sequence returns
 `rvUnavailable:call sequence witness is not replayable`, which
 `replayLaneObservation` classifies as `unsupported-call-shape`. Authority
 stays 0: the adapter observes and never promotes a verdict.
+
+### 12.21 Portable evidence-capsule manifest emission builder
+
+`src/verification/cert_export.nim` adds the pure builder
+`capsuleManifestFrom(subject, claims, certificateSet, inventory, policyScope, toolchainIdentity, replayInputs, modelBinding, nonClaims)`
+(ADR-0106). It assembles a complete `axiom.evidence-capsule.v1` manifest in the
+contract field order of `evidence_capsule_contract.md` section 3.2, sets
+`schemaVersion` and emits `signature: null`, sorts `certificateSet` ascending
+by the raw bytes of `identityDigest` (section 8.3) and recomputes
+`certificateSetDigest`, then recomputes `capsuleDigest` through the existing
+`capsuleDigestOfManifest` encoding (section 8). It never reorders or repairs
+`inventory`: the caller must supply entries already strictly sorted by unique
+path, and an unsorted or duplicate inventory fails closed. Duplicate
+`certificateSet` identity digests are rejected rather than deduplicated. The
+builder returns nil when any part is nil, the certificate set is malformed, or
+the assembled manifest fails `capsuleManifestProblem`; it performs no
+filesystem access, adds no capsule writer or verifier change, no verdict, no
+gate, no CLI surface, and no authority, and it is deterministic: the same
+inputs produce byte-identical canonical JSON and the same digests. To stay
+within the verification layer exported-function ceiling of 40, the
+internal-only `certCasKey` helper was unexported and its single test caller now
+uses a local test-side mirror.
