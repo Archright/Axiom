@@ -11,17 +11,106 @@ axiomLayer "presentation"
 ## this command never decides a capability, it discloses one. It requires no
 ## subject and no AXIOM_STATE_DIR — a pure catalog+engine query.
 ##
+## Three concepts are disclosed as DISTINCT machine-readable fields and are
+## never conflated (ADR-0107):
+##   - laneFamily: the reusable lane family discriminator, derived from
+##     `entry.capability` (same closed spelling as `laneClass`);
+##   - adapterEquipped: the adapter/dispatch truth from
+##     `laneDispatchEquipped(entry)`; legacy `status` mirrors it;
+##   - subjectInstance: the subject-bound binding identity, projected
+##     read-only from the registry entry and its declared `subject` block.
+##
 ## Output: {"axiomVersion": <axiomVersionWithPrefix>, "capabilities": [
 ##   {"specId": …, "status": "EQUIPPED" | "NOT_EQUIPPED",
 ##    "laneClass": <capability spelling>, "specRelPath": <registry identity>}]}
+## Each entry additionally carries "laneFamily", "adapterEquipped", and
+## "subjectInstance" (specRelPath, specId, ruleId, precedence, presence, plus
+## the declared subject fields repository, commit, module, symbols,
+## sourceLines, blobSha256; absent fields are JSON null, never invented).
+## Top-level "laneFamilies" groups specRelPath values by family (derived, not
+## authoritative); per-entry fields and registry order are authoritative.
 
-import std/[json, options]
+import std/[algorithm, json, options]
 import cli/axiom_engine
 import cli/cli_outcome
 import cli/external_subject_registry
 import cli/version
 import core/axiom_pragmas
 import core/results
+
+const subjectDeclaredFields = ["repository", "commit", "module", "symbols",
+                               "sourceLines", "blobSha256"]
+  ## The `subject` block fields a spec document may declare. An absent or
+  ## wrongly-typed field projects as JSON null; values are never invented.
+
+func declaredSubjectField(subjectNode: JsonNode; field: string): JsonNode {.
+    raises: [].} =
+  ## Read-only projection of one declared `subject` field from the raw
+  ## document. A shape mismatch is null (fail-closed, no coercion).
+  result = newJNull()
+  if subjectNode.isNil or subjectNode.kind != JObject:
+    return
+  let value = subjectNode{field}
+  if value.isNil:
+    return
+  if field == "symbols":
+    if value.kind == JArray:
+      var symbols = newJArray()
+      for item in value:
+        if item.kind != JString:
+          return newJNull()
+        symbols.add(%item.getStr())
+      return symbols
+    return
+  if value.kind == JString:
+    return %value.getStr()
+
+func subjectInstanceJson(entry: RegistryEntry): JsonNode {.raises: [].} =
+  ## Subject-bound instance identity for one registry entry: registry-derived
+  ## identity keys first, then the document's own declared subject fields.
+  let subjectNode =
+    if entry.raw.isNil or entry.raw.kind != JObject: newJNull()
+    else: entry.raw{"subject"}
+  result = %*{
+    "specRelPath": entry.specRelPath,
+    "specId": entry.specId,
+    "ruleId": entry.ruleId,
+    "precedence": entry.precedence,
+    "presence": $entry.presence}
+  for field in subjectDeclaredFields:
+    result[field] = declaredSubjectField(subjectNode, field)
+
+proc capabilityDisclosureJson*(entries: seq[RegistryEntry]): JsonNode {.
+    raises: [].} =
+  ## Pure projection of the loaded catalog into the disclosure document.
+  ## Registry order is preserved; family grouping is derived from the entries.
+  var capabilities = newJArray()
+  var familyNames: seq[string] = @[]
+  for entry in entries:
+    let family = $entry.capability
+    let equipped = laneDispatchEquipped(entry)
+    capabilities.add(%*{
+      "specId": entry.specId,
+      "status": (if equipped: "EQUIPPED" else: "NOT_EQUIPPED"),
+      "laneClass": family,
+      "specRelPath": entry.specRelPath,
+      "laneFamily": family,
+      "adapterEquipped": equipped,
+      "subjectInstance": subjectInstanceJson(entry)})
+    if family notin familyNames:
+      familyNames.add(family)
+  familyNames.sort()
+  var laneFamilies = newJObject()
+  for family in familyNames:
+    var members = newJArray()
+    for entry in entries:
+      if $entry.capability == family:
+        members.add(%entry.specRelPath)
+    laneFamilies[family] = members
+  result = %*{
+    "axiomVersion": axiomVersionWithPrefix,
+    "laneFamilies": laneFamilies,
+    "capabilities": capabilities}
 
 proc runCapabilityCli*(args: seq[string]): int {.
     axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -35,17 +124,7 @@ proc runCapabilityCli*(args: seq[string]): int {.
     stderr.writeLine("[AXIOM] ax capability: committed catalog unavailable " &
       "(fail-closed): " & catalogRes.error)
     return exitCode(CliOutcome.INTERNAL_ERROR)
-  var capabilities = newJArray()
-  for entry in catalogRes.get.entries:
-    capabilities.add(%*{
-      "specId": entry.specId,
-      "status": (if laneDispatchEquipped(entry): "EQUIPPED"
-                 else: "NOT_EQUIPPED"),
-      "laneClass": $entry.capability,
-      "specRelPath": entry.specRelPath})
-  let disclosure = %*{
-    "axiomVersion": axiomVersionWithPrefix,
-    "capabilities": capabilities}
+  let disclosure = capabilityDisclosureJson(catalogRes.get.entries)
   echo $disclosure
   return exitCode(CliOutcome.SUCCESS)
 {.pop.}
