@@ -3120,3 +3120,143 @@ suite "Lean observation envelope producer":
     unobservedClaims.observed = false
     check leanObservationEnvelope(unobservedClaims, src,
       leanObsClaim(leanObsSha('1')), leanObsToolchain(pin)).isNil
+
+
+
+suite "Solver observation envelope producer":
+  proc solverObsSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc solverObsQuery(): string =
+    "(set-logic QF_BV)\n(check-sat)\n"
+
+  proc solverObsClaim(): JsonNode =
+    %*{
+      "specIdentity": "claim-law-v1",
+      "propositionDigest": solverObsSha('1'),
+      "subjectBindingDigest": solverObsSha('2')
+    }
+
+  proc solverObsToolchain(binarySha: string): JsonNode =
+    %*[{"name": "z3", "version": "4.13.3", "binarySha256": binarySha,
+        "publicSource": "https://example.invalid/z3"}]
+
+  proc freshZ3Observation(query: string; observed: bool = true;
+      verdict: KernelVerdict = krPassed): Z3Observation =
+    Z3Observation(
+      observed: observed,
+      queryDigest: sha256Hex(query),
+      outputDigest: (if observed: repeat('e', 64) else: ""),
+      verdict: verdict,
+      optionsDigest: "",
+      binaryDigest: repeat('b', 64),
+      randomSeed: 1,
+      rlimit: 1000,
+      timeoutMs: 1000)
+
+  test "fresh Z3 observation projects a valid solver_query envelope":
+    let query = solverObsQuery()
+    let pin = "sha256:" & repeat('b', 64)
+    let observation = freshZ3Observation(query)
+    let envelope = solverObservationEnvelope(observation, query,
+      solverObsClaim(), solverObsToolchain(pin), "query-error", "unsat",
+      "smt/query.smt2")
+    check not envelope.isNil
+    check observationEnvelopeProblem(envelope) == ""
+    check envelope["observationDigest"].getStr() ==
+      observationEnvelopeDigest(envelope)
+    check envelope["kind"].getStr() == "solver_query"
+    check envelope["producer"]["mode"].getStr() == "fresh-process"
+    check envelope["checker"]["name"].getStr() == "z3"
+    check envelope["checker"]["mode"].getStr() == "solver"
+    check envelope["input"]["inputKind"].getStr() == "smtlib2_query"
+    check envelope["input"]["checkerInputDigest"].getStr() ==
+      "sha256:" & sha256Hex(query)
+    check envelope["input"]["evidenceRef"].getStr() == "smt/query.smt2"
+    check envelope["outcome"]["observed"].getBool() == true
+    check envelope["outcome"]["queryForm"].getStr() == "query-error"
+    check envelope["outcome"]["rawSolverAnswer"].getStr() == "unsat"
+    check envelope["outcome"]["queryDigest"].getStr() == "sha256:" & sha256Hex(query)
+    check envelope["outputDigest"].getStr() == "sha256:" & repeat('e', 64)
+    check envelope["unavailableReason"].getStr() == ""
+    let checkSat = solverObservationEnvelope(observation, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "sat")
+    check not checkSat.isNil
+    check observationEnvelopeProblem(checkSat) == ""
+    check checkSat["outcome"]["queryForm"].getStr() == "check-sat"
+    let unknownAnswer = solverObservationEnvelope(observation, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "unknown")
+    check not unknownAnswer.isNil
+    check observationEnvelopeProblem(unknownAnswer) == ""
+
+  test "unobserved Z3 observation projects a closed fail-closed envelope":
+    let query = solverObsQuery()
+    let pin = "sha256:" & repeat('b', 64)
+    let timeoutObs = freshZ3Observation(query, observed = false,
+      verdict = krTimeout)
+    let envelope = solverObservationEnvelope(timeoutObs, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "unknown")
+    check not envelope.isNil
+    check observationEnvelopeProblem(envelope) == ""
+    check envelope["outcome"]["observed"].getBool() == false
+    check envelope["outcome"]["queryForm"].getStr() == "check-sat"
+    check envelope["outcome"]["rawSolverAnswer"].getStr() == "unknown"
+    check envelope["outputDigest"].getStr() == ""
+    check envelope["unavailableReason"].getStr() == "timeout"
+    let inputMissing = freshZ3Observation(query, observed = false,
+      verdict = krMissingInput)
+    let missingEnv = solverObservationEnvelope(inputMissing, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "unknown")
+    check not missingEnv.isNil
+    check missingEnv["unavailableReason"].getStr() == "input-missing"
+    let z3Error = freshZ3Observation(query, observed = false,
+      verdict = krZ3Error)
+    let z3ErrEnv = solverObservationEnvelope(z3Error, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "error")
+    check not z3ErrEnv.isNil
+    check z3ErrEnv["unavailableReason"].getStr() == "checker-unavailable"
+
+  test "inadmissible queries, answers, toolchain, claim, and identity return nil":
+    let query = solverObsQuery()
+    let pin = "sha256:" & repeat('b', 64)
+    let observation = freshZ3Observation(query)
+    check solverObservationEnvelope(observation, "",
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "sat").isNil
+    check solverObservationEnvelope(observation, "(set-logic QF_BV)\n",
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "sat").isNil
+    check solverObservationEnvelope(observation, query,
+      solverObsClaim(), solverObsToolchain(pin), "check", "sat").isNil
+    check solverObservationEnvelope(observation, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "timeout").isNil
+    check solverObservationEnvelope(observation, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "error").isNil
+    check solverObservationEnvelope(observation, query,
+      nil, solverObsToolchain(pin), "check-sat", "sat").isNil
+    var badClaim = solverObsClaim()
+    badClaim["propositionDigest"] = %"sha256:abc"
+    check solverObservationEnvelope(observation, query,
+      badClaim, solverObsToolchain(pin), "check-sat", "sat").isNil
+    check solverObservationEnvelope(observation, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "sat",
+      "../escape").isNil
+    var wrongBinary = pin
+    wrongBinary = "sha256:" & repeat('c', 64)
+    check solverObservationEnvelope(observation, query,
+      solverObsClaim(), solverObsToolchain(wrongBinary),
+      "check-sat", "sat").isNil
+    var noZ3 = solverObsToolchain(pin)
+    noZ3[0]["name"] = %"lean"
+    check solverObservationEnvelope(observation, query,
+      solverObsClaim(), noZ3, "check-sat", "sat").isNil
+    var missingBinary = freshZ3Observation(query)
+    missingBinary.binaryDigest = ""
+    check solverObservationEnvelope(missingBinary, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "sat").isNil
+    var badOutput = freshZ3Observation(query)
+    badOutput.outputDigest = ""
+    check solverObservationEnvelope(badOutput, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "sat").isNil
+    var badQueryDigest = freshZ3Observation(query)
+    badQueryDigest.queryDigest = "not-hex"
+    check solverObservationEnvelope(badQueryDigest, query,
+      solverObsClaim(), solverObsToolchain(pin), "check-sat", "sat").isNil
