@@ -1076,3 +1076,43 @@ checker-unavailable, missing-digest, missing-target, fresh-only checker mode,
 or missing-pin evidence projects `UNKNOWN`. Solver and replay observations
 never receive `proofValidity = PASS`, and `PASS` here never implies
 `reproducibility` or `provenanceAuthenticity`.
+
+
+### 12.9 Replay witness observation binding and replay-unsupported recording
+
+`src/verification/cert_export.nim` implements the consumer-side
+`replay_witness` binding legs of
+`docs/spec/observation_envelope_contract.md` sections 3.2, 7.2, and 7.3 for
+#1174. Existing certificate, witness, observation, and capsule wires are
+unchanged; the helpers add no gate, verdict, CLI surface, producer adapter, or
+authority.
+
+`replayWitnessBindingProblem(envelope, witnessPayload)` returns the empty
+string only when the envelope is a structurally valid observed
+`replay_witness` record with `replayResult = agreed`, the referenced
+`axiom.proposition-disproved.v1` payload passes the shared witness validator,
+and the envelope binds the payload: `outcome.witnessDigest` equals
+`sha256:` plus SHA-256 of the payload lines joined by newline (the claim-v1
+witness digest preimage), `outcome.replayEnvDigest` equals `sha256:` plus
+`replay.envDigest`, and `outcome.stubStatus` / `outcome.assumptionStatus`
+equal the payload's `replay.stubStatus` / `replay.assumptionStatus` lines.
+Invalid, unobserved, disagreed, missing-payload, invalid-payload, or
+mismatched evidence returns a non-empty reason and never confirms a
+counterexample.
+
+The replay-unsupported leg returns the empty string only when the envelope
+is a structurally valid unobserved `replay_witness` record
+with `replayResult = unavailable`, a closed `unsupportedReason` token
+(`no-adapter`, `unsupported-call-shape`, `unsupported-type`,
+`unsupported-toolchain`, `fixture-missing`, `subject-unavailable`,
+`model-incomplete`), empty `witnessDigest` and `replayEnvDigest`, and a
+matching `replay:<reason>` entry in `skippedChecks`. This is the explicit
+replay-unsupported recording path; it never confirms `DISPROVED`.
+
+`disprovedReplayObservationProblem(envelope, witnessPayload = @[])` applies
+the structural negative-result rule of contract section 7.3: a
+`DISPROVED`/`clDisproved` observation must be either an observed
+replay-agreed witness bound to its payload or an explicit
+replay-unsupported record. Disagreed, silent, invalid, or mismatched
+observations return a non-empty reason. An empty return for an unobserved
+record records replay-unsupported only and confirms nothing.
