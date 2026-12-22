@@ -20,7 +20,7 @@ with only the blob values updated).
 
 ## Measured population and changes
 
-The batch starts from the ADR-0098 baseline of 61 anchors and 57 identities
+The batch starts from the batch17 baseline of 61 anchors and 57 identities
 (with 46 warnings and 15 errors) and reduces the baseline to 60 anchors and 56
 identities (with 45 warnings and 15 errors). One identity is resolved, and no
 new or worsened finding is introduced:
@@ -87,6 +87,7 @@ new or worsened finding is introduced:
   below the permitted limit of 252 files and 673 reasons).
 - `./bin/hermetic_build`: PASS (all hermetic pre-build checks passed, and the
   type registry metadata stayed unchanged on the idempotent rerun).
+- `./bin/core_purity_gate --check`: PASS (no new core purity violations).
 - `make check-arch`: PASS (no architecture violations).
 - `make quality-ratchet`: PASS (active violations 60, cap 60).
 - `make sloc-verify`: PASS (all SLOC verification checks passed).
