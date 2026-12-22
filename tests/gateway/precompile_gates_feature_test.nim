@@ -9,9 +9,10 @@
 ##   - Lock file JSON schema validation
 ##   - Environment fingerprint change detection logic
 
-import std/[unittest, os, json, strutils]
+import std/[unittest, os, json, strutils, tables]
 import gate/gate_registry
 import gate/gate_contract
+import gate/topology_spec
 import cli/precompile_gates
 
 suite "Precompile Gates — Lock File Schema":
@@ -72,3 +73,36 @@ suite "Precompile Gates — Lock File Schema":
     }
     check lockJson["gateSourceHashes"].len == 0
     check lockJson["gateCount"].getInt() == 0
+
+  test "AOT precompile target predicate excludes interpreted and disabled modes":
+    ## Given the manifest execution mode and GateEnablement projection
+    ## When deciding whether a gate enters AOT precompilation
+    ## Then only enabled gates with explicit aot mode qualify (fail-safe)
+    check isAotPrecompileTarget("aot", true)
+    check isAotPrecompileTarget("AOT", true)
+    check not isAotPrecompileTarget("aot", false)
+    check not isAotPrecompileTarget("interpreted", true)
+    check not isAotPrecompileTarget("interpreted", false)
+    check not isAotPrecompileTarget("", true)
+    check not isAotPrecompileTarget("unknown-mode", true)
+
+  test "topology projection: disabled gates are never AOT targets":
+    ## Given the generated TopologySpec + GateEnablement SSOT
+    ## When every gate is classified by the precompile predicate
+    ## Then disabled gates and interpreted gates are excluded, and the
+    ##      resulting count is strictly below the total gate count
+    var aotEnabled = 0
+    var skippedDisabled = 0
+    var skippedInterpreted = 0
+    for gate in allGates():
+      let enabled = GateEnablement.getOrDefault(gate.id, true)
+      if isAotPrecompileTarget(gate.executionMode, enabled):
+        inc aotEnabled
+      elif not enabled:
+        inc skippedDisabled
+      else:
+        inc skippedInterpreted
+    check skippedDisabled == GateEnablement.len
+    check skippedInterpreted > 0
+    check aotEnabled + skippedDisabled + skippedInterpreted == allGates().len
+    check aotEnabled < allGates().len
