@@ -596,3 +596,132 @@ suite "rust_replay_adapter — worktree-stability predicate v2 (pure)":
     # equality is unaffected, exactly as the G2 contract states.
     let noisy = sha256Hex(" M src/generated/build_metadata.json\n?? scratch.txt\n")
     check rust_replay_adapter.rustWorktreeStable(noisy, noisy, noisy, noisy, noisy, noisy)
+
+# --- Suite 5: ticket-shaped cross-function call-sequence adapter (ADR-0105) ---
+
+const TicketRustSubject = """fn ticket_sign(service_id: u64, wait_for: u64) -> u64 {
+    (service_id << 32) | (wait_for & 0xffffffff)
+}
+
+fn ticket_accept(sig_a: u64, sig_b: u64) -> u64 {
+    if sig_a == sig_b { 1 } else { 0 }
+}
+"""
+
+proc ticketRustSteps(): seq[CallSequenceStep] =
+  @[
+    CallSequenceStep(resultVar: "r0", symbol: "ticket_sign",
+      paramNames: @["service_id", "wait_for"], argValues: @["7", "1"]),
+    CallSequenceStep(resultVar: "r1", symbol: "ticket_sign",
+      paramNames: @["service_id", "wait_for"],
+      argValues: @["7", "4294967297"]),
+    CallSequenceStep(resultVar: "r2", symbol: "ticket_accept",
+      paramNames: @["sig_a", "sig_b"], argValues: @["r0", "r1"])
+  ]
+
+suite "rust_replay_adapter - ticket-shaped cross-function call sequence (ADR-0105)":
+
+  test "call sequence harness source renders a deterministic include/let/echo harness":
+    let steps = ticketRustSteps()
+    let srcAbs = getTempDir() / "ax_rust_ticket_harness_probe" / "ticket.rs"
+    let harness = rustCallSequenceHarnessSource(srcAbs, steps)
+    check harness.len > 0
+    check harness == rustCallSequenceHarnessSource(srcAbs, steps)
+    check harness.contains("include!(\"" & srcAbs.replace("\\", "\\\\") & "\");")
+    check harness.contains("println!(\"AXIOM_REPLAY_BEGIN\");")
+    check harness.contains("let axReplayStep0 = ticket_sign(7, 1);")
+    check harness.contains("let axReplayStep1 = ticket_sign(7, 4294967297);")
+    check harness.contains("let axReplayStep2 = ticket_accept(axReplayStep0, axReplayStep1);")
+    check harness.contains("println!(\"{}\", axReplayStep2);")
+    check harness.contains("println!(\"AXIOM_REPLAY_END\");")
+    check rustCallSequenceHarnessSource("", steps) == ""
+    check rustCallSequenceHarnessSource(srcAbs, steps[0 .. 0]) == ""
+    let sameSymbol = @[
+      CallSequenceStep(resultVar: "r0", symbol: "ticket_sign",
+        paramNames: @["service_id", "wait_for"], argValues: @["7", "1"]),
+      CallSequenceStep(resultVar: "r1", symbol: "ticket_sign",
+        paramNames: @["service_id", "wait_for"], argValues: @["7", "2"])]
+    check rustCallSequenceHarnessSource(srcAbs, sameSymbol) == ""
+    var forward = steps
+    forward[0] = CallSequenceStep(resultVar: "r0", symbol: "ticket_sign",
+      paramNames: @["service_id", "wait_for"], argValues: @["r1", "1"])
+    check rustCallSequenceHarnessSource(srcAbs, forward) == ""
+    var badParam = steps
+    badParam[0] = CallSequenceStep(resultVar: "r0", symbol: "ticket_sign",
+      paramNames: @["service_id", "service_id"], argValues: @["7", "1"])
+    check rustCallSequenceHarnessSource(srcAbs, badParam) == ""
+
+  test "bool flag normalization renders false/true at the call site and payload":
+    let steps = @[
+      CallSequenceStep(resultVar: "r0", symbol: "flag",
+        paramNames: @["a"], argValues: @["1"]),
+      CallSequenceStep(resultVar: "r1", symbol: "flag_or_zero",
+        paramNames: @["f", "n"], argValues: @["0", "1"])]
+    let srcAbs = getTempDir() / "ax_rust_ticket_bool_probe" / "flag.rs"
+    let harness = rustCallSequenceHarnessSource(srcAbs, steps,
+      paramBool = @[@[true], @[true, false]])
+    check harness.len > 0
+    check harness.contains("let axReplayStep0 = flag(true);")
+    check harness.contains("let axReplayStep1 = flag_or_zero(false, 1);")
+    check rustCallSequenceHarnessSource(srcAbs, steps,
+      paramBool = @[@[true]]) == ""
+    var badLiteralSteps = steps
+    badLiteralSteps[0] = CallSequenceStep(resultVar: "r0", symbol: "flag",
+      paramNames: @["a"], argValues: @["2"])
+    check rustCallSequenceHarnessSource(srcAbs, badLiteralSteps,
+      paramBool = @[@[true], @[true, false]]) == ""
+
+  test "ticket-shaped cross-function sequence replays on the pinned Rust toolchain":
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_callseq_state")
+    let root = makeSubjectFixture("ax_rust_ticket_violated", TicketRustSubject)
+    let post = irEq(irVar("result", bv64), irLit(0))
+    let replay = replayConfirmedRustCallSequence(root, "subject.rs",
+      ticketRustSteps(), @[post])
+    check replay.agreed
+    check replay.diagnostics.len == 0
+    check replay.payload.anyIt(it == "witness.schema=" & PropositionDisprovedSchema)
+    check replay.payload.anyIt(it == "witness.adapter=" & WitnessAdapterRust)
+    check replay.payload.anyIt(it == "witness.target=subject.rs::ticket_accept")
+    check replay.payload.anyIt(it ==
+      "witness.targets=subject.rs::ticket_sign,subject.rs::ticket_accept")
+    check replay.payload.anyIt(it ==
+      "witness.callSequence.0=r0 = ticket_sign(service_id=7, wait_for=1)")
+    check replay.payload.anyIt(it ==
+      "witness.callSequence.2=r2 = ticket_accept(sig_a=r0, sig_b=r1)")
+    check replay.payload.anyIt(it == "witness.observedVar=r2")
+    check replay.payload.anyIt(it == "input.r1.wait_for=4294967297")
+    check replay.payload.anyIt(it.startsWith("propertyViolated="))
+    check replay.payload.anyIt(it == "replay.verdict=rvAgree")
+    check replay.payload.anyIt(it.startsWith("replay.rustVersion="))
+    check replay.payload.anyIt(it.startsWith("replay.compileProfile="))
+    check propositionDisprovedPayloadProblem(replay.payload) == ""
+
+  test "known-good control and non-replayable sequences fail closed":
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_callseq_state")
+    let root = makeSubjectFixture("ax_rust_ticket_control", TicketRustSubject)
+    let post = irEq(irVar("result", bv64), irLit(0))
+    let controlSteps = @[
+      CallSequenceStep(resultVar: "r0", symbol: "ticket_sign",
+        paramNames: @["service_id", "wait_for"], argValues: @["1", "1"]),
+      CallSequenceStep(resultVar: "r1", symbol: "ticket_sign",
+        paramNames: @["service_id", "wait_for"], argValues: @["2", "1"]),
+      CallSequenceStep(resultVar: "r2", symbol: "ticket_accept",
+        paramNames: @["sig_a", "sig_b"], argValues: @["r0", "r1"])
+    ]
+    let control = replayConfirmedRustCallSequence(root, "subject.rs",
+      controlSteps, @[post])
+    check not control.agreed
+    check control.payload.len == 0
+    check control.diagnostics.startsWith("rvDisagree")
+    let malformed = replayConfirmedRustCallSequence(root, "subject.rs",
+      ticketRustSteps()[0 .. 0], @[post])
+    check not malformed.agreed
+    check malformed.payload.len == 0
+    check malformed.diagnostics ==
+      "rvUnavailable:call sequence witness is not replayable"
+    let noPosts = replayConfirmedRustCallSequence(root, "subject.rs",
+      ticketRustSteps(), @[])
+    check not noPosts.agreed
+    check noPosts.payload.len == 0
+    check noPosts.diagnostics ==
+      "rvUnavailable:property not concretely evaluable (outside certified subset)"

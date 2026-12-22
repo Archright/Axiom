@@ -147400,6 +147400,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "List CallSequenceStep",
+      "module": "src/verification/rust_replay_adapter.nim",
+      "name": "normalizeRustCallSequenceSteps",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[CallSequenceStep]",
+      "smtSort": "(Seq CallSequenceStep)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/verification/rust_replay_adapter.nim",
       "name": "renderRustReplayHarness",
@@ -147410,6 +147424,22 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/rust_replay_adapter.nim",
+      "name": "replayConfirmedRustCallSequence",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -147468,6 +147498,20 @@
       "returnType": "RustBuildInvocation",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/rust_replay_adapter.nim",
+      "name": "rustCallSequenceHarnessSource",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,

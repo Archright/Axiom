@@ -189,3 +189,22 @@ absent extension is unchanged.
 names, and the final value echoed between the replay markers), and
 `replayConfirmedCallSequence` drives it through `runCounterexampleReplay`.
 No hand-written per-case Nim repro is required.
+
+### 5.2 Rust call-sequence adapter binding
+
+The same `CallSequenceStep` model binds to the Rust replay partition through
+the pure `rustCallSequenceHarnessSource` renderer and the
+`replayConfirmedRustCallSequence` adapter in
+`src/verification/rust_replay_adapter.nim` (ADR-0105). The adapter takes the
+subject repository root, the subject source path, the steps, the
+postconditions, an optional pinned channel, and per-step boolean flags. The
+synthesized harness splices the subject source with `include!`, emits ordered
+`let` bindings with collision-free local names, and echoes the final value
+between the shared replay markers; boolean call-site rendering follows the
+per-step boolean flags, which normalize `0`/`1` literals to `false`/`true` in
+both the harness and the witness payload. The adapter reuses
+`runRustCounterexampleReplay`, so the measured Rust toolchain identity and the
+pinned compile profile are the existing ones. Agreement emits the shared
+`axiom.proposition-disproved.v1` payload with `witness.adapter=rust-replay-v1`
+plus the call-sequence lines; a non-replayable sequence returns
+`rvUnavailable:call sequence witness is not replayable`.

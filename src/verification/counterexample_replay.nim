@@ -416,7 +416,7 @@ func evalConcreteBinOp*(op: BinOpKind; lv, rv: ConcreteValue): Option[ConcreteVa
   of boShl, boShr, boUnsupported:
     none(ConcreteValue)  # shifts are unsupported in SemanticProfileV1 — fail closed
 
-func evalConcreteUnaryOp*(op: UnaryOpKind; av: ConcreteValue): Option[ConcreteValue] {.raises: [].} =
+func evalConcreteUnaryOp(op: UnaryOpKind; av: ConcreteValue): Option[ConcreteValue] {.raises: [].} =
   ## bv64 unary semantics over a concrete value.
   case op
   of uoNot:
@@ -620,7 +620,7 @@ func renderWitnessCall(symbol: string; paramNames, literals: seq[string]): strin
     parts.add(paramNames[i] & "=" & literals[i])
   symbol & "(" & parts.join(", ") & ")"
 
-func witnessModulePath(repoRoot, sourcePath: string): string {.raises: [].} =
+func witnessModulePath*(repoRoot, sourcePath: string): string {.raises: [].} =
   ## Deterministic repo-relative module identity for witness.target. Relative
   ## paths are normalized to '/'; absolute paths are reduced to repo-relative
   ## when under repoRoot, else to their basename - producer-local absolute
@@ -743,7 +743,7 @@ func witnessTextValue(payload: seq[string]; key: string;
   else: return v.value
   ""
 
-func isWitnessIdentifier(s: string): bool {.raises: [].} =
+func isWitnessIdentifier*(s: string): bool {.raises: [].} =
   ## Witness call-sequence identifiers: ASCII letter/underscore start, then
   ## ASCII alnum/underscore; the boolean keywords are literals, never names.
   if s.len == 0 or s in ["true", "false", "nil"]:
@@ -755,7 +755,7 @@ func isWitnessIdentifier(s: string): bool {.raises: [].} =
       return false
   true
 
-func isWitnessLiteral(s: string): bool {.raises: [].} =
+func isWitnessLiteral*(s: string): bool {.raises: [].} =
   ## Call-sequence argument literals: true/false or an optionally negative
   ## decimal integer (the same decimal literal form the adapters emit).
   if s == "true" or s == "false":
@@ -1329,7 +1329,7 @@ proc ceReplayModulePath*(subjectRepoRoot, sourcePath: string): string {.raises: 
 # d2-agent subject dep resolution (I/O boundary — store discovery + subject scan)
 # ---------------------------------------------------------------------------
 
-proc nimbleStoreRoots*(): seq[string] {.
+proc nimbleStoreRoots(): seq[string] {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Nimble store roots searched in fixed priority order — pkgs2 (nimble 2.x
   ## installed packages, `<name>-<ver>-<hash>` layout) is authoritative;
@@ -1404,7 +1404,7 @@ proc resolveNimblePackageRoots*(names: seq[string]): tuple[paths: seq[string]; m
   ## that names them.
   resolveNimblePackageRootsFrom(names, nimbleStoreRoots())
 
-proc depPathEnvOverride*(): tuple[paths: seq[string]; error: string] {.
+proc depPathEnvOverride(): tuple[paths: seq[string]; error: string] {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## `AXIOM_REPLAY_DEP_PATHS` (design (b) override): ':'-separated package
   ## roots used verbatim — no store discovery. Unset/empty → no override.
@@ -2076,7 +2076,7 @@ type
     paramNames*: seq[string]
     argValues*: seq[string]
 
-func renderCallSequenceCall(step: CallSequenceStep): string {.raises: [].} =
+func renderCallSequenceCall*(step: CallSequenceStep): string {.raises: [].} =
   ## Canonical call text `symbol(param=value, ...)`; "" when malformed.
   if not isWitnessIdentifier(step.symbol):
     return ""

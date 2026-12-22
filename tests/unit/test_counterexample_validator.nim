@@ -792,3 +792,59 @@ suite "Call-sequence witness extension and ticket-shaped adapter":
     check malformed.payload.len == 0
     check malformed.diagnostics ==
       "rvUnavailable:call sequence witness is not replayable"
+
+  test "Rust call-sequence witness validates via the shared schema and rejects tampering":
+    let replayLines = rustReplayRecordPayload(RustReplayRecord(
+      verdict: rvAgree,
+      outcome: rroAgree,
+      exitCode: 0,
+      observedOutput: "AXIOM_REPLAY_BEGIN\n0\nAXIOM_REPLAY_END",
+      compileCommand: "rustc --edition 2021 harness.rs",
+      compileProfile: "-C overflow-checks=on",
+      rustVersion: "rustc 1.0.0",
+      rustcHash: "rustc-hash",
+      componentsHash: "components-hash",
+      rustChannel: "nightly",
+      rustProfile: "minimal",
+      rustComponents: @["rustc", "cargo"],
+      declaredPin: "nightly-pin",
+      hostPlatform: "linux-x86_64",
+      subjectGitRef: repeat('a', 40),
+      subjectTreeMerkle: repeat('b', 40),
+      moduleSha256: sha256Hex("module"),
+      moduleSha256AfterRun: sha256Hex("module"),
+      worktreeStable: true,
+      subjectInputsPre: sha256Hex("inputs"),
+      subjectInputsPost: sha256Hex("inputs"),
+      repoFootprintPre: sha256Hex("footprint"),
+      repoFootprintPost: sha256Hex("footprint"),
+      stubStatus: "none",
+      assumptionStatus: "none"))
+    let payload = witnessEnvelopePayload(WitnessAdapterRust, "acme/subject",
+      "src/ticket.rs", "ticket_accept", @[], @[], "none",
+      callOverride = "ticket_accept(sigA=r0, sigB=r1)") &
+      @[
+        "witness.targets=src/ticket.rs::ticket_sign,src/ticket.rs::ticket_accept",
+        "witness.callSequence.0=r0 = ticket_sign(serviceId=7, waitFor=1)",
+        "witness.callSequence.1=r1 = ticket_sign(serviceId=7, waitFor=4294967297)",
+        "witness.callSequence.2=r2 = ticket_accept(sigA=r0, sigB=r1)",
+        "witness.observedVar=r2",
+        "input.r0.serviceId=7",
+        "input.r0.waitFor=1",
+        "input.r1.serviceId=7",
+        "input.r1.waitFor=4294967297",
+        "propertyViolated=(= result 0)"
+      ] & replayLines
+    check propositionDisprovedPayloadProblem(payload) == ""
+    var missingTargets = payload.filterIt(not it.startsWith("witness.targets="))
+    check propositionDisprovedPayloadProblem(missingTargets).contains("targets")
+    var forwardRef = payload
+    for i, line in forwardRef:
+      if line.startsWith("witness.callSequence.0="):
+        forwardRef[i] = "witness.callSequence.0=r0 = ticket_sign(serviceId=r1, waitFor=1)"
+    check propositionDisprovedPayloadProblem(forwardRef).contains("forward variable")
+    var rustCall = payload
+    for i, line in rustCall:
+      if line.startsWith("witness.call="):
+        rustCall[i] = "witness.call=ticket_accept(sigA=r1, sigB=r0)"
+    check propositionDisprovedPayloadProblem(rustCall).contains("final step call")

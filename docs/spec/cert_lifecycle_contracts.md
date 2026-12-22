@@ -1468,3 +1468,45 @@ To stay within the verification layer exported-function ceiling of 40, the
 internal-only helpers `tokenNamesPackage` and `pkgRootProvidesModule` were
 unexported when `callSequenceHarnessSource` and `replayConfirmedCallSequence`
 were added.
+
+### 12.20 Rust ticket-shaped call-sequence witness adapter
+
+`src/verification/rust_replay_adapter.nim` binds the language-neutral
+call-sequence witness (section 12.19, ADR-0103) to the Rust replay lane
+(ADR-0105). The shared `CallSequenceStep` data model and the pure validation
+helpers `isWitnessIdentifier`, `isWitnessLiteral`, `renderCallSequenceCall`,
+and `witnessModulePath` are exported from `counterexample_replay.nim`; the
+internal-only helpers `depPathEnvOverride`, `evalConcreteUnaryOp`, and
+`nimbleStoreRoots` were unexported to keep the module at the exported-function
+ceiling of 40.
+
+`RustReplayConfig` gains an optional `harnessSource` field. When non-empty,
+the replay path uses that source verbatim instead of the single-call
+`renderRustReplayHarness` wrapper and folds its digest into the harness
+directory seed; an empty value preserves every existing single-call replay
+byte-for-byte. The pure `rustCallSequenceHarnessSource` renderer takes the
+subject source path, the steps, and optional per-step boolean flags, and
+returns an `include!` splice of the subject source, ordered `let` bindings
+with collision-free replay-local names, the final observed value echoed
+between the shared replay markers, and boolean call-site rendering driven by
+the per-step flags. The `normalizeRustCallSequenceSteps` helper validates the
+sequence and normalizes `0`/`1` boolean literals to `false`/`true`, so the
+harness and the witness payload carry the same canonical values; anything not
+replayable returns an empty sequence and the caller fails closed.
+
+The `replayConfirmedRustCallSequence` adapter takes the subject repository
+root, the subject source path, the steps, the postconditions, an optional
+pinned channel, and per-step boolean flags, and replays the sequence through
+`runRustCounterexampleReplay`, so subject git/tree binding, the measured Rust
+toolchain identity, the pinned compile profile, worktree-stability predicate
+v2, and the record/environment/output digests are the existing ones. The final
+observed value is bound to `result` and the supplied postconditions are
+evaluated concretely. Agreement returns the shared
+`axiom.proposition-disproved.v1` payload with `witness.adapter=rust-replay-v1`
+extended with `witness.targets`, `witness.callSequence.<n>`,
+`witness.observedVar`, and `input.<step>.<param>` lines plus the Rust replay
+record. Any non-agreement returns `agreed = false` with diagnostics and never
+produces a payload; a malformed or non-replayable sequence returns
+`rvUnavailable:call sequence witness is not replayable`, which
+`replayLaneObservation` classifies as `unsupported-call-shape`. Authority
+stays 0: the adapter observes and never promotes a verdict.
