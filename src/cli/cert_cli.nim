@@ -354,6 +354,22 @@ func capReplayToolchain(payload: seq[string]): JsonNode {.raises: [].} =
     "publicSource": "https://github.com/nim-lang/Nim"
   })
 
+func capSealReplayInstance(envelope: JsonNode; instanceTag: string): JsonNode {.raises: [].} =
+  ## Seal one fresh replay observation as a distinct observation record: the
+  ## per-run instance tag rides `nonClaims` (excluded from the reproducibility
+  ## projection), so two deterministic fresh executions carry distinct
+  ## observationDigest values while their identity-bearing projections stay
+  ## equal. Returns nil when resealing does not produce a valid envelope.
+  if envelope.isNil or envelope.kind != JObject or instanceTag.len == 0:
+    return nil
+  var sealed = envelope.copy()
+  sealed["nonClaims"] = %*["observation-is-not-assessment",
+    "producer-identity-is-not-authority", instanceTag]
+  sealed["observationDigest"] = %observationEnvelopeDigest(sealed)
+  if observationEnvelopeProblem(sealed).len > 0:
+    return nil
+  sealed
+
 func capReplayInputsFromPayload(payload: seq[string];
     propositionDigest: string): JsonNode {.raises: [].} =
   let cmdDigest = capWitnessValue(payload, "replay.commandDigest")
@@ -754,8 +770,12 @@ func capEmitRecords(ctx: CapEmitCtx): tuple[problem: string; rec: CapEmitRecords
     "policyId": policyId
   }
   let input = capReplayInput(propositionDigest, subjectBindingDigest)
-  let obs1 = replayWitnessObservation(obsClaim, input, toolchain, ctx.payload1)
-  let obs2 = replayWitnessObservation(obsClaim, input, toolchain, ctx.payload2)
+  let obs1 = capSealReplayInstance(
+    replayWitnessObservation(obsClaim, input, toolchain, ctx.payload1),
+    "observation-instance:replay-1")
+  let obs2 = capSealReplayInstance(
+    replayWitnessObservation(obsClaim, input, toolchain, ctx.payload2),
+    "observation-instance:replay-2")
   if obs1.isNil or obs2.isNil or observationEnvelopeProblem(obs1).len > 0 or
       observationEnvelopeProblem(obs2).len > 0:
     return (problem: "replay observation envelope assembly failed", rec: CapEmitRecords())
