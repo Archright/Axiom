@@ -1735,7 +1735,7 @@ proc stageCapsuleReplayPair(unitKey: string; firstPayload: seq[string];
   except CatchableError as e:
     try:
       writeFile(stageDir / (prefix & ".stage.error"), e.msg)
-    except CatchableError:
+    except CatchableError: # axiom:best-effort(stage error marker write)
       discard
 
 proc runIrPipelineWithCas*(ve: ValidatedIrEntry,

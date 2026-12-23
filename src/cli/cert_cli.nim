@@ -568,7 +568,8 @@ proc capFindStagedReplayPair(stageDir: string; certPayload: seq[string]):
     if fileExists(errPath):
       var emsg = ""
       try: emsg = readFile(errPath)
-      except CatchableError: discard
+      except CatchableError: # axiom:best-effort(read staged replay failure diagnostic)
+        discard
       return (false, "second fresh replay failed: " & emsg, @[])
     let p2 = stageDir / (prefix & ".replay-2.witness")
     if not fileExists(p2):
