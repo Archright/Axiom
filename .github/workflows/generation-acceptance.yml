@@ -541,8 +541,44 @@ jobs:
             exit 0
           fi
 
+          # CONSOLIDATION_PENDING (Phase F, single-context exception): the
+          # candidate removes exactly one context -- the duplicate
+          # 'axiom-operational-slice' whose producer job remains a direct
+          # asserted dependency of the surviving required context
+          # 'readiness-verdict' in the trusted base tree -- while the live
+          # ruleset's coordinated PUT is not yet present. Safety is not
+          # reduced: ADDED and BASE_DROPPED must both be empty (no context
+          # added, no base context missing from live), the base-tree workflow
+          # must carry the direct producer assertion, and the candidate
+          # policy/constants must match the driver-built monitor on the live
+          # ruleset minus that single entry (RC == 0). Any other removal or
+          # any internal policy/constants drift stays REJECTED.
+          CONS_RC=1
+          if [ -z "$ADDED" ] && [ -z "$BASE_DROPPED" ] \
+             && [ "$REMOVED" = "axiom-operational-slice" ] \
+             && grep -qE '^    needs: \[axiom-operational-slice, readiness-payload,' \
+                  .github/workflows/axiom-operational-slice.yml \
+             && grep -qF "a='\${{ needs.axiom-operational-slice.result }}'" \
+                  .github/workflows/axiom-operational-slice.yml \
+             && jq '.rules |= map(if .type == "required_status_checks"
+                    then .parameters.required_status_checks |= map(select(.context != "axiom-operational-slice"))
+                    else . end)' "$RES/live_ruleset.json" > "$RES/consolidated_ruleset.json"; then
+            bin/gpa_drift_monitor \
+              --policy-file candidate/config/policy/merge_admission.json \
+              --merge-cli-source candidate/src/cli/merge_cli.nim \
+              --ruleset-file "$RES/consolidated_ruleset.json" > "$RES/l2_monitor_consolidated.out" 2>&1
+            CONS_RC=$?
+            cat "$RES/l2_monitor_consolidated.out"
+            if [ "$CONS_RC" -eq 0 ]; then
+              echo "OK:CONSOLIDATION_PENDING" > "$RES/L2.result"
+              echo "L2: CONSOLIDATION_PENDING -- the candidate removed the duplicate 'axiom-operational-slice' requirement (its producer job is asserted by the surviving readiness-verdict context in the base tree) and the candidate policy/constants match the live ruleset minus that single entry; the live ruleset's PUT is not yet present"
+              exit 0
+            fi
+          fi
+
           {
             echo "cause: monitor_rc=$RC"
+            echo "consolidated_monitor_rc=$CONS_RC"
             echo "added(not in live): ${ADDED:-<none>}"
             echo "removed(live but not in candidate): ${REMOVED:-<none>}"
             echo "base dropped by candidate: ${BASE_DROPPED:-<none>}"
@@ -784,6 +820,8 @@ jobs:
                       DETAIL="$s step rejected"; break;;
                     OK:PROMOTION_PENDING)
                       DETAIL="L2 = PROMOTION_PENDING (requirement added -- waiting for the live ruleset PUT)";;
+                    OK:CONSOLIDATION_PENDING)
+                      DETAIL="L2 = CONSOLIDATION_PENDING (duplicate required context removed -- waiting for the live ruleset PUT)";;
                   esac
                 done
                 [ -n "$VERDICT" ] || VERDICT="ACCEPTED"
