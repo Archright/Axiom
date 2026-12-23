@@ -1695,3 +1695,43 @@ projection stay available through the exported APIs. The existing
 `observation-records-not-distinct` when both inputs are the same sealed
 observation record, closing the copied-record case required by section 6 rule
 1 of the observation envelope contract.
+
+### 12.26 Three-axis assessment assembly from evidence inputs
+
+`src/verification/cert_export.nim` adds
+`assessmentRecordFromEvidence(claim, manifest, leanEnvelope,
+reproducibilityRecord, anchor, expectedTheoremName = "")` (ADR-0114), a pure
+consumer-side assembly of one `axiom.assessment.v1` record from the three axis
+evidence inputs defined by `docs/spec/observation_envelope_contract.md`
+section 5. It runs no process, reads no filesystem, and adds no verdict, gate,
+CLI surface, or authority.
+
+The `claim` argument is the assessment claim triple (`specIdentity`,
+`propositionDigest`, `subjectBindingDigest`); any other shape returns nil. The
+`proofValidity` axis is projected by `proofValidityAxisObservation` from a
+sealed `axiom.observation.v1` envelope only when the envelope passes
+`observationEnvelopeProblem` and its claim triple equals the assessment claim.
+The `reproducibility` axis is taken from a sealed
+`axiom.reproducibility-record.v1` record only when the record passes
+`reproducibilityRecordProblem` and its claim triple equals the assessment
+claim; both run observation digests are listed as supporting observations. The
+`provenanceAuthenticity` axis is projected by
+`provenanceAnchorAxisObservation(manifest, anchor)` and lists no supporting
+observation digest because an external anchor is not an observation envelope.
+
+Missing, invalid, or claim-mismatched evidence leaves the affected axis UNKNOWN
+with `observation-missing`, `observation-invalid`, or `claim-mismatch`
+respectively and does not list its digest in `supportingObservations`. Every
+listed digest resolves through `assessmentObservationBindingsProblem` against
+the supplied observations, and the assembled record is re-validated with
+`assessmentRecordProblem`; nil is returned when either check fails. The
+existing projections keep their own rules, so a claim-bound Lean envelope with
+mismatching pins or theorem target produces FAIL, deterministic reproducibility
+divergence stays FAIL, and a valid anchor that contradicts the manifest stays
+FAIL.
+
+To stay within the verification layer exported-function ceiling of 40, the
+internal-only `capsuleModelBindingDigest` helper was unexported; the capsule
+manifest validator still enforces the full-binding digest recomputation, and
+the negative tests cover a tampered full binding through
+`capsuleManifestProblem`.

@@ -436,8 +436,12 @@ suite "Evidence capsule manifest digest wire":
       "sha256:440ba89137ef4e55de74b39c338ac4e9a136e60bbcb3f366d1fda3d346ae5a1d"
     let bound = adoptedModelManifest()
     check capsuleManifestProblem(bound) == ""
-    check capsuleModelBindingDigest(bound["modelBinding"]) ==
+    check bound["modelBinding"]["modelBindingDigest"].getStr() ==
       "sha256:97c7338c958b9d708c4d898fb565ac6d8840adf36c5c99340f80af15698b9cc1"
+    var tamperedBinding = bound.copy()
+    tamperedBinding["modelBinding"]["modelBindingDigest"] = %capsuleSha('0')
+    check capsuleManifestProblem(tamperedBinding).contains(
+      "modelBindingDigest does not recompute")
     check capsuleDigestOfManifest(bound) ==
       "sha256:aa327dd15796d8fc269f07e4cd7f8247cfc3f46842e512655281fb2c4dcf3a0e"
 
@@ -473,7 +477,7 @@ suite "Evidence capsule manifest digest wire":
     check emittedBound["capsuleDigest"].getStr() ==
       bound["capsuleDigest"].getStr()
     check emittedBound["modelBinding"]["modelBindingDigest"].getStr() ==
-      capsuleModelBindingDigest(bound["modelBinding"])
+      bound["modelBinding"]["modelBindingDigest"].getStr()
 
   test "manifest emission sorts certificateSet by identityDigest and rejects duplicates":
     let fixture = directProofManifest()
@@ -2371,7 +2375,8 @@ suite "Capsule projection from assessment records":
       "specSubsetDigest": projSha('4'),
       "adoptionRecordDigest": projSha('5')
     }
-    fullBinding["modelBindingDigest"] = %capsuleModelBindingDigest(fullBinding)
+    fullBinding["modelBindingDigest"] =
+      %"sha256:97c7338c958b9d708c4d898fb565ac6d8840adf36c5c99340f80af15698b9cc1"
     let claim = %*{
       "kind": "adopted_model",
       "proposition": {"digest": projSha('2')},
@@ -4173,3 +4178,245 @@ suite "Provenance anchor resolver":
       "acme/subject", 50962103096, 1, 17507495758)
     check transportErr.isErr
     check transportErr.error.contains("unexpected fake URL")
+
+suite "Assessment record from three-axis evidence":
+  proc evSha(ch: char): string =
+    "sha256:" & repeat(ch, 64)
+
+  proc evClaim(propositionDigest = evSha('1')): JsonNode =
+    %*{
+      "specIdentity": "claim-law-v1",
+      "propositionDigest": propositionDigest,
+      "subjectBindingDigest": evSha('2')
+    }
+
+  proc evEnvelope(tag: string; propositionDigest = evSha('1')): JsonNode =
+    result = %*{
+      "schemaVersion": "axiom.observation.v1",
+      "observationDigest": "",
+      "kind": "lean_kernel",
+      "producer": {
+        "name": "axiom-kernel-reexecution",
+        "capability": "lean-kernel-replay",
+        "mode": "fresh-process"
+      },
+      "claim": evClaim(propositionDigest),
+      "input": {
+        "inputKind": "lean_source",
+        "checkerInputDigest": evSha('3'),
+        "evidenceRef": "lean/Theorem.lean"
+      },
+      "toolchain": [
+        {"name": "lean", "version": "4.33.0", "binarySha256": evSha('5'),
+         "publicSource": "https://example.invalid/lean"},
+        {"name": "leanchecker", "version": "4.33.0", "binarySha256": evSha('6'),
+         "publicSource": "https://example.invalid/leanchecker"}
+      ],
+      "checker": {"name": "leanchecker", "mode": "plain"},
+      "outcome": {
+        "observed": true,
+        "kernelAccepted": true,
+        "theoremName": "Theorem.t",
+        "propositionDigest": propositionDigest,
+        "axiomSet": ["Quot.sound", "propext"],
+        "checkerReplay": true
+      },
+      "outputDigest": evSha('7'),
+      "skippedChecks": [],
+      "unavailableReason": "",
+      "nonClaims": [tag]
+    }
+    result["observationDigest"] = %observationEnvelopeDigest(result)
+
+  proc evManifest(): JsonNode =
+    let subject = %*{
+      "repository": "acme/subject",
+      "commit": repeat('a', 40),
+      "tree": repeat('b', 40),
+      "sourceSetDigest": evSha('c')
+    }
+    let claims = %*[{
+      "kind": "direct_proof",
+      "proposition": {"digest": evSha('1')},
+      "modelBinding": nil,
+      "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+      "evidenceRefs": ["obs/axioms.txt"]
+    }]
+    let inventory = %*[{
+      "path": "obs/axioms.txt",
+      "role": "observation",
+      "size": 12,
+      "sha256": evSha('9')
+    }]
+    let policyScope = %*{"policySha256": evSha('6'), "scopeSha256": evSha('7')}
+    let toolchain = %*[
+      {"name": "lean", "version": "4.33.0", "binarySha256": evSha('5'),
+       "publicSource": "https://example.invalid/lean"},
+      {"name": "leanchecker", "version": "4.33.0", "binarySha256": evSha('6'),
+       "publicSource": "https://example.invalid/leanchecker"}
+    ]
+    let replayInputs = %*{
+      "commands": ["leanchecker Module"],
+      "environment": {"workers": 1, "seed": 0},
+      "inputCorpusDigest": evSha('a'),
+      "expectedOutputDigest": evSha('b')
+    }
+    capsuleManifestFrom(subject, claims, %*[], inventory, policyScope,
+      toolchain, replayInputs, newJNull(), %*["whole-repository correctness"])
+
+  proc evAnchor(): JsonNode =
+    %*{
+      "schemaVersion": "axiom.external-anchor.v1",
+      "repository": {"id": 123456, "fullName": "acme/subject"},
+      "run": {
+        "id": 50962103096,
+        "attempt": 1,
+        "path": ".github/workflows/axiom-operational-slice.yml",
+        "headSha": repeat('a', 40),
+        "referencedWorkflows": [{
+          "path": ".github/workflows/certificate-mint.yml",
+          "sha": repeat('c', 40)
+        }]
+      },
+      "artifact": {
+        "id": 17507495758,
+        "digest": evSha('d'),
+        "expired": false
+      },
+      "mergeIdentity": {
+        "sha": repeat('a', 40),
+        "parent1": repeat('e', 40),
+        "parent2": repeat('f', 40),
+        "tree": repeat('b', 40)
+      },
+      "jobs": {"mintPrepare": "success", "mintPublish": "success"}
+    }
+
+  proc evRecord(first, second: JsonNode): JsonNode =
+    reproducibilityRecordFrom(first, second, "obs/run-a.json", "obs/run-b.json")
+
+  proc evCapsuleClaim(): JsonNode =
+    %*{
+      "kind": "direct_proof",
+      "proposition": {"digest": evSha('1')},
+      "modelBinding": nil,
+      "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+      "evidenceRefs": ["obs/run-a.json"]
+    }
+
+  test "three bound axes assemble one deterministic PASS assessment record":
+    let manifest = evManifest()
+    check not manifest.isNil
+    check capsuleManifestProblem(manifest) == ""
+    let claim = evClaim()
+    let proof = evEnvelope("lean-only")
+    let first = evEnvelope("run-a")
+    let second = evEnvelope("run-b")
+    let record = evRecord(first, second)
+    check not record.isNil
+    let anchor = evAnchor()
+    let assessment = assessmentRecordFromEvidence(claim, manifest, proof,
+      record, anchor, "Theorem.t")
+    check not assessment.isNil
+    check assessmentRecordProblem(assessment) == ""
+    check assessment["axes"]["proofValidity"]["status"].getStr() == "PASS"
+    check assessment["axes"]["reproducibility"]["status"].getStr() == "PASS"
+    check assessment["axes"]["provenanceAuthenticity"]["status"].getStr() == "PASS"
+    check assessment["status"].getStr() == "PASS"
+    check assessment["supportingObservations"]["proofValidity"].len == 1
+    check assessment["supportingObservations"]["proofValidity"][0].getStr() ==
+      proof["observationDigest"].getStr()
+    check assessment["supportingObservations"]["reproducibility"].len == 2
+    check assessment["supportingObservations"]["reproducibility"][0].getStr() ==
+      first["observationDigest"].getStr()
+    check assessment["supportingObservations"]["reproducibility"][1].getStr() ==
+      second["observationDigest"].getStr()
+    check assessment["supportingObservations"]["provenanceAuthenticity"].len == 0
+    check assessment == assessmentRecordFromEvidence(claim, manifest, proof,
+      record, anchor, "Theorem.t")
+    var observations = newJArray()
+    observations.add(proof)
+    observations.add(first)
+    observations.add(second)
+    check assessmentObservationBindingsProblem(assessment, observations) == ""
+    let projected = capsuleClaimAssessmentFromAssessment(evCapsuleClaim(),
+      assessment, nil, observations)
+    check projected["status"].getStr() == "PASS"
+    check projected["axes"]["proofValidity"]["status"].getStr() == "PASS"
+
+  test "missing or mismatched evidence keeps axes UNKNOWN and unlisted":
+    let manifest = evManifest()
+    let claim = evClaim()
+    let empty = assessmentRecordFromEvidence(claim, manifest, nil, nil, nil)
+    check not empty.isNil
+    check assessmentRecordProblem(empty) == ""
+    check empty["status"].getStr() == "UNKNOWN"
+    check empty["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
+    check empty["axes"]["proofValidity"]["evidence"][0].getStr() == "observation-missing"
+    check empty["axes"]["reproducibility"]["evidence"][0].getStr() == "observation-missing"
+    check empty["axes"]["provenanceAuthenticity"]["evidence"][0].getStr() == "anchor-missing"
+    check empty["supportingObservations"]["proofValidity"].len == 0
+    check empty["supportingObservations"]["reproducibility"].len == 0
+    let otherProof = evEnvelope("lean-only", evSha('9'))
+    let proofMismatch = assessmentRecordFromEvidence(claim, manifest,
+      otherProof, nil, nil)
+    check proofMismatch["axes"]["proofValidity"]["evidence"][0].getStr() == "claim-mismatch"
+    check proofMismatch["supportingObservations"]["proofValidity"].len == 0
+    let otherRecord = evRecord(evEnvelope("run-a", evSha('9')),
+      evEnvelope("run-b", evSha('9')))
+    check not otherRecord.isNil
+    let reproMismatch = assessmentRecordFromEvidence(claim, manifest, nil,
+      otherRecord, nil)
+    check reproMismatch["axes"]["reproducibility"]["evidence"][0].getStr() == "claim-mismatch"
+    check reproMismatch["supportingObservations"]["reproducibility"].len == 0
+    var expired = evAnchor()
+    expired["artifact"]["expired"] = %true
+    let pending = assessmentRecordFromEvidence(claim, manifest, nil, nil, expired)
+    check pending["axes"]["provenanceAuthenticity"]["status"].getStr() == "UNKNOWN"
+    check pending["axes"]["provenanceAuthenticity"]["evidence"][0].getStr() == "anchor-retention-expired"
+    check pending["status"].getStr() == "UNKNOWN"
+
+  test "invalid evidence, pins, theorem mismatch, and anchor contradictions fail closed":
+    let manifest = evManifest()
+    let claim = evClaim()
+    var staleProof = evEnvelope("lean-only")
+    staleProof["producer"]["mode"] = %"stale"
+    let stale = assessmentRecordFromEvidence(claim, manifest, staleProof, nil, nil)
+    check stale["axes"]["proofValidity"]["evidence"][0].getStr() == "observation-invalid"
+    check stale["supportingObservations"]["proofValidity"].len == 0
+    let record = evRecord(evEnvelope("run-a"), evEnvelope("run-b"))
+    check not record.isNil
+    var tampered = record.copy()
+    tampered["recordDigest"] = %evSha('0')
+    let badRecord = assessmentRecordFromEvidence(claim, manifest, nil, tampered, nil)
+    check badRecord["axes"]["reproducibility"]["evidence"][0].getStr() == "observation-invalid"
+    check badRecord["supportingObservations"]["reproducibility"].len == 0
+    var anchor = evAnchor()
+    anchor["repository"]["fullName"] = %"acme/other"
+    let repoFailed = assessmentRecordFromEvidence(claim, manifest, nil, nil, anchor)
+    check repoFailed["axes"]["provenanceAuthenticity"]["status"].getStr() == "FAIL"
+    check repoFailed["axes"]["provenanceAuthenticity"]["evidence"][0].getStr() == "repository-mismatch"
+    check repoFailed["status"].getStr() == "FAIL"
+    var otherPins = evManifest()
+    otherPins["toolchainIdentity"][0]["binarySha256"] = %evSha('4')
+    otherPins["capsuleDigest"] = %capsuleDigestOfManifest(otherPins)
+    check capsuleManifestProblem(otherPins) == ""
+    let pinFailed = assessmentRecordFromEvidence(claim, otherPins,
+      evEnvelope("lean-only"), nil, nil)
+    check pinFailed["axes"]["proofValidity"]["status"].getStr() == "FAIL"
+    check pinFailed["axes"]["proofValidity"]["evidence"][0].getStr() == "lean-binary-mismatch"
+    check pinFailed["status"].getStr() == "FAIL"
+    let theoremFailed = assessmentRecordFromEvidence(claim, manifest,
+      evEnvelope("lean-only"), nil, nil, "Theorem.other")
+    check theoremFailed["axes"]["proofValidity"]["evidence"][0].getStr() == "theorem-target-mismatch"
+    check theoremFailed["status"].getStr() == "FAIL"
+    var badClaim = evClaim()
+    badClaim["propositionDigest"] = %"not-a-digest"
+    check assessmentRecordFromEvidence(badClaim, manifest, nil, nil, nil).isNil
+    check assessmentRecordFromEvidence(nil, manifest, nil, nil, nil).isNil
+    var badManifest = evManifest()
+    badManifest["capsuleDigest"] = %evSha('0')
+    let manifestFailed = assessmentRecordFromEvidence(claim, badManifest, nil,
+      nil, evAnchor())
+    check manifestFailed["axes"]["provenanceAuthenticity"]["status"].getStr() == "FAIL"
+    check manifestFailed["axes"]["provenanceAuthenticity"]["evidence"][0].getStr() == "manifest-invalid"
