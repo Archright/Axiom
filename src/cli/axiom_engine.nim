@@ -4493,7 +4493,7 @@ proc prepRegistryFlippedLanes(prepared: var PreparedRun; sourceRoot: string):
         " (missing, unreadable, or not valid JSON)"))
   (true, PrepareFailure())
 
-proc projectRoutedCarrierIntoSelection*(prepared: var PreparedRun;
+func projectRoutedCarrierIntoSelection*(prepared: var PreparedRun;
     modulePath, fnName: string) {.raises: [].} =
   ## Project a routed constructed-IR carrier into the run's selection and
   ## topology state (#1491). A constructed carrier has no subject-parse
