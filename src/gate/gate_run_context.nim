@@ -24,13 +24,9 @@ import gate/types
 import core/crypto/hash_kernel
 import core/gate/merkle_vfs
 import core/gate/state_ledger_types
+export VfsHandle
 
 type
-  VfsHandle* = distinct pointer
-    ## Opaque handle to a MerkleVfs (ref object).
-    ## Stored as raw pointer to bypass ARC reference counting.
-    ## Original ref object lives in main thread's {.threadvar.} — process-lifetime.
-
   LedgerView* = ptr GateLedger
     ## Read-only pointer to mmap'd GateLedger.
     ## GateLedger is a value type with copy/sink forbidden.

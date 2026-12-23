@@ -14,6 +14,8 @@ import std/strutils
 import std/tables
 import std/times
 type
+  VfsHandle* = distinct pointer
+    ## Opaque handle for Vfs entry access; raw pointer keeps ARC cost zero.
   FileNodeChildren* = seq[FileNode]  # Type alias: breaks dep_analysis self-loop detection (false-positive tree pattern)
   FileNode* {.acyclic.} = ref object
     ## A node in the Merkle VFS tree. Either a file or directory.
