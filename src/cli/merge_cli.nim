@@ -116,12 +116,11 @@ import core/trusted/layer_rules
 import core/trusted/layer_enforcement
 # ---------------------------------------------------------------------------
 # Required validation — policy SSOT mirror (config/policy/merge_admission.json
-# v1.28.0, ADR-0035 + ADR-0036 + hybrid authority rotation): the required
-# check contexts are the declared seven ('admission-check', 'bsec-integrity',
-# 'generation-acceptance', 'axiom-operational-slice',
-# 'publication-integrity', 'readiness-verdict',
+# v1.29.0, ADR-0035 + ADR-0036 + hybrid authority rotation): the required
+# check contexts are the declared six ('admission-check', 'bsec-integrity',
+# 'generation-acceptance', 'publication-integrity', 'readiness-verdict',
 # 'verify-trusted-writer-set' — the resolved "main"
-# ruleset's required_status_checks: six contexts produced by
+# ruleset's required_status_checks: five contexts produced by
 # integration_id 15368 = the GitHub Actions app, 'admission-check' by the
 # independent GitHub App axiom-admission-verifier (app id 5795152 — the
 # policy SSOT's requiredCheckSources.byContext; ADR-0041) — the app-level
@@ -129,7 +128,10 @@ import core/trusted/layer_enforcement
 # as the 6th context by the operator ruleset PUT after PR-A landed — the
 # v1.23.0 activation order, DEBT#537; verify-trusted-writer-set registered
 # as the 7th context by the operator ruleset PUT in the #385 R3 window —
-# policy v1.28.0, 2026-12-08, the TWS merge_group producer).
+# policy v1.28.0, 2026-12-08, the TWS merge_group producer; the duplicate
+# axiom-operational-slice context was removed in the v1.29.0 Phase F
+# consolidation because readiness-verdict directly needs and asserts the
+# axiom-operational-slice producer job).
 # Check-evidence evaluation is GitHub's ruleset authority at merge time (P12
 # delegation) — these constants are retained as the canonical identity
 # declaration, NOT as a merge-time re-verification. proof_unit_
@@ -147,7 +149,6 @@ const
     "admission-check",
     "bsec-integrity",
     "generation-acceptance",
-    "axiom-operational-slice",
     "publication-integrity",
     "readiness-verdict",
     "verify-trusted-writer-set",
@@ -183,7 +184,11 @@ const
   RequiredWorkflowIds*: seq[tuple[jobName: string, workflowPath: string]] = @[
     ("bsec-integrity", ".github/workflows/bsec-integrity.yml"),
     ("generation-acceptance", ".github/workflows/generation-acceptance.yml"),
-    ("axiom-operational-slice", ".github/workflows/axiom-operational-slice.yml"),
+    # v1.29.0 (2026-12-24, Phase F required-context consolidation): the
+    # duplicate axiom-operational-slice binding was removed together with its
+    # policy requiredValidations entry; the same workflow path stays bound
+    # through readiness-verdict, which now directly needs and asserts the
+    # axiom-operational-slice producer job.
     # v1.20.0 (2026-11-09): publication-integrity — the single publication
     # readiness verdict (5 dimension sub-jobs aggregated). workflowIdObservation
     # is a post-push readback record in the policy SSOT; the PATH is the
