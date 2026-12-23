@@ -2119,7 +2119,7 @@
     "src/core/trusted/ir_to_smt.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "db83172eee3938db983a1d36cfe0c398b3534eeb"
+      "sha": "9b1f0ce5c53fe3016e764e819f948c5e5545c456"
     },
     "src/core/trusted/ir_tree_ops.nim": {
       "mode": "100644",
@@ -2194,12 +2194,12 @@
     "src/core/trusted/private/ir_to_smt_chunk2.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "605bed7f0622295399695a5216565a9a83be5f5f"
+      "sha": "23bb7fe2c8506ffb12ecece244ebad5a8e5bf756"
     },
     "src/core/trusted/private/ir_to_smt_chunk3.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "95955bbc3e081f06de943e25092ff90ce6390685"
+      "sha": "d8ae43601d2028dbddae71ff300a970f843076ff"
     },
     "src/core/trusted/private/loop_transition_lowering.nim": {
       "mode": "100644",

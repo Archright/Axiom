@@ -1,5 +1,16 @@
-# nim-check: skip (include fragment — not an independent translation unit; verified via parent build)
+import core/trusted/layer_declaration
 axiomLayer "domain"
+{.push raises: [].}
+import core/trusted/axiom_ir
+import core/trusted/axiom_ir_helpers
+import core/trusted/axiom_pragmas
+import core/trusted/ast_to_ir
+import core/trusted/ir_elaborate_sorts
+import core/trusted/private/ir_to_smt_chunk1
+import core/trusted/private/ir_to_smt_chunk2
+import core/logic/smt_logic
+import core/proof/proof_budget
+import std/strutils
 # ---------------------------------------------------------------------------
 # Function definition → SMT-LIB2 define-fun
 # ---------------------------------------------------------------------------
@@ -472,23 +483,4 @@ func irToSmtScript*(f: IRFuncDef, includeOverflowDefines: bool = false,
   except CatchableError:
     ""
 
-# ---------------------------------------------------------------------------
-# P4: Obligation-IR consumer overload — explicit obligations → SMT assertions
-# ---------------------------------------------------------------------------
-
-func irToSmtWithObligations*(f: IRFuncDef, obligations: seq[VerificationObligation];
-                               logic: SmtLogic = slQfBv): string {.raises: [].} =
-  ## Generate SMT-LIB2 assertions for each obligation's predicate.
-  ## Unlike `irToSmtScript`, this function does NOT gate on postConditions.len==0.
-  ## Each obligation is emitted as a standalone `(assert <predicate>)` line.
-  ## An empty obligations list returns `""` — the caller (P3 pipeline) routes
-  ## explicitly based on the generator's 4-way result.
-  if obligations.len == 0:
-    return ""
-  var lines: seq[string]
-  lines.add("(set-logic " & smtLogicName(logic) & ")")
-  lines.add("(set-option :rlimit " & $z3DeterministicBudget & ")")
-  for obl in obligations:
-    lines.add("(assert " & obl.predicate & ")")
-  lines.add("(check-sat)")
-  lines.join("\n")
+{.pop.}

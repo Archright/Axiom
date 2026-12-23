@@ -65772,34 +65772,6 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/core/trusted/ir_to_smt.nim",
-      "name": "buildBmcMatrixFor",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/trusted/ir_to_smt.nim",
-      "name": "buildBmcMatrixWhile",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/trusted/ir_to_smt.nim",
       "name": "emitSmtModule",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -65814,7 +65786,7 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/core/trusted/ir_to_smt.nim",
-      "name": "irExprToSmt",
+      "name": "irToSmtWithObligations",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -68034,6 +68006,34 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/core/trusted/private/ir_to_smt_chunk2.nim",
+      "name": "buildBmcMatrixFor",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/trusted/private/ir_to_smt_chunk2.nim",
+      "name": "buildBmcMatrixWhile",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/trusted/private/ir_to_smt_chunk2.nim",
       "name": "buildBmcMatrixWhile",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -68136,6 +68136,20 @@
       "leanType": "String",
       "module": "src/core/trusted/private/ir_to_smt_chunk2.nim",
       "name": "irCallToSmt",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/trusted/private/ir_to_smt_chunk2.nim",
+      "name": "irExprToSmt",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -68413,20 +68427,6 @@
       "leanType": "String",
       "module": "src/core/trusted/private/ir_to_smt_chunk3.nim",
       "name": "irToSmtScript",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/core/trusted/private/ir_to_smt_chunk3.nim",
-      "name": "irToSmtWithObligations",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],

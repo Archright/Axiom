@@ -1,55 +1,32 @@
 import core/trusted/layer_declaration
 axiomLayer "domain"
 {.push raises: [].}
-## Axiom Core IR → SMT-LIB2 Converter (include-based split)
+## Axiom Core IR to SMT-LIB2 converter (module-based split).
 ##
-## Forward declarations resolve mutual recursion cycle:
-##   {irExprToSmt, buildBmcMatrixFor, buildBmcMatrixWhile}
+## Modules:
+##   chunk1: tree-operation import shim
+##   chunk2: type/literal mapping, irExprToSmt, and BMC matrix builders
+##   chunk3: function-to-SMT, overflow checks, and script assembly
 ##
-## Chunks:
-##   chunk1: [MOVED to core/trusted/ir_tree_ops.nim] tree walkers
-##   chunk2: type/literal mapping + irExprToSmt + BMC matrix builders
-##   chunk3: function-to-SMT + overflow + script assembly
-##
-## BMC lowering (recomputeTyp → resolveRecCalls → elaborateSorts) is
+## BMC lowering (recomputeTyp -> resolveRecCalls -> elaborateSorts) is
 ## centralized in core/passes/bmc_lower.nim. Emission functions operate
 ## on already-lowered IR only.
 ##
-## emitSmtModule (proc, outside {.push raises: [].}) stays in this file.
+## emitSmtModule is defined outside the pushed raises pragma.
 
+import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/private/ir_to_smt_chunk1
+import core/trusted/private/ir_to_smt_chunk2
+import core/trusted/private/ir_to_smt_chunk3
 export ir_to_smt_chunk1
-import std/strutils
-import std/tables
-import core/trusted/axiom_pragmas
-import core/trusted/ast_to_ir
-import core/trusted/ir_elaborate_sorts
+export ir_to_smt_chunk2
+export ir_to_smt_chunk3
 import core/passes/bmc_lower
-import core/proof/proof_budget
 import core/logic/smt_logic
+import core/proof/proof_budget
 import verification/obligation/obligation_ir
-
-const irLoopBmcBound* = 10
-
-# Forward declarations for mutual recursion with irExprToSmt
-func buildBmcMatrixFor(
-    loopVars: seq[string], loopInits: seq[IRExpr],
-    loopStep: IRExpr, loopBody: IRExpr,
-    k: int, maxBound: int, logic: SmtLogic = slQfBv,
-    u64Ctx: bool = false): string
-
-func buildBmcMatrixWhile(
-    loopVars: seq[string], loopInits: seq[IRExpr],
-    loopCond: IRExpr, loopBody: IRExpr,
-    k: int, maxBound: int, logic: SmtLogic = slQfBv,
-    u64Ctx: bool = false): string
-
-func irExprToSmt*(e: IRExpr, indent: int = 0, logic: SmtLogic = slQfBv,
-                  u64Ctx: bool = false): string
-
-include core/trusted/private/ir_to_smt_chunk2
-include core/trusted/private/ir_to_smt_chunk3
+import std/strutils
 
 {.pop.}
 
@@ -94,3 +71,24 @@ func emitSmtModule*(module: IRModule): string =
       smt &= "  " & irExprToSmt(lowered.body) & ")\n"
   smt
 
+
+# ---------------------------------------------------------------------------
+# P4: Obligation-IR consumer overload for explicit obligations.
+# ---------------------------------------------------------------------------
+
+func irToSmtWithObligations*(f: IRFuncDef, obligations: seq[VerificationObligation];
+                               logic: SmtLogic = slQfBv): string {.raises: [].} =
+  ## Generate SMT-LIB2 assertions for each obligation's predicate.
+  ## Unlike `irToSmtScript`, this function does NOT gate on postConditions.len==0.
+  ## Each obligation is emitted as a standalone `(assert <predicate>)` line.
+  ## An empty obligations list returns `""`; the caller (P3 pipeline) routes
+  ## explicitly based on the generator's 4-way result.
+  if obligations.len == 0:
+    return ""
+  var lines: seq[string]
+  lines.add("(set-logic " & smtLogicName(logic) & ")")
+  lines.add("(set-option :rlimit " & $z3DeterministicBudget & ")")
+  for obl in obligations:
+    lines.add("(assert " & obl.predicate & ")")
+  lines.add("(check-sat)")
+  lines.join("\n")

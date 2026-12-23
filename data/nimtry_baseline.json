@@ -3,12 +3,12 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-23T13:53:50+09:00",
-  "total_violations": 50,
-  "unique_identities": 46,
+  "created": "2026-12-23T17:18:09+09:00",
+  "total_violations": 48,
+  "unique_identities": 45,
   "by_severity": {
     "warning": 35,
-    "error": 15
+    "error": 13
   },
   "violations": [
     {
@@ -112,23 +112,6 @@
         "occurrences": 4
       },
       "detail": "[safety-forbidden-patterns] src/core/trusted/axiom_pragmas.nim:23 'include 'core/trusted/axiom_pragmas_types' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
-    },
-    {
-      "id": "102a42677c69b6e5894a3db50d7323492649fa0e8a63a109b12e9df4b6c6d89a",
-      "rule": "SAFETY-include-guard",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/trusted/ir_to_smt.nim",
-      "subject": "pattern:SAFETY-include-guard",
-      "severity": "error",
-      "anchor_count": 2,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 2.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 2
-      },
-      "detail": "[safety-forbidden-patterns] src/core/trusted/ir_to_smt.nim:51 'include 'core/trusted/private/ir_to_smt_chunk2' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
     },
     {
       "id": "878e81c2d8c3f03390dd6e7aee3f3d8bc1c40110458848eb94e5cf0b9ba27f15",
