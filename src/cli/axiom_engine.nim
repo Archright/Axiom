@@ -4493,6 +4493,32 @@ proc prepRegistryFlippedLanes(prepared: var PreparedRun; sourceRoot: string):
         " (missing, unreadable, or not valid JSON)"))
   (true, PrepareFailure())
 
+func projectRoutedCarrierIntoSelection*(prepared: var PreparedRun;
+    modulePath, fnName: string) {.raises: [].} =
+  ## Project a routed constructed-IR carrier into the run's selection and
+  ## topology state (#1491). A constructed carrier has no subject-parse
+  ## topology node, so target routing can pass on synthesis while the
+  ## selection stays empty and the targeted wave carries zero requests and
+  ## zero sorter work items. The synthetic node is dependency-free (the
+  ## carrier is constructed IR with no callee edges) and the projection is
+  ## idempotent.
+  let nodeIdStr = modulePath & "::" & fnName
+  var inFrontier = false
+  for nid in prepared.frontier:
+    if sorterNodeIdString(nid) == nodeIdStr:
+      inFrontier = true
+      break
+  if not inFrontier:
+    prepared.frontier.add(sorterNodeId(nodeIdStr))
+  var inState = false
+  for node in prepared.analysis.state.nodes:
+    if sorterNodeIdString(node.id) == nodeIdStr:
+      inState = true
+      break
+  if not inState:
+    prepared.analysis.state.nodes.add(
+      makeSorterNode(modulePath, fnName, sorterNodeId(nodeIdStr), @[]))
+
 proc resolvePreparedTarget(prepared: var PreparedRun; task: ProofTask;
     subjectResolver: ModuleContentResolver; sourceRoot: string):
     tuple[ok: bool, failure: PrepareFailure]
@@ -4524,6 +4550,9 @@ proc resolvePreparedTarget(prepared: var PreparedRun; task: ProofTask;
           # for the routed unit (the decision dispatch already made).
           prepared.adoptedSpecRefs.add((routed.modulePath & "::" & routed.fnName,
             entry.specRelPath, entry.specId))
+          if synth.value:
+            projectRoutedCarrierIntoSelection(prepared, routed.modulePath,
+              routed.fnName)
           refusal = ""
         else:
           logWarn("axiom_engine",
@@ -4556,6 +4585,9 @@ proc resolvePreparedTarget(prepared: var PreparedRun; task: ProofTask;
         # identity for the routed unit (the decision dispatch already made).
         prepared.adoptedSpecRefs.add((routed.modulePath & "::" & routed.fnName,
           entry.specRelPath, entry.specId))
+        if synth.value:
+          projectRoutedCarrierIntoSelection(prepared, routed.modulePath,
+            routed.fnName)
   if refusal.len > 0:
     if task.propositionIntake.propositions.len > 0:
       # BYOA 5.1: a propositions-introduced target whose lane is absent is
