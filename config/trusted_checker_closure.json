@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5bf667dbbb7e0914c971af94daf3e84c92185e5f"
+      "sha": "086e6c94a96918a8d7a1e5596233023c743c5422"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -159,7 +159,7 @@
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b73607fef922c7f460c433784883a162f92db0bf"
+      "sha": "e8b58e020d22c090d4e9fd531e17ed9792a92b50"
     },
     "src/cli/frontier_selection.nim": {
       "mode": "100644",
@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b5cb0f34d610be52e8aca06ebdc9a02ef3a875cd"
+      "sha": "eaaea432e804db0da60fffd4bf10268b32fb2af5"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",

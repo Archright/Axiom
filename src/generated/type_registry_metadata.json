@@ -1394,34 +1394,6 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "tuple[routed: bool; fnName, modulePath: string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "d2AgentCarrierTargetRouting",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "tuple[routed: bool; fnName, modulePath: string]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "d2AgentReplayHarnessBody",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/axiom_engine.nim",
@@ -1467,35 +1439,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Option IRExpr",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "definitionOf",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[IRExpr]",
-      "smtSort": "(Option IRExpr)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "JrpcErrclassConjunction",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "deriveJrpcErrclassConjunction",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "JrpcErrclassConjunction",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "PrepareFailure",
       "module": "src/cli/axiom_engine.nim",
       "name": "documentRefusal",
@@ -1520,245 +1463,6 @@
       "returnType": "SubjectPinMismatchWording",
       "smtSort": "Int",
       "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassAdditive",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassAdditive",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "List string",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassCanonicalSpecClauses",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (seq.len result) 0)",
-      "returnType": "seq[string]",
-      "smtSort": "(Seq string)",
-      "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassCarrierName",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "IRExpr",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassClassifyModel",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "IRExpr",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassIntLiteral",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option Table[string, int]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassObservationIndex",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[Table[string, int]]",
-      "smtSort": "(Option Table[string, int])",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassPrimary",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassPrimary",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassQuartetAgreed",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassQuartetBindsInstance",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassRegionDesc",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[JrpcErrclassRegion, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassRegionFromNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[JrpcErrclassRegion, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassRegionMember",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassResultKey",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "errclassTagMatrixBlock",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
@@ -1899,81 +1603,6 @@
       "ignorable": false,
       "leanType": "Bool",
       "module": "src/cli/axiom_engine.nim",
-      "name": "isIdentLike",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "isIntLiteral",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "isRegistryEligible",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "isSidecarIdentChar",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "isSidecarIdentStart",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
       "name": "jrpcErrclassAdapterDeclares",
       "negativeConstraints": [
         "result >= 0 is invalid — Bool is not numeric",
@@ -2033,34 +1662,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "String",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "jrpcErrclassAdoptionDigest",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "tuple[routed: bool; fnName, modulePath: string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "jrpcErrclassCarrierTargetRouting",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "tuple[routed: bool; fnName, modulePath: string]",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Option JrpcErrclassDomain",
       "module": "src/cli/axiom_engine.nim",
       "name": "jrpcErrclassPayloadOf",
@@ -2091,20 +1692,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "tuple[",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "libp2pBytesviewCarrierTargetRouting",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "tuple[",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/axiom_engine.nim",
       "name": "loadAxiomEngineVaultConfig",
@@ -2119,96 +1706,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Result[Base32RemOverlayDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "loadBase32RemOverlayDomain",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[Base32RemOverlayDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[Base36CoutOverlayDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "loadBase36CoutOverlayDomain",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[Base36CoutOverlayDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[Base36OverlayDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "loadBase36OverlayDomain",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[Base36OverlayDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[JrpcErrclassDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "loadJrpcErrclassOverlayDomain",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[JrpcErrclassDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[NimLibp2pBytesviewSliceDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "loadNimLibp2pBytesviewSliceOverlayDomain",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[NimLibp2pBytesviewSliceDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[SidecarDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "loadNimSidecarOverlayDomain",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[SidecarDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "tuple[state: NodeSelectionState, cacheDir: string]",
       "module": "src/cli/axiom_engine.nim",
       "name": "loadRankedSelectionState",
@@ -2219,21 +1716,6 @@
       "returnType": "tuple[state: NodeSelectionState, cacheDir: string]",
       "smtSort": "Int",
       "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[TomlD2AgentOverlayDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "loadTomlD2AgentOverlayDomain",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[TomlD2AgentOverlayDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -2387,351 +1869,6 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "nimLibp2pBytesviewSliceOverlayPath",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "overlayDeclaresCoutSubject",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "overlayDeclaresD2AgentSubject",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "overlayDeclaresJrpcErrclassSubject",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "overlayDeclaresLibp2pBytesviewSubject",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "overlayDeclaresRemSubject",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "overlayDeclaresSidecarSubject",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "overlayDeclaresSubject",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option IRExpr",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseBvArithBody",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[IRExpr]",
-      "smtSort": "(Option IRExpr)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option (string, string, string)",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseBvNamedDefClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[(string, string, string)]",
-      "smtSort": "(Option (string, string, string))",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option (string, string, int64)",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseCoutClaimClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[(string, string, int64)]",
-      "smtSort": "(Option (string, string, int64))",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option (string, int64)",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseD2AtomClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[(string, int64)]",
-      "smtSort": "(Option (string, int64))",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option int64",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseD2ExclusionClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[int64]",
-      "smtSort": "(Option int64)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option (string, string, (int64, int64, int64, int64))",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseD2ForbidOperandCounts",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[(string, string, (int64, int64, int64, int64))]",
-      "smtSort": "(Option (string, string, (int64, int64, int64, int64)))",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option (string, string, seq[int64])",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseD2GateClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[(string, string, seq[int64])]",
-      "smtSort": "(Option (string, string, seq[int64]))",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseErrclassClosedExpr",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option (int64, string)",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseLowerDomainClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[(int64, string)]",
-      "smtSort": "(Option (int64, string))",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option string",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseRemGeZeroClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[string]",
-      "smtSort": "(Option string)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option (string, int64)",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseRemLowerClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[(string, int64)]",
-      "smtSort": "(Option (string, int64))",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option string",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseRemRangeClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[string]",
-      "smtSort": "(Option string)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option (string, string, string)",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseRoundtripClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[(string, string, string)]",
-      "smtSort": "(Option (string, string, string))",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SidecarParseResult",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseSidecarClosedExpr",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SidecarParseResult",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Option (string, int64)",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "parseUpperDomainClause",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[(string, int64)]",
-      "smtSort": "(Option (string, int64))",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/axiom_engine.nim",
@@ -2820,22 +1957,6 @@
       "returnType": "BugVerdictSubjectIdentity",
       "smtSort": "Int",
       "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "promoteJrpcErrclassConjunction",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -3351,21 +2472,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Result[string, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "runtimeSpecOverlayPath",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[string, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "List SorterNodeId",
       "module": "src/cli/axiom_engine.nim",
       "name": "scopeFilteredFrontier",
@@ -3471,76 +2577,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "SidecarParseResult",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "sidecarAdditive",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SidecarParseResult",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SidecarParseResult",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "sidecarAdditive",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SidecarParseResult",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "sidecarCarrierName",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SidecarParseResult",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "sidecarPrimary",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SidecarParseResult",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "SidecarParseResult",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "sidecarPrimary",
-      "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "SidecarParseResult",
-      "smtSort": "Int",
-      "typeCategory": "object"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Bool",
       "module": "src/cli/axiom_engine.nim",
       "name": "sizingAdapterDeclares",
@@ -3605,20 +2641,6 @@
       "leanType": "String",
       "module": "src/cli/axiom_engine.nim",
       "name": "stateJoin",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "stripBvOuterParens",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],
@@ -3778,81 +2800,6 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[tuple[",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateBvCarriers",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[tuple[",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[void, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateBvOwnership",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[void, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[tuple[",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateBvSubjectPin",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[tuple[",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[Base36CoutOverlayDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateCoutOverlayNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[Base36CoutOverlayDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[Base36CoutOverlayDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateCoutOverlayNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[Base36CoutOverlayDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/axiom_engine.nim",
@@ -3869,156 +2816,6 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[SidecarAdoptionRecord,",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateJrpcErrclassAdoption",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[SidecarAdoptionRecord,",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[JrpcErrclassDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateJrpcErrclassOverlayNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[JrpcErrclassDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[NimLibp2pBytesviewSliceDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateNimLibp2pBytesviewSliceOverlayNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[NimLibp2pBytesviewSliceDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[NimLibp2pBytesviewSliceDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateNimLibp2pBytesviewSliceOverlayNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[NimLibp2pBytesviewSliceDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[SidecarAdoptionRecord,",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateSidecarAdoption",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[SidecarAdoptionRecord,",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[SidecarDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateSidecarOverlayNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[SidecarDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[SidecarDomain, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateSidecarOverlayNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[SidecarDomain, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateTomlD2AgentOverlayNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "validateTomlD2AgentOverlayNode",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[bool, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "verifyLibp2pBytesviewSubjectPin",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[bool, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/axiom_engine.nim",
@@ -4032,37 +2829,6 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "verifySidecarSubjectPin",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[bool, string]",
-      "module": "src/cli/axiom_engine.nim",
-      "name": "verifyTomlD2AgentSubjectPin",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[bool, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -6168,6 +4934,34 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "tuple[routed: bool; fnName, modulePath: string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "d2AgentCarrierTargetRouting",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[routed: bool; fnName, modulePath: string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "d2AgentReplayHarnessBody",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/cli/external_subject_registry.nim",
       "name": "declaredSlotsValid",
@@ -6195,6 +4989,21 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option IRExpr",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "definitionOf",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[IRExpr]",
+      "smtSort": "(Option IRExpr)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,
@@ -6289,6 +5098,140 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "isIdentLike",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "isIntLiteral",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "isRegistryEligible",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "isSidecarIdentChar",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "isSidecarIdentStart",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "libp2pBytesviewCarrierTargetRouting",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[Base32RemOverlayDomain, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "loadBase32RemOverlayDomain",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[Base32RemOverlayDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[Base36CoutOverlayDomain, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "loadBase36CoutOverlayDomain",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[Base36CoutOverlayDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[Base36OverlayDomain, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "loadBase36OverlayDomain",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[Base36OverlayDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/external_subject_registry.nim",
@@ -6302,6 +5245,36 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[NimLibp2pBytesviewSliceDomain, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "loadNimLibp2pBytesviewSliceOverlayDomain",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[NimLibp2pBytesviewSliceDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[SidecarDomain, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "loadNimSidecarOverlayDomain",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[SidecarDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -6321,6 +5294,36 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[TomlD2AgentOverlayDomain, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "loadTomlD2AgentOverlayDomain",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[TomlD2AgentOverlayDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "nimLibp2pBytesviewSliceOverlayPath",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/external_subject_registry.nim",
       "name": "normalizedRelativePath",
@@ -6335,6 +5338,126 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "overlayDeclaresCoutSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "overlayDeclaresD2AgentSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "overlayDeclaresLibp2pBytesviewSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "overlayDeclaresRemSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "overlayDeclaresSidecarSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "overlayDeclaresSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option IRExpr",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseBvArithBody",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[IRExpr]",
+      "smtSort": "(Option IRExpr)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option (string, string, string)",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseBvNamedDefClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[(string, string, string)]",
+      "smtSort": "(Option (string, string, string))",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Option ExternalSubjectCapability",
       "module": "src/cli/external_subject_registry.nim",
       "name": "parseCapabilityTag",
@@ -6345,6 +5468,96 @@
       "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
       "returnType": "Option[ExternalSubjectCapability]",
       "smtSort": "(Option ExternalSubjectCapability)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option (string, string, int64)",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseCoutClaimClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[(string, string, int64)]",
+      "smtSort": "(Option (string, string, int64))",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option (string, int64)",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseD2AtomClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[(string, int64)]",
+      "smtSort": "(Option (string, int64))",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option int64",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseD2ExclusionClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[int64]",
+      "smtSort": "(Option int64)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option (string, string, (int64, int64, int64, int64))",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseD2ForbidOperandCounts",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[(string, string, (int64, int64, int64, int64))]",
+      "smtSort": "(Option (string, string, (int64, int64, int64, int64)))",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option (string, string, seq[int64])",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseD2GateClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[(string, string, seq[int64])]",
+      "smtSort": "(Option (string, string, seq[int64]))",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option (int64, string)",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseLowerDomainClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[(int64, string)]",
+      "smtSort": "(Option (int64, string))",
       "typeCategory": "option"
     },
     {
@@ -6375,6 +5588,95 @@
       "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
       "returnType": "Option[PresencePolicy]",
       "smtSort": "(Option PresencePolicy)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option string",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseRemGeZeroClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[string]",
+      "smtSort": "(Option string)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option (string, int64)",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseRemLowerClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[(string, int64)]",
+      "smtSort": "(Option (string, int64))",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option string",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseRemRangeClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[string]",
+      "smtSort": "(Option string)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option (string, string, string)",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseRoundtripClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[(string, string, string)]",
+      "smtSort": "(Option (string, string, string))",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SidecarParseResult",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseSidecarClosedExpr",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SidecarParseResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option (string, int64)",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "parseUpperDomainClause",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[(string, int64)]",
+      "smtSort": "(Option (string, int64))",
       "typeCategory": "option"
     },
     {
@@ -6424,6 +5726,105 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "runtimeSpecOverlayPath",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SidecarParseResult",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "sidecarAdditive",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SidecarParseResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SidecarParseResult",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "sidecarAdditive",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SidecarParseResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "sidecarCarrierName",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SidecarParseResult",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "sidecarPrimary",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SidecarParseResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SidecarParseResult",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "sidecarPrimary",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SidecarParseResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "stripBvOuterParens",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/cli/external_subject_registry.nim",
       "name": "templateBodyStructurallyValid",
@@ -6441,6 +5842,51 @@
       "ignorable": false,
       "leanType": "Result[tuple[",
       "module": "src/cli/external_subject_registry.nim",
+      "name": "validateBvCarriers",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[tuple[",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[void, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "validateBvOwnership",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[void, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[tuple[",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "validateBvSubjectPin",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[tuple[",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[tuple[",
+      "module": "src/cli/external_subject_registry.nim",
       "name": "validateCarrierPair",
       "negativeConstraints": [
         "result >= 0 is invalid — Result is not numeric",
@@ -6448,6 +5894,36 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "Result[tuple[",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[Base36CoutOverlayDomain, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "validateCoutOverlayNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[Base36CoutOverlayDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[NimLibp2pBytesviewSliceDomain, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "validateNimLibp2pBytesviewSliceOverlayNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[NimLibp2pBytesviewSliceDomain, string]",
       "smtSort": "Int",
       "typeCategory": "result"
     },
@@ -6469,6 +5945,36 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[SidecarAdoptionRecord,",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "validateSidecarAdoption",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[SidecarAdoptionRecord,",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[SidecarDomain, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "validateSidecarOverlayNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[SidecarDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[",
       "module": "src/cli/external_subject_registry.nim",
       "name": "validateSubjectPinObject",
@@ -6484,9 +5990,70 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "validateTomlD2AgentOverlayNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[bool, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "verifyLibp2pBytesviewSubjectPin",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[bool, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "verifySidecarSubjectPin",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[bool, string]",
       "module": "src/cli/external_subject_registry.nim",
       "name": "verifySubjectBlobPin",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[bool, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[bool, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "verifyTomlD2AgentSubjectPin",
       "negativeConstraints": [
         "result >= 0 is invalid — Result is not numeric",
         "Use 'result.isOk or result.isErr' instead"
@@ -9975,6 +9542,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "JrpcErrclassConjunction",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "deriveJrpcErrclassConjunction",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JrpcErrclassConjunction",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "List string",
       "module": "src/cli/proposition_intake.nim",
       "name": "distinctPropositionTargets",
@@ -9985,6 +9566,245 @@
       "returnType": "seq[string]",
       "smtSort": "(Seq string)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassAdditive",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassAdditive",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassCanonicalSpecClauses",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassCarrierName",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassClassifyModel",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassIntLiteral",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option Table[string, int]",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassObservationIndex",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[Table[string, int]]",
+      "smtSort": "(Option Table[string, int])",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassPrimary",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassPrimary",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassQuartetAgreed",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassQuartetBindsInstance",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassRegionDesc",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[JrpcErrclassRegion, string]",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassRegionFromNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JrpcErrclassRegion, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassRegionMember",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassResultKey",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "errclassTagMatrixBlock",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
@@ -10036,6 +9856,49 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/cli/proposition_intake.nim",
+      "name": "jrpcErrclassAdoptionDigest",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[routed: bool; fnName, modulePath: string]",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "jrpcErrclassCarrierTargetRouting",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[routed: bool; fnName, modulePath: string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[JrpcErrclassDomain, string]",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "loadJrpcErrclassOverlayDomain",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JrpcErrclassDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/proposition_intake.nim",
       "name": "multipleTargetsError",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -10047,10 +9910,41 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "overlayDeclaresJrpcErrclassSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/proposition_intake.nim",
       "name": "parseDocumentEnvelope",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "parseErrclassClosedExpr",
       "negativeConstraints": [
         "result does not exist in this function's scope",
         "SMT: (>= result 0) is a SORT ERROR — result has no type",
@@ -10129,6 +10023,22 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/proposition_intake.nim",
+      "name": "promoteJrpcErrclassConjunction",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/proposition_intake.nim",
       "name": "resolvePropositionOverlays",
       "negativeConstraints": [
         "result does not exist in this function's scope",
@@ -10167,6 +10077,36 @@
       "returnType": "PropositionCapabilityReason",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[SidecarAdoptionRecord,",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "validateJrpcErrclassAdoption",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[SidecarAdoptionRecord,",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[JrpcErrclassDomain, string]",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "validateJrpcErrclassOverlayNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[JrpcErrclassDomain, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
