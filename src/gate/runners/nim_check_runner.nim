@@ -356,8 +356,7 @@ proc runNimCheck*(repoRoot: string; mode: GateRunMode; maxJobs: int;
                   files: seq[string] = @[]): GateResult {.axiomEffect: IOEffect.} =
   let start = getTime()
 
-  case mode
-  of grmIncremental:
+  if mode == grmIncremental:
     # Fast-Feedback: only the files the caller provided. Zero external discovery.
     if files.len == 0:
       return GateResult(
@@ -398,7 +397,7 @@ proc runNimCheck*(repoRoot: string; mode: GateRunMode; maxJobs: int;
       duration: getTime() - start
     )
 
-  of grmExhaustive:
+  else:
     let cacheDir = repoRoot / "build" / "nimcache"
     try:
       createDir(cacheDir)
@@ -451,195 +450,169 @@ proc runNimCheckDetailed*(repoRoot: string; mode: GateRunMode; maxJobs: int;
 # VFS-aware nim check (Wave 5D-1)
 # ---------------------------------------------------------------------------
 
+proc runVfsAggregatedCheck(ctx: GateContext; repoRoot: string;
+                           srcFiles: seq[string]; maxJobs: int;
+                           cacheDir, prefix: string): tuple[ok: bool, log: string]
+                          {.raises: [CatchableError].} =
+  ## Single-invocation VFS-aware nim check over a generated aggregator.
+  let ts = $getTime().toUnix & "_" & $getCurrentProcessId()
+  let agg = cacheDir / prefix & ts & ".nim"
+  gAggregatorPaths.add(agg)
+  var logOutput = ""
+  var allOk = true
+  var normalFiles: seq[string]
+  var perFileFiles: seq[string]
+  var importToFile = initTable[string, string]()
+  var excludedImports = initHashSet[string]()
+  for f in srcFiles:
+    let imp = importPathFor(repoRoot, f)
+    if imp.len > 0:
+      importToFile[imp] = f
+    if containsIsMainModule(f) or isForwardingStub(f):
+      perFileFiles.add(f)
+      if imp.len > 0:
+        excludedImports.incl(imp)
+    else:
+      normalFiles.add(f)
+  var attempt = 0
+  const MaxRetries = 3
+  while attempt < MaxRetries:
+    let activeImports = normalFiles.mapIt(importPathFor(repoRoot, it)).filterIt(
+      it.len > 0 and not excludedImports.contains(it)
+    )
+    writeAggregator(agg, activeImports, false)
+    let res = vfsExec(ctx, "nim", @["check", "--hints:off", agg])
+    logOutput.add(res.output)
+    if res.exitCode == 0:
+      break
+    let failed = extractFailedModules(res.output, repoRoot)
+    var changed = false
+    for imp in failed:
+      if not excludedImports.contains(imp):
+        excludedImports.incl(imp)
+        changed = true
+        if importToFile.hasKey(imp):
+          perFileFiles.add(importToFile[imp])
+    if not changed:
+      break
+    inc attempt
+  var seenPerFile = initHashSet[string]()
+  var uniquePerFile: seq[string]
+  for f in perFileFiles:
+    if not seenPerFile.contains(f):
+      seenPerFile.incl(f)
+      uniquePerFile.add(f)
+  if uniquePerFile.len > 0:
+    logOutput.add("\n[Per-file check] " & $uniquePerFile.len &
+                  " module(s) excluded from aggregator\n")
+    let r = runPerFileCheck(repoRoot, uniquePerFile, maxJobs)
+    allOk = allOk and r.ok
+    logOutput.add(r.log)
+  result = (ok: allOk, log: logOutput)
+
+proc runNimCheckVfsIncremental(ctx: GateContext; repoRoot: string;
+                               maxJobs: int; files: seq[string];
+                               start: times.Time): GateResult {.raises: [CatchableError].} =
+  if files.len == 0:
+    return GateResult(ok: true, name: "Axiom nim check gate",
+                      stdout: "", stderr: "", duration: getTime() - start)
+  var targets: seq[string]
+  for f in files:
+    if f.endsWith(".nim") and fileExists(f):
+      targets.add(f)
+  if targets.len == 0:
+    return GateResult(ok: true, name: "Axiom nim check gate",
+                      stdout: "", stderr: "", duration: getTime() - start)
+  if targets.len == 1:
+    let r = runPerFileCheck(repoRoot, targets, maxJobs)
+    return GateResult(ok: r.ok, name: "Axiom nim check gate",
+                      stdout: r.log, stderr: "", duration: getTime() - start)
+
+  let cacheDir = repoRoot / "build" / "nimcache"
+  try:
+    createDir(cacheDir)
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+  cleanupOldAggregators(cacheDir)
+
+  defer: cleanupAggregator()
+  when declared(setControlCHook):
+    setControlCHook(cleanupAggregator)
+  when defined(posix):
+    discard signal(SIGTERM, sigtermAggregatorHandler)
+
+  var allOk = true
+  var logOutput = ""
+  var srcTargets: seq[string]
+  var otherTargets: seq[string]
+  for f in targets:
+    if f.startsWith("src/"):
+      srcTargets.add(f)
+    else:
+      otherTargets.add(f)
+
+  if srcTargets.len > 0:
+    let (ok, aggLog) = runVfsAggregatedCheck(
+      ctx, repoRoot, srcTargets, maxJobs, cacheDir, "axiom_gate_aggregator_inc_"
+    )
+    allOk = allOk and ok
+    logOutput.add(aggLog)
+
+  if otherTargets.len > 0:
+    let r = runPerFileCheck(repoRoot, otherTargets, maxJobs)
+    allOk = allOk and r.ok
+    logOutput.add(r.log)
+
+  return GateResult(ok: allOk, name: "Axiom nim check gate",
+                    stdout: logOutput, stderr: "", duration: getTime() - start)
+
+proc runNimCheckVfsExhaustive(ctx: GateContext; repoRoot: string;
+                              maxJobs: int; start: times.Time): GateResult
+                             {.raises: [CatchableError].} =
+  let cacheDir = repoRoot / "build" / "nimcache"
+  try:
+    createDir(cacheDir)
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+  cleanupOldAggregators(cacheDir)
+
+  defer: cleanupAggregator()
+  when declared(setControlCHook):
+    setControlCHook(cleanupAggregator)
+  when defined(posix):
+    discard signal(SIGTERM, sigtermAggregatorHandler)
+
+  var logOutput = ""
+  var allOk = true
+
+  let srcFiles = collectNimFiles(repoRoot, "src")
+  if srcFiles.len > 0:
+    let (ok, aggLog) = runVfsAggregatedCheck(
+      ctx, repoRoot, srcFiles, maxJobs, cacheDir, "axiom_gate_aggregator_src_"
+    )
+    allOk = allOk and ok
+    logOutput.add(aggLog)
+
+  let testFiles = collectNimFiles(repoRoot, "tests" / "gateway").filterIt(
+    it.endsWith("_test.nim")
+  )
+  if testFiles.len > 0:
+    let r = runPerFileCheck(repoRoot, testFiles, maxJobs)
+    allOk = allOk and r.ok
+    logOutput.add(r.log)
+
+  return GateResult(ok: allOk, name: "Axiom nim check gate",
+                    stdout: logOutput, stderr: "", duration: getTime() - start)
+
 proc runNimCheckVfs*(ctx: GateContext; mode: GateRunMode; maxJobs: int;
                      files: seq[string] = @[]): GateResult {.axiomEffect: IOEffect.} =
   ## VFS-aware variant of runNimCheck. Uses the hermetic subprocess provider
   ## from the GateContext for aggregator checks (replacing direct execCmdEx).
   let start = getTime()
   let repoRoot = ctx.repoRoot
-
-  case mode
-  of grmIncremental:
-    if files.len == 0:
-      return GateResult(ok: true, name: "Axiom nim check gate",
-                        stdout: "", stderr: "", duration: getTime() - start)
-    var targets: seq[string]
-    for f in files:
-      if f.endsWith(".nim") and fileExists(f):
-        targets.add(f)
-    if targets.len == 0:
-      return GateResult(ok: true, name: "Axiom nim check gate",
-                        stdout: "", stderr: "", duration: getTime() - start)
-    if targets.len == 1:
-      let r = runPerFileCheck(repoRoot, targets, maxJobs)
-      return GateResult(ok: r.ok, name: "Axiom nim check gate",
-                        stdout: r.log, stderr: "", duration: getTime() - start)
-
-    let cacheDir = repoRoot / "build" / "nimcache"
-    try:
-      createDir(cacheDir)
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-    cleanupOldAggregators(cacheDir)
-
-    defer: cleanupAggregator()
-    when declared(setControlCHook):
-      setControlCHook(cleanupAggregator)
-    when defined(posix):
-      discard signal(SIGTERM, sigtermAggregatorHandler)
-
-    var allOk = true
-    var logOutput = ""
-    var srcTargets: seq[string]
-    var otherTargets: seq[string]
-    for f in targets:
-      if f.startsWith("src/"):
-        srcTargets.add(f)
-      else:
-        otherTargets.add(f)
-
-    if srcTargets.len > 0:
-      let ts = $getTime().toUnix & "_" & $getCurrentProcessId()
-      let agg = cacheDir / "axiom_gate_aggregator_inc_" & ts & ".nim"
-      gAggregatorPaths.add(agg)
-      var normalFiles: seq[string]
-      var perFileFiles: seq[string]
-      var importToFile = initTable[string, string]()
-      var excludedImports = initHashSet[string]()
-      for f in srcTargets:
-        let imp = importPathFor(repoRoot, f)
-        if imp.len > 0:
-          importToFile[imp] = f
-        if containsIsMainModule(f) or isForwardingStub(f):
-          perFileFiles.add(f)
-          if imp.len > 0:
-            excludedImports.incl(imp)
-        else:
-          normalFiles.add(f)
-      var attempt = 0
-      const MaxRetries = 3
-      while attempt < MaxRetries:
-        let activeImports = normalFiles.mapIt(importPathFor(repoRoot, it)).filterIt(
-          it.len > 0 and not excludedImports.contains(it)
-        )
-        writeAggregator(agg, activeImports, false)
-        let res = vfsExec(ctx, "nim", @["check", "--hints:off", agg])
-        logOutput.add(res.output)
-        if res.exitCode == 0:
-          break
-        let failed = extractFailedModules(res.output, repoRoot)
-        var changed = false
-        for imp in failed:
-          if not excludedImports.contains(imp):
-            excludedImports.incl(imp)
-            changed = true
-            if importToFile.hasKey(imp):
-              perFileFiles.add(importToFile[imp])
-        if not changed:
-          break
-        inc attempt
-      var seenPerFile = initHashSet[string]()
-      var uniquePerFile: seq[string]
-      for f in perFileFiles:
-        if not seenPerFile.contains(f):
-          seenPerFile.incl(f)
-          uniquePerFile.add(f)
-      if uniquePerFile.len > 0:
-        logOutput.add("\n[Per-file check] " & $uniquePerFile.len &
-                      " module(s) excluded from aggregator\n")
-        let r = runPerFileCheck(repoRoot, uniquePerFile, maxJobs)
-        allOk = allOk and r.ok
-        logOutput.add(r.log)
-
-    if otherTargets.len > 0:
-      let r = runPerFileCheck(repoRoot, otherTargets, maxJobs)
-      allOk = allOk and r.ok
-      logOutput.add(r.log)
-
-    return GateResult(ok: allOk, name: "Axiom nim check gate",
-                      stdout: logOutput, stderr: "", duration: getTime() - start)
-
-  of grmExhaustive:
-    let cacheDir = repoRoot / "build" / "nimcache"
-    try:
-      createDir(cacheDir)
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-    cleanupOldAggregators(cacheDir)
-
-    defer: cleanupAggregator()
-    when declared(setControlCHook):
-      setControlCHook(cleanupAggregator)
-    when defined(posix):
-      discard signal(SIGTERM, sigtermAggregatorHandler)
-
-    var logOutput = ""
-    var allOk = true
-
-    let srcFiles = collectNimFiles(repoRoot, "src")
-    if srcFiles.len > 0:
-      let ts = $getTime().toUnix & "_" & $getCurrentProcessId()
-      let agg = cacheDir / "axiom_gate_aggregator_src_" & ts & ".nim"
-      gAggregatorPaths.add(agg)
-      var normalFiles: seq[string]
-      var perFileFiles: seq[string]
-      var importToFile = initTable[string, string]()
-      var excludedImports = initHashSet[string]()
-      for f in srcFiles:
-        let imp = importPathFor(repoRoot, f)
-        if imp.len > 0:
-          importToFile[imp] = f
-        if containsIsMainModule(f) or isForwardingStub(f):
-          perFileFiles.add(f)
-          if imp.len > 0:
-            excludedImports.incl(imp)
-        else:
-          normalFiles.add(f)
-      var attempt = 0
-      const MaxRetries = 3
-      while attempt < MaxRetries:
-        let activeImports = normalFiles.mapIt(importPathFor(repoRoot, it)).filterIt(
-          it.len > 0 and not excludedImports.contains(it)
-        )
-        writeAggregator(agg, activeImports, false)
-        let res = vfsExec(ctx, "nim", @["check", "--hints:off", agg])
-        logOutput.add(res.output)
-        if res.exitCode == 0:
-          break
-        let failed = extractFailedModules(res.output, repoRoot)
-        var changed = false
-        for imp in failed:
-          if not excludedImports.contains(imp):
-            excludedImports.incl(imp)
-            changed = true
-            if importToFile.hasKey(imp):
-              perFileFiles.add(importToFile[imp])
-        if not changed:
-          break
-        inc attempt
-      var seenPerFile = initHashSet[string]()
-      var uniquePerFile: seq[string]
-      for f in perFileFiles:
-        if not seenPerFile.contains(f):
-          seenPerFile.incl(f)
-          uniquePerFile.add(f)
-      if uniquePerFile.len > 0:
-        logOutput.add("\n[Per-file check] " & $uniquePerFile.len &
-                      " module(s) excluded from aggregator\n")
-        let r = runPerFileCheck(repoRoot, uniquePerFile, maxJobs)
-        allOk = allOk and r.ok
-        logOutput.add(r.log)
-
-    let testFiles = collectNimFiles(repoRoot, "tests" / "gateway").filterIt(
-      it.endsWith("_test.nim")
-    )
-    if testFiles.len > 0:
-      let r = runPerFileCheck(repoRoot, testFiles, maxJobs)
-      allOk = allOk and r.ok
-      logOutput.add(r.log)
-
-    return GateResult(ok: allOk, name: "Axiom nim check gate",
-                      stdout: logOutput, stderr: "", duration: getTime() - start)
+  if mode == grmIncremental:
+    return runNimCheckVfsIncremental(ctx, repoRoot, maxJobs, files, start)
+  return runNimCheckVfsExhaustive(ctx, repoRoot, maxJobs, start)
 
 {.pop.}
 

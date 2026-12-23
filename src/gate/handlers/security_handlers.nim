@@ -29,16 +29,16 @@ const GateTag* = "[security-handlers]"
 proc runAuthGate*(stagedFiles: seq[string]): bool =
   ## Checks staged Nim files for hardcoded credentials and missing env access.
   ## Composes: checkAuthPatterns, hasImport
+  result = true
   try:
     for filePath in stagedFiles:
-      if not filePath.endsWith(".nim"): continue
-      let content = readFile(filePath)
-      if not checkAuthPatterns(content):
-        logError("security_handlers", $(GateTag) & " FAIL — auth violation in " & filePath)
-        return false
-    result = true
+      if filePath.endsWith(".nim"):
+        let content = readFile(filePath)
+        if not checkAuthPatterns(content):
+          logError("security_handlers", $(GateTag) & " FAIL \u{2014} auth violation in " & filePath)
+          return false
   except CatchableError as e:
-    logError("security_handlers", $(GateTag) & " ERROR — " & e.msg)
+    logError("security_handlers", $(GateTag) & " ERROR \u{2014} " & e.msg)
     result = false
 
 # ============================================================================
@@ -49,12 +49,12 @@ proc runAuditTrailGate*(logContent: string): bool =
   ## Verifies audit trail contains required metadata fields.
   ## Composes: checkAuditTrailComplete, isNonEmpty
   try:
-    if not checkAuditTrailComplete(logContent):
-      logError("security_handlers", $(GateTag) & " FAIL — incomplete audit trail")
-      return false
-    result = true
+    if checkAuditTrailComplete(logContent):
+      result = true
+    else:
+      logError("security_handlers", $(GateTag) & " FAIL \u{2014} incomplete audit trail")
   except CatchableError as e:
-    logError("security_handlers", $(GateTag) & " ERROR — " & e.msg)
+    logError("security_handlers", $(GateTag) & " ERROR \u{2014} " & e.msg)
     result = false
 
 # ============================================================================
@@ -82,14 +82,14 @@ proc runExceptionSafetyGate*(stagedFiles: seq[string]): bool =
   ## Composes: checkExceptionHandlingSafe, checkAstNoBareExcept
   try:
     for filePath in stagedFiles:
-      if not filePath.endsWith(".nim"): continue
-      let content = readFile(filePath)
-      if not checkExceptionHandlingSafe(content):
-        logError("security_handlers", $(GateTag) & " FAIL — unsafe exception in " & filePath)
-        return false
+      if filePath.endsWith(".nim"):
+        let content = readFile(filePath)
+        if not checkExceptionHandlingSafe(content):
+          logError("security_handlers", $(GateTag) & " FAIL \u{2014} unsafe exception in " & filePath)
+          return false
     result = true
   except CatchableError as e:
-    logError("security_handlers", $(GateTag) & " ERROR — " & e.msg)
+    logError("security_handlers", $(GateTag) & " ERROR \u{2014} " & e.msg)
     result = false
 
 # ============================================================================
@@ -157,12 +157,11 @@ proc runStateHashGate*(currentHash: string, previousHash: string): bool =
   ## Verifies state ledger hash chain integrity between consecutive runs.
   ## Composes: verifyStateHashConsistent, verifyLedgerIntegrity
   try:
-    if not verifyStateHashConsistent(currentHash, previousHash):
-      logError("security_handlers", $(GateTag) & " FAIL — state hash inconsistency")
-      return false
-    result = true
+    result = verifyStateHashConsistent(currentHash, previousHash)
+    if not result:
+      logError("security_handlers", $(GateTag) & " FAIL \u{2014} state hash inconsistency")
   except CatchableError as e:
-    logError("security_handlers", $(GateTag) & " ERROR — " & e.msg)
+    logError("security_handlers", $(GateTag) & " ERROR \u{2014} " & e.msg)
     result = false
 
 # ============================================================================
@@ -199,92 +198,91 @@ proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]
     quit(0)
 
   let gateName = args[0].toLowerAscii
-  case gateName
-  of "auth":
+  if gateName == "auth":
     # Usage: security_handlers auth <file1> [file2 ...]
     var files: seq[string] = @[]
     for i in 1 ..< args.len: files.add(args[i])
     if runAuthGate(files):
-      logInfo("security_handlers", $(GateTag) & " PASS — auth check clean")
+      logInfo("security_handlers", $(GateTag) & " PASS \u{2014} auth check clean")
       quit(0)
     else:
       quit(1)
-  of "audit":
+  elif gateName == "audit":
     # Usage: security_handlers audit <log-file>
     if args.len > 1:
       let logContent = try: readFile(args[1]) except: ""
       if runAuditTrailGate(logContent):
-        logInfo("security_handlers", $(GateTag) & " PASS — audit trail complete")
+        logInfo("security_handlers", $(GateTag) & " PASS \u{2014} audit trail complete")
         quit(0)
       else:
         quit(1)
     else:
       quit(1)
-  of "permission":
+  elif gateName == "permission":
     # Usage: security_handlers permission <file-path>
     if args.len > 1 and runPermissionGate(args[1]):
-      logInfo("security_handlers", $(GateTag) & " PASS — permissions OK")
+      logInfo("security_handlers", $(GateTag) & " PASS \u{2014} permissions OK")
       quit(0)
     else:
       quit(1)
-  of "exception":
+  elif gateName == "exception":
     # Usage: security_handlers exception <file1> [file2 ...]
     var files: seq[string] = @[]
     for i in 1 ..< args.len: files.add(args[i])
     if runExceptionSafetyGate(files):
-      logInfo("security_handlers", $(GateTag) & " PASS — exception safety OK")
+      logInfo("security_handlers", $(GateTag) & " PASS \u{2014} exception safety OK")
       quit(0)
     else:
       quit(1)
-  of "import-boundary":
+  elif gateName == "import-boundary":
     var files: seq[string] = @[]
     for i in 1 ..< args.len: files.add(args[i])
     if runImportBoundaryGate(files):
-      logInfo("security_handlers", $(GateTag) & " PASS — import boundaries OK")
+      logInfo("security_handlers", $(GateTag) & " PASS \u{2014} import boundaries OK")
       quit(0)
     else:
       quit(1)
-  of "lfs":
+  elif gateName == "lfs":
     if args.len > 1 and runLfsPointerGate(args[1]):
-      logInfo("security_handlers", $(GateTag) & " PASS — LFS pointers valid")
+      logInfo("security_handlers", $(GateTag) & " PASS \u{2014} LFS pointers valid")
       quit(0)
     else:
       quit(1)
-  of "manifest-sync":
+  elif gateName == "manifest-sync":
     if args.len < 3:
-      logWarn("security_handlers", $(GateTag) & " FAIL — expected 2 arguments (fc ic), got " & $(args.len - 1))
+      logWarn("security_handlers", $(GateTag) & " FAIL \u{2014} expected 2 arguments (fc ic), got " & $(args.len - 1))
       quit(1)
     let fcRes = safeParseInt(args[1])
     if fcRes.isErr:
-      logWarn("security_handlers", $(GateTag) & " FAIL — invalid force count '" & args[1] & "': " & fcRes.error)
+      logWarn("security_handlers", $(GateTag) & " FAIL \u{2014} invalid force count \'" & args[1] & "\': " & fcRes.error)
       quit(1)
     let fc = fcRes.get
     let icRes = safeParseInt(args[2])
     if icRes.isErr:
-      logWarn("security_handlers", $(GateTag) & " FAIL — invalid ignore count '" & args[2] & "': " & icRes.error)
+      logWarn("security_handlers", $(GateTag) & " FAIL \u{2014} invalid ignore count \'" & args[2] & "\': " & icRes.error)
       quit(1)
     let ic = icRes.get
     if runManifestSyncGate(fc, ic):
-      logInfo("security_handlers", $(GateTag) & " PASS — manifest synced")
+      logInfo("security_handlers", $(GateTag) & " PASS \u{2014} manifest synced")
       quit(0)
     else:
       quit(1)
-  of "state-hash":
+  elif gateName == "state-hash":
     if args.len > 2 and runStateHashGate(args[1], args[2]):
-      logInfo("security_handlers", $(GateTag) & " PASS — state hashes consistent")
+      logInfo("security_handlers", $(GateTag) & " PASS \u{2014} state hashes consistent")
       quit(0)
     else:
       quit(1)
-  of "theater":
+  elif gateName == "theater":
     var files: seq[string] = @[]
     for i in 1 ..< args.len: files.add(args[i])
     if runTheaterDetectionGate(files):
-      logInfo("security_handlers", $(GateTag) & " PASS — no theater detected")
+      logInfo("security_handlers", $(GateTag) & " PASS \u{2014} no theater detected")
       quit(0)
     else:
       quit(1)
   else:
-    logError("security_handlers", $(GateTag) & " ERROR — unknown gate: " & gateName)
+    logError("security_handlers", $(GateTag) & " ERROR \u{2014} unknown gate: " & gateName)
     quit(1)
 
 when isMainModule:

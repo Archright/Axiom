@@ -3,65 +3,14 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-23T17:18:09+09:00",
-  "total_violations": 48,
-  "unique_identities": 45,
+  "created": "2026-12-23T18:23:45+09:00",
+  "total_violations": 39,
+  "unique_identities": 36,
   "by_severity": {
-    "warning": 35,
-    "error": 13
+    "warning": 29,
+    "error": 10
   },
   "violations": [
-    {
-      "id": "aacdbc13fa0aae74e0920e78920576d9a7d12fb820a830821b3b5999dabe42b2",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/gate/handlers/security_handlers.nim",
-      "subject": "duplicate:src/gate/handlers/security_handlers.nim::runAuditTrailGate; src/gate/handlers/verification_handlers.nim::runZ3SolverGate",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/gate/handlers/security_handlers.nim::runAuditTrailGate; src/gate/handlers/verification_handlers.nim::runZ3SolverGate"
-    },
-    {
-      "id": "14f4e8e0098f0d75e370f310968872b698d6dbe4783f0be0842160913b9c2d2c",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/gate/handlers/security_handlers.nim",
-      "subject": "duplicate:src/gate/handlers/security_handlers.nim::runAuthGate; src/gate/handlers/security_handlers.nim::runExceptionSafetyGate; src/gate/handlers/verification_handlers.nim::runEffectInferenceGate",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/gate/handlers/security_handlers.nim::runAuthGate; src/gate/handlers/security_handlers.nim::runExceptionSafetyGate; src/gate/handlers/verification_handlers.nim::runEffectInferenceGate"
-    },
-    {
-      "id": "964412cd4873cdcfa7a56f763dd230bd77fb42863a8a246ee454bd34edaa5fc8",
-      "rule": "DRY",
-      "family": "dry-duplicates",
-      "file": "src/gate/handlers/security_handlers.nim",
-      "subject": "duplicate:src/gate/handlers/security_handlers.nim::runStateHashGate; src/gate/handlers/verification_handlers.nim::runStructuralSafetyGate",
-      "severity": "error",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 1
-      },
-      "detail": "[dry-duplicates] exact AST fingerprint duplicate: src/gate/handlers/security_handlers.nim::runStateHashGate; src/gate/handlers/verification_handlers.nim::runStructuralSafetyGate"
-    },
     {
       "id": "ef1bb586238e4a14442847a99fbad6c349434dc5d346c491c679a06e7d6383b3",
       "rule": "DRY",
@@ -217,60 +166,6 @@
       "detail": "[soc-surface-area] src/gate/lib/debt_scanner.nim:73 function scanFile spans 152 effective SLOC (max 150)"
     },
     {
-      "id": "783b7502cb49828cfb7a3555fa3cd6dd3f93738c322c05338ac6ca9bcbda3cc4",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/gate/predicates/base.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 68.0,
-        "threshold": 40.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/gate/predicates/base.nim has 68 exported functions (layer gate max 40)"
-    },
-    {
-      "id": "5529239bf0fc011f4e434e28069707efba90f1c8202f7e65225a806d700f67a0",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/gate/runners/manifest_consistency_gate.nim",
-      "subject": "function:main@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 207.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/gate/runners/manifest_consistency_gate.nim:469 function main spans 207 effective SLOC (max 150)"
-    },
-    {
-      "id": "06ea53240020e19772148c5ff00914f0a652cd8cae4c69264ff9416882183cb3",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/gate/runners/nim_check_runner.nim",
-      "subject": "function:runNimCheckVfs@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 187.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/gate/runners/nim_check_runner.nim:454 function runNimCheckVfs spans 187 effective SLOC (max 150)"
-    },
-    {
       "id": "3ea189d2e5e157aaab9bf8d3d42ce1e088237ad6601e41d66b76058af384d7fb",
       "rule": "SOLID",
       "family": "soc-surface-area",
@@ -410,40 +305,6 @@
       "detail": "[solid-ocp] src/gate/gate_contract.nim has 15 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
-      "id": "89d4918fe9376a9c37b938d450b4ebe640cbb2b0d8d7262d815222e86d7f387c",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/gateway.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 11.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/gateway.nim has 11 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "46e2ef099ced832ce87ab4c1f8a17cd607e6f7f5fde53c5db14b3f78c6c34966",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/handlers/security_handlers.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 9.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/handlers/security_handlers.nim has 9 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
       "id": "64f6fe21dd4402feeade879fb3acdd5777dbe5d7fd3da97a84f8ac6b5f34088a",
       "rule": "SOLID",
       "family": "solid-ocp",
@@ -578,23 +439,6 @@
         "occurrences": 1
       },
       "detail": "[solid-ocp] src/gate/runners/mcp_tool_usage_gate.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "e1928c36972d09a28bd8c362e41e85d9ab21a7514b336bf4dfb042cc76827597",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/runners/nim_check_runner.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 4.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/runners/nim_check_runner.nim has 4 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "87f4183ce26c7e19ae80dd9e8a7a03647dd3647260fe0c5bd1e0692643ce3226",
