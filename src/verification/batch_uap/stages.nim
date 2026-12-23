@@ -661,7 +661,7 @@ func attachableDisproofClaim*(claim: Option[VerifiedClaim]; counterExample: seq[
     return claim
   none(VerifiedClaim)
 
-proc witnessTargetParts*(counterExample: seq[string];
+func witnessTargetParts*(counterExample: seq[string];
     fallbackModule, fallbackSymbol: string): tuple[modulePath, functionName: string] {.raises: [].} =
   ## Certificate target identity for a negative certificate: the witness
   ## target `<module>::<symbol>` is the observed claim target and MUST equal

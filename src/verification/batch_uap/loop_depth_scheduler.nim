@@ -286,7 +286,7 @@ func hasParallelDisproofBinding(binding: ParallelClaimBinding): bool {.raises: [
   binding.claim.isSome and binding.counterExample.len > 0 and
     binding.claim.get().outcome == clDisproved
 
-proc attachParallelDisproofCertificate(
+func attachParallelDisproofCertificate(
     matchingReq: OrchestrationProofRequest; nodeIdStr: string;
     binding: ParallelClaimBinding; res: var ParallelNodeResult) {.raises: [].} =
   if not hasParallelDisproofBinding(binding):
