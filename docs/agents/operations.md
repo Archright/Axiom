@@ -125,7 +125,9 @@ MCP server selection rules and Allowlist Gate requirements are enforced by `src/
 
 **2026-12-04 current-state errata**: the live `main` ruleset `27097366` has 6 required contexts (five Actions `15368` plus `admission-check` `5795152`), `bypass_actors: []`, merge queue `max_entries_to_build: 1`, and `strict_required_status_checks_policy: false`. The 7-context statements above and the `max_entries_to_build: 2` statement are historical, not current.
 
-**2026-12-15 current-state errata**: the live main ruleset now carries seven required checks instead of six. The added check is the trusted writer set verification, and the other six are the ones listed above. The policy mirror records the same set at version 1.28.2 and the merge queue settings are unchanged. This paragraph states the current state; the earlier six-check statements are historical.
+**2026-12-15 current-state errata**: the live main ruleset now carries seven required checks instead of six. The added check is the trusted writer set verification, and the other six are the ones listed above. The policy mirror records the same set at version 1.28.2 and the merge queue settings are unchanged. This paragraph stated the current state on 2026-12-15; the earlier six-check statements are historical.
+
+**2026-12-24 current-state errata**: the live main ruleset `27097366` carries six required contexts again: `admission-check` from App `5795152`, plus `bsec-integrity`, `generation-acceptance`, `publication-integrity`, `readiness-verdict`, and `verify-trusted-writer-set` from Actions `15368`. The Phase F consolidation (`config/policy/merge_admission.json` v1.29.0) removed the `axiom-operational-slice` required context; its producer job still runs and gates `readiness-verdict` through a direct `needs` edge with a positive-equality assertion. The ruleset PUT landed at 2026-12-24T06:23:16+09:00 with `bypass_actors: []` unchanged, and the merge queue settings are unchanged. This paragraph states the current state; the 2026-12-15 seven-check statement and the earlier six-check statements are historical.
 
 **Rule (HARD)**: With `intent = merge_to_main`, a branch push MUST be followed by **immediate PR creation/update**. **Merge eligibility remains governed by the repository's current review/check policy** — this protocol fixes PR creation timing only.
 
@@ -308,9 +310,9 @@ come only from ruleset `27097366`, which stays active with an empty bypass list
 and enforces deletion, non_fast_forward, pull_request,
 required_status_checks, and merge_queue. The pull_request policy keeps zero
 required approvals, no code-owner review requirement, and merge as the only
-allowed method. The required checks are seven contexts: `admission-check` from
+allowed method. The required checks are six contexts: `admission-check` from
 App `5795152`, plus `bsec-integrity`, `generation-acceptance`,
-`axiom-operational-slice`, `publication-integrity`, `readiness-verdict`, and
+`publication-integrity`, `readiness-verdict`, and
 `verify-trusted-writer-set` from Actions `15368`. The merge queue keeps
 `ALLGREEN` grouping with `max_entries_to_build: 1`, `max_entries_to_merge: 1`,
 `min_entries_to_merge: 1`, `MERGE`, and a 120-minute timeout.
