@@ -1103,7 +1103,19 @@ const
     # outside (A2 (i)). Authority: ADR-0025 Amendment A36.
     "config/spec/nim_libp2p_ticket_wait_truncation.json",
     "docs/spec/nim_libp2p_ticket_wait_truncation_contract.md",
-    "tests/unit/test_external_subject_registry.nim"]
+    "tests/unit/test_external_subject_registry.nim",
+    # Amendment A37 (2026-12-23, nimtry repayment closure Merkle anchor):
+    # the rotation subject edits the trusted-closure module
+    # src/core/trusted/axiom_pragmas.nim so its four text includes become
+    # in-place module imports/reexports, and updates the guarded Merkle root
+    # data/expected_merkle_root.txt to the regenerated value. Already
+    # admitted: the closure member, the closure pin and this closure
+    # document, docs/adr/** (RotationAdrGlob), the A6 generated type
+    # registry, and tests/cli/test_merge_cli.nim (A2 companions). The single
+    # remaining companion is the guarded Merkle root record below.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A37.
+    "data/expected_merkle_root.txt"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
