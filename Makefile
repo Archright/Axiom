@@ -753,7 +753,9 @@ check-core-purity: bin/core_purity_gate ## Core purity ratchet (src/core side ef
 	@echo "✅ core purity gate PASS — no new unapproved side effect in src/core"
 
 bin/func_first_gate: tools/ci/func_first_gate.nim data/func_first_baseline.json
-	$(NIM) c $(NIM_TOOL_FLAGS) -o:$@ $<
+	# -d:release is load-bearing: the debug checksums/sha2 build made the
+	# full-tree B/G tree hash take ~65s per scoped run (release: ~5s).
+	$(NIM) c -d:release $(NIM_TOOL_FLAGS) -o:$@ $<
 
 check-func-first: bin/func_first_gate ## Compiler-authority func-first ratchet (declared root src; baseline v3 count/coverage/negative-contract ratchet)
 	@echo "=== [check-func-first] compiler-authority func-first ratchet ==="
@@ -2183,7 +2185,7 @@ pre-commit: ## [Axiom v5.1] Compile-time overhead zero — all tools pre-built, 
 	@echo "✅ [Axiom v5.1] Pre-commit integrity fixed. Safe to git commit."
 
 # ── Φ2: Fail-Closed Paradigm Shift CI Scanners ──────────────────────────────────────────
-.PHONY: check-nim-theater check-lean-vacuity check-vacuity check-vacuity-simple doc-path-validator preflight-script-scan
+.PHONY: check-nim-theater check-lean-vacuity check-vacuity check-vacuity-simple doc-path-validator preflight preflight-script-scan
 
 check-nim-theater: bin/check_nim_theater ## Static theater pattern scan (Nim code)
 	@echo "=== [Φ2a] Nim Theater Pattern Scan ==="

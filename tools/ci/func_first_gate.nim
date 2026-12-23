@@ -1540,7 +1540,8 @@ proc listTreeFiles(treeAbs: string): seq[string]
     let p = path.replace('\\', '/')
     let rel = if p.startsWith(treeNorm & "/"): p[(treeNorm.len + 1) .. ^1] else: p
     if rel == ".git" or rel.startsWith(".git/") or rel.startsWith("build/") or
-       rel.startsWith("bin/") or rel.startsWith(".verify-contract-logs/"):
+       rel.startsWith("bin/") or rel.startsWith(".verify-contract-logs/") or
+       rel == "src/generated/build_env.nim":
       continue
     result.add normalizeRel(rel)
   result.sort()
@@ -1616,10 +1617,26 @@ const ScopedFallbackExact = [
   "data/func_first_baseline.json",
   "data/func_first_unjudgeable_allowlist.json",
   "nimble.lock",
+  "axiom.nimble",
+  "axiom.lock",
+  "Makefile",
+  "ci/checker.mk",
   "config.nims",
   "nim.cfg",
   "config/effects.nims",
   "config/paths.nims",
+  # The probe oracle implicitly imports this linter for every module.
+  "src/core/lint/discard_result_linter.nim",
+  # Build-environment materialization source (constants imported by src/core).
+  "src/generated/build_env.nim.default",
+  # Compile-time inputs read via staticRead/macros by scanned modules.
+  "AGENTS.md",
+  "docs/agents/architecture.md",
+  "docs/agents/rules_workflow.md",
+  "docs/spec/spec_registry.json",
+  "docs/spec/three_tier_contract_architecture.md",
+  "lean-toolchain",
+  "tools/ci/smoke_test.nim",
   ".github/workflows/axiom-operational-slice.yml",
   ".github/actions/setup-axiom-toolchain/action.yml",
 ]
@@ -1631,6 +1648,11 @@ func scopedFallbackReason*(path: string): string {.raises: [].} =
       return "global-config-or-gate-change:" & p
   if p.endsWith(".nims") or p == "nim.cfg" or p.endsWith("/nim.cfg"):
     return "global-config-or-gate-change:" & p
+  # Compile-time data/config inputs (staticRead/macros/registries) are global
+  # for the whole probe universe: any change narrows to a full-tree scan.
+  for prefix in ["data/", "proofs/", "config/"]:
+    if p.startsWith(prefix):
+      return "global-compile-input-change:" & p
   ""
 
 proc stripLineComment(s: string): string {.raises: [].} =
@@ -1886,7 +1908,10 @@ proc scopedIncludeTargets(treeAbs: string; modules: seq[string];
     for inc in directIncludes(treeAbs, files, rel):
       result.incl inc
 
-proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[string]):
+const MaxScopedAffectedModules* = 512
+
+proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[string];
+                           maxAffected = MaxScopedAffectedModules):
     tuple[affected: seq[string], baseRoots: seq[string], candRoots: seq[string],
           fallback: string, error: string]
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -1894,7 +1919,11 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
   ## include and import graphs of B and G. Any global configuration, toolchain,
   ## baseline or scanner change (and any non-.nim change under a scan root, or a
   ## dependency graph that cannot be parsed deterministically) falls back to the
-  ## full-tree scan instead of narrowing the judgment.
+  ## full-tree scan instead of narrowing the judgment. An empty diff (B == G,
+  ## e.g. push/workflow_dispatch on main) is never a free pass: it full-scans.
+  if changed.len == 0:
+    result.fallback = "empty-diff-full-tree"
+    return
   for p in changed:
     let r = scopedFallbackReason(p)
     if r.len > 0:
@@ -1928,9 +1957,23 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
   for rel in modulesB: modSetB[rel] = true
   var modSetC = initTable[string, bool]()
   for rel in modulesC: modSetC[rel] = true
+  # Changed files that are not scanned modules can still be compile inputs.
+  # Only paths that provably never feed `nim check` probes may be ignored
+  # (tests/experiments/compliance/tools plus non-spec docs); anything else
+  # falls back to the full-tree scan instead of being silently out of scope.
   for p in changed:
-    if (p in outsideB or p in outsideC) and p notin modSetB and p notin modSetC:
+    let isModule = p in modSetB or p in modSetC
+    if isModule:
+      continue
+    if p in outsideB or p in outsideC:
       result.fallback = "changed-outside-scope-dependency:" & p
+      return
+    var nonCompile = p.startsWith("docs/") and not p.startsWith("docs/spec/")
+    for pre in ["tests/", "experiments/", "compliance/", "tools/"]:
+      if p.startsWith(pre):
+        nonCompile = true
+    if not nonCompile:
+      result.fallback = "non-compile-input-change:" & p
       return
   var seedsB: seq[string]
   var seedsC: seq[string]
@@ -1942,6 +1985,12 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
   var affectedSet = initHashSet[string]()
   for x in accB: affectedSet.incl x
   for x in accC: affectedSet.incl x
+  # A near-full reverse closure means the B/G paired probe (B roots + G roots)
+  # would be strictly more expensive than the anchored full-tree scan; the
+  # full-tree ratchet is the stronger authority, so fall back to it.
+  if affectedSet.len > maxAffected:
+    result.fallback = "affected-scope-too-large:" & $affectedSet.len & "/" & $modulesC.len
+    return
   for k in affectedSet: result.affected.add k
   result.affected.sort()
   let incB = scopedIncludeTargets(baseAbs, modulesB, filesB)
@@ -2243,6 +2292,8 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
     scopeFallback = scope.fallback
     if scopeFallback.len > 0:
       scopeMode = "full-fallback"
+      # The summary reports what was actually judged: every scanned module.
+      scopeAffected = modules
       warn("[" & GateId & "] scoped mode falling back to full-tree scan: " & scopeFallback)
     else:
       return runScopedCheck(treeAbs, baseTreeAbs, baselinePath, nimExe, scanRoots,
