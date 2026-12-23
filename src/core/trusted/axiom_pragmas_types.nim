@@ -1,4 +1,8 @@
-# nim-check: skip (include fragment — not an independent translation unit)
+## Shared Axiom pragma runtime types.
+import core/trusted/layer_declaration
+axiomLayer "trusted.core.pragmas"
+import std/[options, os, tables]
+import core/trusted/effect_bridge
 
 
 when fileExists("src/generated/build_env.nim"):
@@ -22,8 +26,6 @@ else:
     "personas/", "sieve/", "engine/", "semantic_proofs/", "generated/",
     "mcp/", "api/", "policy/"
   ]
-
-var importGuardCache {.compileTime.}: Table[string, bool]
 
 var stageRegistry* {.compileTime.}: seq[(string, string)]
 

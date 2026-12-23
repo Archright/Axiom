@@ -159,37 +159,46 @@ type
 # ---------------------------------------------------------------------------
 
 func convertStageKind(kitchen: StageKind): GateStage {.raises: [].} =
-  case kitchen
-  of skPreCommit: gsPreCommit
-  of skPrePush: gsPrePush
-  of skManual: gsManual
-  of skCI: gsCI
+  if kitchen == skPreCommit:
+    result = gsPreCommit
+  elif kitchen == skPrePush:
+    result = gsPrePush
+  elif kitchen == skManual:
+    result = gsManual
+  else:
+    result = gsCI
 
 func convertLayerKind(lk: LayerKind): GateLayer {.raises: [].} =
-  case lk
-  of lkMeta: glMeta
-  of lkFunctional: glFunctional
+  if lk == lkMeta:
+    result = glMeta
+  else:
+    result = glFunctional
 
 func convertWeightKind(wk: WeightKind): GateWeight {.raises: [].} =
-  case wk
-  of wkLight: gwLight
-  of wkMedium: gwMedium
-  of wkHeavy: gwHeavy
+  if wk == wkLight:
+    result = gwLight
+  elif wk == wkMedium:
+    result = gwMedium
+  else:
+    result = gwHeavy
 
 func convertSeverityKind(sv: SeverityKind): GateSeverity {.raises: [].} =
-  case sv
-  of svWarn: gsWarn
-  of svError: gsError
+  if sv == svWarn:
+    result = gsWarn
+  else:
+    result = gsError
 
 func convertHermeticityKind(hk: HermeticityKind): GateHermeticity {.raises: [].} =
-  case hk
-  of hkHermetic: ghHermetic
-  of hkTransient: ghTransient
+  if hk == hkHermetic:
+    result = ghHermetic
+  else:
+    result = ghTransient
 
 func convertExecutionModeKind(em: ExecutionModeKind): string {.raises: [].} =
-  case em
-  of emAOT: "aot"
-  of emInterpreted: "interpreted"
+  if em == emAOT:
+    result = "aot"
+  else:
+    result = "interpreted"
 
 func allGates*(): seq[GateConfig] {.raises: [CatchableError].} =
   ## Convert TopologySpec entries to GateConfig objects.

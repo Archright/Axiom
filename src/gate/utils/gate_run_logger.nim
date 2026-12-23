@@ -181,12 +181,11 @@ proc appendEscapedJson*(target: var string; s: string) =
   ## No intermediate heap allocation.
   target.add('"')
   for c in s:
-    case c
-    of '"': target.add("\\\"")
-    of '\\': target.add("\\\\")
-    of '\n': target.add("\\n")
-    of '\r': target.add("\\r")
-    of '\t': target.add("\\t")
+    if c == '"': target.add("\\\"")
+    elif c == '\\': target.add("\\\\")
+    elif c == '\n': target.add("\\n")
+    elif c == '\r': target.add("\\r")
+    elif c == '\t': target.add("\\t")
     else:
       if c < ' ':
         target.add("\\u00")
@@ -277,10 +276,9 @@ proc computeSummaryJson*(buf: TelemetryBuffer): string =
   var passed, failed, skipped = 0
   var layers = 0
   for r in buf.records:
-    case r.result
-    of "pass": inc passed
-    of "fail", "timeout": inc failed
-    of "skip": inc skipped
+    if r.result == "pass": inc passed
+    elif r.result == "fail" or r.result == "timeout": inc failed
+    elif r.result == "skip": inc skipped
     else: discard
     if r.dagLayer > layers:
       layers = r.dagLayer

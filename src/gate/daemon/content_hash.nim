@@ -33,14 +33,13 @@ func isInStringOrChar*(source: string; idx: int): bool {.raises: [].} =
       escaped = false
       inc i
       continue
-    case c
-    of '\\':
+    if c == '\\':
       if inString or inChar:
         escaped = true
-    of '"':
+    elif c == '"':
       if not inChar:
         inString = not inString
-    of '\'':
+    elif c == '\'':
       if not inString:
         inChar = not inChar
     else:
@@ -89,22 +88,21 @@ func stripComments*(source: string): string {.raises: [].} =
       inc i
       continue
 
-    case c
-    of '\\':
+    if c == '\\':
       if (inChar or inString) and not inTripleStr and not inRawString:
         escaped = true
         result.add(c)
       else:
         result.add(c)
       inc i
-    of '\'':
+    elif c == '\'':
       if inTripleStr or inRawString:
         result.add(c)
       else:
         inChar = not inChar
         result.add(c)
       inc i
-    of '"':
+    elif c == '"':
       if inTripleStr:
         if i + 1 < source.len and source[i + 1] == '"':
           if i + 2 < source.len and source[i + 2] == '"':
@@ -153,7 +151,7 @@ func stripComments*(source: string): string {.raises: [].} =
           inString = not inString
           result.add(c)
           inc i
-    of '#':
+    elif c == '#':
       if inChar or inString or inTripleStr or inRawString:
         result.add(c)
         inc i
@@ -183,10 +181,10 @@ func stripComments*(source: string): string {.raises: [].} =
         if i < source.len and source[i] == '\n':
           result.add('\n')
           inc i
-    of '\r':
+    elif c == '\r':
       result.add('\n')
       inc i
-    of '\n':
+    elif c == '\n':
       result.add('\n')
       inc i
     else:
@@ -206,8 +204,7 @@ func normalizeWhitespace*(source: string): string {.raises: [].} =
 
   while i < source.len:
     let c = source[i]
-    case c
-    of '\r', '\n':
+    if c == '\r' or c == '\n':
       if c == '\r' and i + 1 < source.len and source[i + 1] == '\n':
         inc i
       if result.len > 0 and result[result.len - 1] == '\n':
@@ -221,7 +218,7 @@ func normalizeWhitespace*(source: string): string {.raises: [].} =
       result.add('\n')
       atLineStart = true
       inc i
-    of ' ', '\t':
+    elif c == ' ' or c == '\t':
       if not atLineStart or not collectingSpace:
         collectingSpace = true
       inc i

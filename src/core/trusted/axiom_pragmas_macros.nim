@@ -1,7 +1,23 @@
-# nim-check: skip (include fragment — not an independent translation unit)
+## Axiom pragma templates and compile-time macros.
+import core/trusted/layer_declaration
 axiomLayer "domain"
 
+import core/trusted/ast_to_ir
+import core/trusted/axiom_ir
+import core/trusted/axiom_pragmas_types
+import core/trusted/axiom_pragmas_vm_helpers
+import core/trusted/effect_bridge
 import core/utils/constants
+import core/utils/debt_params
+from core/trusted/axiom_pragmas_lite import PropertyKind
+import std/[macros, os, pathnorm, sets, strutils, tables]
+
+when fileExists("src/generated/build_env.nim"):
+  import generated/build_env
+when fileExists("src/generated/import_rules_static.nim"):
+  import generated/import_rules_static
+
+var importGuardCache {.compileTime.}: Table[string, bool]
 
 template axiomGate*(gateId: static string) {.pragma.}
 template axiom*(val: untyped = "") {.pragma.}

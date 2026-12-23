@@ -1,11 +1,15 @@
-# nim-check: skip (include fragment — not an independent translation unit)
+## Runtime registry and scope-lock procedures for Axiom pragmas.
+{.experimental: "codeReordering".}
+import core/trusted/layer_declaration
 axiomLayer "trusted.core.pragmas-procs"
 
 import core/crypto/hash_kernel
 import core/macros/best_effort
+import core/trusted/axiom_pragmas_lite
+import core/trusted/axiom_pragmas_types
 import core/trusted/scope_version
-
-import std/[algorithm, json]
+import std/[algorithm, options, os, strutils, tables]
+import std/json
 
 func isKernelScopeMember*(x: RuntimeAxiomEntry): bool {.axiomDecision(
   id = "DECISION-0410",
