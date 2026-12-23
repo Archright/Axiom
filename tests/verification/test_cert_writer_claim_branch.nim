@@ -396,6 +396,7 @@ proc main() =
   try:
     removeDir(solTmp)
   except CatchableError:
+    # axiom:best-effort(temp dir teardown is cleanup before fixture creation)
     discard
   discard existsOrCreateDirOpt(solTmp)
   let sclaim = solverProvedClaim()
@@ -449,6 +450,7 @@ proc main() =
   try:
     removeDir(solTmp)
   except CatchableError:
+    # axiom:best-effort(temp dir teardown is cleanup; assertions already completed)
     discard
 
   # VS-1.3 shared negative-certificate helper: a witness target that differs
@@ -458,6 +460,7 @@ proc main() =
   try:
     removeDir(tgtTmp)
   except CatchableError:
+    # axiom:best-effort(temp dir teardown is cleanup before fixture creation)
     discard
   discard existsOrCreateDirOpt(tgtTmp)
   createDir(tgtTmp / "src")
@@ -496,6 +499,7 @@ proc main() =
   try:
     removeDir(tgtTmp)
   except CatchableError:
+    # axiom:best-effort(temp dir teardown is cleanup; assertions already completed)
     discard
   try:
     removeDir(negTmp)

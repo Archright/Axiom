@@ -710,6 +710,7 @@ proc writeDisprovedCertificate*(
       if fileExists(diskPath):
         source = readFile(diskPath)
     except CatchableError:
+      # axiom:best-effort(source read is optional; falls back to carried sourceCode and write gate revalidates)
       discard
   let irHash = sha256Hex(certModule & certSymbol & source)
   result.irHash = irHash

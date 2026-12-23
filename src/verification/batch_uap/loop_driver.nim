@@ -1543,7 +1543,7 @@ proc runSequentialProofStages(
     # remains orchestrationProofFailed / exit unchanged.
     if budgeted.counterExample.len > 0 and budgeted.verifiedClaim.isSome and
         budgeted.verifiedClaim.get().outcome == clDisproved:
-      discard persistDisprovedCertificate(run, cfg, nodeIdStr, budgeted,
+      discard persistDisprovedCertificate(run, cfg, nodeIdStr, budgeted, # axiom:best-effort(failure recorded in run.persistFailures; node outcome unchanged)
         stage1.attemptIR)
     # UAP failed, skipped by theory, or obligation terminal.
     # P3: osrObligationTerminal maps to orchestrationNotVerifiable
