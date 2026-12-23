@@ -22,6 +22,9 @@ import core/crypto/hash_kernel
 import core/results
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
+import core/trusted/assurance_profile
+import core/trusted/claim_authority
+import core/trusted/semantic_profile
 import verification/cert_writer
 import verification/llbc_to_canonical
 import verification/obligation/canonical_verification
@@ -308,3 +311,46 @@ if probePresent and lakePresent:
       check not r.emitted
       check r.log.contains("Rust bounded-claim gate refused issuance")
       check r.log.contains("does not match the accepted source's proposition")
+
+suite "rust_obligation_render - kernel-accepted claim derivation (#1174)":
+
+  proc fixtureRepoRoot(): string =
+    absolutePath("../..", currentSourcePath().parentDir)
+
+  let guardProbe = fixtureRepoRoot() / "tests" / "fixtures" / "rust" /
+    "axiom_guard_probe" / "axiom_guard_probe.llbc"
+  let guardRoot = parseLlbcFile(guardProbe).root
+  let offsetCanonical = llbcFunctionToCanonical(guardRoot, "offset").canonical
+  let offsetSpec = irEq(irVar("result", irTypeBitVec64()),
+    irAdd(irVar("a", irTypeBitVec64()), irVar("b", irTypeBitVec64())))
+
+  test "kernel-accepted canonical derives one deterministic clProved kernel claim":
+    let claimOpt = rustKernelClaim(offsetCanonical, offsetSpec)
+    check claimOpt.isSome
+    let claim = claimOpt.get()
+    check claim.subjectId == "offset"
+    check claim.outcome == clProved
+    check claim.assurance.kernelChecking
+    check claim.assurance.translationTrust
+    check claim.assurance.specificationAuthority
+    check not claim.assurance.solverEvidence
+    check not claim.assurance.replayability
+    check claim.claimId.len == 64
+    check claim.specificationId.len == 64
+    check claim.policyId == "apV1"
+    check claim.obligationId == "obl:" & SemanticProfileV1Hash
+    let again = rustKernelClaim(offsetCanonical, offsetSpec)
+    check again.isSome
+    check again.get().claimId == claim.claimId
+
+  test "nil postcondition, malformed canonical, or zero params returns none":
+    check rustKernelClaim(offsetCanonical, nil).isNone
+    var unnamed = offsetCanonical
+    unnamed.funcName = ""
+    check rustKernelClaim(unnamed, offsetSpec).isNone
+    var noParams = offsetCanonical
+    noParams.params = @[]
+    check rustKernelClaim(noParams, offsetSpec).isNone
+    var truncated = offsetCanonical
+    truncated.body = truncated.body[0 ..< truncated.body.len - 1]
+    check rustKernelClaim(truncated, offsetSpec).isNone

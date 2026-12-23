@@ -382,9 +382,14 @@ suite "rust_subject u64 boundary — Phase 2-E issuance linkage (real probe)":
     check cert{"leanSourceHash"}.getStr() == sha256Hex(rec.leanSource)
     check cert{"propositionHash"}.getStr() == sha256Hex(rec.proposition)
     check cert{"obligationId"}.getStr() == rec.obligationId
-    # the fixed reason lexicon; the Rust lane is Lean-only (no Z3 run)
+    # claim-derived Lean-only certificate (the claim-bound certGreen is
+    # evidence-corrected to certLeanVerified; #1174 verifiedClaim binding)
     check cert{"status"}.getStr() == "certLeanVerified"
-    check cert{"reason"}.getStr() == "uap-lean-verified"
+    check cert{"reason"}.getStr() == "claim-derived-evidence-corrected"
+    check cert{"claimBindingContract"}.getStr() == "claim-v1"
+    check cert{"claimId"}.getStr().len == 64
+    check cert{"specificationId"}.getStr().len == 64
+    check cert{"policyId"}.getStr() == "apV1"
     # self-contained durable evidence + Ed25519 attestation
     check cert{"evidenceId"}.getStr().len > 0
     check cert{"kaaDigest"}.getStr().len == 64

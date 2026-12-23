@@ -1109,6 +1109,13 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
     if recompare.isErr:
       blockHere("provenance", recompare.error)
 
+  # Claim binding (#1174): derive the kernel-accepted clProved claim through
+  # the single claim authority (proofSignal psKernelAccepted, never psUnsat)
+  # from the renderer's own precondition set and spec postcondition. The
+  # writer still re-checks claim/evidence consistency; a failed derivation
+  # stays unbound (none) rather than synthesizing a claim.
+  let verifiedClaim = rustKernelClaim(outcome.producer.canonical, specPost)
+
   # Stage: the EXISTING v3 writer with the extraction-bounded claim gate.
   # The claim is measured from THIS run; cert_writer re-verifies it at mint
   # (template allowlist + proposition co-bind + extractor identity).
@@ -1129,6 +1136,9 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
     leanProposition = rendered.proposition,
     kaa = some(kaa),
     evidence = some(cleResult.get()),
+    verifiedClaim = verifiedClaim,
+    semanticProfileId = (if verifiedClaim.isSome:
+      verifiedClaim.get().semanticProfileId else: ""),
     rustBoundedClaim = some(claim),
     cargoFeatures = cargoFeatures,
     axiomVersion = axiomVersion)
