@@ -1130,7 +1130,20 @@ const
     # non-member production src/ stays outside (A2 (i)).
     # Authority: ADR-0025 Amendment A38.
     "tests/gateway/rust_subject_u64_boundary_test.nim",
-    "tests/unit/test_rust_obligation_render.nim"]
+    "tests/unit/test_rust_obligation_render.nim",
+    # Amendment A39 (2026-12-24, constructed-carrier target projection - #1491):
+    # the rotation subject edits the trusted-closure member
+    # src/cli/axiom_engine.nim (a routed constructed-IR carrier is projected
+    # into the prepared frontier and topology state so a carrier-name target
+    # runs one targeted wave). Already admitted: the closure member, the
+    # closure pin and this closure document, docs/adr/** (RotationAdrGlob), the
+    # A6 generated type registry, docs/spec/nim_libp2p_ticket_wait_truncation_contract.md,
+    # tests/unit/test_counterexample_validator.nim and tests/cli/test_merge_cli.nim
+    # (A-allowlist/A2 companions). The single remaining companion is the operator
+    # guide updated to record the carrier target as a valid target below.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A39.
+    "docs/guides/vs1_operator_command_sequence.md"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
