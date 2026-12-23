@@ -1735,3 +1735,30 @@ internal-only `capsuleModelBindingDigest` helper was unexported; the capsule
 manifest validator still enforces the full-binding digest recomputation, and
 the negative tests cover a tampered full binding through
 `capsuleManifestProblem`.
+
+### 12.27 Rust lane kernel-accepted verifiedClaim binding
+
+`src/verification/rust_obligation_render.nim` adds
+`rustKernelClaim(canonical, specPost)` (ADR-0115), the Rust lane counterpart
+of `deriveKernelClaim`. It captures one `SpecificationArtifact` from the same
+precondition set the renderer emits (`buildWidthPreconditions` over the
+inlined derivation body) plus the caller's spec postcondition, captures the
+evidence bundle, and derives the claim through `deriveClaim` with proof signal
+`psKernelAccepted` (`assurance.kernelChecking=true`, never `psUnsat`). It
+returns none when the postcondition is nil, the canonical fails validation,
+the derivation fails, or the function has no parameters; the renderer's
+zero-parameter refusal stays the same.
+
+`src/verification/rust_rust_pipeline.nim` passes the derived claim to
+`writeCertificateFromUapResult` as `verifiedClaim` with its
+`semanticProfileId`. A kernel-accepted Rust certificate therefore carries
+`claimBindingContract=claim-v1`, `claimId`, `specificationId`, and `policyId`,
+and it projects the evidence-corrected Lean-only `certLeanVerified` status
+with reason `claim-derived-evidence-corrected` instead of the legacy
+`uap-lean-verified` reason. The extraction-bounded `rustBoundedClaim` gate is
+kept unchanged; both the claim consistency gate and the bounded-claim gate
+must succeed before the certificate is written.
+
+`rustCanonicalToIrFuncDef` became a `func` so the claim derivation stays
+compiler-proven pure. No new certificate field, wire digest, gate, verdict,
+or authority is added.
