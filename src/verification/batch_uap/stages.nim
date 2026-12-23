@@ -620,8 +620,7 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
   result = move(ctx)
 
 
-func attachableCertificateClaim*(claim: Option[VerifiedClaim];
-    evidence: Option[CanonicalLeanEvidence]): Option[VerifiedClaim] {.raises: [].} =
+func attachableCertificateClaim*(claim: Option[VerifiedClaim]; evidence: Option[CanonicalLeanEvidence]): Option[VerifiedClaim] {.raises: []. axiomDecision.} =
   ## VS-1.3 claim-bound certificate binding guard. Attach the derived
   ## VerifiedClaim to the certificate only when the writer's S2 consistency
   ## gate can be satisfied by this result's own evidence: a kernel-checked
@@ -636,7 +635,7 @@ func attachableCertificateClaim*(claim: Option[VerifiedClaim];
     return claim
   none(VerifiedClaim)
 
-func attachableSolverClaim*(claim: Option[VerifiedClaim]): Option[VerifiedClaim] {.raises: [].} =
+func attachableSolverClaim*(claim: Option[VerifiedClaim]): Option[VerifiedClaim] {.raises: []. axiomDecision.} =
   ## VS-1.3: solver-only clProved claims (kernelChecking=false, solverEvidence)
   ## travel to the writer only when the claim bound a generated obligation. The
   ## writer still requires an actually executed unsat solver run and writes the
@@ -650,8 +649,7 @@ func attachableSolverClaim*(claim: Option[VerifiedClaim]): Option[VerifiedClaim]
     return claim
   none(VerifiedClaim)
 
-func attachableDisproofClaim*(claim: Option[VerifiedClaim];
-    counterExample: seq[string]): Option[VerifiedClaim] {.raises: [].} =
+func attachableDisproofClaim*(claim: Option[VerifiedClaim]; counterExample: seq[string]): Option[VerifiedClaim] {.raises: []. axiomDecision.} =
   ## VS-1.3: a replay-confirmed disproof reaches the negative certificate
   ## writer only with its derived clDisproved claim and a non-empty witness.
   ## The writer independently validates the witness schema and subject binding.
