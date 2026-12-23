@@ -1692,6 +1692,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "tuple[",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "libp2pTicketWaitCarrierTargetRouting",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/axiom_engine.nim",
       "name": "loadAxiomEngineVaultConfig",
@@ -1812,6 +1826,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[ExternalIrEntry, string]",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "makeCarrier",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[ExternalIrEntry, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "ModuleContentResolver",
       "module": "src/cli/axiom_engine.nim",
       "name": "makeSubjectResolver",
@@ -1866,6 +1895,21 @@
       "returnType": "GateReporter",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "overlayDeclaresLibp2pTicketWaitSubject",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -2740,6 +2784,22 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "synthesizeNimLibp2pTicketWaitCandidate",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "Result[bool, string]",
       "module": "src/cli/axiom_engine.nim",
@@ -2787,6 +2847,67 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "ticketWaitAdapterDeclares",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "ticketWaitAdapterRouteTarget",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[bool, string]",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "ticketWaitAdapterSynthesize",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[bool, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[CapabilityPayload, string]",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "ticketWaitAdapterValidate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[CapabilityPayload, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "CliError",
       "module": "src/cli/axiom_engine.nim",
       "name": "toCliError",
@@ -2813,6 +2934,21 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[bool, string]",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "verifyLibp2pTicketWaitSubjectPin",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[bool, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -3579,6 +3715,17 @@
       "leanType": "Int",
       "module": "src/cli/cert_cli.nim",
       "name": "runAttestationSubCli",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/cli/cert_cli.nim",
+      "name": "runCertCapsuleVerifyCli",
       "resultConstraintTemplate": "(>= result 0)",
       "returnType": "int",
       "smtSort": "Int",
@@ -5008,6 +5155,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Option IRExpr",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "definitionOf",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[IRExpr]",
+      "smtSort": "(Option IRExpr)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[string, string]",
       "module": "src/cli/external_subject_registry.nim",
       "name": "derivedReplayImportModule",
@@ -5263,6 +5425,22 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "loadNimLibp2pTicketWaitOverlayDomain",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "Result[SidecarDomain, string]",
       "module": "src/cli/external_subject_registry.nim",
@@ -5312,6 +5490,21 @@
       "leanType": "Result[string, string]",
       "module": "src/cli/external_subject_registry.nim",
       "name": "nimLibp2pBytesviewSliceOverlayPath",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "nimLibp2pTicketWaitOverlayPath",
       "negativeConstraints": [
         "result >= 0 is invalid — Result is not numeric",
         "Use 'result.isOk or result.isErr' instead"
@@ -5811,6 +6004,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "tuple[",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "splitCanonicalCarrierTarget",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/external_subject_registry.nim",
       "name": "stripBvOuterParens",
@@ -5926,6 +6133,22 @@
       "returnType": "Result[NimLibp2pBytesviewSliceDomain, string]",
       "smtSort": "Int",
       "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "validateNimLibp2pTicketWaitOverlayNode",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -117219,6 +117442,21 @@
       "returnType": "tuple[wroteOk: bool, path: string]",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option VerifiedClaim",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "attachableCertificateClaim",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[VerifiedClaim]",
+      "smtSort": "(Option VerifiedClaim)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,

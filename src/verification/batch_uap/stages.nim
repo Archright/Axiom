@@ -30,6 +30,7 @@ import verification/obligation/obligation_ir
 import verification/obligation/kernel_acceptance_authority
 
 import core/trusted/axiom_pragmas
+import core/trusted/claim_authority
 import core/crypto/hash_kernel
 
 # ── SorterNodeId Table key support ──────────────────────────────────────
@@ -84,6 +85,10 @@ type
     ## S4-S5 PROPOSITION_DISPROVED payload - replay-agreed witness lines for a
     ## negative certificate. Empty on every non-disproof path.
     counterExample*: seq[string] = @[]
+    ## VS-1.3 claim-bound certificate binding: the VerifiedClaim derived by the
+    ## IR pipeline for this node (claim-v1 identity extension). None on legacy
+    ## paths and whenever the attach guard withholds the claim.
+    verifiedClaim*: Option[VerifiedClaim] = none(VerifiedClaim)
 
   FinalReportResult* = object
     status*: OrchestrationNodeStatus
@@ -543,7 +548,8 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
     obligationVerdict: Option[ObligationGenerationResultKind] = none(ObligationGenerationResultKind);
     evidence: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence);
     inductiveValid: bool = false;
-    counterExample: seq[string] = @[]): FinalReportResult {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+    counterExample: seq[string] = @[];
+    verifiedClaim: Option[VerifiedClaim] = none(VerifiedClaim)): FinalReportResult {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Determine verification status, build final OrchestrationNodeReport.
   ## Certificate writing is deferred to main thread for single-threaded I/O safety.
   ## P6: `obligationVerdict` carries the actual obligation-generation verdict kind
@@ -603,7 +609,8 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
     leanProposition: uapOutput.leanTrack.theoremSource,
     obligationVerdict: obligationVerdict,
     evidence: evidence,
-    counterExample: counterExample
+    counterExample: counterExample,
+    verifiedClaim: verifiedClaim
   )
 
   var ctx = FinalReportResult(status: status, report: report, certInput: certInput)

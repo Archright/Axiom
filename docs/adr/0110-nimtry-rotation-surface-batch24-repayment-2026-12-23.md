@@ -26,16 +26,20 @@ The batch starts from the batch23 baseline of 52 anchors and 48 identities
 identities (with 35 warnings and 15 errors). Two identities are resolved, and no
 new or worsened finding is introduced:
 
-1. The external-subject overlay lane moves out of `src/cli/axiom_engine.nim`
+1. The external-subject overlay lanes move out of `src/cli/axiom_engine.nim`
    into `src/cli/external_subject_registry.nim`: the sidecar adoption types and
    the base36 sizing, base32 remainder, base36 C_out, toml d2-agent, nim-libp2p
-   bytesview slice, and sidecar overlay domains, loaders, validators, membership
-   predicates, and carrier routing. The d2 predicate constructors stay in the
-   engine. Three pure overlay validators are declared as `func` with the body
-   placed before the loader, so the forward declarations and their duplicate
-   decision-binding reasons disappear. `validateSidecarOverlayNode` stays a
-   `proc` because its closed-grammar parser uses mutually recursive descent that
-   defeats effect inference.
+   bytesview slice, nim-libp2p ticket-wait (types, constants, path, validator,
+   loader), and sidecar overlay domains, loaders, validators, membership
+   predicates, and carrier routing. The d2 predicate constructors and the
+   ticket-wait synthesizer, pin verifier, membership predicate, and routing
+   adapter stay in the engine. The shared canonical-target split used by the d2
+   and bytesview routers lives in the registry module. Three pure overlay
+   validators are declared as `func` with the body placed before the loader, so
+   the forward declarations and their duplicate decision-binding reasons
+   disappear. `validateSidecarOverlayNode` stays a `proc` because its
+   closed-grammar parser uses mutually recursive descent that defeats effect
+   inference.
 2. The jrpc-errclass claim conjunction and the jrpc-errclass lane move out of
    `src/cli/axiom_engine.nim` into `src/cli/proposition_intake.nim`: the domain
    and conjunction types, the derive/promote conjunction functions, the
@@ -47,12 +51,13 @@ new or worsened finding is introduced:
 3. `src/cli/axiom_engine.nim` re-exports every moved public type, constant, and
    function through explicit `export external_subject_registry.<symbol>` and
    `export proposition_intake.<symbol>` lines, so the engine's public surface is
-   unchanged. Its export count drops from 77 declarations to 35 bodies, and the
-   two hosts stay below the ceiling of 40 exported bodies. Its import facts are
-   consolidated from 111 to 22, preserving the module set and exceptions. Eleven
-   local modules that anchor the dependency subtree stay as standalone imports
-   so the closure deriver follows the full local graph without depending on
-   bracket-import parsing.
+   unchanged. After merging the concurrent ticket-wait lane from main, the
+   engine export count is 39 body-bearing exported functions (down from 80 on
+   main), and the registry/intake hosts stay at or below the ceiling of 40. Its
+   import facts are consolidated from 111 to 22, preserving the module set and
+   exceptions. Eleven local modules that anchor the dependency subtree stay as
+   standalone imports so the closure deriver follows the full local graph
+   without depending on bracket-import parsing.
 4. Two pairs of moved functions had identical canonical AST fingerprints across
    files and triggered new `DRY` findings. Each pair keeps both public symbols
    while one member of each pair is expressed with an equivalent control-flow

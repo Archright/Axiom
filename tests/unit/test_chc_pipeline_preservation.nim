@@ -27,6 +27,18 @@ import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/axiom_pragmas
 import core/trusted/trust_commit
+import core/trusted/claim_authority
+import core/trusted/assurance_profile
+import core/trusted/evidence_capture
+import core/trusted/evidence_calculus
+import core/trusted/semantic_profile
+import core/trusted/specification_artifact
+import core/crypto/hash_kernel
+import verification/obligation/lean_kernel_boundary
+import verification/obligation/kernel_acceptance_authority
+import verification/certificate_identity
+import verification/certificate_verifier
+import infrastructure/certificate_attestation
 import core/trusted/verification_result_types
 import core/types/certificate_types
 import core/types/pipeline_core_types
@@ -499,3 +511,176 @@ suite "CHC outcome semantics (query-error convention)":
       check legacyHit.get.result.sat == false
     finally:
       removeDir(dir)
+
+
+const
+  claimBindModule = "src/claim_bind_fixture.nim"
+  claimBindFunc = "claimBindFn"
+  claimBindSource = "func claimBindFn(x: int): int = x"
+
+proc claimBindFuncDef(): IRFuncDef =
+  let x = irVar("x", irTypeBitVec64())
+  IRFuncDef(
+    name: claimBindFunc,
+    params: @[IRFuncParam(name: "x", ty: irTypeBitVec64())],
+    retType: irTypeBitVec64(),
+    body: x,
+    isRecursive: false,
+    preConditions: @[],
+    postConditions: @[irGe(x, irLit(0))])
+
+proc claimBindEvidence(leanSource: string): CanonicalLeanEvidence =
+  let receiptRes = canonicalLeanKernelCheck(leanSource)
+  check receiptRes.isOk()
+  let receipt = receiptRes.get()
+  let kaaRes = bindReceipt(receipt)
+  check kaaRes.isOk()
+  let cleRes = newCanonicalLeanEvidence(
+    obligationId = "obl:claim-bind-probe",
+    proposition = "True",
+    leanSource = leanSource,
+    kaa = kaaRes.get(),
+    toolchainFingerprint = receipt.receiptToolchainFingerprint,
+    executionContractDigest = sha256Hex("claim-bind-probe-exec"))
+  check cleRes.isOk()
+  cleRes.get()
+
+proc claimBindProvedClaim(fd: IRFuncDef): VerifiedClaim =
+  let bundle = captureEvidence(fd, soCanonicalDerived, "v1")
+  let ctx = ClaimContext(
+    subjectId: fd.name,
+    sourceIdentity: "",
+    specification: bundle.specificationArtifact,
+    semanticProfileId: SemanticProfileV1Hash,
+    obligationGenerated: fd.postConditions.len > 0,
+    supported: true,
+    dependenciesSatisfied: true,
+    proofSignal: psKernelAccepted,
+    evidenceBundle: bundle,
+    policyId: "apV1")
+  deriveClaim(ctx, apV1)
+
+proc claimBindCached(): CachedPayload =
+  let nodeIdStr = claimBindModule & "::" & claimBindFunc
+  CachedPayload(
+    nodeId: sorterNodeId(nodeIdStr), nodeIdStr: nodeIdStr,
+    uapReq: UniversalPipelineRequest(
+      language: "nim", modulePath: claimBindModule,
+      functionName: claimBindFunc, sourceCode: claimBindSource,
+      isKernel: true),
+    nodeTf: "fingerprint-claim-bind", cacheHit: false, blocked: false,
+    verified: false, summary: default(FunctionVerificationSummary),
+    uapOutput: default(UniversalPipelineResult),
+    sieveProbability: 0.0, nestingDepth: 0,
+    refactorTrigger: RefactorTask(), hasRefactorTrigger: false,
+    preSieveDecision: psndProceed)
+
+suite "VS-1.3 claim-bound certificate binding":
+  test "canonical kernel evidence attaches the clProved claim to the certificate":
+    let leanSource = "theorem claimBindProbeKernel : True := trivial\n"
+    let evidence = claimBindEvidence(leanSource)
+    let fd = claimBindFuncDef()
+    let claim = claimBindProvedClaim(fd)
+    check claim.outcome == clProved
+    check claim.assurance.kernelChecking
+    let nodeIdStr = claimBindModule & "::" & claimBindFunc
+    var irMap = initTable[string, IrPipelineResult]()
+    irMap[claimBindFunc] = IrPipelineResult(
+      funcName: claimBindFunc,
+      modulePath: claimBindModule,
+      irDigest: "ir-digest-claim-bind",
+      smtScript: "(set-logic QF_BV)\n(check-sat)\n",
+      leanSource: evidence.cleLeanSource,
+      crossValidation: CrossValidationResult(consistent: false),
+      z3Sat: true,
+      success: true,
+      verification: deriveVerdict(vsProved, rkNone, tkCompleted, smBMC, pkDual, psBounded),
+      provenance: vpDual,
+      backend: vbCanonicalChc,
+      actualBackend: vbCanonicalChc,
+      fallbackOccurred: false,
+      fallbackReason: "",
+      requestedBackend: vbCanonicalChc,
+      selectedBackend: vbCanonicalChc,
+      complexity: 2.0,
+      obligationVerdict: generatedObligationVerdict(1),
+      verifiedClaim: some(claim),
+      evidence: some(evidence))
+    var budget = initProofBudget()
+    let matchingReq = initOrchestrationProofRequest(
+      sorterNodeId(nodeIdStr), "src", 100, 70)
+    var budgeted = stage2Budget(claimBindCached(), budget, matchingReq, irMap)
+    check budgeted.verified
+    check budgeted.evidence.isSome
+    check budgeted.verifiedClaim.isSome
+    check budgeted.verifiedClaim.get().claimId == claim.claimId
+    let proven = stage3Proof(move(budgeted), getTempDir())
+    check proven.verified
+    check proven.report.status == orchestrationVerified
+    check proven.certInput.verifiedClaim.isSome
+    check proven.certInput.verifiedClaim.get().claimId == claim.claimId
+    let tmp = getTempDir() / ("axiom_claim_bind_" & $getCurrentProcessId())
+    if dirExists(tmp):
+      removeDir(tmp)
+    createDir(tmp)
+    let stateDir = tmp / "state"
+    let prevState = getEnv("AXIOM_STATE_DIR", "")
+    putEnv("AXIOM_STATE_DIR", stateDir)
+    try:
+      var logLines: seq[string] = @[]
+      let ci = proven.certInput
+      let ok = writeCertificateFromUapResult(
+        tmp, ci.modulePath, ci.functionName, ci.sourceCode,
+        ci.kernelVerified, ci.smtlib2, ci.solverStatus, logLines,
+        ci.vacuityProven, irHash = ci.irHash,
+        leanProposition = ci.leanProposition,
+        verifiedClaim = ci.verifiedClaim,
+        semanticProfileId = ci.verifiedClaim.get().semanticProfileId,
+        obligationVerdict = ci.obligationVerdict,
+        evidence = ci.evidence)
+      check ok
+      let certPath = tmp / (ci.irHash & ".json")
+      check fileExists(certPath)
+      let cert = parseJson(readFile(certPath))
+      check cert["status"].getStr == "certGreen"
+      check cert["reason"].getStr == "claim-derived-evidence-corrected"
+      check cert["claimBindingContract"].getStr == "claim-v1"
+      check cert["claimId"].getStr == claim.claimId
+      check cert["specificationId"].getStr == claim.specificationId
+      check cert["policyId"].getStr == claim.policyId
+      check cert["subjectCommit"].getStr == ""
+      check cert["kernel"].getBool == true
+      check cert["verificationTier"].getStr == "dual-verified"
+      check cert["schemaVersion"].getStr == "axiom.certificate.v3"
+      check v3IdentityFromJson(cert) == cert["identityDigest"].getStr
+      check verifyCertificateAttestation(cert).ok
+      check statusConsistentWithEvidence(cert)
+      check isPromotionAllowedStatus(cert["status"].getStr)
+      createDir(tmp / "src")
+      writeFile(tmp / claimBindModule, claimBindSource)
+      let closure = verifyCertificateClosure(
+        certPath, tmp, requireJournal = false)
+      check closure.status == ccsPass
+    finally:
+      if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState)
+      else: delEnv("AXIOM_STATE_DIR")
+      try:
+        removeDir(tmp)
+      except OSError as e:
+        stderr.writeLine("claim bind temp cleanup skipped: " & e.msg)
+
+  test "a solver-style clProved claim without canonical evidence is not attached":
+    let claim = claimBindProvedClaim(claimBindFuncDef())
+    var ir = fixtureIrResult()
+    ir.verifiedClaim = some(claim)
+    var irMap = initTable[string, IrPipelineResult]()
+    irMap[testFunc] = ir
+    var budget = initProofBudget()
+    let matchingReq = initOrchestrationProofRequest(
+      sorterNodeId(testModule & "::" & testFunc), "src", 100, 70)
+    var budgeted = stage2Budget(fixtureCached(), budget, matchingReq, irMap)
+    check budgeted.verified
+    check budgeted.evidence.isNone
+    check budgeted.verifiedClaim.isNone
+    let proven = stage3Proof(move(budgeted), getTempDir())
+    check proven.certInput.verifiedClaim.isNone

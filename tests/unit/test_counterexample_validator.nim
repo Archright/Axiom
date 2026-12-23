@@ -1,4 +1,4 @@
-import std/[unittest, options, tables, strutils, os, osproc, tempfiles, sequtils]
+import std/[unittest, options, tables, strutils, os, osproc, tempfiles, sequtils, algorithm, json]
 import core/crypto/hash_kernel
 import core/trusted/verification_model_types
 import core/trusted/axiom_ir_helpers
@@ -848,3 +848,387 @@ suite "Call-sequence witness extension and ticket-shaped adapter":
       if line.startsWith("witness.call="):
         rustCall[i] = "witness.call=ticket_accept(sigA=r1, sigB=r0)"
     check propositionDisprovedPayloadProblem(rustCall).contains("final step call")
+
+# ---------------------------------------------------------------------------
+# nim-libp2p Kademlia ticket-wait signing-input truncation lane
+# (config/spec/nim_libp2p_ticket_wait_truncation.json,
+#  docs/spec/nim_libp2p_ticket_wait_truncation_contract.md)
+# ---------------------------------------------------------------------------
+
+import cli/axiom_engine
+import cli/external_subject_registry
+import core/results as axResults
+import core/utils/repo_root
+import core/trusted/specification_artifact
+import core/trusted/claim_authority
+import core/trusted/ir_to_smt
+import verification/obligation/canonical_verification
+import infrastructure/external_ir_materializer
+import verification/symbolic_test_synth
+import core/trusted/axiom_pragmas
+
+const TicketWaitSubjectBytes* =
+  "import results, chronos\n" &
+  "\n" &
+  "type Ticket* = object\n" &
+  "  advertisement*: Opt[seq[byte]]\n" &
+  "  tInit*: Opt[int64]\n" &
+  "  tMod*: Opt[int64]\n" &
+  "  tWaitFor*: Opt[Duration]\n" &
+  "\n" &
+  "proc toBytes*(ticket: Ticket): seq[byte] =\n" &
+  "  let ad = ticket.advertisement.get(@[])\n" &
+  "  var buf: seq[byte]\n" &
+  "  for ch in \"logos-service-discovery-ticket-v1\":\n" &
+  "    buf.add(byte(ch))\n" &
+  "  for sh in [56, 48, 40, 32, 24, 16, 8, 0]:\n" &
+  "    buf.add(byte((ticket.tInit.get(0).uint64 shr sh) and 0xff))\n" &
+  "  for sh in [56, 48, 40, 32, 24, 16, 8, 0]:\n" &
+  "    buf.add(byte((ticket.tMod.get(0).uint64 shr sh) and 0xff))\n" &
+  "  let wSecs = ticket.tWaitFor.get(ZeroDuration).seconds\n" &
+  "  let wait32 = uint32(wSecs and 0xffffffff'i64)\n" &
+  "  for sh in [24, 16, 8, 0]:\n" &
+  "    buf.add(byte((wait32 shr sh) and 0xff))\n" &
+  "  buf\n"
+
+# A tiny self-contained dependency shell for the synthetic replay fixture: the
+# stamped harness template imports `chronos, results` (what the real
+# protobuf.nim's public surface needs to build a Ticket value).
+const TicketWaitSyntheticResults* =
+  "type Opt*[T] = object\n" &
+  "  has: bool\n" &
+  "  val: T\n" &
+  "\n" &
+  "proc some*[T](O: type Opt, v: T): Opt[T] =\n" &
+  "  Opt[T](has: true, val: v)\n" &
+  "\n" &
+  "proc get*[T](o: Opt[T], default: T): T =\n" &
+  "  if o.has: o.val else: default\n"
+
+const TicketWaitSyntheticChronos* =
+  "type Duration* = object\n" &
+  "  ns: int64\n" &
+  "\n" &
+  "const ZeroDuration* = Duration(ns: 0)\n" &
+  "proc seconds*(v: int64): Duration =\n" &
+  "  Duration(ns: v * 1_000_000_000'i64)\n" &
+  "proc seconds*(d: Duration): int64 =\n" &
+  "  d.ns div 1_000_000_000'i64\n"
+
+proc committedTicketWaitOverlayNode(): JsonNode =
+  parseJson(readFile(repoRootConst() / "config" / "spec" /
+                     "nim_libp2p_ticket_wait_truncation.json"))
+
+proc ticketWaitFixtureResolver(root: string): ModuleContentResolver =
+  result = proc(modulePath: string): Option[string] {.raises: [].} =
+    try:
+      some(readFile(root / modulePath))
+    except CatchableError:
+      none(string)
+
+proc writeTicketWaitSubject(dirName: string; withResultsShell: bool): string =
+  ## A git-backed synthetic subject carrying the same module path as the
+  ## overlay pin; the module's toBytes applies the 32-bit truncation.
+  let root = getTempDir() / dirName
+  removeDir(root)
+  createDir(root / "libp2p" / "protocols" / "kademlia")
+  writeFile(root / "libp2p" / "protocols" / "kademlia" / "protobuf.nim",
+    TicketWaitSubjectBytes)
+  if withResultsShell:
+    writeFile(root / "results.nim", TicketWaitSyntheticResults)
+    writeFile(root / "chronos.nim", TicketWaitSyntheticChronos)
+  discard execCmdEx("git -C \"" & root & "\" init -q",
+                    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root & "\" add -A",
+                    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root &
+    "\" -c user.name=ax -c user.email=ax@test commit -q -m init",
+    options = {poStdErrToStdOut, poUsePath})
+  root
+
+let ticketWaitCensus: Option[ExternalCandidateCensus] = block:
+  let root = getTempDir() / "ax_ticket_wait_synth_root"
+  removeDir(root)
+  createDir(root / "libp2p" / "protocols" / "kademlia")
+  writeFile(root / "libp2p" / "protocols" / "kademlia" / "protobuf.nim",
+    TicketWaitSubjectBytes)
+  var census = ExternalCandidateCensus()
+  let domainRes = loadNimLibp2pTicketWaitOverlayDomain()
+  if axResults.isErr(domainRes):
+    none(ExternalCandidateCensus)
+  else:
+    let synth = synthesizeNimLibp2pTicketWaitCandidate(
+      "toBytes", domainRes.get().modulePath,
+      ticketWaitFixtureResolver(root), domainRes.get(), census)
+    if axResults.isErr(synth): none(ExternalCandidateCensus)
+    else: some(census)
+
+proc ticketWaitCarrier(census: ExternalCandidateCensus; name: string): ExternalIrEntry =
+  for e in census.eligible:
+    if e.funcDef.name == name:
+      return e
+  ExternalIrEntry(funcDef: IRFuncDef(name: "<missing>"))
+
+proc ticketWaitModelRaw(w: int64): string =
+  "sat\n(define-fun w () (_ BitVec 64) #x" & toHex(w, 16) & ")\n"
+
+suite "ticket-wait lane -- overlay validation (soExplicit, fail-closed)":
+
+  test "the committed overlay loads and pins the adopted domain, models, and laws":
+    let loaded = loadNimLibp2pTicketWaitOverlayDomain()
+    check axResults.isOk(loaded)
+    let domain = loaded.get()
+    check domain.modulePath == "libp2p/protocols/kademlia/protobuf.nim"
+    check domain.symbols == @["toBytes"]
+    check domain.importModule == "libp2p/protocols/kademlia/protobuf"
+    check domain.subjectBlobSha256 ==
+      "7c1b88438bc7d1dd7fa6eedff3957961f4c61e45c57fb0d4770f0ced33b7e9b6"
+    check domain.domainVar == "w"
+    check domain.domainLower == 4294967296'i64
+    check domain.domainBound == 4294967297'i64
+    check domain.ruleId == "external:libp2p/kademlia/ticket-wait-signing-law"
+    # defect model: the truncation restricted to the wrap window (w - 2^32)
+    check domain.defectModel.kind == irBinOp
+    check domain.defectModel.binOp == boSub
+    check domain.defectModel.binLhs.kind == irVar
+    check domain.defectModel.binLhs.varName == "w"
+    check domain.defectModel.binRhs.litVal == 4294967296'i64
+    check domain.defectLaw.kind == irVar and domain.defectLaw.varName == "w"
+    # control model and law are the adopted law (w == w)
+    check domain.controlModel.kind == irVar and domain.controlModel.varName == "w"
+    check domain.controlLaw.kind == irVar and domain.controlLaw.varName == "w"
+    check domain.defectGroundingSymbol == "toBytes"
+    check domain.controlGroundingSymbol == "toBytes"
+    check domain.defectGroundingLines == "177-187"
+    check domain.controlGroundingLines == "177-187"
+
+  test "the committed overlay is an authorized soExplicit spec with the law as data":
+    let specRes = explicitSpecFromOverlay(committedTicketWaitOverlayNode())
+    check axResults.isOk(specRes)
+    let spec = specRes.get()
+    check spec.origin == soExplicit
+    check isAuthorizedForVerification(spec.origin)
+    check spec.canonicalSpecIR.len == 6
+    check spec.canonicalSpecIR.contains("ticketWaitLaw(w) == w")
+    check spec.canonicalSpecIR.contains(
+      "ticketWaitSigningTruncated(w) == (w - 4294967296)")
+    check spec.canonicalSpecIR.contains("ticketWaitLawControl(w) == w")
+    check spec.canonicalSpecIR.contains("ticketWaitSigningControl(w) == w")
+
+  test "fail-closed: wrong clause count is rejected":
+    var node = committedTicketWaitOverlayNode()
+    node["canonicalSpecIR"].elems.delete(3)
+    check axResults.isErr(validateNimLibp2pTicketWaitOverlayNode(node))
+    node = committedTicketWaitOverlayNode()
+    node["canonicalSpecIR"].elems.add(%"ticketWaitExtra(w) == w")
+    check axResults.isErr(validateNimLibp2pTicketWaitOverlayNode(node))
+
+  test "fail-closed: a body outside the closed grammar is rejected":
+    var node = committedTicketWaitOverlayNode()
+    node["canonicalSpecIR"].elems[3] =
+      %"ticketWaitSigningTruncated(w) == (w * 2)"
+    let res = validateNimLibp2pTicketWaitOverlayNode(node)
+    check axResults.isErr(res)
+    check res.error.contains("closed grammar")
+
+  test "fail-closed: wrong carrier names are rejected":
+    var node = committedTicketWaitOverlayNode()
+    node["carriers"][0]["name"] = %"svSliceLenActual"
+    let res = validateNimLibp2pTicketWaitOverlayNode(node)
+    check axResults.isErr(res)
+    check res.error.contains("must be named")
+
+  test "fail-closed: a wrong domain variable or reversed domain is rejected":
+    var node = committedTicketWaitOverlayNode()
+    node["canonicalSpecIR"].elems[0] = %"4294967296 <= x"
+    check axResults.isErr(validateNimLibp2pTicketWaitOverlayNode(node))
+    node = committedTicketWaitOverlayNode()
+    node["canonicalSpecIR"].elems[0] = %"5 <= w"
+    node["canonicalSpecIR"].elems[1] = %"w <= 1"
+    check axResults.isErr(validateNimLibp2pTicketWaitOverlayNode(node))
+
+  test "fail-closed: non-explicit origin, missing fields and bad pins are rejected":
+    var node = committedTicketWaitOverlayNode()
+    node["specOrigin"] = %"soMined"
+    check axResults.isErr(validateNimLibp2pTicketWaitOverlayNode(node))
+    node = committedTicketWaitOverlayNode()
+    delete(node["claimOwnership"], "provenance")
+    check axResults.isErr(validateNimLibp2pTicketWaitOverlayNode(node))
+    node = committedTicketWaitOverlayNode()
+    node["subject"]["blobSha256"] = %"7c1b8843"
+    check axResults.isErr(validateNimLibp2pTicketWaitOverlayNode(node))
+    check axResults.isErr(validateNimLibp2pTicketWaitOverlayNode(nil))
+
+  test "overlayDeclares and routing govern only the pinned module and carriers":
+    let domain = loadNimLibp2pTicketWaitOverlayDomain().get()
+    let modPath = "libp2p/protocols/kademlia/protobuf.nim"
+    check overlayDeclaresLibp2pTicketWaitSubject(domain, "toBytes", modPath)
+    check overlayDeclaresLibp2pTicketWaitSubject(domain,
+      TicketWaitDefectCarrierName, modPath)
+    check overlayDeclaresLibp2pTicketWaitSubject(domain,
+      TicketWaitControlCarrierName, modPath)
+    check not overlayDeclaresLibp2pTicketWaitSubject(domain, "sign", modPath)
+    check not overlayDeclaresLibp2pTicketWaitSubject(domain, "toBytes",
+      "libp2p/utils/bytesview.nim")
+    block:
+      let (routed, fn, module) = libp2pTicketWaitCarrierTargetRouting(
+        modPath & "::" & TicketWaitDefectCarrierName, domain)
+      check routed
+      check fn == TicketWaitDefectCarrierName
+      check module == modPath
+    block:
+      let (routed, fn, module) = libp2pTicketWaitCarrierTargetRouting(
+        TicketWaitControlCarrierName, domain)
+      check routed
+      check fn == TicketWaitControlCarrierName
+      check module == modPath
+    check libp2pTicketWaitCarrierTargetRouting(
+      "libp2p/utils/bytesview.nim::toOpenArray", domain).routed == false
+    check libp2pTicketWaitCarrierTargetRouting("ticketWaitUnknown",
+      domain).routed == false
+
+  test "the subject pin verifies bytes and fails closed on mismatch / is inert when absent":
+    let domain = loadNimLibp2pTicketWaitOverlayDomain().get()
+    let root = getTempDir() / "ax_ticket_wait_pin_root"
+    removeDir(root)
+    createDir(root / "libp2p" / "protocols" / "kademlia")
+    writeFile(root / "libp2p" / "protocols" / "kademlia" / "protobuf.nim",
+      TicketWaitSubjectBytes)
+    let mismatch = verifyLibp2pTicketWaitSubjectPin(domain, root)
+    check axResults.isErr(mismatch)
+    check mismatch.error.contains("blob mismatch")
+    let absent = verifyLibp2pTicketWaitSubjectPin(domain,
+      getTempDir() / "ax_ticket_wait_pin_absent_root")
+    check axResults.isOk(absent)
+    check absent.get == false
+
+  test "the registry entry loads with the ticket-wait envelope and an adapter":
+    let regRes = loadExternalSubjectRegistry(
+      specDir = repoRootConst() / "config" / "spec")
+    check axResults.isOk(regRes)
+    var entry: Option[RegistryEntry] = none(RegistryEntry)
+    for e in regRes.get().entries:
+      if e.specRelPath == ticketWaitRegistryEntryRelPath:
+        entry = some(e)
+    check entry.isSome
+    let e = entry.get()
+    check e.specId == "SPEC-LIBP2P-TICKET-WAIT"
+    check e.capability == capTicketWait
+    check e.presence == ppOptional
+    check e.precedence == 80
+    check e.governedModule == "libp2p/protocols/kademlia/protobuf.nim"
+    check e.governedSymbols == @["toBytes"]
+    check e.replay.isSome
+    check e.replay.get().templateId == "ticket-wait-v1"
+    check e.replay.get().importModule == "libp2p/protocols/kademlia/protobuf"
+    check e.replay.get().observation == obsSingleCallInt
+    check e.replay.get().slots == @["<module>", "<lit>"]
+    let adapter = capabilityAdapterFor(e)
+    check adapter.isSome
+    check adapter.get().capability == capTicketWait
+    let tplRes = replayTemplate("ticket-wait-v1")
+    check axResults.isOk(tplRes)
+    let tpl = tplRes.get
+    check tpl.startsWith("import " & ReplayModulePlaceholder & "\n")
+    check tpl.count(ReplayModulePlaceholder) == 1
+    check tpl.count(ReplayValuePlaceholder) == 1
+    check tpl.contains("toBytes(axTicketWait) == toBytes(axTicketResidue)")
+    check tpl.contains(ReplayBeginMarker)
+    check tpl.contains(ReplayEndMarker)
+
+suite "ticket-wait lane -- constructed carriers, differential, replay":
+
+  let census = ticketWaitCensus
+
+  test "both carriers are recorded, and the eligible pair rides the census":
+    check census.isSome
+    let c = census.get
+    check c.records.len == 2
+    let names = c.records.mapIt(it.functionName).sorted
+    check names == @[TicketWaitControlCarrierName, TicketWaitDefectCarrierName]
+    check c.eligible.len == 2
+
+  test "the defect carrier is wave-faced under the examined symbol":
+    let defect = census.get.eligible.filterIt(it.entry.name == "toBytes")
+    check defect.len == 1
+    check defect[0].funcDef.name == TicketWaitDefectCarrierName
+
+  test "defect body is w - 4294967296, control body is w, preconditions bind the domain":
+    let defectFd = census.get.ticketWaitCarrier(TicketWaitDefectCarrierName).funcDef
+    check defectFd.name == TicketWaitDefectCarrierName
+    check defectFd.params.len == 1
+    check defectFd.params[0].name == "w"
+    check defectFd.body.kind == irBinOp
+    check defectFd.body.binOp == boSub
+    check defectFd.body.binLhs.kind == irVar and defectFd.body.binLhs.varName == "w"
+    check defectFd.body.binRhs.kind == irLit
+    check defectFd.body.binRhs.litVal == 4294967296'i64
+    check defectFd.preConditions.len == 2
+    check defectFd.preConditions[0].binOp == boGe
+    check defectFd.preConditions[0].binRhs.litVal == 4294967296'i64
+    check defectFd.preConditions[1].binOp == boLe
+    check defectFd.preConditions[1].binRhs.litVal == 4294967297'i64
+    let controlFd = census.get.ticketWaitCarrier(TicketWaitControlCarrierName).funcDef
+    check controlFd.body.kind == irVar and controlFd.body.varName == "w"
+    # claim: model == law, beta-spliced with exactly one result occurrence
+    check defectFd.postConditions.len == 1
+    let post = defectFd.postConditions[0]
+    check post.kind == irBinOp and post.binOp == boEq
+    check "result:" notin $post
+    check post.binRhs.kind == irVar and post.binRhs.varName == "w"
+    check post.binLhs.kind == irBinOp and post.binLhs.binOp == boSub
+    let controlPost = controlFd.postConditions[0]
+    check controlPost.binLhs.kind == irVar and controlPost.binLhs.varName == "w"
+    check controlPost.binRhs.kind == irVar and controlPost.binRhs.varName == "w"
+
+  test "the stamped harness names the subject module and the model slot":
+    let defect = census.get.ticketWaitCarrier(TicketWaitDefectCarrierName)
+    let tpl = defect.parseBound.replayHarnessTemplate
+    check tpl.len > 0
+    check tpl.contains("import libp2p/protocols/kademlia/protobuf")
+    check tpl.contains("AXIOM_REPLAY_BEGIN")
+    check tpl.contains("AXIOM_REPLAY_END")
+    check tpl.contains("<module>") == false
+    check tpl.count("<lit>") == 1
+
+  test "solver: the defect obligation is SAT in-domain, control is UNSAT":
+    let defectFd = census.get.ticketWaitCarrier(TicketWaitDefectCarrierName).funcDef
+    let controlFd = census.get.ticketWaitCarrier(TicketWaitControlCarrierName).funcDef
+    let adapter = newSolverAdapter(z3Path = "z3", timeoutMs = 5000)
+    let defectScript = irToSmtScript(defectFd)
+    check defectScript.len > 0
+    check defectScript.contains("(bvsub w #x0000000100000000)")
+    let defectOutcome = adapter.solve(defectScript)
+    check defectOutcome.status == sosSat
+    var boundW = false
+    for b in defectOutcome.modelBindings:
+      if b.name == "w":
+        boundW = true
+        let val = parseConcreteLiteral(bindingToNimLiteral(b, bv64))
+        check val.isSome
+        let isInDomain = val.get.i == 4294967296'i64 or val.get.i == 4294967297'i64
+        check isInDomain
+    check boundW
+    let controlScript = irToSmtScript(controlFd)
+    check controlScript.len > 0
+    let controlOutcome = adapter.solve(controlScript)
+    check controlOutcome.status == sosUnsat
+
+  test "replay on a synthetic truncating subject: defect reproduced (rvAgree)":
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_ticket_wait_state")
+    let root = writeTicketWaitSubject("ax_ticket_wait_replay_trunc", true)
+    let defect = census.get.ticketWaitCarrier(TicketWaitDefectCarrierName)
+    # The synthetic tree names `results` (one of the subject dep packages), so
+    # the replay's dep resolution takes the explicit override: the synthetic
+    # root itself supplies the minimal `results` / `chronos` shells the
+    # stamped harness imports (the real nim-libp2p dependency stack is not
+    # needed for this fixture).
+    putEnv(ReplayDepPathsEnvVar, root)
+    let replay = replayConfirmedDisproof(root,
+      "libp2p/protocols/kademlia/protobuf.nim", defect.funcDef,
+      ticketWaitModelRaw(4294967296'i64), defect.parseBound)
+    delEnv(ReplayDepPathsEnvVar)
+    check replay.agreed
+    check replay.diagnostics.len == 0
+    check replay.payload.anyIt(it == "input.w=4294967296")
+    check replay.payload.anyIt(it == "replay.verdict=rvAgree")

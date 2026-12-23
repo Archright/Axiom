@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "086e6c94a96918a8d7a1e5596233023c743c5422"
+      "sha": "c0b09798cd50b23a8633cd286f60626934c5c9bc"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c798508a7745271158ff3a7565cb39555650cfc9"
+      "sha": "6768b473dc3fcf1e7fb83b15c82611967fff58e5"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -159,7 +159,7 @@
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e8b58e020d22c090d4e9fd531e17ed9792a92b50"
+      "sha": "6daa2b3ccdd05721abc2145cb71a8f658c85fa07"
     },
     "src/cli/frontier_selection.nim": {
       "mode": "100644",
@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "eeec8c000afeec19556c095eb794ac540a767932"
+      "sha": "86279e2baf2db77a7c54105d4ea09dd9daeba106"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -3499,12 +3499,12 @@
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d843ead459c8fd3ea0835e75de5128b8a965e118"
+      "sha": "29b6d3577f99c81f4c9c421394530de7207783c8"
     },
     "src/verification/batch_uap/loop_driver.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "61828aaa6fc55ac1e1a2892d81b9237804a12441"
+      "sha": "b58ff00b040ad5c1c170fe966da71119da997653"
     },
     "src/verification/batch_uap/loop_topology.nim": {
       "mode": "100644",
@@ -3539,7 +3539,7 @@
     "src/verification/batch_uap/stages.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bb55ff0c9487bbee0819629a0e0d5d4ada7324ba"
+      "sha": "fd2435b3f5cab09b3ccb7588617bb15a088a99a6"
     },
     "src/verification/batch_uap/unsat_core_cache.nim": {
       "mode": "100644",
