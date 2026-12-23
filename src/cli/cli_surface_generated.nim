@@ -82,6 +82,10 @@ proc parseAxProveFlags*(args: seq[string]): Result[AxProveFlags, string] {.raise
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --proposals")
       result.value.proposals = args[i + 1]
       i += 2
+    elif flag == apCapsuleOut:
+      if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --capsule-out")
+      result.value.capsuleOut = args[i + 1]
+      i += 2
     elif flag == apFresh:
       result.value.fresh = true
       inc i
@@ -112,6 +116,7 @@ proc axProveFlagsHelp*(): string {.raises: [].} =
   result &= "  --backend                string parameter\n"
   result &= "  --features               string parameter\n"
   result &= "  --proposals              string parameter\n"
+  result &= "  --capsule-out            string parameter\n"
   result &= "  --fresh                  bool parameter\n"
   result &= "  --run-id                 string parameter\n"
   result &= "  --run-attempt            string parameter\n"
