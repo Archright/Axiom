@@ -20,9 +20,10 @@ canonical `VfsHandle` declaration, and rotation allowlist PR #1504 added
 
 ## Measured population and changes
 
-The batch starts from the batch28 baseline of 37 anchors and 34 identities
-(with 27 warnings and 10 errors) after the normal repayment PR. It resolves the
-remaining 11 anchors across 8 identities (7 warnings and 4 errors):
+The batch starts from the post-batch28 baseline of 37 anchors and 34
+identities. After the companion normal repayment PR (ADR-0116) lands, the
+baseline is 11 anchors and 8 identities (7 warnings and 4 errors); this closure
+batch resolves those remaining 11 anchors across 8 identities:
 
 1. `solid-ocp` (7 warning identities resolved):
    - Converts the dispatch `case` statements to equivalent ordered conditionals
@@ -36,7 +37,9 @@ remaining 11 anchors across 8 identities (7 warnings and 4 errors):
    - Branch predicates, returned values, comment/string handling, signal names,
      telemetry counters, state-specific allow/deny decisions, diagnostics, and
      exit codes are unchanged. Every enum state remains covered by the same
-     decision order.
+     decision order. `isResolutionCommand` assigns `result` in each branch so
+     the converted conditional keeps a single return and does not add a
+     decision-binding violation.
 2. `safety-forbidden-patterns` (4 error anchors, 1 identity resolved):
    - Converts the four text includes in `src/core/trusted/axiom_pragmas.nim`
      into imports and re-exports of the four existing closure-member modules
@@ -71,11 +74,14 @@ remaining 11 anchors across 8 identities (7 warnings and 4 errors):
 
 ## Verification
 
-- `./bin/nimtry src/ --diff-baseline`: before the baseline update New 0,
-  Worsened 0, Improved 0, Resolved 8, Stable 26; after the baseline update the
-  zero state is proven with no drift.
+- `./bin/nimtry src/ --diff-baseline`: after merging the normal repayment PR,
+  before the baseline update New 0, Worsened 0, Improved 0, Resolved 8,
+  Stable 0; after the baseline update New 0, Worsened 0, Improved 0,
+  Resolved 0, Stable 0.
 - `./bin/nimtry src/`: 0 violations.
 - `make nimtry-baseline-check`: OK, zero state proven, version 3.
+- `./bin/decision_binding_checker`: PASS (252 files / 630 reasons, within the
+  252 / 673 baseline).
 - `nim check`: PASS on every edited module and on the root pragma module and
   representative consumers.
 - `tests/unit/axiom_pragmas_test.nim`,

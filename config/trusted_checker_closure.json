@@ -3134,7 +3134,7 @@
     "src/gate/utils/git_state.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "41fcbaec9a807e16b853a6a724033017d9900dd3"
+      "sha": "b7772991620f2644673a01490df85b07acf13a05"
     },
     "src/gate/utils/git_wrapper.nim": {
       "mode": "100644",
