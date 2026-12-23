@@ -1086,7 +1086,24 @@ const
     # companion). The single remaining companion is the precompile feature
     # test that pins the predicate and topology projection. Enumeration only --
     # no globs (A4 rule). Authority: ADR-0025 Amendment A35.
-    "tests/gateway/precompile_gates_feature_test.nim"]
+    "tests/gateway/precompile_gates_feature_test.nim",
+    # Amendment A36 (2026-12-23, ticket wait-truncation lane - #1163 F-9b4fa2ba):
+    # the rotation subject edits the trusted-closure members
+    # src/cli/axiom_engine.nim (new constructed-IR ticket-wait lane, adapter and
+    # replay template registration) and src/cli/external_subject_registry.nim
+    # (new ticket-wait capability tag and replay-template stamping). Already
+    # admitted: those closure members, the closure pin and this closure
+    # document, docs/adr/** (RotationAdrGlob), the A6 generated type registry,
+    # tests/unit/test_lane_dispatch_equipped.nim, tests/unit/test_cert_writer_v3.nim,
+    # tests/unit/test_counterexample_validator.nim and tests/cli/test_merge_cli.nim
+    # (A2 companions). The paths below are the exact remaining companions: the
+    # new committed overlay document, the lane contract document, the catalog
+    # count update in the existing registry test, and any new lane test file.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A36.
+    "config/spec/nim_libp2p_ticket_wait_truncation.json",
+    "docs/spec/nim_libp2p_ticket_wait_truncation_contract.md",
+    "tests/unit/test_external_subject_registry.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

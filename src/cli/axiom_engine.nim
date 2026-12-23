@@ -2718,6 +2718,248 @@ proc verifyLibp2pBytesviewSubjectPin*(domain: NimLibp2pBytesviewSliceDomain;
   verifySubjectBlobPin("bytesview slice", domain.modulePath,
     domain.subjectBlobSha256, subjectRoot)
 
+# ---------------------------------------------------------------------------
+# nim-libp2p Kademlia ticket-wait signing-input truncation binding overlay
+# (docs/spec/nim_libp2p_ticket_wait_truncation_contract.md)
+# ---------------------------------------------------------------------------
+# Second arithmetic-law-shape lane: same authority pattern as the bytesview
+# slice overlay (the claim over the READ-ONLY subject lives only in this
+# repo's config/spec, is pinned to soExplicit by explicitSpecFromOverlay, and
+# any present-but-parse/shape failure blocks `ax prove` fail-closed).
+#
+# The adopted law: the signing input for a ticket's wait duration must
+# distinguish semantic wait values -- ticketWait(w) == w. The constructed
+# defect model (protobuf.nim:186: toBytesBE(...seconds.uint32)) is the 32-bit
+# truncation, expressed in the CLOSED arithmetic body grammar as
+# w - 4294967296 over the single wrap window 4294967296 <= w <= 4294967297.
+# The carriers are CONSTRUCTED IR; the overlay states the LAW as DATA
+# (canonicalSpecIR names one law symbol per carrier and states its body), so
+# the engine hardcodes no law content -- only the carrier/law NAMES.
+
+proc nimLibp2pTicketWaitOverlayPath*(): Result[string, string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Axiom-owned overlay path (Zero-Footprint; runtime root resolution --
+  ## `resolveExternalSubjectSpecDir`: AXIOM_ROOT first, else the strict
+  ## anchor walk from the binary location). A tree-external anchor miss is a
+  ## catalog read failure, fail-closed (Q-013).
+  let dirRes = resolveExternalSubjectSpecDir()
+  if dirRes.isErr():
+    return err(dirRes.error)
+  ok(dirRes.get / "nim_libp2p_ticket_wait_truncation.json")
+
+const TicketWaitDefectCarrierName* = "ticketWaitSigningTruncated"
+  ## Name of the synthesized DEFECT carrier -- the model of the wait seconds
+  ## truncated to 32 bits (overlay canonicalSpecIR). SAT expected: the model
+  ## violates the adopted law for every w in the domain.
+
+const TicketWaitControlCarrierName* = "ticketWaitSigningControl"
+  ## Name of the synthesized CONTROL carrier -- the adopted law restated as
+  ## the control model. UNSAT expected: it agrees with the adopted law for
+  ## every w in the domain. A control SAT would indict the spec injection.
+
+const TicketWaitDefectLawName* = "ticketWaitLaw"
+  ## Name of the ADOPTED LAW symbol of the defect carrier -- the signing input
+  ## distinguishes the semantic wait value. The law's BODY is data (stated in
+  ## the overlay); only its NAME is a binding identity.
+
+const TicketWaitControlLawName* = "ticketWaitLawControl"
+  ## Name of the ADOPTED LAW symbol of the control carrier. The law's BODY is
+  ## data; only its NAME is a binding identity.
+
+const TicketWaitReplayTemplateId* = "ticket-wait-v1"
+  ## The ticket-wait replay harness (contract Sec.4), named by its
+  ## closed-template-registry key: the template BODY lives only in the
+  ## engine-owned registry (`external_subject_registry.replayTemplate`, body
+  ## `replayTemplateTicketWaitV1`); spec text never travels in JSON. <module>
+  ## is fixed by the overlay pin at synthesis; <lit> renders the solver's
+  ## model value of w at replay time.
+
+type
+  NimLibp2pTicketWaitDomain* = object
+    ## The synthesis-relevant projection of the ticket-wait overlay: which
+    ## module and symbols it governs, the adopted wait domain (bounds), the
+    ## two carrier MODELS and the two adopted LAW sides (all parsed
+    ## mechanically from the overlay's canonicalSpecIR -- no subject names and
+    ## no law content are hardcoded in the engine), the subject blob digest
+    ## the pin is verified against, and the carriers' grounding.
+    modulePath*: string
+    symbols*: seq[string]
+    importModule*: string  ## the import path the replay harness uses
+    subjectBlobSha256*: string ## the subject module bytes the pin binds
+    domainVar*: string     ## the wait variable every clause quantifies (w)
+    domainLower*: int64    ## from the "<low> <= <v>" clause
+    domainBound*: int64    ## from the "<v> <= <high>" clause
+    defectModel*: IRExpr   ## the defect carrier's model -- the truncation
+                           ## restricted to the wrap window (w - 2^32)
+    defectLaw*: IRExpr     ## the defect carrier's law side (w)
+    controlModel*: IRExpr  ## the control carrier's model (w)
+    controlLaw*: IRExpr    ## the control carrier's law side (w)
+    defectGroundingSymbol*: string
+    controlGroundingSymbol*: string
+    defectGroundingLines*: string
+    controlGroundingLines*: string
+    ruleId*: string        ## the overlay spec's ruleId (carrier binding digest)
+
+proc validateNimLibp2pTicketWaitOverlayNode*(node: JsonNode):
+    Result[NimLibp2pTicketWaitDomain, string] {.raises: [], axiomDecision.}
+
+proc loadNimLibp2pTicketWaitOverlayDomain*():
+    Result[NimLibp2pTicketWaitDomain, string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## D1 for the ticket-wait overlay: read + validate via the same
+  ## `explicitSpecFromOverlay` authority path as the predecessor overlays.
+  ## Absence is handled at the call site (presence-optional landing
+  ## discipline); here an unreadable/present-but-invalid document is an
+  ## error -- as is an unresolved catalog root (S2b runtime seam, Q-013).
+  let overlayPathRes = nimLibp2pTicketWaitOverlayPath()
+  if overlayPathRes.isErr():
+    return err(overlayPathRes.error)
+  let overlayPath = overlayPathRes.get
+  var node: JsonNode
+  let nodeOpt = readJsonFile(overlayPath)
+  if nodeOpt.isNone:
+    return err("cannot read spec overlay " & overlayPath &
+      " (missing, unreadable, or not valid JSON)")
+  validateNimLibp2pTicketWaitOverlayNode(nodeOpt.get)
+
+proc validateNimLibp2pTicketWaitOverlayNode*(node: JsonNode):
+    Result[NimLibp2pTicketWaitDomain, string] {.raises: [], axiomDecision.} =
+  ## The pure validation core of the ticket-wait loader -- the document rules
+  ## the I/O-bound loader enforces, exposed so the fail-closed rejections are
+  ## testable without rewriting the pinned overlay file.
+  let specRes = explicitSpecFromOverlay(node)
+  if specRes.isErr():
+    return err("spec overlay rejected: " & specRes.error)
+  let ownership = validateOwnershipObject(node)
+  if ownership.isErr():
+    return err(ownership.error)
+  let subjectRes = validateSubjectPinObject(node{"subject"})
+  if subjectRes.isErr():
+    return err(subjectRes.error)
+  let (modulePath, symbols, blobSha256) = subjectRes.get
+  let carriersRes = validateCarrierPair(node, TicketWaitDefectCarrierName,
+    TicketWaitControlCarrierName)
+  if carriersRes.isErr():
+    return err(carriersRes.error)
+  let clauses = specRes.value.canonicalSpecIR
+  # The adopted claim states EXACTLY: the two domain bounds and FOUR named
+  # definitions -- the defect law, the defect model, the control law and the
+  # control model.
+  if clauses.len != 6:
+    return err("spec overlay: canonicalSpecIR must contain exactly the " &
+      "'<low> <= <v>', '<v> <= <high>' and the four named definitions (" &
+      TicketWaitDefectLawName & ", " & TicketWaitDefectCarrierName & ", " &
+      TicketWaitControlLawName & ", " & TicketWaitControlCarrierName & ")")
+  let lowerParsed = parseLowerDomainClause(clauses[0])
+  if lowerParsed.isNone:
+    return err("spec overlay: clause 1 must be '<low> <= <var>'")
+  let (lower, domainVar) = lowerParsed.get
+  let upperParsed = parseUpperDomainClause(clauses[1])
+  if upperParsed.isNone:
+    return err("spec overlay: clause 2 must be '<var> <= <high>'")
+  let (upperVar, bound) = upperParsed.get
+  if domainVar != upperVar:
+    return err("spec overlay: the domain clauses must bind one variable")
+  if lower > bound:
+    return err("spec overlay: the domain is empty (lower > upper)")
+  var defs: seq[(string, string, IRExpr)]
+  for i in 2 ..< 6:
+    let parsed = parseBvNamedDefClause(clauses[i])
+    if parsed.isNone:
+      return err("spec overlay: clause " & $(i + 1) & " must be a named " &
+        "definition '<fn>(<var>) == <body>'")
+    let (fn, arg, bodyText) = parsed.get
+    if arg != domainVar:
+      return err("spec overlay: clause " & $(i + 1) &
+        " must quantify the domain variable '" & domainVar & "'")
+    let body = parseBvArithBody(bodyText, domainVar)
+    if body.isNone:
+      return err("spec overlay: clause " & $(i + 1) & " states its body " &
+        "outside the closed grammar ('<var>', '<var> + <INT>', " &
+        "'<var> - <INT>')")
+    for existing in defs:
+      if existing[0] == fn:
+        return err("spec overlay: duplicate definition '" & fn & "'")
+    defs.add((fn, arg, body.get))
+  func definitionOf(name: string): Option[IRExpr] {.raises: [].} =
+    for d in defs:
+      if d[0] == name:
+        return some(d[2])
+    none(IRExpr)
+  let defectModel = definitionOf(TicketWaitDefectCarrierName)
+  let defectLaw = definitionOf(TicketWaitDefectLawName)
+  let controlModel = definitionOf(TicketWaitControlCarrierName)
+  let controlLaw = definitionOf(TicketWaitControlLawName)
+  if defectModel.isNone or defectLaw.isNone or controlModel.isNone or
+      controlLaw.isNone:
+    return err("spec overlay: canonicalSpecIR must define " &
+      TicketWaitDefectLawName & ", " & TicketWaitDefectCarrierName & ", " &
+      TicketWaitControlLawName & " and " & TicketWaitControlCarrierName)
+  let importModule = block:
+    let parts = modulePath.splitFile()
+    if parts.name.len == 0:
+      return err("spec overlay: subject.module must name a Nim module file")
+    if parts.dir.len == 0 or parts.dir == ".":
+      parts.name
+    else:
+      parts.dir / parts.name
+  let carriers = carriersRes.get
+  ok(NimLibp2pTicketWaitDomain(
+    modulePath: modulePath, symbols: symbols,
+    importModule: importModule,
+    subjectBlobSha256: blobSha256,
+    domainVar: domainVar, domainLower: lower, domainBound: bound,
+    defectModel: defectModel.get, defectLaw: defectLaw.get,
+    controlModel: controlModel.get, controlLaw: controlLaw.get,
+    defectGroundingSymbol: carriers.defectSymbol,
+    controlGroundingSymbol: carriers.controlSymbol,
+    defectGroundingLines: carriers.defectLines,
+    controlGroundingLines: carriers.controlLines,
+    ruleId: specRes.value.ruleId))
+
+func overlayDeclaresLibp2pTicketWaitSubject*(domain: NimLibp2pTicketWaitDomain;
+    fnName, modulePath: string): bool {.raises: [].} =
+  ## D4 membership for the ticket-wait overlay: the hit is a subject symbol
+  ## the overlay governs -- including the two constructed carrier names. The
+  ## module-path gate keeps the binding inert for every other subject tree.
+  modulePath == domain.modulePath and
+    (fnName in domain.symbols or fnName == TicketWaitDefectCarrierName or
+     fnName == TicketWaitControlCarrierName)
+
+func libp2pTicketWaitCarrierTargetRouting*(target: string;
+    domain: NimLibp2pTicketWaitDomain): tuple[
+    routed: bool; fnName, modulePath: string] {.raises: [].} =
+  ## Target routing for the ticket-wait carriers: a canonical ``module::fn``
+  ## target naming an overlay-governed symbol (carriers included) routes to
+  ## the carrier synthesizer; a BARE carrier name routes to the overlay's own
+  ## module. Non-governed hits never route (routed=false).
+  let colonPos = target.find("::")
+  if colonPos <= 0:
+    if target == TicketWaitDefectCarrierName or
+        target == TicketWaitControlCarrierName:
+      return (true, target, domain.modulePath)
+    return (false, "", "")
+  if colonPos + 2 > target.len - 1:
+    return (false, "", "")
+  let targetModule = target[0 ..< colonPos]
+  let targetFn = target[colonPos + 2 .. ^1]
+  if overlayDeclaresLibp2pTicketWaitSubject(domain, targetFn, targetModule):
+    (true, targetFn, targetModule)
+  else:
+    (false, "", "")
+
+proc verifyLibp2pTicketWaitSubjectPin*(domain: NimLibp2pTicketWaitDomain;
+    subjectRoot: string): Result[bool, string] {.raises: [], axiomDecision,
+    axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## The REAL subject-pin check: the governed module's bytes under the run's
+  ## subject root must hash to subject.blobSha256. A root without the
+  ## governed module is INERT here (ok(false)).
+  verifySubjectBlobPin("ticket wait", domain.modulePath,
+    domain.subjectBlobSha256, subjectRoot)
+
 proc verifyTomlD2AgentSubjectPin*(domain: TomlD2AgentOverlayDomain;
     subjectRoot: string): Result[bool, string] {.raises: [], axiomDecision,
     axiomEffect: IOEffect,
@@ -4708,6 +4950,123 @@ proc synthesizeNimLibp2pBytesviewSliceCandidate*(examinedFn, modulePath: string;
       " source=" & modulePath)
   ok(defectRecord.censusEligible)
 
+
+proc synthesizeNimLibp2pTicketWaitCandidate*(examinedFn, modulePath: string;
+    resolver: ModuleContentResolver; domain: NimLibp2pTicketWaitDomain;
+    census: ExternalCandidateCensus; subjectRepoRoot: string = ""):
+    Result[bool, string] {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## D2/D3/D4 for the ticket-wait overlay: TWO constructed-IR carriers over
+  ## ONE wait variable w. The defect carrier's body is the truncation model
+  ## (w - 4294967296 over the wrap window) with the adopted law side (w); the
+  ## control carrier's body is the law restated (w) with the law side (w) --
+  ## the differential design (defect SAT, control UNSAT). The obligation stays
+  ## OPEN over w (preconditions are the domain conjuncts), so the SAT model
+  ## binds w and the original-toBytes replay can fire.
+  for existing in census.records:
+    if existing.modulePath == modulePath and
+        (existing.functionName == TicketWaitDefectCarrierName or
+         existing.functionName == TicketWaitControlCarrierName):
+      logInfo("axiom_engine",
+        "nim-libp2p ticket wait carriers already recorded -- dedupe skip: " &
+        examinedFn & " in " & modulePath)
+      return ok(false)
+  let moduleBytesOpt = resolver(modulePath)
+  if moduleBytesOpt.isNone or moduleBytesOpt.get.len == 0:
+    return err("overlay subject module bytes unavailable: " & modulePath)
+  let moduleBytes = moduleBytesOpt.get
+  let wVar = irVar(domain.domainVar, irTypeBitVec64())
+  let harnessTemplate = replayTemplate(TicketWaitReplayTemplateId)
+  if harnessTemplate.isErr:
+    return err(harnessTemplate.error)
+
+  proc makeCarrier(carrierName, groundingSymbol, groundingLines: string;
+      model, law: IRExpr): Result[ExternalIrEntry, string] {.raises: [].} =
+    var composite = IRFuncDef(
+      name: carrierName,
+      params: @[IRFuncParam(name: domain.domainVar, ty: irTypeBitVec64())],
+      retType: irTypeBitVec64(),
+      body: model)
+    composite.preConditions = @[irGe(wVar, irLit(domain.domainLower)),
+                                irLe(wVar, irLit(domain.domainBound))]
+    # THE ADOPTED CLAIM (docs/spec/nim_libp2p_ticket_wait_truncation_contract.md):
+    #   D(w) -> ticketWaitSigning(w) == ticketWaitAppliedTo(w)
+    var rSplices = 0
+    let claim = substituteParamUse(
+      irEq(irVar("result", composite.retType), law),
+      "result", model, rSplices)
+    if rSplices != 1:
+      return err("beta-splice: the claim's result slot did not splice exactly " &
+        "once (" & $rSplices & ")")
+    var claimFree = initHashSet[string]()
+    claimFree.incl(domain.domainVar)
+    let unbound = collectFreeNames(claim, claimFree)
+    if unbound.len > 0:
+      return err("claim references unbound name(s): " & unbound.join(", "))
+    composite.postConditions = @[claim]
+    composite.translationLossFree = true
+    composite.bindingUniverseComplete = true
+    composite.propositionRegionLossFree = true
+    composite.lossOutsideBindingRegions = false
+    let irDigest = computeDeterministicCasKey(serializeIRFuncDef(composite))
+    let completenessEvidence = CompletenessEvidence(
+      translationLossFree: composite.translationLossFree,
+      bindingUniverseComplete: composite.bindingUniverseComplete,
+      opaqueExpansionStatus: "none",
+      sourceBindingCount: composite.params.len,
+      irBindingCount: collectLetNames(composite.body).len + composite.params.len)
+    saveEvidenceArtifact(irDigest, completenessEvidence)
+    discard saveCompletenessEvidenceDual(irDigest, composite,
+      measureCompletenessSourceCapture(subjectRepoRoot, modulePath,
+        moduleBytes), completenessEvidence)
+    let symRef = SubjectSymbolRef(relativeModulePath: modulePath,
+      functionName: carrierName)
+    let entry = synthesizeExternalEntry(symRef, composite, moduleBytes)
+    let derivationRule = "ticket-wait-signing-model-v1|rule=" & domain.ruleId &
+      "|grounding=" & modulePath & ":" & groundingLines
+    var parseBound = measureClaimCarrierParseBoundComponents(
+      moduleBytes, groundingSymbol, derivationRule)
+    parseBound.replayHarnessTemplate =
+      harnessTemplate.get.replace(ReplayModulePlaceholder, domain.importModule)
+    ok(ExternalIrEntry(entry: entry, funcDef: composite, parseBound: parseBound))
+
+  let defectRes = makeCarrier(TicketWaitDefectCarrierName,
+    domain.defectGroundingSymbol, domain.defectGroundingLines,
+    domain.defectModel, domain.defectLaw)
+  if defectRes.isErr:
+    return err(defectRes.error)
+  let controlRes = makeCarrier(TicketWaitControlCarrierName,
+    domain.controlGroundingSymbol, domain.controlGroundingLines,
+    domain.controlModel, domain.controlLaw)
+  if controlRes.isErr:
+    return err(controlRes.error)
+  let defect = defectRes.get
+  let control = controlRes.get
+  let defectRecord = classifyCandidateForCensus(defect.entry, defect.funcDef)
+  census.records.add(defectRecord)
+  let controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  census.records.add(controlRecord)
+  if defectRecord.censusEligible:
+    var waveEntry = defect.entry
+    waveEntry.name = examinedFn
+    census.eligible.add(ExternalIrEntry(entry: waveEntry,
+      funcDef: defect.funcDef, parseBound: defect.parseBound))
+  if controlRecord.censusEligible:
+    census.eligible.add(ExternalIrEntry(entry: control.entry,
+      funcDef: control.funcDef, parseBound: control.parseBound))
+  logInfo("axiom_engine", "nim-libp2p ticket wait carriers synthesized: " &
+    TicketWaitDefectCarrierName & " (model " & $domain.defectModel & ") + " &
+    TicketWaitControlCarrierName & " (model " & $domain.controlModel & ")" &
+    " domain=" & $domain.domainLower & "<=" & $domain.domainVar &
+    "<=" & $domain.domainBound &
+    " obligations=" & $defectRecord.generatedObligationCount &
+    "/" & $controlRecord.generatedObligationCount &
+    " eligible=" & $defectRecord.censusEligible & "/" &
+    $controlRecord.censusEligible &
+    " source=" & modulePath)
+  ok(defectRecord.censusEligible)
+
 func retypeSidecarVar(e: IRExpr; targetName: string; paramTy: IRType): IRExpr {.raises: [].} =
   case e.kind
   of irLit: e
@@ -5675,6 +6034,7 @@ type
     of capTermSplice: rem*: Base32RemOverlayDomain
     of capBetaComposition: sizing*: Base36OverlayDomain
     of capJrpcErrclass: jrpc*: JrpcErrclassDomain
+    of capTicketWait: ticketWait*: NimLibp2pTicketWaitDomain
 
   CapabilityAdapter* = object
     ## The per-capability head the registry dispatch loop drives (§2.7).
@@ -5959,6 +6319,45 @@ let jrpcErrclassCapabilityAdapter* = CapabilityAdapter(
   routeTarget: jrpcErrclassAdapterRouteTarget,
   synthesize: jrpcErrclassAdapterSynthesize)
 
+proc ticketWaitAdapterValidate(node: JsonNode): Result[CapabilityPayload, string] {.
+    raises: [].} =
+  ## ticket-wait validate leg: the lane's pure validator, verbatim.
+  let domainRes = validateNimLibp2pTicketWaitOverlayNode(node)
+  if domainRes.isErr:
+    err(domainRes.error)
+  else:
+    ok(CapabilityPayload(kind: capTicketWait, ticketWait: domainRes.get))
+
+func ticketWaitAdapterDeclares(payload: CapabilityPayload; fnName,
+    modulePath: string): bool {.raises: [].} =
+  ## ticket-wait membership leg: the lane's predicate, verbatim.
+  overlayDeclaresLibp2pTicketWaitSubject(payload.ticketWait, fnName, modulePath)
+
+proc ticketWaitAdapterRouteTarget(payload: CapabilityPayload; target: string):
+    tuple[routed: bool; fnName, modulePath: string] {.raises: [].} =
+  ## ticket-wait routing leg: the lane's canonical + bare routing, verbatim.
+  libp2pTicketWaitCarrierTargetRouting(target, payload.ticketWait)
+
+proc ticketWaitAdapterSynthesize(fnName, modulePath: string;
+    payload: CapabilityPayload; resolver: ModuleContentResolver;
+    census: ExternalCandidateCensus; subjectRepoRoot: string): Result[bool, string] {.
+    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## ticket-wait synthesize leg: the lane synthesizer, verbatim.
+  synthesizeNimLibp2pTicketWaitCandidate(fnName, modulePath, resolver,
+    payload.ticketWait, census, subjectRepoRoot)
+
+let ticketWaitCapabilityAdapter* = CapabilityAdapter(
+  capability: capTicketWait,
+  validate: ticketWaitAdapterValidate,
+  declares: ticketWaitAdapterDeclares,
+  routeTarget: ticketWaitAdapterRouteTarget,
+  synthesize: ticketWaitAdapterSynthesize)
+
+const ticketWaitRegistryEntryRelPath* = "nim_libp2p_ticket_wait_truncation.json"
+  ## The ticket-wait lane's registry identity: shipped flipped from birth,
+  ## presence-optional -- an absent document is an explicitly-logged inert
+  ## binding, a present-but-invalid one blocks the run fail-closed.
+
 const sidecarRegistryEntryRelPath* = "nim_stew_base36_sidecar.json"
   ## The sidecar member's registry identity (REGISTRY_SPEC §5 PR-3): the
   ## flip gate is per ENTRY, discriminated on the normalized specRelPath,
@@ -5977,7 +6376,8 @@ const flippedLaneSpecRelPaths* = [
   "nim_libp2p_bytesview_slice.json",
   "toml_d2_agent_spec.json",
   sidecarRegistryEntryRelPath,
-  jrpcErrclassRegistryEntryRelPath]
+  jrpcErrclassRegistryEntryRelPath,
+  ticketWaitRegistryEntryRelPath]
   ## The flipped OPTIONAL lanes' document identities, in flip order (PR-1,
   ## PR-2, PR-3; the jrpc-errclass lane ships flipped from birth): the
   ## absent-document inert log is checked per flipped DOCUMENT — an optional
@@ -6029,6 +6429,7 @@ proc capabilityAdapterFor*(entry: RegistryEntry): Option[CapabilityAdapter] {.
   of capTermSplice: some(remCapabilityAdapter)
   of capBetaComposition: some(sizingCapabilityAdapter)
   of capJrpcErrclass: some(jrpcErrclassCapabilityAdapter)
+  of capTicketWait: some(ticketWaitCapabilityAdapter)
 
 proc laneDispatchEquipped*(entry: RegistryEntry): bool {.raises: [].} =
   ## Whether a prove run dispatches through this registry ENTRY — the
@@ -6129,6 +6530,15 @@ func flippedLaneDiagnostics(specRelPath: string):
        "see docs/spec/jrpc_errcode_class_binding_contract.md)",
      "json-rpc errclass carrier synthesis unavailable: ",
      "json-rpc errclass carrier-target synthesis unavailable")
+  of ticketWaitRegistryEntryRelPath:
+    ("nim-libp2p ticket wait subject pin rejected (fail-closed): ",
+     "nim-libp2p ticket wait governed module not present under this subject " &
+       "root -- binding inert: ",
+     "nim-libp2p ticket wait overlay unavailable (fail-closed): ",
+     "nim-libp2p ticket wait overlay absent -- binding inert (presence-optional; " &
+       "see docs/spec/nim_libp2p_ticket_wait_truncation_contract.md)",
+     "nim-libp2p ticket wait carrier synthesis unavailable: ",
+     "nim-libp2p ticket wait carrier-target synthesis unavailable")
   of coutRegistryEntryRelPath, base32RemRegistryEntryRelPath,
       base36RelationalRegistryEntryRelPath:
     mandatoryLaneDiagnostics(specRelPath)

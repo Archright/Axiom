@@ -182,7 +182,7 @@ suite "registry load — generic loader over fixtureDir and config/spec":
     check entry.replay.get.observation == obsSingleCallBool
     check entry.replay.get.slots == @["<module>", "<lit>"]
 
-  test "the production lane catalog parses into schema v2 (all eight documents load)":
+  test "the production lane catalog parses into schema v2 (all nine documents load)":
     # Group 1b pins the six adapter-backed lanes' EXPLICIT envelope triples.
     # This test pins the CATALOG-LEVEL invariants: total membership, the
     # (precedence, specRelPath) total order, the envelope-derived governed
@@ -195,7 +195,7 @@ suite "registry load — generic loader over fixtureDir and config/spec":
       repoRootConst() / "config" / "spec")
     check regRes.isOk()
     let reg = regRes.get()
-    check reg.entries.len == 8
+    check reg.entries.len == 9
     let expected: seq[tuple[prec: int; rel, sid: string; cap: ExternalSubjectCapability;
         pres: PresencePolicy]] = @[
       (10, "nim_libp2p_varint_roundtrip.json", "SPEC-LIBP2P-VARINT-RT", capBodyCarry, ppOptional),
@@ -205,7 +205,8 @@ suite "registry load — generic loader over fixtureDir and config/spec":
       (40, "nim_stew_base32_rem_spec.json", "SPEC-B32-REM-RANGE", capTermSplice, ppMandatory),
       (50, "toml_d2_agent_spec.json", "SPEC-TOML-D2-AGENT", capConstructedGate, ppOptional),
       (60, "nim_libp2p_bytesview_slice.json", "SPEC-LIBP2P-BV-SLICE", capArithmeticLaw, ppOptional),
-      (70, "json_rpc_errcode_class.json", "JRPC-ERRCLASS", capJrpcErrclass, ppOptional)]
+      (70, "json_rpc_errcode_class.json", "JRPC-ERRCLASS", capJrpcErrclass, ppOptional),
+      (80, "nim_libp2p_ticket_wait_truncation.json", "SPEC-LIBP2P-TICKET-WAIT", capTicketWait, ppOptional)]
     for i, want in expected:
       check reg.entries[i].precedence == want.prec
       check reg.entries[i].specRelPath == want.rel
@@ -227,6 +228,8 @@ suite "registry load — generic loader over fixtureDir and config/spec":
     check reg.entries[6].governedModule == "libp2p/utils/bytesview.nim"
     check reg.entries[7].governedModule == "json_rpc/errors.nim"
     check reg.entries[7].governedSymbols == @["new"]
+    check reg.entries[8].governedModule == "libp2p/protocols/kademlia/protobuf.nim"
+    check reg.entries[8].governedSymbols == @["toBytes"]
 
   test "VS-2 PR-3: the sidecar SpecID is byte-stable across the lane flip":
     # REGISTRY_SPEC §6.1 / §5 PR-3: the flip moves the two-stage validator
@@ -758,7 +761,7 @@ suite "determinism — two loads, identical projections and ordering":
     let a = registryProjection(loadExternalSubjectRegistry(specDir).get)
     let b = registryProjection(loadExternalSubjectRegistry(specDir).get)
     check a == b
-    check a.len == 8
+    check a.len == 9
 
 # ---------------------------------------------------------------------------
 # Group 8 — NOT-an-adoption guard
