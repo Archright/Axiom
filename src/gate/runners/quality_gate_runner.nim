@@ -100,19 +100,18 @@ proc main()  =
 
     var i = 0
     while i < args.len:
-      case args[i]
-      of "--full-tree":
+      if args[i] == "--full-tree":
         fullTree = true
-      of "--update-baseline":
+      elif args[i] == "--update-baseline":
         updateBaseline = true
-      of "--files":
+      elif args[i] == "--files":
         if i + 1 < args.len:
           inc i
           for f in args[i].split(','):
             let trimmed = f.strip()
             if trimmed.len > 0:
               files.add(trimmed)
-      of "--stdin-files":
+      elif args[i] == "--stdin-files":
         for line in stdin.readAll().splitLines():
           let trimmed = line.strip()
           if trimmed.len > 0:

@@ -21,6 +21,10 @@ import core/parser_utils
 import compiler/ast
 import core/axiom_pragmas
 import infrastructure/logging_facade
+from gate/runners/unified_gate_runner_types import Violation, GateResult, ForbiddenTokenRule, LayerDag, layerForPath
+export Violation, GateResult, ForbiddenTokenRule, LayerDag, layerForPath
+
+const EmDash = "\u{2014}"
 # axiomIoBoundary
 # NOTE: gate/gate_types NOT imported — this runner defines its own GateResult
 # to avoid the gate_contract → core/gate_types transitive dependency.
@@ -52,38 +56,6 @@ const
 
   ## Cache schema version — bump to force full invalidation
   CacheVersion = 1
-
-type
-  Violation* = object
-    ## Single AST violation detected by a scan proc.
-    file*: string
-    line*: int
-    column*: int
-    rule*: string       ## e.g. "SA-2.1", "SA-2.2", "SA-2.3", "SA-2.4"
-    severity*: string   ## "critical", "high", "medium"
-    message*: string
-
-  GateResult* = object
-    ok*: bool
-    violations*: seq[Violation]
-    stdout*: string
-    stderr*: string
-
-  ForbiddenTokenRule* = object
-    ## Parsed entry from forbidden_tokens.json.
-    id*: string
-    name*: string
-    severity*: string
-    layers*: seq[string]
-    reason*: string
-    replacement*: string
-    ## AST node kinds this rule matches
-    nodeKinds*: set[TNodeKind]
-    ## Ident names to match inside calls (empty = match all calls for this kind)
-    identNames*: seq[string]
-
-  LayerDag* = JsonNode
-    ## Layer dependency graph: { "core": { "allowed": ["core", "infrastructure"] }, ... }
 
 # ─── AST Parsing ───────────────────────────────────────────────────────────
 
@@ -163,15 +135,6 @@ proc isInfrastructureExempt*(filePath: string): bool {.raises: [CatchableError].
     if filePath.startsWith(prefix):
       return true
   result = false
-
-proc layerForPath*(filePath: string): string {.raises: [CatchableError].} =
-  ## Determine the architecture layer for a given source file path.
-  if filePath.startsWith(CorePrefix): return "core"
-  if filePath.startsWith(DomainPrefix): return "domain"
-  if filePath.startsWith(GatePrefix): return "gate"
-  if filePath.startsWith(InfraPrefix): return "infrastructure"
-  if filePath.startsWith(CliPrefix): return "cli"
-  result = ""
 
 proc isAllowedImport*(layerDag: LayerDag; sourceLayer, targetLayer: string): bool {.raises: [CatchableError].} =
   ## Check if sourceLayer is allowed to import from targetLayer per the DAG.
@@ -346,6 +309,219 @@ proc calculateAstWeight*(ast: PNode; filePath: string): seq[Violation] {.raises:
 
 # ─── SA-2.3: Forbidden Token Scan ─────────────────────────────────────────
 
+func checkPragmaTokenNode(node: PNode; filePath, sourceLayer: string;
+                          rules: seq[ForbiddenTokenRule];
+                          violations: var seq[Violation]) {.raises: [CatchableError].} =
+  ## FT-001: raises:CatchableError, FT-002: emit, FT-009: global.
+  for child in node:
+    var pragmaName = ""
+    case child.kind
+    of nkIdent:
+      pragmaName = child.ident.s
+    of nkExprColonExpr:
+      if child.len > 0 and child[0].kind == nkIdent:
+        pragmaName = child[0].ident.s
+        ## Check for raises: [CatchableError]
+        if pragmaName == "raises":
+          for rule in rules:
+            if rule.id == "FT-001":
+              ## Check if CatchableError is among the raised types
+              if child.len > 1:
+                let raisesSpec = child[1]
+                if raisesSpec.kind == nkBracket:
+                  for exc in raisesSpec:
+                    if exc.kind == nkIdent and exc.ident.s == "CatchableError":
+                      if sourceLayer.len == 0 or sourceLayer in rule.layers:
+                        let info = lineInfoOf(node)
+                        violations.add(Violation(
+                          file: filePath,
+                          line: info.line,
+                          column: info.col,
+                          rule: rule.id,
+                          severity: rule.severity,
+                          message: fmt"raises CatchableError: {rule.reason} {EmDash} {rule.replacement}",
+                        ))
+                        break
+                elif raisesSpec.kind == nkIdent and
+                     raisesSpec.ident.s == "CatchableError":
+                  for rule in rules:
+                    if rule.id == "FT-001":
+                      if sourceLayer.len == 0 or sourceLayer in rule.layers:
+                        let info = lineInfoOf(node)
+                        violations.add(Violation(
+                          file: filePath,
+                          line: info.line,
+                          column: info.col,
+                          rule: rule.id,
+                          severity: rule.severity,
+                          message: fmt"raises CatchableError: {rule.reason} {EmDash} {rule.replacement}",
+                        ))
+    else:
+      discard
+
+    if pragmaName == "emit":
+      for rule in rules:
+        if rule.id == "FT-002":
+          if sourceLayer.len == 0 or sourceLayer in rule.layers:
+            let info = lineInfoOf(node)
+            violations.add(Violation(
+              file: filePath,
+              line: info.line,
+              column: info.col,
+              rule: rule.id,
+              severity: rule.severity,
+              message: fmt"Emit pragma: {rule.reason} {EmDash} {rule.replacement}",
+            ))
+
+    if pragmaName == "global":
+      for rule in rules:
+        if rule.id == "FT-009":
+          if sourceLayer.len == 0 or sourceLayer in rule.layers:
+            let info = lineInfoOf(node)
+            violations.add(Violation(
+              file: filePath,
+              line: info.line,
+              column: info.col,
+              rule: rule.id,
+              severity: rule.severity,
+              message: fmt"Global pragma: {rule.reason} {EmDash} {rule.replacement}",
+            ))
+
+func checkCallTokenNode(node: PNode; filePath, sourceLayer: string;
+                        rules: seq[ForbiddenTokenRule];
+                        violations: var seq[Violation]) {.raises: [CatchableError].} =
+  ## FT-005: addr, FT-006: copyMem/moveMem/zeroMem, FT-007: alloc/dealloc/realloc.
+  if node.len > 0:
+    let callee = node[0]
+    if callee.kind == nkIdent:
+      let calleeName = callee.ident.s
+      ## FT-005: addr call
+      if calleeName == "addr":
+        for rule in rules:
+          if rule.id == "FT-005":
+            if sourceLayer.len == 0 or sourceLayer in rule.layers:
+              let info = lineInfoOf(node)
+              violations.add(Violation(
+                file: filePath,
+                line: info.line,
+                column: info.col,
+                rule: rule.id,
+                severity: rule.severity,
+                message: fmt"addr() call: {rule.reason} {EmDash} {rule.replacement}",
+              ))
+
+      ## FT-006: memory manipulation
+      if calleeName in ["copyMem", "moveMem", "zeroMem"]:
+        for rule in rules:
+          if rule.id == "FT-006":
+            if sourceLayer.len == 0 or sourceLayer in rule.layers:
+              let info = lineInfoOf(node)
+              violations.add(Violation(
+                file: filePath,
+                line: info.line,
+                column: info.col,
+                rule: rule.id,
+                severity: rule.severity,
+                message: fmt"Memory manipulation ({calleeName}): {rule.reason} {EmDash} {rule.replacement}",
+              ))
+
+      ## FT-007: heap management
+      if calleeName in ["alloc", "dealloc", "realloc"]:
+        for rule in rules:
+          if rule.id == "FT-007":
+            if sourceLayer.len == 0 or sourceLayer in rule.layers:
+              let info = lineInfoOf(node)
+              violations.add(Violation(
+                file: filePath,
+                line: info.line,
+                column: info.col,
+                rule: rule.id,
+                severity: rule.severity,
+                message: fmt"Heap management ({calleeName}): {rule.reason} {EmDash} {rule.replacement}",
+              ))
+
+func checkTokenNode(node: PNode; depth: int; filePath, sourceLayer: string;
+                    rules: seq[ForbiddenTokenRule];
+                    violations: var seq[Violation]) {.raises: [CatchableError].} =
+  if node == nil or depth > 200:
+    return
+
+  case node.kind
+  of nkCast:
+    ## FT-003: cast type bypass
+    for rule in rules:
+      if rule.id == "FT-003":
+        if sourceLayer.len == 0 or sourceLayer in rule.layers:
+          let info = lineInfoOf(node)
+          violations.add(Violation(
+            file: filePath,
+            line: info.line,
+            column: info.col,
+            rule: rule.id,
+            severity: rule.severity,
+            message: fmt"cast[] type bypass: {rule.reason} {EmDash} {rule.replacement}",
+          ))
+
+  of nkPtrTy:
+    ## FT-004: raw pointer type
+    for rule in rules:
+      if rule.id == "FT-004":
+        if sourceLayer.len == 0 or sourceLayer in rule.layers:
+          let info = lineInfoOf(node)
+          violations.add(Violation(
+            file: filePath,
+            line: info.line,
+            column: info.col,
+            rule: rule.id,
+            severity: rule.severity,
+            message: fmt"Raw ptr type: {rule.reason} {EmDash} {rule.replacement}",
+          ))
+
+  of nkPragma:
+    checkPragmaTokenNode(node, filePath, sourceLayer, rules, violations)
+
+  of nkCall, nkInfix:
+    checkCallTokenNode(node, filePath, sourceLayer, rules, violations)
+
+  of nkIdent:
+    ## FT-008: bare pointer ident
+    let name = node.ident.s
+    if name == "pointer":
+      for rule in rules:
+        if rule.id == "FT-008":
+          if sourceLayer.len == 0 or sourceLayer in rule.layers:
+            ## Avoid false positives from comments; only flag real ident uses.
+            let info = lineInfoOf(node)
+            violations.add(Violation(
+              file: filePath,
+              line: info.line,
+              column: info.col,
+              rule: rule.id,
+              severity: rule.severity,
+              message: fmt"Bare 'pointer' type: {rule.reason} {EmDash} {rule.replacement}",
+            ))
+
+  of nkVarSection:
+    ## FT-010: top-level var declaration
+    for rule in rules:
+      if rule.id == "FT-010":
+        if sourceLayer.len == 0 or sourceLayer in rule.layers:
+          let info = lineInfoOf(node)
+          violations.add(Violation(
+            file: filePath,
+            line: info.line,
+            column: info.col,
+            rule: rule.id,
+            severity: rule.severity,
+            message: fmt"Top-level var: {rule.reason} {EmDash} {rule.replacement}",
+          ))
+
+  else:
+    discard
+
+  for child in node:
+    checkTokenNode(child, depth + 1, filePath, sourceLayer, rules, violations)
+
 proc scanForbiddenTokens*(ast: PNode; filePath: string;
                           rules: seq[ForbiddenTokenRule]): seq[Violation] {.raises: [CatchableError].} =
   ## Walks AST for nkCast, nkPtrTy, nkPragma with emit/global/raises:CatchableError,
@@ -356,212 +532,8 @@ proc scanForbiddenTokens*(ast: PNode; filePath: string;
     return
 
   let sourceLayer = layerForPath(filePath)
-
   var violations: seq[Violation]
-
-  proc checkNode(node: PNode; depth: int = 0) =
-    if node == nil or depth > 200:
-      return
-
-    case node.kind
-    of nkCast:
-      ## FT-003: cast type bypass
-      for rule in rules:
-        if rule.id == "FT-003":
-          if sourceLayer.len == 0 or sourceLayer in rule.layers:
-            let info = lineInfoOf(node)
-            violations.add(Violation(
-              file: filePath,
-              line: info.line,
-              column: info.col,
-              rule: rule.id,
-              severity: rule.severity,
-              message: fmt"cast[] type bypass: {rule.reason} — {rule.replacement}",
-            ))
-
-    of nkPtrTy:
-      ## FT-004: raw pointer type
-      for rule in rules:
-        if rule.id == "FT-004":
-          if sourceLayer.len == 0 or sourceLayer in rule.layers:
-            let info = lineInfoOf(node)
-            violations.add(Violation(
-              file: filePath,
-              line: info.line,
-              column: info.col,
-              rule: rule.id,
-              severity: rule.severity,
-              message: fmt"Raw ptr type: {rule.reason} — {rule.replacement}",
-            ))
-
-    of nkPragma:
-      ## FT-001: raises:CatchableError, FT-002: emit, FT-009: global
-      for child in node:
-        var pragmaName = ""
-        case child.kind
-        of nkIdent:
-          pragmaName = child.ident.s
-        of nkExprColonExpr:
-          if child.len > 0 and child[0].kind == nkIdent:
-            pragmaName = child[0].ident.s
-            ## Check for raises: [CatchableError]
-            if pragmaName == "raises":
-              for rule in rules:
-                if rule.id == "FT-001":
-                  ## Check if CatchableError is among the raised types
-                  if child.len > 1:
-                    let raisesSpec = child[1]
-                    if raisesSpec.kind == nkBracket:
-                      for exc in raisesSpec:
-                        if exc.kind == nkIdent and exc.ident.s == "CatchableError":
-                          if sourceLayer.len == 0 or sourceLayer in rule.layers:
-                            let info = lineInfoOf(node)
-                            violations.add(Violation(
-                              file: filePath,
-                              line: info.line,
-                              column: info.col,
-                              rule: rule.id,
-                              severity: rule.severity,
-                              message: fmt"raises CatchableError: {rule.reason} — {rule.replacement}",
-                            ))
-                            break
-                    elif raisesSpec.kind == nkIdent and
-                         raisesSpec.ident.s == "CatchableError":
-                      for rule in rules:
-                        if rule.id == "FT-001":
-                          if sourceLayer.len == 0 or sourceLayer in rule.layers:
-                            let info = lineInfoOf(node)
-                            violations.add(Violation(
-                              file: filePath,
-                              line: info.line,
-                              column: info.col,
-                              rule: rule.id,
-                              severity: rule.severity,
-                              message: fmt"raises CatchableError: {rule.reason} — {rule.replacement}",
-                            ))
-        else:
-          discard
-
-        if pragmaName == "emit":
-          for rule in rules:
-            if rule.id == "FT-002":
-              if sourceLayer.len == 0 or sourceLayer in rule.layers:
-                let info = lineInfoOf(node)
-                violations.add(Violation(
-                  file: filePath,
-                  line: info.line,
-                  column: info.col,
-                  rule: rule.id,
-                  severity: rule.severity,
-                  message: fmt"Emit pragma: {rule.reason} — {rule.replacement}",
-                ))
-
-        if pragmaName == "global":
-          for rule in rules:
-            if rule.id == "FT-009":
-              if sourceLayer.len == 0 or sourceLayer in rule.layers:
-                let info = lineInfoOf(node)
-                violations.add(Violation(
-                  file: filePath,
-                  line: info.line,
-                  column: info.col,
-                  rule: rule.id,
-                  severity: rule.severity,
-                  message: fmt"Global pragma: {rule.reason} — {rule.replacement}",
-                ))
-
-    of nkCall, nkInfix:
-      ## FT-005: addr, FT-006: copyMem/moveMem/zeroMem, FT-007: alloc/dealloc/realloc
-      if node.len > 0:
-        let callee = node[0]
-        if callee.kind == nkIdent:
-          let calleeName = callee.ident.s
-          ## FT-005: addr call
-          if calleeName == "addr":
-            for rule in rules:
-              if rule.id == "FT-005":
-                if sourceLayer.len == 0 or sourceLayer in rule.layers:
-                  let info = lineInfoOf(node)
-                  violations.add(Violation(
-                    file: filePath,
-                    line: info.line,
-                    column: info.col,
-                    rule: rule.id,
-                    severity: rule.severity,
-                    message: fmt"addr() call: {rule.reason} — {rule.replacement}",
-                  ))
-
-          ## FT-006: memory manipulation
-          if calleeName in ["copyMem", "moveMem", "zeroMem"]:
-            for rule in rules:
-              if rule.id == "FT-006":
-                if sourceLayer.len == 0 or sourceLayer in rule.layers:
-                  let info = lineInfoOf(node)
-                  violations.add(Violation(
-                    file: filePath,
-                    line: info.line,
-                    column: info.col,
-                    rule: rule.id,
-                    severity: rule.severity,
-                    message: fmt"Memory manipulation ({calleeName}): {rule.reason} — {rule.replacement}",
-                  ))
-
-          ## FT-007: heap management
-          if calleeName in ["alloc", "dealloc", "realloc"]:
-            for rule in rules:
-              if rule.id == "FT-007":
-                if sourceLayer.len == 0 or sourceLayer in rule.layers:
-                  let info = lineInfoOf(node)
-                  violations.add(Violation(
-                    file: filePath,
-                    line: info.line,
-                    column: info.col,
-                    rule: rule.id,
-                    severity: rule.severity,
-                    message: fmt"Heap management ({calleeName}): {rule.reason} — {rule.replacement}",
-                  ))
-
-    of nkIdent:
-      ## FT-008: bare pointer ident
-      let name = node.ident.s
-      if name == "pointer":
-        for rule in rules:
-          if rule.id == "FT-008":
-            if sourceLayer.len == 0 or sourceLayer in rule.layers:
-              ## Avoid false positives from comments — only flag real ident uses
-              ## by checking parent is not a comment
-              let info = lineInfoOf(node)
-              violations.add(Violation(
-                file: filePath,
-                line: info.line,
-                column: info.col,
-                rule: rule.id,
-                severity: rule.severity,
-                message: fmt"Bare 'pointer' type: {rule.reason} — {rule.replacement}",
-              ))
-
-    of nkVarSection:
-      ## FT-010: top-level var declaration
-      for rule in rules:
-        if rule.id == "FT-010":
-          if sourceLayer.len == 0 or sourceLayer in rule.layers:
-            let info = lineInfoOf(node)
-            violations.add(Violation(
-              file: filePath,
-              line: info.line,
-              column: info.col,
-              rule: rule.id,
-              severity: rule.severity,
-              message: fmt"Top-level var: {rule.reason} — {rule.replacement}",
-            ))
-
-    else:
-      discard
-
-    for child in node:
-      checkNode(child, depth + 1)
-
-  checkNode(ast)
+  checkTokenNode(ast, 0, filePath, sourceLayer, rules, violations)
   result = violations
 
 # ─── SA-2.4: Result Error Type Scan ───────────────────────────────────────
@@ -635,6 +607,75 @@ proc scanResultErrorTypes*(ast: PNode; filePath: string): seq[Violation] {.raise
 
 # ─── Main Entry Point ──────────────────────────────────────────────────────
 
+proc loadTokenRules(tokenPath: string): seq[ForbiddenTokenRule] {.raises: [CatchableError].} =
+  ## Load forbidden token rules from the registry.
+  try:
+    if fileExists(tokenPath):
+      let content = readFile(tokenPath)
+      let json = parseJson(content)
+      result = parseForbiddenTokens(json)
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+
+func cachedViolationsFrom(cached: JsonNode; filePath: string): seq[Violation] {.raises: [CatchableError].} =
+  ## Rehydrate cached violations for one file.
+  let cachedViolations = cached{"violations"}
+  if cachedViolations != nil and cachedViolations.kind == JArray:
+    for jv in cachedViolations:
+      result.add(Violation(
+        file: jv{"file"}.getStr(filePath),
+        line: jv{"line"}.getInt(0),
+        column: jv{"column"}.getInt(0),
+        rule: jv{"rule"}.getStr(""),
+        severity: jv{"severity"}.getStr(""),
+        message: jv{"message"}.getStr(""),
+      ))
+
+proc buildFileCacheEntry(fileViolations: seq[Violation]): JsonNode {.raises: [CatchableError].} =
+  ## Build the per-file cache entry.
+  var hasFileBlocking = false
+  for v in fileViolations:
+    if v.severity in ["critical", "high"]:
+      hasFileBlocking = true
+      break
+  var jFileViolations = newJArray()
+  for v in fileViolations:
+    var jv = newJObject()
+    jv["file"] = %v.file
+    jv["line"] = %v.line
+    jv["column"] = %v.column
+    jv["rule"] = %v.rule
+    jv["severity"] = %v.severity
+    jv["message"] = %v.message
+    jFileViolations.add(jv)
+  result = newJObject()
+  result["result"] = %(if hasFileBlocking: "fail" else: "pass")
+  result["violations"] = jFileViolations
+  result["timestamp"] = %($int64(epochTime()))
+
+func scanUnifiedAst(ast: PNode; filePath: string; layerDag: LayerDag;
+                    tokenRules: seq[ForbiddenTokenRule]): seq[Violation] {.raises: [CatchableError].} =
+  ## Run all four check layers against a parsed AST.
+  try:
+    result.add(verifyLayerBoundaries(ast, filePath, layerDag))
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+
+  try:
+    result.add(calculateAstWeight(ast, filePath))
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+
+  try:
+    result.add(scanForbiddenTokens(ast, filePath, tokenRules))
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+
+  try:
+    result.add(scanResultErrorTypes(ast, filePath))
+  except CatchableError:
+    discard  # axiom:best-effort(ioboundary catch)
+
 proc runUnifiedGate*(files: seq[string]; layerDag: LayerDag = nil;
                      useCache: bool = true): GateResult {.raises: [Exception], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Main entry point: run all four check layers on the given files.
@@ -646,15 +687,8 @@ proc runUnifiedGate*(files: seq[string]; layerDag: LayerDag = nil;
   var cacheMisses = 0
 
   ## Load forbidden tokens from the registry
-  var tokenRules: seq[ForbiddenTokenRule]
   let tokenPath = "src/gate/forbidden_tokens.json"
-  try:
-    if fileExists(tokenPath):
-      let content = readFile(tokenPath)
-      let json = parseJson(content)
-      tokenRules = parseForbiddenTokens(json)
-  except CatchableError:
-    discard  # axiom:best-effort(ioboundary catch)
+  let tokenRules = loadTokenRules(tokenPath)
 
   ## Load incremental cache
   let gateCache = if useCache: loadCache(DefaultCachePath)
@@ -697,20 +731,10 @@ proc runUnifiedGate*(files: seq[string]; layerDag: LayerDag = nil;
         let cached = filesNode{fileHash}
         if cached != nil and cached.kind == JObject:
           inc cacheHits
-          let cachedViolations = cached{"violations"}
-          if cachedViolations != nil and cachedViolations.kind == JArray:
-            for jv in cachedViolations:
-              allViolations.add(Violation(
-                file: jv{"file"}.getStr(filePath),
-                line: jv{"line"}.getInt(0),
-                column: jv{"column"}.getInt(0),
-                rule: jv{"rule"}.getStr(""),
-                severity: jv{"severity"}.getStr(""),
-                message: jv{"message"}.getStr(""),
-              ))
+          allViolations.add(cachedViolationsFrom(cached, filePath))
           continue
 
-    ## Cache miss — run full scan
+    ## Cache miss: run full scan
     inc cacheMisses
 
     ## Parse file to AST
@@ -723,64 +747,20 @@ proc runUnifiedGate*(files: seq[string]; layerDag: LayerDag = nil;
     if ast == nil:
       continue
 
-    var fileViolations: seq[Violation]
-
-    ## SA-2.1: Layer boundary verification
-    try:
-      fileViolations.add(verifyLayerBoundaries(ast, filePath, layerDag))
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-
-    ## SA-2.2: AST complexity check
-    try:
-      fileViolations.add(calculateAstWeight(ast, filePath))
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-
-    ## SA-2.3: Forbidden token scan
-    try:
-      fileViolations.add(scanForbiddenTokens(ast, filePath, tokenRules))
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-
-    ## SA-2.4: Result error type scan
-    try:
-      fileViolations.add(scanResultErrorTypes(ast, filePath))
-    except CatchableError:
-      discard  # axiom:best-effort(ioboundary catch)
-
+    let fileViolations = scanUnifiedAst(ast, filePath, layerDag, tokenRules)
     allViolations.add(fileViolations)
 
     ## Store result in cache
     if useCache and fileHash.len > 0:
-      var hasFileBlocking = false
-      for v in fileViolations:
-        if v.severity in ["critical", "high"]:
-          hasFileBlocking = true
-          break
-      var jFileViolations = newJArray()
-      for v in fileViolations:
-        var jv = newJObject()
-        jv["file"] = %v.file
-        jv["line"] = %v.line
-        jv["column"] = %v.column
-        jv["rule"] = %v.rule
-        jv["severity"] = %v.severity
-        jv["message"] = %v.message
-        jFileViolations.add(jv)
-      var entry = newJObject()
-      entry["result"] = %(if hasFileBlocking: "fail" else: "pass")
-      entry["violations"] = jFileViolations
-      entry["timestamp"] = %($int64(epochTime()))
       if gateCache{"files"} == nil or gateCache{"files"}.kind != JObject:
         gateCache["files"] = newJObject()
-      gateCache{"files", fileHash} = entry
+      gateCache{"files", fileHash} = buildFileCacheEntry(fileViolations)
 
   ## Persist cache to disk
   if useCache:
     saveCache(DefaultCachePath, gateCache)
 
-  ## Determine pass/fail — any critical or high severity = fail
+  ## Determine pass/fail: any critical or high severity = fail
   var hasBlocking = false
   for v in allViolations:
     if v.severity in ["critical", "high"]:
@@ -818,11 +798,11 @@ proc runUnifiedGate*(files: seq[string]; layerDag: LayerDag = nil;
       for v in allViolations:
         if v.severity in ["critical", "high"]:
           lines.add(fmt"  [{v.severity.toUpperAscii}] {v.rule}: {v.file}:{v.line} {v.message}")
-      fmt"{GateTag} FAIL — {allViolations.len} violation(s):\n" & lines.join("\n")
+      fmt"{GateTag} FAIL {EmDash} {allViolations.len} violation(s):\n" & lines.join("\n")
     elif allViolations.len > 0:
-      fmt"{GateTag} PASS — {allViolations.len} warning(s){cacheInfo}"
+      fmt"{GateTag} PASS {EmDash} {allViolations.len} warning(s){cacheInfo}"
     else:
-      fmt"{GateTag} PASS — {processedCount} files scanned, no violations{cacheInfo}"
+      fmt"{GateTag} PASS {EmDash} {processedCount} files scanned, no violations{cacheInfo}"
 
   result = GateResult(
     ok: not hasBlocking,

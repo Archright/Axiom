@@ -823,6 +823,25 @@ local-verify-static-ci: ## Merge-admission enforcement of GATES_FAST ∪ GATES_S
 	@$(MAKE) --no-print-directory $(LOCAL_VERIFY_STATIC_CI_GATES)
 	@echo "✅ local-verify-static-ci PASSED — $(words $(LOCAL_VERIFY_STATIC_CI_GATES)) declared static gates green at merge admission"
 
+# Local fast preflight: run the locally reproducible subset of CI gates before a
+# push so post-push required-check failures are minimized. It is NOT a substitute
+# for GitHub App admission, merge-group ruleset verification, or the B-built
+# func-first authority (the footer states what was not performed).
+preflight: ## Fast local preflight before push (CI-adjacent; does not replace required checks)
+	@echo "=== [preflight] local CI-adjacent preflight ==="
+	@$(MAKE) --no-print-directory local-verify-static-ci
+	@$(MAKE) --no-print-directory check-workflow-shell-syntax
+	@if command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; then \
+	  if [ -x bin/reanchor_pin ]; then bin/reanchor_pin --ref HEAD --repo .; \
+	  elif [ -x bin/reanchor_pin.exe ]; then bin/reanchor_pin.exe --ref HEAD --repo .; \
+	  else echo "[preflight] reanchor_pin binary absent (loud): build bin/reanchor_pin to check closure drift"; fi; \
+	fi
+	@echo "LOCAL PREFLIGHT: PASS"
+	@echo "  Local checks: PASS"
+	@echo "  GitHub App admission: NOT PERFORMED"
+	@echo "  Merge-group ruleset verification: NOT PERFORMED"
+	@echo "  B-built func-first authority: NOT REPLACED (run check-func-first-selftest / check-func-first separately)"
+
 # ── P3: Runtime preflight contracts ──────────────────────────────────
 # Two independent substrate contracts; must NOT be merged into one target.
 

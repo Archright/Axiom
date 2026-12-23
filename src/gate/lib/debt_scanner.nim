@@ -62,13 +62,91 @@ func extractDeclName(content: string, pragmaLine: int): string {.raises: [].} =
 
 func severityToImpact*(sev: SeverityLevel): string {.raises: [].} =
   ## Convert DebtParams severity enum to display-friendly impact string.
-  case sev
-  of sevLow: "Low"
-  of sevMedium: "Medium"
-  of sevHigh: "High"
-  of sevCritical: "Critical"
+  if sev == sevLow:
+    "Low"
+  elif sev == sevMedium:
+    "Medium"
+  elif sev == sevHigh:
+    "High"
+  else:
+    "Critical"
 
 # ── Core Scanner ─────────────────────────────────────────────────────────────
+
+func collectPragmaBody(content: string; totalLen: int; pos: var int;
+                      lineNum: var int; pragmaBody: var string): int {.raises: [].} =
+  ## Collect a {. ... .} pragma body with string-aware nesting.
+  var depth = 1
+  var inStr = false
+  var inTripleStr = false
+
+  while pos + 1 < totalLen and depth > 0:
+    # String state tracking inside pragma
+    if inTripleStr:
+      if content[pos] == '"' and pos + 2 < totalLen and
+         content[pos + 1] == '"' and content[pos + 2] == '"':
+        inTripleStr = false
+        pragmaBody.add("\"\"\"")
+        pos += 3
+        continue
+      if content[pos] == '\\':
+        pragmaBody.add(content[pos .. min(pos + 1, totalLen - 1)])
+        pos += 2
+        continue
+      if content[pos] == '\n': lineNum += 1
+      pragmaBody.add(content[pos])
+      pos += 1
+      continue
+
+    if inStr:
+      if content[pos] == '\\' and pos + 1 < totalLen:
+        pragmaBody.add(content[pos .. pos + 1])
+        pos += 2
+        continue
+      if content[pos] == '"':
+        inStr = false
+        pragmaBody.add("\"")
+        pos += 1
+        continue
+      if content[pos] == '\n': lineNum += 1
+      pragmaBody.add(content[pos])
+      pos += 1
+      continue
+
+    # Normal state: detect string starts, nested {., and closing .}
+    if content[pos] == '"' and pos + 2 < totalLen and
+       content[pos + 1] == '"' and content[pos + 2] == '"':
+      inTripleStr = true
+      pragmaBody.add("\"\"\"")
+      pos += 3
+      continue
+
+    if content[pos] == '"':
+      inStr = true
+      pragmaBody.add("\"")
+      pos += 1
+      continue
+
+    if content[pos] == '{' and pos + 1 < totalLen and content[pos + 1] == '.':
+      depth += 1
+      pragmaBody.add("{.")
+      pos += 2
+      continue
+
+    if content[pos] == '.' and pos + 1 < totalLen and content[pos + 1] == '}':
+      depth -= 1
+      if depth == 0:
+        pos += 2
+        break
+      pragmaBody.add(".}")
+      pos += 2
+      continue
+
+    if content[pos] == '\n': lineNum += 1
+    pragmaBody.add(content[pos])
+    pos += 1
+
+  result = depth
 
 proc scanFile(filePath: string, content: string): seq[ScannedDebt] {.raises: [].} =
   ## Scan a single .nim file for {.axiomDebt.} pragmas.
@@ -82,13 +160,13 @@ proc scanFile(filePath: string, content: string): seq[ScannedDebt] {.raises: [].
   while pos < totalLen:
     let c = content[pos]
 
-    # ── Line comment (# but not #[) ──
+    # Line comment (# but not #[)
     if c == '#' and not (pos + 1 < totalLen and content[pos + 1] == '['):
       while pos < totalLen and content[pos] != '\n':
         pos += 1
       continue
 
-    # ── Block comment (#[ ... ]#, nested) ──
+    # Block comment (#[ ... ]#, nested)
     if c == '#' and pos + 1 < totalLen and content[pos + 1] == '[':
       pos += 2
       var depth = 1
@@ -104,7 +182,7 @@ proc scanFile(filePath: string, content: string): seq[ScannedDebt] {.raises: [].
           pos += 1
       continue
 
-    # ── Triple-quoted string ──
+    # Triple-quoted string
     if c == '"' and pos + 2 < totalLen and
        content[pos + 1] == '"' and content[pos + 2] == '"':
       pos += 3
@@ -118,7 +196,7 @@ proc scanFile(filePath: string, content: string): seq[ScannedDebt] {.raises: [].
         pos += 1
       continue
 
-    # ── Regular string ──
+    # Regular string
     if c == '"':
       pos += 1
       while pos < totalLen and content[pos] != '"':
@@ -129,82 +207,14 @@ proc scanFile(filePath: string, content: string): seq[ScannedDebt] {.raises: [].
       if pos < totalLen: pos += 1
       continue
 
-    # ── Pragma block ({. ... .}) with string-aware nesting ──
+    # Pragma block ({. ... .}) with string-aware nesting
     if c == '{' and pos + 1 < totalLen and content[pos + 1] == '.':
       let pragmaLine = lineNum
       pos += 2  # Skip {.
 
       # Collect pragma body until .}, tracking strings and nested {.
       var pragmaBody = ""
-      var depth = 1
-      var inStr = false
-      var inTripleStr = false
-
-      while pos + 1 < totalLen and depth > 0:
-        # String state tracking inside pragma
-        if inTripleStr:
-          if content[pos] == '"' and pos + 2 < totalLen and
-             content[pos + 1] == '"' and content[pos + 2] == '"':
-            inTripleStr = false
-            pragmaBody.add("\"\"\"")
-            pos += 3
-            continue
-          if content[pos] == '\\':
-            pragmaBody.add(content[pos .. min(pos + 1, totalLen - 1)])
-            pos += 2
-            continue
-          if content[pos] == '\n': lineNum += 1
-          pragmaBody.add(content[pos])
-          pos += 1
-          continue
-
-        if inStr:
-          if content[pos] == '\\' and pos + 1 < totalLen:
-            pragmaBody.add(content[pos .. pos + 1])
-            pos += 2
-            continue
-          if content[pos] == '"':
-            inStr = false
-            pragmaBody.add("\"")
-            pos += 1
-            continue
-          if content[pos] == '\n': lineNum += 1
-          pragmaBody.add(content[pos])
-          pos += 1
-          continue
-
-        # Normal state: detect string starts, nested {., and closing .}
-        if content[pos] == '"' and pos + 2 < totalLen and
-           content[pos + 1] == '"' and content[pos + 2] == '"':
-          inTripleStr = true
-          pragmaBody.add("\"\"\"")
-          pos += 3
-          continue
-
-        if content[pos] == '"':
-          inStr = true
-          pragmaBody.add("\"")
-          pos += 1
-          continue
-
-        if content[pos] == '{' and pos + 1 < totalLen and content[pos + 1] == '.':
-          depth += 1
-          pragmaBody.add("{.")
-          pos += 2
-          continue
-
-        if content[pos] == '.' and pos + 1 < totalLen and content[pos + 1] == '}':
-          depth -= 1
-          if depth == 0:
-            pos += 2
-            break
-          pragmaBody.add(".}")
-          pos += 2
-          continue
-
-        if content[pos] == '\n': lineNum += 1
-        pragmaBody.add(content[pos])
-        pos += 1
+      let depth = collectPragmaBody(content, totalLen, pos, lineNum, pragmaBody)
 
       # Check for axiomDebt in collected pragma body
       if depth == 0 and "axiomDebt" in pragmaBody:

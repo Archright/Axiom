@@ -182,23 +182,21 @@ proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]
 
   logger.info("")
   logger.info("=== Consensus Result ===")
-  case report.status
-  of csPass:
+  if report.status == csPass:
     logger.info("Status: PASS - Both Lean and Z3 are healthy")
-  of csLeanOnly:
+  elif report.status == csLeanOnly:
     logger.info("Status: PASS (Lean-only) - Z3 unavailable but Lean proofs valid")
-  of csZ3Only:
+  elif report.status == csZ3Only:
     logger.info("Status: WARN (Z3-only) - Lean proofs stale, Z3 healthy")
-  of csFail:
+  else:
     logger.info("Status: FAIL - Neither proof system is healthy")
 
   for detail in report.details:
     logger.info("  - " & detail)
 
-  case report.status
-  of csPass, csLeanOnly, csZ3Only:
+  if report.status == csPass or report.status == csLeanOnly or report.status == csZ3Only:
     quit(0)
-  of csFail:
+  elif report.status == csFail:
     quit(1)
 
 when isMainModule:

@@ -90,10 +90,12 @@ type
     severity: Severity
 
 func parseSeverity(raw: string): Severity {.raises: [].} =
-  case raw.strip()
-  of "error": sevError
-  of "warning": sevWarning
-  else: sevWarning
+  if raw.strip() == "error":
+    sevError
+  elif raw.strip() == "warning":
+    sevWarning
+  else:
+    sevWarning
 
 proc parseLoggingConfig(content: string): seq[PatternRule] =
   ## Parse logging_policy.json config. Reads all patterns from each rule's "patterns" array.
@@ -125,11 +127,14 @@ func matchesFileContext(rule: PatternRule; filePath: string): bool {.raises: [].
   if rule.context.len == 0 or rule.context == "all" or rule.context == "log-statement":
     return true
   let ext = filePath.splitFile().ext
-  case rule.context
-  of "nim": ext == ".nim"
-  of "javascript": ext in [".js", ".ts", ".jsx", ".tsx"]
-  of "python": ext == ".py"
-  else: true
+  if rule.context == "nim":
+    ext == ".nim"
+  elif rule.context == "javascript":
+    ext in [".js", ".ts", ".jsx", ".tsx"]
+  elif rule.context == "python":
+    ext == ".py"
+  else:
+    true
 
 proc scanFileContent(filePath: string; content: string;
                      rules: seq[PatternRule]): (int, int) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =

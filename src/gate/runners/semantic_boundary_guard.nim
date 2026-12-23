@@ -23,6 +23,8 @@ import core/parser_utils
 import compiler/ast
 import core/axiom_pragmas
 import infrastructure/logging_facade
+from gate/runners/unified_gate_runner_types import Violation, GateResult, LayerDag, layerForPath
+export Violation, GateResult, LayerDag, layerForPath
 # axiomIoBoundary
 
 const
@@ -42,28 +44,6 @@ const
   ]
 
 type
-  Violation* = object
-    ## Single semantic-boundary violation.
-    file*: string
-    line*: int
-    column*: int
-    rule*: string       ## e.g. "SB-3.1"
-    severity*: string   ## "critical", "high", "medium"
-    message*: string
-
-  GateResult* = object
-    ok*: bool
-    violations*: seq[Violation]
-    stdout*: string
-    stderr*: string
-
-  LayerDag* = JsonNode
-    ## Layer dependency graph:
-    ## { "core": { "allowed": ["core"] },
-    ##   "gate": { "allowed": ["gate", "core"] },
-    ##   "engine": { "allowed": ["engine", "core", "gate"] },
-    ##   ... }
-
   SymbolOrigin* = object
     ## A single origin entry for an exported symbol.
     module*: string     ## file path (e.g. "src/core/types.nim")
@@ -82,15 +62,6 @@ func isInfrastructureExempt*(filePath: string): bool {.raises: [].} =
     if filePath.startsWith(prefix):
       return true
   result = false
-
-func layerForPath*(filePath: string): string {.raises: [].} =
-  ## Determine the architecture layer for a given source file path.
-  if filePath.startsWith(CorePrefix): return "core"
-  if filePath.startsWith(DomainPrefix): return "domain"
-  if filePath.startsWith(GatePrefix): return "gate"
-  if filePath.startsWith(InfraPrefix): return "infrastructure"
-  if filePath.startsWith(CliPrefix): return "cli"
-  result = ""
 
 func isAllowedImport*(layerDag: LayerDag; sourceLayer, targetLayer: string): bool {.raises: [].} =
   ## Check if sourceLayer is allowed to import from targetLayer per the DAG.

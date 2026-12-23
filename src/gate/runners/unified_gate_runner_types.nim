@@ -5,6 +5,7 @@
 import core/trusted/layer_declaration
 axiomLayer "gate"
 import std/json
+import std/strutils
 import compiler/ast
 
 type
@@ -96,5 +97,14 @@ const
 
   ## Cache schema version — bump to force full invalidation
   CacheVersion* = 1
+
+func layerForPath*(filePath: string): string {.raises: [].} =
+  ## Determine the architecture layer for a given source file path.
+  if filePath.startsWith(CorePrefix): return "core"
+  if filePath.startsWith(DomainPrefix): return "domain"
+  if filePath.startsWith(GatePrefix): return "gate"
+  if filePath.startsWith(InfraPrefix): return "infrastructure"
+  if filePath.startsWith(CliPrefix): return "cli"
+  result = ""
 
 

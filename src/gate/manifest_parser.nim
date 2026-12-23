@@ -27,11 +27,15 @@ func parseStages(node: JsonNode): Result[set[GateStage], AxiomError] {.raises: [
     let arr = node{"stages"}
     if arr != nil and arr.kind == JArray:
       for s in arr:
-        case s.getStr()
-        of "pre-commit": stages.incl(gsPreCommit)
-        of "pre-push": stages.incl(gsPrePush)
-        of "manual": stages.incl(gsManual)
-        of "ci": stages.incl(gsCI)
+        let stageName = s.getStr()
+        if stageName == "pre-commit":
+          stages.incl(gsPreCommit)
+        elif stageName == "pre-push":
+          stages.incl(gsPrePush)
+        elif stageName == "manual":
+          stages.incl(gsManual)
+        elif stageName == "ci":
+          stages.incl(gsCI)
     ok(stages)
   except CatchableError as e:
     err(parseError("parseStages: " & e.msg))
@@ -50,11 +54,15 @@ func parseWeight(node: JsonNode): Result[GateWeight, AxiomError] {.raises: [].} 
   try:
     let n = node{"weight"}
     if n != nil:
-      case n.getStr()
-      of "medium": ok(gwMedium)
-      of "heavy": ok(gwHeavy)
-      else: ok(gwLight)
-    else: ok(gwLight)
+      let rawWeight = n.getStr()
+      if rawWeight == "medium":
+        ok(gwMedium)
+      elif rawWeight == "heavy":
+        ok(gwHeavy)
+      else:
+        ok(gwLight)
+    else:
+      ok(gwLight)
   except CatchableError as e:
     err(parseError("parseWeight: " & e.msg))
 
@@ -95,9 +103,7 @@ func parseEnvDependencies(node: JsonNode): Result[seq[EnvDependency], AxiomError
         let kindNode = d{"kind"}
         let keyNode = d{"key"}
         if kindNode != nil and keyNode != nil:
-          let kind = case kindNode.getStr()
-            of "gitConfig": dkGitConfig
-            else: dkEnvVar
+          let kind = if kindNode.getStr() == "gitConfig": dkGitConfig else: dkEnvVar
           res.add(EnvDependency(kind: kind, key: keyNode.getStr()))
     ok(res)
   except CatchableError as e:
@@ -108,10 +114,12 @@ func parseSeverity(node: JsonNode): Result[GateSeverity, AxiomError] {.raises: [
   try:
     let n = node{"severity"}
     if n != nil:
-      case n.getStr()
-      of "warn": ok(gsWarn)
-      else: ok(gsError)
-    else: ok(gsError)
+      if n.getStr() == "warn":
+        ok(gsWarn)
+      else:
+        ok(gsError)
+    else:
+      ok(gsError)
   except CatchableError as e:
     err(parseError("parseSeverity: " & e.msg))
 
@@ -120,10 +128,12 @@ func parseHermeticity(node: JsonNode): Result[GateHermeticity, AxiomError] {.rai
   try:
     let n = node{"hermeticity"}
     if n != nil:
-      case n.getStr()
-      of "transient": ok(ghTransient)
-      else: ok(ghHermetic)
-    else: ok(ghHermetic)
+      if n.getStr() == "transient":
+        ok(ghTransient)
+      else:
+        ok(ghHermetic)
+    else:
+      ok(ghHermetic)
   except CatchableError as e:
     err(parseError("parseHermeticity: " & e.msg))
 

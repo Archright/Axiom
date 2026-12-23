@@ -11,7 +11,6 @@ axiomLayer "gate"
 {.push raises: [].}
 
 import std/os
-import infrastructure/logger
 import core/trusted/axiom_pragmas
 # axiomIoBoundary — read-only probe, no side effects at module level
 
@@ -28,7 +27,3 @@ proc isDebugModeActive*(repoRoot: string): bool {.raises: [], axiomEffect: IOEff
   result = fileExists(repoRoot / MARKER_NAME)
 
 {.pop.}
-
-when isMainModule:
-  ## Excluded from aggregated nim check to avoid UnusedImport warnings.
-  logger.info "debug-mode active: " & $isDebugModeActive(getCurrentDir())
